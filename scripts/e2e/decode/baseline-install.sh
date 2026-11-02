@@ -10,7 +10,7 @@ D=/data/leleka-e2e/decode/dt
 SRC=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$BP/tools"
 chmod -R u+w "$BP/tools" 2>/dev/null || true
-for f in baseline-pair-ab.sh baseline-sampler.py ts-wrap.sh cycle-hook.sh baseline-prefetch.py; do install -m 0444 "$SRC/$f" "$BP/tools/$f"; done
+for f in baseline-pair-ab.sh baseline-sampler.py ts-wrap.sh cycle-hook.sh baseline-prefetch.py baseline-evict.py baseline-thpcheck.py; do install -m 0444 "$SRC/$f" "$BP/tools/$f"; done
 chmod a-w "$BP/tools"
 ENG=$(ls -d /home/para/.local/share/strata/components/engine/*/strata | head -1)
 {

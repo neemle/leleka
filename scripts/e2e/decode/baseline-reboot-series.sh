@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
 # baseline-pair part e: ONE ARM PER FRESH BOOT. Runs on the LAPTOP (git bash), drives rnr5090 over ssh. Owner-authorised (chat, 2026-11-01): rebooting rnr5090 between runs.
-# Allowed on the server: `sudo -n systemctl reboot` and nothing else privileged (no systemd units, sysctl, grub; sudo -n dmesg is read-only).
+# Allowed on the server: `sudo -n systemctl reboot` and nothing else privileged (no systemd units, sysctl, grub, drop_caches, compact_memory; `sudo -n dmesg` is read-only).
 #
-#   [START_CYCLE=2] bash baseline-reboot-series.sh [BLOCKS="1 2 3 4 5 6"]      env: SERIES_LOG (local log), STOPFILE (touch it to stop after the current cycle), START_CYCLE (resume)
+#   [START_CYCLE=2] bash baseline-reboot-series.sh [BLOCKS="1 2 3"]      env: SERIES_LOG (local log), STOPFILE (touch it to stop after the current cycle), START_CYCLE (resume)
 #
 # Per cycle: (1) nothing foreign may run (jobs pending/running other than our stubs, gpu.lock, a GPU process); wait otherwise, never reboot under a job;
 # (2) `sync`, reboot, wait for ssh (new boot_id) up to 10 min; on timeout try the rescue sshd (:2222, `rboot`) once, then STOP; (3) safety net check (rescue sshd :2222, /dev/watchdog0,
-# hung_task_panic=1, swap off, no NVMe errors in dmesg): any failure STOPs the series; (4) restart the KAR holder the way decode/notes.md did after a boot (remove the empty stale
-# MODEL.lock, delete jobs/READY, `setsid nohup bash run_holder2.sh`), wait for READY; (5) queue ONE holder job (the arm) via ENTRIES, wait for its .done, read VALIDITY.txt; (6) next reboot.
-# Arms: ours = dt/bin-main-ffd9322 (main d29e3dba2, same code outside docs/scripts), PCIe 0.45 pinned, defaults; v1 = vanilla shipped defaults; v2 = tail skip off + prefill CPU share 0.
+# hung_task_panic=1, swap off, no NVMe errors in dmesg): any failure STOPs the series; (4) pre-read the KAR file (large WILLNEED requests), restart the KAR holder the way decode/notes.md did
+# after a boot (remove the empty stale MODEL.lock, delete jobs/READY, `setsid nohup bash run_holder2.sh`), wait for READY (90 min);
+# (5) EVICT the page cache of the files read so far with per-file posix_fadvise(DONTNEED) (KAR file, both model shards, MTP files, vanilla pack; read-only files, user level): the holder's read
+# leaves ~50 GB of page cache that makes vanilla find no free 2 MiB blocks and run without huge pages; record MemFree and the free 2 MiB blocks; (6) queue ONE holder job (the arm) via
+# ENTRIES, wait for its .done, read VALIDITY.txt; (7) a vanilla arm must show AnonHugePages >= 46.4 GiB (baseline-thpcheck.py), otherwise the run is moved to _poor/ and the cycle is
+# repeated ONCE (a second poor run is kept and flagged); an invalid run is moved to _invalid/ and the cycle repeated once, a second failure STOPs the series; (8) next reboot.
+# Arms: ours = dt/bin-main-ffd9322 (main d29e3dba2 has the same code outside docs/scripts), PCIe 0.45 pinned, defaults; v1 = vanilla shipped defaults; v2 = tail skip off + prefill CPU share 0.
 # The job (baseline-pair-ab.sh) records settle.txt, pre.jsonl (uptime = time since boot, buddyinfo, meminfo), state.jsonl, post.jsonl, hook.txt (cycle-hook.sh: boot id/time, safety net, nvme dmesg hits).
 set -uo pipefail
-BLOCKS=${1:-"1 2 3 4 5 6"}
+BLOCKS=${1:-"1 2 3"}
 SSH="ssh -o ConnectTimeout=6 -o BatchMode=yes rnr5090"
 OUTR=/data/leleka-e2e/runs/baseline-pair-e
-PF=/data/leleka-e2e/baseline-pair/tools/baseline-prefetch.py
+TOOLS=/data/leleka-e2e/baseline-pair/tools
+PF=$TOOLS/baseline-prefetch.py
+EV=$TOOLS/baseline-evict.py
+TC=$TOOLS/baseline-thpcheck.py
 JOBS='$HOME/work/gpu-runs/holder2/jobs'
+KAR=/home/para/work/leleka/models/leleka-gates/assets/qwen-iq3-s-l2-v4.kar
+MODELDIR=/home/para/work/leleka/models/leleka-gates/assets/model
 SERIES_LOG=${SERIES_LOG:-./baseline-reboot-series.log}
 STOPFILE=${STOPFILE:-./baseline-reboot-series.STOP}
 perm() { case $1 in 1) echo "ours v1 v2";; 2) echo "v2 v1 ours";; 3) echo "v1 v2 ours";; 4) echo "ours v2 v1";; 5) echo "v2 ours v1";; 6) echo "v1 ours v2";; esac; }
@@ -59,6 +68,9 @@ wait_boot() {  # $1 old boot_id ; up to 10 min after the reboot command
   done
   die "server did not come back after reboot and rboot"
 }
+memstate() {  # MemFree / Cached / free 2 MiB+ blocks (buddyinfo orders 9-10, Normal + DMA32)
+  $SSH 'echo "MemFree_GiB=$(awk "/^MemFree/{printf \"%.1f\",\$2/2^20}" /proc/meminfo) Cached_GiB=$(awk "/^Cached/{printf \"%.1f\",\$2/2^20}" /proc/meminfo) Shmem_GiB=$(awk "/^Shmem:/{printf \"%.1f\",\$2/2^20}" /proc/meminfo) free2M_GiB=$(awk "/Normal|DMA32/{for(o=9;o<=10;o++) s+=\$(5+o)*4096*2^o} END{printf \"%.1f\",s/2^30}" /proc/buddyinfo)"'
+}
 
 mkdir -p "$(dirname "$SERIES_LOG")" 2>/dev/null
 $SSH 'sudo -n true' || die "passwordless sudo not available"
@@ -69,10 +81,10 @@ for b in $BLOCKS; do
     pos=$((pos + 1)); cyc=$((cyc + 1)); tag=$(printf "b%02dp%d-%s" "$b" "$pos" "$arm")
     [ $cyc -lt ${START_CYCLE:-1} ] && continue   # resume after a stopped series
     [ -e "$STOPFILE" ] && die "stop file present before $tag"
-    tries=0
+    tries=0; attempt=0; fails=0
     while :; do
-      tries=$((tries + 1)); [ $tries -gt 3 ] && die "cycle $cyc ($tag) kept getting foreign work"
-      log "=== cycle $cyc $tag (try $tries)"
+      tries=$((tries + 1)); attempt=$((attempt + 1)); [ $tries -gt 4 ] && die "cycle $cyc ($tag) kept getting foreign work / retries"
+      log "=== cycle $cyc $tag (attempt $attempt)"
       wait_quiet
       old=$($SSH 'cat /proc/sys/kernel/random/boot_id') || die "ssh failed before reboot"
       $SSH 'sudo -n true' || die "passwordless sudo vanished"
@@ -89,30 +101,52 @@ for b in $BLOCKS; do
       done
       log "safety net: $net"
       [ $ok = 1 ] || die "safety net check failed after boot ($net)"
-      # cold page cache + this NVMe = ~30 MB/s for buffered reads (measured); pre-read the KAR file with large WILLNEED requests (~600 MB/s) before the holder reads it
-      $SSH "python3 -I $PF /home/para/work/leleka/models/leleka-gates/assets/qwen-iq3-s-l2-v4.kar" 2>&1 | while read -r l; do log "prefetch: $l"; done
+      # cold page cache + this NVMe = ~30 MB/s for buffered reads (measured); pre-read the KAR file with large WILLNEED requests before the holder reads it
+      $SSH "python3 -I $PF $KAR" 2>&1 | while read -r l; do log "prefetch: $l"; done
       # KAR holder, as after the boot of 2026-10-29 (notes.md): stale empty MODEL.lock removed, ONE holder started, READY rewritten
       $SSH 'pgrep -f "[k]ar_holder2" >/dev/null && echo HOLDER_ALREADY_RUNNING; rm -f '"$JOBS"'/READY; [ -d $HOME/work/gpu-runs/MODEL.lock ] && { rmdir $HOME/work/gpu-runs/MODEL.lock || echo MODEL_LOCK_NOT_EMPTY; }
         cd $HOME/work/gpu-runs/holder2 && { setsid nohup bash run_holder2.sh >> holder2.out 2>&1 < /dev/null & } ; sleep 1; echo started' | while read -r l; do log "holder: $l"; done
       for _ in $(seq 1 480); do $SSH 'test -s '"$JOBS"'/READY' 2>/dev/null && break; sleep 10; done
       $SSH 'test -s '"$JOBS"'/READY' || die "KAR holder not READY within 90 min"
       log "holder READY: $($SSH 'cat '"$JOBS"'/READY; echo " uptime_s=$(cut -d" " -f1 /proc/uptime)"')"
+      log "memory before eviction: $(memstate)"
+      # evict the page cache of every file read so far (per-file posix_fadvise DONTNEED, twice), then record what is left
+      $SSH "python3 -I $EV $KAR $MODELDIR \$HOME/.local/share/strata/Strata-data/mtp \$HOME/.local/share/strata/Strata-data/packs/iq3_s; python3 -I $EV $KAR $MODELDIR; fincore $KAR | tail -1" 2>&1 | while read -r l; do log "evict: $l"; done
+      ms=$(memstate); log "memory after eviction: $ms"
       f=$(foreign | grep -v '^proc:' | tr '\n' ' ')
       if [ -n "${f// /}" ]; then log "foreign work appeared after boot ($f): waiting for it, then redoing the reboot for a fresh state"; wait_quiet; continue; fi
-      # same page-cache state for every arm: the model shard that holds the experts, the MTP files, the vanilla pack
-      $SSH "python3 -I $PF /home/para/work/leleka/models/leleka-gates/assets/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \$HOME/.local/share/strata/Strata-data/mtp \$HOME/.local/share/strata/Strata-data/packs/iq3_s" 2>&1 | while read -r l; do log "prefetch: $l"; done
-      stub="bpe-$(printf '%02d' $cyc)"
+      stub="bpe-$(printf '%02d' $cyc)-a$attempt"
       $SSH "mkdir -p $OUTR; cat > $JOBS/$stub.sh <<EOF
 #!/usr/bin/env bash
-# baseline-pair part e, cycle $cyc: one arm on a fresh boot
-export OUTR=$OUTR BINDIR=bin-main-ffd9322 PCIE_FRAC=0.45 ENTRIES=\"$b:$pos:$arm\" PRE_ARM_HOOK=/data/leleka-e2e/baseline-pair/tools/cycle-hook.sh
-exec bash /data/leleka-e2e/baseline-pair/tools/baseline-pair-ab.sh
+# baseline-pair part e, cycle $cyc attempt $attempt: one arm on a fresh boot (memory after eviction: $ms)
+export OUTR=$OUTR BINDIR=bin-main-ffd9322 PCIE_FRAC=0.45 ENTRIES=\"$b:$pos:$arm\" PRE_ARM_HOOK=$TOOLS/cycle-hook.sh
+exec bash $TOOLS/baseline-pair-ab.sh
 EOF"
       log "queued $stub ($tag)"
       for _ in $(seq 1 270); do $SSH "test -e $JOBS/$stub.done" 2>/dev/null && break; sleep 10; done
       $SSH "test -e $JOBS/$stub.done" || die "$stub did not finish within 45 min"
-      log "$stub done rc=$($SSH "cat $JOBS/$stub.done") validity: $($SSH "cat $OUTR/$tag/VALIDITY.txt 2>&1 | cut -c1-160")"
+      val=$($SSH "cat $OUTR/$tag/VALIDITY.txt 2>&1 | cut -c1-160")
+      log "$stub done rc=$($SSH "cat $JOBS/$stub.done") validity: $val"
       $SSH "mkdir -p $OUTR/_cycles; cp $JOBS/$stub.log $OUTR/_cycles/$stub.log" 2>/dev/null
+      case "$val" in
+        VALID*) ;;
+        *) fails=$((fails + 1)); $SSH "mkdir -p $OUTR/_invalid && mv $OUTR/$tag $OUTR/_invalid/$tag-a$attempt"
+           [ $fails -ge 2 ] && die "cycle $cyc ($tag) failed twice: $val"
+           log "invalid run moved to _invalid; repeating the cycle once"; push_log; continue;;
+      esac
+      case $arm in
+        v1|v2)
+          thp=$($SSH "python3 -I $TC $OUTR/$tag")
+          log "THP check $tag: $thp"
+          case "$thp" in
+            *POOR*) if [ $attempt -lt 2 ]; then
+                      $SSH "mkdir -p $OUTR/_poor && mv $OUTR/$tag $OUTR/_poor/$tag-a$attempt"
+                      log "poor state (no full huge-page coverage): run moved to _poor; repeating the cycle once"; push_log; continue
+                    else
+                      $SSH "echo 'POOR STATE after the repeat: kept' > $OUTR/$tag/POOR.txt"; log "poor state again after the repeat: kept and flagged"
+                    fi;;
+          esac;;
+      esac
       push_log
       break
     done
