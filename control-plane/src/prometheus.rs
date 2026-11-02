@@ -269,6 +269,8 @@ mod tests {
         ] {
             assert!(text.contains(expected), "{expected} missing:\n{text}");
         }
+        eprintln!("PROM-SAMPLE
+{text}");
         // one TYPE line per metric even with three tier series
         assert_eq!(text.matches("# TYPE leleka_expert_tier_entries_total").count(), 1);
         // every label value comes from a fixed list, never from a request

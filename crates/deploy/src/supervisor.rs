@@ -450,7 +450,7 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
     let result = match outcome {
         Ok(()) | Err(Flow::Stopped) => Ok(()),
         Err(Flow::Fatal(failure)) => {
-            supervisor.log.event(leleka_obs::Level::Error, "fatal", &[("code", failure.code.into()), ("msg", failure.message.as_str().into())]);
+            supervisor.log.event(leleka_obs::Level::Error, "fatal", &[("code", failure.code.into()), ("msg", format!("fatal: {}", failure.message).as_str().into())]);
             supervisor.set_phase(Phase::Failed, &failure.message);
             Err(failure)
         }
