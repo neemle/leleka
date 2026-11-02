@@ -358,15 +358,14 @@ impl Profile {
         }
         self.memory.validate()?;
         for (key, value) in &self.engine_env {
-            // LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12 kernel switches
-            // (docs/experiments/draft-round-5090.md); every other switch is a serve-stack one
-            if !(key.starts_with("LELEKA_ORIGINAL_SERVE_") || key.starts_with("LELEKA_SM120_") || key == "LELEKA_CHAIN")
+            // LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md); every other switch is a serve-stack one
+            if !(key.starts_with("LELEKA_ORIGINAL_SERVE_") || key == "LELEKA_CHAIN")
                 || !key
                     .bytes()
                     .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
             {
                 return Err(format!(
-                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_* or LELEKA_SM120_* name (or LELEKA_CHAIN)"
+                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_* name (or LELEKA_CHAIN)"
                 ));
             }
             if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
@@ -456,22 +455,6 @@ mod tests {
         assert_eq!(server.engine_env.get("LELEKA_ORIGINAL_SERVE_SEED").map(String::as_str), Some("off"));
         let laptop = Profile::builtin("rtx3080-16g").unwrap();
         assert!(!laptop.engine_env.contains_key("LELEKA_ORIGINAL_SERVE_SEED"));
-    }
-
-    #[test]
-    fn only_the_server_profile_enables_the_mtp_draft_attention_switch() {
-        // bitwise draft-attention kernels of the compute capability 12 card (docs/experiments/draft-round-5090.md); the laptop (sm_86) has no companion for them
-        let server = Profile::builtin("rtx5090-32g").unwrap();
-        assert_eq!(server.engine_env.get("LELEKA_SM120_ATTN_DAILY_MTP").map(String::as_str), Some("1"));
-        let laptop = Profile::builtin("rtx3080-16g").unwrap();
-        assert!(!laptop.engine_env.contains_key("LELEKA_SM120_ATTN_DAILY_MTP"));
-        // the key space of engine_env still refuses everything else
-        let mut bad = server.clone();
-        bad.engine_env.insert("LELEKA_SM86_X".into(), "1".into());
-        assert!(bad.validate().is_err());
-        let mut ok = server;
-        ok.engine_env.insert("LELEKA_SM120_ATTN_DAILY_MTP".into(), "1".into());
-        ok.validate().unwrap();
     }
 
     #[test]
