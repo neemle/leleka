@@ -870,7 +870,7 @@ impl Governor {
             "inventory": self.inventory().to_json(),
             "ledger": self.inner.ledger.to_json(),
             "vram": &*lock(&self.inner.vram),
-            "plan_check": lock(&self.inner.post_load).map(|(p, a)| json!({"predicted_available_after_fixed": p, "actual_available_after_open": a, "error_bytes": i128::from(a) - i128::from(p) as i128})),
+            "plan_check": lock(&self.inner.post_load).map(|(p, a)| json!({"predicted_available_after_fixed": p, "actual_available_after_open": a, "error_bytes": i128::from(a) - i128::from(p)})),
             "transitions": &*lock(&self.inner.transitions),
         })
     }

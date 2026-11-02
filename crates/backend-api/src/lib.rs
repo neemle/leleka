@@ -286,7 +286,11 @@ pub trait Backend: Send {
     /// reloading the model. `settings_json` is a JSON object whose members are all optional; the reply is the effective settings as
     /// JSON. Refused while a generation is active. The default: not supported.
     fn reconfigure(&mut self, _settings_json: &str) -> Result<String, BackendError> {
-        Err(BackendError { code: ErrorCode::UnsupportedModel, message: "this backend cannot be reconfigured at run time".into(), retryable: false })
+        Err(BackendError {
+            code: ErrorCode::UnsupportedModel,
+            message: "this backend cannot be reconfigured at run time".into(),
+            retryable: false,
+        })
     }
 }
 

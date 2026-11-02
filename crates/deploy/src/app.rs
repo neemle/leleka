@@ -640,7 +640,7 @@ async fn reconfigure(opts: UpOptions, args: ReconfigureArgs) -> i32 {
         eprintln!("leleka: cannot reach the API address {api}");
         return 1;
     };
-    let persist = args.persist.then(|| PersistTarget { paths: &paths, settings: &args.settings, supervised });
+    let persist = args.persist.then_some(PersistTarget { paths: &paths, settings: &args.settings, supervised });
     send_reconfigure(address, key.trim_end(), &settings, opts.json, persist).await
 }
 

@@ -23,9 +23,10 @@ case "$cmd" in
     start=${3:-HEAD}
     mkdir -p "$wt_root"
     if git show-ref --verify --quiet "refs/heads/$branch"; then
-      git worktree add "$wt_root/$name" "$branch"
+      git -c core.autocrlf=false worktree add "$wt_root/$name" "$branch"
     else
-      git worktree add -b "$branch" "$wt_root/$name" "$start"
+      # core.autocrlf=false: with a global autocrlf=true (Windows Git) the checkout would turn the sealed PTX and the scripts into CRLF
+      git -c core.autocrlf=false worktree add -b "$branch" "$wt_root/$name" "$start"
     fi
     echo "worktree: $wt_root/$name ($branch)"
     ;;

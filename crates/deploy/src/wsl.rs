@@ -26,8 +26,10 @@ pub fn decode_console_text(bytes: &[u8]) -> String {
         && (bytes[..2] == [0xff, 0xfe] || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0));
     if utf16 {
         let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
             .collect();
         let text = String::from_utf16_lossy(&units);
         return text.trim_start_matches('\u{feff}').to_owned();

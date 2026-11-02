@@ -18,3 +18,11 @@ deploy/rust-runtime/** text eol=lf
 
 # The embedded expert profile is pinned by SHA-256 in the sources: the bytes in the working tree must be the bytes in the index on every platform.
 crates/deploy/data/expert-profile.bin -text binary
+
+# CI entry points run on Linux runners: LF whatever the checkout host's autocrlf says (docs/ci-audit.md).
+scripts/ci/** text eol=lf
+scripts/check-local.sh text eol=lf
+scripts/check-ci-coverage.py text eol=lf
+scripts/install-pinned-rustup.sh text eol=lf
+scripts/test-cuda-fixed-ptx.sh text eol=lf
+.github/workflows/*.yml text eol=lf

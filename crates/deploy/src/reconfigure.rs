@@ -1095,7 +1095,7 @@ mod tests {
     fn the_effective_summary_names_the_numbers_in_force() {
         let summary = effective(&server_config());
         // the 5090 profile ships 32819404800 bytes (31,299 MiB, "31,300 MiB" in the slots-footprint notes), the budget the dense-slab slot gain needs
-        assert_eq!(summary["gpu_budget_gib"], 32819404800_u64 as f64 / (1u64 << 30) as f64);
+        assert_eq!(summary["gpu_budget_gib"], 32819404800_f64 / (1u64 << 30) as f64);
         assert_eq!(summary["preset"], "dedicated");
         assert_eq!(summary["context_tokens"], 262144);
         assert_eq!(summary["cpu_workers"], 15);

@@ -31,7 +31,8 @@ jobs:
       - name: Lints
         run: cargo clippy --locked --manifest-path desktop-core/Cargo.toml --all-targets -- -D warnings
       - name: Hardware smoke (no inference)
-        run: cargo run --locked --manifest-path desktop-core/Cargo.toml -- hardware
+        # desktop-core ships six binaries and no default-run: name the one this smoke test runs
+        run: cargo run --locked --manifest-path desktop-core/Cargo.toml --bin strata-desktop -- hardware
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'

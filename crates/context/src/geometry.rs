@@ -154,7 +154,9 @@ impl QsaGeometry {
         let pages = if resident_cells == 0 {
             self.pages()
         } else {
-            resident_cells.max(KV_RESIDENT_MIN_CELLS).div_ceil(PAGE_CELLS)
+            resident_cells
+                .max(KV_RESIDENT_MIN_CELLS)
+                .div_ceil(PAGE_CELLS)
         };
         if pages < RESOLVE_BLOCK {
             return Err(GeometryError::Resident(resident_cells));
@@ -166,7 +168,10 @@ impl QsaGeometry {
     pub fn resident_bytes_with(self, slots: usize, map_bytes: usize) -> R<usize> {
         let runs = resident_runs(slots)?;
         add(
-            add(add(add(runs[0], runs[1])?, add(runs[2], runs[3])?)?, self.page_table_bytes())?,
+            add(
+                add(add(runs[0], runs[1])?, add(runs[2], runs[3])?)?,
+                self.page_table_bytes(),
+            )?,
             map_bytes,
         )
     }
@@ -215,7 +220,8 @@ impl QsaGeometry {
     /// [`KvStreamFootprint`] of this context with `--kv-resident resident_cells`.
     pub fn kv_stream_footprint(self, resident_cells: usize) -> R<KvStreamFootprint> {
         let resident_pages = self.resident_pages_for(resident_cells)?;
-        let layer_vram_bytes = self.resident_bytes_with(resident_pages, stream_map_bytes(resident_pages)?)?;
+        let layer_vram_bytes =
+            self.resident_bytes_with(resident_pages, stream_map_bytes(resident_pages)?)?;
         Ok(KvStreamFootprint {
             cells: self.cells,
             resident_cells,
@@ -306,7 +312,10 @@ mod tests {
     #[test]
     fn resident_window_follows_kv_plan_and_reproduces_the_frozen_pool_at_the_default() {
         let g = QsaGeometry::TRAINED;
-        assert_eq!(g.resident_pages_for(KV_RESIDENT_DEFAULT_CELLS), Ok(RESIDENT_PAGES));
+        assert_eq!(
+            g.resident_pages_for(KV_RESIDENT_DEFAULT_CELLS),
+            Ok(RESIDENT_PAGES)
+        );
         assert_eq!(resident_runs(RESIDENT_PAGES), Ok(RESIDENT_RUNS));
         assert_eq!(stream_map_bytes(RESIDENT_PAGES), Ok(163_904));
         assert_eq!(
@@ -351,7 +360,10 @@ mod tests {
         // the smallest window frees 12 x 3072 pages x 4224 B of VRAM for expert slots
         let small = QsaGeometry::TRAINED.kv_stream_footprint(20_480).unwrap();
         assert_eq!(f.vram_bytes - small.vram_bytes, 12 * 3072 * (4224 + 20));
-        assert!(f.to_string().starts_with("kv int8 context=262144 resident=32768 cells (8192 pages/layer)"));
+        assert!(
+            f.to_string()
+                .starts_with("kv int8 context=262144 resident=32768 cells (8192 pages/layer)")
+        );
     }
 
     #[test]

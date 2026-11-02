@@ -363,13 +363,14 @@ impl Fast {
     /// The linked-list and heap form for long pieces (the same merge order: lowest rank first, leftmost on ties).
     fn merge_long(&self, parts: &mut Vec<u32>) {
         use std::{cmp::Reverse, collections::BinaryHeap};
+        type MergeQueue = BinaryHeap<Reverse<(u32, u32, u32, u32, u32)>>;
         let n = parts.len();
         let mut next: Vec<usize> = (1..=n).collect();
         let mut prev: Vec<isize> = (0..n as isize).map(|i| i - 1).collect();
         let mut alive = vec![true; n];
         let mut version = vec![0u32; n];
-        let mut queue: BinaryHeap<Reverse<(u32, u32, u32, u32, u32)>> = BinaryHeap::new();
-        let push = |queue: &mut BinaryHeap<Reverse<(u32, u32, u32, u32, u32)>>,
+        let mut queue: MergeQueue = BinaryHeap::new();
+        let push = |queue: &mut MergeQueue,
                     parts: &[u32],
                     next: &[usize],
                     version: &[u32],
