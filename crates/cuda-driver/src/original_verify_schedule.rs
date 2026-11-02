@@ -50,9 +50,22 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  }
  pub fn record_commit(&mut self,resources:R,mut record_extra:impl FnMut(&mut OriginalCapture<'_, 'ctx>,&mut R,usize)->Result<()>)->Result<()>{
   if self.failed||self.active||self.commit.is_some(){return Err(Error::InvalidQwenShape)}self.record_keys(&resources)?;
+  // sm_120 only: the fused kernels have no sm_86 companion (ptx-sm86/MANIFEST.json), another card keeps the Original's commit graph
+  let fused_commit=crate::original_verify::draft::fused_commit()&&resources.verifier_journal().window_device_attribute(crate::original_verify::gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?==12;
+  if fused_commit{resources.verifier_journal().load_draft_commit_asset()?;}
   let stream=self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
   self.commit=Some(stream.capture_owned(OriginalCapturePolicy::VerifierCommit,resources,|capture,r|{
    r.verifier_journal().capture_commit_begin(capture)?;let mut gi=0;let mut qi=0;
+   // draft-round: the layers are independent; one launch per kind (GDN, QSA) instead of 182 nodes. A QSA with retained angle tables keeps its per-layer commit.
+   if fused_commit{
+    r.verifier_journal().capture_commit_gdn_fused(capture)?;
+    if r.verifier_qsa().capture_commit_fused(r.verifier_journal(),capture)?{
+     for layer in (3..48).step_by(4){record_extra(capture,r,layer)?;}
+     if r.verifier_journal().ple.is_some(){r.verifier_journal().capture_ple_commit(capture)?;}return Ok(())
+    }
+    for layer in 0..48{if layer%4==3{r.verifier_qsa().capture_commit_layer(r.verifier_journal(),capture,qi)?;record_extra(capture,r,layer)?;qi+=1}}
+    if r.verifier_journal().ple.is_some(){r.verifier_journal().capture_ple_commit(capture)?;}return Ok(())
+   }
    for layer in 0..48{if layer%4==3{r.verifier_qsa().capture_commit_layer(r.verifier_journal(),capture,qi)?;record_extra(capture,r,layer)?;qi+=1}else{r.verifier_journal().capture_commit_layer(capture,gi)?;gi+=1}}
    if r.verifier_journal().ple.is_some(){r.verifier_journal().capture_ple_commit(capture)?;}Ok(())
   })?);if crate::host_profile::enabled(){eprintln!("DBG graph commit nodes={:?}",self.commit.as_ref().and_then(|g|g.nodes()));}Ok(())

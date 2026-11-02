@@ -16,6 +16,7 @@
 #[path="original_verify_window_moe.rs"] pub(crate) mod moe;
 #[path="original_verify_window_chain.rs"] pub(crate) mod chain;
 #[path="original_verify_window_sm120.rs"] pub(crate) mod sm120;
+#[path="original_verify_window_draft.rs"] pub(crate) mod draft;
 #[path="original_verify_window_planner.rs"] pub(crate) mod planner;
 #[cfg(test)] #[path="original_verify_window_gpu.rs"] mod window_gpu;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
@@ -338,6 +339,26 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
    command("verify_gdn_conv_commit_kernel",[40,1,1],[256,1,1],vec![Arg::Address(self.canonical.span(i,true)?),Arg::Address(qkv),Arg::I32(10240),Arg::Address(commit)])?,
    command("verify_gdn_step_norm_multi_kernel",[48,1,1],[128,4,1],vec![Arg::Address(self.canonical.span(i,false)?),Arg::Address(h),Arg::I32(10240),Arg::Address(gate),Arg::Address(beta),Arg::Address(self.physical.span("z",0,g.max_t*6144*4)?),Arg::Address(admit(self.physical.context,self.weights[i].norm,128*4)?),Arg::F32(EPS),Arg::Address(self.physical.span("y_dummy",0,g.max_t*6144*4)?),Arg::I32(16),Arg::I32(48),Arg::I32(g.max_t as i32),Arg::Address(commit),Arg::I32(0)])?
   ])
+ }
+ /// Load the sealed `draft_commit.ptx` module before the commit graph is captured (module loading is not capturable).
+ pub(crate) fn load_draft_commit_asset(&self)->Result<()>{self.physical.ensure_window_assets(&[&draft::DRAFT_COMMIT,&draft::DRAFT_COMMIT_QSA])}
+ /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the 36 GDN layers' conv history commit and recurrence replay of `capture_commit_layer` in ONE launch
+ /// (`draft_commit_gdn_layers`: grid (48 heads + 20 conv blocks, 36 layers)). The per-layer operands are affine in the layer (checked against the per-layer spans below).
+ pub(crate) fn capture_commit_gdn_fused(&self,capture:&mut OriginalCapture<'_, 'ctx>)->Result<()>{
+  self.validate_context(self.physical.context)?;let g=self.physical.layout.geometry;let t=g.max_t;
+  let commit=self.physical.span("commit",0,(t+2)*4)?;
+  let state0=self.canonical.span(0,false)?;let hist0=self.canonical.span(0,true)?;
+  let rows=t*10240*4;let small=t*48*4;
+  let qkv=self.physical.span("qkv_L",0,rows)?;let h=self.physical.span("h_L",0,rows)?;let gate=self.physical.span("gate_L",0,small)?;let beta=self.physical.span("beta_L",0,small)?;
+  // affine layout: layer i of every operand is base + i * stride (the per-layer spans `capture_commit_layer` binds)
+  for i in [1usize,17,35]{
+   if self.canonical.span(i,false)?!=state0+(i*LAYER_BYTES)as u64||self.canonical.span(i,true)?!=hist0+(i*LAYER_BYTES)as u64
+    ||self.physical.span("qkv_L",i*rows,rows)?!=qkv+(i*rows)as u64||self.physical.span("h_L",i*rows,rows)?!=h+(i*rows)as u64
+    ||self.physical.span("gate_L",i*small,small)?!=gate+(i*small)as u64||self.physical.span("beta_L",i*small,small)?!=beta+(i*small)as u64{return Err(Error::InvalidQwenShape)}
+  }
+  if hist0<state0||(hist0-state0)as usize!=STATE_WORDS*4{return Err(Error::InvalidQwenShape)}
+  self.submit_launches(capture,vec![kernels::Launch::new(&draft::DRAFT_COMMIT,draft::E_GDN,[48+20,36,1],[128,4,1],0,
+   vec![kernels::A::Words(vec![state0,LAYER_BYTES as u64,(STATE_WORDS*4)as u64,qkv,h,gate,beta,commit,t as u64])])?])
  }
  /// Retain the actual PLE history after each chronological row, before its
  /// subsequent overwrite. Only the actual producer's capture calls this.
