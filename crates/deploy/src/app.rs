@@ -14,6 +14,23 @@ pub fn env_var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
+/// What `leleka version` prints: the first line stays `leleka VERSION` (scripts parse it); the rest is the build identity embedded by
+/// `build.rs` (docs/release/5090-v0.1-checklist.md, section 3).
+pub fn version_text() -> String {
+    format!(
+        "leleka {}
+commit       {} ({})
+strata pin   {} (upstream commit of docs/upstream.md at build time)
+built for    {}, {} profile",
+        env!("CARGO_PKG_VERSION"),
+        env!("LELEKA_BUILD_COMMIT"),
+        env!("LELEKA_BUILD_TREE"),
+        env!("LELEKA_BUILD_STRATA_PIN"),
+        env!("LELEKA_BUILD_TARGET"),
+        env!("LELEKA_BUILD_PROFILE"),
+    )
+}
+
 fn is_root() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -73,7 +90,7 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
             0
         }
         Command::Version => {
-            println!("leleka {}", env!("CARGO_PKG_VERSION"));
+            println!("{}", version_text());
             0
         }
         Command::Profiles(None) => {
@@ -907,6 +924,22 @@ pub async fn stop_foreground(paths: &crate::layout::Paths) -> i32 {
     }
     eprintln!("leleka: the supervisor is still draining after 120 s; check `leleka status`");
     1
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::version_text;
+
+    #[test]
+    fn the_version_names_the_commit_and_the_strata_pin_and_keeps_the_first_line() {
+        let text = version_text();
+        assert_eq!(text.lines().next(), Some(concat!("leleka ", env!("CARGO_PKG_VERSION"))));
+        let pin = env!("LELEKA_BUILD_STRATA_PIN");
+        // docs/upstream.md is in the repository this crate is built from; an exported tree without it reports `unknown`.
+        assert!(pin == "unknown" || (pin.len() == 40 && pin.bytes().all(|b| b.is_ascii_hexdigit())), "{pin}");
+        assert!(text.contains(env!("LELEKA_BUILD_COMMIT")), "{text}");
+        assert!(["clean", "dirty", "unknown"].contains(&env!("LELEKA_BUILD_TREE")));
+    }
 }
 
 #[cfg(test)]
