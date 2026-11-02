@@ -218,7 +218,25 @@ engine slot, so run it when you are away. `soak-result.json` and `events.jsonl` 
 
 ## 9. What was run, what happened
 
-(filled in after the GPU run; see the end of this file)
+**Done without the GPU (laptop and server, 2026-11-02):**
+
+* Cold read of the whole 51.5 GiB KAR file with the new reader: 153 s and 160 s; its block-digest chain `2ad20b40e676...a5a884` equals an independent plain sequential pass in Python
+  (`whole-digest-python.out`, 7 min), so the copy is bit-exact for the whole file. `leleka seal-probe` (the service's own memfd copy) on two real files: `dense.bin` (1.5 GB) and
+  `experts.bin` (0.7 GB), both read strategies, SHA-256 of memfd == SHA-256 of file (IDENTICAL).
+* `leleka-deploy`: 136 unit tests; e2e with the fake runtime: hang kill and restart, backoff and give-up, log rotation, killed API/gateway restarted in place, `verify --quick`, the existing lifecycle tests.
+  Six e2e tests fail on this laptop exactly as on the base commit (environment: real GPU, a stale 3080 profile assertion).
+* `soak.py` against the fake service (`test_soak.py`): passes.
+* `systemd-analyze verify` (unprivileged) of `leleka.service` on the server: only "command not executable" because the prefix is not installed yet.
+
+**Queued on the GPU, NOT run when this was written** (holder queue `~/work/gpu-runs/holder2/jobs/`, FIFO behind the window-policy job `wp-rp2`):
+
+* `unattended-id.sh` -> `/data/leleka-e2e/unattended/id-1/` : replay identity gate (legacy bank read vs the new read, one test binary): the verdict lines of `q_pair`
+  and `draftround-idcmp.py` at the end of `unattended-id.log` must read all rows identical.
+* `unattended-soak.sh` -> `/data/leleka-e2e/unattended/soak-run-1/` (`job.log`, `soak/soak-result.json`): seal-probe, `leleka up` from nothing, cold-load A/B
+  (the `leleka-load-time ... expert_bank_admission` laps with `LELEKA_LOAD_READ=legacy` against the default), then 90 minutes of soak with the eight faults.
+  Read `soak/soak-result.json` (`criteria`, `faults`). What recovered and what did not is whatever that file says; nothing is claimed here before it exists.
+
+Until those two logs exist, the engine-side identity and the end-to-end recovery of the real stack are unverified.
 
 ## 10. Open items
 
