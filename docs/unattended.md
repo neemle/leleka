@@ -130,6 +130,12 @@ every number carries the other traffic; `bulk_read_bench`, `/data/leleka-e2e/una
 | the recorded holder after a reboot | 27 | 2003.8 s |
 | 8 threads x 32 MiB buffered (old `sealed.rs`), sharing the drive | 240 | 3.8 min |
 
+**Risk and lever.** This host's root NVMe has stopped answering for minutes before (`server-hang-autoreboot.sh`; `kernel.hung_task_panic=1`,
+timeout 120 s). A deeper queue raises the bytes in flight (32 threads x 8 MiB = 256 MiB; at the worst rate seen, 8 MB/s, a block waits about
+30 s, well under 120 s). `dmesg` (read only, `sudo -n dmesg`) showed no NVMe timeout or abort during any of the cold-read tests of this work
+(about 700 GB read, boot 06:07 to 20:26). If a timeout ever shows during a load, lower the depth without a rebuild: `LELEKA_LOAD_THREADS=8`
+in `STATE/runtime.env` (the supervisor passes its environment on) and restart the unit.
+
 The drive's speed varies up to 10x between regions and moments whatever the strategy (the same config measured 113 and 1133 MB/s), so the
 multi-thread strategies are not told apart by the 4x7 matrix in the commit message; all beat one thread; `direct` is the default because it
 leaves the cache alone. **Target < 5 min: met for the archive copy (2.6 min).** The engine's own load (verify stamps, bank copy, CUDA setup)
