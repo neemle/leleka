@@ -33,7 +33,8 @@
   "leleka-npu-service",
   "leleka-gptoss-npu",
   "leleka-npu-worker",
-  "leleka-gpu-npu-worker"
+  "leleka-gpu-npu-worker",
+  "leleka-obs"
  ],
  "typechecked": [],
  "exempt": {

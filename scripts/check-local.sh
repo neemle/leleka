@@ -160,7 +160,7 @@ product_path() {
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cpu-kernels -p leleka-cpu-sys -p leleka-cpu-worker -p leleka-gguf \
     -p leleka-gptoss -p leleka-gptoss-igpu -p leleka-harmony -p leleka-igpu -p leleka-kar-codec -p leleka-igpu-worker \
     -p leleka-shm -p leleka-openvino -p leleka-npu-service -p leleka-gptoss-npu -p leleka-npu-worker \
-    -p leleka-gpu-npu-worker -p leleka-model-format
+    -p leleka-gpu-npu-worker -p leleka-model-format -p leleka-obs
   echo "== product: rustfmt and Clippy on the shipped crates"
   # Clean today, so they are hard gates: the control plane, the desktop-core binaries and the runtime client for rustfmt; these plus the
   # memory governor and the deploy tool for Clippy (-D warnings).
