@@ -315,6 +315,10 @@ mod runner {
                     sm_clock_mhz: s.sm_clock_mhz,
                     temp_c: s.temp_c,
                     name: s.name,
+                    mem_clock_mhz: s.mem_clock_mhz,
+                    pcie_tx_kb_s: s.pcie_tx_kb_s,
+                    pcie_rx_kb_s: s.pcie_rx_kb_s,
+                    throttle_reasons: s.throttle_reasons,
                 })
             })),
             None => leleka_memory::smi::probe(ordinal),
@@ -485,6 +489,45 @@ mod runner {
             Admission::Context => exhausted("prompt and output exceed configured context"),
             _ => invalid("unsupported generation request"),
         }
+    }
+
+    /// The expert tier's counters after the previous request, to turn the stack-lifetime figures into a request's share.
+    static PREVIOUS_TIER: std::sync::Mutex<Option<leleka_memory::telemetry::TierCounters>> = std::sync::Mutex::new(None);
+
+    /// The engine's one structured line per finished request (`engine.log`), keyed by the id the API gave the request, so
+    /// `leleka logs --request ID` can join it with the API's record: tokens, the speculative loop (tokens committed per
+    /// verified round), the expert tier's share served from VRAM / over PCIe / by the CPU for this request alone.
+    fn log_request_end(
+        request_id: &str,
+        usage: &Usage,
+        prefill_ms: f64,
+        decode_ms: f64,
+        produced: u64,
+        rounds: u64,
+        tier: Option<leleka_memory::telemetry::TierCounters>,
+    ) {
+        let shares = tier.map(|now| {
+            let mut previous = PREVIOUS_TIER.lock().unwrap_or_else(|p| p.into_inner());
+            let shares = leleka_memory::telemetry::tier_shares(previous.as_ref(), &now);
+            *previous = Some(now);
+            shares
+        });
+        leleka_obs::emit_always(
+            leleka_obs::Level::Info,
+            "engine",
+            "request",
+            &leleka_memory::telemetry::request_line_fields(&leleka_memory::telemetry::RequestLine {
+                request_id,
+                input_tokens: usage.input_tokens,
+                reused_tokens: usage.reused_input_tokens,
+                output_tokens: usage.output_tokens,
+                prefill_ms,
+                decode_ms,
+                produced,
+                rounds,
+                shares,
+            }),
+        );
     }
 
     /// `LELEKA_CAPTURE_DIR`: keep the prompt ids and the generated ids of every completed request for offline replay
@@ -665,18 +708,28 @@ mod runner {
         };
         let (prompt_ms, decode_ms) = stack.last_timing();
         leleka_memory::telemetry::request_finished(usage.input_tokens, usage.reused_input_tokens, usage.output_tokens, prompt_ms, decode_ms);
+        let tier_stats = stack.expert_tier_stats();
+        let tier = tier_stats.map(|s| leleka_memory::telemetry::TierCounters {
+            groups: s.groups,
+            vram_entries: s.vram_entries,
+            pcie_entries: s.pcie_entries,
+            cpu_entries: s.cpu_entries,
+            adaptations: s.adaptations,
+            swaps: s.swaps,
+        });
+        leleka_memory::telemetry::request_detail(&request.request_id, outcome.rounds as u64, tier);
         emit_event(sink, &cancelled, GenerationEvent::Usage(usage.clone()))?;
-        {
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stderr().lock(),
+        log_request_end(&request.request_id, &usage, prompt_ms, decode_ms, outcome.produced as u64, outcome.rounds as u64, tier);
+        if leleka_obs::settings().legacy {
+            // the exact lines scripts/e2e/analyze_session.py parses
+            leleka_obs::legacy_line(&format!(
                 "leleka-serve request outcome=completed produced={} rounds={} reused={}",
                 outcome.produced,
                 outcome.rounds,
                 stack.reused_tokens()
-            );
-            if let Some(stats) = stack.expert_tier_stats() {
-                let _ = writeln!(std::io::stderr().lock(), "leleka-serve {}", stats.describe());
+            ));
+            if let Some(stats) = tier_stats {
+                leleka_obs::legacy_line(&format!("leleka-serve {}", stats.describe()));
             }
         }
         if cancelled() {

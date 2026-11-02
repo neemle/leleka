@@ -34,6 +34,9 @@ const fn counter(name: &'static str, help: &'static str, from: &'static str, sca
 const fn gauge(name: &'static str, help: &'static str, from: &'static str, scale: f64) -> Series {
     Series { name, kind: Kind::Gauge, help, from, scale, label: None }
 }
+const fn labelled_counter(name: &'static str, help: &'static str, from: &'static str, label: (&'static str, &'static str)) -> Series {
+    Series { name, kind: Kind::Counter, help, from, scale: 1.0, label: Some(label) }
+}
 const fn labelled(name: &'static str, help: &'static str, from: &'static str, label: (&'static str, &'static str)) -> Series {
     Series { name, kind: Kind::Gauge, help, from, scale: 1.0, label: Some(label) }
 }
@@ -81,6 +84,24 @@ const SERIES: &[Series] = &[
     labelled("leleka_prefill_tokens_per_second", "Prefill throughput over newly read tokens.", "/telemetry/throughput/prefill_tok_s_last", ("window", "last")),
     labelled("leleka_prefill_tokens_per_second", "Prefill throughput over newly read tokens.", "/hardware/prefill_tok_s_mean", ("window", "average")),
     labelled("leleka_prefill_tokens_per_second", "Prefill throughput over newly read tokens.", "/telemetry/throughput/prefill_tok_s_lifetime", ("window", "lifetime")),
+    gauge("leleka_gpu_memory_clock_megahertz", "GPU memory clock.", "/telemetry/gpu/mem_clock_mhz", 1.0),
+    gauge("leleka_gpu_pcie_receive_bytes_per_second", "PCIe traffic into the GPU over the last sampling window.", "/telemetry/gpu/pcie_rx_kb_s", 1024.0),
+    gauge("leleka_gpu_pcie_transmit_bytes_per_second", "PCIe traffic out of the GPU over the last sampling window.", "/telemetry/gpu/pcie_tx_kb_s", 1024.0),
+    gauge("leleka_gpu_throttle_reasons", "NVML clocks-throttle-reasons bit mask (0: the clocks are not held down).", "/telemetry/gpu/throttle_reasons", 1.0),
+    gauge("leleka_engine_uptime_seconds", "Seconds since the engine process started.", "/telemetry/uptime_s", 1.0),
+    gauge("leleka_api_uptime_seconds", "Seconds since this API process started.", "/api_uptime_s", 1.0),
+    gauge("leleka_service_uptime_seconds", "Seconds since the supervisor started.", "/supervisor/uptime_s", 1.0),
+    counter("leleka_engine_restarts_total", "Engine restarts by the supervisor since the service started (crash, hang, failed restart).", "/supervisor/restarts_total", 1.0),
+    counter("leleka_spec_rounds_total", "Speculative verify rounds the engine ran.", "/telemetry/spec/rounds", 1.0),
+    counter("leleka_spec_tokens_total", "Tokens those rounds committed.", "/telemetry/spec/tokens", 1.0),
+    gauge("leleka_spec_tokens_per_round", "Committed tokens per verify round, lifetime (1 means drafting gains nothing).", "/telemetry/spec/tokens_per_round", 1.0),
+    labelled_counter("leleka_expert_tier_entries_total", "Expert entries served, by where they were found.", "/telemetry/expert_tier/vram_entries", ("tier", "vram")),
+    labelled_counter("leleka_expert_tier_entries_total", "Expert entries served, by where they were found.", "/telemetry/expert_tier/pcie_entries", ("tier", "pcie")),
+    labelled_counter("leleka_expert_tier_entries_total", "Expert entries served, by where they were found.", "/telemetry/expert_tier/cpu_entries", ("tier", "cpu")),
+    gauge("leleka_expert_tier_vram_ratio", "Share of expert entries served from the VRAM tier (the tier's hit rate).", "/telemetry/expert_tier/vram_ratio", 1.0),
+    counter("leleka_expert_tier_swaps_total", "Experts swapped in or out of the VRAM tier by adaptation.", "/telemetry/expert_tier/swaps", 1.0),
+    counter("leleka_nan_guard_healed_total", "Non-finite verify windows that a retry fixed.", "/telemetry/nan_guard/healed_windows", 1.0),
+    counter("leleka_nan_guard_unhealed_total", "Non-finite verify windows given up on.", "/telemetry/nan_guard/unhealed_windows", 1.0),
     gauge("leleka_prefix_cache_requests", "Requests the prefix cache has seen.", "/telemetry/cache/requests", 1.0),
     gauge("leleka_prefix_cache_hit_requests", "Requests that reused a checkpoint.", "/telemetry/cache/hit_requests", 1.0),
     gauge("leleka_prefix_cache_hit_ratio", "Share of requests that reused a checkpoint.", "/telemetry/cache/hit_ratio", 1.0),
@@ -90,6 +111,10 @@ const SERIES: &[Series] = &[
 
 /// The phase the engine reports, as a one-hot gauge (`idle`, `prefill`, `decode`).
 const PHASES: [&str; 3] = ["idle", "prefill", "decode"];
+
+/// NVML `nvmlClocksThrottleReason*` bits that cost speed.
+const THROTTLE_REASONS: [(u64, &str); 5] =
+    [(0x4, "sw_power_cap"), (0x8, "hw_slowdown"), (0x20, "sw_thermal"), (0x40, "hw_thermal"), (0x80, "hw_power_brake")];
 
 fn escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('\n', "\\n").replace('"', "\\\"")
@@ -138,10 +163,19 @@ pub fn render(document: &Value) -> String {
             let _ = writeln!(out, "leleka_engine_phase{{phase=\"{candidate}\"}} {}", u8::from(candidate == phase));
         }
     }
+    if let Some(mask) = document.pointer("/telemetry/gpu/throttle_reasons").and_then(Value::as_u64) {
+        // The reasons that cost speed, one-hot (the full mask is `leleka_gpu_throttle_reasons`).
+        let _ = writeln!(out, "# HELP leleka_gpu_throttled 1 while the driver holds the GPU clocks down for this reason.");
+        let _ = writeln!(out, "# TYPE leleka_gpu_throttled gauge");
+        for (bit, reason) in THROTTLE_REASONS {
+            let _ = writeln!(out, "leleka_gpu_throttled{{reason=\"{reason}\"}} {}", u8::from(mask & bit != 0));
+        }
+    }
     let _ = writeln!(out, "# HELP leleka_info The served model.");
     let _ = writeln!(out, "# TYPE leleka_info gauge");
     let model = document.get("model").and_then(Value::as_str).unwrap_or("");
     let _ = writeln!(out, "leleka_info{{model=\"{}\"}} 1", escape(model));
+    crate::request_log::render_prometheus(&mut out);
     out
 }
 
@@ -203,6 +237,44 @@ mod tests {
         assert!(text.contains("leleka_decode_tokens_per_second{window=\"average\"} 120\n"));
         assert!(text.contains("leleka_engine_phase{phase=\"decode\"} 1\n") && text.contains("leleka_engine_phase{phase=\"idle\"} 0\n"));
         assert!(text.contains("leleka_info{model=\"qwen \\\"3.8\\\"\"} 1\n"));
+    }
+
+    #[test]
+    fn engine_gauges_counters_and_throttle_reasons_are_exposed_with_fixed_labels() {
+        let mut doc = document();
+        doc["api_uptime_s"] = json!(120);
+        doc["supervisor"] = json!({"uptime_s": 86400, "restarts_total": 3});
+        doc["telemetry"]["uptime_s"] = json!(3600);
+        doc["telemetry"]["gpu"] = json!({"mem_clock_mhz": 14001, "pcie_rx_kb_s": 2048, "pcie_tx_kb_s": 1024, "throttle_reasons": 0x44});
+        doc["telemetry"]["spec"] = json!({"rounds": 100, "tokens": 320, "tokens_per_round": 3.2});
+        doc["telemetry"]["expert_tier"] = json!({"vram_entries": 900, "pcie_entries": 60, "cpu_entries": 40, "swaps": 7, "vram_ratio": 0.9});
+        let text = render(&doc);
+        for expected in [
+            "leleka_gpu_pcie_receive_bytes_per_second 2097152\n",
+            "leleka_gpu_pcie_transmit_bytes_per_second 1048576\n",
+            "leleka_gpu_memory_clock_megahertz 14001\n",
+            "# TYPE leleka_engine_restarts_total counter\nleleka_engine_restarts_total 3\n",
+            "leleka_service_uptime_seconds 86400\n",
+            "leleka_api_uptime_seconds 120\n",
+            "leleka_engine_uptime_seconds 3600\n",
+            "leleka_spec_tokens_per_round 3.2\n",
+            "leleka_expert_tier_entries_total{tier=\"vram\"} 900\n",
+            "leleka_expert_tier_entries_total{tier=\"pcie\"} 60\n",
+            "leleka_expert_tier_vram_ratio 0.9\n",
+            "leleka_gpu_throttled{reason=\"hw_thermal\"} 1\n",
+            "leleka_gpu_throttled{reason=\"sw_power_cap\"} 1\n",
+            "leleka_gpu_throttled{reason=\"hw_slowdown\"} 0\n",
+            "leleka_request_ttft_seconds_bucket{le=\"+Inf\"}",
+            "leleka_engine_lost_total ",
+        ] {
+            assert!(text.contains(expected), "{expected} missing:\n{text}");
+        }
+        // one TYPE line per metric even with three tier series
+        assert_eq!(text.matches("# TYPE leleka_expert_tier_entries_total").count(), 1);
+        // every label value comes from a fixed list, never from a request
+        for line in text.lines().filter(|l| l.contains('{') && !l.starts_with('#')) {
+            assert!(!line.contains("req-") && !line.contains("s-"), "{line}");
+        }
     }
 
     #[test]

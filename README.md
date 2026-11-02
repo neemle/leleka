@@ -40,6 +40,28 @@ CUDA integration, so this does not yet serve a model independently. The
 desktop app and the rest of the control plane remain available as migration
 source in this repository.
 
+## Observability
+
+What the service is doing, and why a request was slow or failed, is in its logs; nothing needs a debugger, and nothing leaves the machine.
+
+* **Logs.** `STATE/logs/{leleka,engine,gateway,api,requests}.log`, one JSON object per line: UTC timestamp (ms), level, component, event, flat
+  fields. The supervisor rotates them by size (`leleka.json` `logs`); a repeating event is sampled (a burst, then one line per 10 s with a
+  `suppressed` count), so a failure loop cannot fill the disk. Prompts and answers are never written; the API key and tokens are scrubbed
+  from every line. `LELEKA_LOG_LEVEL`, `LELEKA_LOG_FORMAT=json|text|legacy` and `LELEKA_LOG_DEBUG=1` (adds the length of redacted text) are
+  read by every process. A binary started by hand keeps the plain lines that `scripts/e2e` parses.
+* **One record per request** (`requests.log`, about 0.5 KB): request id (also the `x-leleka-request-id` response header), session tag,
+  dialect, model, profile, prompt / cached / output tokens, queue wait, time to first token, prefill and decode tok/s, finish reason, error
+  class, whether the engine was lost meanwhile, GPU clock, temperature and throttle reasons. The engine writes its own line for the same id
+  (tokens per speculative round, expert-tier share served from VRAM / PCIe / CPU).
+* **Commands.** `leleka logs --tail 100 --since 1h --level warn`, `leleka logs --request ID` (API and engine lines of one request, joined),
+  `leleka status` / `leleka verify --quick` (request statistics of the last quarter hour, failures), and `leleka report`: a sanitized support
+  bundle (versions, commit, Strata pin, profile, expert tier ON/OFF with digest, hardware, service health, request statistics, the last 50
+  request records, recent warnings) in one JSON file. `report` shows what it would contain and writes only with `--yes`; you attach the file
+  yourself. See `leleka --help`.
+* **Metrics.** `GET /metrics?format=prometheus`: request counters by endpoint and outcome, histograms (time to first token, duration, queue wait,
+  tokens, tok/s), engine restarts and uptime, queue depth, VRAM and host memory, GPU clocks / temperature / power / throttle reasons, PCIe
+  MB/s, speculative tokens per round, expert-tier entries by tier. Every label value comes from a fixed list.
+
 ## Development
 
 Run the Rust workspace tests and lint:

@@ -200,11 +200,23 @@ struct Log {
 }
 
 impl Log {
+    /// A free-text note of the supervisor (the text is the message of a `msg` event).
     fn line(&self, message: &str) {
-        let line = format!("{} leleka: {message}\n", format_utc(unix_now()));
-        let _ = std::io::stderr().write_all(line.as_bytes());
+        self.event(leleka_obs::Level::Info, "msg", &[("msg", message.into())]);
+    }
+
+    /// One structured event: JSON in `leleka.log`, and on standard error (the journal, or the terminal as key=value text).
+    /// Lifecycle events are rare by nature, so they are not sampled.
+    fn event(&self, level: leleka_obs::Level, ev: &str, fields: &[leleka_obs::Field<'_>]) {
+        let now = leleka_obs::now_ms();
+        let file_format = leleka_obs::Settings { min_level: leleka_obs::Level::Debug, format: leleka_obs::Format::Json, debug: false, legacy: false };
+        let file_line = leleka_obs::format_line(&file_format, now, level, "supervisor", ev, fields, 0) + "\n";
+        if level >= leleka_obs::settings().min_level {
+            let shown = leleka_obs::format_line(leleka_obs::settings(), now, level, "supervisor", ev, fields, 0) + "\n";
+            let _ = std::io::stderr().write_all(shown.as_bytes());
+        }
         if let Ok(mut file) = self.file.lock() {
-            let _ = file.write_all(line.as_bytes());
+            let _ = file.write_all(file_line.as_bytes());
         }
     }
 }
@@ -394,6 +406,11 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
         parse("engine", &config.ports.engine)?,
         parse("daemon", &config.ports.daemon)?,
     );
+    // No log line of this process or of its children may ever contain the key or a token.
+    leleka_obs::register_secret(&api_key);
+    for value in env.values() {
+        leleka_obs::register_secret(value);
+    }
     let log_file = open_log(&paths.logs().join("leleka.log")).map_err(|e| Failure {
         code: 2,
         message: format!("cannot open the log: {e}"),
@@ -433,7 +450,7 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
     let result = match outcome {
         Ok(()) | Err(Flow::Stopped) => Ok(()),
         Err(Flow::Fatal(failure)) => {
-            supervisor.log.line(&format!("fatal: {}", failure.message));
+            supervisor.log.event(leleka_obs::Level::Error, "fatal", &[("code", failure.code.into()), ("msg", failure.message.as_str().into())]);
             supervisor.set_phase(Phase::Failed, &failure.message);
             Err(failure)
         }
@@ -556,6 +573,12 @@ impl Supervisor {
 
     fn child_env(&self, command: &mut Command, extra: &BTreeMap<String, String>) {
         command.env_remove("HF_TOKEN");
+        // Observability (docs in `leleka --help`): the API writes one record per request to its own rotated file, every process logs
+        // JSON lines (their standard error is a file), and the API can read the supervisor's restart counters for /metrics.
+        command.env("LELEKA_REQUEST_LOG", self.paths.logs().join("requests.log"));
+        command.env("LELEKA_STATUS_FILE", &self.status_path);
+        command.env("LELEKA_PROFILE", &self.config.profile.name);
+        command.env("LELEKA_LOG_FORMAT", "json");
         for key in [RUNTIME_TOKEN_ENV, GATEWAY_TOKEN_ENV] {
             if let Some(value) = self.env.get(key) {
                 command.env(key, value);
@@ -846,7 +869,11 @@ impl Supervisor {
                 }
                 status = engine.wait() => {
                     let text = status.map_or_else(|e| e.to_string(), |s| s.to_string());
-                    self.log.line(&format!("engine exited ({text}); the API reports not-ready until it is back"));
+                    self.log.event(
+                        leleka_obs::Level::Warn,
+                        "engine_exit",
+                        &[("status", text.as_str().into()), ("restarts_total", self.restarts_total.into()), ("msg", "the API reports not-ready until the engine is back".into())],
+                    );
                     match self.recover_engine(&mut engine, &mut gateway, &mut ready_since, format!("the engine process exited ({text})")).await {
                         Ok(()) => watchdog.reset(),
                         Err(Flow::Stopped) => break Ok(()),
@@ -866,12 +893,12 @@ impl Supervisor {
                         watchdog::Verdict::Healthy => self.note_health("healthy"),
                         watchdog::Verdict::Suspect(why) => {
                             if self.health_note != why {
-                                self.log.line(&format!("health: {why}"));
+                                self.log.event(leleka_obs::Level::Warn, "health", &[("finding", why.as_str().into())]);
                             }
                             self.note_health(&why);
                         }
                         watchdog::Verdict::RestartApi(why) => {
-                            self.log.line(&format!("health: {why}; restarting the API"));
+                            self.log.event(leleka_obs::Level::Warn, "restart", &[("target", "api".into()), ("reason", why.as_str().into())]);
                             self.restarts_total += 1;
                             self.last_restart = Some((unix_now(), why));
                             api_since = Instant::now();
@@ -882,7 +909,7 @@ impl Supervisor {
                             }
                         }
                         watchdog::Verdict::RestartEngine(why) => {
-                            self.log.line(&format!("health: {why}; restarting the engine"));
+                            self.log.event(leleka_obs::Level::Warn, "restart", &[("target", "engine".into()), ("reason", why.as_str().into())]);
                             if let Err(flow) = self.hard_kill(&mut engine).await {
                                 break Err(flow);
                             }
@@ -900,7 +927,11 @@ impl Supervisor {
                         gateway_restarts = 0;
                     }
                     gateway_restarts += 1;
-                    self.log.line(&format!("gateway exited ({text}); restart {gateway_restarts}/3"));
+                    self.log.event(
+                        leleka_obs::Level::Warn,
+                        "gateway_exit",
+                        &[("status", text.as_str().into()), ("restart", gateway_restarts.into()), ("of", 3u32.into())],
+                    );
                     if gateway_restarts > 3 {
                         break fail(1, "the gateway keeps dying");
                     }
@@ -917,7 +948,11 @@ impl Supervisor {
                         api_restarts = 0;
                     }
                     api_restarts += 1;
-                    self.log.line(&format!("API exited ({text}); restart {api_restarts}/5"));
+                    self.log.event(
+                        leleka_obs::Level::Warn,
+                        "api_exit",
+                        &[("status", text.as_str().into()), ("restart", api_restarts.into()), ("of", 5u32.into())],
+                    );
                     if api_restarts > 5 {
                         break fail(1, "the API keeps dying");
                     }
@@ -1491,7 +1526,7 @@ impl Supervisor {
         };
         for (path, outcome) in logs::enforce(&self.paths.logs(), policy) {
             match outcome {
-                Ok(true) => self.log.line(&format!("rotated {}", path.display())),
+                Ok(true) => self.log.event(leleka_obs::Level::Info, "log_rotated", &[("file", path.display().to_string().as_str().into())]),
                 Ok(false) => {}
                 Err(error) => self.log.line(&format!("cannot rotate {}: {error}", path.display())),
             }

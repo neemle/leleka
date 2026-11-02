@@ -1328,6 +1328,11 @@ pub async fn create(
         keep,
         reasoning: reasoning_plan(&request, &state, tokenizer),
         prompt_text,
+        obs: {
+            let obs = crate::request_log::ObsHandle::current();
+            obs.set_stream(request.stream);
+            obs
+        },
     };
     if text_level_engine {
         // What the text-level engine contract cannot carry is the client's error to hear about now, not a 502 after queueing.

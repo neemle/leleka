@@ -578,7 +578,12 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let address = config.listen;
     let g = Gateway::new(config)?;
     let listener = tokio::net::TcpListener::bind(address).await?;
-    eprintln!("Strata pool listening on {}", listener.local_addr()?);
+    leleka_obs::emit_always(
+        leleka_obs::Level::Info,
+        "gateway",
+        "listening",
+        &[("addr", listener.local_addr()?.to_string().as_str().into()), ("msg", "Strata pool listening".into())],
+    );
     axum::serve(listener, g.router())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

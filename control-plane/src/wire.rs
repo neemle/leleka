@@ -65,6 +65,8 @@ pub struct Generate {
     /// is sent this text after a cheap check that the ids decode to it, instead of decoding the ids and tokenizing the result
     /// again to prove they round-trip.
     pub prompt_text: Option<std::sync::Arc<str>>,
+    /// The request's log record (`request_log`); empty outside the HTTP generation routes.
+    pub obs: crate::request_log::ObsHandle,
 }
 
 impl Generate {
@@ -327,6 +329,7 @@ mod tests {
                 keep: Default::default(),
                 reasoning: None,
                 prompt_text: None,
+                obs: Default::default(),
             };
             assert_eq!(
                 request.line().unwrap(),

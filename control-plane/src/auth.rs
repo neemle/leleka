@@ -23,6 +23,8 @@ impl ApiKey {
         if !(32..=512).contains(&value.len()) || !value.bytes().all(|b| b.is_ascii_graphic()) {
             return Err("API key requires 32..512 printable ASCII bytes without whitespace");
         }
+        // Only a digest is kept for comparison; the log layer is told the value so that no line can ever carry it.
+        leleka_obs::register_secret(value);
         Ok(Self(Sha256::digest(value.as_bytes()).into()))
     }
 

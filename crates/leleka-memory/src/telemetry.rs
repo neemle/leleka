@@ -38,6 +38,13 @@ pub struct GpuSample {
     pub temp_c: Option<u32>,
     /// Board name as the driver reports it.
     pub name: Option<String>,
+    /// Memory clock in MHz.
+    pub mem_clock_mhz: Option<u32>,
+    /// PCIe traffic of the last NVML sampling window, KiB/s (what the expert tier's PCIe leg and KV streaming cost).
+    pub pcie_tx_kb_s: Option<u32>,
+    pub pcie_rx_kb_s: Option<u32>,
+    /// NVML clocks-throttle-reasons bit mask: why the driver holds the clocks down (0: it does not).
+    pub throttle_reasons: Option<u64>,
 }
 
 type GpuProbe = Box<dyn Fn() -> Option<GpuSample> + Send + Sync>;
@@ -72,6 +79,9 @@ struct State {
     /// Last finished request.
     last_prompt_tokens: u64,
     last_reused_tokens: u64,
+    last_produced_for_spec: u64,
+    last_prefill_ms: f64,
+    last_decode_ms: f64,
     last_prefill_tok_s: Option<f64>,
     last_decode_tok_s: Option<f64>,
     prefill_ema: Option<f64>,
@@ -82,6 +92,36 @@ struct State {
     nan_healed: u64,
     nan_unhealed: u64,
     nan_last: Option<String>,
+    /// Speculative decode: verified rounds and the tokens they committed (lifetime), and the last request's own ratio.
+    spec_rounds: u64,
+    spec_tokens: u64,
+    last_request: Option<LastRequest>,
+    /// The expert tier's counters as of the last finished request (lifetime of the stack, so a delta is a request's share).
+    expert_tier: Option<TierCounters>,
+}
+
+/// What the engine knows about the request that finished last, keyed by the id the API gave it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct LastRequest {
+    pub request_id: String,
+    pub prompt_tokens: u64,
+    pub reused_tokens: u64,
+    pub produced_tokens: u64,
+    pub rounds: u64,
+    pub tokens_per_round: Option<f64>,
+    pub prefill_ms: f64,
+    pub decode_ms: f64,
+}
+
+/// Counters of the ranked VRAM expert tier: entries served from VRAM, over PCIe and by the CPU.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct TierCounters {
+    pub groups: u64,
+    pub vram_entries: u64,
+    pub pcie_entries: u64,
+    pub cpu_entries: u64,
+    pub adaptations: u64,
+    pub swaps: u64,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -176,6 +216,9 @@ pub fn request_finished(prompt_tokens: u64, reused_tokens: u64, produced: u64, p
         }
         s.last_prompt_tokens = prompt_tokens;
         s.last_reused_tokens = reused_tokens;
+        s.last_produced_for_spec = produced;
+        s.last_prefill_ms = prompt_ms;
+        s.last_decode_ms = decode_ms;
         s.context_live = prompt_tokens + produced;
         let prefilled = prompt_tokens.saturating_sub(reused_tokens);
         if prefilled > 0 && prompt_ms > 0.0 {
@@ -193,6 +236,80 @@ pub fn request_finished(prompt_tokens: u64, reused_tokens: u64, produced: u64, p
             s.decode_ema = Some(ema(s.decode_ema, rate));
         }
     });
+}
+
+/// The engine's own account of the request that just finished: its id, the rounds the speculative loop ran and the
+/// expert tier's counters (lifetime of the stack). Call after [`request_finished`].
+pub fn request_detail(request_id: &str, rounds: u64, tier: Option<TierCounters>) {
+    with_state(|s| {
+        let produced = s.last_produced_for_spec;
+        s.spec_rounds += rounds;
+        s.spec_tokens += produced;
+        s.last_request = Some(LastRequest {
+            request_id: request_id.chars().take(64).collect(),
+            prompt_tokens: s.last_prompt_tokens,
+            reused_tokens: s.last_reused_tokens,
+            produced_tokens: produced,
+            rounds,
+            tokens_per_round: (rounds > 0).then(|| (produced as f64 / rounds as f64 * 100.0).round() / 100.0),
+            prefill_ms: s.last_prefill_ms,
+            decode_ms: s.last_decode_ms,
+        });
+        if tier.is_some() {
+            s.expert_tier = tier;
+        }
+    });
+}
+
+/// The share (percent, one decimal) of expert entries served from VRAM / over PCIe / by the CPU in one request: the counters are
+/// the stack's lifetime, so it is the difference to the previous request (or all of them after a reload, when they went back).
+pub fn tier_shares(previous: Option<&TierCounters>, now: &TierCounters) -> (f64, f64, f64) {
+    let base = previous.filter(|p| now.vram_entries >= p.vram_entries && now.pcie_entries >= p.pcie_entries && now.cpu_entries >= p.cpu_entries);
+    let (v, p, c) = match base {
+        Some(b) => (now.vram_entries - b.vram_entries, now.pcie_entries - b.pcie_entries, now.cpu_entries - b.cpu_entries),
+        None => (now.vram_entries, now.pcie_entries, now.cpu_entries),
+    };
+    let all = (v + p + c).max(1) as f64;
+    let pct = |n: u64| (n as f64 * 1e3 / all).round() / 10.0;
+    (pct(v), pct(p), pct(c))
+}
+
+/// What the engine says about one finished request in its own log line.
+pub struct RequestLine<'a> {
+    pub request_id: &'a str,
+    pub input_tokens: u64,
+    pub reused_tokens: u64,
+    pub output_tokens: u64,
+    pub prefill_ms: f64,
+    pub decode_ms: f64,
+    /// Tokens the speculative rounds committed (the stop token included) and the rounds that did.
+    pub produced: u64,
+    pub rounds: u64,
+    pub shares: Option<(f64, f64, f64)>,
+}
+
+/// The fields of the engine's one structured line per request (`engine.log`), keyed by the id the API gave the request so that
+/// `leleka logs --request ID` joins it with the API's record. Pure, so its content and size are testable.
+pub fn request_line_fields<'a>(r: &RequestLine<'a>) -> Vec<leleka_obs::Field<'a>> {
+    use leleka_obs::V;
+    let fresh = r.input_tokens.saturating_sub(r.reused_tokens);
+    let rate = |tokens: u64, ms: f64| (tokens > 0 && ms > 0.0).then(|| (tokens as f64 * 1e4 / ms).round() / 10.0);
+    let mut fields: Vec<leleka_obs::Field<'a>> = vec![
+        ("rid", V::Str(r.request_id)),
+        ("ptok", r.input_tokens.into()),
+        ("ctok", r.reused_tokens.into()),
+        ("otok", r.output_tokens.into()),
+        ("rounds", r.rounds.into()),
+        ("tok_per_round", (r.rounds > 0).then(|| (r.produced as f64 * 100.0 / r.rounds as f64).round() / 100.0).into()),
+        ("pf_ms", V::Float((r.prefill_ms * 10.0).round() / 10.0)),
+        ("dec_ms", V::Float((r.decode_ms * 10.0).round() / 10.0)),
+        ("pf_tps", rate(fresh, r.prefill_ms).into()),
+        ("dec_tps", rate(r.output_tokens, r.decode_ms).into()),
+    ];
+    if let Some((vram, pcie, cpu)) = r.shares {
+        fields.extend([("tier_vram_pct", V::Float(vram)), ("tier_pcie_pct", V::Float(pcie)), ("tier_cpu_pct", V::Float(cpu))]);
+    }
+    fields
 }
 
 fn ema(previous: Option<f64>, value: f64) -> f64 {
@@ -317,6 +434,22 @@ struct LiveRequest {
     elapsed_s: f64,
 }
 
+/// Speculative decode as the operator reads it: committed tokens per verified round (1.0 would be no gain from drafting).
+#[derive(Debug, Serialize)]
+struct Spec {
+    rounds: u64,
+    tokens: u64,
+    tokens_per_round: Option<f64>,
+}
+
+/// The expert tier's lifetime counters and its VRAM share.
+#[derive(Debug, Serialize)]
+struct Tier {
+    #[serde(flatten)]
+    counters: TierCounters,
+    vram_ratio: Option<f64>,
+}
+
 #[derive(Debug, Serialize)]
 struct Document {
     version: u32,
@@ -331,6 +464,9 @@ struct Document {
     cache: Cache,
     context: Context,
     nan_guard: NanGuard,
+    spec: Spec,
+    expert_tier: Option<Tier>,
+    last_request: Option<LastRequest>,
     settings: Option<serde_json::Value>,
 }
 
@@ -411,6 +547,16 @@ fn render(state: &State, measured: &Measured) -> String {
             used_pct: ratio(state.context_live, state.context_max).map(|r| (r * 1e4).round() / 1e2),
         },
         nan_guard: NanGuard { healed_windows: state.nan_healed, unhealed_windows: state.nan_unhealed, last: state.nan_last.clone() },
+        spec: Spec {
+            rounds: state.spec_rounds,
+            tokens: state.spec_tokens,
+            tokens_per_round: (state.spec_rounds > 0).then(|| (state.spec_tokens as f64 / state.spec_rounds as f64 * 100.0).round() / 100.0),
+        },
+        expert_tier: state.expert_tier.map(|counters| Tier {
+            counters,
+            vram_ratio: ratio(counters.vram_entries, counters.vram_entries + counters.pcie_entries + counters.cpu_entries),
+        }),
+        last_request: state.last_request.clone(),
         settings: lock(&SETTINGS).clone(),
     };
     serde_json::to_string(&document).unwrap_or_default()
@@ -490,7 +636,7 @@ mod tests {
         Measured {
             now_ms: 1,
             uptime_s: 5,
-            gpu: Some(GpuSample { index: 0, util_pct: 91, mem_util_pct: 40, vram_used_mib: 30000, vram_total_mib: 32607, power_w: Some(480.0), sm_clock_mhz: Some(2900), temp_c: Some(61), name: Some("NVIDIA GeForce RTX 5090".into()) }),
+            gpu: Some(GpuSample { index: 0, util_pct: 91, mem_util_pct: 40, vram_used_mib: 30000, vram_total_mib: 32607, power_w: Some(480.0), sm_clock_mhz: Some(2900), temp_c: Some(61), name: Some("NVIDIA GeForce RTX 5090".into()), ..Default::default() }),
             meminfo: procfs::parse_meminfo("MemTotal: 125829120 kB\nMemAvailable: 70000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"),
             status: procfs::parse_status("VmRSS:\t55000000 kB\nVmPin:\t3000000 kB\n"),
             cores: 32,
@@ -528,6 +674,76 @@ mod tests {
         let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
         assert_eq!((doc["nan_guard"]["healed_windows"].as_u64(), doc["nan_guard"]["unhealed_windows"].as_u64()), (Some(2), Some(1)));
         assert_eq!(doc["nan_guard"]["last"], "unhealed: position 8000, 4 rows, retry 2 of 2: NonFinite");
+        *lock(&STATE) = None;
+    }
+
+    #[test]
+    fn the_engine_line_carries_the_figures_of_one_request_and_stays_small() {
+        use leleka_obs::{Format, Level, Settings};
+        let json = Settings { min_level: Level::Info, format: Format::Json, debug: false, legacy: false };
+        let line = |r: &RequestLine<'_>| format_line_for_test(&json, r);
+        fn format_line_for_test(json: &Settings, r: &RequestLine<'_>) -> String {
+            leleka_obs::format_line(json, 1_793_613_072_345, Level::Info, "engine", "request", &request_line_fields(r), 0)
+        }
+        let full = RequestLine {
+            request_id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+            input_tokens: 182_341,
+            reused_tokens: 181_900,
+            output_tokens: 412,
+            prefill_ms: 912.34,
+            decode_ms: 5_760.0,
+            produced: 412,
+            rounds: 131,
+            shares: Some((91.4, 5.1, 3.5)),
+        };
+        let text = line(&full);
+        for expected in ["\"comp\":\"engine\"", "\"rid\":\"0b1c2d3e", "\"rounds\":131", "\"tok_per_round\":3.15", "\"dec_tps\":71.5", "\"tier_vram_pct\":91.4"] {
+            assert!(text.contains(expected), "{expected} missing: {text}");
+        }
+        assert!(text.len() < 512, "{} bytes: {text}", text.len());
+        eprintln!("ENGINE-LINE-BYTES {} {text}", text.len());
+        // without the expert tier the three shares are left out; an idle request has no rates
+        let idle = line(&RequestLine { request_id: "r", input_tokens: 0, reused_tokens: 0, output_tokens: 0, prefill_ms: 0.0, decode_ms: 0.0, produced: 0, rounds: 0, shares: None });
+        assert!(!idle.contains("tier_") && idle.contains("\"tok_per_round\":null"), "{idle}");
+    }
+
+    #[test]
+    fn the_tier_share_of_a_request_is_the_difference_to_the_previous_one() {
+        let first = TierCounters { vram_entries: 900, pcie_entries: 60, cpu_entries: 40, ..Default::default() };
+        assert_eq!(tier_shares(None, &first), (90.0, 6.0, 4.0));
+        let second = TierCounters { vram_entries: 1_500, pcie_entries: 160, cpu_entries: 40, ..Default::default() };
+        // 600 / 100 / 0 more entries
+        let (v, p, c) = tier_shares(Some(&first), &second);
+        assert!((v - 85.7).abs() < 1e-9 && (p - 14.3).abs() < 1e-9 && c == 0.0, "{v} {p} {c}");
+        // counters that went back (the stack was reopened) are taken as they are
+        assert_eq!(tier_shares(Some(&second), &first), (90.0, 6.0, 4.0));
+    }
+
+    #[test]
+    fn the_engine_reports_the_speculative_loop_and_the_expert_tier_per_request() {
+        let _serial = lock(&SERIAL);
+        *lock(&STATE) = None;
+        let first: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
+        assert!(first["last_request"].is_null() && first["expert_tier"].is_null());
+        assert_eq!(first["spec"]["rounds"], 0);
+        assert!(first["spec"]["tokens_per_round"].is_null());
+        request_started(1000);
+        tokens_delivered(300);
+        request_finished(1000, 400, 300, 600.0, 3000.0);
+        request_detail("req-1", 100, Some(TierCounters { groups: 40, vram_entries: 900, pcie_entries: 60, cpu_entries: 40, adaptations: 2, swaps: 7 }));
+        request_started(1000);
+        request_finished(1000, 0, 100, 1200.0, 1000.0);
+        request_detail("req-2", 50, None);
+        let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
+        assert_eq!(doc["spec"]["rounds"], 150);
+        assert_eq!(doc["spec"]["tokens"], 400);
+        assert_eq!(doc["spec"]["tokens_per_round"], 2.67);
+        assert_eq!(doc["last_request"]["request_id"], "req-2");
+        assert_eq!(doc["last_request"]["tokens_per_round"], 2.0);
+        assert_eq!(doc["last_request"]["rounds"], 50);
+        // a request without tier counters keeps the last known ones
+        assert_eq!(doc["expert_tier"]["vram_entries"], 900);
+        assert_eq!(doc["expert_tier"]["vram_ratio"], 0.9);
         *lock(&STATE) = None;
     }
 

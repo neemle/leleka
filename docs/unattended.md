@@ -169,7 +169,9 @@ host already has `server-hang-autoreboot.sh`); GPU or driver faults that corrupt
 * `leleka.json` `logs: {limit_mib, keep}` changes the bound. The status file reports `log_bytes`.
 * systemd: `LimitCORE=0` (no 100 GB core dump on the root NVMe), journal rate limit 1000 messages / 30 s for the unit.
 * No request capture, transcript or response history is written by default (`api_monitor` is off; `history` is memory only).
-* Per-request telemetry stays in memory.
+* Per-request telemetry: `history` stays in memory, and since `claude/observability` each request also leaves one numbers-only JSON line in
+  `requests.log` (about 0.5 KB; no prompt, no output, no key; same rotation), the engine one line of its own for the same request id, and
+  every process logs JSON lines under `leleka run`. `leleka logs`, `leleka report` and the README section "Observability" describe them.
 
 ## 7. Security defaults
 

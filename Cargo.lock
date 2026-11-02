@@ -1303,6 +1303,7 @@ dependencies = [
  "hex",
  "leleka-memory",
  "leleka-model-format",
+ "leleka-obs",
  "rustix",
  "serde",
  "serde_json",
@@ -1416,6 +1417,7 @@ dependencies = [
 name = "leleka-memory"
 version = "0.1.0"
 dependencies = [
+ "leleka-obs",
  "libc",
  "serde",
  "serde_json",
@@ -1461,6 +1463,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-obs"
+version = "0.1.0"
+
+[[package]]
 name = "leleka-offline-tools"
 version = "0.1.0"
 dependencies = [
@@ -1496,6 +1502,7 @@ dependencies = [
  "leleka-memory",
  "leleka-model-format",
  "leleka-native-cpu-expert",
+ "leleka-obs",
  "leleka-quant-core",
  "leleka-sampler-ref",
  "leleka-tokenizer",
@@ -1513,6 +1520,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "leleka-backend-api",
+ "leleka-obs",
  "prost",
  "protoc-bin-vendored",
  "tokio",
@@ -2764,6 +2772,7 @@ dependencies = [
  "leleka-kar-codec",
  "leleka-memory",
  "leleka-model-format",
+ "leleka-obs",
  "leleka-offline-tools",
  "leleka-quant-core",
  "leleka-runtime-client",
@@ -2796,6 +2805,7 @@ dependencies = [
  "hex",
  "jsonschema",
  "leleka-backend-api",
+ "leleka-obs",
  "leleka-runtime",
  "leleka-runtime-client",
  "leleka-sampler-ref",

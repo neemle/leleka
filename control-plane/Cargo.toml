@@ -15,6 +15,7 @@ axum = "0.8"
 futures-core = "0.3"
 hex = "0.4"
 leleka-gguf = { path = "../crates/gguf" }
+leleka-obs = { path = "../crates/obs" }
 leleka-kar-codec = { path = "../crates/kar-codec" }
 leleka-harmony = { path = "../crates/harmony" }
 leleka-backend-api = { path = "../crates/backend-api" }

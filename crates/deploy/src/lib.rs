@@ -12,6 +12,7 @@ pub mod facts;
 pub mod http;
 pub mod layout;
 pub mod logs;
+pub mod logview;
 pub mod manifest;
 pub mod plan;
 pub mod preflight;

@@ -11,6 +11,15 @@ USAGE
   leleka run --config FILE       the foreground supervisor that systemd starts (engine + gateway + API)
   leleka status [OPTIONS]        service state and readiness
   leleka reconfigure [OPTIONS]   change the inference settings of the running engine without reloading the model
+  leleka logs [OPTIONS]          read the service's structured logs: --tail N (default 50), --since 15m|2h|1d|UTC time, --level warn,
+                                 --component api|engine|supervisor|runtime-client|gateway|memory, --source requests|api|engine|gateway|leleka,
+                                 --request ID (any 6+ characters of a request id: every line of that request, API and engine joined),
+                                 --follow, --json (the stored JSON lines as they are)
+  leleka report [OPTIONS]        a sanitized support bundle in one small JSON file you can attach to feedback: versions, commit, Strata pin,
+                                 profile, expert tier ON/OFF with its digest, hardware, service health, request statistics, the last
+                                 --last N (default 50) request records and recent warnings. No prompts, no model output, no API key or token.
+                                 It shows what it would contain and writes nothing until you add --yes; --out FILE|- chooses the place.
+                                 Nothing is ever sent anywhere by Leleka: no telemetry upload exists
   leleka down [OPTIONS]          stop the systemd service
   leleka service install|uninstall|status|start|stop [OPTIONS]
                                  keep the service running without a terminal: a Task Scheduler task at logon on Windows (native route),
@@ -86,6 +95,20 @@ WINDOWS
   leleka doctor             what this Windows machine offers: GPU, RAM, .wslconfig advice, WSL distributions, the Linux leleka
   Paths for the WSL route may be Linux paths (/home/me/leleka), \\\\wsl.localhost\\Ubuntu\\... paths or Windows paths (C:\\...; they become
   /mnt/c/..., which is far too slow for the model, so --assets is refused there). Native defaults live in %LOCALAPPDATA%\\leleka.
+
+LOGS
+  Every process writes one JSON object per line to STATE/logs/{leleka,engine,gateway,api,requests}.log (timestamp in UTC with milliseconds,
+  level, component, event, flat fields); a terminal gets the same event as key=value text. `requests.log` has one record per generation
+  request: request id and session tag (a hash of the client's session header), dialect, model, profile, prompt / cached / output tokens,
+  queue wait, time to first token, prefill and decode tok/s, finish reason, error class, whether the engine was lost meanwhile, the GPU
+  clock, temperature and throttle reasons. The same id is in the `x-leleka-request-id` response header and in the engine's own line
+  (tokens per speculative round, expert-tier share served from VRAM / PCIe / CPU). Prompts and answers are never logged; the API key and
+  tokens are scrubbed from every line. Files are size-capped and rotated by the supervisor (leleka.json `logs`), and a repeating event
+  is sampled (burst, then one line per 10 s with a `suppressed` count). `/metrics?format=prometheus` exposes the same figures as counters,
+  histograms and gauges.
+  LELEKA_LOG_LEVEL=debug|info|warn|error, LELEKA_LOG_FORMAT=json|text|legacy, LELEKA_LOG_DEBUG=1 (debug level + the length of redacted text)
+  are read by every process. `leleka run` starts its children with JSON; a binary started by hand writes key=value text on a terminal and,
+  into a file, the plain lines that the lab scripts (scripts/e2e) parse (also LELEKA_LOG_LEGACY=1).
 
 ENVIRONMENT
   HF_TOKEN                  optional Hugging Face token for the model download (sent only to huggingface.co)
@@ -184,6 +207,10 @@ pub enum Command {
     /// The options locate the running service; the arguments are what to change.
     Reconfigure(UpOptions, ReconfigureArgs),
     Verify(UpOptions),
+    /// `leleka logs`: the options locate the state directory.
+    Logs(UpOptions, crate::logview::LogsArgs),
+    /// `leleka report`.
+    Report(UpOptions, crate::logview::ReportArgs),
     Profiles(Option<String>),
     Version,
     Help,
@@ -529,6 +556,84 @@ pub fn split_reconfigure(args: &[String]) -> Result<(Vec<String>, ReconfigureArg
     Ok((rest, extra))
 }
 
+/// Take the flags of `table` out of `args`; the other arguments (they locate the service) are returned for `up_options`.
+fn split_flags(args: &[String], table: &[(&str, bool)]) -> Result<(Vec<String>, Flags), String> {
+    let mut rest = Vec::new();
+    let mut flags = Flags::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        let (name, inline) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        match table.iter().find(|(flag, _)| *flag == name) {
+            Some((_, true)) => {
+                let value = match inline {
+                    Some(value) => value,
+                    None => {
+                        index += 1;
+                        args.get(index).ok_or_else(|| format!("{name} needs a value"))?.clone()
+                    }
+                };
+                if flags.insert(name.to_owned(), Some(value)).is_some() {
+                    return Err(format!("{name} given twice"));
+                }
+            }
+            Some((_, false)) => {
+                if inline.is_some() {
+                    return Err(format!("{name} takes no value"));
+                }
+                flags.insert(name.to_owned(), None);
+            }
+            None => rest.push(arg.clone()),
+        }
+        index += 1;
+    }
+    Ok((rest, flags))
+}
+
+fn logs_command(args: &[String], env: &Environment) -> Result<Command, String> {
+    let (rest, flags) = split_flags(
+        args,
+        &[("--tail", true), ("--since", true), ("--level", true), ("--component", true), ("--source", true), ("--request", true), ("--follow", false), ("-f", false)],
+    )?;
+    let logs = crate::logview::LogsArgs {
+        tail: flags.get("--tail").map(|_| number(&flags, "--tail", 50usize)).transpose()?,
+        since: text(&flags, "--since").map(str::to_owned),
+        level: text(&flags, "--level").map(str::to_owned),
+        component: text(&flags, "--component").map(str::to_owned),
+        source: text(&flags, "--source").map(str::to_owned),
+        request: text(&flags, "--request").map(str::to_owned),
+        follow: flags.contains_key("--follow") || flags.contains_key("-f"),
+    };
+    if logs.tail == Some(0) {
+        return Err("--tail must be at least 1".into());
+    }
+    if logs.follow && logs.request.is_some() {
+        return Err("--follow and --request do not combine".into());
+    }
+    Ok(Command::Logs(up_options(&rest, env)?, logs))
+}
+
+fn report_command(args: &[String], env: &Environment) -> Result<Command, String> {
+    let (rest, flags) = split_flags(args, &[("--out", true), ("--last", true), ("--yes", false)])?;
+    let last = ranged(&flags, "--last", 0usize..=500)?.unwrap_or(50);
+    let report = crate::logview::ReportArgs { out: text(&flags, "--out").map(str::to_owned), last, yes: flags.contains_key("--yes") };
+    Ok(Command::Report(up_options(&rest, env)?, report))
+}
+
+/// Options for tests of other modules: the three directories given, everything else at its default.
+#[cfg(test)]
+pub(crate) fn tests_options(dirs: Dirs) -> UpOptions {
+    let args: Vec<String> = ["--prefix", &dirs.prefix.display().to_string(), "--state-dir", &dirs.state.display().to_string(), "--assets", &dirs.assets.display().to_string()]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    let var = |_: &str| None;
+    up_options(&args, &Environment { root: false, home: Some(dirs.state.clone()), var: &var }).expect("test options")
+}
+
 /// `leleka reconfigure`: pull the settings flags out, let `up_options` read the rest (where the service lives).
 fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, String> {
     let (rest, extra) = split_reconfigure(args)?;
@@ -549,6 +654,8 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
         "down" => up_options(rest, env).map(Command::Down),
         "reconfigure" => reconfigure_command(rest, env),
         "verify" => up_options(rest, env).map(Command::Verify),
+        "logs" => logs_command(rest, env),
+        "report" => report_command(rest, env),
         "profiles" => match rest {
             [] => Ok(Command::Profiles(None)),
             [show, name] if show == "show" => Ok(Command::Profiles(Some(name.clone()))),
@@ -607,6 +714,29 @@ mod tests {
                 var: &var,
             },
         )
+    }
+
+    #[test]
+    fn logs_and_report_take_their_own_flags_and_the_locating_ones() {
+        let state = if cfg!(windows) { "C:\\x\\state" } else { "/var/lib/x" };
+        let Ok(Command::Logs(options, logs)) =
+            parse_as(false, &["logs", "--tail", "20", "--since=15m", "--level", "warn", "--request", "0b1c2d3e", "--state-dir", state])
+        else {
+            panic!()
+        };
+        assert_eq!((logs.tail, logs.since.as_deref(), logs.level.as_deref(), logs.request.as_deref()), (Some(20), Some("15m"), Some("warn"), Some("0b1c2d3e")));
+        assert_eq!(options.dirs.state, PathBuf::from(state));
+        assert!(matches!(parse_as(false, &["logs", "-f", "--source", "api"]), Ok(Command::Logs(_, l)) if l.follow && l.source.as_deref() == Some("api")));
+        assert!(parse_as(false, &["logs", "--tail", "0"]).is_err());
+        assert!(parse_as(false, &["logs", "--tail", "x"]).is_err());
+        assert!(parse_as(false, &["logs", "-f", "--request", "abcdef"]).is_err());
+        assert!(parse_as(false, &["logs", "--bogus"]).is_err());
+        let Ok(Command::Report(_, report)) = parse_as(false, &["report"]) else { panic!() };
+        assert!(!report.yes && report.last == 50 && report.out.is_none(), "the opt-in is explicit");
+        let Ok(Command::Report(_, report)) = parse_as(false, &["report", "--yes", "--last", "200", "--out", "-"]) else { panic!() };
+        assert!(report.yes && report.last == 200 && report.out.as_deref() == Some("-"));
+        assert!(parse_as(false, &["report", "--last", "9999"]).is_err());
+        assert!(USAGE.contains("leleka logs") && USAGE.contains("leleka report") && USAGE.contains("--yes"));
     }
 
     #[cfg(unix)]

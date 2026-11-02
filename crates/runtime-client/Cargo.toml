@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 leleka-backend-api = { path = "../backend-api" }
+leleka-obs = { path = "../obs" }
 prost = "0.14"
 tokio = { version = "1", features = ["rt", "time", "sync", "net"] }
 tonic = "0.14.6"

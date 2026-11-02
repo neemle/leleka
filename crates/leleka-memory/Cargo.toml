@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+leleka-obs = { path = "../obs" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]

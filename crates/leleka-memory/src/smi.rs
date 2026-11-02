@@ -60,6 +60,7 @@ pub fn parse_csv(text: &str, index: u32) -> Option<GpuSample> {
             sm_clock_mhz: number(fields[6]).map(|v| v.round() as u32),
             temp_c: number(fields[7]).map(|v| v.round() as u32),
             name: (!name.is_empty() && !name.starts_with('[')).then_some(name),
+            ..Default::default()
         });
     }
     None

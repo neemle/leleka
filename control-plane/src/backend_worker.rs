@@ -217,7 +217,7 @@ async fn prepare(
     };
     drop(prompt_span);
     Ok(api::GenerationRequest {
-        request_id: request_id(),
+        request_id: request.obs.id().unwrap_or_else(request_id),
         prompt,
         max_output_tokens: request.max_new,
         temperature_milli: fixed.temperature_milli,
@@ -260,6 +260,8 @@ pub async fn run_backend_worker(
         .await;
         // Fail what queued up while the engine was away; nothing is replayed.
         while let Ok(command) = requests.try_recv() {
+            command.request.obs.error("worker is restarting; request was not replayed");
+            command.request.obs.finalize();
             send_failure(
                 command.result,
                 "worker is restarting; request was not replayed".to_owned(),
@@ -280,8 +282,8 @@ pub async fn run_backend_worker(
                 Ok(Ok(_)) => crate::elog!(
                     "the engine returned a load result that does not match the request"
                 ),
-                Ok(Err(error)) => crate::elog!("waiting for the engine: {error}"),
-                Err(error) => crate::elog!("waiting for the engine: {error}"),
+                Ok(Err(error)) => leleka_obs::info("api", "engine_wait", &[("reason", error.to_string().as_str().into())]),
+                Err(error) => leleka_obs::info("api", "engine_wait", &[("reason", error.to_string().as_str().into())]),
             }
             let retry = tokio::time::sleep(config.attach_retry);
             tokio::pin!(retry);
@@ -302,17 +304,22 @@ pub async fn run_backend_worker(
                         None => control_closed = true,
                     },
                     command = requests.recv(), if !requests_closed => match command {
-                        Some(command) => send_failure(
-                            command.result,
-                            "worker is not attached to the engine; request was not replayed".to_owned(),
-                        )
-                        .await,
+                        Some(command) => {
+                            command.request.obs.error("worker is not attached to the engine; request was not replayed");
+                            command.request.obs.finalize();
+                            send_failure(
+                                command.result,
+                                "worker is not attached to the engine; request was not replayed".to_owned(),
+                            )
+                            .await
+                        }
                         None => requests_closed = true,
                     },
                 }
             }
         };
         attached_before = true;
+        crate::request_log::note_engine_attached();
         update(&status, WorkerState::Ready, Some(config.max_context)).await;
         status.write().await.output_cap = Some(config.max_output_tokens);
         status.write().await.text_level_engine = true;
@@ -334,7 +341,7 @@ pub async fn run_backend_worker(
                     let wanted = config.model.clone();
                     let present = on_engine(&engine, move |backend| backend.capabilities().supports(&wanted)).await;
                     if present != Ok(true) {
-                        crate::elog!("engine lost: the runtime no longer reports the model as loaded");
+                        crate::request_log::note_engine_lost("the runtime no longer reports the model as loaded");
                         update(&status, WorkerState::Failed, None).await;
                         continue 'attach;
                     }
@@ -393,7 +400,7 @@ pub async fn run_backend_worker(
                             return;
                         }
                         Served::Lost(reason) => {
-                            crate::elog!("engine lost: {reason}");
+                            crate::request_log::note_engine_lost(&reason);
                             update(&status, WorkerState::Failed, None).await;
                             continue 'attach;
                         }
@@ -424,8 +431,36 @@ async fn trigger_cancel(engine: &Engine, request_id: &str) {
     let _ = on_engine(engine, move |backend| backend.cancel(&id)).await;
 }
 
-/// One generation, from the contract request to the terminal event the HTTP layer sees.
+/// Fail a queued request: the client gets `message`, the request record gets its class.
+async fn fail_command(command: &mut GenerationCommand, message: String) {
+    command.request.obs.error(&message);
+    send_failure(command.result.take(), message).await;
+}
+
+/// One generation, from the contract request to the terminal event the HTTP layer sees, plus its record.
 async fn serve_one(
+    engine: &Engine,
+    config: &BackendWorkerConfig,
+    status: &RwLock<WorkerStatus>,
+    shutdown: &mut watch::Receiver<bool>,
+    command: &mut GenerationCommand,
+    loaded: &api::LoadedModel,
+) -> Served {
+    let served = serve_one_inner(engine, config, status, shutdown, command, loaded).await;
+    let obs = &command.request.obs;
+    match &served {
+        Served::Lost(reason) => {
+            obs.error(reason);
+            obs.engine_restarted();
+        }
+        Served::Shutdown => obs.error("the service is shutting down"),
+        Served::Done => {}
+    }
+    obs.finalize();
+    served
+}
+
+async fn serve_one_inner(
     engine: &Engine,
     config: &BackendWorkerConfig,
     status: &RwLock<WorkerStatus>,
@@ -436,13 +471,14 @@ async fn serve_one(
     let request = match prepare(config, &command.request).await {
         Ok(request) => request,
         Err(message) => {
-            send_failure(command.result.take(), message).await;
+            fail_command(command, message).await;
             return Served::Done;
         }
     };
     let id = request.request_id.clone();
     let counted_input = u64::try_from(command.request.token_ids.len()).unwrap_or(u64::MAX);
     status.write().await.metrics.start();
+    command.request.obs.engine_start();
     // The line is written once the engine has the request (its time is taken now), so a slow log sink cannot delay the start.
     let start_ms = crate::worker::unix_ms();
     let max_new = request.max_output_tokens;
@@ -455,15 +491,18 @@ async fn serve_one(
         })
         .await
     };
-    crate::elog!(
-        "generation start: t_unix_ms={start_ms} prompt_tokens={counted_input} max_new={max_new}"
-    );
+    if leleka_obs::settings().legacy {
+        // parsed by the lab scripts (scripts/cp/live_report.py, scripts/e2e/analyze_session.py)
+        leleka_obs::legacy_line(&format!(
+            "generation start: t_unix_ms={start_ms} prompt_tokens={counted_input} max_new={max_new}"
+        ));
+    }
     let stream = match start {
         Ok(Ok(stream)) => stream,
         Ok(Err(error)) => {
             status.write().await.metrics.fail();
             let message = format!("engine refused the generation: {error}");
-            send_failure(command.result.take(), message.clone()).await;
+            fail_command(command, message.clone()).await;
             return if error.code == api::ErrorCode::BackendUnavailable {
                 Served::Lost(message)
             } else {
@@ -472,7 +511,7 @@ async fn serve_one(
         }
         Err(message) => {
             status.write().await.metrics.fail();
-            send_failure(command.result.take(), message.clone()).await;
+            fail_command(command, message.clone()).await;
             return Served::Lost(message);
         }
     };
@@ -533,7 +572,7 @@ async fn serve_one(
                     Some(Cancel::Failure(message)) => message,
                     _ => "engine did not terminate the generation after it was cancelled".to_owned(),
                 };
-                send_failure(command.result.take(), message.clone()).await;
+                fail_command(command, message.clone()).await;
                 return Served::Lost(message);
             }
             _ = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() && cancel.is_none() => {
@@ -568,7 +607,7 @@ async fn serve_one(
                     Some(Cancel::Failure(message)) => message,
                     _ => "engine stream ended without a terminal event".to_owned(),
                 };
-                send_failure(command.result.take(), message.clone()).await;
+                fail_command(command, message.clone()).await;
                 return Served::Lost(message);
             }
         };
@@ -576,6 +615,9 @@ async fn serve_one(
             api::GenerationEvent::TextDelta { text } => {
                 if cancel.is_some() {
                     continue;
+                }
+                if first_delta.is_none() {
+                    command.request.obs.first_token();
                 }
                 first_delta.get_or_insert_with(Instant::now);
                 let piece = stops.push(&text);
@@ -688,7 +730,7 @@ async fn conclude(
             match state.cancel.take() {
                 Some(Cancel::Failure(message)) => {
                     status.write().await.metrics.fail();
-                    send_failure(command.result.take(), message).await;
+                    fail_command(command, message).await;
                     return Served::Done;
                 }
                 Some(Cancel::Client) => {
@@ -715,7 +757,7 @@ async fn conclude(
                     }
                     Err(message) => {
                         status.write().await.metrics.fail();
-                        send_failure(command.result.take(), message).await;
+                        fail_command(command, message).await;
                         return Served::Done;
                     }
                 }
@@ -748,13 +790,11 @@ async fn conclude(
                 }
                 Some(Cancel::Failure(message)) => {
                     status.write().await.metrics.fail();
-                    send_failure(command.result.take(), message).await;
+                    fail_command(command, message).await;
                 }
                 None => {
                     status.write().await.metrics.fail();
-                    send_failure(
-                        command.result.take(),
-                        "the engine cancelled the generation without a request".to_owned(),
+                    fail_command(command, "the engine cancelled the generation without a request".to_owned(),
                     )
                     .await;
                 }
@@ -768,7 +808,7 @@ async fn conclude(
             } else {
                 message
             };
-            send_failure(command.result.take(), message).await;
+            fail_command(command, message).await;
             Served::Done
         }
     }

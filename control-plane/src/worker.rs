@@ -640,7 +640,10 @@ async fn run_session(
                                 }
                             } => {
                                 if let Err(error) = result {
-                                    crate::elog!("Strata engine protocol failed: {error}");
+                                    crate::wlog!("Strata engine protocol failed: {error}");
+                                    command.request.obs.error(&error);
+                                    command.request.obs.engine_restarted();
+                                    command.request.obs.finalize();
                                     update(status, WorkerState::Failed, None).await;
                                     terminate(&mut child, &mut stdin).await;
                                     // A full streaming channel must not delay process cleanup
@@ -734,6 +737,7 @@ async fn generate(
         }
     };
     status.write().await.metrics.start();
+    command.request.obs.engine_start();
     let pipe = stdin.as_mut().ok_or("engine stdin is closed")?;
     pipe.write_all(request.as_bytes())
         .await
@@ -817,6 +821,8 @@ async fn generate(
         match wire::parse_line(&line)? {
             Some(Event::Error(message)) => {
                 status.write().await.metrics.fail();
+                command.request.obs.error(&message);
+                command.request.obs.finalize();
                 send_failure(command.result.take(), message).await;
                 return Ok(());
             }
@@ -926,8 +932,9 @@ pub(crate) async fn finish(
     disconnected: bool,
     status: &RwLock<WorkerStatus>,
 ) -> Result<(), String> {
-    // One line per generation: the operator's only per-request record (no prompt or output text). The time is taken now; the
-    // line is written after the client side has the terminal event, so a slow log sink never delays a response.
+    // The per-request record (`request_log`, one line, no prompt or output text) is completed here and written after the client
+    // side has the terminal event, so a slow log sink never delays a response.
+    command.request.obs.done(&done, disconnected);
     let finished_ms = unix_ms();
     let event = Event::Done(done.clone());
     match command.result.take() {
@@ -940,18 +947,22 @@ pub(crate) async fn finish(
         }
         GenerationResult::Finished => {}
     }
-    crate::elog!(
-        "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
-        finished_ms,
-        done.finish,
-        done.prompt_tokens,
-        done.reused.unwrap_or(0),
-        done.generated,
-        done.prompt_ms,
-        done.decode_ms,
-        disconnected
-    );
+    // The lab scripts (`scripts/cp/live_report.py`, `scripts/e2e/analyze_session.py`) parse this exact line: kept under LELEKA_LOG_LEGACY=1.
+    if leleka_obs::settings().legacy {
+        leleka_obs::legacy_line(&format!(
+            "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
+            finished_ms,
+            done.finish,
+            done.prompt_tokens,
+            done.reused.unwrap_or(0),
+            done.generated,
+            done.prompt_ms,
+            done.decode_ms,
+            disconnected
+        ));
+    }
     status.write().await.metrics.finish(&done, disconnected);
+    command.request.obs.finalize();
     Ok(())
 }
 
