@@ -32,5 +32,5 @@ if [ -w "$KAR" ]; then chmod 0400 "$KAR" && note "window $LABEL: chmod 0400 on t
 sleep 5
 note "window $LABEL: holder gone, MemAvailable $(awk '/^MemAvailable:/{printf "%d GiB", $2/1048576}' /proc/meminfo); starting"
 # gentler on the model volume than the default (32 threads, 8 MiB blocks): the server hung on 2026-11-02 while heavy O_DIRECT reads of that volume were around
-LELEKA_LOAD_THREADS=${LELEKA_LOAD_THREADS:-8} LELEKA_LOAD_CHUNK_MIB=${LELEKA_LOAD_CHUNK_MIB:-8} bash "$SC/tools/single-copy-ab.sh" > "$SC/window-$LABEL.out" 2>&1
+LELEKA_LOAD_THREADS=${LELEKA_LOAD_THREADS:-8} LELEKA_LOAD_CHUNK_MIB=${LELEKA_LOAD_CHUNK_MIB:-8} bash "$SC/tools/${AB_SCRIPT:-single-copy-ab.sh}" > "$SC/window-$LABEL.out" 2>&1
 note "window $LABEL: single-copy-ab.sh ended rc=$?; outputs under ${OUTR:-/data/leleka-e2e/runs/single-copy-ab}, log $SC/window-$LABEL.out"

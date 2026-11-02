@@ -30,7 +30,7 @@ KAR_BYTES=55295529472
 SHARD0=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
 SHARD1=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf
 MTPX=$A/data/mtp-rt/experts.bin
-BIN_BASE=$D/bin-scbase; BIN_NEW=$D/bin-singlecopy; RT_BASE=$D/rt-scbase; RT_NEW=$D/rt-singlecopy
+BIN_BASE=${BIN_BASE:-$D/bin-scbase}; BIN_NEW=${BIN_NEW:-$D/bin-singlecopy}; RT_BASE=${RT_BASE:-$D/rt-scbase}; RT_NEW=${RT_NEW:-$D/rt-singlecopy}
 CAP=/data/leleka-e2e/sm120/capture/night5-long-256k
 INV=$SC/tools/ram-inventory.sh
 STAMPS=$SC/stamps
