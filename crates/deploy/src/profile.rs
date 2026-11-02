@@ -92,9 +92,9 @@ impl MemfdExtents {
     }
 }
 
-/// Planning figure for the host RAM a `ple_only` memfd holds: 320,001,536 rows x 50 B = 16,000,076,800 B plus the metadata and
-/// page rounding. An estimate until `kar_census` prints the exact figure of the real archive (`serve_reads.extent_bytes`).
-pub const SPARSE_MEMFD_BYTES_ESTIMATE: u64 = 16_100_000_000;
+/// Host RAM a `ple_only` memfd holds: 320,001,536 rows x 50 B = 16,000,076,800 B plus the metadata and page rounding; the exact
+/// figure of the real archive printed by `kar_census` (2 extents).
+pub const SPARSE_MEMFD_BYTES_ESTIMATE: u64 = 16_000_348_672;
 
 /// The pinned SHA-256 of the extents of the pinned archive (`leleka_model_format::kar::PLE_EXTENTS_SHA256`), or, while that is not
 /// measured yet (all zero), the operator's `LELEKA_KAR_EXTENTS_SHA256` (64 hex digits, from `kar_census --hash-extents` on an
