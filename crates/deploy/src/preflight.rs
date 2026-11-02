@@ -104,6 +104,8 @@ pub enum ExpertProfileState {
     Absent,
     Valid,
     WrongDigest,
+    /// `--no-expert-tier`: the operator switched the tier off on purpose.
+    OptedOut,
 }
 
 const GIB: u64 = 1 << 30;
@@ -739,22 +741,39 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
             Some("if the download answers 401/403, export HF_TOKEN=... (it is only sent to https://huggingface.co and never printed)".into()),
         ));
     }
-    match &needs.expert_profile {
-        Some(ExpertProfileState::Absent) if profile.expert_profile.is_some() => checks.push(check(
-            "expert-profile",
-            Level::Warn,
-            "VRAM expert tier",
-            format!("{} is not in the assets directory; the engine runs without the ranked VRAM expert tier (slower)", profile.expert_profile.as_deref().unwrap_or("")),
-            Some("copy the upstream data/expert-profile.bin (sha256 8f59b4aa...388975baf) there, then rerun".into()),
-        )),
-        Some(ExpertProfileState::WrongDigest) => checks.push(check(
-            "expert-profile",
-            Level::Warn,
-            "VRAM expert tier",
-            "the expert profile does not have the pinned SHA-256; it will not be used".into(),
-            None,
-        )),
-        _ => {}
+    if let Some(relative) = profile.expert_profile.as_deref() {
+        let pinned = crate::expert_profile::short_digest(crate::expert_profile::expected_digest(profile));
+        let path = needs.assets_dir.join(relative).display().to_string();
+        let way_out = "run `leleka up` (it downloads the pinned table and checks the digest), or pass --expert-profile-file PATH offline; --no-expert-tier accepts the slower decode";
+        match &needs.expert_profile {
+            Some(ExpertProfileState::Valid) => checks.push(pass(
+                "expert-profile",
+                "VRAM expert tier",
+                format!("ON: {path} has the pinned sha256 {pinned}"),
+            )),
+            Some(ExpertProfileState::Absent) => checks.push(check(
+                "expert-profile",
+                Level::Warn,
+                "VRAM expert tier",
+                format!("OFF until fetched: {path} is not in the assets directory; without the ranked table the engine runs without the VRAM expert tier (much slower)"),
+                Some(way_out.into()),
+            )),
+            Some(ExpertProfileState::WrongDigest) => checks.push(check(
+                "expert-profile",
+                Level::Warn,
+                "VRAM expert tier",
+                format!("OFF: {path} does not have the pinned sha256 {pinned}; it will not be used (much slower)"),
+                Some(format!("move that file aside, then {way_out}")),
+            )),
+            Some(ExpertProfileState::OptedOut) => checks.push(check(
+                "expert-profile",
+                Level::Warn,
+                "VRAM expert tier",
+                "OFF: --no-expert-tier was given; decode is much slower than with the ranked table".into(),
+                None,
+            )),
+            None => {}
+        }
     }
 
     Report {
@@ -840,6 +859,31 @@ mod tests {
             .find(|c| c.id == id)
             .unwrap_or_else(|| panic!("no check {id}"))
             .level
+    }
+
+    #[test]
+    fn the_expert_tier_is_always_reported_on_or_off() {
+        let profile = Profile::builtin("rtx5090-32g").unwrap();
+        let report_for = |state: Option<ExpertProfileState>| {
+            let mut n = needs();
+            n.expert_profile = state;
+            evaluate(&server_facts(), &profile, &n)
+        };
+        let report = report_for(Some(ExpertProfileState::Valid));
+        assert_eq!(level_of(&report, "expert-profile"), Level::Pass);
+        assert!(report.render().contains("ON:") && report.render().contains("8f59b4aa...388975baf"));
+        for (state, needle) in [
+            (ExpertProfileState::Absent, "OFF until fetched"),
+            (ExpertProfileState::WrongDigest, "does not have the pinned sha256"),
+            (ExpertProfileState::OptedOut, "--no-expert-tier was given"),
+        ] {
+            let report = report_for(Some(state));
+            assert_eq!(level_of(&report, "expert-profile"), Level::Warn);
+            let text = report.render();
+            assert!(text.contains("OFF") && text.contains(needle), "{text}");
+        }
+        // an absent table names the way out
+        assert!(report_for(Some(ExpertProfileState::Absent)).render().contains("--expert-profile-file"));
     }
 
     #[test]

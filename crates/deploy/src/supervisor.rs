@@ -845,7 +845,10 @@ impl Supervisor {
     /// Engine process -> port -> gateway connected -> typed load -> model_ready.
     async fn start_engine(&mut self, gateway: &mut Child) -> Result<Child, Flow> {
         self.set_phase(Phase::StartingEngine, "starting the engine");
-        let env = self.config.engine_environment();
+        // The expert tier is re-checked at every start: a missing or changed table is logged loudly and the engine is
+        // not handed the switches that name it (`expert_profile::start_environment`).
+        let (env, tier) = crate::expert_profile::start_environment(&self.config, &self.paths.dirs.assets);
+        self.log.line(&tier.line());
         let inference = self.paths.bin("leleka-inference");
         let (kar_arg, stdin) = match &self.archive {
             Some(file) => (

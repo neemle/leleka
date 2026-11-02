@@ -97,7 +97,7 @@ ASSETS\model\Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf     28,800,138
 ASSETS\qwen-iq3-s-l2-v4.kar                                            55,295,529,472 bytes   (at the root, not in model\)
 ASSETS\qwen-iq3-s-l2-v4.kar.provenance.json
 ASSETS\data\mtp-rt\{dense.bin,dense.txt,draft_vocab.bin,experts.bin}
-ASSETS\data\expert-profile.bin                                         (sha256 8f59b4aa...8975baf; optional but it is the VRAM expert tier)
+ASSETS\data\expert-profile.bin                                         (sha256 8f59b4aa...8975baf; the VRAM expert tier; `leleka up` downloads it, or `--expert-profile-file PATH`)
 ASSETS\tokenizer-assets\                                               (made by `up`)
 ```
 
@@ -136,7 +136,7 @@ $L = "target\release\leleka.exe"          # or dist\bin\leleka.exe
 ```
 
 * `--assets` may be a Linux path (`/home/para/leleka-assets`), a `\\wsl.localhost\Ubuntu\...` path or `~/...`; Windows paths are translated to
-  `/mnt/c/...` and refused for `--assets`. The same translation applies to `--state-dir`, `--prefix`, `--bin-src`, `--cublas-dir`, `--mtp-pack`,
+  `/mnt/c/...` and refused for `--assets`. The same translation applies to `--state-dir`, `--prefix`, `--bin-src`, `--cublas-dir`, `--mtp-pack`, `--expert-profile-file`,
   `--profile FILE`. `--wsl-distro NAME` / `$env:LELEKA_WSL_DISTRO` choose the distribution (default: the default WSL2 one that is not Docker's).
 * `up` first prints the `.wslconfig` advice (memory below ~32 GB or no swap), then runs the Linux `leleka up` with its output forwarded. Without
   systemd in the distribution it runs in the foreground in this window (Ctrl-C drains and stops); with systemd (this laptop has it) it installs and

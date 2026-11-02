@@ -46,6 +46,10 @@ UP / PREFLIGHT OPTIONS
                             strict re-derivation (hours-scale); the engine still checks its SHA-256 and every
                             CRC against the pinned digest at each load
   --mtp-pack PATH           import the MTP pack (directory or .tar/.tar.gz of data/mtp-rt) into the assets
+  --expert-profile-file PATH  offline: install this copy of the upstream data/expert-profile.bin (the ranked VRAM
+                            expert tier; sha256 8f59b4aa...388975baf is checked). Without it `up` downloads the
+                            file from its pinned upstream commit and fails closed on any other digest
+  --no-expert-tier          run without the ranked VRAM expert tier (much slower decode); status and verify say OFF
   --cublas-dir DIR          use this CUDA 12 cuBLAS directory instead of searching / downloading
   --no-install-cublas       fail instead of downloading cuBLAS 12.9.1.4
   --timeout-s N             wait this long for readiness (default 3600)
@@ -113,6 +117,10 @@ pub struct UpOptions {
     /// Accept an existing archive of the pinned length without the strict F32 re-derivation.
     pub trust_archive: bool,
     pub mtp_pack: Option<PathBuf>,
+    /// `--expert-profile-file`: install this file as the expert profile instead of downloading it.
+    pub expert_profile_file: Option<PathBuf>,
+    /// `--no-expert-tier`: the explicit opt-out of the ranked VRAM expert tier.
+    pub no_expert_tier: bool,
     pub cublas_dir: Option<PathBuf>,
     pub install_cublas: bool,
     pub timeout_s: u64,
@@ -198,6 +206,8 @@ const UP_FLAGS: &[(&str, bool)] = &[
     ("--reverify", false),
     ("--trust-archive", false),
     ("--mtp-pack", true),
+    ("--expert-profile-file", true),
+    ("--no-expert-tier", false),
     ("--cublas-dir", true),
     ("--no-install-cublas", false),
     ("--timeout-s", true),
@@ -382,6 +392,10 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
     {
         return Err("--cublas-dir must be an absolute path".into());
     }
+    let expert_profile_file = text(&flags, "--expert-profile-file").map(PathBuf::from);
+    if expert_profile_file.is_some() && flags.contains_key("--no-expert-tier") {
+        return Err("--expert-profile-file and --no-expert-tier contradict each other".into());
+    }
     Ok(UpOptions {
         dry_run: flags.contains_key("--dry-run"),
         json: flags.contains_key("--json"),
@@ -406,6 +420,8 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
         reverify: flags.contains_key("--reverify"),
         trust_archive: flags.contains_key("--trust-archive"),
         mtp_pack: text(&flags, "--mtp-pack").map(PathBuf::from),
+        expert_profile_file,
+        no_expert_tier: flags.contains_key("--no-expert-tier"),
         cublas_dir,
         install_cublas: !flags.contains_key("--no-install-cublas"),
         timeout_s: {
@@ -594,6 +610,22 @@ mod tests {
         assert!(options.fetch && options.install_cublas && !options.dry_run);
         assert_eq!(options.mode, ModeChoice::Auto);
         assert_eq!(options.timeout_s, 3600);
+    }
+
+    #[test]
+    fn the_expert_profile_flags_parse_and_exclude_each_other() {
+        let Command::Up(options) = parse_as(false, &["up", "--expert-profile-file", "/mnt/usb/expert-profile.bin"]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(options.expert_profile_file, Some(PathBuf::from("/mnt/usb/expert-profile.bin")));
+        assert!(!options.no_expert_tier);
+        let Command::Up(options) = parse_as(false, &["up", "--no-expert-tier"]).unwrap() else { panic!() };
+        assert!(options.no_expert_tier && options.expert_profile_file.is_none());
+        let Command::Up(options) = parse_as(false, &["up"]).unwrap() else { panic!() };
+        assert!(!options.no_expert_tier && options.expert_profile_file.is_none());
+        let error = parse_as(false, &["up", "--no-expert-tier", "--expert-profile-file", "/x"]).unwrap_err();
+        assert!(error.contains("contradict"), "{error}");
+        assert!(parse_as(false, &["up", "--no-expert-tier=1"]).is_err());
     }
 
     #[test]

@@ -24,8 +24,7 @@ pub const CUBLAS_VERSION: &str = "12.9.1.4";
 pub const CUBLAS_URL: &str = "https://developer.download.nvidia.com/compute/cuda/redist/libcublas/linux-x86_64/libcublas-linux-x86_64-12.9.1.4-archive.tar.xz";
 pub const CUBLAS_SHA256: &str = "546addc4a9d82b8f23aa9ba9274b6bc0429a63008a31c759884ac24880796057";
 pub const CUBLAS_BYTES: u64 = 933_611_504;
-pub const EXPERT_PROFILE_SHA256: &str =
-    "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
+pub const EXPERT_PROFILE_SHA256: &str = crate::expert_profile::PINNED_SHA256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -110,23 +109,15 @@ fn current_bin_dir() -> PathBuf {
 }
 
 pub fn expert_profile_state(profile: &Profile, assets: &Path) -> Option<ExpertProfileState> {
+    use crate::expert_profile::{FileState, expected_digest, file_state};
     let relative = profile.expert_profile.as_ref()?;
-    let path = assets.join(relative);
-    let Ok(bytes) = std::fs::read(&path) else {
-        return Some(ExpertProfileState::Absent);
-    };
-    if bytes.len() > 16 << 20 {
-        return Some(ExpertProfileState::WrongDigest);
-    }
-    let expected = profile
-        .expert_profile_sha256
-        .as_deref()
-        .unwrap_or(EXPERT_PROFILE_SHA256);
-    Some(if sha256_hex(&bytes) == expected {
-        ExpertProfileState::Valid
-    } else {
-        ExpertProfileState::WrongDigest
-    })
+    Some(
+        match file_state(&assets.join(relative), expected_digest(profile)) {
+            FileState::Absent => ExpertProfileState::Absent,
+            FileState::Valid => ExpertProfileState::Valid,
+            FileState::WrongDigest { .. } => ExpertProfileState::WrongDigest,
+        },
+    )
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -144,8 +135,7 @@ pub fn service_running(paths: &Paths) -> bool {
     };
     let pid = value.get("supervisor_pid").and_then(|v| v.as_u64());
     let phase = value.get("phase").and_then(|v| v.as_str()).unwrap_or("");
-    matches!(pid, Some(pid) if process_alive(pid))
-        && !matches!(phase, "stopped" | "failed")
+    matches!(pid, Some(pid) if process_alive(pid)) && !matches!(phase, "stopped" | "failed")
 }
 
 #[cfg(not(windows))]
@@ -231,10 +221,20 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
         state_dir: opts.dirs.state.clone(),
         prefix_dir: opts.dirs.prefix.clone(),
         // Windows never fetches or builds: the model volume is copied in (the plan blocks with the reason when it is not).
-        shard_bytes_missing: if opts.fetch && facts.os != "windows" { shards } else { 0 },
-        kar_bytes_missing: if opts.fetch && facts.os != "windows" { kar } else { 0 },
+        shard_bytes_missing: if opts.fetch && facts.os != "windows" {
+            shards
+        } else {
+            0
+        },
+        kar_bytes_missing: if opts.fetch && facts.os != "windows" {
+            kar
+        } else {
+            0
+        },
         install_binaries: !installed_same_dir,
-        may_install_cublas: opts.install_cublas && opts.cublas_dir.is_none() && facts.os != "windows",
+        may_install_cublas: opts.install_cublas
+            && opts.cublas_dir.is_none()
+            && facts.os != "windows",
         cublas_download_bytes: CUBLAS_BYTES,
         wants_systemd: matches!(mode, Mode::Systemd(_)),
         service_ports: vec![
@@ -256,23 +256,39 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
     };
     let (config, report) = match &mut profile {
         Ok(p) => {
-            needs.expert_profile = expert_profile_state(p, &opts.dirs.assets);
+            needs.expert_profile = if opts.no_expert_tier && p.expert_profile.is_some() {
+                Some(ExpertProfileState::OptedOut)
+            } else {
+                expert_profile_state(p, &opts.dirs.assets)
+            };
             let mut engine_env = BTreeMap::new();
             let base_profile = p.clone();
             // An inherited sealed archive is already resident: it is not part of what the engine still needs from the host.
-            let planned_host = if opts.kar_fd.is_some() { crate::resources::with_resident_archive(&facts) } else { facts.clone() };
+            let planned_host = if opts.kar_fd.is_some() {
+                crate::resources::with_resident_archive(&facts)
+            } else {
+                facts.clone()
+            };
             let resources = crate::resources::compute(&planned_host, gpu, p, opts.preset);
-            crate::resources::apply(&resources, p, &mut engine_env, opts.gpu_budget_gib.is_some());
+            crate::resources::apply(
+                &resources,
+                p,
+                &mut engine_env,
+                opts.gpu_budget_gib.is_some(),
+            );
             needs.resources = Some(resources);
-            if needs.expert_profile == Some(ExpertProfileState::Valid)
+            // The tier is configured whenever it is intended (any state but the explicit opt-out): a missing or wrong table is
+            // provisioned by the `expert-profile` step, which runs before the configuration is written and blocks `up`
+            // when it cannot succeed. At every start the supervisor re-checks the digest (`expert_profile::start_environment`).
+            if needs.expert_profile != Some(ExpertProfileState::OptedOut)
                 && let Some(relative) = &p.expert_profile
             {
                 engine_env.insert(
-                    "LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS".to_owned(),
+                    crate::expert_profile::SLOTS_ENV.to_owned(),
                     "auto".to_owned(),
                 );
                 engine_env.insert(
-                    "LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE".to_owned(),
+                    crate::expert_profile::PROFILE_ENV.to_owned(),
                     opts.dirs.assets.join(relative).display().to_string(),
                 );
             }
@@ -284,6 +300,7 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
                 engine_env,
             );
             config.preset = opts.preset;
+            config.expert_tier = !opts.no_expert_tier;
             config.base_profile = Some(base_profile);
             let report = evaluate(&facts, p, &needs);
             (Some(config), Some(report))
@@ -409,7 +426,8 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         "host checks",
         pre_state,
         vec![if windows {
-            "nvidia-smi.exe, GlobalMemoryStatusEx, GetDiskFreeSpaceEx, DLL search, loopback ports".into()
+            "nvidia-smi.exe, GlobalMemoryStatusEx, GetDiskFreeSpaceEx, DLL search, loopback ports"
+                .into()
         } else {
             "nvidia-smi, /proc/meminfo, statvfs, ldconfig, memfd_create".into()
         }],
@@ -455,6 +473,8 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
             paths.bin_dir().display()
         )],
     ));
+
+    steps.push(expert_profile_step(ctx));
 
     let cublas_cmd = vec![
         format!("curl -fL -C - {CUBLAS_URL}  (sha256 {CUBLAS_SHA256})"),
@@ -508,7 +528,10 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
     let trusted = opts.trust_archive && fs.kar_present;
     let kar_state = if windows {
         if fs.kar_present {
-            StepState::Done(format!("{} bytes with its provenance file (the engine checks SHA-256 and CRCs at each load)", ARCHIVE_BYTES))
+            StepState::Done(format!(
+                "{} bytes with its provenance file (the engine checks SHA-256 and CRCs at each load)",
+                ARCHIVE_BYTES
+            ))
         } else {
             StepState::Blocked(format!(
                 "{} (pinned length {ARCHIVE_BYTES}) and its .provenance.json must already be on the model volume; the Windows tool does not build the archive (build it in WSL and copy it, see docs/windows.md)",
@@ -741,12 +764,79 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
     steps
 }
 
+/// The `expert-profile` step: the ranked VRAM expert tier's table is fetched (or installed from `--expert-profile-file`) and
+/// verified before any large download, so that a failure costs seconds and the configuration is never written without it.
+fn expert_profile_step(ctx: &Context) -> Step {
+    use crate::expert_profile::{
+        PINNED_BYTES, PINNED_SHA256, SOURCES, expected_digest, short_digest,
+    };
+    let id = "expert-profile";
+    let title = "ranked VRAM expert profile (data/expert-profile.bin)";
+    let opts = &ctx.opts;
+    let Ok(profile) = &ctx.profile else {
+        return step(id, title, StepState::Skip("no profile".into()), vec![]);
+    };
+    let Some(relative) = &profile.expert_profile else {
+        return step(
+            id,
+            title,
+            StepState::Skip(format!("profile {} has no VRAM expert tier", profile.name)),
+            vec![],
+        );
+    };
+    let dest = opts.dirs.assets.join(relative);
+    let expected = expected_digest(profile);
+    let shown = short_digest(expected);
+    let flag_hint = "pass --expert-profile-file PATH (a copy of the upstream data/expert-profile.bin) or --no-expert-tier";
+    let state = match &ctx.needs.expert_profile {
+        Some(ExpertProfileState::OptedOut) => StepState::Skip("--no-expert-tier: the VRAM expert tier is OFF (explicit opt-out; decode is much slower)".into()),
+        Some(ExpertProfileState::Valid) => StepState::Done(format!("{} has sha256 {shown}, tier ON", dest.display())),
+        Some(other) => {
+            let wrong = *other == ExpertProfileState::WrongDigest;
+            if let Some(file) = &opts.expert_profile_file {
+                StepState::Todo(format!(
+                    "install {} (sha256 checked){}",
+                    file.display(),
+                    if wrong { "; the file in the way is moved aside, not deleted" } else { "" }
+                ))
+            } else if wrong {
+                StepState::Blocked(format!(
+                    "{} does not have the expected sha256 {shown} and is not used. Move it aside and rerun (`up` then downloads the pinned table), or {flag_hint}. A table of your own needs a profile with its own expert_profile_sha256 and a quality gate",
+                    dest.display()
+                ))
+            } else if !opts.fetch {
+                StepState::Blocked(format!("{} is missing and --no-fetch was given; {flag_hint}", dest.display()))
+            } else if expected != PINNED_SHA256 {
+                StepState::Blocked(format!("{} is missing and this profile pins another digest ({shown}), which has no download source; copy the file there or {flag_hint}", dest.display()))
+            } else if ctx.facts.os != "windows" && !ctx.facts.tool("curl") && !ctx.facts.tool("wget") {
+                StepState::Blocked(format!("{} is missing and neither curl nor wget is installed (apt install curl); {flag_hint}", dest.display()))
+            } else {
+                StepState::Todo(format!("download the {PINNED_BYTES}-byte table from the pinned upstream commit and check sha256 {shown}"))
+            }
+        }
+        None => StepState::Skip("no expert profile".into()),
+    };
+    step(
+        id,
+        title,
+        state,
+        vec![format!(
+            "curl -fsSL --proto =https -o {}.part {}  (sha256 {})",
+            dest.display(),
+            SOURCES[0],
+            expected
+        )],
+    )
+}
+
 /// Both shards exist with their pinned sizes.
 fn windows_shards_present(paths: &Paths) -> bool {
     crate::profile::SHARD_BYTES
         .iter()
         .enumerate()
-        .all(|(index, expected)| std::fs::metadata(paths.shard(index)).is_ok_and(|m| m.len() == *expected))
+        .all(|(index, expected)| {
+            std::fs::metadata(paths.shard(index)).is_ok_and(|m| m.len() == *expected)
+        })
 }
 
 fn gib_text(bytes: u64) -> String {
@@ -890,9 +980,22 @@ mod tests {
             );
         }
         let profile = resolve(opts.profile.as_deref(), Some(&gpu));
+        // A finished host by default: the pinned table is in place (tests of the other states set `needs.expert_profile`).
+        let expert_profile = profile
+            .as_ref()
+            .ok()
+            .filter(|p| p.expert_profile.is_some())
+            .map(|_| {
+                if opts.no_expert_tier {
+                    ExpertProfileState::OptedOut
+                } else {
+                    ExpertProfileState::Valid
+                }
+            });
         let needs = Needs {
             shard_bytes_missing: 83_617_662_656,
             kar_bytes_missing: ARCHIVE_BYTES * 12 / 10,
+            expert_profile,
             ..Needs::default()
         };
         let config = profile.as_ref().ok().map(|p| {
@@ -926,12 +1029,13 @@ mod tests {
 
     #[test]
     fn fresh_server_plans_every_step() {
-        let ctx = context(
+        let mut ctx = context(
             options(&[]),
             Mode::Systemd(UnitScopeTag::System),
             "NVIDIA GeForce RTX 5090",
             120,
         );
+        ctx.needs.expert_profile = Some(ExpertProfileState::Absent);
         let steps = plan_steps(
             &ctx,
             &FsState {
@@ -943,6 +1047,7 @@ mod tests {
         for id in [
             "layout",
             "binaries",
+            "expert-profile",
             "secrets",
             "model",
             "kar",
@@ -999,6 +1104,159 @@ mod tests {
         }
         // The plan of a finished deployment prints no commands (nothing will run).
         assert!(!render_plan(&ctx, &steps[1..]).contains("$ "));
+    }
+
+    fn expert_step(extra: &[&str], state: ExpertProfileState) -> StepState {
+        let mut ctx = context(
+            options(extra),
+            Mode::Foreground,
+            "NVIDIA GeForce RTX 5090",
+            120,
+        );
+        ctx.needs.expert_profile = Some(state);
+        let steps = plan_steps(
+            &ctx,
+            &FsState {
+                binaries_source_ok: true,
+                ..FsState::default()
+            },
+        );
+        state_of(&steps, "expert-profile").clone()
+    }
+
+    #[test]
+    fn the_expert_profile_is_planned_before_the_big_downloads() {
+        let ctx = context(
+            options(&[]),
+            Mode::Foreground,
+            "NVIDIA GeForce RTX 5090",
+            120,
+        );
+        let ids: Vec<&str> = plan_steps(&ctx, &FsState::default())
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        let at = |id: &str| ids.iter().position(|i| *i == id).unwrap();
+        assert!(
+            at("expert-profile") < at("model")
+                && at("expert-profile") < at("kar")
+                && at("expert-profile") < at("config"),
+            "{ids:?}"
+        );
+    }
+
+    #[test]
+    fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
+        // present with the pinned digest: nothing to do
+        assert!(
+            matches!(expert_step(&[], ExpertProfileState::Valid), StepState::Done(why) if why.contains("8f59b4aa...388975baf"))
+        );
+        // missing: downloaded (the test host has curl)
+        assert!(
+            matches!(expert_step(&[], ExpertProfileState::Absent), StepState::Todo(why) if why.contains("196632"))
+        );
+        // missing and offline: blocked with both ways out
+        let blocked = expert_step(&["--no-fetch"], ExpertProfileState::Absent);
+        assert!(
+            matches!(&blocked, StepState::Blocked(why) if why.contains("--expert-profile-file") && why.contains("--no-expert-tier")),
+            "{blocked:?}"
+        );
+        // the offline route installs from the local file
+        let local = expert_step(
+            &[
+                "--no-fetch",
+                "--expert-profile-file",
+                "/mnt/usb/expert-profile.bin",
+            ],
+            ExpertProfileState::Absent,
+        );
+        assert!(
+            matches!(&local, StepState::Todo(why) if why.contains("/mnt/usb/expert-profile.bin")),
+            "{local:?}"
+        );
+        // a file with another digest is never used silently: blocked, or replaced (moved aside) on request
+        let wrong = expert_step(&[], ExpertProfileState::WrongDigest);
+        assert!(
+            matches!(&wrong, StepState::Blocked(why) if why.contains("is not used") && why.contains("Move it aside")),
+            "{wrong:?}"
+        );
+        let replace = expert_step(
+            &["--expert-profile-file", "/x/p.bin"],
+            ExpertProfileState::WrongDigest,
+        );
+        assert!(
+            matches!(&replace, StepState::Todo(why) if why.contains("moved aside")),
+            "{replace:?}"
+        );
+        // the explicit opt-out is a Skip that says OFF
+        let off = expert_step(&["--no-expert-tier"], ExpertProfileState::OptedOut);
+        assert!(
+            matches!(&off, StepState::Skip(why) if why.contains("OFF")),
+            "{off:?}"
+        );
+    }
+
+    #[test]
+    fn a_host_without_curl_or_wget_blocks_the_download_but_not_the_local_file() {
+        let mut ctx = context(
+            options(&[]),
+            Mode::Foreground,
+            "NVIDIA GeForce RTX 5090",
+            120,
+        );
+        ctx.facts.tools.insert("curl".into(), false);
+        ctx.needs.expert_profile = Some(ExpertProfileState::Absent);
+        let steps = plan_steps(&ctx, &FsState::default());
+        assert!(
+            matches!(state_of(&steps, "expert-profile"), StepState::Blocked(why) if why.contains("neither curl nor wget"))
+        );
+        ctx.opts.expert_profile_file = Some("/x/p.bin".into());
+        let steps = plan_steps(&ctx, &FsState::default());
+        assert!(matches!(
+            state_of(&steps, "expert-profile"),
+            StepState::Todo(_)
+        ));
+    }
+
+    #[test]
+    fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
+        let dir = std::env::temp_dir().join(format!("leleka-expert-gather-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let gathered = |extra: &[&str]| {
+            let mut args = vec!["--profile", "rtx5090-32g"];
+            args.extend_from_slice(extra);
+            let mut opts = options(&args);
+            opts.dirs.assets = dir.clone();
+            gather(&opts, &|_| None)
+        };
+        // The table is absent: the configuration still names it (the step provisions it before the configuration is written).
+        let with_tier = gathered(&[]);
+        let config = with_tier.config.as_ref().unwrap();
+        assert!(
+            config.expert_tier
+                && config
+                    .engine_env
+                    .contains_key(crate::expert_profile::PROFILE_ENV)
+        );
+        assert_eq!(
+            with_tier.needs.expert_profile,
+            Some(ExpertProfileState::Absent)
+        );
+        // The opt-out leaves the switches out and is recorded, so `status` can say "explicit opt-out".
+        let without = gathered(&["--no-expert-tier"]);
+        let config = without.config.as_ref().unwrap();
+        assert!(
+            !config.expert_tier
+                && !config
+                    .engine_env
+                    .contains_key(crate::expert_profile::PROFILE_ENV)
+        );
+        assert_eq!(
+            without.needs.expert_profile,
+            Some(ExpertProfileState::OptedOut)
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
