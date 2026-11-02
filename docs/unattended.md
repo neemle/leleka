@@ -228,10 +228,14 @@ engine slot, so run it when you are away. `soak-result.json` and `events.jsonl` 
 * `soak.py` against the fake service (`test_soak.py`): passes.
 * `systemd-analyze verify` (unprivileged) of `leleka.service` on the server: only "command not executable" because the prefix is not installed yet.
 
-**Queued on the GPU, NOT run when this was written** (holder queue `~/work/gpu-runs/holder2/jobs/`, FIFO behind the window-policy job `wp-rp2`):
+**Identity gate on the GPU, run 2026-11-02 21:06-21:20Z (`unattended-id`, `/data/leleka-e2e/unattended/id-1/`, job log `~/work/gpu-runs/holder2/jobs/unattended-id.log`):**
+teacher-forced replay of night5-long-256k (5 requests, 240 forced decode tokens each, production shape, adaptive tier swaps on, seed off), ONE test binary
+(`bin-rt/rt-unattended`, sha256 `309c2157...`, built at `12d1d71d8`), process 1 with `LELEKA_LOAD_READ=legacy` (the old sequential bank read), process 2 with the default (O_DIRECT, 32 x 8 MiB), two
+arms in each. Result: **2057 / 2057 top-16 logprob rows identical** between the two processes in both arms (and A/A exact in each), **1036 / 1036 draft-trace lines identical**
+("DRAFT VERDICT: IDENTICAL"), 0 argmax flips, `q_tail_gate` PASS for both. The expert bank therefore holds the same bytes whichever way it is read. (The test binary prints no
+load laps, so the bank-load time is measured by the soak job's A/B below.)
 
-* `unattended-id.sh` -> `/data/leleka-e2e/unattended/id-1/` : replay identity gate (legacy bank read vs the new read, one test binary): the verdict lines of `q_pair`
-  and `draftround-idcmp.py` at the end of `unattended-id.log` must read all rows identical.
+**Queued on the GPU, NOT run when this was written:**
 * `unattended-soak.sh` -> `/data/leleka-e2e/unattended/soak-run-1/` (`job.log`, `soak/soak-result.json`): seal-probe, `leleka up` from nothing, cold-load A/B
   (the `leleka-load-time ... expert_bank_admission` laps with `LELEKA_LOAD_READ=legacy` against the default), then 90 minutes of soak with the eight faults.
   Read `soak/soak-result.json` (`criteria`, `faults`). What recovered and what did not is whatever that file says; nothing is claimed here before it exists.
