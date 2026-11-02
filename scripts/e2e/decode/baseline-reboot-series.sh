@@ -2,7 +2,7 @@
 # baseline-pair part e: ONE ARM PER FRESH BOOT. Runs on the LAPTOP (git bash), drives rnr5090 over ssh. Owner-authorised (chat, 2026-11-01): rebooting rnr5090 between runs.
 # Allowed on the server: `sudo -n systemctl reboot` and nothing else privileged (no systemd units, sysctl, grub; sudo -n dmesg is read-only).
 #
-#   bash baseline-reboot-series.sh [BLOCKS="1 2 3 4 5 6"]      env: SERIES_LOG (local log), STOPFILE (touch it to stop after the current cycle)
+#   [START_CYCLE=2] bash baseline-reboot-series.sh [BLOCKS="1 2 3 4 5 6"]      env: SERIES_LOG (local log), STOPFILE (touch it to stop after the current cycle), START_CYCLE (resume)
 #
 # Per cycle: (1) nothing foreign may run (jobs pending/running other than our stubs, gpu.lock, a GPU process); wait otherwise, never reboot under a job;
 # (2) `sync`, reboot, wait for ssh (new boot_id) up to 10 min; on timeout try the rescue sshd (:2222, `rboot`) once, then STOP; (3) safety net check (rescue sshd :2222, /dev/watchdog0,
@@ -94,8 +94,8 @@ for b in $BLOCKS; do
       # KAR holder, as after the boot of 2026-10-29 (notes.md): stale empty MODEL.lock removed, ONE holder started, READY rewritten
       $SSH 'pgrep -f "[k]ar_holder2" >/dev/null && echo HOLDER_ALREADY_RUNNING; rm -f '"$JOBS"'/READY; [ -d $HOME/work/gpu-runs/MODEL.lock ] && { rmdir $HOME/work/gpu-runs/MODEL.lock || echo MODEL_LOCK_NOT_EMPTY; }
         cd $HOME/work/gpu-runs/holder2 && { setsid nohup bash run_holder2.sh >> holder2.out 2>&1 < /dev/null & } ; sleep 1; echo started' | while read -r l; do log "holder: $l"; done
-      for _ in $(seq 1 150); do $SSH 'test -s '"$JOBS"'/READY' 2>/dev/null && break; sleep 10; done
-      $SSH 'test -s '"$JOBS"'/READY' || die "KAR holder not READY within 15 min"
+      for _ in $(seq 1 480); do $SSH 'test -s '"$JOBS"'/READY' 2>/dev/null && break; sleep 10; done
+      $SSH 'test -s '"$JOBS"'/READY' || die "KAR holder not READY within 90 min"
       log "holder READY: $($SSH 'cat '"$JOBS"'/READY; echo " uptime_s=$(cut -d" " -f1 /proc/uptime)"')"
       f=$(foreign | grep -v '^proc:' | tr '\n' ' ')
       if [ -n "${f// /}" ]; then log "foreign work appeared after boot ($f): waiting for it, then redoing the reboot for a fresh state"; wait_quiet; continue; fi

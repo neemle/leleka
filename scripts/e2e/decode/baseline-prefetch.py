@@ -8,6 +8,26 @@ costs about an hour of cold loading. The reads change no data; the page cache en
 import mmap, os, sys, time
 W = 1 << 30
 AHEAD = 3
+
+def shmem_bytes():
+    for ln in open("/proc/meminfo"):
+        if ln.startswith("Shmem:"):
+            return int(ln.split()[1]) * 1024
+    return 0
+
+if sys.argv[1] == "--follow":
+    # --follow FILE READYFILE : the holder reads FILE sequentially into a memfd (Shmem grows with its position); keep 8 GiB of FILE ahead of that position in the page cache until
+    # READYFILE exists. Needed because the pages read ahead by a plain pre-read are partly evicted again before the holder gets to them.
+    path, ready = sys.argv[2], sys.argv[3]
+    size = os.path.getsize(path); fd = os.open(path, os.O_RDONLY); base = shmem_bytes(); t0 = time.time()
+    while not (os.path.exists(ready) and os.path.getsize(ready) > 0) and time.time() - t0 < 3600:
+        cur = max(0, shmem_bytes() - base)
+        lo = max(0, cur - (64 << 20)); hi = min(size, cur + (8 << 30))
+        if hi > lo:
+            os.posix_fadvise(fd, lo, hi - lo, os.POSIX_FADV_WILLNEED)
+        time.sleep(0.5)
+    print("follow %s done after %.0f s" % (path, time.time() - t0), flush=True)
+    sys.exit(0)
 def files(args):
     for a in args:
         if os.path.isdir(a):
