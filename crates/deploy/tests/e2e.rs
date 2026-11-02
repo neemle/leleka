@@ -100,6 +100,8 @@ impl Fixture {
         let mut config =
             RunConfig::new(&self.dirs, self.ports.clone(), 0, profile, BTreeMap::new());
         config.shutdown_grace_s = 2;
+        // The flow tests are not about the expert tier (it has no table here): it is off on purpose, as after `--no-expert-tier`.
+        config.expert_tier = false;
         fs::write(paths.run_config(), to_file_text(&config)).unwrap();
         fs::write(paths.daemon_config(), to_file_text(&config.daemon_json())).unwrap();
         fs::write(paths.strata_config(), to_file_text(&config.strata_json())).unwrap();
@@ -493,11 +495,26 @@ fn a_broken_configuration_is_exit_code_two_with_a_clear_message() {
 // -----------------------------------------------------------------------------------------------------------
 // the `up` flow
 
+/// `up` options of the 3080 profile with the expert tier switched off on purpose: the flow tests must not download
+/// the real table. The tier itself is covered by `up_installs_the_expert_profile_offline_and_reports_it`.
 fn up_options(
     fixture: &Fixture,
     bin_src: &Path,
     cublas: &Path,
     mtp: &Path,
+    extra: &[&str],
+) -> UpOptions {
+    let mut all = vec!["--no-expert-tier"];
+    all.extend_from_slice(extra);
+    up_options_with(fixture, bin_src, cublas, mtp, "rtx3080-16g", &all)
+}
+
+fn up_options_with(
+    fixture: &Fixture,
+    bin_src: &Path,
+    cublas: &Path,
+    mtp: &Path,
+    profile: &str,
     extra: &[&str],
 ) -> UpOptions {
     let var = |_: &str| None;
@@ -522,7 +539,7 @@ fn up_options(
         "--daemon-port",
         fixture.ports.daemon.rsplit(':').next().unwrap(),
         "--profile",
-        "rtx3080-16g",
+        profile,
         "--mode",
         "none",
     ]
@@ -790,6 +807,78 @@ async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verif
             .why()
             .contains("--trust-archive")
     );
+}
+
+#[tokio::test]
+async fn up_installs_the_expert_profile_offline_and_reports_it() {
+    use leleka_deploy::expert_profile::{FileState, PROFILE_ENV, file_state, sha256_hex, tier_report};
+    let fixture = Fixture::new("expert");
+    let bin_src = fixture.root.join("release/bin");
+    fixture.install_fake_binaries(&bin_src);
+    let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
+    fake_libraries(&cublas);
+    mtp_source(&mtp);
+    // A profile that pins the digest of a small fixture, so that the flow runs without the real 192 KiB table.
+    let table = b"STRP-fixture: a stand-in for the ranked expert table".to_vec();
+    let digest = sha256_hex(&table);
+    let mut profile = Profile::builtin("rtx3080-16g").unwrap();
+    profile.expert_profile_sha256 = Some(digest.clone());
+    let profile_file = fixture.root.join("profile.json");
+    fs::write(&profile_file, serde_json::to_string(&profile).unwrap()).unwrap();
+    let local = fixture.root.join("table.bin");
+    fs::write(&local, &table).unwrap();
+    let paths = fixture.dirs.paths();
+    let table_path = fixture.dirs.assets.join("data/expert-profile.bin");
+    let flags = [profile_file.display().to_string(), local.display().to_string()];
+
+    // No table, offline, no override: the plan blocks with both ways out, before anything is downloaded.
+    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &["--no-fetch"]);
+    let ctx = healthy_context(&opts);
+    let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
+    let step = steps.iter().find(|s| s.id == "expert-profile").unwrap();
+    assert_eq!(step.state.tag(), "BLOCKED", "{step:?}");
+    assert!(step.state.why().contains("--expert-profile-file") && step.state.why().contains("--no-expert-tier"));
+
+    // With the local copy: installed, verified, configured, reported ON.
+    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &["--expert-profile-file", &flags[1]]);
+    let ctx = healthy_context(&opts);
+    let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
+    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "todo");
+    assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
+    assert_eq!(file_state(&table_path, &digest), FileState::Valid);
+    let config = RunConfig::read(&paths.run_config()).unwrap();
+    assert_eq!(config.engine_env.get(PROFILE_ENV), Some(&table_path.display().to_string()));
+    let report = tier_report(&config, &fixture.dirs.assets);
+    assert!(report.on && report.line().starts_with("expert tier ON"), "{}", report.line());
+
+    // Second run: done, nothing rewritten.
+    let ctx = healthy_context(&opts);
+    let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
+    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "done");
+    assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
+
+    // The file changes behind the service's back: the report turns OFF and the start drops the switches.
+    fs::write(&table_path, b"corrupted").unwrap();
+    let report = tier_report(&config, &fixture.dirs.assets);
+    assert!(!report.on && report.line().starts_with("WARNING expert tier OFF"), "{}", report.line());
+    let (env, _) = leleka_deploy::expert_profile::start_environment(&config, &fixture.dirs.assets);
+    assert!(!env.contains_key(PROFILE_ENV));
+    // `up` without an override refuses to guess: the wrong file blocks the plan (it is never silently ignored).
+    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &[]);
+    let ctx = healthy_context(&opts);
+    let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
+    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "BLOCKED");
+    assert!(run_up(&ctx, &steps).await.unwrap_err().contains("expert-profile"));
+
+    // The explicit opt-out is recorded and reported as such.
+    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &["--no-expert-tier"]);
+    let ctx = healthy_context(&opts);
+    let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
+    assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
+    let config = RunConfig::read(&paths.run_config()).unwrap();
+    assert!(!config.expert_tier && !config.engine_env.contains_key(PROFILE_ENV));
+    let report = tier_report(&config, &fixture.dirs.assets);
+    assert!(!report.on && report.opted_out && report.line().contains("explicit opt-out"), "{}", report.line());
 }
 
 #[tokio::test]

@@ -146,13 +146,14 @@ pub fn linux_to_unc(distro: &str, linux_path: &str) -> String {
 }
 
 /// Flags of `leleka` whose value is a path in the distribution; their values are translated before forwarding.
-pub const PATH_FLAGS: [&str; 7] = [
+pub const PATH_FLAGS: [&str; 8] = [
     "--assets",
     "--state-dir",
     "--prefix",
     "--bin-src",
     "--cublas-dir",
     "--mtp-pack",
+    "--expert-profile-file",
     "--config",
 ];
 

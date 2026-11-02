@@ -56,9 +56,10 @@ pub fn volume_missing(paths: &Paths) -> Vec<String> {
     missing
 }
 
-/// The expert profile is optional (the engine runs without the ranked VRAM tier, slower).
+/// The pinned expert profile is at `data/expert-profile.bin` (the engine runs without the ranked VRAM tier otherwise, much slower).
 pub fn expert_profile_present(paths: &Paths) -> bool {
-    paths.dirs.assets.join("data").join("expert-profile.bin").is_file()
+    use crate::expert_profile::{FileState, PINNED_SHA256, file_state};
+    file_state(&paths.dirs.assets.join("data").join("expert-profile.bin"), PINNED_SHA256) == FileState::Valid
 }
 
 /// Everything `advise` looks at.

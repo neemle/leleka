@@ -61,10 +61,18 @@ pub struct RunConfig {
     /// (`docs/deploy.md`, "Fast restarts"). `leleka verify` hashes everything and renews the stamps.
     #[serde(default = "default_true")]
     pub verify_stamps: bool,
+    /// `false` only after `leleka up --no-expert-tier`: the ranked VRAM expert tier is switched off on purpose. It is written
+    /// only when `false`, so configurations of builds without the flag stay byte-identical (`expert_profile.rs`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub expert_tier: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 /// How the engine receives the archive on its command line.
@@ -105,6 +113,7 @@ impl RunConfig {
                 stable_after_s: 600,
             },
             verify_stamps: true,
+            expert_tier: true,
         }
     }
 

@@ -297,7 +297,14 @@ pub async fn fetch_status(paths: &Paths, api: &str) -> Option<serde_json::Value>
 /// `GET /v1/status` with an API key read elsewhere.
 pub async fn fetch_status_with_key(key: &str, api: &str) -> Option<serde_json::Value> {
     let address = crate::config::probe_address(api)?;
-    let response = http::get(address, "/v1/status", Some(key.trim_end()), Duration::from_secs(3)).await.ok()?;
+    let response = http::get(
+        address,
+        "/v1/status",
+        Some(key.trim_end()),
+        Duration::from_secs(3),
+    )
+    .await
+    .ok()?;
     if response.status != 200 {
         return None;
     }
@@ -454,6 +461,124 @@ pub fn install_binaries(ctx: &Context) -> Result<usize, String> {
         installed += 1;
     }
     Ok(installed)
+}
+
+/// Download `url` to `part` with curl (or wget), https only, at most 1 MiB; output goes to `log`.
+fn download_small(tool: &str, url: &str, part: &Path, log: &Path) -> Result<(), String> {
+    use std::io::Write;
+    let part_text = part.display().to_string();
+    let args: Vec<&str> = if tool == "wget" {
+        vec![
+            "-q",
+            "--tries=3",
+            "--timeout=60",
+            "--https-only",
+            "-O",
+            &part_text,
+            url,
+        ]
+    } else {
+        vec![
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--retry",
+            "3",
+            "--retry-delay",
+            "2",
+            "--max-time",
+            "120",
+            "--max-filesize",
+            "1048576",
+            "-o",
+            &part_text,
+            url,
+        ]
+    };
+    let output = std::process::Command::new(tool)
+        .args(&args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run {tool}: {e}"))?;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+    {
+        let _ = writeln!(file, "$ {tool} {}", args.join(" "));
+        let _ = file.write_all(&output.stderr);
+    }
+    if output.status.success() {
+        Ok(())
+    } else {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        Err(format!(
+            "{tool} failed ({}){}",
+            output.status,
+            if detail.trim().is_empty() {
+                String::new()
+            } else {
+                format!(": {}", detail.trim())
+            }
+        ))
+    }
+}
+
+/// The `expert-profile` step: install the pinned upstream table from `--expert-profile-file` or by download, verified
+/// against the profile's digest, atomically; fails closed (`expert_profile::provision`).
+pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
+    use crate::expert_profile::{Outcome, Request, SOURCES, expected_digest, provision};
+    let profile = ctx.profile.as_ref().map_err(String::clone)?;
+    let relative = profile
+        .expert_profile
+        .as_ref()
+        .ok_or("the profile has no expert profile")?;
+    let dest = ctx.opts.dirs.assets.join(relative);
+    let expected = expected_digest(profile);
+    let tool = if cfg!(windows) || ctx.facts.tool("curl") {
+        "curl"
+    } else {
+        "wget"
+    };
+    let log = ctx.paths.logs().join("install.log");
+    let sources: &[&str] = if expected == crate::expert_profile::PINNED_SHA256 {
+        &SOURCES
+    } else {
+        &[]
+    };
+    let request = Request {
+        dest: &dest,
+        expected,
+        local: ctx.opts.expert_profile_file.as_deref(),
+        sources,
+    };
+    let mut fetch = |url: &str, part: &Path| {
+        say(&format!("downloading {url}"));
+        download_small(tool, url, part, &log)
+    };
+    match provision(&request, &mut fetch)? {
+        Outcome::AlreadyPresent => say(&format!(
+            "{} already has the expected digest",
+            dest.display()
+        )),
+        Outcome::Installed {
+            origin,
+            moved_aside,
+        } => {
+            say(&format!(
+                "installed {} from {origin}; expert tier ON (sha256 {})",
+                dest.display(),
+                crate::expert_profile::short_digest(expected)
+            ));
+            if let Some(aside) = moved_aside {
+                say(&format!(
+                    "the file that was in the way is kept as {}",
+                    aside.display()
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub async fn install_cublas(ctx: &Context) -> Result<(), String> {
@@ -1075,6 +1200,7 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
                     ctx.paths.bin_dir().display()
                 ))
             }),
+            "expert-profile" => provision_expert_profile(ctx),
             "cublas" => install_cublas(ctx).await,
             "secrets" => {
                 write_secrets_and_env(ctx)?;
@@ -1158,6 +1284,52 @@ mod tests {
             std::fs::write(nested.join(name), b"x").unwrap();
         }
         assert_eq!(find_pack_root(&dir), Some(nested));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Live: the real download path (curl, https only, size cap) through `provision` against the pinned upstream sources.
+    /// `cargo test -p leleka-deploy --lib -- --ignored provisions_the_pinned_table_from_upstream`
+    #[test]
+    #[ignore = "network"]
+    fn provisions_the_pinned_table_from_upstream() {
+        use crate::expert_profile::{
+            FileState, Outcome, PINNED_BYTES, PINNED_SHA256, Request, SOURCES, file_state,
+            provision,
+        };
+        let dir = temp("live");
+        let dest = dir.join("data").join("expert-profile.bin");
+        let log = dir.join("install.log");
+        let tool = "curl";
+        let request = Request {
+            dest: &dest,
+            expected: PINNED_SHA256,
+            local: None,
+            sources: &SOURCES,
+        };
+        let outcome = provision(&request, &mut |url, part| {
+            download_small(tool, url, part, &log)
+        })
+        .unwrap();
+        assert!(matches!(outcome, Outcome::Installed { .. }), "{outcome:?}");
+        assert_eq!(file_state(&dest, PINNED_SHA256), FileState::Valid);
+        assert_eq!(std::fs::metadata(&dest).unwrap().len(), PINNED_BYTES);
+        assert!(!dest.with_extension("bin.part").exists());
+        // A source that answers with something else fails closed: an https URL that is not the table.
+        let other = dir.join("other.bin");
+        let bad = Request {
+            dest: &other,
+            expected: PINNED_SHA256,
+            local: None,
+            sources: &[
+                "https://raw.githubusercontent.com/Niko1221/Strata/41cf05a06a25dd29103b7b27a2279a3f60c21876/LICENSE",
+            ],
+        };
+        let error =
+            provision(&bad, &mut |url, part| download_small(tool, url, part, &log)).unwrap_err();
+        assert!(
+            error.contains("is not the expected") && !other.exists(),
+            "{error}"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

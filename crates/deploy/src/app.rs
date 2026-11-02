@@ -301,6 +301,7 @@ pub fn summary_json(ctx: &Context, config: &crate::config::RunConfig) -> Value {
         "ram_total_bytes": ctx.facts.memory.total,
         "ram_available_at_start_bytes": ctx.facts.memory.available,
         "service": ctx.mode.label(),
+        "expert_tier": crate::expert_profile::tier_report(config, &ctx.opts.dirs.assets),
         "logs": ctx.paths.logs().display().to_string(),
         "state": ctx.opts.dirs.state.display().to_string(),
         "assets": ctx.opts.dirs.assets.display().to_string(),
@@ -358,6 +359,7 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
         gib(ctx.facts.memory.total),
         gib(ctx.facts.memory.available)
     ));
+    text.push_str(&format!("  expert     {}\n", crate::expert_profile::tier_report(config, &ctx.opts.dirs.assets).line()));
     text.push_str(&format!("  service    {}\n", ctx.mode.label()));
     if ctx.mode == Mode::Systemd(UnitScopeTag::User) {
         text.push_str("             a user unit runs while you have a session; `loginctl enable-linger $USER` starts it at boot
@@ -411,6 +413,9 @@ async fn status(opts: UpOptions) -> i32 {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());
     let ready = steps::probe_ready_at(&paths, &api).await;
+    let expert_tier = crate::config::RunConfig::read(&paths.run_config())
+        .ok()
+        .map(|config| crate::expert_profile::tier_report(&config, &config.dirs().assets));
     let gateway = if ready { steps::fetch_status(&paths, &api).await } else { None };
     let unit = match installed_scope(&paths) {
         Some(scope) => {
@@ -433,6 +438,7 @@ async fn status(opts: UpOptions) -> i32 {
         unit.map(|state| (paths.unit_name().to_owned(), state)),
         status,
         gateway.as_ref(),
+        expert_tier.as_ref(),
         &paths.run_dir().display().to_string(),
     )
 }
@@ -444,6 +450,7 @@ pub fn print_status(
     unit: Option<(String, String)>,
     supervisor: Option<Value>,
     gateway: Option<&Value>,
+    expert_tier: Option<&crate::expert_profile::TierReport>,
     run_dir: &str,
 ) -> i32 {
     let machine = gateway.map(|g| g["machine"].clone()).filter(Value::is_object);
@@ -452,7 +459,7 @@ pub fn print_status(
             "{}",
             serde_json::to_string_pretty(
                 &json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state), "supervisor": supervisor, "machine": machine,
-                        "prefix_cache": gateway.map(|g| g["prefix_cache"].clone())})
+                        "prefix_cache": gateway.map(|g| g["prefix_cache"].clone()), "expert_tier": expert_tier})
             )
             .expect("serializable")
         );
@@ -475,6 +482,9 @@ pub fn print_status(
                 s["message"].as_str().unwrap_or("")
             ),
             None => println!("supervisor: no status file in {run_dir} (never started?)"),
+        }
+        if let Some(tier) = expert_tier {
+            println!("{}", tier.line());
         }
         if let Some(machine) = &machine {
             print!("{}", render_machine(machine));
@@ -780,6 +790,10 @@ async fn verify(opts: UpOptions) -> i32 {
         );
         return 2;
     };
+    // The expert tier's table is 192 KiB: checked first, loudly, because losing it is a silent large slowdown.
+    let tier = crate::expert_profile::tier_report(&config, &paths.dirs.assets);
+    say(&tier.line());
+    let tier_failed = !tier.on && !tier.opted_out && config.profile.expert_profile.is_some();
     let started = std::time::Instant::now();
     say(
         "hashing both shards (and the archive, when it is a file) in full, in parallel; this renews the stamps",
@@ -852,6 +866,10 @@ async fn verify(opts: UpOptions) -> i32 {
             eprintln!("leleka: archive verification failed to run: {error}");
             code = 1;
         }
+    }
+    if tier_failed {
+        eprintln!("leleka: the expert profile is missing or does not match its pinned digest; rerun `leleka up` (or pass --no-expert-tier to accept the slower decode)");
+        code = 1;
     }
     say(&format!(
         "verification {} in {:.1}s",

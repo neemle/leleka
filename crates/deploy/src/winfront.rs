@@ -414,7 +414,20 @@ async fn status(args: &[String]) -> i32 {
     if !json && key.is_none() {
         note(&format!("no API key in {state_dir}/api-key of {} (has `leleka up` run? other state? pass --state-dir)", session.bridge.distro));
     }
-    print_status(json, ready, None, supervisor, gateway.as_ref(), &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")))
+    // The table lives in the distribution: the digest is taken there (`sha256sum`), the report is the same as on a Linux host.
+    let expert_tier = session
+        .bridge
+        .read_file(&format!("{state_dir}/leleka.json"))
+        .and_then(|text| serde_json::from_str::<crate::config::RunConfig>(&text).ok())
+        .map(|config| {
+            let expected = crate::expert_profile::expected_digest(&config.profile).to_owned();
+            let path = config.profile.expert_profile.as_ref().map(|relative| format!("{}/{relative}", config.assets.trim_end_matches('/'))).unwrap_or_default();
+            crate::expert_profile::tier_report_with(&config, &path, || {
+                let observed = session.bridge.capture("sha256sum", &[path.as_str()]).ok().and_then(|out| out.split_whitespace().next().map(str::to_owned));
+                crate::expert_profile::FileState::from_digest(observed.as_deref(), &expected)
+            })
+        });
+    print_status(json, ready, None, supervisor, gateway.as_ref(), expert_tier.as_ref(), &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")))
 }
 
 async fn reconfigure(args: &[String]) -> i32 {
@@ -644,7 +657,7 @@ async fn doctor(args: &[String]) -> i32 {
     if volume_missing.is_empty() {
         println!(
             "               complete{}",
-            if crate::doctor::expert_profile_present(&paths) { "" } else { " (data\\expert-profile.bin is absent: optional, but it is the ranked VRAM expert tier)" }
+            if crate::doctor::expert_profile_present(&paths) { "" } else { " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` downloads it, or pass --expert-profile-file; without it the VRAM expert tier is OFF)" }
         );
     }
     let inputs = crate::doctor::Inputs {
