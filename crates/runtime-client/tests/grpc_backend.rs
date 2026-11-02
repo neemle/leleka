@@ -187,8 +187,16 @@ impl proto::runtime_server::Runtime for Fake {
             epoch: request.expected_epoch,
             ok: !refuse,
             effective_json: request.settings_json,
-            error_code: if refuse { "invalid".into() } else { String::new() },
-            error: if refuse { "context_tokens must be 1..=262144".into() } else { String::new() },
+            error_code: if refuse {
+                "invalid".into()
+            } else {
+                String::new()
+            },
+            error: if refuse {
+                "context_tokens must be 1..=262144".into()
+            } else {
+                String::new()
+            },
             retryable: false,
         }))
     }
@@ -408,7 +416,11 @@ async fn reconfigure_reaches_the_runtime_and_returns_the_effective_settings_or_t
     let (_backend, refused) = blocking(backend, |b| b.reconfigure("{\"bad\":1}")).await;
     let error = refused.unwrap_err();
     assert_eq!(error.code, leleka_backend_api::ErrorCode::InvalidRequest);
-    assert!(error.message.contains("context_tokens"), "{}", error.message);
+    assert!(
+        error.message.contains("context_tokens"),
+        "{}",
+        error.message
+    );
     server.finish().await;
 }
 

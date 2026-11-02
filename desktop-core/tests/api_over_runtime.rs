@@ -572,7 +572,15 @@ async fn the_engines_prefix_summary_reaches_v1_status_and_answers_prefix_match()
     let stack = Stack::start("chain-prefix", runtime.address).await;
     stack.wait_state(WorkerState::Ready).await;
     let get_status = || async {
-        let text = stack.client.get(format!("{}/v1/status", stack.base)).send().await.unwrap().text().await.unwrap();
+        let text = stack
+            .client
+            .get(format!("{}/v1/status", stack.base))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
         serde_json::from_str::<Value>(&text).unwrap()
     };
 
@@ -593,7 +601,10 @@ async fn the_engines_prefix_summary_reaches_v1_status_and_answers_prefix_match()
         if status["prefix_cache"].is_object() {
             break status;
         }
-        assert!(Instant::now() < deadline, "the summary never reached /v1/status");
+        assert!(
+            Instant::now() < deadline,
+            "the summary never reached /v1/status"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     assert_eq!(status["prefix_cache"]["namespace"], "00000000000000ab");
@@ -607,7 +618,13 @@ async fn the_engines_prefix_summary_reaches_v1_status_and_answers_prefix_match()
         .await;
     assert_eq!(code, 200, "{text}");
     let answer: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!((answer["cached_tokens"].as_u64(), answer["block_tokens"].as_u64()), (Some(12288), Some(2048)));
+    assert_eq!(
+        (
+            answer["cached_tokens"].as_u64(),
+            answer["block_tokens"].as_u64()
+        ),
+        (Some(12288), Some(2048))
+    );
 
     // the cache goes away (the engine restarted without it): the view clears
     runtime.engine.set_prefix_summary(None);

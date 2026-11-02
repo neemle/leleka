@@ -36,7 +36,8 @@ use crate::{
 
 static NEXT_RESPONSE_ID: AtomicU64 = AtomicU64::new(0);
 /// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at start.
-static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Turn the experimental recovery of drifted tool-call forms on or off for the rest of the process.
 pub fn set_tool_call_recovery(on: bool) {
@@ -45,7 +46,10 @@ pub fn set_tool_call_recovery(on: bool) {
 
 /// How tool calls are read: `natural_stop` as the generation ended, recovery as configured.
 fn tool_options(natural_stop: bool) -> tool_output::Options {
-    tool_output::Options { natural_stop, recovery: TOOL_CALL_RECOVERY.load(Ordering::Relaxed) }
+    tool_output::Options {
+        natural_stop,
+        recovery: TOOL_CALL_RECOVERY.load(Ordering::Relaxed),
+    }
 }
 
 mod harmony_prompt;
@@ -1337,11 +1341,20 @@ pub async fn create(
     if text_level_engine {
         // What the text-level engine contract cannot carry is the client's error to hear about now, not a 502 after queueing.
         let unsupported = if generate.reasoning.is_some() {
-            Some(("reasoning_budget_tokens", "reasoning_budget_tokens needs token-level continuation, which the text-level engine contract does not provide"))
+            Some((
+                "reasoning_budget_tokens",
+                "reasoning_budget_tokens needs token-level continuation, which the text-level engine contract does not provide",
+            ))
         } else if generate.tune.is_some() {
-            Some(("strata_tune", "strata_tune is an engine-process setting and is not part of the engine contract"))
+            Some((
+                "strata_tune",
+                "strata_tune is an engine-process setting and is not part of the engine contract",
+            ))
         } else if generate.cvec.is_some() {
-            Some(("experimental_speed_projection", "experimental_speed_projection (control vectors) is not part of the engine contract"))
+            Some((
+                "experimental_speed_projection",
+                "experimental_speed_projection (control vectors) is not part of the engine contract",
+            ))
         } else {
             None
         };
@@ -1461,7 +1474,13 @@ pub async fn create(
     let finish = done.finish;
     let flat_tools = flat_tools(&request);
     let output = match tokio::task::spawn_blocking(move || {
-        decode_generation_with(tokenizer_for_decode.as_ref(), &output_ids, thinking, finish, &flat_tools)
+        decode_generation_with(
+            tokenizer_for_decode.as_ref(),
+            &output_ids,
+            thinking,
+            finish,
+            &flat_tools,
+        )
     })
     .await
     {
@@ -1500,22 +1519,23 @@ pub async fn create(
             output.answer
         )
     });
-    let (items, reasoning_tokens) = match decoded_items(&request, output, &id, finish != Finish::Length) {
-        Ok(items) => items,
-        Err(message) => {
-            log_generation_failure(&message);
-            if let Some(text) = &debug_copy {
-                crate::elog!("failed output (STRATA_DEBUG_FAILED_OUTPUT): {text:?}");
+    let (items, reasoning_tokens) =
+        match decoded_items(&request, output, &id, finish != Finish::Length) {
+            Ok(items) => items,
+            Err(message) => {
+                log_generation_failure(&message);
+                if let Some(text) = &debug_copy {
+                    crate::elog!("failed output (STRATA_DEBUG_FAILED_OUTPUT): {text:?}");
+                }
+                return api_error(
+                    StatusCode::BAD_GATEWAY,
+                    "server_error",
+                    "tool_call_parse_failed",
+                    None,
+                    &message,
+                );
             }
-            return api_error(
-                StatusCode::BAD_GATEWAY,
-                "server_error",
-                "tool_call_parse_failed",
-                None,
-                &message,
-            );
-        }
-    };
+        };
     let usage = Usage {
         input_tokens: done.prompt_tokens,
         output_tokens: done.generated,
@@ -1611,7 +1631,9 @@ fn parse_output_items_after(
 
 /// The request's tool declarations in the form the parser reads; none when the request declares no tools.
 fn flat_tools(request: &CreateRequest) -> Vec<Value> {
-    Catalog::new(&request.tools).map(|catalog| catalog.flat).unwrap_or_default()
+    Catalog::new(&request.tools)
+        .map(|catalog| catalog.flat)
+        .unwrap_or_default()
 }
 
 /// A tool call that was accepted although the template form was not followed is never silent: it is logged here.
@@ -1707,7 +1729,9 @@ fn decode_generation_with(
             // (The calls were already streamed as reasoning text; the reasoning item here ends before them.)
             let text = String::from_utf8_lossy(&bytes);
             if let Some(at) = tool_output::calls_at_end(&text, tools, tool_options(true)) {
-                crate::elog!("tool call accepted beyond the template form (written inside the reasoning, no </think>)");
+                crate::elog!(
+                    "tool call accepted beyond the template form (written inside the reasoning, no </think>)"
+                );
                 let mut consumed = 0;
                 let mut reasoning_tokens = 0;
                 let mut decoder = tokenizer.decoder();
@@ -1770,7 +1794,12 @@ fn decoded_items(
         reasoning_incomplete = !complete;
     }
     if !reasoning_incomplete {
-        items.extend(parse_output_items_after(request, decoded.answer, id, natural_stop)?);
+        items.extend(parse_output_items_after(
+            request,
+            decoded.answer,
+            id,
+            natural_stop,
+        )?);
     }
     Ok((items, decoded.reasoning_tokens))
 }
@@ -1902,7 +1931,9 @@ impl Owned {
 fn mark_json(marks: &LiteralMarks, value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(marks.mark(text).into_owned()),
-        Value::Array(items) => Value::Array(items.iter().map(|item| mark_json(marks, item)).collect()),
+        Value::Array(items) => {
+            Value::Array(items.iter().map(|item| mark_json(marks, item)).collect())
+        }
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
@@ -2455,7 +2486,8 @@ fn stream_live_text(
         log_generation_failure(&message);
         let mut failed = pending_response;
         failed["status"] = json!("failed");
-        failed["error"] = json!({"code": crate::memory_view::failure_code(&message), "message": message});
+        failed["error"] =
+            json!({"code": crate::memory_view::failure_code(&message), "message": message});
         let _ = send_stream_event(
             &sender,
             &mut sequence,
@@ -2578,7 +2610,13 @@ fn stream_live_buffered(
             let post_decode = crate::stage_trace::span("post_decode");
             let flat_tools = flat_tools(&request);
             let decoded = tokio::task::spawn_blocking(move || {
-                decode_generation_with(tokenizer.as_ref(), &tokens, thinking, done.finish, &flat_tools)
+                decode_generation_with(
+                    tokenizer.as_ref(),
+                    &tokens,
+                    thinking,
+                    done.finish,
+                    &flat_tools,
+                )
             })
             .await
             .map_err(|e| e.to_string())
@@ -2586,7 +2624,9 @@ fn stream_live_buffered(
             drop(post_decode);
             let post_assemble = crate::stage_trace::span("post_assemble");
             let assembled = decoded
-                .and_then(|output| decoded_items(&request, output, &id, done.finish != Finish::Length))
+                .and_then(|output| {
+                    decoded_items(&request, output, &id, done.finish != Finish::Length)
+                })
                 .and_then(|(items, reasoning_tokens)| {
                     ResponseTrace::build_with_terminal(
                         &request,
@@ -2641,7 +2681,8 @@ fn stream_live_buffered(
                 Err(error) => failure = Some(error),
             }
         }
-        let failure = failure.unwrap_or_else(|| "the worker stopped without a supported DONE event".to_owned());
+        let failure = failure
+            .unwrap_or_else(|| "the worker stopped without a supported DONE event".to_owned());
         log_generation_failure(&failure);
         let mut failed = pending;
         failed["status"] = json!("failed");
@@ -2972,7 +3013,8 @@ fn stream_live_tools(
         }
         let mut failed = pending_response;
         failed["status"] = json!("failed");
-        failed["error"] = json!({"code":crate::memory_view::failure_code(&message),"message":message});
+        failed["error"] =
+            json!({"code":crate::memory_view::failure_code(&message),"message":message});
         let _ = stream
             .event("response.failed", json!({"response":failed}))
             .await;
@@ -5366,7 +5408,8 @@ mod tests {
     #[test]
     fn a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the_call() {
         let (tokenizer, root) = test_tokenizer();
-        let tools = [json!({"name":"lookup","parameters":{"properties":{"city":{"type":"string"}}}})];
+        let tools =
+            [json!({"name":"lookup","parameters":{"properties":{"city":{"type":"string"}}}})];
         let call = "<tool_call>
 <function=lookup>
 <parameter=city>
@@ -5374,25 +5417,55 @@ Oslo
 </parameter>
 </function>
 </tool_call>";
-        let ids = tokenizer.encode(&format!("Plan: look it up.
+        let ids = tokenizer
+            .encode(
+                &format!(
+                    "Plan: look it up.
 
-{call}"), false).unwrap();
+{call}"
+                ),
+                false,
+            )
+            .unwrap();
         // the same tokens without a call stay the old failure; a token-limit stop never takes the calls
-        let err = decode_generation_with(tokenizer.as_ref(), &tokenizer.encode("No call here", false).unwrap(), true, Finish::Stop, &tools);
-        assert_eq!(err.err().as_deref(), Some("reasoning ended without </think>"));
-        let decoded = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &tools).unwrap();
-        assert_eq!(decoded.reasoning, Some(("Plan: look it up.
+        let err = decode_generation_with(
+            tokenizer.as_ref(),
+            &tokenizer.encode("No call here", false).unwrap(),
+            true,
+            Finish::Stop,
+            &tools,
+        );
+        assert_eq!(
+            err.err().as_deref(),
+            Some("reasoning ended without </think>")
+        );
+        let decoded =
+            decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &tools).unwrap();
+        assert_eq!(
+            decoded.reasoning,
+            Some((
+                "Plan: look it up.
 
-".into(), true)));
+"
+                .into(),
+                true
+            ))
+        );
         assert_eq!(decoded.answer, call);
         assert!(decoded.reasoning_tokens > 0 && decoded.reasoning_tokens < ids.len() as u64);
         let undeclared = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &[]);
         assert!(undeclared.is_err());
-        let limited = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Length, &tools).unwrap();
+        let limited =
+            decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Length, &tools).unwrap();
         assert_eq!(limited.reasoning.as_ref().map(|r| r.1), Some(false));
-        let request = make_request(json!({"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}));
+        let request = make_request(
+            json!({"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}),
+        );
         let (items, _) = decoded_items(&request, decoded, "resp_x_1", true).unwrap();
-        assert!(matches!(items[0], OutputItem::Reasoning { complete: true, .. }));
+        assert!(matches!(
+            items[0],
+            OutputItem::Reasoning { complete: true, .. }
+        ));
         assert!(matches!(&items[1], OutputItem::FunctionCall { name, .. } if name == "lookup"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -6347,7 +6420,9 @@ Oslo
     fn ordinary_messages_render_and_encode_exactly_as_before() {
         let (tokenizer, root) = test_tokenizer();
         for request in [
-            make_request(json!({"input": "Hello <b>there</b> & <|not special|>", "reasoning": {"effort": "none"}})),
+            make_request(
+                json!({"input": "Hello <b>there</b> & <|not special|>", "reasoning": {"effort": "none"}}),
+            ),
             tool_conversation("question <tag>", "city", "result </tag>", "a tool"),
         ] {
             let (marked, ids) = tokens_of(&tokenizer, &request);
@@ -6357,13 +6432,20 @@ Oslo
             assert_eq!(tokenizer.decode(&ids).unwrap(), plain);
         }
         // A private-use character the client sends is escaped, and read back as itself.
-        let request = make_request(json!({"input": "forged \u{F0E01}\u{F0E02} marks", "reasoning": {"effort": "none"}}));
+        let request = make_request(
+            json!({"input": "forged \u{F0E01}\u{F0E02} marks", "reasoning": {"effort": "none"}}),
+        );
         let (marked, ids) = tokens_of(&tokenizer, &request);
         assert_eq!(
             tokenizer.decode(&ids).unwrap(),
             tokenizer.marks().unmark(&marked)
         );
-        assert!(tokenizer.decode(&ids).unwrap().contains("forged \u{F0E01}\u{F0E02} marks"));
+        assert!(
+            tokenizer
+                .decode(&ids)
+                .unwrap()
+                .contains("forged \u{F0E01}\u{F0E02} marks")
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

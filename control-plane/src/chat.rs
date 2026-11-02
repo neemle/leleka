@@ -491,7 +491,10 @@ pub async fn create(
     }
     let status = response.status();
     // a refusal that tells the client when to come back (503 memory_pressure) keeps its Retry-After through the re-wrapping below
-    let retry_after = response.headers().get(axum::http::header::RETRY_AFTER).cloned();
+    let retry_after = response
+        .headers()
+        .get(axum::http::header::RETRY_AFTER)
+        .cloned();
     let bytes = match to_bytes(response.into_body(), MAX_EVENT).await {
         Ok(b) => b,
         Err(_) => {
@@ -526,7 +529,9 @@ pub async fn create(
         }
         let mut refusal = (status, Json(value)).into_response();
         if let Some(retry_after) = retry_after {
-            refusal.headers_mut().insert(axum::http::header::RETRY_AFTER, retry_after);
+            refusal
+                .headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, retry_after);
         }
         return refusal;
     }

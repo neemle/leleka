@@ -35,10 +35,14 @@ pub(crate) fn publish(source: &Path, destination: &Path) -> io::Result<()> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt;
-        let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+        let wide =
+            |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
         let (from, to) = (wide(source), wide(destination));
         // SAFETY: both buffers are NUL-terminated UTF-16 that outlive the call.
-        if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+        if unsafe {
+            windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
+        } != 0
+        {
             Ok(())
         } else {
             Err(io::Error::last_os_error())

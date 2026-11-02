@@ -1535,7 +1535,7 @@ async fn a_known_prompt_text_is_sent_only_when_the_ids_decode_to_it() {
     while status.read().await.state != WorkerState::Ready {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let mut ask = async |text: &str, claimed: Option<&str>| {
+    let ask = async |text: &str, claimed: Option<&str>| {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         requests
             .send(GenerationCommand {

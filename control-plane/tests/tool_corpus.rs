@@ -14,7 +14,9 @@
 //! list and update `docs/tool-call-corpus.md`). Set `TOOL_CORPUS_TABLE=1` and run with `--nocapture` to print the table.
 
 use serde_json::{Value, json};
-use strata_control::tool_output::{Incremental, Options, Segment, calls_at_end, parse_complete, parse_with};
+use strata_control::tool_output::{
+    Incremental, Options, Segment, calls_at_end, parse_complete, parse_with,
+};
 
 struct Specimen {
     name: String,
@@ -83,7 +85,14 @@ fn split_reasoning(spec: &Specimen, recovery: bool) -> Result<(String, String), 
                 .to_owned(),
         )),
         None if spec.length => Ok((spec.text.clone(), String::new())),
-        None => match calls_at_end(&spec.text, &spec.tools, Options { natural_stop: false, recovery }) {
+        None => match calls_at_end(
+            &spec.text,
+            &spec.tools,
+            Options {
+                natural_stop: false,
+                recovery,
+            },
+        ) {
             Some(at) => Ok((spec.text[..at].to_owned(), spec.text[at..].to_owned())),
             None => Err("reasoning ended without </think>".into()),
         },
@@ -108,12 +117,24 @@ fn seen(reasoning: String, segments: Vec<Segment>) -> Seen {
 
 fn whole(spec: &Specimen, recovery: bool) -> Result<Seen, String> {
     let (reasoning, answer) = split_reasoning(spec, recovery)?;
-    let options = Options { natural_stop: !spec.length, recovery };
-    Ok(seen(reasoning, parse_with(&answer, &spec.tools, options)?.segments))
+    let options = Options {
+        natural_stop: !spec.length,
+        recovery,
+    };
+    Ok(seen(
+        reasoning,
+        parse_with(&answer, &spec.tools, options)?.segments,
+    ))
 }
 
 fn streamed(spec: &Specimen, cuts: &[usize], recovery: bool) -> Result<Seen, String> {
-    let mut parser = Incremental::with_options(&spec.tools, Options { natural_stop: false, recovery });
+    let mut parser = Incremental::with_options(
+        &spec.tools,
+        Options {
+            natural_stop: false,
+            recovery,
+        },
+    );
     let mut segments = Vec::new();
     let mut from = 0;
     for &to in cuts.iter().chain(std::iter::once(&spec.text.len())) {
@@ -233,7 +254,10 @@ fn check_listed(
     let known = list.contains(&spec.name.as_str());
     match (result, known) {
         (Some(why), false) => unexpected.push(format!("{} fails ({which}): {why}", spec.name)),
-        (None, true) => unexpected.push(format!("{} passes ({which}) but is listed as a known failure", spec.name)),
+        (None, true) => unexpected.push(format!(
+            "{} passes ({which}) but is listed as a known failure",
+            spec.name
+        )),
         _ => {}
     }
 }
@@ -262,7 +286,13 @@ fn every_qwen_specimen_is_read_as_listed() {
         passed_off += off.is_none() as usize;
         passed_on += on.is_none() as usize;
         check_listed(&spec, &off, KNOWN_FAILURES, "recovery off", &mut unexpected);
-        check_listed(&spec, &on, KNOWN_FAILURES_WITH_RECOVERY, "recovery on", &mut unexpected);
+        check_listed(
+            &spec,
+            &on,
+            KNOWN_FAILURES_WITH_RECOVERY,
+            "recovery on",
+            &mut unexpected,
+        );
     }
     if table {
         println!("TABLE passed: recovery off {passed_off}, recovery on {passed_on}");
@@ -343,7 +373,10 @@ fn quoted_value_failures(recovery: bool) -> Vec<(&'static str, String)> {
     for (label, value) in quoted_values() {
         let text = call_text(&value);
         let want = json!({"path":"probe.txt","content":value});
-        let options = Options { natural_stop: true, recovery };
+        let options = Options {
+            natural_stop: true,
+            recovery,
+        };
         match parse_with(&text, &tools, options)
             .map(|parsed| parsed.segments)
             .and_then(only_call)
@@ -402,7 +435,9 @@ fn quoted_call_values_stay_exact() {
             .collect();
         for label in KNOWN_QUOTED_FAILURES {
             if !failures.iter().any(|(failed, _)| failed == label) {
-                unexpected.push(format!("{label} passes (recovery {recovery}) but is listed as a known failure"));
+                unexpected.push(format!(
+                    "{label} passes (recovery {recovery}) but is listed as a known failure"
+                ));
             }
         }
         assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));

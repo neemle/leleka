@@ -5,7 +5,11 @@
 //! Units follow the Python service: memory in bytes, utilisation and CPU in percent, power in watts, temperature in degrees
 //! Celsius, throughput in tokens per second. A figure the engine does not report is absent (never zero).
 
-use std::{collections::VecDeque, sync::Mutex, time::{Duration, Instant}};
+use std::{
+    collections::VecDeque,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use serde_json::{Map, Value, json};
 
@@ -17,7 +21,16 @@ const MIN_GAP: Duration = Duration::from_millis(900);
 const MIB: f64 = 1_048_576.0;
 
 /// The series the Monitor charts, in the Python service's names.
-pub const SERIES: [&str; 8] = ["gpu_util", "gpu_mem_used", "gpu_temp", "gpu_power", "cpu", "ram_used", "tok_s", "prefill_tok_s_mean"];
+pub const SERIES: [&str; 8] = [
+    "gpu_util",
+    "gpu_mem_used",
+    "gpu_temp",
+    "gpu_power",
+    "cpu",
+    "ram_used",
+    "tok_s",
+    "prefill_tok_s_mean",
+];
 
 fn number(value: &Value) -> Option<f64> {
     value.as_f64().filter(|v| v.is_finite())
@@ -49,26 +62,44 @@ pub fn hardware_now(document: &Value) -> Value {
     let ram = &document["ram"];
     if ram.is_object() {
         let used = match (number(&ram["total_mib"]), number(&ram["available_mib"])) {
-            (Some(total), Some(available)) => json!(((total - available).max(0.0) * MIB).round() as u64),
+            (Some(total), Some(available)) => {
+                json!(((total - available).max(0.0) * MIB).round() as u64)
+            }
             _ => Value::Null,
         };
         now.insert("ram_used".into(), used);
         now.insert("ram_total".into(), bytes(&ram["total_mib"]));
         now.insert("ram_process_rss".into(), bytes(&ram["process_rss_mib"]));
-        now.insert("ram_process_pinned".into(), bytes(&ram["process_pinned_mib"]));
+        now.insert(
+            "ram_process_pinned".into(),
+            bytes(&ram["process_pinned_mib"]),
+        );
         now.insert("swap_used".into(), bytes(&ram["swap_used_mib"]));
     }
     let cpu = &document["cpu"];
     if cpu.is_object() {
         now.insert("cpu".into(), cpu["system_busy_pct"].clone());
-        now.insert("cpu_process_cores".into(), cpu["process_busy_cores"].clone());
+        now.insert(
+            "cpu_process_cores".into(),
+            cpu["process_busy_cores"].clone(),
+        );
     }
     let throughput = &document["throughput"];
     if throughput.is_object() {
         let decoding = document["phase"] == "decode";
-        now.insert("tok_s".into(), if decoding { throughput["decode_tok_s_live"].clone() } else { json!(0.0) });
+        now.insert(
+            "tok_s".into(),
+            if decoding {
+                throughput["decode_tok_s_live"].clone()
+            } else {
+                json!(0.0)
+            },
+        );
         now.insert("tok_s_mean".into(), throughput["decode_tok_s_avg"].clone());
-        now.insert("prefill_tok_s_mean".into(), throughput["prefill_tok_s_avg"].clone());
+        now.insert(
+            "prefill_tok_s_mean".into(),
+            throughput["prefill_tok_s_avg"].clone(),
+        );
     }
     Value::Object(now)
 }
@@ -99,9 +130,14 @@ struct Inner {
 impl Series {
     /// Add the sample `now` (the result of [`hardware_now`]) unless the previous one is less than a second old (a burst of ticks is one sample).
     pub fn push(&self, now: &Value) {
-        let Ok(mut inner) = self.inner.lock() else { return };
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
         let at = Instant::now();
-        if inner.last.is_some_and(|last| at.duration_since(last) < MIN_GAP) {
+        if inner
+            .last
+            .is_some_and(|last| at.duration_since(last) < MIN_GAP)
+        {
             return;
         }
         inner.last = Some(at);
@@ -115,10 +151,15 @@ impl Series {
     }
 
     pub fn snapshot(&self) -> Value {
-        let Ok(inner) = self.inner.lock() else { return json!({}) };
+        let Ok(inner) = self.inner.lock() else {
+            return json!({});
+        };
         let mut out = Map::new();
         for (key, row) in &inner.rows {
-            out.insert((*key).to_owned(), Value::Array(row.iter().cloned().collect()));
+            out.insert(
+                (*key).to_owned(),
+                Value::Array(row.iter().cloned().collect()),
+            );
         }
         Value::Object(out)
     }
@@ -154,7 +195,10 @@ mod tests {
         assert_eq!(now["prefill_tok_s_mean"], 5050.0);
         let fixed = hardware_static(&document("decode"));
         assert_eq!(fixed["gpu_name"], "NVIDIA GeForce RTX 5090");
-        assert_eq!((fixed["gpu_count"].clone(), fixed["threads"].clone()), (json!(1), json!(32)));
+        assert_eq!(
+            (fixed["gpu_count"].clone(), fixed["threads"].clone()),
+            (json!(1), json!(32))
+        );
     }
 
     #[test]
@@ -184,10 +228,20 @@ mod tests {
         }
         let snapshot = series.snapshot();
         for key in SERIES {
-            assert_eq!(snapshot[key].as_array().unwrap().len(), HISTORY_SAMPLES, "{key}");
+            assert_eq!(
+                snapshot[key].as_array().unwrap().len(),
+                HISTORY_SAMPLES,
+                "{key}"
+            );
         }
         // a series the engine did not report is null, not zero
-        assert!(snapshot["gpu_temp"].as_array().unwrap().iter().all(|v| v == 61));
+        assert!(
+            snapshot["gpu_temp"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|v| v == 61)
+        );
         let bare = Series::default();
         bare.push(&json!({}));
         assert!(bare.snapshot()["gpu_util"][0].is_null());

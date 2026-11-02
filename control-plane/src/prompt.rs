@@ -589,7 +589,11 @@ fn reference_render() -> bool {
 /// system messages, the tools and the effort, so the template renders just that part, with the history left out. The
 /// generation prompt is the template's own closing lines. The result is the template's output byte for byte
 /// (`native_render_equals_the_template` renders thousands of random conversations both ways); pictures take the template.
-fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[Json]) -> Result<String, String> {
+fn render_native(
+    messages: &[Message<'_>],
+    effort: Effort,
+    tools: &[Json],
+) -> Result<String, String> {
     let leading = messages
         .iter()
         .take_while(|message| matches!(message.role, Role::System | Role::Developer))
@@ -608,7 +612,10 @@ fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[Json]) -> Re
     // exact output is cut off again.
     const PLACEHOLDER: &str = "<|im_start|>user\n<|im_end|>\n";
     let head: Vec<Json> = if leading == 0 {
-        vec![Json::object([("role", Json::str("user")), ("content", Json::str(""))])]
+        vec![Json::object([
+            ("role", Json::str("user")),
+            ("content", Json::str("")),
+        ])]
     } else {
         messages[..leading].iter().map(object).collect()
     };
@@ -863,9 +870,37 @@ mod tests {
             }
         }
         const ATOMS: &[&str] = &[
-            "", " ", "  ", "\n", "\n\n", "\t", "\r\n", "\u{a0}", "\u{2003}", "\u{1c}", "\u{85}", "\u{200b}", "word", "a b",
-            "{{ x }}", "{% if %}", "{# c #}", "<|im_start|>", "<|im_end|>", "<think>", "</think>", "<tool_call>", "<tool_response>",
-            "\u{fc}\u{4e2d}\u{6587}\u{1f600}", "\"quoted\"", "back\\slash", "0", "-1.5e10", "null", "[1, 2]", "{\"a\": 1}",
+            "",
+            " ",
+            "  ",
+            "\n",
+            "\n\n",
+            "\t",
+            "\r\n",
+            "\u{a0}",
+            "\u{2003}",
+            "\u{1c}",
+            "\u{85}",
+            "\u{200b}",
+            "word",
+            "a b",
+            "{{ x }}",
+            "{% if %}",
+            "{# c #}",
+            "<|im_start|>",
+            "<|im_end|>",
+            "<think>",
+            "</think>",
+            "<tool_call>",
+            "<tool_response>",
+            "\u{fc}\u{4e2d}\u{6587}\u{1f600}",
+            "\"quoted\"",
+            "back\\slash",
+            "0",
+            "-1.5e10",
+            "null",
+            "[1, 2]",
+            "{\"a\": 1}",
         ];
         let tools_pool = [
             json!({"type":"function","name":"exec","description":"Run a command","parameters":{"type":"object","properties":{"cmd":{"type":"string"},"n":{"type":"number"}},"required":["cmd"]}}),
@@ -881,13 +916,29 @@ mod tests {
         for case in 0..4000 {
             let mut storage: Vec<(Role, String, Option<String>)> = Vec::new();
             for _ in 0..rng.below(3) {
-                let role = if rng.below(2) == 0 { Role::System } else { Role::Developer };
+                let role = if rng.below(2) == 0 {
+                    Role::System
+                } else {
+                    Role::Developer
+                };
                 storage.push((role, text(&mut rng), None));
             }
             for _ in 0..rng.below(5) {
-                let role = if rng.below(2) == 0 { Role::User } else { Role::Assistant };
+                let role = if rng.below(2) == 0 {
+                    Role::User
+                } else {
+                    Role::Assistant
+                };
                 let reasoning = (rng.below(2) == 0).then(|| text(&mut rng));
-                storage.push((role, text(&mut rng), if role == Role::Assistant { reasoning } else { None }));
+                storage.push((
+                    role,
+                    text(&mut rng),
+                    if role == Role::Assistant {
+                        reasoning
+                    } else {
+                        None
+                    },
+                ));
             }
             storage.push((Role::User, text(&mut rng), None));
             let messages: Vec<Message<'_>> = storage
@@ -900,11 +951,27 @@ mod tests {
                 })
                 .collect();
             let tools: Vec<Plain> = tools_pool.iter().take(rng.below(4)).cloned().collect();
-            let effort = [Effort::None, Effort::Low, Effort::Medium, Effort::High, Effort::XHigh][rng.below(5)];
-            let reference = render_via_template(&messages, effort, &tools).map(|(prompt, _)| prompt);
-            let chat_tools = tools.iter().map(chat_tool).collect::<Result<Vec<_>, _>>().unwrap();
+            let effort = [
+                Effort::None,
+                Effort::Low,
+                Effort::Medium,
+                Effort::High,
+                Effort::XHigh,
+            ][rng.below(5)];
+            let reference =
+                render_via_template(&messages, effort, &tools).map(|(prompt, _)| prompt);
+            let chat_tools = tools
+                .iter()
+                .map(chat_tool)
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
             let native = render_native(&messages, effort, &chat_tools);
-            assert_eq!(native, reference, "case {case}: {storage:?} {effort:?} tools {}", tools.len());
+            assert_eq!(
+                native,
+                reference,
+                "case {case}: {storage:?} {effort:?} tools {}",
+                tools.len()
+            );
         }
     }
 

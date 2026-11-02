@@ -656,7 +656,12 @@ impl Config {
             tool_call_recovery: match optional_env("STRATA_TOOL_CALL_RECOVERY")?.as_deref() {
                 Some("1" | "true") => true,
                 Some("0" | "false") => false,
-                Some(other) => return Err(format!("STRATA_TOOL_CALL_RECOVERY must be 1, true, 0 or false, not {other:?}").into()),
+                Some(other) => {
+                    return Err(format!(
+                        "STRATA_TOOL_CALL_RECOVERY must be 1, true, 0 or false, not {other:?}"
+                    )
+                    .into());
+                }
                 None => file.tool_call_recovery == Some(true),
             },
             sampling,
@@ -873,9 +878,22 @@ mod tests {
     #[test]
     fn tool_call_recovery_is_off_unless_the_config_or_the_environment_turns_it_on() {
         let dir = temp("tool-call-recovery");
-        assert!(!load(&dir, json!({"model": "m"})).unwrap().tool_call_recovery, "experimental: opt-in");
-        assert!(load(&dir, json!({"model": "m", "tool_call_recovery": true})).unwrap().tool_call_recovery);
-        assert!(!load(&dir, json!({"model": "m", "tool_call_recovery": false})).unwrap().tool_call_recovery);
+        assert!(
+            !load(&dir, json!({"model": "m"}))
+                .unwrap()
+                .tool_call_recovery,
+            "experimental: opt-in"
+        );
+        assert!(
+            load(&dir, json!({"model": "m", "tool_call_recovery": true}))
+                .unwrap()
+                .tool_call_recovery
+        );
+        assert!(
+            !load(&dir, json!({"model": "m", "tool_call_recovery": false}))
+                .unwrap()
+                .tool_call_recovery
+        );
         assert!(load(&dir, json!({"model": "m", "tool_call_recovery": "yes"})).is_err());
         let _ = fs::remove_dir_all(dir);
     }
@@ -883,8 +901,16 @@ mod tests {
     #[test]
     fn the_request_monitor_is_enabled_only_by_a_true_boolean() {
         let dir = temp("api-monitor");
-        assert!(load(&dir, json!({"model": "m", "api_monitor": true})).unwrap().api_monitor);
-        assert!(!load(&dir, json!({"model": "m", "api_monitor": false})).unwrap().api_monitor);
+        assert!(
+            load(&dir, json!({"model": "m", "api_monitor": true}))
+                .unwrap()
+                .api_monitor
+        );
+        assert!(
+            !load(&dir, json!({"model": "m", "api_monitor": false}))
+                .unwrap()
+                .api_monitor
+        );
         assert!(load(&dir, json!({"model": "m", "api_monitor": "yes"})).is_err());
         let _ = fs::remove_dir_all(dir);
     }

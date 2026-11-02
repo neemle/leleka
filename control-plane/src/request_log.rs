@@ -34,7 +34,15 @@ use sha2::{Digest, Sha256};
 use crate::wire::{Done, Finish};
 
 pub const ENDPOINTS: [&str; 4] = ["responses", "chat", "messages", "other"];
-pub const OUTCOMES: [&str; 7] = ["stop", "length", "cancel", "disconnect", "error", "rejected", "abandoned"];
+pub const OUTCOMES: [&str; 7] = [
+    "stop",
+    "length",
+    "cancel",
+    "disconnect",
+    "error",
+    "rejected",
+    "abandoned",
+];
 pub const ERROR_CLASSES: [&str; 12] = [
     "none",
     "stall",
@@ -53,7 +61,12 @@ pub const ERROR_CLASSES: [&str; 12] = [
 /// The header that names the request to the client, so that a user can quote it in a report.
 pub const REQUEST_ID_HEADER: &str = "x-leleka-request-id";
 /// Headers that carry a client session (Codex CLI sends `session_id`), in order of preference.
-const SESSION_HEADERS: [&str; 4] = ["session_id", "x-session-id", "conversation_id", "x-conversation-id"];
+const SESSION_HEADERS: [&str; 4] = [
+    "session_id",
+    "x-session-id",
+    "conversation_id",
+    "x-conversation-id",
+];
 
 pub fn endpoint_index(path: &str) -> usize {
     match path {
@@ -67,7 +80,12 @@ pub fn endpoint_index(path: &str) -> usize {
 /// The session id of the log: a short digest of what the client sent, so lines of one conversation correlate and the
 /// client's own identifier (which could be a user id) is not written down.
 pub fn session_tag(headers: &HeaderMap) -> Option<String> {
-    let raw = SESSION_HEADERS.iter().find_map(|name| headers.get(*name)).and_then(|v| v.to_str().ok()).map(str::trim).filter(|v| !v.is_empty())?;
+    let raw = SESSION_HEADERS
+        .iter()
+        .find_map(|name| headers.get(*name))
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())?;
     let digest = Sha256::digest(raw.as_bytes());
     Some(format!("s-{}", hex::encode(&digest[..5])))
 }
@@ -87,7 +105,11 @@ pub fn classify_error(message: &str) -> (&'static str, bool) {
         ("stream_ended", true)
     } else if m.starts_with("engine did not terminate the generation") {
         ("cancel_timeout", true)
-    } else if m.contains("worker is restarting") || m.contains("not attached to the engine") || m.contains("runtime restarted") || m.contains("stopped before completing") {
+    } else if m.contains("worker is restarting")
+        || m.contains("not attached to the engine")
+        || m.contains("runtime restarted")
+        || m.contains("stopped before completing")
+    {
         ("engine_lost", true)
     } else {
         ("other", false)
@@ -138,7 +160,13 @@ pub struct ReqCtx {
 }
 
 impl ReqCtx {
-    pub fn new(id: String, endpoint: usize, sid: Option<String>, model: Option<String>, memory: Option<Arc<crate::memory_view::MemoryView>>) -> Self {
+    pub fn new(
+        id: String,
+        endpoint: usize,
+        sid: Option<String>,
+        model: Option<String>,
+        memory: Option<Arc<crate::memory_view::MemoryView>>,
+    ) -> Self {
         Self {
             state: Mutex::new(Live {
                 id,
@@ -146,7 +174,9 @@ impl ReqCtx {
                 endpoint,
                 stream: None,
                 model,
-                profile: std::env::var("LELEKA_PROFILE").ok().filter(|p| !p.is_empty()),
+                profile: std::env::var("LELEKA_PROFILE")
+                    .ok()
+                    .filter(|p| !p.is_empty()),
                 admitted: Instant::now(),
                 engine_start: None,
                 first_token: None,
@@ -208,7 +238,11 @@ impl ReqCtx {
 
     pub fn error(&self, message: &str) {
         let (class, ours) = classify_error(message);
-        let shown = if ours { leleka_obs::redact::clip(message, 160).to_owned() } else { format!("{} bytes", message.len()) };
+        let shown = if ours {
+            leleka_obs::redact::clip(message, 160).to_owned()
+        } else {
+            format!("{} bytes", message.len())
+        };
         self.with(|s| {
             if s.error.is_none() {
                 s.error = Some((class, shown));
@@ -377,11 +411,17 @@ fn round1(v: f64) -> f64 {
 impl Record {
     fn from_state(s: &Live) -> Record {
         let now = Instant::now();
-        let ms = |from: Instant, to: Instant| u64::try_from(to.saturating_duration_since(from).as_millis()).unwrap_or(u64::MAX);
+        let ms = |from: Instant, to: Instant| {
+            u64::try_from(to.saturating_duration_since(from).as_millis()).unwrap_or(u64::MAX)
+        };
         let queue_ms = s.engine_start.map(|t| ms(s.admitted, t));
         let ttft_ms = s.first_token.map(|t| ms(s.admitted, t));
         let (prompt_tokens, cached_tokens, output_tokens) = match &s.done {
-            Some(d) => (Some(d.prompt_tokens), Some(d.cached_tokens), Some(d.output_tokens)),
+            Some(d) => (
+                Some(d.prompt_tokens),
+                Some(d.cached_tokens),
+                Some(d.output_tokens),
+            ),
             None => (None, None, None),
         };
         let prefill_tps = match (&s.done, s.engine_start, s.first_token) {
@@ -395,7 +435,11 @@ impl Record {
         let decode_tps = s
             .done
             .as_ref()
-            .and_then(|d| (d.output_tokens > 1).then(|| crate::metrics::token_rate(d.output_tokens, d.decode_ms)).flatten())
+            .and_then(|d| {
+                (d.output_tokens > 1)
+                    .then(|| crate::metrics::token_rate(d.output_tokens, d.decode_ms))
+                    .flatten()
+            })
             .map(round1);
         let http_failed = s.http_status.is_some_and(|c| c >= 400);
         let outcome = match (&s.done, &s.error) {
@@ -498,13 +542,21 @@ struct Registry {
 }
 
 static REGISTRY: LazyLock<Registry> = LazyLock::new(|| Registry {
-    requests: (0..ENDPOINTS.len() * OUTCOMES.len()).map(|_| AtomicU64::new(0)).collect(),
-    errors: (0..ERROR_CLASSES.len()).map(|_| AtomicU64::new(0)).collect(),
+    requests: (0..ENDPOINTS.len() * OUTCOMES.len())
+        .map(|_| AtomicU64::new(0))
+        .collect(),
+    errors: (0..ERROR_CLASSES.len())
+        .map(|_| AtomicU64::new(0))
+        .collect(),
     restarts: AtomicU64::new(0),
     engine_lost: AtomicU64::new(0),
     engine_attached: AtomicU64::new(0),
-    ttft: Histogram::new(&[0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0]),
-    duration: Histogram::new(&[0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0]),
+    ttft: Histogram::new(&[
+        0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0,
+    ]),
+    duration: Histogram::new(&[
+        0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0,
+    ]),
     queue: Histogram::new(&[0.001, 0.01, 0.1, 0.5, 1.0, 5.0, 15.0, 60.0]),
     prompt_tokens: Histogram::new(&[256.0, 1024.0, 4096.0, 16384.0, 65536.0, 131072.0, 262144.0]),
     output_tokens: Histogram::new(&[16.0, 64.0, 256.0, 1024.0, 4096.0, 16384.0, 65536.0]),
@@ -514,10 +566,16 @@ static REGISTRY: LazyLock<Registry> = LazyLock::new(|| Registry {
 
 impl Registry {
     fn observe(&self, r: &Record) {
-        let outcome = OUTCOMES.iter().position(|o| *o == r.outcome).unwrap_or(OUTCOMES.len() - 1);
+        let outcome = OUTCOMES
+            .iter()
+            .position(|o| *o == r.outcome)
+            .unwrap_or(OUTCOMES.len() - 1);
         self.requests[r.endpoint * OUTCOMES.len() + outcome].fetch_add(1, Ordering::Relaxed);
         if r.error_class != "none" {
-            let class = ERROR_CLASSES.iter().position(|c| *c == r.error_class).unwrap_or(ERROR_CLASSES.len() - 1);
+            let class = ERROR_CLASSES
+                .iter()
+                .position(|c| *c == r.error_class)
+                .unwrap_or(ERROR_CLASSES.len() - 1);
             self.errors[class].fetch_add(1, Ordering::Relaxed);
         }
         if r.restart {
@@ -554,44 +612,120 @@ pub fn note_engine_lost(reason: &str) {
 /// The worker attached to a loaded engine (at start and after every restart).
 pub fn note_engine_attached() {
     let n = REGISTRY.engine_attached.fetch_add(1, Ordering::Relaxed) + 1;
-    leleka_obs::emit_always(leleka_obs::Level::Info, "api", "engine_attached", &[("attaches", n.into())]);
+    leleka_obs::emit_always(
+        leleka_obs::Level::Info,
+        "api",
+        "engine_attached",
+        &[("attaches", n.into())],
+    );
 }
 
 /// Append the request metrics in the Prometheus text format.
 pub fn render_prometheus(out: &mut String) {
     let reg = &*REGISTRY;
-    leleka_obs::hist::header("leleka_requests_total", "Generation requests by endpoint and how they ended.", "counter", out);
+    leleka_obs::hist::header(
+        "leleka_requests_total",
+        "Generation requests by endpoint and how they ended.",
+        "counter",
+        out,
+    );
     let mut any = false;
     for (e, endpoint) in ENDPOINTS.iter().enumerate() {
         for (o, outcome) in OUTCOMES.iter().enumerate() {
             let n = reg.requests[e * OUTCOMES.len() + o].load(Ordering::Relaxed);
             if n > 0 {
                 any = true;
-                let _ = writeln!(out, "leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} {n}");
+                let _ = writeln!(
+                    out,
+                    "leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} {n}"
+                );
             }
         }
     }
     if !any {
-        let _ = writeln!(out, "leleka_requests_total{{endpoint=\"responses\",outcome=\"stop\"}} 0");
+        let _ = writeln!(
+            out,
+            "leleka_requests_total{{endpoint=\"responses\",outcome=\"stop\"}} 0"
+        );
     }
-    leleka_obs::hist::header("leleka_request_errors_total", "Failed or rejected requests by error class.", "counter", out);
+    leleka_obs::hist::header(
+        "leleka_request_errors_total",
+        "Failed or rejected requests by error class.",
+        "counter",
+        out,
+    );
     for (c, class) in ERROR_CLASSES.iter().enumerate().skip(1) {
         let n = reg.errors[c].load(Ordering::Relaxed);
         let _ = writeln!(out, "leleka_request_errors_total{{class=\"{class}\"}} {n}");
     }
-    leleka_obs::hist::header("leleka_engine_lost_total", "Times the API lost the engine (it restarted, hung or stopped answering).", "counter", out);
-    let _ = writeln!(out, "leleka_engine_lost_total {}", reg.engine_lost.load(Ordering::Relaxed));
-    leleka_obs::hist::header("leleka_engine_attached_total", "Times the API attached to a loaded engine (the first start counts).", "counter", out);
-    let _ = writeln!(out, "leleka_engine_attached_total {}", reg.engine_attached.load(Ordering::Relaxed));
-    leleka_obs::hist::header("leleka_requests_engine_restart_total", "Requests during which the engine was lost.", "counter", out);
-    let _ = writeln!(out, "leleka_requests_engine_restart_total {}", reg.restarts.load(Ordering::Relaxed));
-    reg.ttft.render("leleka_request_ttft_seconds", "Time from arrival to the first generated token.", out);
-    reg.duration.render("leleka_request_duration_seconds", "Time from arrival to the end of the request.", out);
-    reg.queue.render("leleka_request_queue_wait_seconds", "Time a request waited before the engine took it.", out);
-    reg.prompt_tokens.render("leleka_request_prompt_tokens", "Prompt tokens per request.", out);
-    reg.output_tokens.render("leleka_request_output_tokens", "Output tokens per request.", out);
-    reg.decode_tps.render("leleka_request_decode_tokens_per_second", "Decode rate per request.", out);
-    reg.prefill_tps.render("leleka_request_prefill_tokens_per_second", "Prefill rate per request (uncached prompt tokens).", out);
+    leleka_obs::hist::header(
+        "leleka_engine_lost_total",
+        "Times the API lost the engine (it restarted, hung or stopped answering).",
+        "counter",
+        out,
+    );
+    let _ = writeln!(
+        out,
+        "leleka_engine_lost_total {}",
+        reg.engine_lost.load(Ordering::Relaxed)
+    );
+    leleka_obs::hist::header(
+        "leleka_engine_attached_total",
+        "Times the API attached to a loaded engine (the first start counts).",
+        "counter",
+        out,
+    );
+    let _ = writeln!(
+        out,
+        "leleka_engine_attached_total {}",
+        reg.engine_attached.load(Ordering::Relaxed)
+    );
+    leleka_obs::hist::header(
+        "leleka_requests_engine_restart_total",
+        "Requests during which the engine was lost.",
+        "counter",
+        out,
+    );
+    let _ = writeln!(
+        out,
+        "leleka_requests_engine_restart_total {}",
+        reg.restarts.load(Ordering::Relaxed)
+    );
+    reg.ttft.render(
+        "leleka_request_ttft_seconds",
+        "Time from arrival to the first generated token.",
+        out,
+    );
+    reg.duration.render(
+        "leleka_request_duration_seconds",
+        "Time from arrival to the end of the request.",
+        out,
+    );
+    reg.queue.render(
+        "leleka_request_queue_wait_seconds",
+        "Time a request waited before the engine took it.",
+        out,
+    );
+    reg.prompt_tokens.render(
+        "leleka_request_prompt_tokens",
+        "Prompt tokens per request.",
+        out,
+    );
+    reg.output_tokens.render(
+        "leleka_request_output_tokens",
+        "Output tokens per request.",
+        out,
+    );
+    reg.decode_tps.render(
+        "leleka_request_decode_tokens_per_second",
+        "Decode rate per request.",
+        out,
+    );
+    reg.prefill_tps.render(
+        "leleka_request_prefill_tokens_per_second",
+        "Prefill rate per request (uncached prompt tokens).",
+        out,
+    );
 }
 
 #[cfg(test)]
@@ -599,10 +733,17 @@ mod tests {
     use super::*;
     use leleka_obs::{Format, Level, Settings};
 
-    const JSON: Settings = Settings { min_level: Level::Info, format: Format::Json, debug: false, legacy: false };
+    const JSON: Settings = Settings {
+        min_level: Level::Info,
+        format: Format::Json,
+        debug: false,
+        legacy: false,
+    };
 
     fn done(line: &str) -> Done {
-        let crate::wire::Event::Done(done) = crate::wire::parse_line(line).unwrap().unwrap() else { panic!() };
+        let crate::wire::Event::Done(done) = crate::wire::parse_line(line).unwrap().unwrap() else {
+            panic!()
+        };
         done
     }
 
@@ -613,11 +754,25 @@ mod tests {
     }
 
     fn line(record: &Record) -> String {
-        leleka_obs::format_line(&JSON, 1_793_613_072_345, Level::Info, "api", "request", &record.fields(), 0)
+        leleka_obs::format_line(
+            &JSON,
+            1_793_613_072_345,
+            Level::Info,
+            "api",
+            "request",
+            &record.fields(),
+            0,
+        )
     }
 
     fn ctx() -> ReqCtx {
-        ReqCtx::new("0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d".into(), 0, Some("s-0123456789".into()), Some("qwen-iq3".into()), None)
+        ReqCtx::new(
+            "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d".into(),
+            0,
+            Some("s-0123456789".into()),
+            Some("qwen-iq3".into()),
+            None,
+        )
     }
 
     #[test]
@@ -630,11 +785,24 @@ mod tests {
         c.done(&done("DONE 400 182341 900.0 5600.0 stop 0 0 181900"), false);
         let r = record_of(&c);
         assert_eq!(r.outcome, "stop");
-        assert_eq!((r.prompt_tokens, r.output_tokens), (Some(182341), Some(400)));
+        assert_eq!(
+            (r.prompt_tokens, r.output_tokens),
+            (Some(182341), Some(400))
+        );
         assert!(r.ttft_ms.unwrap() >= 15 && r.queue_ms.unwrap() < r.ttft_ms.unwrap());
         assert!(r.prefill_tps.is_some() && r.decode_tps.is_some());
         let text = line(&r);
-        for key in ["\"rid\":\"0b1c", "\"sid\":\"s-01", "\"ep\":\"responses\"", "\"stream\":true", "\"fin\":\"stop\"", "\"ptok\":182341", "\"otok\":400", "\"restart\":false", "\"err\":\"none\""] {
+        for key in [
+            "\"rid\":\"0b1c",
+            "\"sid\":\"s-01",
+            "\"ep\":\"responses\"",
+            "\"stream\":true",
+            "\"fin\":\"stop\"",
+            "\"ptok\":182341",
+            "\"otok\":400",
+            "\"restart\":false",
+            "\"err\":\"none\"",
+        ] {
             assert!(text.contains(key), "{key} missing: {text}");
         }
     }
@@ -679,7 +847,14 @@ mod tests {
         let typical = line(&r);
         assert!(typical.len() < 700, "{}", typical.len());
         // the volume estimate quoted in the report: bytes per request, worst case and typical (cargo test -- --nocapture)
-        eprintln!("RECORD-BYTES worst={} typical={}\nRECORD-SAMPLE {typical}", text.len(), typical.len());
+        let _ = std::io::Write::write_fmt(
+            &mut std::io::stderr(),
+            format_args!(
+                "RECORD-BYTES worst={} typical={}\nRECORD-SAMPLE {typical}\n",
+                text.len(),
+                typical.len()
+            ),
+        );
     }
 
     #[test]
@@ -692,7 +867,12 @@ mod tests {
         let r = record_of(&c);
         let text = line(&r);
         assert_eq!(r.error_class, "other");
-        assert!(!text.contains("sk-test") && !text.contains("password") && !text.contains("prompt text"), "{text}");
+        assert!(
+            !text.contains("sk-test")
+                && !text.contains("password")
+                && !text.contains("prompt text"),
+            "{text}"
+        );
         assert!(text.contains("\"err_msg\":\"91 bytes\""), "{text}");
         // our own wording is kept
         let c = ctx();
@@ -716,7 +896,10 @@ mod tests {
         c.error("engine stream ended without a terminal event");
         c.engine_restarted();
         let r = record_of(&c);
-        assert_eq!((r.outcome, r.error_class, r.restart), ("error", "stream_ended", true));
+        assert_eq!(
+            (r.outcome, r.error_class, r.restart),
+            ("error", "stream_ended", true)
+        );
         let c = ctx();
         c.engine_start();
         c.done(&done("DONE 3 10 1.0 4.0 stop"), true);
@@ -735,40 +918,71 @@ mod tests {
     fn the_session_header_is_hashed_not_copied() {
         let mut headers = HeaderMap::new();
         assert_eq!(session_tag(&headers), None);
-        headers.insert("session_id", HeaderValue::from_static("user-4417-conversation"));
+        headers.insert(
+            "session_id",
+            HeaderValue::from_static("user-4417-conversation"),
+        );
         let tag = session_tag(&headers).unwrap();
-        assert!(tag.starts_with("s-") && tag.len() == 12 && !tag.contains("4417"), "{tag}");
+        assert!(
+            tag.starts_with("s-") && tag.len() == 12 && !tag.contains("4417"),
+            "{tag}"
+        );
         assert_eq!(session_tag(&headers).unwrap(), tag);
     }
 
     fn counted(endpoint: &str, outcome: &str) -> u64 {
         let mut text = String::new();
         render_prometheus(&mut text);
-        let prefix = format!("leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} ");
-        text.lines().find_map(|l| l.strip_prefix(prefix.as_str())).and_then(|n| n.parse().ok()).unwrap_or(0)
+        let prefix =
+            format!("leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} ");
+        text.lines()
+            .find_map(|l| l.strip_prefix(prefix.as_str()))
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0)
     }
 
     #[tokio::test]
     async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_rejection() {
-        let observe = Observe { model: Some("m".into()), memory: Arc::new(Default::default()) };
+        let observe = Observe {
+            model: Some("m".into()),
+            memory: Arc::new(Default::default()),
+        };
         let app = axum::Router::new()
             .route(
                 "/v1/chat/completions",
                 axum::routing::post(|| async {
                     let handle = ObsHandle::current();
-                    assert!(handle.0.is_some(), "the handler must see the request's record");
+                    assert!(
+                        handle.0.is_some(),
+                        "the handler must see the request's record"
+                    );
                     handle.set_stream(false);
                     (axum::http::StatusCode::SERVICE_UNAVAILABLE, "busy")
                 }),
             )
-            .layer(axum::middleware::from_fn_with_state(observe, super::observe));
+            .layer(axum::middleware::from_fn_with_state(
+                observe,
+                super::observe,
+            ));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
+        let url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        );
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         let before = counted("chat", "rejected");
-        let response = reqwest::Client::new().post(url).header("session_id", "conv-4417").body("{}").send().await.unwrap();
+        let response = reqwest::Client::new()
+            .post(url)
+            .header("session_id", "conv-4417")
+            .body("{}")
+            .send()
+            .await
+            .unwrap();
         assert_eq!(response.status(), 503);
-        let id = response.headers()[REQUEST_ID_HEADER].to_str().unwrap().to_owned();
+        let id = response.headers()[REQUEST_ID_HEADER]
+            .to_str()
+            .unwrap()
+            .to_owned();
         assert!(uuid::Uuid::parse_str(&id).is_ok(), "{id}");
         assert!(!id.contains("4417"));
         // the record is written when the last reference to it is gone, just after the response
@@ -780,7 +994,10 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        assert!(after > before, "the rejection must be counted: {before} -> {after}");
+        assert!(
+            after > before,
+            "the rejection must be counted: {before} -> {after}"
+        );
         server.abort();
     }
 
@@ -793,11 +1010,22 @@ mod tests {
         record_of(&c).publish();
         let mut text = String::new();
         render_prometheus(&mut text);
-        assert!(text.contains("leleka_requests_total{endpoint=\"responses\",outcome=\"length\"}"), "{text}");
+        assert!(
+            text.contains("leleka_requests_total{endpoint=\"responses\",outcome=\"length\"}"),
+            "{text}"
+        );
         assert!(text.contains("# TYPE leleka_request_ttft_seconds histogram"));
         for line in text.lines() {
-            assert!(line.starts_with("# HELP ") || line.starts_with("# TYPE ") || line.starts_with("leleka_"), "{line}");
-            assert!(!line.contains("0b1c2d3e"), "no request id in a metric: {line}");
+            assert!(
+                line.starts_with("# HELP ")
+                    || line.starts_with("# TYPE ")
+                    || line.starts_with("leleka_"),
+                "{line}"
+            );
+            assert!(
+                !line.contains("0b1c2d3e"),
+                "no request id in a metric: {line}"
+            );
         }
     }
 }

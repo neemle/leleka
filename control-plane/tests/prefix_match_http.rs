@@ -24,12 +24,23 @@ async fn get_json(client: &reqwest::Client, url: &str) -> Value {
 }
 
 async fn post_json(client: &reqwest::Client, url: &str, body: Value) -> Value {
-    let text = client.post(url).body(body.to_string()).send().await.unwrap().text().await.unwrap();
+    let text = client
+        .post(url)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
 async fn serve(view: Arc<PrefixView>) -> String {
-    let state = AppState { prefix_cache: view, ..Default::default() };
+    let state = AppState {
+        prefix_cache: view,
+        ..Default::default()
+    };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router(state)).await });
@@ -45,8 +56,16 @@ async fn status_shows_the_summary_and_prefix_match_answers_from_it() {
     // no cache reported: null, and an honest "not available"
     let status: Value = get_json(&client, &format!("{url}/v1/status")).await;
     assert_eq!(status["prefix_cache"], Value::Null);
-    let none = post_json(&client, &format!("{url}/v1/prefix_match"), json!({"block_hashes": ["00000000000000a1"]})).await;
-    assert_eq!((none["available"].as_bool(), none["cached_tokens"].as_u64()), (Some(false), Some(0)));
+    let none = post_json(
+        &client,
+        &format!("{url}/v1/prefix_match"),
+        json!({"block_hashes": ["00000000000000a1"]}),
+    )
+    .await;
+    assert_eq!(
+        (none["available"].as_bool(), none["cached_tokens"].as_u64()),
+        (Some(false), Some(0))
+    );
 
     view.set(Some(summary()));
     let status: Value = get_json(&client, &format!("{url}/v1/status")).await;
@@ -64,8 +83,17 @@ async fn status_shows_the_summary_and_prefix_match_answers_from_it() {
     assert_eq!(answer["compatible"], true);
 
     // refusals: not JSON, not hashes, a hash of the wrong shape
-    for body in ["not json", r#"{"block_hashes": 5}"#, r#"{"block_hashes": ["zz"]}"#] {
-        let response = client.post(format!("{url}/v1/prefix_match")).body(body.to_owned()).send().await.unwrap();
+    for body in [
+        "not json",
+        r#"{"block_hashes": 5}"#,
+        r#"{"block_hashes": ["zz"]}"#,
+    ] {
+        let response = client
+            .post(format!("{url}/v1/prefix_match"))
+            .body(body.to_owned())
+            .send()
+            .await
+            .unwrap();
         assert_eq!(response.status().as_u16(), 400, "{body}");
     }
 }

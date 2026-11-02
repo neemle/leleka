@@ -459,7 +459,6 @@ mod tests {
     use tokio::{net::TcpListener, time::timeout};
 
     #[cfg(unix)] // model fetch is an offline tool that needs statvfs
-
     #[tokio::test]
     async fn insufficient_space_stops_before_network_or_partial_file() {
         let root = std::env::temp_dir().join(format!(
@@ -486,7 +485,6 @@ mod tests {
     }
 
     #[cfg(unix)] // model fetch is an offline tool that needs statvfs
-
     #[tokio::test]
     async fn interrupted_download_resumes_and_verifies() {
         let base = std::env::temp_dir().join(format!(
@@ -558,7 +556,6 @@ mod tests {
     }
 
     #[cfg(unix)] // model fetch is an offline tool that needs statvfs
-
     #[tokio::test]
     async fn checksum_mismatch_never_publishes_download() {
         let base = std::env::temp_dir().join(format!(
@@ -618,7 +615,6 @@ mod tests {
     }
 
     #[cfg(unix)] // model fetch is an offline tool that needs statvfs
-
     #[tokio::test]
     async fn transient_server_failure_retries_the_same_partial_download() {
         let base = std::env::temp_dir().join(format!(
@@ -690,7 +686,6 @@ mod tests {
     }
 
     #[cfg(unix)] // model fetch is an offline tool that needs statvfs
-
     #[tokio::test]
     async fn short_response_resumes_from_new_partial_offset() {
         let base = std::env::temp_dir().join(format!(

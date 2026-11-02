@@ -58,7 +58,8 @@ pub struct History {
 }
 
 fn unix_seconds(at: SystemTime) -> f64 {
-    at.duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+    at.duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 fn round(value: f64, digits: i32) -> f64 {
@@ -70,21 +71,34 @@ impl History {
     pub fn leak() -> &'static History {
         Box::leak(Box::new(History {
             since: SystemTime::now(),
-            inner: Mutex::new(Inner { kept: VecDeque::new(), totals: Totals::default() }),
+            inner: Mutex::new(Inner {
+                kept: VecDeque::new(),
+                totals: Totals::default(),
+            }),
         }))
     }
 
     fn record(&self, entry: Finished) {
-        let Ok(mut inner) = self.inner.lock() else { return };
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
         let totals = &mut inner.totals;
         totals.requests = totals.requests.saturating_add(1);
-        totals.prompt_tokens = totals.prompt_tokens.saturating_add(entry.prompt_tokens.unwrap_or(0));
+        totals.prompt_tokens = totals
+            .prompt_tokens
+            .saturating_add(entry.prompt_tokens.unwrap_or(0));
         totals.reused = totals.reused.saturating_add(entry.reused.unwrap_or(0));
-        totals.output_tokens = totals.output_tokens.saturating_add(entry.output_tokens.unwrap_or(0));
+        totals.output_tokens = totals
+            .output_tokens
+            .saturating_add(entry.output_tokens.unwrap_or(0));
         totals.prompt_ms = (totals.prompt_ms + entry.prompt_ms.unwrap_or(0.0)).min(f64::MAX);
         totals.decode_ms = (totals.decode_ms + entry.decode_ms.unwrap_or(0.0)).min(f64::MAX);
-        totals.drafts_offered = totals.drafts_offered.saturating_add(entry.drafts_offered.unwrap_or(0));
-        totals.drafts_accepted = totals.drafts_accepted.saturating_add(entry.drafts_accepted.unwrap_or(0));
+        totals.drafts_offered = totals
+            .drafts_offered
+            .saturating_add(entry.drafts_offered.unwrap_or(0));
+        totals.drafts_accepted = totals
+            .drafts_accepted
+            .saturating_add(entry.drafts_accepted.unwrap_or(0));
         if inner.kept.len() == HISTORY_KEPT {
             inner.kept.pop_front();
         }
@@ -99,7 +113,9 @@ impl History {
     /// Newest first, at most `limit` (`None`: all). The members are the Python service's, with `null` where the engine did
     /// not say (`reused`, `hit_rate`, the draft counters, the timings of a failed attempt).
     pub fn requests(&self, limit: Option<usize>) -> Vec<Value> {
-        let Ok(inner) = self.inner.lock() else { return Vec::new() };
+        let Ok(inner) = self.inner.lock() else {
+            return Vec::new();
+        };
         inner
             .kept
             .iter()
@@ -127,7 +143,11 @@ impl History {
 
     /// The Python service's `totals`: since the process started, summed over every settled generation.
     pub fn totals(&self) -> Value {
-        let totals = self.inner.lock().map(|inner| inner.totals).unwrap_or_default();
+        let totals = self
+            .inner
+            .lock()
+            .map(|inner| inner.totals)
+            .unwrap_or_default();
         json!({
             "since": round(unix_seconds(self.since), 3), "requests": totals.requests, "prompt_tokens": totals.prompt_tokens,
             "reused": totals.reused, "output_tokens": totals.output_tokens,
@@ -180,7 +200,10 @@ pub fn token_rate(tokens: u64, milliseconds: f64) -> Option<f64> {
 impl GenerationMetrics {
     /// Metrics that also list settled generations in a process-wide [`History`].
     pub fn with_history() -> Self {
-        Self { history: Some(History::leak()), ..Self::default() }
+        Self {
+            history: Some(History::leak()),
+            ..Self::default()
+        }
     }
 
     fn settle(&mut self, finish: &'static str, done: Option<&Done>) {

@@ -75,6 +75,8 @@ pub fn observer(policy: EvaluationPolicy) -> Result<EvaluationObserver, &'static
 
 /// Explicit production PUBLIC-FIXTURE attachment; selected only by the actual
 /// adaptive constructor. The nonce is an operator run label, not model authority.
+// leleka-inference calls it; this file is also compiled into leleka-inference-evaluation, which does not.
+#[allow(dead_code)]
 pub fn observer_adaptive_slots(path: PathBuf) -> Result<EvaluationObserver, &'static str> {
     if std::env::var("LELEKA_PUBLIC_EVALUATION").as_deref() != Ok("yes") {
         return Err("explicit_public_evaluation_required");
