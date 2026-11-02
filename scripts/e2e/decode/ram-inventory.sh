@@ -38,7 +38,7 @@ report_pid() {  # pid name cmd
   done
 }
 seen=" "
-for name in leleka-inference leleka leleka-daemon strata-next leleka-cli python3; do
+for name in leleka-inferenc leleka leleka-daemon strata-next leleka-cli python3; do   # comm is truncated to 15 chars: pgrep -x leleka-inference never matches
   for pid in $(pgrep -u "$USER" -x "$name" 2>/dev/null); do
     cmd=$(cmdline "$pid")
     if [ "$name" = python3 ]; then case "$cmd" in *kar_holder*|*single-copy-holder*) ;; *) continue ;; esac; fi
