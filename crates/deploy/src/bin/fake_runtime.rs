@@ -387,9 +387,22 @@ fn respond(mut stream: TcpStream, fake: &Path, engine_address: &str, key: &str) 
             "{\"service\":\"strata-control\",\"ready\":false}".to_owned(),
         ),
         // The gateway status document with an engine telemetry block, as `leleka status` renders it.
+        // The control plane's own view: the worker state and the request that is active (a switch file makes one stay active).
+        // One-shot: the next answer after it is a healthy one (the restarted engine is not hung).
+        "/metrics" if fake.join("hang-decode").exists() => {
+            let _ = fs::remove_file(fake.join("hang-decode"));
+            (
+                "200 OK",
+                "{\"worker\":\"ready\",\"up\":true,\"active\":true,\"active_elapsed_ms\":600000}".to_owned(),
+            )
+        }
+        "/metrics" => (
+            "200 OK",
+            format!("{{\"worker\":\"{}\",\"up\":{ready},\"active\":false,\"active_elapsed_ms\":null}}", if ready { "ready" } else { "failed" }),
+        ),
         "/v1/status" if ready => (
             "200 OK",
-            "{\"machine\":{\"phase\":\"idle\",\"gpu\":null,\"cpu\":null,\"ram\":null,\"throughput\":{},\"cache\":{},\"context\":{\"live_tokens\":0,\"max_tokens\":8192}},\"prefix_cache\":null}".to_owned(),
+            "{\"loaded\":true,\"machine\":{\"phase\":\"idle\",\"gpu\":null,\"cpu\":null,\"ram\":null,\"throughput\":{},\"cache\":{},\"context\":{\"live_tokens\":0,\"max_tokens\":8192}},\"prefix_cache\":null}".to_owned(),
         ),
         // `POST /v1/reconfigure`: accept and echo the settings the way the real gateway answers.
         "/v1/reconfigure" if request.starts_with("POST") && ready => {
