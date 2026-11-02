@@ -1,7 +1,7 @@
 //! The ranked expert-usage table (`data/expert-profile.bin`): provisioning, verification and the "expert tier ON/OFF" report.
 //!
-//! What the file is, and why it is fetched rather than generated
-//! -------------------------------------------------------------
+//! What the file is, and why it is shipped rather than generated
+//! --------------------------------------------------------------
 //! It is Strata's `STRP` v1 table: all 48 x 512 = 24,576 (layer, expert) pairs of the Qwen3.8-Flash-Next model, ranked by how
 //! often a calibration workload routed to them, plus the inverse slot table (24 + 4 x 24,576 + 4 x 48 x 512 = 196,632 bytes).
 //! `--expert-cache auto` fills the VRAM expert slots in that order (`engine/strata/tools/make_profile.py`, header comment).
@@ -17,8 +17,12 @@
 //!   byte-identical at the pin `41cf05a0` and at the older pin `d9ab8435` (`docs/upstream.md` lists it as left out of the import
 //!   because `*.bin` is git-ignored). Commit-pinned raw URLs are immutable content; the SHA-256 is what is trusted, not the URL.
 //!
-//! Policy: the expert tier is never silently lost. `leleka up` provisions the file (download or `--expert-profile-file`),
-//! checks the pinned digest, installs it atomically and fails closed; `--no-expert-tier` is the explicit opt-out. `status`,
+//! * The 192 KiB file is small, so the exact upstream bytes are committed (`crates/deploy/data/expert-profile.bin`, the one
+//!   `*.bin` exception in `.gitignore`; MIT notice in `crates/deploy/data/expert-profile.NOTICE`) and embedded in the
+//!   binary with `include_bytes!`. First start therefore works offline.
+//!
+//! Policy: the expert tier is never silently lost. `leleka up` provisions the file (`--expert-profile-file`, else the bytes
+//! embedded in the binary, else a download), checks the pinned digest, installs it atomically and fails closed; `--no-expert-tier` is the explicit opt-out. `status`,
 //! `verify`, the ready summary and the supervisor log all say ON with the digest, or OFF with the reason.
 use crate::{config::RunConfig, profile::Profile};
 use serde::Serialize;
@@ -33,6 +37,15 @@ use std::{
 pub const PINNED_SHA256: &str = "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
 /// Its length: 24-byte header, 24,576 (layer, expert) u16 pairs, 48 x 512 i32 slot table.
 pub const PINNED_BYTES: u64 = 196_632;
+/// The upstream table, compiled into the binary (`crates/deploy/data/expert-profile.bin`; pinned by [`PINNED_SHA256`], which a
+/// unit test checks, and checked again before every install).
+pub static EMBEDDED: &[u8] = include_bytes!("../data/expert-profile.bin");
+
+/// The embedded table when it is the one with digest `expected` (a profile that pins another digest gets `None`).
+pub fn embedded_for(expected: &str) -> Option<&'static [u8]> {
+    (sha256_hex(EMBEDDED) == expected).then_some(EMBEDDED)
+}
+
 /// Nothing larger is hashed or accepted (the pinned file is 192 KiB).
 pub const MAX_BYTES: u64 = 1 << 20;
 /// The Strata commit the sources below are pinned to (`docs/upstream.md`).
@@ -121,7 +134,9 @@ pub struct Request<'a> {
     pub expected: &'a str,
     /// `--expert-profile-file`: install this file instead of downloading (the offline route).
     pub local: Option<&'a Path>,
-    /// Download sources in order (empty: no download is attempted).
+    /// The table compiled into the binary ([`embedded_for`]): installed before any download, so first start works offline.
+    pub embedded: Option<&'a [u8]>,
+    /// Download sources in order, the fallback after the embedded bytes (empty: no download is attempted).
     pub sources: &'a [&'a str],
 }
 
@@ -156,7 +171,12 @@ fn commit(part: &Path, dest: &Path, expected: &str) -> Result<Option<PathBuf>, S
     Ok(moved)
 }
 
+/// `Outcome::Installed::origin` of the bytes compiled into the binary.
+pub const EMBEDDED_ORIGIN: &str = "the table embedded in this leleka binary";
+
 /// Put a file with the expected digest at `request.dest`, or fail with a message that says what to do.
+///
+/// Order: `local` (explicit), the `embedded` bytes, then the download sources.
 ///
 /// `fetch(url, part)` downloads one URL to `part` (the caller picks the tool; tests pass a fake). A source that fails or
 /// returns another digest is skipped; when none works the error names every failure and the two ways out
@@ -192,14 +212,36 @@ pub fn provision(
             moved_aside,
         });
     }
+    let mut failures = Vec::new();
+    if let Some(bytes) = request.embedded {
+        let result = std::fs::write(&part, bytes)
+            .map_err(|e| format!("cannot write {}: {e}", part.display()))
+            .and_then(|()| commit(&part, request.dest, request.expected));
+        match result {
+            Ok(moved_aside) => {
+                return Ok(Outcome::Installed {
+                    origin: EMBEDDED_ORIGIN.to_owned(),
+                    moved_aside,
+                });
+            }
+            Err(message) => {
+                let _ = std::fs::remove_file(&part);
+                failures.push(format!("{EMBEDDED_ORIGIN}: {message}"));
+            }
+        }
+    }
     if request.sources.is_empty() {
         return Err(format!(
-            "no download source is known for sha256 {}; copy the file to {} or pass --expert-profile-file PATH",
+            "no download source is known for sha256 {}{}; copy the file to {} or pass --expert-profile-file PATH",
             request.expected,
+            if failures.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", failures.join("; "))
+            },
             request.dest.display()
         ));
     }
-    let mut failures = Vec::new();
     for url in request.sources {
         let result = fetch(url, &part).and_then(|()| commit(&part, request.dest, request.expected));
         match result {
@@ -332,7 +374,7 @@ pub fn tier_report_with(
     match state() {
         FileState::Absent => off(
             format!(
-                "{shown} is missing; run `leleka up` (it fetches the pinned table) or pass --expert-profile-file PATH"
+                "{shown} is missing; run `leleka up` (it installs the pinned table) or pass --expert-profile-file PATH"
             ),
             false,
             Some(shown),
@@ -437,6 +479,99 @@ mod tests {
     }
 
     #[test]
+    fn the_embedded_table_is_the_pinned_upstream_file() {
+        assert_eq!(EMBEDDED.len() as u64, PINNED_BYTES);
+        assert_eq!(sha256_hex(EMBEDDED), PINNED_SHA256);
+        assert_eq!(&EMBEDDED[..4], b"STRP");
+        assert!(embedded_for(PINNED_SHA256).is_some());
+        assert!(embedded_for(&fixture_digest()).is_none());
+    }
+
+    #[test]
+    fn the_embedded_table_is_installed_offline_before_any_download() {
+        let dir = temp("embedded");
+        let dest = dir.join("data").join("expert-profile.bin");
+        let mut never = |_: &str, _: &Path| -> Result<(), String> {
+            panic!("offline: the embedded table must be used before any download")
+        };
+        let request = Request {
+            dest: &dest,
+            expected: PINNED_SHA256,
+            local: None,
+            embedded: embedded_for(PINNED_SHA256),
+            sources: &SOURCES,
+        };
+        assert_eq!(
+            provision(&request, &mut never).unwrap(),
+            Outcome::Installed {
+                origin: EMBEDDED_ORIGIN.into(),
+                moved_aside: None
+            }
+        );
+        assert_eq!(file_state(&dest, PINNED_SHA256), FileState::Valid);
+        assert!(!with_suffix(&dest, ".part").exists());
+        assert_eq!(
+            provision(&request, &mut never).unwrap(),
+            Outcome::AlreadyPresent
+        );
+        // an explicit file wins over the embedded table
+        let other = dir.join("other.bin");
+        std::fs::write(&other, EMBEDDED).unwrap();
+        let second = dir.join("second").join("p.bin");
+        let outcome = provision(
+            &Request {
+                dest: &second,
+                local: Some(&other),
+                ..request
+            },
+            &mut never,
+        )
+        .unwrap();
+        assert!(
+            matches!(outcome, Outcome::Installed { origin, .. } if origin.ends_with("other.bin"))
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_embedded_table_that_fails_its_digest_falls_back_to_the_download() {
+        let dir = temp("embedded-bad");
+        let dest = dir.join("expert-profile.bin");
+        let digest = fixture_digest();
+        let mut fetch =
+            |_: &str, part: &Path| std::fs::write(part, FIXTURE).map_err(|e| e.to_string());
+        let request = Request {
+            dest: &dest,
+            expected: &digest,
+            local: None,
+            embedded: Some(b"corrupted copy"),
+            sources: &["https://one.test/p.bin"],
+        };
+        assert_eq!(
+            provision(&request, &mut fetch).unwrap(),
+            Outcome::Installed {
+                origin: "https://one.test/p.bin".into(),
+                moved_aside: None
+            }
+        );
+        // ... and without a source the failure names the embedded table
+        let _ = std::fs::remove_file(&dest);
+        let error = provision(
+            &Request {
+                sources: &[],
+                ..request
+            },
+            &mut fetch,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("embedded") && error.contains("is not the expected"),
+            "{error}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_download_is_verified_then_installed_and_a_present_file_is_left_alone() {
         let dir = temp("download");
         let dest = dir.join("data").join("expert-profile.bin");
@@ -450,6 +585,7 @@ mod tests {
             dest: &dest,
             expected: &digest,
             local: None,
+            embedded: None,
             sources: &["https://one.test/p.bin", "https://two.test/p.bin"],
         };
         let outcome = provision(&request, &mut fetch).unwrap();
@@ -486,6 +622,7 @@ mod tests {
             dest: &dest,
             expected: &digest,
             local: None,
+            embedded: None,
             sources: &["https://one.test/p.bin", "https://two.test/p.bin"],
         };
         let error = provision(&request, &mut fetch).unwrap_err();
@@ -519,6 +656,7 @@ mod tests {
             dest: &dest,
             expected: &digest,
             local: None,
+            embedded: None,
             sources: &["https://down.test/p.bin", "https://up.test/p.bin"],
         };
         assert_eq!(
@@ -548,6 +686,7 @@ mod tests {
                 dest: &dest,
                 expected: &digest,
                 local: Some(&bad),
+                embedded: None,
                 sources: &["https://x.test/p"],
             },
             &mut never,
@@ -563,6 +702,7 @@ mod tests {
                 dest: &dest,
                 expected: &digest,
                 local: Some(&good),
+                embedded: None,
                 sources: &["https://x.test/p"],
             },
             &mut never,
@@ -581,6 +721,7 @@ mod tests {
                 dest: &dir.join("other.bin"),
                 expected: &digest,
                 local: Some(&dir.join("nope.bin")),
+                embedded: None,
                 sources: &[],
             },
             &mut never,
@@ -603,6 +744,7 @@ mod tests {
                 dest: &dest,
                 expected: &digest,
                 local: None,
+                embedded: None,
                 sources: &["https://one.test/p.bin"],
             },
             &mut fetch,
@@ -629,6 +771,7 @@ mod tests {
                 dest: &dir.join("p.bin"),
                 expected: &fixture_digest(),
                 local: None,
+                embedded: None,
                 sources: &[],
             },
             &mut fetch,

@@ -524,8 +524,8 @@ fn download_small(tool: &str, url: &str, part: &Path, log: &Path) -> Result<(), 
     }
 }
 
-/// The `expert-profile` step: install the pinned upstream table from `--expert-profile-file` or by download, verified
-/// against the profile's digest, atomically; fails closed (`expert_profile::provision`).
+/// The `expert-profile` step: install the pinned upstream table from `--expert-profile-file`, else from the bytes embedded in
+/// this binary, else by download, verified against the profile's digest, atomically; fails closed (`expert_profile::provision`).
 pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
     use crate::expert_profile::{Outcome, Request, SOURCES, expected_digest, provision};
     let profile = ctx.profile.as_ref().map_err(String::clone)?;
@@ -550,6 +550,7 @@ pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
         dest: &dest,
         expected,
         local: ctx.opts.expert_profile_file.as_deref(),
+        embedded: crate::expert_profile::embedded_for(expected),
         sources,
     };
     let mut fetch = |url: &str, part: &Path| {
@@ -1304,6 +1305,7 @@ mod tests {
             dest: &dest,
             expected: PINNED_SHA256,
             local: None,
+            embedded: None,
             sources: &SOURCES,
         };
         let outcome = provision(&request, &mut |url, part| {
@@ -1320,6 +1322,7 @@ mod tests {
             dest: &other,
             expected: PINNED_SHA256,
             local: None,
+            embedded: None,
             sources: &[
                 "https://raw.githubusercontent.com/Niko1221/Strata/41cf05a06a25dd29103b7b27a2279a3f60c21876/LICENSE",
             ],
