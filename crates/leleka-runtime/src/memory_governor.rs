@@ -33,6 +33,8 @@ pub(crate) struct StartArgs {
     pub gpu_budget_bytes: u64,
     /// `None`: no inherited archive (the Original path refuses that elsewhere).
     pub kar_file_backed: Option<bool>,
+    /// Bytes the sealed memfd really holds when it is sparse (`None`: the whole pinned archive).
+    pub kar_sparse_bytes: Option<u64>,
     pub expert_source_mapped: bool,
     /// `None`: no prefix cache; `Some(None)`: auto; `Some(Some(bytes))`: explicit (0 = off).
     pub prefix: Option<Option<u64>>,
@@ -109,7 +111,7 @@ pub(crate) fn startup(args: &StartArgs) -> Result<&'static Governor, BackendErro
     ));
     let kar = match args.kar_file_backed {
         Some(true) => KarForm::File { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
-        _ => KarForm::MemfdInherited { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
+        _ => KarForm::MemfdInherited { bytes: args.kar_sparse_bytes.unwrap_or(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES) },
     };
     let host = g.probe();
     let resident_complement = std::env::var("LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB")
@@ -145,12 +147,25 @@ pub(crate) fn guard_archive(g: &Governor, archive: &crate::model_binding::qwen4e
     if archive.file_backed() {
         return Ok(());
     }
-    g.guard_archive(archive.archive_handle().as_fd(), crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES)
+    // A sparse memfd (`--kar-sparse-extents-sha256`) holds only the extents the serve path reads: lock, heal and count those, never a hole
+    // (locking a hole allocates zero pages for it).
+    let extents = archive.sparse_extents();
+    g.guard_archive_extents(archive.archive_handle().as_fd(), crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES, extents.as_deref())
         .map(|_| ())
         .map_err(|r| refusal_error(r.to_string()))?;
+    let (bytes, what) = match &extents {
+        Some(spans) => (
+            leleka_memory::lock::spans_bytes(spans),
+            "the pinned level-2 archive as a SPARSE sealed memfd: only the extents the serve path reads (PLE rows, header, directory); the rest is a hole",
+        ),
+        None => (
+            crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES,
+            "the pinned level-2 archive, sealed memfd (55,295,529,472 B), shared with the holder",
+        ),
+    };
     g.inventory().set(
-        Entry::new("kar", "memfd", Space::HostShmem, When::Startup, "the pinned level-2 archive, sealed memfd (55,295,529,472 B), shared with the holder")
-            .bytes(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES)
+        Entry::new("kar", "memfd", Space::HostShmem, When::Startup, what)
+            .bytes(bytes)
             .swappable(g.report()["archive"]["lock"]["outcome"]["outcome"] != "locked"),
     );
     Ok(())
@@ -233,10 +248,7 @@ pub(crate) fn resolve_prefix_budget(budget: crate::qwen_forward::original_serve_
         View::Off => 0,
         View::Auto => leleka_memory::plan::auto_prefix_budget(available, &policy, complement_pending),
         View::Bytes(wish) => {
-            let elastic = available
-                .map(|a| a.saturating_sub(policy.soft_floor + policy.reserve).saturating_sub(complement_pending))
-                .unwrap_or(0);
-            let granted = wish.min(elastic) / leleka_memory::MIB * leleka_memory::MIB;
+            let (granted, elastic) = leleka_memory::plan::explicit_prefix_budget(wish, available, &policy, complement_pending);
             if granted < wish {
                 g.log(&format!(
                     "note: prefix cache clamped from {} MiB to {} MiB: only {} MiB are elastic above the {} MiB soft floor",
@@ -249,6 +261,18 @@ pub(crate) fn resolve_prefix_budget(budget: crate::qwen_forward::original_serve_
             granted
         }
     };
+    g.log(&format!(
+        "prefix cache budget: {} MiB ({}; {} MiB available at open, {} MiB soft floor, {} MiB reserve)",
+        bytes >> 20,
+        match budget {
+            View::Off => "off".to_owned(),
+            View::Auto => "auto: 75 % of what is elastic".to_owned(),
+            View::Bytes(wish) => format!("explicit cap {} MiB, never grown by free memory", wish >> 20),
+        },
+        available.map_or(0, |a| a >> 20),
+        policy.soft_floor >> 20,
+        policy.reserve >> 20
+    ));
     g.set_prefix_budget(bytes);
     Some(bytes)
 }

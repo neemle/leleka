@@ -66,6 +66,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         args.retain(|arg| arg != "--kar-attested-by-stamp");
         set_archive_attested();
     }
+    // `--kar-sparse-extents-sha256 HEX` (only `leleka run` passes it, `memfd_extents: ple_only`, experimental): the sealed memfd holds
+    // only the byte ranges the serve path reads, and is verified against the pinned digest of those ranges.
+    let sparse_extents = take_option(&mut args, "--kar-sparse-extents-sha256")?
+        .map(|text| parse_sha256(&text))
+        .transpose()?;
     let verify_stamps = take_option(&mut args, "--verify-stamps")?;
     if let Some(directory) = verify_stamps {
         if directory.is_empty() {
@@ -77,7 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)] [--prefix-cache-mib auto|N|0 (cross-session prefix cache in host RAM, replaces the conversation cache; auto = a share of the memory available at start; default off)] [--prefix-cache-tail off|prompt|reply (also checkpoint where the next turn resumes: the end of the prompt, or of the reply too (experimental); default off)] [--prefix-cache-block TOKENS (block and chunk-grid size, a multiple of 256; default the prefill capacity)] [--verify-only (verify shards and archive, print timings, exit)] [--kar-attested-by-stamp (the parent verified the archive file's stamp; the sealed memfd is not hashed again)] [--verify-stamps DIR [--verify-rehash] (skip the hash of a file that is unchanged since it last matched its pin)] [--expert-source resident|mapped (default resident: a ~50 GB RAM copy of the routed experts; mapped: read-only mappings of shard 0, the low-RAM laptop form)]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)] [--prefix-cache-mib auto|N|0 (cross-session prefix cache in host RAM, replaces the conversation cache; auto = a share of the memory available at start; default off)] [--prefix-cache-tail off|prompt|reply (also checkpoint where the next turn resumes: the end of the prompt, or of the reply too (experimental); default off)] [--prefix-cache-block TOKENS (block and chunk-grid size, a multiple of 256; default the prefill capacity)] [--verify-only (verify shards and archive, print timings, exit)] [--kar-sparse-extents-sha256 HEX (EXPERIMENTAL, with --kar-archive-fd: the sealed memfd holds only the byte ranges the serve path reads and is verified against the pinned SHA-256 of those ranges instead of the archive's)] [--kar-attested-by-stamp (the parent verified the archive file's stamp; the sealed memfd is not hashed again)] [--verify-stamps DIR [--verify-rehash] (skip the hash of a file that is unchanged since it last matched its pin)] [--expert-source resident|mapped (default resident: a ~50 GB RAM copy of the routed experts; mapped: read-only mappings of shard 0, the low-RAM laptop form)]"
         );
         return Ok(());
     }
@@ -154,9 +159,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         context_tokens: context.parse().map_err(|_| "invalid_context_bound")?,
         kar_ple_source: sources.kar,
         kar_ple_inherited: match (sources.inherited, sources.kar_file) {
-            (Some((fd, provenance)), None) => Some(InheritedKarArchive::open(fd, provenance)?),
+            (Some((fd, provenance)), None) => Some(match sparse_extents {
+                Some(digest) => InheritedKarArchive::open_sparse(fd, provenance, digest)?,
+                None => InheritedKarArchive::open(fd, provenance)?,
+            }),
             // Low-RAM form (docs/laptop-profile.md): an ordinary read-only file instead of a 55 GB sealed memfd.
-            (None, Some((file, provenance))) => Some(InheritedKarArchive::open_read_only_file(&file, provenance)?),
+            (None, Some((file, provenance))) if sparse_extents.is_none() => Some(InheritedKarArchive::open_read_only_file(&file, provenance)?),
+            _ if sparse_extents.is_some() => return Err("kar_sparse_extents_requires_kar_archive_fd".into()),
             _ => None,
         },
         mtp_source: sources.mtp,
@@ -266,6 +275,13 @@ async fn stop_signal() {
         return;
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+/// 64 hex digits as a SHA-256.
+fn parse_sha256(text: &str) -> Result<[u8; 32], &'static str> {
+    let mut out = [0u8; 32];
+    hex::decode_to_slice(text, &mut out).map_err(|_| "invalid_kar_sparse_extents_sha256")?;
+    Ok(out)
 }
 
 /// Remove `--name VALUE` from `args` and return the value (`None` if absent, an error if it is repeated or has none).
@@ -570,6 +586,15 @@ mod queued_owner_operator_tests {
 #[cfg(test)]
 mod inherited_source_tests {
     use super::*;
+
+    #[test]
+    fn the_sparse_extents_digest_is_exactly_64_hex_digits() {
+        assert_eq!(parse_sha256(&"ab".repeat(32)).unwrap(), [0xab; 32]);
+        assert_eq!(parse_sha256(&"0F".repeat(32)).unwrap(), [0x0f; 32]);
+        for bad in ["", "ab", &"ab".repeat(31), &"ab".repeat(33), &"zz".repeat(32), " abab"] {
+            assert!(parse_sha256(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn take_option_removes_one_value_and_refuses_repeats_and_missing_values() {

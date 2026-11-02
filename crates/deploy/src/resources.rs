@@ -144,8 +144,13 @@ pub fn workstation_ram_target(total: u64) -> u64 {
 /// descriptor a running supervisor holds): its pages are already missing from `MemAvailable`, and `compute` charges the archive to the
 /// footprint of the pinned form, so without this the archive is paid for twice and a host that fits is told it does not.
 pub fn with_resident_archive(facts: &Facts) -> Facts {
+    with_resident_bytes(facts, ARCHIVE_BYTES)
+}
+
+/// [`with_resident_archive`] for a memfd of `bytes` (a `ple_only` memfd holds about 16 GB, not 55).
+pub fn with_resident_bytes(facts: &Facts, bytes: u64) -> Facts {
     let mut facts = facts.clone();
-    facts.memory.available = facts.memory.available.saturating_add(ARCHIVE_BYTES);
+    facts.memory.available = facts.memory.available.saturating_add(bytes);
     facts
 }
 
@@ -229,7 +234,7 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
         }
         if profile.kar_source == KarSource::Memfd {
             let engine = if profile.expert_source == ExpertSource::Resident { ENGINE_FIXED_RESIDENT_BYTES } else { ENGINE_EXTRA_BYTES };
-            let footprint = ARCHIVE_BYTES + engine;
+            let footprint = profile.memfd_bytes() + engine;
             let after = ram.available.saturating_sub(footprint);
             let reserve = profile.memory.reserve_mib.map_or(DEFAULT_RESERVE_BYTES, |mib| mib * MIB);
             if after >= target + reserve {
@@ -296,6 +301,7 @@ pub fn apply(
     }
     if let Some(resident) = plan.mapped_resident_gib {
         profile.kar_source = KarSource::File;
+        profile.memfd_extents = crate::profile::MemfdExtents::Full;
         profile.expert_source = ExpertSource::Mapped;
         profile.memory.resident_budget_gib.get_or_insert(resident);
         profile.memory.lock = Some("off".into());
@@ -380,6 +386,7 @@ impl ResourcePlan {
 mod tests {
     use super::*;
     use crate::facts::Memory;
+    use crate::profile::SPARSE_MEMFD_BYTES_ESTIMATE;
 
     fn gpu(total: u64, free: u64) -> Gpu {
         Gpu { index: 0, name: "gpu".into(), driver: "595.1".into(), vram_total_mib: total, vram_free_mib: free, sm: Some(120) }
@@ -498,6 +505,38 @@ mod tests {
         assert_eq!(profile.memory.soft_floor_mib, Some(30000));
         assert_eq!(profile.memory.hard_floor_mib, Some(8192), "floors are only ever raised");
         assert!(env.is_empty());
+    }
+
+    #[test]
+    fn a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credited_by_its_own_size() {
+        // 80 GiB available at start: the full pinned form (55.3 GB memfd + the engine's 54 GiB) does not fit next to the 4 GiB target and
+        // the 2 GiB reserve and is sent to the mapped form; with a 16 GB memfd it does
+        let facts = host(32, 121, 80);
+        let gpu = gpu(32607, 32100);
+        let full = compute(&facts, Some(&gpu), &server(), Preset::Dedicated);
+        assert!(full.mapped_resident_gib.is_some(), "{:?}", full.warnings);
+        let mut sparse = server();
+        sparse.memfd_extents = crate::profile::MemfdExtents::PleOnly;
+        let plan = compute(&facts, Some(&gpu), &sparse, Preset::Dedicated);
+        assert_eq!(plan.mapped_resident_gib, None, "{:?}", plan.warnings);
+        assert_eq!(
+            plan.ram_expected_free_after_bytes,
+            Some(80 * GIB - (SPARSE_MEMFD_BYTES_ESTIMATE + ENGINE_FIXED_RESIDENT_BYTES)),
+            "the footprint is the sparse memfd plus the engine's own memory"
+        );
+        // a resident sparse memfd is credited with its own size, not the archive's
+        let resident = host(32, 121, 66);
+        let credited = with_resident_bytes(&resident, sparse.memfd_bytes());
+        assert_eq!(credited.memory.available, 66 * GIB + SPARSE_MEMFD_BYTES_ESTIMATE);
+        assert_eq!(with_resident_archive(&resident).memory.available, 66 * GIB + ARCHIVE_BYTES);
+        // a plan that falls back to the mapped form is a different machine: the sparse switch is dropped with the memfd
+        let tiny = host(32, 121, 2);
+        let mut profile = sparse.clone();
+        let fallback = compute(&tiny, Some(&gpu), &profile, Preset::Dedicated);
+        assert!(fallback.mapped_resident_gib.is_some());
+        apply(&fallback, &mut profile, &mut BTreeMap::new(), false);
+        assert_eq!((profile.kar_source, profile.memfd_extents), (KarSource::File, crate::profile::MemfdExtents::Full));
+        profile.validate().unwrap();
     }
 
     #[test]

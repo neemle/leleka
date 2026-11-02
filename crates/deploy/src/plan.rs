@@ -265,7 +265,7 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
             let base_profile = p.clone();
             // An inherited sealed archive is already resident: it is not part of what the engine still needs from the host.
             let planned_host = if opts.kar_fd.is_some() {
-                crate::resources::with_resident_archive(&facts)
+                crate::resources::with_resident_bytes(&facts, p.memfd_bytes())
             } else {
                 facts.clone()
             };
