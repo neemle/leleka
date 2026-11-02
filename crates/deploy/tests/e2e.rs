@@ -475,6 +475,57 @@ fn logs_past_their_limit_are_rotated_while_the_service_runs() {
 }
 
 #[test]
+fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model() {
+    let fixture = Fixture::new("quick");
+    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
+    fs::create_dir_all(fixture.fake_dir()).unwrap();
+    let config = fixture.write_state(file_profile());
+    let paths = fixture.dirs.paths();
+    fs::create_dir_all(paths.shard(0).parent().unwrap()).unwrap();
+    for (index, size) in [(0usize, 54_817_524_224u64), (1, 28_800_138_432)] {
+        fs::File::create(paths.shard(index)).unwrap().set_len(size).unwrap();
+    }
+    fs::File::create(paths.kar()).unwrap().set_len(55_295_529_472).unwrap();
+    let quick = || {
+        Process::new(LELEKA)
+            .args(["verify", "--quick", "--state-dir"])
+            .arg(&fixture.dirs.state)
+            .arg("--prefix")
+            .arg(&fixture.dirs.prefix)
+            .arg("--assets")
+            .arg(&fixture.dirs.assets)
+            .output()
+            .unwrap()
+    };
+    // Not running: the files are there (unstamped, a note), the service is not (a problem).
+    let before = quick();
+    let text = String::from_utf8_lossy(&before.stdout).into_owned();
+    assert_eq!(before.status.code(), Some(1), "{text}");
+    assert!(text.contains("not stamped") && text.contains("PROBLEM: the API does not answer") && text.contains("health: NOT OK"), "{text}");
+    // Running: healthy.
+    let mut supervisor = start_supervisor(&fixture, &config, None);
+    fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
+    let after = quick();
+    let text = String::from_utf8_lossy(&after.stdout).into_owned();
+    assert_eq!(after.status.code(), Some(0), "{text}");
+    assert!(text.contains("health: OK") && text.contains("API answers /ready: yes") && text.contains("engine restarts 0 in total"), "{text}");
+    // `leleka status` shows the same supervisor facts.
+    let status = Process::new(LELEKA)
+        .args(["status", "--state-dir"])
+        .arg(&fixture.dirs.state)
+        .arg("--prefix")
+        .arg(&fixture.dirs.prefix)
+        .arg("--assets")
+        .arg(&fixture.dirs.assets)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&status.stdout).into_owned();
+    assert!(text.contains("supervisor: phase ready") && text.contains("health: "), "{text}");
+    signal(u64::from(supervisor.id()), "TERM");
+    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
+}
+
+#[test]
 fn an_engine_that_cannot_start_fails_the_service_and_names_the_log() {
     let fixture = Fixture::new("fail");
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
