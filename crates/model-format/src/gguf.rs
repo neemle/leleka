@@ -473,6 +473,16 @@ fn read_file_span_owned(file: &mut File, absolute: u64, mut bytes: Box<[u8]>) ->
     Ok(bytes)
 }
 fn read_file_span_into(file: &mut File, absolute: u64, bytes: &mut [u8]) -> Result<()> {
+    // A large span (a routed-expert tensor of hundreds of MB) is read in big blocks on several threads, so the
+    // device sees a deep queue; the bytes and the failure modes are the same (`bulk_read`). Positional reads leave the
+    // cursor alone, and every caller seeks before it reads. `LELEKA_LOAD_READ=legacy` keeps the sequential loop below.
+    #[cfg(target_os = "linux")]
+    if bytes.len() as u64 >= crate::bulk_read::MIN_PARALLEL_BYTES
+        && std::env::var("LELEKA_LOAD_READ").as_deref() != Ok("legacy")
+    {
+        crate::bulk_read::read_into(file, absolute, bytes, crate::bulk_read::Plan::from_env())?;
+        return Ok(());
+    }
     file.seek(SeekFrom::Start(absolute))?;
     for chunk in bytes.chunks_mut(STREAM_BUFFER_BYTES) {
         file.read_exact(chunk)?;
