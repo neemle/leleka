@@ -34,7 +34,7 @@ BIN_BASE=$D/bin-scbase; BIN_NEW=$D/bin-singlecopy; RT_BASE=$D/rt-scbase; RT_NEW=
 CAP=/data/leleka-e2e/sm120/capture/night5-long-256k
 INV=$SC/tools/ram-inventory.sh
 STAMPS=$SC/stamps
-PHASES=${PHASES:-"cold id e2e"}
+PHASES=${PHASES:-"probe cold id e2e"}
 BLOCKS=${BLOCKS:-6}
 ARMS_SET=${ARMS_SET:-"base sparse file"}
 RUN_TAG=${RUN_TAG:-}
@@ -117,6 +117,16 @@ if [[ " $PHASES " == *" cold "* ]]; then
     "$BIN_NEW/leleka" seal-exec --file "$KAR" --expect-bytes $KAR_BYTES $flag -- bash -c 'echo "sealed fd={FD} after $(echo "$(date +%s.%N) - '"$t0"'" | bc) s"; bash '"$INV"' "cold-'"$arm"'-held" '"$(printf '%q ' "${MODEL_FILES[@]}")"'; sleep 1' 2>&1 | tee -a "$OC/cold.txt" | tee -a "$OC/cold-$arm-inventory.txt" | grep -a -E "sealed fd|RAM-INVENTORY|memfd|pagecache|meminfo (Shmem|Cached|MemAvail)|process-sum"
     sleep 5
   done
+fi
+
+# ---- phase probe: cost of the existing KAR level-2 decode on the GPU (candidate B/C evidence; no model, a few seconds) -------------------------
+if [[ " $PHASES " == *" probe "* ]]; then
+  mkdir -p "$OUTR"
+  if take_gpu probe; then
+    { echo "== KAR decode cost probe $(date -u +%FT%TZ) $(sha256sum $SC/tools/kar-probe-test | cut -c1-16)"; nvidia-smi --query-gpu=name,clocks.sm,clocks.mem --format=csv,noheader
+      "$SC/tools/kar-probe-test" --ignored --nocapture kar_levels_expert_cost_probe 2>&1 | grep -a -E "KAR_PROBE|test result|panicked|error" ; } | tee -a "$OUTR/kar-probe.txt"
+    drop_gpu
+  fi
 fi
 
 # ---- phase id: teacher-forced replay (bitwise identity) ----------------------------------------------------------------------------
