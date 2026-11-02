@@ -47,7 +47,8 @@ settle() {  # $1 run dir
     sleep 5; n=$((n + 1))
   done
   echo "load1=$l quiet_after_s=$((n * 5))" >>"$1/settle.txt"
-  { date -u +%FT%TZ; uptime; free -m | sed -n 2p; nvidia-smi --query-gpu=clocks.sm,clocks.mem,temperature.gpu,power.draw,pstate --format=csv,noheader; } >>"$1/settle.txt"
+  { date -u +%FT%TZ; uptime; free -m | sed -n 2p; nvidia-smi --query-gpu=clocks.sm,clocks.mem,temperature.gpu,power.draw,pstate --format=csv,noheader
+    echo "top processes by cpu (other agents' work shows here):"; ps -eo pid,etime,pcpu,cmd --sort=-pcpu | sed -n 2,6p | cut -c1-200; } >>"$1/settle.txt"
 }
 
 watch_and_trigger() {  # $1 client log, $2 trigger file, $3 out dir
@@ -153,6 +154,7 @@ for ent in $LIST; do
     c) ours "$tag" "$R" "$C_BIN" "$C_ENV" ;;
   esac
   for lg in "$R/inference.log"; do [ -r "$lg" ] && grep -a -E "arena|huge|PCIe probe|pcie_frac|CPU pool|pool workers|expert cache|memory guard|Cpus|pinned|affin" "$lg" | head -60 | cut -c1-300; done >"$R/startup.txt"
+  { echo "after the run: $(date -u +%FT%TZ) $(cat /proc/loadavg)"; ps -eo pid,etime,pcpu,cmd --sort=-pcpu | sed -n 2,4p | cut -c1-200; } >>"$R/settle.txt"
   validity "$R"
   echo "arm done $tag $(date -u +%FT%TZ)"
   rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null

@@ -30,6 +30,14 @@ const S_FIRST_AGREE: [f64; M_BUCKETS] = [0.75, 0.88, 0.93, 0.96, 0.97];
 const S_FIRST_OTHER: [f64; M_BUCKETS] = [0.25, 0.35, 0.45, 0.55, 0.65];
 const S_CONT_AGREE: [f64; M_BUCKETS] = [0.88, 0.93, 0.96, 0.97, 0.98];
 const S_CONT_OTHER: [f64; M_BUCKETS] = [0.75, 0.85, 0.90, 0.93, 0.95];
+/// Upper bound of the chain's confidence floor when the request carries none (`spec_min_p` 0, the product profile). The computed floor (`draft_plan`) is the
+/// lower edge of the first probability bucket whose calibrated acceptance clears the bar of a further draft; at 245k context (1.8 ms per verified row, a faster
+/// draft round) that bar sits at the acceptance of the 0.7-0.8 bucket, so the floor flips between 0.7 and 0.8 and every flip prunes a tenth of the chain's
+/// continuations, drafts that the verify-time choice (calibrated acceptance of the actual row, a better-informed test than one draft's own probability)
+/// would have kept. A lower ceiling leaves that choice to `choose`. `LELEKA_SPEC_POLICY=legacy` restores [`FLOOR_CEILING_LEGACY`].
+pub(crate) const FLOOR_CEILING: f32 = 0.60;
+/// The ceiling the policy shipped with (a request with `spec_min_p` 0 meant 0.9).
+pub(crate) const FLOOR_CEILING_LEGACY: f32 = 0.90;
 const N0_BUCKET: f64 = 6.0;
 const N0_DEPTH: f64 = 10.0;
 const N0_SUFFIX: f64 = 4.0;
@@ -81,7 +89,7 @@ impl AdaptiveConfig {
             margin: 0.02,
             explore_period: 32,
             min_p_lo: 0.10,
-            min_p_hi: 0.90,
+            min_p_hi: FLOOR_CEILING,
             draft_step_ms: 0.45,
             cost_alpha: 0.12,
             decay: 0.995,
@@ -91,11 +99,14 @@ impl AdaptiveConfig {
             measured_rate: false,
         }
     }
-    /// `LELEKA_SPEC_EXPLORE` (period), `_MARGIN`, `_MIN_P_LO`, `_DRAFT_STEP_MS`, `_COST_ALPHA`, `_DECAY`, `_BIAS_RATE`.
+    /// `LELEKA_SPEC_EXPLORE` (period), `_MARGIN`, `_MIN_P_LO`, `_DRAFT_STEP_MS`, `_COST_ALPHA`, `_DECAY`, `_BIAS_RATE`, `_FLOOR_CEILING`; `LELEKA_SPEC_POLICY=legacy`
+    /// first restores the constants the policy shipped with before the draft-round change (see [`Self::with_policy`]).
     pub(crate) fn from_environment(mut self) -> Self {
         fn num<T: std::str::FromStr>(name: &str) -> Option<T> {
             std::env::var(name).ok().and_then(|v| v.trim().parse().ok())
         }
+        self = self.with_policy(std::env::var("LELEKA_SPEC_POLICY").ok().as_deref());
+        if let Some(v) = num("LELEKA_SPEC_FLOOR_CEILING") { self.min_p_hi = v; }
         if let Some(v) = num("LELEKA_SPEC_EXPLORE") { self.explore_period = v; }
         if let Some(v) = num("LELEKA_SPEC_MARGIN") { self.margin = v; }
         if let Some(v) = num("LELEKA_SPEC_MIN_P_LO") { self.min_p_lo = v; }
@@ -103,6 +114,13 @@ impl AdaptiveConfig {
         if let Some(v) = num("LELEKA_SPEC_COST_ALPHA") { self.cost_alpha = v; }
         if let Some(v) = num("LELEKA_SPEC_DECAY") { self.decay = v; }
         if let Some(v) = num("LELEKA_SPEC_BIAS_RATE") { self.bias_rate = v; }
+        self
+    }
+    /// `LELEKA_SPEC_POLICY`: unset / `current` = the defaults of [`Self::new`]; `legacy` (also `v1`) = the constants of the earlier policy (the draft-floor ceiling 0.9).
+    pub(crate) fn with_policy(mut self, policy: Option<&str>) -> Self {
+        if matches!(policy.map(str::trim), Some("legacy" | "v1")) {
+            self.min_p_hi = FLOOR_CEILING_LEGACY;
+        }
         self
     }
     /// One named constant of a replay arm (`adaptive@0~step=0.3~explore=0`, `OriginalServeSettings::arms_from_environment`): the same
@@ -118,6 +136,7 @@ impl AdaptiveConfig {
             "alpha" => self.cost_alpha = v,
             "decay" => self.decay = v,
             "bias" => self.bias_rate = v,
+            "ceil" => self.min_p_hi = v as f32,
             "rowq" => self.row_q = v,
             "smooth" => self.smooth_floor = v != 0.0,
             "measured" => self.measured_rate = v != 0.0,
@@ -507,11 +526,8 @@ impl AdaptivePolicy {
 
     // ---- next draft chain -------------------------------------------------------------------------------------
 
-    /// How deep the next MTP chain should go and the draft probability below which it stops. A chain step costs
-    /// `draft_step_ms`; a verified row costs `row_slope_ms` and is worth it when `survival * a / slope` beats the current
-    /// tokens-per-ms, so the floor is the smallest draft probability whose calibrated acceptance clears that bar.
-    pub(crate) fn draft_plan(&self) -> DraftPlan {
-        let max_drafts = ((self.hold_t.ceil() as usize).max(2)).min(self.cfg.max_drafts.max(1));
+    /// The calibrated acceptance a further draft must promise to be worth producing: `rate * (row_q * row slope + chain step) / survival` (see `draft_plan`).
+    pub(crate) fn bar(&self) -> f64 {
         let rate = if self.cfg.measured_rate && self.meas_ms > 0.0 {
             self.meas_tok / self.meas_ms
         } else if self.rate_ewma > 0.0 {
@@ -519,7 +535,15 @@ impl AdaptivePolicy {
         } else {
             0.04
         };
-        let a_req = (rate * (self.cfg.row_q * self.row_slope_ms() + self.cfg.draft_step_ms) / self.survive_ewma.max(0.2)).clamp(0.0, 0.99);
+        (rate * (self.cfg.row_q * self.row_slope_ms() + self.cfg.draft_step_ms) / self.survive_ewma.max(0.2)).clamp(0.0, 0.99)
+    }
+
+    /// How deep the next MTP chain should go and the draft probability below which it stops. A chain step costs
+    /// `draft_step_ms`; a verified row costs `row_slope_ms` and is worth it when `survival * a / slope` beats the current
+    /// tokens-per-ms, so the floor is the smallest draft probability whose calibrated acceptance clears that bar.
+    pub(crate) fn draft_plan(&self) -> DraftPlan {
+        let max_drafts = ((self.hold_t.ceil() as usize).max(2)).min(self.cfg.max_drafts.max(1));
+        let a_req = self.bar();
         let rates: [f64; P_BUCKETS] = std::array::from_fn(|b| sigmoid(logit(self.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET)) + self.bias_mtp));
         let mut min_p = self.cfg.min_p_hi;
         if self.cfg.smooth_floor {
@@ -913,6 +937,41 @@ mod tests {
                 let pl = pm.draft_plan();
                 assert!((0.10..=0.90).contains(&pl.min_p) && (1..=7).contains(&pl.max_drafts), "{pl:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_default_ceiling_is_the_new_one_and_the_legacy_switch_restores_the_old_policy_exactly() {
+        let new = AdaptiveConfig::new(8, 7);
+        assert_eq!(new.min_p_hi, FLOOR_CEILING);
+        let legacy = new.with_policy(Some("legacy"));
+        assert_eq!(legacy.min_p_hi, 0.90);
+        // everything but the ceiling is the earlier policy's, field by field
+        let earlier = AdaptiveConfig {
+            max_t: 8, max_drafts: 7, margin: 0.02, explore_period: 32, min_p_lo: 0.10, min_p_hi: 0.90, draft_step_ms: 0.45,
+            cost_alpha: 0.12, decay: 0.995, bias_rate: 0.06, row_q: 1.0, smooth_floor: false, measured_rate: false,
+        };
+        assert_eq!(legacy, earlier);
+        assert_eq!(new.with_policy(Some("v1")), earlier);
+        assert_eq!(new.with_policy(None), new);
+        assert_eq!(new.with_policy(Some("current")), new);
+        // a request that names a ceiling keeps it in both policies; one that does not gets the policy's
+        for (cfg, want) in [(new, FLOOR_CEILING), (legacy, 0.90)] {
+            let mut pol = AdaptivePolicy::new(cfg);
+            pol.begin_request(0.0);
+            assert_eq!(pol.cfg.min_p_hi, want);
+            pol.begin_request(0.7);
+            assert_eq!(pol.cfg.min_p_hi, 0.7);
+            pol.begin_request(0.0);
+            assert_eq!(pol.cfg.min_p_hi, want);
+        }
+        // the chain floor the plan asks for never exceeds the ceiling of the policy
+        let mut pol = AdaptivePolicy::new(new);
+        pol.begin_request(0.0);
+        let mut rng = Rng(5);
+        for _ in 0..600 {
+            play(&CODE_COSTLY, &mut rng, Some(&mut pol), None);
+            assert!(pol.draft_plan().min_p <= FLOOR_CEILING + 1e-6);
         }
     }
 
