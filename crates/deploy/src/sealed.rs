@@ -343,7 +343,9 @@ mod linux {
                         }
                     }
                 }
-                if let (Ok(mut slot), Some(strategy)) = (report.lock(), strategy) {
+                // No extents at all is a valid (empty) sparse copy: nothing was read.
+                let strategy = strategy.unwrap_or(leleka_model_format::bulk_read::Strategy::Plain);
+                if let Ok(mut slot) = report.lock() {
                     *slot = Some(leleka_model_format::bulk_read::Report {
                         strategy,
                         bytes: want,
