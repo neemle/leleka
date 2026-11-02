@@ -49,6 +49,7 @@ SHELL_TOOL = {
     "description": "Run a shell command and return its output.",
     "parameters": {"type": "object", "properties": {"command": {"type": "array", "items": {"type": "string"}}}, "required": ["command"]},
 }
+PID_KEY = {"engine": "engine_pid", "hang": "engine_pid", "api": "api_pid", "gateway": "gateway_pid", "gateway-term": "gateway_pid", "supervisor": "supervisor_pid"}
 TERMINAL = ("response.completed", "response.incomplete", "response.failed", "error")
 
 
@@ -339,6 +340,7 @@ class Soak:
         a = self.a
         rec = {"fault": name, "scheduled_s": at, "t": None}
         st0 = self.status()
+        old_pid = st0.get(PID_KEY.get(name)) if name in PID_KEY else None
         rec["restarts_before"] = st0.get("restarts_total")
         # Wait (bounded) for a request in flight so the fault hits live work.
         w0 = now()
@@ -395,7 +397,7 @@ class Soak:
         # Recovery: ready again, and (for process faults) the in-flight request ended properly.
         time.sleep(2)
         outage = name in ("engine", "hang", "api", "gateway", "gateway-term", "supervisor")
-        rec["recovered_s"] = self.wait_for_recovery(rec["t"], bound, outage)
+        rec["recovered_s"] = self.wait_for_recovery(rec["t"], bound, outage, PID_KEY.get(name), old_pid)
         if name == "hang" and getattr(self, "hung", None):
             if rec["recovered_s"] is None:
                 try:
@@ -417,7 +419,7 @@ class Soak:
         self.ev.add("fault", **rec)
         return rec
 
-    def wait_for_recovery(self, t_fault, bound, outage=True):
+    def wait_for_recovery(self, t_fault, bound, outage=True, pid_key=None, old_pid=None):
         """Seconds from the fault until the service answers /ready again. For a fault that takes the service down, first see it go
         away (or, if it never does, give it 20 s to prove that); a fault that is no outage is judged by the first answer."""
         t0 = now()
@@ -426,7 +428,9 @@ class Soak:
             r = self.ready()
             if not r:
                 gone = True
-            if r and (gone or not outage or now() - t_fault > 20):
+            # A process fault is over when the process was replaced (a hung engine keeps answering /ready until the API has given up on it).
+            replaced = pid_key is None or old_pid is None or self.status().get(pid_key) not in (None, old_pid)
+            if r and replaced and (gone or not outage or now() - t_fault > 20):
                 return round(now() - t_fault, 1)
             if self.stop.is_set() and now() - t0 > bound:
                 break

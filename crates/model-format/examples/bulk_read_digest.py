@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Reference for bulk_read_bench --digest: sha256 over the sha256 digests of consecutive CHUNK_MIB blocks (one plain sequential pass).
-Offline check only.  usage: bulk_read_digest.py PATH START_MIB LEN_MIB CHUNK_MIB"""
+Offline check only.  usage: bulk_read_digest.py PATH START_MIB LEN_MIB CHUNK_MIB   (LEN_MIB 0: to the end)"""
 import hashlib, os, sys
-path, start, length, chunk = sys.argv[1], int(sys.argv[2]) << 20, int(sys.argv[3]) << 20, int(sys.argv[4]) << 20
+path, start, chunk = sys.argv[1], int(sys.argv[2]) << 20, int(sys.argv[4]) << 20
+length = (os.path.getsize(path) - start) if int(sys.argv[3]) == 0 else int(sys.argv[3]) << 20  # LEN_MIB 0: to the end of the file, as the bench does
 outer = hashlib.sha256()
 fd = os.open(path, os.O_RDONLY)
 off = start
