@@ -5,8 +5,9 @@
 #   ID_BIN   test binary directory name under /data/leleka-e2e/decode/dt   (required)
 #   P1_ENV   extra env of the reference process        (default: nothing)
 #   P2_ENV   extra env of the changed process          (required)
-#   P3_ENV   optional third process
+#   P3_ENV, P4_ENV   optional third and fourth process
 #   ID_OUT   output directory  (required)    MAX_NEW (default 240)    ADAPT (default 4: the adaptive tier swaps, as dt-id2)
+#   SKIP_P1=1  reuse $ID_OUT/idP1.full of an earlier job (same binary, same environment) as the reference instead of running it again
 # ~10 GPU-min a process. Verdict: q_pair (top-16 logprob rows, all common rows must be identical) and draftround-idcmp.py (the draft trace lines must be identical).
 set -uo pipefail
 LOCK=/data/leleka-e2e/gpu.lock
@@ -57,10 +58,11 @@ run() { # label extra-env
   rm -f $LOCK/owner; rmdir $LOCK 2>/dev/null
   sleep 15
 }
-run idP1 "${P1_ENV:-LELEKA_X=1}"
+if [ "${SKIP_P1:-0}" = 1 ]; then [ -s "$O/idP1.full" ] || { echo "SKIP_P1 set but $O/idP1.full is missing" >&2; exit 3; }; else run idP1 "${P1_ENV:-LELEKA_X=1}"; fi
 run idP2 "${P2_ENV:?P2_ENV}"
 PROCS="idP1 idP2"
 if [ -n "${P3_ENV:-}" ]; then run idP3 "$P3_ENV"; PROCS="idP1 idP2 idP3"; fi
+if [ -n "${P4_ENV:-}" ]; then run idP4 "$P4_ENV"; PROCS="$PROCS idP4"; fi
 T=$D/tools
 for p in $PROCS; do echo "== q_tail_gate $p"; python3 $T/q_tail_gate.py $O/$p.full $CAP/night5-long-256k 2>&1 | tail -8; done
 python3 - <<PY

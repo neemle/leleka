@@ -874,6 +874,56 @@
       },
       "group": "sm120-decode",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/draft_commit.cu",
+      "ptx": "crates/cuda-driver/src/draft_commit.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu, which the Original does not build fast-math; draft-round fused GDN commit, bitwise the 72 kernels it replaces)",
+      "entries": [
+        "draft_commit_gdn_layers"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "original_verify_window_draft.rs": [
+          "DRAFT_COMMIT.sha"
+        ]
+      },
+      "group": "draft-round",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/draft_commit_qsa.cu",
+      "ptx": "crates/cuda-driver/src/draft_commit_qsa.ptx",
+      "flags": [
+        "--ptx",
+        "-std=c++17",
+        "-O3",
+        "-arch=sm_120",
+        "--fmad=true",
+        "--use_fast_math"
+      ],
+      "include_profile": "standard",
+      "policy": "fast-math, the RESEALED recipe of original_verify_qsa.cu (the Original compiles native_qsa_indexer with --use_fast_math: __powf/cos.approx/sin.approx); draft-round fused QSA commit, bitwise the 108 kernels it replaces",
+      "entries": [
+        "draft_commit_qsa_layers"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "original_verify_window_draft.rs": [
+          "DRAFT_COMMIT_QSA.sha"
+        ]
+      },
+      "group": "draft-round",
+      "optional": false
     }
   ]
 }
