@@ -24,7 +24,7 @@
 #           --rehearse         package even though gates FAIL (to test the assembly): the archive is named -rehearsal, MANIFEST.json says
 #                              "rehearsal": true and the tag procedure refuses it. Never a release
 #           --epoch N          SOURCE_DATE_EPOCH of the archive (default: commit time of HEAD)
-#           --expert-profile F ship the ranked-expert table (data/expert-profile.bin of upstream Strata, 196,632 bytes; not in Git) as
+#           --expert-profile F ship the ranked-expert table (data/expert-profile.bin of upstream Strata, 196,632 bytes; the same bytes are embedded in `leleka`, so this is optional) as
 #                              share/leleka/data/expert-profile.bin after checking its SHA-256 against the pin of the deploy crate
 #           --unattended P     extra file or directory to ship under share/leleka/unattended/ (repeatable; the defaults below are added when they
 #                              exist: the systemd units and scripts of the unattended-operation work, which the OWNER installs)
@@ -359,10 +359,11 @@ run_package() {
     [ "$(sha256sum "$expert_profile" | awk '{print $1}')" = "$EXPERT_PROFILE_SHA256" ] || die "$expert_profile does not have the pinned SHA-256 $EXPERT_PROFILE_SHA256"
     mkdir -p "$stage/share/leleka/data"; cp "$expert_profile" "$stage/share/leleka/data/expert-profile.bin"
   else
-    note "no --expert-profile: the package does not carry data/expert-profile.bin; the 5090 profile runs without the ranked VRAM expert tier (slower) unless the asset volume has it (leleka up warns)"
+    note "no --expert-profile: no loose copy of data/expert-profile.bin is shipped; the leleka binary embeds the same bytes and `leleka up` installs them (sha256 checked)"
   fi
   [ ! -f LICENSE ] || cp LICENSE "$stage/LICENSE"
   cp engine/strata/LICENSE "$stage/share/leleka/licenses/strata-MIT.txt"
+  cp crates/deploy/data/expert-profile.NOTICE "$stage/share/leleka/licenses/strata-expert-profile-NOTICE.txt"
   cp engine/strata/third_party/ggml/LICENSE "$stage/share/leleka/licenses/ggml-MIT.txt"
   cp engine/strata/third_party/project-maya/LICENSE "$stage/share/leleka/licenses/project-maya-MIT.txt"
   cp engine/strata/third_party/project-maya/NOTICE.md "$stage/share/leleka/licenses/project-maya-NOTICE.md"

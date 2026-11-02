@@ -97,7 +97,7 @@ ASSETS\model\Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf     28,800,138
 ASSETS\qwen-iq3-s-l2-v4.kar                                            55,295,529,472 bytes   (at the root, not in model\)
 ASSETS\qwen-iq3-s-l2-v4.kar.provenance.json
 ASSETS\data\mtp-rt\{dense.bin,dense.txt,draft_vocab.bin,experts.bin}
-ASSETS\data\expert-profile.bin                                         (sha256 8f59b4aa...8975baf; the VRAM expert tier; `leleka up` downloads it, or `--expert-profile-file PATH`)
+ASSETS\data\expert-profile.bin                                         (sha256 8f59b4aa...8975baf; the VRAM expert tier; `leleka up` installs the copy embedded in `leleka.exe`, or `--expert-profile-file PATH`)
 ASSETS\tokenizer-assets\                                               (made by `up`)
 ```
 

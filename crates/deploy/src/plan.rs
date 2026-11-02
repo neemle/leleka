@@ -787,6 +787,7 @@ fn expert_profile_step(ctx: &Context) -> Step {
     let dest = opts.dirs.assets.join(relative);
     let expected = expected_digest(profile);
     let shown = short_digest(expected);
+    let embedded = crate::expert_profile::embedded_for(expected);
     let flag_hint = "pass --expert-profile-file PATH (a copy of the upstream data/expert-profile.bin) or --no-expert-tier";
     let state = match &ctx.needs.expert_profile {
         Some(ExpertProfileState::OptedOut) => StepState::Skip("--no-expert-tier: the VRAM expert tier is OFF (explicit opt-out; decode is much slower)".into()),
@@ -801,9 +802,11 @@ fn expert_profile_step(ctx: &Context) -> Step {
                 ))
             } else if wrong {
                 StepState::Blocked(format!(
-                    "{} does not have the expected sha256 {shown} and is not used. Move it aside and rerun (`up` then downloads the pinned table), or {flag_hint}. A table of your own needs a profile with its own expert_profile_sha256 and a quality gate",
+                    "{} does not have the expected sha256 {shown} and is not used. Move it aside and rerun (`up` then installs the pinned table), or {flag_hint}. A table of your own needs a profile with its own expert_profile_sha256 and a quality gate",
                     dest.display()
                 ))
+            } else if let Some(bytes) = embedded {
+                StepState::Todo(format!("install the {}-byte table embedded in this binary (sha256 {shown} checked; no network needed)", bytes.len()))
             } else if !opts.fetch {
                 StepState::Blocked(format!("{} is missing and --no-fetch was given; {flag_hint}", dest.display()))
             } else if expected != PINNED_SHA256 {
@@ -820,12 +823,20 @@ fn expert_profile_step(ctx: &Context) -> Step {
         id,
         title,
         state,
-        vec![format!(
-            "curl -fsSL --proto =https -o {}.part {}  (sha256 {})",
-            dest.display(),
-            SOURCES[0],
-            expected
-        )],
+        vec![if embedded.is_some() {
+            format!(
+                "write {0}.part from the embedded table, check sha256 {1}, rename to {0}",
+                dest.display(),
+                expected
+            )
+        } else {
+            format!(
+                "curl -fsSL --proto =https -o {}.part {}  (sha256 {})",
+                dest.display(),
+                SOURCES[0],
+                expected
+            )
+        }],
     )
 }
 
@@ -1151,16 +1162,14 @@ mod tests {
         assert!(
             matches!(expert_step(&[], ExpertProfileState::Valid), StepState::Done(why) if why.contains("8f59b4aa...388975baf"))
         );
-        // missing: downloaded (the test host has curl)
-        assert!(
-            matches!(expert_step(&[], ExpertProfileState::Absent), StepState::Todo(why) if why.contains("196632"))
-        );
-        // missing and offline: blocked with both ways out
-        let blocked = expert_step(&["--no-fetch"], ExpertProfileState::Absent);
-        assert!(
-            matches!(&blocked, StepState::Blocked(why) if why.contains("--expert-profile-file") && why.contains("--no-expert-tier")),
-            "{blocked:?}"
-        );
+        // missing: the table embedded in the binary is installed, with or without network
+        for extra in [&[][..], &["--no-fetch"]] {
+            let embedded = expert_step(extra, ExpertProfileState::Absent);
+            assert!(
+                matches!(&embedded, StepState::Todo(why) if why.contains("196632-byte table embedded") && why.contains("no network")),
+                "{embedded:?}"
+            );
+        }
         // the offline route installs from the local file
         let local = expert_step(
             &[
@@ -1197,18 +1206,27 @@ mod tests {
     }
 
     #[test]
-    fn a_host_without_curl_or_wget_blocks_the_download_but_not_the_local_file() {
+    fn only_a_profile_with_another_digest_needs_a_download_or_a_file() {
         let mut ctx = context(
             options(&[]),
             Mode::Foreground,
             "NVIDIA GeForce RTX 5090",
             120,
         );
+        // no curl or wget: the embedded table does not need them
         ctx.facts.tools.insert("curl".into(), false);
         ctx.needs.expert_profile = Some(ExpertProfileState::Absent);
         let steps = plan_steps(&ctx, &FsState::default());
         assert!(
-            matches!(state_of(&steps, "expert-profile"), StepState::Blocked(why) if why.contains("neither curl nor wget"))
+            matches!(state_of(&steps, "expert-profile"), StepState::Todo(why) if why.contains("embedded in this binary"))
+        );
+        // a profile that pins another digest has no embedded table and no download source: blocked with both ways out
+        ctx.profile.as_mut().unwrap().expert_profile_sha256 = Some("ab".repeat(32));
+        let steps = plan_steps(&ctx, &FsState::default());
+        assert!(
+            matches!(state_of(&steps, "expert-profile"), StepState::Blocked(why) if why.contains("--expert-profile-file") && why.contains("--no-expert-tier")),
+            "{:?}",
+            state_of(&steps, "expert-profile")
         );
         ctx.opts.expert_profile_file = Some("/x/p.bin".into());
         let steps = plan_steps(&ctx, &FsState::default());
