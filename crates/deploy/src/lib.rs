@@ -11,6 +11,7 @@ pub mod expert_profile;
 pub mod facts;
 pub mod http;
 pub mod layout;
+pub mod logs;
 pub mod manifest;
 pub mod plan;
 pub mod preflight;
@@ -21,6 +22,7 @@ pub mod sealed;
 pub mod steps;
 pub mod supervisor;
 pub mod units;
+pub mod watchdog;
 #[cfg(windows)]
 pub mod winsys;
 pub mod service;

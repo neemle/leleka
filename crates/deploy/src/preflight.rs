@@ -309,7 +309,11 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
                             gib(profile.gpu_budget_bytes),
                             gpu.vram_total_mib.saturating_sub(gpu.vram_free_mib)
                         ),
-                        Some("stop the other GPU users (`nvidia-smi` lists them), or lower the budget with --gpu-budget-gib N".into()),
+                        Some(if facts.lab_holder {
+                            "the lab KAR holder (kar_holder*.py) is running and its jobs use the GPU: the service and the lab queue exclude each other (docs/unattended.md, \"Lab mode\"); stop the holder (touch STOP in its jobs directory) or run the lab jobs instead".into()
+                        } else {
+                            "stop the other GPU users (`nvidia-smi` lists them), or lower the budget with --gpu-budget-gib N".into()
+                        }),
                     ));
                 } else {
                     checks.push(pass(
@@ -907,6 +911,19 @@ mod tests {
         let text = report.render();
         assert!(text.contains("580.65.06 is older than 595"), "{text}");
         assert!(text.contains("--gpu-budget-gib"), "{text}");
+    }
+
+    #[test]
+    fn a_running_lab_holder_is_named_as_the_reason_the_gpu_is_taken() {
+        let profile = Profile::builtin("rtx5090-32g").unwrap();
+        let mut facts = server_facts();
+        facts.gpus[0].vram_free_mib = 1200;
+        facts.lab_holder = true;
+        let text = evaluate(&facts, &profile, &needs()).render();
+        assert!(text.contains("kar_holder") && text.contains("Lab mode"), "{text}");
+        facts.lab_holder = false;
+        let text = evaluate(&facts, &profile, &needs()).render();
+        assert!(!text.contains("kar_holder") && text.contains("--gpu-budget-gib"), "{text}");
     }
 
     #[test]
