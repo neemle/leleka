@@ -46,7 +46,7 @@ mkdir -p "$OUTR" "$STAMPS"; chmod 700 "$STAMPS"
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 
 # ---- guards -------------------------------------------------------------------------------------------------------------------
-for f in "$UP" "$D/tools/long-session.py" "$D/scripts/e2e/run-e2e.sh" "$BIN_NEW/leleka" "$BIN_NEW/leleka-inference" "$BIN_NEW/leleka-daemon" "$BIN_NEW/leleka-cli" "$BIN_NEW/strata-next" \
+for f in "$UP" "$D/tools/long-session.py" "$SC/tools/run-e2e.sh" "$BIN_NEW/leleka" "$BIN_NEW/leleka-inference" "$BIN_NEW/leleka-daemon" "$BIN_NEW/leleka-cli" "$BIN_NEW/strata-next" \
          "$BIN_BASE/leleka-inference" "$BIN_BASE/leleka-daemon" "$BIN_BASE/leleka-cli" "$BIN_BASE/strata-next" "$KAR" "$SHARD0" "$SHARD1" "$CORPUS/backend-api/src/lib.rs" "$INV"; do
   [ -r "$f" ] || { echo "missing $f" >&2; exit 3; }
 done
@@ -184,10 +184,10 @@ e2e_run() {  # $1 tag $2 arm
     t0=$(date +%s.%N); echo "t0=$t0" >> "$E2E_OUT/env-arm.txt"
     runner() { while IFS= read -r l; do printf "%s %s\n" "$(date +%s.%N)" "$l"; done; }
     if [ "$arm" = file ]; then
-      bash "$D/scripts/e2e/run-e2e.sh" 2>&1 | runner > "$E2E_OUT/job.log"
+      bash "$SC/tools/run-e2e.sh" 2>&1 | runner > "$E2E_OUT/job.log"
     else
       flag=""; [ "$arm" = sparse ] && flag="--sparse-ple"
-      "$BIN_NEW/leleka" seal-exec --file "$KAR" --expect-bytes $KAR_BYTES $flag -- bash -c 'LELEKA_STRA169_KAR_FD={FD} exec bash "$0"' "$D/scripts/e2e/run-e2e.sh" 2>&1 | runner > "$E2E_OUT/job.log"
+      "$BIN_NEW/leleka" seal-exec --file "$KAR" --expect-bytes $KAR_BYTES $flag -- bash -c 'LELEKA_STRA169_KAR_FD={FD} exec bash "$0"' "$SC/tools/run-e2e.sh" 2>&1 | runner > "$E2E_OUT/job.log"
     fi
     kill $SAMP 2>/dev/null
     grep -a -E "^[0-9.]+ (\{|.*(expert cache|prefix cache budget|ready after|refus|rror|client exit|leleka-kar-startup))" "$E2E_OUT/job.log" | cut -c1-300 | tail -12
@@ -252,6 +252,7 @@ if [[ " $PHASES " == *" e2e "* ]]; then
     ord=(${orders[$(( (b - 1) % 6 ))]})
     for idx in "${ord[@]}"; do
       [ "$idx" -lt "$narms" ] || continue
+      if [ -e "$SC/STOP" ]; then echo "STOP file present: ending the A/B early so that the queue can use the GPU"; break 2; fi
       arm=${arms[$idx]}; n=$((n + 1)); tag="b$(printf %02d "$b")-$arm$RUN_TAG"
       e2e_run "$tag" "$arm" || continue
       validity "$OUTR/$tag" "$arm"
