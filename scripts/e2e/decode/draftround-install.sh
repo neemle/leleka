@@ -9,7 +9,7 @@ D=/data/leleka-e2e/decode/dt
 SRC=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$DR/tools"
 chmod -R u+w "$DR/tools" 2>/dev/null || true
-for f in draftround-ab.sh draftround-id.sh draftround-idcmp.py draftround-kernels.py draftround-install.sh ts-wrap.sh draftround-analyze.py; do [ -e "$SRC/$f" ] && install -m 0444 "$SRC/$f" "$DR/tools/$f"; done
+for f in draftround-ab.sh draftround-id.sh draftround-idcmp.py draftround-kernels.py draftround-timeline.py draftround-width.py draftround-install.sh ts-wrap.sh draftround-analyze.py; do [ -e "$SRC/$f" ] && install -m 0444 "$SRC/$f" "$DR/tools/$f"; done
 [ -e "$DR/tools/libleleka_cupti_trace.so" ] || install -m 0444 "$HOME/work/cupti-trace/libleleka_cupti_trace.so" "$DR/tools/libleleka_cupti_trace.so"
 chmod a-w "$DR/tools"
 BINS="bin-main-ffd9322 $*"

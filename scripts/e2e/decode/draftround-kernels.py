@@ -34,7 +34,7 @@ def main():
         if not ks or len(ks) >= 1000:
             continue
         names = [t.names.get(k.name, "?") for k in ks]
-        if any("conv_commit" in n for n in names):
+        if any("conv_commit" in n or "draft_commit" in n for n in names):
             cl = "commit"
         elif len(ks) == 113:
             cl = "step"

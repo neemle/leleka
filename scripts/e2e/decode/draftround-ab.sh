@@ -18,6 +18,7 @@ UP=/data/leleka-e2e/decode/assets/expert-profile-upstream.bin
 BLOCKS=${BLOCKS:-"1 2 3 4 5"}
 RUN_TAG=${RUN_TAG:-}
 PCIE_FRAC=${PCIE_FRAC:-0.45}
+SPEC_MIN_P=${SPEC_MIN_P:-0}     # the request's draft confidence floor (the product profile: 0 with the adaptive window)
 A_BIN=${A_BIN:?A_BIN}; B_BIN=${B_BIN:-$A_BIN}; A_ENV=${A_ENV:-}; B_ENV=${B_ENV:-}
 SESSION_ARGS="--turns 5 --target-tokens 245000 --max-output 300 --min-final-tokens 200000"
 WIN_S=${WIN_S:-20}
@@ -62,7 +63,7 @@ ours() {  # $1 tag, $2 run dir, $3 bin dir, $4 extra env words
   ( export E2E_BIN=$D/$bin E2E_OUT=$R
     export LELEKA_BRINGUP_TRACE=1 LELEKA_PREFIX_TRACE=1
     export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto E2E_GPU_BUDGET=${GPU_BUDGET:-32819404800}
-    export E2E_ENGINE_ARGS="--prefix-cache-mib auto --prefix-cache-tail reply --original-prefill-capacity 8192 --prefix-cache-block 8192 --spec-min-p 0"
+    export E2E_ENGINE_ARGS="--prefix-cache-mib auto --prefix-cache-tail reply --original-prefill-capacity 8192 --prefix-cache-block 8192 --spec-min-p ${SPEC_MIN_P:-0}"
     export E2E_SAMPLE_S=10 LELEKA_CHAIN=all
     export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$UP
     unset LELEKA_FOOTPRINT_LEGACY LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_SM120_PERF LELEKA_SERVE_DRAFT_AFTER_COMMIT LELEKA_PROMPT_EMBED_ALIAS LELEKA_VRAM_LEDGER LELEKA_DENSE_SLAB LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB LELEKA_ROUTE_TAIL_SKIP
