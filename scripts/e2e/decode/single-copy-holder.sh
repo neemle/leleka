@@ -12,5 +12,5 @@ trap 'rmdir "$HOME/work/gpu-runs/MODEL.lock"' EXIT
 cd "$HOME/work/gpu-runs/holder2" || exit 1
 rm -f "$JOBS/READY"
 exec_start=$(date +%s)
-"$BIN/leleka" seal-exec --file "$KAR" --expect-bytes 55295529472 -- python3 "$T/single-copy-holder.py" '{FD}' "$JOBS"
+LELEKA_LOAD_THREADS=${LELEKA_LOAD_THREADS:-8} "$BIN/leleka" seal-exec --file "$KAR" --expect-bytes 55295529472 -- python3 "$T/single-copy-holder.py" '{FD}' "$JOBS"
 echo "holder3 ended rc=$? after $(( $(date +%s) - exec_start )) s"
