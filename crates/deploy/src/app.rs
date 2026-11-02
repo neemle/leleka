@@ -120,6 +120,7 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
         Command::Run { config, kar_fd } => {
             supervisor::run(supervisor::Options { config, kar_fd }).await
         }
+        Command::SealProbe(file) => seal_probe(&file),
         Command::ExecInherit(rest) => match crate::sealed::exec_inherit(&rest) {
             Ok(never) => match never {},
             Err(message) => {
@@ -135,6 +136,65 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
             }
         },
     }
+}
+
+/// `leleka seal-probe FILE`: the archive copy of `leleka run` on any file, and the proof that the memfd equals the file.
+#[cfg(unix)]
+fn seal_probe(file: &std::path::Path) -> i32 {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::FileExt;
+    let started = std::time::Instant::now();
+    let (memfd, _identity, report) = match crate::sealed::seal_file_report(file, None, &mut |done, total| {
+        eprintln!("sealing: {:.1} of {:.1} GiB", done as f64 / 1073741824.0, total as f64 / 1073741824.0);
+    }) {
+        Ok(done) => done,
+        Err(message) => {
+            eprintln!("leleka seal-probe: {message}");
+            return 1;
+        }
+    };
+    let sealed_s = started.elapsed().as_secs_f64();
+    let length = memfd.metadata().map_or(0, |m| m.len());
+    let (mut from_memfd, mut from_file) = (Sha256::new(), Sha256::new());
+    let source = match std::fs::File::open(file) {
+        Ok(f) => f,
+        Err(error) => {
+            eprintln!("leleka seal-probe: {error}");
+            return 1;
+        }
+    };
+    let mut block = vec![0u8; 8 << 20];
+    let mut other = vec![0u8; 8 << 20];
+    let mut offset = 0u64;
+    while offset < length {
+        let n = (length - offset).min(block.len() as u64) as usize;
+        if memfd.read_exact_at(&mut block[..n], offset).is_err() || source.read_exact_at(&mut other[..n], offset).is_err() {
+            eprintln!("leleka seal-probe: read failed at {offset}");
+            return 1;
+        }
+        from_memfd.update(&block[..n]);
+        from_file.update(&other[..n]);
+        offset += n as u64;
+    }
+    let (a, b) = (hex::encode(from_memfd.finalize()), hex::encode(from_file.finalize()));
+    println!(
+        "seal-probe {} bytes {} read={} sealed in {:.1} s ({:.0} MB/s) sha256(memfd)={} sha256(file)={} {}",
+        file.display(),
+        length,
+        report.strategy.as_str(),
+        sealed_s,
+        length as f64 / sealed_s.max(1e-9) / 1e6,
+        a,
+        b,
+        if a == b { "IDENTICAL" } else { "DIFFERENT" }
+    );
+    i32::from(a != b)
+}
+
+#[cfg(not(unix))]
+fn seal_probe(_file: &std::path::Path) -> i32 {
+    eprintln!("leleka seal-probe needs Linux");
+    2
 }
 
 fn print_report(report: &Report) {
@@ -481,18 +541,7 @@ pub fn print_status(
             println!("systemd unit {name}: {state}");
         }
         match supervisor {
-            Some(s) => println!(
-                "supervisor: phase {} (pid {}), engine restarts {}, updated {}
-  {}",
-                s["phase"].as_str().unwrap_or("?"),
-                s["supervisor_pid"],
-                s["engine_restarts"],
-                s["updated_unix"]
-                    .as_u64()
-                    .map(supervisor::format_utc)
-                    .unwrap_or_default(),
-                s["message"].as_str().unwrap_or("")
-            ),
+            Some(s) => print!("{}", render_supervisor(&s, unix_now())),
             None => println!("supervisor: no status file in {run_dir} (never started?)"),
         }
         if let Some(tier) = expert_tier {
@@ -505,6 +554,65 @@ pub fn print_status(
         }
     }
     i32::from(!ready)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn duration_text(seconds: u64) -> String {
+    match seconds {
+        s if s < 120 => format!("{s} s"),
+        s if s < 7200 => format!("{} min", s / 60),
+        s if s < 172_800 => format!("{} h {:02} min", s / 3600, s % 3600 / 60),
+        s => format!("{} days {} h", s / 86_400, s % 86_400 / 3600),
+    }
+}
+
+/// The supervisor part of `leleka status`: what it does, for how long, what it restarted and why, whether it is alive.
+pub fn render_supervisor(s: &Value, now: u64) -> String {
+    let updated = s["updated_unix"].as_u64().unwrap_or(0);
+    let age = now.saturating_sub(updated);
+    let mut out = format!(
+        "supervisor: phase {} (pid {}), updated {} ({} ago)\n  {}\n",
+        s["phase"].as_str().unwrap_or("?"),
+        s["supervisor_pid"],
+        supervisor::format_utc(updated),
+        duration_text(age),
+        s["message"].as_str().unwrap_or("")
+    );
+    // The supervisor rewrites its status at least every 30 s while it lives.
+    let live = !matches!(s["phase"].as_str(), Some("stopped" | "failed"));
+    if live && age > 120 {
+        out.push_str(&format!(
+            "  WARNING: the status is {} old although the phase is {}: the supervisor is not running (crashed or killed)\n",
+            duration_text(age),
+            s["phase"].as_str().unwrap_or("?")
+        ));
+    }
+    if let Some(started) = s["started_unix"].as_u64() {
+        out.push_str(&format!("  up {}", duration_text(now.saturating_sub(started))));
+        out.push_str(&format!(
+            ", engine restarts {} in total ({} in a row)",
+            s["restarts_total"].as_u64().unwrap_or(0),
+            s["engine_restarts"].as_u64().unwrap_or(0)
+        ));
+        if let (Some(at), Some(why)) = (s["last_restart_unix"].as_u64(), s["last_restart_reason"].as_str()) {
+            out.push_str(&format!("\n  last restart {} ago: {why}", duration_text(now.saturating_sub(at))));
+        }
+        out.push('\n');
+    } else {
+        out.push_str(&format!("  engine restarts {}\n", s["engine_restarts"]));
+    }
+    if let Some(health) = s["health"].as_str() {
+        out.push_str(&format!(
+            "  health: {health}; logs {} MiB\n",
+            s["log_bytes"].as_u64().unwrap_or(0) >> 20
+        ));
+    }
+    out
 }
 
 /// `leleka reconfigure`.
@@ -771,8 +879,103 @@ pub fn render_machine(machine: &Value) -> String {
 
 /// `leleka verify`: full hashing of both shards and the archive, in parallel, against the pinned digests; renews the
 /// stamps (`STATE/stamps/engine`) that let the next start skip the hashing. Nothing is loaded and no GPU is touched.
+/// `leleka verify --quick`: the health of the installation without reading the model. Reports, from what is on disk and what the
+/// service says: whether each model file is stamped as verified in its present state (a stamped file is not hashed again at a start),
+/// whether the service runs and answers, how old and how restarted it is, and how big the logs are. Exit 0 only when all is well.
+async fn verify_quick(opts: &UpOptions) -> i32 {
+    use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps};
+    let paths = opts.dirs.paths();
+    let config = match crate::config::RunConfig::read(&paths.run_config()) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("leleka: {message}");
+            return 2;
+        }
+    };
+    let stamps = VerifyStamps::new(paths.engine_stamps(), false);
+    let mut problems: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    let decode = |hex_text: &str| {
+        let mut out = [0u8; 32];
+        hex::decode_to_slice(hex_text, &mut out).ok().map(|()| out)
+    };
+    let identity_of = |path: &std::path::Path| std::fs::File::open(path).and_then(|f| f.metadata()).ok().and_then(|m| FileIdentity::of(&m));
+    println!("model files (a file that matched its pinned digest and is unchanged is not hashed again at a start):");
+    for index in 0..2 {
+        let path = paths.shard(index);
+        let state = match (decode(crate::profile::SHARD_SHA256_HEX[index]), identity_of(&path)) {
+            (_, None) => {
+                problems.push(format!("shard {index} is missing: {}", path.display()));
+                "MISSING"
+            }
+            (Some(digest), Some(id)) if stamps.trusts("gguf", &digest, &id) => "stamped (verified in its present state)",
+            _ => {
+                notes.push(format!("shard {index} is not stamped: the next start hashes it (minutes); `leleka verify` renews the stamp"));
+                "not stamped"
+            }
+        };
+        println!("  shard {index}: {state}  {}", path.display());
+    }
+    let kar = paths.kar();
+    let kar_state = match identity_of(&kar) {
+        None => {
+            problems.push(format!("the archive is missing: {}", kar.display()));
+            "MISSING".to_owned()
+        }
+        Some(id) if id.size != crate::profile::ARCHIVE_BYTES => {
+            problems.push(format!("the archive has {} bytes, the pinned archive {}", id.size, crate::profile::ARCHIVE_BYTES));
+            "WRONG SIZE".to_owned()
+        }
+        Some(id) if stamps.trusts("kar-source", &crate::profile::archive_sha256(), &id) => "stamped (verified in its present state)".to_owned(),
+        Some(_) => {
+            notes.push("the archive is not stamped: the next start of the engine hashes the sealed copy (about a minute)".into());
+            "not stamped".to_owned()
+        }
+    };
+    println!("  archive: {kar_state}  {}", kar.display());
+    let api = config.ports.api.clone();
+    let supervisor: Option<Value> = std::fs::read_to_string(paths.status_file()).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let ready = steps::probe_ready_at(&paths, &api).await;
+    println!("service:");
+    match &supervisor {
+        Some(s) => print!("  {}", render_supervisor(s, unix_now()).replace('\n', "\n  ").trim_end_matches(' ')),
+        None => println!("  no status file in {} (the service has not run)", paths.run_dir().display()),
+    }
+    println!("  API answers /ready: {}", if ready { "yes" } else { "NO" });
+    if !ready {
+        problems.push("the API does not answer /ready".into());
+    }
+    if let Some(s) = &supervisor {
+        let age = unix_now().saturating_sub(s["updated_unix"].as_u64().unwrap_or(0));
+        if age > 120 && !matches!(s["phase"].as_str(), Some("stopped" | "failed")) {
+            problems.push(format!("the supervisor's status is {age} s old: it is not running"));
+        }
+        if s["phase"].as_str() == Some("failed") {
+            problems.push(format!("the supervisor failed: {}", s["message"].as_str().unwrap_or("")));
+        }
+    }
+    let log_bytes = crate::logs::total_bytes(&paths.logs());
+    println!("  logs: {} MiB in {} (rotated at {} MiB per file, {} generations)", log_bytes >> 20, paths.logs().display(), config.logs.limit_mib, config.logs.keep);
+    for note in &notes {
+        println!("note: {note}");
+    }
+    if problems.is_empty() {
+        println!("health: OK");
+        0
+    } else {
+        for problem in &problems {
+            println!("PROBLEM: {problem}");
+        }
+        println!("health: NOT OK");
+        1
+    }
+}
+
 async fn verify(opts: UpOptions) -> i32 {
     use crate::{config::RUNTIME_TOKEN_ENV, facts::parse_env_file, profile::KarSource};
+    if opts.quick {
+        return verify_quick(&opts).await;
+    }
     use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps, sha256_of_file};
     let paths = opts.dirs.paths();
     let config = match crate::config::RunConfig::read(&paths.run_config()) {
@@ -1017,3 +1220,26 @@ mod machine_tests {
     }
 }
 
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_supervisor_part_of_status_shows_age_restarts_and_a_dead_supervisor() {
+        let s = json!({"phase": "ready", "supervisor_pid": 7, "updated_unix": 1_000_000, "started_unix": 900_000, "message": "ready",
+                       "engine_restarts": 0, "restarts_total": 3, "last_restart_unix": 990_000, "last_restart_reason": "the engine process exited (signal: 9)",
+                       "health": "healthy", "log_bytes": 5 * 1024 * 1024});
+        let fresh = render_supervisor(&s, 1_000_010);
+        assert!(fresh.contains("phase ready (pid 7)") && fresh.contains("up 27 h 46 min"), "{fresh}");
+        assert!(fresh.contains("3 in total") && fresh.contains("signal: 9") && fresh.contains("health: healthy; logs 5 MiB"), "{fresh}");
+        assert!(!fresh.contains("WARNING"), "{fresh}");
+        let stale = render_supervisor(&s, 1_000_000 + 3 * 3600);
+        assert!(stale.contains("WARNING") && stale.contains("not running"), "{stale}");
+        // A supervisor that stopped cleanly is not "dead".
+        let stopped = json!({"phase": "stopped", "updated_unix": 1_000_000});
+        assert!(!render_supervisor(&stopped, 2_000_000).contains("WARNING"));
+    }
+
+}

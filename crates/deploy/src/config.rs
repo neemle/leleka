@@ -25,10 +25,83 @@ pub struct Ports {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RestartPolicy {
-    /// Engine restarts the supervisor performs before it gives up (each one re-reads the archive).
+    /// Engine restarts in a row (without a stable period between them) the supervisor performs before it gives up and
+    /// exits, so that systemd starts the whole service afresh. Failed restarts count too.
     pub max_engine_restarts: u32,
     /// An engine that stayed ready this long resets the restart counter.
     pub stable_after_s: u64,
+    /// Wait before the first restart; it doubles with every further one in a row, up to `backoff_max_s`.
+    #[serde(default = "default_backoff_initial_s")]
+    pub backoff_initial_s: u64,
+    #[serde(default = "default_backoff_max_s")]
+    pub backoff_max_s: u64,
+}
+
+fn default_backoff_initial_s() -> u64 {
+    5
+}
+
+fn default_backoff_max_s() -> u64 {
+    300
+}
+
+impl RestartPolicy {
+    /// Seconds to wait before restart number `attempt` (1-based) in a row.
+    pub fn backoff(&self, attempt: u32) -> std::time::Duration {
+        let doubled = self
+            .backoff_initial_s
+            .saturating_mul(1u64 << attempt.saturating_sub(1).min(20));
+        std::time::Duration::from_secs(doubled.min(self.backoff_max_s.max(self.backoff_initial_s)))
+    }
+}
+
+/// Health checks of the running engine (`watchdog.rs`): a hung engine is restarted like a crashed one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HealthPolicy {
+    pub enabled: bool,
+    /// Seconds between two checks of `GET /v1/status`.
+    pub interval_s: u64,
+    /// The API does not answer for this long: restart the API; its worker has lost the engine for this long: restart the engine.
+    pub fail_s: u64,
+    /// A request still active after this long (the API's own deadline is shorter): the engine makes no progress, restart it.
+    pub max_request_s: u64,
+}
+
+impl Default for HealthPolicy {
+    fn default() -> Self {
+        HealthPolicy { enabled: true, interval_s: 10, fail_s: 120, max_request_s: 3900 }
+    }
+}
+
+/// What a client sees when the engine stops answering: the API cancels the request with an error instead of leaving it open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestLimits {
+    /// No event from the engine for this long during a request (a cold 256k prefill sends none for about two minutes).
+    pub stall_timeout_s: u64,
+    /// Longest wall time of one generation.
+    pub generation_timeout_s: u64,
+}
+
+impl Default for RequestLimits {
+    fn default() -> Self {
+        RequestLimits { stall_timeout_s: 600, generation_timeout_s: 3600 }
+    }
+}
+
+/// Bounded logs (`logs.rs`): the supervisor copy-truncates a log past `limit_mib` and keeps `keep` older generations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogLimits {
+    pub limit_mib: u64,
+    pub keep: usize,
+}
+
+impl Default for LogLimits {
+    fn default() -> Self {
+        LogLimits { limit_mib: 16, keep: 3 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -57,6 +130,12 @@ pub struct RunConfig {
     pub load_timeout_s: u64,
     pub shutdown_grace_s: u64,
     pub restart: RestartPolicy,
+    #[serde(default)]
+    pub health: HealthPolicy,
+    #[serde(default)]
+    pub request_limits: RequestLimits,
+    #[serde(default)]
+    pub logs: LogLimits,
     /// Do not hash a shard or the archive again when it is unchanged since it last matched its pinned digest
     /// (`docs/deploy.md`, "Fast restarts"). `leleka verify` hashes everything and renews the stamps.
     #[serde(default = "default_true")]
@@ -109,9 +188,14 @@ impl RunConfig {
             load_timeout_s: 1800,
             shutdown_grace_s: 10,
             restart: RestartPolicy {
-                max_engine_restarts: 2,
+                max_engine_restarts: 6,
                 stable_after_s: 600,
+                backoff_initial_s: default_backoff_initial_s(),
+                backoff_max_s: default_backoff_max_s(),
             },
+            health: HealthPolicy::default(),
+            request_limits: RequestLimits::default(),
+            logs: LogLimits::default(),
             verify_stamps: true,
             expert_tier: true,
         }
@@ -312,6 +396,9 @@ impl RunConfig {
                 },
                 "mode": {"type": "mtp", "profile_id": MTP_PROFILE},
                 "max_context": self.profile.context_tokens,
+                // A request to an engine that stopped answering ends with an error instead of staying open.
+                "stall_timeout_s": self.request_limits.stall_timeout_s,
+                "generation_timeout_s": self.request_limits.generation_timeout_s,
                 // The control plane refuses a ceiling that is not below the context (the laptop profile has 8192).
                 "max_output_tokens": 32768u32.min(self.profile.context_tokens.saturating_sub(1).max(1)),
             }

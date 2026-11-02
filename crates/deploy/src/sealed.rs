@@ -34,7 +34,23 @@ pub fn seal_file_with_identity(
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn seal_extents(
+pub fn seal_file_report(
+    _path: &std::path::Path,
+    _expect_bytes: Option<u64>,
+    _progress: &mut dyn FnMut(u64, u64),
+) -> Result<
+    (
+        std::fs::File,
+        Option<leleka_model_format::verify_stamp::FileIdentity>,
+        leleka_model_format::bulk_read::Report,
+    ),
+    String,
+> {
+    Err("sealed memfd archives require Linux".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn seal_extents_report(
     _path: &std::path::Path,
     _expect_bytes: Option<u64>,
     _extents: &[leleka_model_format::kar::Extent],
@@ -43,6 +59,7 @@ pub fn seal_extents(
     (
         std::fs::File,
         Option<leleka_model_format::verify_stamp::FileIdentity>,
+        leleka_model_format::bulk_read::Report,
     ),
     String,
 > {
@@ -147,7 +164,7 @@ mod linux {
         process::Command,
         sync::{
             Mutex,
-            atomic::{AtomicU64, AtomicUsize, Ordering},
+            atomic::{AtomicBool, AtomicU64, Ordering},
         },
     };
 
@@ -157,7 +174,8 @@ mod linux {
             | SealFlags::SHRINK.bits()
             | SealFlags::SEAL.bits(),
     );
-    /// Bytes per positional read/write of the parallel fill.
+    /// Block size the tests use to cover several blocks and a ragged tail.
+    #[cfg(test)]
     const COPY_CHUNK: usize = 32 << 20;
 
     /// Copy `path` into a new sealed, close-on-exec memfd. `expect_bytes` pins the exact length. `progress` gets
@@ -170,9 +188,7 @@ mod linux {
         seal_file_with_identity(path, expect_bytes, progress).map(|(file, _)| file)
     }
 
-    /// As [`seal_file`], copying with several threads (positional reads and writes of disjoint 32 MiB ranges into
-    /// a memfd of the final size, so a 55 GB fill runs at memory bandwidth instead of one core's `read`+`write`
-    /// loop), and returning the identity of the source file when it is a stable one. The identity is taken from the
+    /// As [`seal_file`], returning the identity of the source file when it is a stable one. The identity is taken from the
     /// opened file before the first byte and again after the last; a source that changed while it was copied is
     /// refused, so the identity describes exactly the bytes that are in the memfd.
     pub fn seal_file_with_identity(
@@ -180,6 +196,15 @@ mod linux {
         expect_bytes: Option<u64>,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(File, Option<FileIdentity>), String> {
+        seal_file_report(path, expect_bytes, progress).map(|(file, identity, _)| (file, identity))
+    }
+
+    /// As [`seal_file_with_identity`], also returning how the file was read (strategy, bytes, time) for the log.
+    pub fn seal_file_report(
+        path: &Path,
+        expect_bytes: Option<u64>,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
         seal_ranges(path, expect_bytes, None, progress)
     }
 
@@ -195,21 +220,17 @@ mod linux {
         extents: &[Extent],
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(File, Option<FileIdentity>), String> {
-        seal_ranges(path, expect_bytes, Some(extents), progress)
+        seal_extents_report(path, expect_bytes, extents, progress).map(|(file, identity, _)| (file, identity))
     }
 
-    /// (offset, length) pieces of at most `COPY_CHUNK` bytes covering `ranges`.
-    fn chunk_list(ranges: &[Extent]) -> Vec<(u64, usize)> {
-        let mut out = Vec::new();
-        for range in ranges {
-            let mut at = range.offset;
-            while at < range.end() {
-                let n = (range.end() - at).min(COPY_CHUNK as u64);
-                out.push((at, n as usize));
-                at += n;
-            }
-        }
-        out
+    /// As [`seal_extents`], also returning how the file was read.
+    pub fn seal_extents_report(
+        path: &Path,
+        expect_bytes: Option<u64>,
+        extents: &[Extent],
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
+        seal_ranges(path, expect_bytes, Some(extents), progress)
     }
 
     fn check_extents(extents: &[Extent], total: u64) -> Result<(), String> {
@@ -235,7 +256,7 @@ mod linux {
         expect_bytes: Option<u64>,
         extents: Option<&[Extent]>,
         progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<(File, Option<FileIdentity>), String> {
+    ) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
         let source =
             File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
         let metadata = source
@@ -262,7 +283,6 @@ mod linux {
             }
             None => &whole,
         };
-        let chunks = chunk_list(ranges);
         let want: u64 = ranges.iter().map(|r| r.len).sum();
         let fd = memfd_create(
             "leleka-sealed-archive",
@@ -270,54 +290,69 @@ mod linux {
         )
         .map_err(|e| format!("memfd_create failed: {e}"))?;
         let memory = File::from(fd);
+        let report: Mutex<Option<leleka_model_format::bulk_read::Report>> = Mutex::new(None);
         // The final size first (before the GROW seal exists), so that workers write disjoint ranges.
         memory
             .set_len(total)
             .map_err(|e| format!("cannot size the memfd (out of memory?): {e}"))?;
-        let workers = std::thread::available_parallelism()
-            .map_or(4, |n| n.get())
-            .clamp(2, 8);
-        let next = AtomicUsize::new(0);
+        // Large blocks on many threads (O_DIRECT where the file system allows it): the device sees a deep queue
+        // instead of one 128 KiB readahead window at a time, and what is copied never enters the page cache, so the
+        // memfd is the only copy of it in RAM (a sparse copy reads each of its extents the same way and nothing else).
+        let plan = leleka_model_format::bulk_read::Plan::from_env();
         let copied = AtomicU64::new(0);
-        let finished = AtomicUsize::new(0);
+        let finished = AtomicBool::new(false);
         let failure: Mutex<Option<String>> = Mutex::new(None);
         std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| {
-                    let mut buffer = vec![0u8; COPY_CHUNK];
-                    loop {
-                        if failure.lock().is_ok_and(|f| f.is_some()) {
-                            break;
+            scope.spawn(|| {
+                // Set on every exit, a panic included, so that the progress loop below ends.
+                struct Finished<'a>(&'a AtomicBool);
+                impl Drop for Finished<'_> {
+                    fn drop(&mut self) {
+                        self.0.store(true, Ordering::Release);
+                    }
+                }
+                let _finished = Finished(&finished);
+                let mut strategy = None;
+                let mut elapsed = std::time::Duration::ZERO;
+                for range in ranges {
+                    let outcome = leleka_model_format::bulk_read::for_each_chunk(
+                        &source,
+                        range.offset,
+                        range.len,
+                        plan,
+                        |offset, data| {
+                            memory.write_all_at(data, offset).map_err(|e| {
+                                std::io::Error::other(format!(
+                                    "write to memfd failed (out of memory?): {e}"
+                                ))
+                            })?;
+                            copied.fetch_add(data.len() as u64, Ordering::Relaxed);
+                            Ok(())
+                        },
+                    );
+                    match outcome {
+                        Ok(done) => {
+                            strategy = Some(done.strategy);
+                            elapsed += done.elapsed;
                         }
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(&(offset, count)) = chunks.get(index) else {
-                            break;
-                        };
-                        let step = source
-                            .read_exact_at(&mut buffer[..count], offset)
-                            .map_err(|e| format!("read failed at {offset}: {e}"))
-                            .and_then(|()| {
-                                memory.write_all_at(&buffer[..count], offset).map_err(|e| {
-                                    format!("write to memfd failed (out of memory?): {e}")
-                                })
-                            });
-                        match step {
-                            Ok(()) => {
-                                copied.fetch_add(count as u64, Ordering::Relaxed);
+                        Err(e) => {
+                            if let Ok(mut f) = failure.lock() {
+                                f.get_or_insert(format!("read failed: {e}"));
                             }
-                            Err(message) => {
-                                if let Ok(mut f) = failure.lock() {
-                                    f.get_or_insert(message);
-                                }
-                                break;
-                            }
+                            return;
                         }
                     }
-                    finished.fetch_add(1, Ordering::Release);
-                });
-            }
+                }
+                if let (Ok(mut slot), Some(strategy)) = (report.lock(), strategy) {
+                    *slot = Some(leleka_model_format::bulk_read::Report {
+                        strategy,
+                        bytes: want,
+                        elapsed,
+                    });
+                }
+            });
             let mut reported = 0u64;
-            while finished.load(Ordering::Acquire) < workers {
+            while !finished.load(Ordering::Acquire) {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 let now = copied.load(Ordering::Relaxed);
                 if now - reported >= 4 << 30 {
@@ -344,7 +379,12 @@ mod linux {
             return Err("the kernel did not apply every seal".into());
         }
         progress(want, want);
-        Ok((memory, identity_before))
+        let report = report
+            .into_inner()
+            .ok()
+            .flatten()
+            .ok_or("the archive copy did not report")?;
+        Ok((memory, identity_before, report))
     }
 
     /// A descriptor inherited from the parent (a holder, for example), reopened through `/proc/self/fd/N` as an

@@ -11,7 +11,7 @@ use crate::{
     http,
     layout::{MTP_PROFILE, Paths},
     profile::{ARCHIVE_BYTES, KarSource, MemfdExtents, PinSource, archive_sha256, extents_sha256},
-    reconfigure, sealed,
+    logs, reconfigure, sealed, watchdog,
 };
 use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps};
 use serde::Serialize;
@@ -106,6 +106,16 @@ struct StatusDoc<'a> {
     profile: &'a str,
     kar_source: &'a str,
     memfd_extents: &'a str,
+    /// When this supervisor started (service uptime = now - this).
+    started_unix: u64,
+    /// Engine restarts since the service started (crashes, hangs, failed restarts), whatever the in-a-row counter says.
+    restarts_total: u32,
+    last_restart_unix: Option<u64>,
+    last_restart_reason: Option<&'a str>,
+    /// The hang detector's last judgement ("healthy", or what looks wrong).
+    health: &'a str,
+    /// Bytes in the log directory (rotation keeps it bounded).
+    log_bytes: u64,
 }
 
 /// Seconds since the epoch.
@@ -241,18 +251,25 @@ pub fn parse_operation_state(text: &str) -> Option<i64> {
     value.get("state")?.as_i64()
 }
 
-/// The last `lines` lines of a text file (empty when it cannot be read).
+/// The last `lines` lines of a text file (empty when it cannot be read; only the last 256 KiB are looked at).
 pub fn tail_of(path: &Path, lines: usize) -> String {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = File::open(path) else {
+        return String::new();
+    };
+    let len = file.metadata().map_or(0, |m| m.len());
+    let from = len.saturating_sub(256 << 10);
+    let mut bytes = Vec::new();
+    if file.seek(SeekFrom::Start(from)).is_err() || file.read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..]
         .iter()
         .map(|l| l.chars().take(240).collect::<String>())
         .collect::<Vec<_>>()
-        .join(
-            "
-",
-        )
+        .join("\n")
 }
 
 /// Token rule of the runtime: 32..4096 printable ASCII bytes.
@@ -285,6 +302,12 @@ struct Supervisor {
     engine_restarts: u32,
     pids: [Option<u32>; 3],
     phase: Phase,
+    message: String,
+    beats: u32,
+    started_unix: u64,
+    restarts_total: u32,
+    last_restart: Option<(u64, String)>,
+    health_note: String,
 }
 
 pub async fn run(options: Options) -> i32 {
@@ -404,6 +427,12 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
         engine_restarts: 0,
         pids: [None; 3],
         phase: Phase::Starting,
+        message: String::new(),
+        beats: 0,
+        started_unix: unix_now(),
+        restarts_total: 0,
+        last_restart: None,
+        health_note: "starting".into(),
     };
     supervisor.set_phase(Phase::Starting, "starting");
     let outcome = supervisor.drive(options.kar_fd).await;
@@ -478,6 +507,18 @@ fn spawn_signal_task(stop: watch::Sender<bool>, run_dir: PathBuf) {
 impl Supervisor {
     fn set_phase(&mut self, phase: Phase, message: &str) {
         self.phase = phase;
+        self.message = message.to_owned();
+        self.write_status();
+    }
+
+    /// Rewrite the status file as it is, so that its `updated_unix` shows that the supervisor is alive (`leleka status` calls a
+    /// status that is minutes old stale).
+    fn heartbeat(&mut self) {
+        self.write_status();
+    }
+
+    fn write_status(&self) {
+        let (phase, message) = (self.phase, self.message.as_str());
         let endpoint = format!("http://{}", self.api_addr);
         let doc = StatusDoc {
             schema_version: 1,
@@ -496,6 +537,12 @@ impl Supervisor {
             profile: &self.config.profile.name,
             kar_source: self.config.profile.kar_source.as_str(),
             memfd_extents: self.config.profile.memfd_extents.as_str(),
+            started_unix: self.started_unix,
+            restarts_total: self.restarts_total,
+            last_restart_unix: self.last_restart.as_ref().map(|(at, _)| *at),
+            last_restart_reason: self.last_restart.as_ref().map(|(_, why)| why.as_str()),
+            health: &self.health_note,
+            log_bytes: logs::total_bytes(&self.paths.logs()),
         };
         if let Ok(text) = serde_json::to_string_pretty(&doc) {
             let _ = write_private(&self.status_path, &(text + "\n"));
@@ -709,8 +756,8 @@ impl Supervisor {
                     ));
                 };
                 let sealed = match &extents {
-                    Some(list) => sealed::seal_extents(&kar, Some(ARCHIVE_BYTES), list, &mut progress),
-                    None => sealed::seal_file_with_identity(&kar, Some(ARCHIVE_BYTES), &mut progress),
+                    Some(list) => sealed::seal_extents_report(&kar, Some(ARCHIVE_BYTES), list, &mut progress),
+                    None => sealed::seal_file_report(&kar, Some(ARCHIVE_BYTES), &mut progress),
                 };
                 if let Some(child) = preverify.as_mut() {
                     let waited = Instant::now();
@@ -734,10 +781,12 @@ impl Supervisor {
                     }
                 }
                 match sealed {
-                    Ok((file, identity)) => {
+                    Ok((file, identity, read)) => {
                         self.log.line(&format!(
-                            "sealed memfd ready in {:.1}s",
-                            started.elapsed().as_secs_f32()
+                            "sealed memfd ready in {:.1}s (read: {} blocks, {:.0} MB/s)",
+                            started.elapsed().as_secs_f32(),
+                            read.strategy.as_str(),
+                            read.mb_per_s()
                         ));
                         if sparse.is_some() {
                             // A sparse copy says nothing about the archive file as a whole: no identity, no stamp, no attestation.
@@ -820,10 +869,23 @@ impl Supervisor {
             self.paths.logs().display()
         ));
         let mut ready_since = Instant::now();
+        // Gateway and API restarts in a row; like the engine's they are forgotten after a stable period, so that a service that
+        // runs for weeks is not ended by the sixth API crash of the month.
         let (mut gateway_restarts, mut api_restarts) = (0u32, 0u32);
+        let (mut gateway_since, mut api_since) = (Instant::now(), Instant::now());
+        let stable = Duration::from_secs(self.config.restart.stable_after_s);
         // `leleka reconfigure` leaves a request file; look for it once a second.
         let mut requests = tokio::time::interval(Duration::from_secs(1));
         requests.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut logs_tick = tokio::time::interval(Duration::from_secs(10));
+        logs_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let health = self.config.health.clone();
+        let mut health_tick = tokio::time::interval(Duration::from_secs(health.interval_s.max(1)));
+        health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut watchdog = watchdog::Watchdog::new(watchdog::Limits {
+            fail: Duration::from_secs(health.fail_s),
+            max_request: Duration::from_secs(health.max_request_s),
+        });
 
         // 4. supervise
         let result: Result<(), Flow> = loop {
@@ -837,7 +899,10 @@ impl Supervisor {
                             self.answer("", reconfigure::State::Refused, message, false);
                         }
                         Ok(request) => match self.reconfigure(request, &mut engine, &mut gateway, &mut api).await {
-                            Ok(()) => ready_since = Instant::now(),
+                            Ok(()) => {
+                                ready_since = Instant::now();
+                                watchdog.reset();
+                            }
                             Err(Flow::Stopped) => break Ok(()),
                             Err(flow) => break Err(flow),
                         },
@@ -846,30 +911,58 @@ impl Supervisor {
                 status = engine.wait() => {
                     let text = status.map_or_else(|e| e.to_string(), |s| s.to_string());
                     self.log.line(&format!("engine exited ({text}); the API reports not-ready until it is back"));
-                    self.pids[0] = None;
-                    if ready_since.elapsed() >= Duration::from_secs(self.config.restart.stable_after_s) {
-                        self.engine_restarts = 0;
-                    }
-                    if self.engine_restarts >= self.config.restart.max_engine_restarts {
-                        break fail(1, format!("the engine died {} times; see {}", self.engine_restarts + 1, self.paths.logs().join("engine.log").display()));
-                    }
-                    self.engine_restarts += 1;
-                    self.set_phase(Phase::EngineRestarting, "restarting the engine");
-                    if !self.pause(Duration::from_secs(5)).await {
-                        break Ok(());
-                    }
-                    match self.start_engine(&mut gateway).await {
-                        Ok(child) => {
-                            engine = child;
-                            self.set_phase(Phase::Ready, "ready (engine restarted)");
-                            ready_since = Instant::now();
-                        }
+                    match self.recover_engine(&mut engine, &mut gateway, &mut ready_since, format!("the engine process exited ({text})")).await {
+                        Ok(()) => watchdog.reset(),
                         Err(Flow::Stopped) => break Ok(()),
                         Err(flow) => break Err(flow),
                     }
                 }
+                _ = logs_tick.tick() => {
+                    self.enforce_logs();
+                    self.beats += 1;
+                    if self.beats.is_multiple_of(3) {
+                        self.heartbeat();
+                    }
+                }
+                _ = health_tick.tick(), if self.config.health.enabled => {
+                    let sample = self.sample_health().await;
+                    match watchdog.observe(Instant::now(), &sample) {
+                        watchdog::Verdict::Healthy => self.note_health("healthy"),
+                        watchdog::Verdict::Suspect(why) => {
+                            if self.health_note != why {
+                                self.log.line(&format!("health: {why}"));
+                            }
+                            self.note_health(&why);
+                        }
+                        watchdog::Verdict::RestartApi(why) => {
+                            self.log.line(&format!("health: {why}; restarting the API"));
+                            self.restarts_total += 1;
+                            self.last_restart = Some((unix_now(), why));
+                            api_since = Instant::now();
+                            match self.restart_api(&mut api).await {
+                                Ok(()) => watchdog.reset(),
+                                Err(Flow::Stopped) => break Ok(()),
+                                Err(flow) => break Err(flow),
+                            }
+                        }
+                        watchdog::Verdict::RestartEngine(why) => {
+                            self.log.line(&format!("health: {why}; restarting the engine"));
+                            if let Err(flow) = self.hard_kill(&mut engine).await {
+                                break Err(flow);
+                            }
+                            match self.recover_engine(&mut engine, &mut gateway, &mut ready_since, why).await {
+                                Ok(()) => watchdog.reset(),
+                                Err(Flow::Stopped) => break Ok(()),
+                                Err(flow) => break Err(flow),
+                            }
+                        }
+                    }
+                }
                 status = gateway.wait() => {
                     let text = status.map_or_else(|e| e.to_string(), |s| s.to_string());
+                    if gateway_since.elapsed() >= stable {
+                        gateway_restarts = 0;
+                    }
                     gateway_restarts += 1;
                     self.log.line(&format!("gateway exited ({text}); restart {gateway_restarts}/3"));
                     if gateway_restarts > 3 {
@@ -880,9 +973,13 @@ impl Supervisor {
                     }
                     gateway = self.spawn("gateway", &self.paths.bin("leleka-daemon"), &daemon_args, &BTreeMap::new(), None)?;
                     self.pids[1] = gateway.id();
+                    gateway_since = Instant::now();
                 }
                 status = api.wait() => {
                     let text = status.map_or_else(|e| e.to_string(), |s| s.to_string());
+                    if api_since.elapsed() >= stable {
+                        api_restarts = 0;
+                    }
                     api_restarts += 1;
                     self.log.line(&format!("API exited ({text}); restart {api_restarts}/5"));
                     if api_restarts > 5 {
@@ -893,6 +990,7 @@ impl Supervisor {
                     }
                     api = self.spawn("api", &self.paths.bin("strata-next"), &api_args, &BTreeMap::new(), None)?;
                     self.pids[2] = api.id();
+                    api_since = Instant::now();
                 }
             }
         };
@@ -1365,6 +1463,108 @@ impl Supervisor {
         self.set_phase(Phase::Ready, "ready (previous settings restored)");
         self.answer(&id, reconfigure::State::Refused, format!("{refusal}; the previous settings are back"), false);
         Ok(())
+    }
+
+    /// The engine process is gone (it exited, or `hard_kill` ended it): start it again, waiting longer after each attempt in a
+    /// row, until it is ready, or give up after `restart.max_engine_restarts` and let the caller end the service (systemd
+    /// then starts everything afresh). A start that fails (the load is refused, the port is taken) counts as an attempt.
+    async fn recover_engine(
+        &mut self,
+        engine: &mut Child,
+        gateway: &mut Child,
+        ready_since: &mut Instant,
+        reason: String,
+    ) -> Result<(), Flow> {
+        self.pids[0] = None;
+        self.restarts_total += 1;
+        self.last_restart = Some((unix_now(), reason.clone()));
+        if ready_since.elapsed() >= Duration::from_secs(self.config.restart.stable_after_s) {
+            self.engine_restarts = 0;
+        }
+        loop {
+            if self.engine_restarts >= self.config.restart.max_engine_restarts {
+                return fail(
+                    1,
+                    format!(
+                        "the engine failed {} times in a row (last: {reason}); see {}",
+                        self.engine_restarts,
+                        self.paths.logs().join("engine.log").display()
+                    ),
+                );
+            }
+            self.engine_restarts += 1;
+            let wait = self.config.restart.backoff(self.engine_restarts);
+            self.set_phase(
+                Phase::EngineRestarting,
+                &format!(
+                    "restarting the engine (attempt {} of {}, in {} s): {reason}",
+                    self.engine_restarts,
+                    self.config.restart.max_engine_restarts,
+                    wait.as_secs()
+                ),
+            );
+            if !self.pause(wait).await {
+                return Err(Flow::Stopped);
+            }
+            match self.start_engine(gateway).await {
+                Ok(child) => {
+                    *engine = child;
+                    self.set_phase(Phase::Ready, "ready (engine restarted)");
+                    *ready_since = Instant::now();
+                    return Ok(());
+                }
+                Err(Flow::Stopped) => return Err(Flow::Stopped),
+                Err(Flow::Fatal(failure)) => {
+                    self.log
+                        .line(&format!("the engine did not come back: {}", failure.message));
+                }
+            }
+        }
+    }
+
+    /// End a hung engine without ceremony: SIGKILL, and wait for the kernel to reap it (which frees the pinned memory
+    /// and the VRAM). A process that stays in uninterruptible sleep cannot be removed from here: that ends the service
+    /// with a message, because only a reboot helps.
+    async fn hard_kill(&mut self, engine: &mut Child) -> Result<(), Flow> {
+        let _ = engine.start_kill();
+        match timeout(Duration::from_secs(60), engine.wait()).await {
+            Ok(_) => Ok(()),
+            Err(_) => fail(
+                1,
+                "the hung engine does not die after SIGKILL (uninterruptible driver call?); the host needs a reboot",
+            ),
+        }
+    }
+
+    /// One look at `GET /metrics` (the control plane's own view of the worker and the active request) for the hang detector.
+    async fn sample_health(&self) -> watchdog::Sample {
+        match http::get(self.api_addr, "/metrics", Some(&self.api_key), Duration::from_secs(5)).await {
+            Ok(response) if response.status == 200 => watchdog::parse_metrics(&response.body),
+            Ok(response) => watchdog::Sample::Unreachable(format!("HTTP {}", response.status)),
+            Err(why) => watchdog::Sample::Unreachable(why),
+        }
+    }
+
+    fn note_health(&mut self, note: &str) {
+        if self.health_note != note {
+            self.health_note = note.to_owned();
+            self.write_status();
+        }
+    }
+
+    /// Keep the log directory bounded (`logs.rs`).
+    fn enforce_logs(&self) {
+        let policy = logs::Policy {
+            limit: self.config.logs.limit_mib.saturating_mul(1 << 20).max(1 << 20),
+            keep: self.config.logs.keep,
+        };
+        for (path, outcome) in logs::enforce(&self.paths.logs(), policy) {
+            match outcome {
+                Ok(true) => self.log.line(&format!("rotated {}", path.display())),
+                Ok(false) => {}
+                Err(error) => self.log.line(&format!("cannot rotate {}: {error}", path.display())),
+            }
+        }
     }
 
     /// SIGINT (graceful for all three programs), then SIGKILL after the grace period.

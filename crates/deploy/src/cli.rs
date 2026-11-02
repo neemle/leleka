@@ -16,7 +16,8 @@ USAGE
                                  keep the service running without a terminal: a Task Scheduler task at logon on Windows (native route),
                                  the user unit in the distribution (+ a task that keeps the VM alive) on the WSL route
   leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, renew the
-                                 verification stamps that let a restart skip the hashing (needs a prepared state)
+                                 verification stamps that let a restart skip the hashing (needs a prepared state);
+                                 --quick hashes nothing: it reports the health of the installation (stamps, service, disk, logs)
   leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...
                                  copy the archive into a sealed memfd (--sparse-ple: only the byte ranges the serve path reads, EXPERIMENTAL)
                                  and run COMMAND with the descriptor; {FD} in an argument is its number (Linux; for A/B runs outside `leleka run`)
@@ -117,6 +118,8 @@ pub struct UpOptions {
     pub context_tokens: Option<u32>,
     pub fetch: bool,
     pub reverify: bool,
+    /// `leleka verify --quick`: report the health of the installation from the stamps and the status file, hash nothing.
+    pub quick: bool,
     /// Accept an existing archive of the pinned length without the strict F32 re-derivation.
     pub trust_archive: bool,
     pub mtp_pack: Option<PathBuf>,
@@ -177,6 +180,9 @@ pub enum Command {
     ExecInherit(Vec<String>),
     /// `leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...` (Linux).
     SealExec(Vec<String>),
+    /// `leleka seal-probe FILE` (not in `--help`): seal FILE into a memfd with the code `leleka run` uses for the archive and compare
+    /// the memfd with the file byte for byte (SHA-256 of both). A measurement and identity tool for the cold-load work.
+    SealProbe(PathBuf),
     Status(UpOptions),
     Down(UpOptions),
     /// The options locate the running service; the arguments are what to change.
@@ -209,6 +215,7 @@ const UP_FLAGS: &[(&str, bool)] = &[
     ("--context-tokens", true),
     ("--no-fetch", false),
     ("--reverify", false),
+    ("--quick", false),
     ("--trust-archive", false),
     ("--mtp-pack", true),
     ("--expert-profile-file", true),
@@ -423,6 +430,7 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
         kar_fd,
         fetch: !flags.contains_key("--no-fetch"),
         reverify: flags.contains_key("--reverify"),
+        quick: flags.contains_key("--quick"),
         trust_archive: flags.contains_key("--trust-archive"),
         mtp_pack: text(&flags, "--mtp-pack").map(PathBuf::from),
         expert_profile_file,
@@ -578,6 +586,10 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
         }
         "exec-inherit" => Ok(Command::ExecInherit(rest.to_vec())),
         "seal-exec" => Ok(Command::SealExec(rest.to_vec())),
+        "seal-probe" => match rest {
+            [file] if !file.starts_with("--") => Ok(Command::SealProbe(PathBuf::from(file))),
+            _ => Err("usage: leleka seal-probe FILE".into()),
+        },
         other => Err(format!("unknown command {other:?}; see `leleka --help`")),
     }
 }
@@ -813,5 +825,10 @@ mod tests {
             parse_as(false, &["seal-exec", "--file", "f", "--", "x"]).unwrap(),
             Command::SealExec(_)
         ));
+        assert!(matches!(
+            parse_as(false, &["seal-probe", "/x/y"]).unwrap(),
+            Command::SealProbe(_)
+        ));
+        assert!(parse_as(false, &["seal-probe"]).is_err());
     }
 }

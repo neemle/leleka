@@ -6,6 +6,7 @@
 //! callers must keep that file's contents stable throughout its lifetime.
 //! Its only direct dependency is the Rust SHA-256 implementation in `sha2`.
 
+pub mod bulk_read;
 pub mod gguf;
 pub mod huge_pages;
 pub(crate) mod readahead;

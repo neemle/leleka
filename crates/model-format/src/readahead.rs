@@ -87,6 +87,22 @@ fn advise_sequential(file: &File) {
 #[cfg(not(target_os = "linux"))]
 fn advise_sequential(_file: &File) {}
 
+/// How far ahead of the reader the kernel is asked to fetch (`POSIX_FADV_WILLNEED`). A cold NVMe that serves one 128 KiB
+/// window at a time reads at tens of MB/s; a few hundred MB of asynchronous readahead keeps its queue full while the
+/// hash runs.
+#[cfg(target_os = "linux")]
+const WILLNEED_AHEAD: u64 = 512 << 20;
+
+#[cfg(target_os = "linux")]
+fn advise_willneed(file: &File, offset: u64, len: u64) {
+    if let Some(len) = std::num::NonZeroU64::new(len) {
+        let _ = rustix::fs::fadvise(file, offset, Some(len), rustix::fs::Advice::WillNeed);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn advise_willneed(_file: &File, _offset: u64, _len: u64) {}
+
 /// Run `body` with `fanout` receivers that each get every chunk of `file[start .. start + bytes]`, in order.
 /// The reader thread ends when the span is read, when a read fails (the error is the last item) or when every
 /// receiver is gone. `body` must drain or drop its receivers.
@@ -109,8 +125,19 @@ pub(crate) fn with_read_ahead<R>(
     thread::scope(|scope| {
         scope.spawn(move || {
             let mut offset = 0u64;
+            let mut advised = start;
             while offset < bytes {
                 let count = (bytes - offset).min(CHUNK_BYTES as u64) as usize;
+                #[cfg(target_os = "linux")]
+                {
+                    let target = (start + offset + count as u64 + WILLNEED_AHEAD).min(start + bytes);
+                    if target > advised {
+                        advise_willneed(file, advised, target - advised);
+                        advised = target;
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                let _ = (&mut advised, advise_willneed as fn(&File, u64, u64));
                 let mut buffer = pool
                     .lock()
                     .ok()
