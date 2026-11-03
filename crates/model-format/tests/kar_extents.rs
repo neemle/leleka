@@ -3,7 +3,7 @@
 //! records); no model bytes. They never qualify a serving capability.
 use super::*;
 use std::{
-    os::unix::fs::FileExt,
+    io::{Seek, SeekFrom, Write},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -230,10 +230,11 @@ impl Drop for Temp {
 /// A sparse copy of `bytes`: the final length, and only the extents written.
 fn sparse_copy(tag: &str, bytes: &[u8], extents: &[Extent]) -> Temp {
     let t = Temp::new(tag);
-    let f = std::fs::OpenOptions::new().write(true).create_new(true).open(&t.0).unwrap();
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&t.0).unwrap();
     f.set_len(bytes.len() as u64).unwrap();
     for e in extents {
-        f.write_all_at(&bytes[e.offset as usize..e.end() as usize], e.offset).unwrap();
+        f.seek(SeekFrom::Start(e.offset)).unwrap();
+        f.write_all(&bytes[e.offset as usize..e.end() as usize]).unwrap();
     }
     t
 }

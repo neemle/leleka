@@ -9,7 +9,9 @@ use crate::census::Census;
 use crate::host::{HostFacts, ProcSource, RealProc};
 use crate::inventory::Inventory;
 use crate::ledger::Ledger;
-use crate::lock::{LockDecision, LockMode, LockOutcome, plan_lock, residency_from_smaps};
+use crate::lock::{LockDecision, LockMode, LockOutcome};
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+use crate::lock::{plan_lock, residency_from_smaps};
 use crate::plan::{GIB, MIB, Plan, Policy, Refusal, gib};
 use crate::pressure::{Level, Monitor, Sample, Transition};
 use serde::Serialize;
@@ -656,6 +658,7 @@ impl Governor {
     /// `len`-byte descriptor is a hole. Only the extents are locked and healed (locking or populating a hole allocates zero
     /// pages for it, which would turn the sparse copy back into the full archive), the lock limit is judged against their
     /// size, and the report says so. `None` is the whole archive.
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     pub fn guard_archive_extents(&self, fd: std::os::fd::BorrowedFd<'_>, len: u64, extents: Option<&[crate::lock::Span]>) -> Result<LockReport, Refusal> {
         let started = Instant::now();
         let facts = self.probe();
