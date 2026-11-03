@@ -43,7 +43,7 @@ prefix of each as a candidate window and takes the one with the best
 * **Next chain plan** (`draft_plan`): chain length = peak-held recent width (decays 8 % per round) capped by `max_t - 1`; confidence
   floor = the smallest draft probability whose calibrated acceptance clears `rate * (row slope + chain step ms) / survival`, i.e.
   a lower floor when rows are cheap, clamped to `[LELEKA_SPEC_MIN_P_LO, request spec_min_p]` (the operator's value stays the upper
-  bound; 0 means 0.9). The plan is applied to the MTP actor per round (`set_draft_plan`; the actor's `max_drafts` is set from it).
+  bound; 0 means the policy's default ceiling, 0.6 since claude/window-policy, 0.9 before and with `LELEKA_SPEC_POLICY=legacy`, docs/experiments/window-policy-5090.md). The plan is applied to the MTP actor per round (`set_draft_plan`; the actor's `max_drafts` is set from it).
 
 Verification is untouched. The controller still checks every offered row against the target's own output, commits the accepted
 prefix and the bonus token. Sampled requests use the existing sampled verification path unchanged (acceptance is equality with the
@@ -58,6 +58,9 @@ sampled target token; the policy only chooses how many rows to offer).
 | `LELEKA_SPEC` / `_MTP_MAX_T` / `_SUFFIX` | unset / spec / 3 | the Original's `--spec`, `--mtp-max-t`, `--suffix-draft`; setting `LELEKA_SPEC` selects the fixed window |
 | `LELEKA_SPEC_ARMS` | - | `fixed3@0.5,fixed4@0,adaptive@0`: policies one process switches between per request (A/B in one load); `@P` pins the arm's request floor (`spec_min_p`) |
 | `LELEKA_SPEC_EXPLORE`, `_MARGIN`, `_MIN_P_LO`, `_DRAFT_STEP_MS`, `_COST_ALPHA`, `_DECAY`, `_BIAS_RATE` | 32, 0.02, 0.10, 0.45, 0.12, 0.995, 0.06 | policy constants |
+| `LELEKA_SPEC_FLOOR_CEILING` | 0.60 | the chain floor's ceiling when the request carries `spec_min_p` 0 (a request value above 0 is the ceiling itself) |
+| `LELEKA_SPEC_POLICY` | current | `legacy` (or `v1`): the constants of the policy before claude/window-policy (ceiling 0.9) |
+| `LELEKA_SPEC_ARMS` suffix `~key=value` | - | per-arm policy constants for replays: `adaptive@0.6~step=0.3~explore=0` (keys step explore margin min_p_lo alpha decay bias ceil rowq smooth measured) |
 | `LELEKA_SPEC_STATS=1` | off | one `DBG spec-stats` line per request: rounds, tokens per round, width and accepted histograms, mean ms per width |
 | `LELEKA_SPEC_TRACE=1` | off | one `DBG spec-trace` line per timed round (width, source, accepted, round ms, expected tokens, next chain plan, the bar a further draft must clear and the row slope in ms) |
 | smoke: `@file:PATH` lines in `LELEKA_SMOKE_PROMPTS` | - | a whole file as one prompt (code with its newlines); with `LELEKA_SPEC_ARMS` pass p of prompt i uses arm (p+i) mod arms |
