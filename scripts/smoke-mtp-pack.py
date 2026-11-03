@@ -31,7 +31,12 @@ def main():
         source = root / 'http'; source.mkdir()
         # Independent engine-consumer names, rather than the validator's own table.
         consumer = (REPO / 'engine/strata/src/core/mtp.cpp').read_text()
-        names = sorted(set(re.findall(r'\b(q8|bf16|f32)\("([^" ]+)"\)', consumer)))
+        # Engine 0.1.50 reads the Q8_0 weights through `wq("name", type)` (Q8_0, or Q4_0 under --mtp-q4) after checking them
+        # against the `required[]` list; the f32 and bf16 ones still go through `f32("name")` / `bf16("name")`.
+        required = re.search(r'const char\* required\[\] = \{(.*?)\};', consumer, re.S).group(1)
+        q8_names = set(re.findall(r'\bwq\("([^" ]+)"', consumer)) | set(re.findall(r'"([^"]+)"', required))
+        assert len(q8_names) == 9, q8_names     # the drafter's nine Q8_0 projections; another count means mtp.cpp changed again
+        names = sorted(set(re.findall(r'\b(q8|bf16|f32)\("([^" ]+)"\)', consumer)) | {('q8', name) for name in q8_names})
         records = json.loads((REPO / 'engine/strata/bench/results/2026-09-30-community-rtx-5090/mtp-manifest.json').read_text())
         shapes = {t['name'].removeprefix('mtp.').removeprefix('layers.0.'): t['shape'] for t in records}
         names += [('q8', 'self_attn.indexer.index_qk_proj.weight'), ('f32', 'self_attn.indexer.k_layernorm.weight'), ('f32', 'self_attn.indexer.q_layernorm.weight')]

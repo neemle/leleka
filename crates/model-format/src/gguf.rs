@@ -999,6 +999,12 @@ pub fn block_geometry(kind: u32) -> Option<(u64, u64)> {
         39 => (32, 17),
         40 => (64, 36),
         42 => (64, 18),
+        // APR trellis types (gguf_reader.hpp 143 to 146, gguf_reader.py BLOCK_GEOMETRY): 128 values per block,
+        // PTQ1_0 28 bytes, TQ2_T 34, TQK6 26, TQK7 30
+        143 => (128, 28),
+        144 => (128, 34),
+        145 => (128, 26),
+        146 => (128, 30),
         _ => return None,
     })
 }

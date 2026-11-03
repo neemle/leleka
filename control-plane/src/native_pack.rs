@@ -218,6 +218,15 @@ fn expert_layout(shards: &[Shard]) -> Result<Layout<'_>> {
         let gate = roles[0].1;
         let up = roles[1].1;
         let down = roles[2].1;
+        // Strata 0.1.50 `expert_layout` gives an NVFP4 expert blob a 16-byte tail {s_gate, s_up, s_down, 0} read from the
+        // `blk.N.ffn_*_exps.scale` tensors and forces `experts.bin`. This packer does not write the tails, and the runtime
+        // here does not read them: a pack without them would be silently wrong, so it is refused.
+        if [gate, up, down].iter().any(|t| t.kind == 40) {
+            return Err(format!(
+                "layer {layer}: NVFP4 experts need the scale tails of tools/iq_pack.py (Strata 0.1.50), which this packer does not write"
+            )
+            .into());
+        }
         if gate.kind != up.kind
             || gate.dimensions != up.dimensions
             || gate.dimensions[0] != down.dimensions[1]
@@ -609,6 +618,12 @@ fn convert_tensor(
     }
 }
 
+/// `iq_pack.py` `NATIVE_PLE_KEY`: the PLE key encodings left in the GGUF for the engine's native PLE key (Q8_0, Q2_0, and since
+/// Strata 0.1.50 IQ3_XXS and IQ4_XS, #381). Another quantized key takes the BF16 path (`--compat-bf16`).
+fn native_ple_key(kind: u32) -> bool {
+    matches!(kind, 8 | 42 | 18 | 23)
+}
+
 /// `tools/iq_pack.py::index_standalone`: every non-expert tensor of the model. Floats the engine reads from the pack
 /// go into `dense.bin` in the form it reads them; quantized ones are served natively from the GGUF.
 fn dense_files(shards: &[Shard], output: &Path, options: &Options) -> Result<()> {
@@ -634,7 +649,7 @@ fn dense_files(shards: &[Shard], output: &Path, options: &Options) -> Result<()>
             let required = form(&tensor.name);
             let native = !float
                 && (required.is_none()
-                    || (tensor.name == "blk.1.ple_key.weight" && matches!(tensor.kind, 8 | 42)));
+                    || (tensor.name == "blk.1.ple_key.weight" && native_ple_key(tensor.kind)));
             if native {
                 rows.push(format!(
                     "{} 0 0 0 0 {pool} 0 {ne0} {ne1} 8 0 32 0 0 0 0 0 0 0\n",
@@ -877,6 +892,18 @@ pub fn primary_shard(manifest: &model::Manifest, source: &Path) -> Result<PathBu
 
 fn tokenizer_assets_preflight(source: &Path) -> Result<()> {
     gguf::tokenizer_metadata(source)?;
+    // `iq_pack.py` `hadamard_spec` (Strata 0.1.50) packs `prism.hadamard.*` experts (stored in a block-Hadamard-rotated basis)
+    // with a `hadamard.txt` and a v5 `native_experts.txt` so that an engine which cannot rotate refuses them. This packer writes
+    // neither, and a folded weight run on unrotated activations computes plausible garbage: refuse the model.
+    if let Some((key, _)) = gguf::metadata_entries(source)?
+        .into_iter()
+        .find(|(key, _)| key.starts_with("prism.hadamard."))
+    {
+        return Err(format!(
+            "{key}: Hadamard-folded experts need the hadamard.txt of tools/iq_pack.py (Strata 0.1.50), which this packer does not write"
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -1116,6 +1143,70 @@ fn same_bytes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One layer of expert tensors of `kind`, the way a GGUF index lists them (no file behind it).
+    fn one_layer(kind: u32) -> Vec<Shard> {
+        let tensor = |name: &str, dimensions: Vec<u64>, bytes: u64, kind: u32| gguf::TensorInfo {
+            name: name.to_owned(),
+            dimensions,
+            kind,
+            offset: 0,
+            bytes,
+        };
+        vec![Shard {
+            path: PathBuf::from("m.gguf"),
+            index: gguf::TensorIndex {
+                summary: gguf::Summary {
+                    tensors: 4,
+                    metadata: 0,
+                    architecture: None,
+                    split_no: None,
+                    split_count: None,
+                    split_tensors_count: None,
+                    data_start: 0,
+                    file_size: 0,
+                    types: Default::default(),
+                },
+                tensors: vec![
+                    tensor("blk.0.ffn_gate_inp.weight", vec![64, 4], 1024, 0),
+                    tensor("blk.0.ffn_gate_exps.weight", vec![64, 64, 4], 4096, kind),
+                    tensor("blk.0.ffn_up_exps.weight", vec![64, 64, 4], 4096, kind),
+                    tensor("blk.0.ffn_down_exps.weight", vec![64, 64, 4], 4096, kind),
+                ],
+            },
+        }]
+    }
+
+    /// Strata 0.1.50 packs NVFP4 experts with a scale tail this packer does not write: it refuses them instead of writing a pack
+    /// whose experts the engine would read without their scales.
+    #[test]
+    fn nvfp4_experts_are_refused_and_other_experts_are_laid_out() {
+        let error = expert_layout(&one_layer(40))
+            .err()
+            .expect("NVFP4 is refused");
+        assert!(error.to_string().contains("NVFP4 experts"), "{error}");
+        let shards = one_layer(21);
+        let layout = expert_layout(&shards).expect("IQ3_S experts");
+        assert_eq!(layout.n_expert, 4);
+        assert!(layout.text.starts_with("# strata native experts v3:"));
+    }
+
+    /// `iq_pack.py` `NATIVE_PLE_KEY` = {Q2_0, Q8_0, IQ3_XXS, IQ4_XS} (Strata 0.1.50, #381); any other quantized key is converted.
+    #[test]
+    fn the_native_ple_key_encodings_are_the_originals() {
+        for (kind, native) in [
+            (42, true),
+            (8, true),
+            (18, true),
+            (23, true),
+            (21, false),
+            (14, false),
+            (12, false),
+            (16, false),
+        ] {
+            assert_eq!(native_ple_key(kind), native, "kind {kind}");
+        }
+    }
 
     /// Numpy (`astype(float16)`) and gguf-py (`BF16.quantize_blocks`) answers for 4096 f32 bit patterns, from
     /// `scripts/offline/gen_goldens.py`. The packer's F32 -> F16 / BF16 helpers must match bit for bit.

@@ -116,7 +116,10 @@ def value_class(rng, cls, n):
         if cls == 'f16_inf':
             bits[2] = 0x7C00
         if cls == 'f16_nan':
-            bits[2], bits[6] = 0x7E00, 0x7D55
+            # Quiet NaNs only: numpy's F16 to F32 widening of a SIGNALING NaN (the former 0x7D55) is not the same on every numpy
+            # build and CPU (numpy 2.0.2 keeps it signaling, 0x7FAAA000; the 2.5.4 run of the CI audit differed on x86), so the oracle
+            # itself disagrees across hosts. The Rust widening keeps the payload and the quiet bit exactly (quant-core).
+            bits[2], bits[6] = 0x7E00, 0x7F55
         return ('F16', bits.tobytes())
     if cls in ('bf16', 'bf16_inf', 'bf16_nan', 'bf16_edge'):
         a = (rng.normal(size=n).astype(np.float32).view(np.uint32) >> 16).astype(np.uint16)
