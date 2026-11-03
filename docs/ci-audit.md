@@ -144,12 +144,13 @@ The rebase brought a new workspace member and new code, and the gates found prob
    Rust unit test (`messages.rs:643`) expects the new order, the Python smoke expects the old one and also expects the Messages
    path to match the Responses path byte for byte. Either the smoke is stale or the prompt text of error results changed for
    Claude Code clients. This is an owner decision (tool-call integrity, AGENTS.md priority 2); I did not change it.
-4. **The Oct-25 upstream sync left the experimental CUDA ports behind**: `leleka-experimental-ref` `literal_port` fails 4 of 6
+4. **The Oct-25 upstream sync left the experimental CUDA ports behind**: `leleka-experimental-ref` `literal_port` failed 4 of 6
    tests (`kv_stream`, `kv_q4`, `kv_q8`, `qsa_attn`: 1, 5, 20 and 197 Original kernel-body lines missing from
-   `crates/cuda-driver/src/experimental_*.cu`). Already noted in `docs/windows.md`; red on Windows and Linux alike. Now reported as
-   debt, not hidden. Re-sync of those ports (kernel sources) is outside this audit.
+   `crates/cuda-driver/src/experimental_*.cu`). **Closed** on `claude/experimental-resync` (2026-11-03): the four `.cu` were re-synced,
+   `literal_port` passes and is a hard gate again; what drifted and what still needs a server-side PTX reseal is in
+   `docs/experiments/2026-10-14-experimental-modes-port.md` ("Re-sync").
 5. **`main` itself has red tests the CI would have shown**: `log_failure_sse::no_panicking_log_macros_in_the_serving_crate` since the
-   observability merge, and `literal_port` (finding 4). The first is fixed here; the second is reported.
+   observability merge, and `literal_port` (finding 4). The first is fixed here; the second is fixed on `claude/experimental-resync`.
 6. **Tests that depend on the host instead of the code.** The `leleka-deploy` end-to-end tests read the real GPU through
    `nvidia-smi` (free VRAM) and the default loopback ports 18766/18080. On this laptop, with another agent's engine running,
    5 of 6 failures were of this kind; `docs/deploy.md` ("all passing in WSL") was true only on an idle GPU. A CI host has no
@@ -192,7 +193,7 @@ Commit "ci: build and test what ships ..." (CI and repairs):
 * `scripts/check-ci-coverage.py` + `scripts/ci-coverage.json`: fails when a workspace member is not listed, when a default-member is
   exempt, when an entry is stale, or when no workflow or `check-local.sh` step names a "tested" crate.
 * `scripts/ci/nvidia-smi`: stand-in used by the product job for the deploy tests.
-* `check-local.sh`: `-p leleka-cuda-driver --features cuda-driver`; `literal_port` split out as debt; control-plane Clippy `--no-deps`.
+* `check-local.sh`: `-p leleka-cuda-driver --features cuda-driver`; `literal_port` split out as debt (re-synced and made a hard gate again by `claude/experimental-resync`); control-plane Clippy `--no-deps`.
 * `desktop.yml`: hardware smoke with `--bin strata-desktop` (first commit); Lints with `--no-deps` (the "docs: ci-audit" commit).
 * Formatting of `leleka-backend-api` and `leleka-context`; a local type alias in `leleka-tokenizer` (`fast.rs`); four one-line
   Clippy fixes (`leleka-memory` `governor.rs` redundant cast, `leleka-deploy` `app.rs`, `wsl.rs`, `reconfigure.rs` test);

@@ -57,10 +57,9 @@ fast_path() {
   debt cargo fmt -p leleka-model-format -p leleka-experimental-ref --check
   cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref --all-targets --no-deps -- -D warnings
   debt cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-model-format --all-targets --no-deps -- -D warnings
-  # literal_port is the drift guard between engine/strata/src/kernels/cuda and the checked-in experimental ports; it has failed since
-  # the 2026-10-25 upstream sync moved the kernels (docs/windows.md, docs/ci-audit.md): reported as debt until the ports are re-synced.
-  cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref -p leleka-model-format -- --skip _bodies_are_literal
-  debt cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref --test literal_port
+  # leleka-experimental-ref includes tests/literal_port.rs, the drift guard between engine/strata/src/kernels/cuda and the checked-in
+  # experimental ports (re-synced to the upstream 41cf05a0 kernels on 2026-11-03, docs/experiments/2026-10-14-experimental-modes-port.md).
+  cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-experimental-ref -p leleka-model-format
 }
 
 linux_typecheck() {
