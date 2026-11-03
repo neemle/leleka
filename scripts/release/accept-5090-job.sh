@@ -87,11 +87,11 @@ done
 log "2. leleka up"
 AS=$RUN/assets; mkdir -p "$AS/data"
 ln -s "$A/model" "$AS/model"; ln -s "$A/tokenizer-assets" "$AS/tokenizer-assets"
-ln -s "$A/qwen-iq3-s-l2-v4.kar" "$AS/qwen-iq3-s-l2-v4.kar"; ln -s "$A/qwen-iq3-s-l2-v4.kar.provenance.json" "$AS/qwen-iq3-s-l2-v4.kar.provenance.json"
+ln -s "$A/qwen-iq3-s-l2-v4.kar" "$AS/qwen-iq3-s-l2-v4.kar"; cp "$A/qwen-iq3-s-l2-v4.kar.provenance.json" "$AS/qwen-iq3-s-l2-v4.kar.provenance.json"   # a real file: the engine refuses a symlinked provenance
 ln -s "$A/data/iq3_s" "$AS/data/iq3_s"; ln -s "$A/data/mtp-rt" "$AS/data/mtp-rt"
 [ ! -e "$AS/data/expert-profile.bin" ] && sum "overlay assets: data/expert-profile.bin absent (the embedded table must be provisioned)"
 ST=$RUN/state; PFX=$RUN/prefix
-COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --kar-fd $FD --trust-archive --no-fetch"
+COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --kar-fd $FD --trust-archive"
 "$BIN/leleka" up --dry-run --mode none $COMMON >"$RUN/up-dry-run.txt" 2>&1; echo "dry-run rc=$?" | tee -a "$SUMMARY"
 grep -iE "FAIL|WARN|profile|expert|memfd|mode" "$RUN/up-dry-run.txt" | cut -c1-240 | head -30
 t0=$(date +%s)

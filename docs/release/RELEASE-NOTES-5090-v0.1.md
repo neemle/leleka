@@ -18,7 +18,7 @@ about 140 GB model volume on a local NVMe. Built with Rust 1.99.0, `--locked`, s
 `leleka-0.1.0-COMMIT12-5090-linux-x86_64.tar.xz` + `.sha256`: six binaries, the `rtx5090-32g` profile, service templates and the owner-run service scripts (`scripts/ops`, nothing installs itself), `install.sh`,
 sealed sm_120 PTX with SHA-256, documents, licence texts, `MANIFEST.json`, `PROVENANCE.json`, `SHA256SUMS`. No weights, captures, credentials, logs or Python. `leleka version` prints the version, the commit (`clean`) and the Strata pin.
 The ranked expert table is embedded in the binary; `leleka up` writes it to the model volume after checking its SHA-256 (`8f59b4aa...`).
-Release commit `TBD`; package SHA-256 `TBD`; size `TBD`.
+Release commit: the one the local tag `leleka-5090-v0.1` points to (`leleka version` prints it, `clean`); package SHA-256: the `.sha256` file beside the tarball and `SHA256SUMS` inside it.
 
 ## Numbers
 
@@ -47,7 +47,7 @@ Host RAM at the end of turn 5 of the 245k run (`docs/kar-sparse-memfd.md`, `runs
 
 Seal of the archive into RAM: sparse 28.4-29.3 s (14.9 GiB held), full 78.9-97.2 s (O_DIRECT, no page cache left).
 
-Release-commit acceptance on the 5090 (checklist section 7): `leleka up` to ready with the packaged binaries `TBD`; cold start (files evicted with `posix_fadvise DONTNEED`) `TBD`; real Codex smoke `TBD`.
+Release acceptance on the 5090 (checklist section 7): not yet run in this revision of the page.
 
 ## Quality
 
