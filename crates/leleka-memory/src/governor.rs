@@ -179,6 +179,9 @@ pub struct LockReport {
     pub decision: LockDecision,
     pub outcome: LockOutcome,
     pub mapping_bytes: u64,
+    /// A sparse archive (a memfd that holds only the extents the serve path reads): the bytes of those extents, which is what is
+    /// locked, healed and counted; `None` for a full archive, where it is `mapping_bytes`.
+    pub extent_bytes: Option<u64>,
     pub memlock_soft: Option<u64>,
     pub memlock_hard: Option<u64>,
     pub millis: f64,
@@ -188,6 +191,8 @@ pub struct LockReport {
 struct Guarded {
     mapping: crate::lock::FdMapping,
     report: LockReport,
+    /// The extents of a sparse archive; `None` = the whole mapping is data. The heal cursor then walks their concatenation.
+    extents: Option<Vec<crate::lock::Span>>,
     cursor: u64,
     last_swapped: u64,
     warned_swapped: u64,
@@ -644,10 +649,26 @@ impl Governor {
     /// Map the sealed archive, lock it when the limits allow, and keep the mapping for the residency guard.
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     pub fn guard_archive(&self, fd: std::os::fd::BorrowedFd<'_>, len: u64) -> Result<LockReport, Refusal> {
+        self.guard_archive_extents(fd, len, None)
+    }
+
+    /// [`Self::guard_archive`] for a sparse memfd: `extents` are the `(offset, len)` ranges that hold data, everything else of the
+    /// `len`-byte descriptor is a hole. Only the extents are locked and healed (locking or populating a hole allocates zero
+    /// pages for it, which would turn the sparse copy back into the full archive), the lock limit is judged against their
+    /// size, and the report says so. `None` is the whole archive.
+    pub fn guard_archive_extents(&self, fd: std::os::fd::BorrowedFd<'_>, len: u64, extents: Option<&[crate::lock::Span]>) -> Result<LockReport, Refusal> {
         let started = Instant::now();
         let facts = self.probe();
         let mode = self.inner.cfg.lock_mode;
-        let decision = plan_lock(mode, len, facts.memlock, &facts.status);
+        if let Some(spans) = extents
+            && let Err(why) = crate::lock::check_spans(spans, len)
+        {
+            return Err(Refusal { code: "memlock", message: format!("the sparse archive extents are invalid: {why}"), numbers: vec![("archive".to_owned(), len)], advice: vec![] });
+        }
+        // the bytes that are resident and have to be locked
+        let resident = extents.map_or(len, crate::lock::spans_bytes);
+        let extent_bytes = extents.map(crate::lock::spans_bytes);
+        let decision = plan_lock(mode, resident, facts.memlock, &facts.status);
         // Map a private READ-ONLY reopen of the descriptor, never the descriptor itself: a write-sealed memfd refuses a shared
         // mapping that could become writable (EPERM on kernels up to 5.15 when the description is read-write), and a read-only
         // description can never become writable, so the mapping is allowed everywhere and is immutable by construction.
@@ -670,6 +691,7 @@ impl Governor {
                     decision,
                     outcome: LockOutcome::NotAttempted { why: format!("mmap of the archive failed: {e}") },
                     mapping_bytes: 0,
+                    extent_bytes,
                     memlock_soft: facts.memlock.map(|m| m.0),
                     memlock_hard: facts.memlock.map(|m| m.1),
                     millis: started.elapsed().as_secs_f64() * 1e3,
@@ -690,7 +712,7 @@ impl Governor {
                     if *hard == u64::MAX { "unlimited".into() } else { (hard >> 20).to_string() },
                     need >> 20
                 );
-                self.log(&format!("WARNING: the sealed KAR memfd ({}) stays swappable: {why}. To keep it resident: {}", gib(len), advice.join(" | ")));
+                self.log(&format!("WARNING: the sealed KAR memfd ({}) stays swappable: {why}. To keep it resident: {}", gib(resident), advice.join(" | ")));
                 LockOutcome::NotAttempted { why }
             }
             LockDecision::Attempt { raise_soft_to } => {
@@ -701,11 +723,15 @@ impl Governor {
                 let policy = self.policy();
                 let swapped = self.mapping_swapped(&mapping).unwrap_or(0);
                 let src = self.inner.src.clone();
-                let outcome = mapping.lock(GIB, |n| {
+                let allow = |n: u64| {
                     // a swapped-out chunk is read back into RAM: keep the hard floor + reserve
                     let need = if swapped > 0 { n } else { 0 };
                     HostFacts::probe(&*src).effective_available().is_none_or(|a| a.saturating_sub(need) >= policy.hard_floor + policy.reserve)
-                });
+                };
+                let outcome = match extents {
+                    Some(spans) => mapping.lock_ranges(spans, GIB, allow),
+                    None => mapping.lock(GIB, allow),
+                };
                 match &outcome {
                     LockOutcome::Locked { bytes } => self.log(&format!("sealed KAR memfd locked in RAM: {} (mlock, never swapped)", gib(*bytes))),
                     LockOutcome::Partial { locked, why, .. } => self.log(&format!("WARNING: sealed KAR memfd lock stopped at {} of {}: {why}", gib(*locked), gib(len))),
@@ -719,6 +745,7 @@ impl Governor {
             decision: decision.clone(),
             outcome: outcome.clone(),
             mapping_bytes: len,
+            extent_bytes,
             memlock_soft: facts.memlock.map(|m| m.0),
             memlock_hard: facts.memlock.map(|m| m.1),
             millis: started.elapsed().as_secs_f64() * 1e3,
@@ -729,11 +756,11 @@ impl Governor {
                     vec![("needed to lock".to_owned(), *need), ("RLIMIT_MEMLOCK soft".to_owned(), *soft), ("RLIMIT_MEMLOCK hard".to_owned(), *hard)],
                     advice.clone(),
                 ),
-                _ => (vec![("archive".to_owned(), len)], vec![]),
+                _ => (vec![("archive".to_owned(), resident)], vec![]),
             };
             return Err(Refusal { code: "memlock", message: format!("LELEKA_MEMORY_LOCK=require but the sealed KAR memfd could not be locked ({outcome:?})"), numbers, advice });
         }
-        *lock(&self.inner.guarded) = Some(Guarded { mapping, report: report.clone(), cursor: 0, last_swapped: 0, warned_swapped: 0, last_check: None, last: None });
+        *lock(&self.inner.guarded) = Some(Guarded { mapping, report: report.clone(), extents: extents.map(<[_]>::to_vec), cursor: 0, last_swapped: 0, warned_swapped: 0, last_check: None, last: None });
         Ok(report)
     }
 
@@ -776,21 +803,43 @@ impl Governor {
                 .effective_available()
                 .is_some_and(|a| a.saturating_sub(budget.min(r.swapped_bytes)) >= policy.soft_floor + policy.reserve);
             if ok {
-                let total = g.mapping.len();
                 let mut done = 0;
-                while done < budget && done < total {
-                    if g.cursor >= total {
-                        g.cursor = 0;
+                match g.extents.clone() {
+                    // a sparse archive: walk the concatenation of the extents, never a hole
+                    Some(spans) => {
+                        let total = crate::lock::spans_bytes(&spans);
+                        while done < budget && done < total {
+                            if g.cursor >= total {
+                                g.cursor = 0;
+                            }
+                            let want = (256 * MIB).min(budget - done);
+                            let Some((offset, piece)) = crate::lock::compact_piece(&spans, g.cursor, want) else { break };
+                            // whole pages; the last page of the last extent may be partial and is rounded up by the kernel
+                            let n = if g.cursor + piece == total || piece < 4096 { piece } else { piece / 4096 * 4096 };
+                            if g.mapping.populate(offset, n).is_err() {
+                                break;
+                            }
+                            g.cursor += n;
+                            done += n;
+                        }
                     }
-                    let n = (256 * MIB).min(total - g.cursor).min(budget - done) / 4096 * 4096;
-                    if n == 0 {
-                        break;
+                    None => {
+                        let total = g.mapping.len();
+                        while done < budget && done < total {
+                            if g.cursor >= total {
+                                g.cursor = 0;
+                            }
+                            let n = (256 * MIB).min(total - g.cursor).min(budget - done) / 4096 * 4096;
+                            if n == 0 {
+                                break;
+                            }
+                            if g.mapping.populate(g.cursor, n).is_err() {
+                                break;
+                            }
+                            g.cursor += n;
+                            done += n;
+                        }
                     }
-                    if g.mapping.populate(g.cursor, n).is_err() {
-                        break;
-                    }
-                    g.cursor += n;
-                    done += n;
                 }
                 self.inner.counters.heal_bytes.fetch_add(done, Ordering::Relaxed);
                 self.inner.counters.heal_runs.fetch_add(1, Ordering::Relaxed);

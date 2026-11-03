@@ -27,6 +27,9 @@ USAGE
   leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, renew the
                                  verification stamps that let a restart skip the hashing (needs a prepared state);
                                  --quick hashes nothing: it reports the health of the installation (stamps, service, disk, logs)
+  leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...
+                                 copy the archive into a sealed memfd (--sparse-ple: only the byte ranges the serve path reads, as rtx5090-32g does)
+                                 and run COMMAND with the descriptor; {FD} in an argument is its number (Linux; for A/B runs outside `leleka run`)
   leleka profiles [show NAME]    list the memory profiles, or print one as JSON
   leleka version
 
@@ -199,6 +202,8 @@ pub enum Command {
         kar_fd: Option<u32>,
     },
     ExecInherit(Vec<String>),
+    /// `leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...` (Linux).
+    SealExec(Vec<String>),
     /// `leleka seal-probe FILE` (not in `--help`): seal FILE into a memfd with the code `leleka run` uses for the archive and compare
     /// the memfd with the file byte for byte (SHA-256 of both). A measurement and identity tool for the cold-load work.
     SealProbe(PathBuf),
@@ -688,6 +693,7 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
             up_options(rest, env).map(|options| Command::Service(action, options))
         }
         "exec-inherit" => Ok(Command::ExecInherit(rest.to_vec())),
+        "seal-exec" => Ok(Command::SealExec(rest.to_vec())),
         "seal-probe" => match rest {
             [file] if !file.starts_with("--") => Ok(Command::SealProbe(PathBuf::from(file))),
             _ => Err("usage: leleka seal-probe FILE".into()),
@@ -945,6 +951,10 @@ mod tests {
         assert!(matches!(
             parse_as(false, &["exec-inherit", "--", "x"]).unwrap(),
             Command::ExecInherit(_)
+        ));
+        assert!(matches!(
+            parse_as(false, &["seal-exec", "--file", "f", "--", "x"]).unwrap(),
+            Command::SealExec(_)
         ));
         assert!(matches!(
             parse_as(false, &["seal-probe", "/x/y"]).unwrap(),

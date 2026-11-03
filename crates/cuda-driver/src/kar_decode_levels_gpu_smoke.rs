@@ -304,3 +304,55 @@ fn kar_levels_expert_mlp_matches_cpu_within_tolerance() {
     program.close().unwrap();
     ctx.close().unwrap();
 }
+
+/// Cost probe (docs/design/memory-single-copy-and-elastic-state.md, candidate B): the time of one routed-expert MLP of the real
+/// shape (hidden 2560, ff 640, three matrices of 1,638,400 elements) through the existing KAR level-decode program: decode to F32
+/// scratch, multiply, SwiGLU, down, copy the result to the host. It includes the host-to-device copy of the packets of each call
+/// and one synchronisation, so it is an upper bound of the on-device cost and a lower bound of what the Original serve path
+/// would need (no 1 token window of the verify batch, no expert cache). Synthetic bit patterns: decode cost does not depend on
+/// the values. Prints one line per level: `KAR_PROBE level=L us_per_expert=.. packet_bytes=.. f32_scratch_bytes=..`.
+#[test]
+#[ignore = "GPU timing probe, run by hand on the 5090 under the GPU lock"]
+fn kar_levels_expert_cost_probe() {
+    use super::kar_decode_levels_gpu::KarMatrix;
+    let driver = Driver::load().unwrap();
+    let device = driver.device(0).unwrap();
+    let ctx = device.create_context(512 * 1024 * 1024).unwrap();
+    let program = KarDecodeLevels::open(&ctx).unwrap();
+    let mut rng = Rng(0x6a70_c057_0003);
+    let (hidden, ff) = (2560u32, 640u32);
+    let input: Vec<f32> = (0..hidden).map(|i| ((i % 13) as f32 - 6.0) / 16.0).collect();
+    for level in [2u32, 3] {
+        let count = hidden * ff;
+        let mut packets = Vec::new();
+        let mut geometries = Vec::new();
+        for _ in 0..3 {
+            let t = truth(&mut rng, level, 32, count as usize);
+            let g = DecodeGeometry::for_window(level, 32, 0, u64::from(count)).unwrap();
+            packets.push(t.packet(level, &g, 0));
+            geometries.push(g);
+        }
+        let shapes = [
+            MultiplyGeometry { columns: hidden, rows: ff, tokens: 1 },
+            MultiplyGeometry { columns: hidden, rows: ff, tokens: 1 },
+            MultiplyGeometry { columns: ff, rows: hidden, tokens: 1 },
+        ];
+        let matrix = |i: usize| KarMatrix { geometry: geometries[i], shape: shapes[i], packet: &packets[i] };
+        for _ in 0..10 {
+            program.expert_mlp_to_host(&matrix(0), &matrix(1), &matrix(2), &input).unwrap();
+        }
+        let n = 300u32;
+        let began = std::time::Instant::now();
+        for _ in 0..n {
+            program.expert_mlp_to_host(&matrix(0), &matrix(1), &matrix(2), &input).unwrap();
+        }
+        let us = began.elapsed().as_secs_f64() * 1e6 / f64::from(n);
+        let packet_bytes: usize = packets.iter().map(Vec::len).sum();
+        println!(
+            "KAR_PROBE level={level} us_per_expert={us:.1} packet_bytes={packet_bytes} f32_scratch_bytes={}",
+            3 * 4 * u64::from(count)
+        );
+    }
+    program.close().unwrap();
+    ctx.close().unwrap();
+}

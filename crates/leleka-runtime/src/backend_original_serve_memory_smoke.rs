@@ -164,6 +164,7 @@ fn original_serve_memory_smoke() {
         kv_resident: resident,
         gpu_budget_bytes: (budget_gib as u64) << 30,
         kar_file_backed: Some(inherited.file_backed()),
+        kar_sparse_bytes: None,
         expert_source_mapped: experts_mapped,
         prefix: prefix_arg,
         prompt_cache: 6,

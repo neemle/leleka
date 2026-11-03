@@ -30,10 +30,15 @@ pub fn archive_sha256() -> [u8; 32] {
 /// Bytes of the two pinned IQ3_S GGUF shards.
 pub const SHARD_BYTES: [u64; 2] = [54_817_524_224, 28_800_138_432];
 
-pub const BUILTIN: [(&str, &str); 2] = [
+pub const BUILTIN: [(&str, &str); 3] = [
     (
         "rtx5090-32g",
         include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g.json"),
+    ),
+    // Experimental variant of the server profile (the archive as a read-only file, no 55 GB memfd): never auto-selected (empty window).
+    (
+        "rtx5090-32g-file",
+        include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-file.json"),
     ),
     (
         "rtx3080-16g",
@@ -60,6 +65,61 @@ impl KarSource {
             KarSource::File => "file",
         }
     }
+}
+
+/// What the sealed memfd of a `kar_source: memfd` profile holds. `ple_only` is the form of `rtx5090-32g` (one resident copy of every model byte:
+/// the memfd holds only what the serve path reads); `full` keeps the whole archive (docs/kar-sparse-memfd.md, scripts/e2e/decode/single-copy-ab.sh).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemfdExtents {
+    /// The whole 55.3 GB archive (today's form).
+    #[default]
+    Full,
+    /// Only the byte ranges the serve path reads (the PLE rows plus header and directory, about 16 GB); the rest of the memfd is a
+    /// hole. Verified by the pinned digest of those ranges instead of the archive's SHA-256.
+    PleOnly,
+}
+
+impl MemfdExtents {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MemfdExtents::Full => "full",
+            MemfdExtents::PleOnly => "ple_only",
+        }
+    }
+    pub fn is_full(&self) -> bool {
+        *self == MemfdExtents::Full
+    }
+}
+
+/// Host RAM a `ple_only` memfd holds: 320,001,536 rows x 50 B = 16,000,076,800 B plus the metadata and page rounding; the exact
+/// figure of the real archive printed by `kar_census` (2 extents).
+pub const SPARSE_MEMFD_BYTES_ESTIMATE: u64 = 16_000_348_672;
+
+/// The pinned SHA-256 of the extents of the pinned archive (`leleka_model_format::kar::PLE_EXTENTS_SHA256`), or, while that is not
+/// measured yet (all zero), the operator's `LELEKA_KAR_EXTENTS_SHA256` (64 hex digits, from `kar_census --hash-extents` on an
+/// archive that matched its full pinned SHA-256). The second form is explicitly experimental and is logged as such.
+pub fn extents_sha256(env: &dyn Fn(&str) -> Option<String>) -> Result<([u8; 32], PinSource), String> {
+    let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
+    if compiled != [0u8; 32] {
+        return Ok((compiled, PinSource::Compiled));
+    }
+    let text = env("LELEKA_KAR_EXTENTS_SHA256").ok_or_else(|| {
+        "memfd_extents=ple_only needs the pinned SHA-256 of the archive's extents, which is not compiled in yet: measure it with `kar_census ARCHIVE --hash-extents` (an archive that matched its full pinned SHA-256) and either commit it as PLE_EXTENTS_SHA256 or set LELEKA_KAR_EXTENTS_SHA256 for this experiment".to_owned()
+    })?;
+    let mut out = [0u8; 32];
+    hex::decode_to_slice(text.trim(), &mut out).map_err(|_| "LELEKA_KAR_EXTENTS_SHA256 must be 64 hex digits".to_owned())?;
+    if out == [0u8; 32] {
+        return Err("LELEKA_KAR_EXTENTS_SHA256 is all zero".into());
+    }
+    Ok((out, PinSource::Operator))
+}
+
+/// Where the extents pin came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinSource {
+    Compiled,
+    Operator,
 }
 
 /// How the routed experts are admitted (`leleka-inference --expert-source`).
@@ -177,6 +237,13 @@ impl MemoryBudget {
         args
     }
 
+    /// The explicit MiB cap of the prefix cache: `Some(n)` for a number above zero, `None` for `auto`, off or unset. An `auto` cache
+    /// is sized from the memory that is free when the stack opens (75 % of it, ceiling 96 GiB), so it grows whenever RAM is freed
+    /// elsewhere; a number never does (`leleka_memory::plan::explicit_prefix_budget`).
+    pub fn prefix_cache_cap_mib(&self) -> Option<u64> {
+        self.prefix_cache_mib.as_deref()?.parse::<u64>().ok().filter(|mib| *mib > 0)
+    }
+
     /// The prefix cache is configured and not switched off (`0`).
     pub fn prefix_cache_on(&self) -> bool {
         self.prefix_cache_mib.as_deref().is_some_and(|mib| mib != "0")
@@ -253,6 +320,9 @@ pub struct Profile {
     #[serde(default)]
     pub spec_min_p: Option<f64>,
     pub kar_source: KarSource,
+    /// What the sealed memfd holds (`kar_source: memfd` only; default `full`).
+    #[serde(default, skip_serializing_if = "MemfdExtents::is_full")]
+    pub memfd_extents: MemfdExtents,
     pub expert_source: ExpertSource,
     pub min_driver_major: u32,
     pub min_vram_total_mib: u64,
@@ -279,6 +349,25 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// Host RAM the sealed memfd holds for the life of the service (0 for a file-backed archive).
+    pub fn memfd_bytes(&self) -> u64 {
+        match (self.kar_source, self.memfd_extents) {
+            (KarSource::File, _) => 0,
+            (KarSource::Memfd, MemfdExtents::Full) => ARCHIVE_BYTES,
+            (KarSource::Memfd, MemfdExtents::PleOnly) => SPARSE_MEMFD_BYTES_ESTIMATE,
+        }
+    }
+
+    /// `min_ram_available_bytes` for this profile. The profile figure is written for the full archive copy; a `ple_only` memfd
+    /// needs that much less.
+    pub fn min_ram_available(&self) -> u64 {
+        let saved = match (self.kar_source, self.memfd_extents) {
+            (KarSource::Memfd, MemfdExtents::PleOnly) => ARCHIVE_BYTES - SPARSE_MEMFD_BYTES_ESTIMATE,
+            _ => 0,
+        };
+        self.min_ram_available_bytes.saturating_sub(saved)
+    }
+
     pub fn builtin(name: &str) -> Option<Profile> {
         BUILTIN
             .iter()
@@ -310,6 +399,15 @@ impl Profile {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if self.memfd_extents == MemfdExtents::PleOnly {
+            if self.kar_source != KarSource::Memfd {
+                return Err("memfd_extents=ple_only needs kar_source=memfd (a file-backed archive has no memfd to make sparse)".into());
+            }
+            // Freed RAM must not be refilled "on purpose" by an `auto` cache (docs/design/memory-single-copy-and-elastic-state.md section B).
+            if self.memory.prefix_cache_cap_mib().is_none() && self.memory.prefix_cache_on() {
+                return Err("memfd_extents=ple_only needs an explicit memory.prefix_cache_mib (or 0): `auto` would size the cache from the RAM the sparse memfd frees".into());
+            }
+        }
         if self.name.is_empty()
             || self.name.len() > 64
             || !self
@@ -446,7 +544,36 @@ mod tests {
         for profile in Profile::builtins() {
             profile.validate().unwrap();
         }
-        assert_eq!(Profile::builtins().len(), 2);
+        assert_eq!(Profile::builtins().len(), 3);
+    }
+
+    #[test]
+    fn the_file_variant_of_the_server_profile_differs_only_where_the_archive_form_matters() {
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        let file = Profile::builtin("rtx5090-32g-file").unwrap();
+        file.validate().unwrap();
+        assert_eq!((file.kar_source, file.expert_source), (KarSource::File, ExpertSource::Resident));
+        // same engine configuration: only the archive form, the RAM it needs and the cache budget (explicit, so that the RAM the memfd no longer
+        // holds is not handed to the prefix cache) and the memfd-only lock/heal switches differ
+        for (name, same) in [
+            ("gpu_budget_bytes", server.gpu_budget_bytes == file.gpu_budget_bytes),
+            ("context_tokens", server.context_tokens == file.context_tokens),
+            ("prefill_capacity", server.prefill_capacity == file.prefill_capacity),
+            ("spec_min_p", server.spec_min_p == file.spec_min_p),
+            ("expert_profile", server.expert_profile == file.expert_profile),
+            ("engine_env", server.engine_env == file.engine_env),
+            ("prefix_cache_tail", server.memory.prefix_cache_tail == file.memory.prefix_cache_tail),
+            ("prefix_cache_block", server.memory.prefix_cache_block == file.memory.prefix_cache_block),
+            ("floors", (server.memory.soft_floor_mib, server.memory.hard_floor_mib, server.memory.reserve_mib) == (file.memory.soft_floor_mib, file.memory.hard_floor_mib, file.memory.reserve_mib)),
+        ] {
+            assert!(same, "{name} must match rtx5090-32g");
+        }
+        assert_eq!(file.memory.prefix_cache_mib.as_deref(), Some("6144"));
+        assert!(file.min_ram_available_bytes + ARCHIVE_BYTES - 5_000_000_000 <= server.min_ram_available_bytes, "the file form does not need the archive's RAM");
+        // an experimental profile: no GPU is ever matched to it, so `auto` keeps choosing exactly one profile
+        assert!(!file.matches(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)));
+        assert_eq!(resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607))).unwrap().name, "rtx5090-32g");
+        assert_eq!(resolve(Some("rtx5090-32g-file"), None).unwrap().kar_source, KarSource::File);
     }
 
     #[test]
@@ -538,7 +665,7 @@ mod tests {
         let server = Profile::builtin("rtx5090-32g").unwrap();
         assert_eq!(
             server.memory.args(),
-            ["--prefix-cache-mib", "auto", "--prefix-cache-tail", "reply", "--prefix-cache-block", "8192"].map(str::to_owned).to_vec()
+            ["--prefix-cache-mib", "6144", "--prefix-cache-tail", "reply", "--prefix-cache-block", "8192"].map(str::to_owned).to_vec()
         );
         let mut bad = server.memory.clone();
         bad.prefix_cache_tail = Some("always".into());
@@ -555,6 +682,116 @@ mod tests {
         );
         for profile in Profile::builtins() {
             profile.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn the_5090_profile_carries_an_explicit_prefix_cap_so_freed_ram_cannot_grow_the_store() {
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        // 6144 MiB = what `auto` resolves to on this host today (5.7-6.1 GiB, docs/memory-safety.md section 8): behaviour at 245k is unchanged
+        assert_eq!(server.memory.prefix_cache_cap_mib(), Some(6144));
+        assert!(server.memory.prefix_cache_on());
+        assert!(server.memory.args().windows(2).any(|w| w == ["--prefix-cache-mib", "6144"]));
+        // a cache that fits the cap with room to spare: 245k tokens x 14,208 B + ~4 nodes of ~127 MiB is about 4 GiB
+        let session_245k = 245_000u64 * 14_208 + 4 * (127 << 20);
+        assert!(session_245k < 6144 << 20, "{session_245k}");
+        // `auto`, `0`, off and unset are not caps
+        for (value, cap) in [(Some("auto"), None), (Some("0"), None), (None, None), (Some("8192"), Some(8192))] {
+            let mut memory = server.memory.clone();
+            memory.prefix_cache_mib = value.map(str::to_owned);
+            assert_eq!(memory.prefix_cache_cap_mib(), cap, "{value:?}");
+        }
+        // the dedicated memfd profile must keep an explicit cap; the laptop (file archive, mapped experts) is a different machine
+        for profile in Profile::builtins().iter().filter(|p| p.kar_source == KarSource::Memfd) {
+            assert!(profile.memory.prefix_cache_cap_mib().is_some(), "{} uses `auto`", profile.name);
+        }
+    }
+
+    fn sparse_server() -> Profile {
+        Profile::builtin("rtx5090-32g").unwrap()
+    }
+
+    #[test]
+    fn only_the_5090_profile_uses_a_sparse_memfd_and_full_is_never_serialized() {
+        for profile in Profile::builtins() {
+            let want = if profile.name == "rtx5090-32g" { MemfdExtents::PleOnly } else { MemfdExtents::Full };
+            assert_eq!(profile.memfd_extents, want, "{}", profile.name);
+            assert_eq!(serde_json::to_string(&profile).unwrap().contains("\"memfd_extents\":"), want == MemfdExtents::PleOnly, "{}", profile.name);
+        }
+        let mut full = sparse_server();
+        full.memfd_extents = MemfdExtents::Full;
+        assert!(!serde_json::to_string(&full).unwrap().contains("\"memfd_extents\":"));
+        let text = serde_json::to_string(&sparse_server()).unwrap();
+        assert!(text.contains("\"memfd_extents\":\"ple_only\""), "{text}");
+        let back: Profile = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, sparse_server());
+        let mut value: serde_json::Value = serde_json::from_str(&serde_json::to_string(&Profile::builtin("rtx5090-32g").unwrap()).unwrap()).unwrap();
+        value["memfd_extents"] = "everything".into();
+        assert!(serde_json::from_value::<Profile>(value).is_err());
+    }
+
+    #[test]
+    fn a_sparse_memfd_profile_needs_a_memfd_and_an_explicit_prefix_cap() {
+        sparse_server().validate().unwrap();
+        // 0 (cache off) and any number are fine; `auto` would refill the freed RAM
+        for (value, ok) in [("6144", true), ("0", true), ("auto", false)] {
+            let mut profile = sparse_server();
+            profile.memory.prefix_cache_mib = Some(value.into());
+            assert_eq!(profile.validate().is_ok(), ok, "{value}");
+        }
+        let mut profile = sparse_server();
+        profile.memory.prefix_cache_mib = None;
+        assert!(profile.validate().is_ok(), "no cache at all cannot refill anything");
+        let mut file_backed = sparse_server();
+        file_backed.kar_source = KarSource::File;
+        let error = file_backed.validate().unwrap_err();
+        assert!(error.contains("ple_only") && error.contains("memfd"), "{error}");
+        // the same profile in the full form validates with `auto`
+        let mut full = Profile::builtin("rtx5090-32g").unwrap();
+        full.memfd_extents = MemfdExtents::Full;
+        full.memory.prefix_cache_mib = Some("auto".into());
+        full.validate().unwrap();
+    }
+
+    #[test]
+    fn a_sparse_memfd_holds_a_third_of_the_archive_and_lowers_the_ram_the_profile_asks_for() {
+        let mut full = Profile::builtin("rtx5090-32g").unwrap();
+        full.memfd_extents = MemfdExtents::Full;
+        let sparse = sparse_server();
+        assert_eq!(full.memfd_bytes(), ARCHIVE_BYTES);
+        assert_eq!(sparse.memfd_bytes(), SPARSE_MEMFD_BYTES_ESTIMATE);
+        // 320,001,536 rows x 50 B = 16,000,076,800 B are the floor of what the serve path reads
+        const { assert!(SPARSE_MEMFD_BYTES_ESTIMATE > 16_000_076_800 && SPARSE_MEMFD_BYTES_ESTIMATE < ARCHIVE_BYTES / 3) };
+        assert_eq!(full.min_ram_available(), full.min_ram_available_bytes);
+        assert_eq!(sparse.min_ram_available(), full.min_ram_available_bytes - (ARCHIVE_BYTES - SPARSE_MEMFD_BYTES_ESTIMATE));
+        assert!(sparse.min_ram_available() > 70_000_000_000 && sparse.min_ram_available() < 80_000_000_000);
+        let laptop = Profile::builtin("rtx3080-16g").unwrap();
+        assert_eq!((laptop.memfd_bytes(), laptop.min_ram_available()), (0, laptop.min_ram_available_bytes));
+    }
+
+    #[test]
+    fn the_extents_pin_is_the_compiled_one_or_an_explicit_operator_value_and_never_silent() {
+        let none = |_: &str| None;
+        let with = |value: &str| {
+            let value = value.to_owned();
+            move |key: &str| (key == "LELEKA_KAR_EXTENTS_SHA256").then(|| value.clone())
+        };
+        let hex64 = "ab".repeat(32);
+        let zeros = "00".repeat(32);
+        let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
+        if compiled == [0u8; 32] {
+            // not measured yet: the sparse form refuses to start without an explicit value, and says how to get one
+            let error = extents_sha256(&none).unwrap_err();
+            assert!(error.contains("kar_census") && error.contains("--hash-extents"), "{error}");
+            assert!(extents_sha256(&with("zz")).unwrap_err().contains("64 hex"));
+            assert!(extents_sha256(&with("abcd")).unwrap_err().contains("64 hex"));
+            assert!(extents_sha256(&with(&zeros)).unwrap_err().contains("zero"));
+            let (pin, source) = extents_sha256(&with(&hex64)).unwrap();
+            assert_eq!((pin, source), ([0xab; 32], PinSource::Operator));
+        } else {
+            // measured: the binary's value wins and an environment value cannot override it
+            assert_eq!(extents_sha256(&none).unwrap(), (compiled, PinSource::Compiled));
+            assert_eq!(extents_sha256(&with(&hex64)).unwrap(), (compiled, PinSource::Compiled));
         }
     }
 
