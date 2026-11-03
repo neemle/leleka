@@ -11,10 +11,12 @@
 //!   ([`ChatInput`]); [`pinned`] is the compiled default.
 //! * [`render`] / [`render_with_tools`] are the typed entry points the Responses path uses.
 //!
-//! Object key order matters to the model: `tojson` prints keys in the order they were given. [`Json`] keeps that
-//! order when it is deserialized directly from request text. Values that already went through `serde_json::Value`
-//! have lost it (the map is sorted), which is what [`Json::from_value`] and the tool schema heuristic in
-//! [`schema_order`] work around for the Responses path.
+//! Object key order matters to the model: `tojson` prints keys in the order they were given (the Python server's `tojson`
+//! is `json.dumps(..., sort_keys=False)`). [`Json`] keeps that order when it is deserialized directly from request text,
+//! whatever features `serde_json` is built with. A `serde_json::Value` keeps it only with the `preserve_order` feature,
+//! which this crate declares in its `Cargo.toml` (see `json_order.rs`, whose test fails if it is off); without it the map
+//! is sorted and [`Json::from_value`] yields sorted keys. The tool schema heuristic in [`schema_order`] still orders the
+//! keys of every schema object that has a `"type"` the conventional way, whatever order the client wrote them in.
 use std::{collections::BTreeMap, fmt, sync::OnceLock};
 
 use minijinja::{
@@ -34,8 +36,8 @@ pub const PINNED_TEMPLATE: &str = include_str!("../../engine/strata/serve/chat_t
 // ---------------------------------------------------------------------------------------------------------------
 // ordered JSON
 
-/// JSON that remembers object key order (`serde_json::Value` sorts keys unless its `preserve_order` feature is on,
-/// which would change every response's key order in this binary).
+/// JSON that remembers object key order on its own (`serde_json::Value` sorts keys unless its `preserve_order` feature
+/// is on, and a feature is a property of the whole build, not of this type).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
     Null,
@@ -62,7 +64,8 @@ impl Json {
         }
     }
 
-    /// From a `serde_json::Value`, whose maps are sorted: keys come out sorted.
+    /// From a `serde_json::Value`: keys come out in the order the value holds them (insertion order with `preserve_order`,
+    /// which this crate declares; sorted otherwise).
     pub fn from_value(value: &Plain) -> Self {
         match value {
             Plain::Null => Self::Null,
@@ -80,8 +83,10 @@ impl Json {
     }
 
     /// Like [`Json::from_value`], but every object that has a `"type"` key is ordered the way JSON Schema is
-    /// conventionally written (see [`schema_order`]). Tool parameter schemas reach the server through
-    /// `serde_json::Value`, so the client's own key order is gone; this is the order that matches it most often.
+    /// conventionally written (see [`schema_order`]). It was written for a `serde_json::Value` that had sorted the client's
+    /// keys away; the value now keeps them, so this only differs from the client's order for a schema object that was not
+    /// written in that convention (none of the 281 schemas in the repository's fixtures: Codex, Claude Code and the tool
+    /// corpus). Objects without a `"type"` (`properties`, `definitions`) keep the client's order.
     pub fn from_schema_value(value: &Plain) -> Self {
         match value {
             Plain::Array(items) => Self::Array(items.iter().map(Self::from_schema_value).collect()),

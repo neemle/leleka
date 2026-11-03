@@ -4007,6 +4007,23 @@ mod tests {
         }
     }
 
+    /// Replayed tool-call arguments keep the order the client wrote, for the parameters and for the objects inside them: the
+    /// Original is Python (`json.loads`, then the template walks the dict). Needs serde_json's `preserve_order` (declared in
+    /// control-plane/Cargo.toml); without it the parameters would come out `alpha`, `zeta` and the object `{"a":2,"z":1}`.
+    #[test]
+    fn replayed_call_arguments_keep_the_order_the_client_wrote() {
+        let request = make_request(json!({"input":[
+            {"role":"user","content":"go"},
+            {"type":"function_call","call_id":"c1","name":"lookup","arguments":"{\"zeta\":\"1\",\"alpha\":{\"z\":1,\"a\":[{\"y\":2,\"b\":3}]}}"},
+            {"type":"function_call_output","call_id":"c1","output":"done"}
+        ]}));
+        let prompt = render_request_prompt(&request).unwrap();
+        assert!(
+            prompt.contains("<parameter=zeta>\n1\n</parameter>\n<parameter=alpha>\n{\"z\":1,\"a\":[{\"y\":2,\"b\":3}]}\n</parameter>"),
+            "{prompt}"
+        );
+    }
+
     #[test]
     fn parallel_results_replay_by_call_identity_not_arrival_order() {
         let mut request = make_request(json!({"input":[

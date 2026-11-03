@@ -35,7 +35,10 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] 
 regex = "1.13.1"
 regex-syntax = "0.8.11"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# `preserve_order`: tool-call arguments, tool schemas, text.format schemas and MCP result blocks reach the model in the order the
+# client (or the model) wrote them, as in the Python Original. leleka-harmony enables it too; it is declared here so this crate
+# does not depend on that. Where sorted keys are wanted they are built explicitly (src/json_order.rs).
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.11"
 subtle = "2.6.1"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
