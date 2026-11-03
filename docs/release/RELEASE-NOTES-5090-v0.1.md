@@ -47,7 +47,18 @@ Host RAM at the end of turn 5 of the 245k run (`docs/kar-sparse-memfd.md`, `runs
 
 Seal of the archive into RAM: sparse 28.4-29.3 s (14.9 GiB held), full 78.9-97.2 s (O_DIRECT, no page cache left).
 
-Release acceptance on the 5090 (checklist section 7): not yet run in this revision of the page.
+Release acceptance on the RTX 5090 server (checklist section 7; Ubuntu 26.04.1, driver 595.99.02; run on the package built from commit `98f725f9c5e2`, which differs from the release commit only in these pages, the acceptance script and two stale test assertions):
+
+| step | result |
+| --- | --- |
+| first `leleka up` from a model volume **without** the expert table | the table embedded in the binary was written and checked (SHA-256 `8f59b4aa...`), plan `rtx5090-32g`, sealed sparse memfd, resident experts; 333 s |
+| `leleka verify` (full hash of both shards and the 55 GB archive against the pins) | pass, 107 s |
+| cold start, model files evicted per file with `posix_fadvise(DONTNEED)` (no `drop_caches`) | seal of the 14.9 GiB sparse copy by the packaged `leleka seal-exec`: **15.0 s**; `leleka up --foreground` to `/ready`: **78 s** (expert bank 43.7 s, stack open 20.7 s); about 93 s in all. The archive descriptor of that run came from the lab holder (a second seal of the same bytes would not fit next to it in RAM), so the two parts were timed separately |
+| `leleka status` / `verify --quick` | ready, expert tier **ON** (table SHA-256 `8f59b4aa...`), health OK, 0 restarts; unauthenticated request: 401 |
+| real Codex CLI 0.163.0 through the gateway | two tasks of the frozen set, both accepted: `smoke-mini` 40 s, `fixbug-ledger` 99 s; 29 requests, 0 failed, 0 error lines in `engine.log` / `api.log`; TTFT p50 944 ms; decode p50 179 tok/s on these short contexts (**not** comparable with the 245k figures above) |
+| shutdown | clean SIGTERM, no leftover process, VRAM back to 2 MiB |
+
+Tests on the build host (Linux, Rust 1.99.0): `cargo test -p leleka-deploy --features test-fakes` 180 unit + 26 end-to-end tests pass against the CI stand-in `nvidia-smi` (two host-class tests are skipped as in `scripts/check-local.sh --product`), `clippy -D warnings` clean on `leleka-deploy`. The cold start of a full **standalone** `leleka up` (no holder, the supervisor sealing the archive itself) was not timed as one run.
 
 ## Quality
 
