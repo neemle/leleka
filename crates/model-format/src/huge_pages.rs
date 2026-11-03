@@ -273,11 +273,14 @@ mod linux {
             let t = std::time::Instant::now();
             let ranges: Vec<(usize, usize)> =
                 LIVE.lock().unwrap_or_else(|p| p.into_inner()).iter().filter(|e| !e.2).map(|e| (e.0, e.1 & !(HUGE - 1))).collect();
+            // linux/mman-common.h MADV_COLLAPSE = 25 (6.1+). Spelled out because libc 0.2.190 does not define it for the musl targets
+            // (the static CLI build failed to compile); glibc's libc::MADV_COLLAPSE has the same value.
+            const MADV_COLLAPSE: libc::c_int = 25;
             let mut failed = 0usize;
             let mut last_error = 0i32;
             for (base, len) in ranges.into_iter().filter(|r| r.1 > 0) {
                 // SAFETY: advice over a live mapping of ours; MADV_COLLAPSE copies pages into a huge page without changing contents.
-                if unsafe { libc::madvise(base as *mut libc::c_void, len, libc::MADV_COLLAPSE) } != 0 {
+                if unsafe { libc::madvise(base as *mut libc::c_void, len, MADV_COLLAPSE) } != 0 {
                     failed += 1;
                     last_error = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
                 }

@@ -241,22 +241,48 @@ static inline double min(double a, float b) { return fmin(a, (double) b); }
 static inline double max(float a, double b) { return fmax((double) a, b); }
 static inline double max(double a, float b) { return fmax(a, (double) b); }
 
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline int __isnanf(float x) { return std::isnan(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline int __isinff(float x) { return std::isinf(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline int __finitef(float x) { return std::isfinite(x); }
+#endif
 static inline float rsqrtf(float x) { return 1.0f / sqrtf(x); }
 static inline double rsqrt(double x) { return 1.0 / sqrt(x); }
 static inline float rcbrtf(float x) { return 1.0f / cbrtf(x); }
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float exp10f(float x) { return powf(10.0f, x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline void sincosf(float x, float* s, float* c) { *s = sinf(x); *c = cosf(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __expf(float x) { return expf(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __logf(float x) { return logf(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __log2f(float x) { return log2f(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __log10f(float x) { return log10f(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __sinf(float x) { return sinf(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __cosf(float x) { return cosf(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __tanf(float x) { return tanf(x); }
+#endif
+#ifndef __GLIBC__  // glibc (with libstdc++/_GNU_SOURCE) already declares this name; the stub would clash with it
 static inline float __powf(float x, float y) { return powf(x, y); }
+#endif
 static inline float __fdividef(float x, float y) { return x / y; }
 static inline double __ddiv_rn(double x, double y) { return x / y; }
 static inline float __saturatef(float x) { return x < 0.f ? 0.f : (x > 1.f ? 1.f : x); }

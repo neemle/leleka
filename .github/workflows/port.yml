@@ -105,3 +105,6 @@ jobs:
       - name: Linux test harness
         if: steps.present.outputs.present == 'true'
         run: scripts/linux-tests/run.sh
+      - name: Fake-libcuda mock gates (CPU-only ELF protocol tests of the driver)
+        if: steps.present.outputs.present == 'true'
+        run: scripts/linux-tests/run.sh --mocks
