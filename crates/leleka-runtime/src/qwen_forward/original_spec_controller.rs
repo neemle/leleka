@@ -449,8 +449,8 @@ impl OriginalSpecController {
                             self.plan=Some(pol.draft_plan());
                             if trace_enabled() {
                                 let plan=self.plan.unwrap_or(DraftPlan{max_drafts:0,min_p:0.0});
-                                eprintln!("DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} next_plan={}/{:.2}",
-                                    round.round_number,round.t,c.origin,round.accepted,ms,c.expected,c.rate,c.explored as u8,drafts_after,plan.max_drafts,plan.min_p);
+                                eprintln!("DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} next_plan={}/{:.2} bar={:.3} slope={:.2}",
+                                    round.round_number,round.t,c.origin,round.accepted,ms,c.expected,c.rate,c.explored as u8,drafts_after,plan.max_drafts,plan.min_p,pol.bar(),pol.row_slope_ms());
                             }
                         }
                         _=>{

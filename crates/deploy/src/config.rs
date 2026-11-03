@@ -665,6 +665,23 @@ mod tests {
     }
 
     #[test]
+    fn the_server_profile_switches_reach_the_engine_environment_through_the_saved_config() {
+        // `up` saves the RunConfig (profile.engine_env inside) as leleka.json; `run` loads it and `start_engine` hands
+        // `engine_environment()` to the child (`child_env` sets every pair). The 5090 profile's engine_env must arrive.
+        let saved = serde_json::to_string(&config("rtx5090-32g")).unwrap();
+        let loaded: RunConfig = serde_json::from_str(&saved).unwrap();
+        let env = loaded.engine_environment();
+        for (key, value) in [("LELEKA_SM120_ATTN_DAILY_MTP", "1"), ("LELEKA_ORIGINAL_SERVE_SEED", "off"), ("LELEKA_CHAIN", "all")] {
+            assert_eq!(env.get(key).map(String::as_str), Some(value), "{key}");
+        }
+        assert!(!config("rtx3080-16g").engine_environment().contains_key("LELEKA_SM120_ATTN_DAILY_MTP"));
+        // an operator's `engine_env` (the `up` resolved one) wins over the profile
+        let mut operator = loaded;
+        operator.engine_env.insert("LELEKA_SM120_ATTN_DAILY_MTP".into(), "0".into());
+        assert_eq!(operator.engine_environment()["LELEKA_SM120_ATTN_DAILY_MTP"], "0");
+    }
+
+    #[test]
     fn expert_environment_wins_over_the_profile() {
         let mut config = config("rtx3080-16g");
         config

@@ -218,6 +218,7 @@ tok/round, which moves by +-0.1 between identical arms.
   must keep its order, so only the two-pass fusion is safe. Not done.
 * **Draft before commit in the host order** (the draft would start about 48 us earlier): with the fused commit the commit enqueue costs about 10 us, so there is nothing left to win; and the reorder touches the controller's state machine.
 * **Pipelined chain** (launch step j+1 before the host read of step j): the adaptive window always runs with a confidence floor, and a speculative step past a failed test writes a ring cell; not safe to do bitwise.
+* Follow-up: [window-policy-5090](window-policy-5090.md) finds why the window narrows (a step function of the draft floor), screens the policy constants on forced text and changes the default draft-floor ceiling 0.9 -> 0.6 (`LELEKA_SPEC_POLICY=legacy` restores it); the fixed-window gain of section 6 was content, not policy.
 * `LELEKA_SPEC_DRAFT_STEP_MS` (the adaptive window's constant for the cost of one chain step, 0.45 ms) is now closer to the measured step (about 0.42 ms with the attention switch) than before (0.6); it is a policy parameter, not touched.
 
 ## 8. Reproduce
