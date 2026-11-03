@@ -389,20 +389,28 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
     let stamps: Vec<String> = fs::read_dir(paths.stamps()).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     assert!(!stamps.iter().any(|name| name.starts_with("kar")), "{stamps:?}");
     let log = fs::read_to_string(fixture.root.join("supervisor.out")).unwrap_or_default() + &fixture.logs();
-    assert!(log.contains("EXPERIMENTAL") && log.contains(&expected), "{log}");
+    // (the sparse memfd was EXPERIMENTAL until it became the rtx5090-32g form; the digest line is the contract)
+    assert!(log.contains(&expected), "{log}");
     signal(u64::from(supervisor.id()), "TERM");
     assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()), "{}", fixture.logs());
 }
 
 #[test]
-fn a_sparse_memfd_profile_without_a_pinned_digest_does_not_start() {
+fn a_sparse_memfd_profile_starts_on_the_compiled_digest_and_refuses_when_none_is_pinned() {
     let fixture = Fixture::new("sparse-nopin");
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     let config = fixture.write_state(sparse_profile());
     let memfd = inheritable_sealed_memfd(&vec![7u8; 100_000]);
     let mut supervisor = start_supervisor_with_env(&fixture, &config, Some(std::os::fd::AsRawFd::as_raw_fd(&memfd)), &[]);
+    if leleka_model_format::kar::PLE_EXTENTS_SHA256 != [0u8; 32] {
+        // the extents digest is pinned in the binary (the release form): no operator pin is needed and the supervisor starts
+        fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
+        signal(u64::from(supervisor.id()), "TERM");
+        assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()), "{}", fixture.logs());
+        return;
+    }
     let status = wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must refuse");
-    if leleka_model_format::kar::PLE_EXTENTS_SHA256 == [0u8; 32] {
+    {
         assert_eq!(status.code(), Some(1));
         let message = fixture.status().unwrap()["message"].as_str().unwrap().to_owned();
         assert!(message.contains("kar_census") && message.contains("--hash-extents"), "{message}");

@@ -36,8 +36,16 @@ note() { echo "[$(date -u +%FT%TZ)] [DEV release-5090] $*" >>/data/leleka-e2e/de
 
 # ---- 0. guards ------------------------------------------------------------------------------------------------------------
 [ -f "$TARBALL" ] || { echo "no tarball $TARBALL"; exit 3; }
-if [ -z "$FD" ] || ! readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:'; then echo "refusing: no sealed memfd inherited (run as a holder job)"; exit 3; fi
-[ -d "$G/MODEL.lock" ] || { echo "refusing: MODEL.lock is not held"; exit 3; }
+STANDALONE=0
+if [ -n "$FD" ] && readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:'; then
+  [ -d "$G/MODEL.lock" ] || { echo "refusing: MODEL.lock is not held"; exit 3; }
+elif [ "${REL_STANDALONE:-0}" = 1 ]; then
+  # no lab holder: the job takes MODEL.lock itself and `leleka up` seals the archive itself (the product's own path, sparse copy)
+  mkdir "$G/MODEL.lock" 2>/dev/null || { echo "refusing: MODEL.lock is held (stop the holder first)"; exit 3; }
+  STANDALONE=1; FD=
+else
+  echo "refusing: no sealed memfd inherited (run as a holder job, or set REL_STANDALONE=1 with the holder stopped)"; exit 3
+fi
 got=0
 for _ in $(seq 1 1080); do
   if mkdir "$LOCK" 2>/dev/null; then echo "release-5090 accept $(date -u +%FT%TZ) $RUN" >"$LOCK/owner"; got=1; break; fi
@@ -54,6 +62,7 @@ cleanup() {
   log "leftover processes of this run (expect none):"; pgrep -af "$RUN/(prefix|pkg)/" | cut -c1-160 || echo "  none"
   nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader
   rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null
+  [ "$STANDALONE" = 1 ] && rmdir "$G/MODEL.lock" 2>/dev/null
   note "accept job ended: $RUN (job.log, SUMMARY.txt there); gpu.lock released"
 }
 trap cleanup EXIT
@@ -88,10 +97,12 @@ log "2. leleka up"
 AS=$RUN/assets; mkdir -p "$AS/data"
 ln -s "$A/model" "$AS/model"; ln -s "$A/tokenizer-assets" "$AS/tokenizer-assets"
 ln -s "$A/qwen-iq3-s-l2-v4.kar" "$AS/qwen-iq3-s-l2-v4.kar"; cp "$A/qwen-iq3-s-l2-v4.kar.provenance.json" "$AS/qwen-iq3-s-l2-v4.kar.provenance.json"   # a real file: the engine refuses a symlinked provenance
-ln -s "$A/data/iq3_s" "$AS/data/iq3_s"; ln -s "$A/data/mtp-rt" "$AS/data/mtp-rt"
+# the engine refuses a symlinked MTP/iq3 directory or file: hard links (same filesystem, no bytes written) give real directories and regular files
+cp -al "$A/data/iq3_s" "$AS/data/iq3_s"; cp -al "$A/data/mtp-rt" "$AS/data/mtp-rt"
 [ ! -e "$AS/data/expert-profile.bin" ] && sum "overlay assets: data/expert-profile.bin absent (the embedded table must be provisioned)"
 ST=$RUN/state; PFX=$RUN/prefix
-COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --kar-fd $FD --trust-archive"
+COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive"
+[ -n "$FD" ] && COMMON="$COMMON --kar-fd $FD"
 "$BIN/leleka" up --dry-run --mode none $COMMON >"$RUN/up-dry-run.txt" 2>&1; echo "dry-run rc=$?" | tee -a "$SUMMARY"
 grep -iE "FAIL|WARN|profile|expert|memfd|mode" "$RUN/up-dry-run.txt" | cut -c1-240 | head -30
 t0=$(date +%s)
@@ -118,6 +129,14 @@ sum "leleka verify (full) rc=$rc seconds=$(( $(date +%s) - t0 ))"; tail -12 "$RU
 log "4. cold start (files evicted per file, no drop_caches)"
 evict "$A"/model/*.gguf "$A/qwen-iq3-s-l2-v4.kar" "$A"/data/mtp-rt/* "$A"/data/iq3_s/* 2>/dev/null
 cached=$(awk '/^Cached/{print int($2/1048576)}' /proc/meminfo); sum "page cache (Cached) before the start: ${cached} GiB; MemAvailable $(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo) GiB"
+if [ -n "$FD" ]; then
+  # the lab holder owns a sealed copy already; time the product's own seal (cold files, sparse copy of the serve path's extents) separately
+  evict "$A/qwen-iq3-s-l2-v4.kar"
+  t1=$(date +%s.%N)
+  LELEKA_LOAD_THREADS=8 "$BIN/leleka" seal-exec --file "$A/qwen-iq3-s-l2-v4.kar" --expect-bytes 55295529472 --sparse-ple -- /bin/true >"$RUN/seal-product.txt" 2>&1
+  sum "product seal (leleka seal-exec --sparse-ple, KAR evicted first) rc=$? $(awk -v a=$t1 -v b=$(date +%s.%N) 'BEGIN{printf "%.1f s", b-a}'): $(tail -1 "$RUN/seal-product.txt" | cut -c1-160)"
+  evict "$A"/model/*.gguf "$A/qwen-iq3-s-l2-v4.kar" "$A"/data/mtp-rt/* "$A"/data/iq3_s/* 2>/dev/null
+fi
 t0=$(date +%s)
 setsid "$BIN/leleka" up --foreground $COMMON --timeout-s 1800 >"$RUN/up-foreground.txt" 2>&1 &
 SUP_PID=$!
@@ -129,7 +148,7 @@ for _ in $(seq 1 700); do
 done
 T_READY=$(( $(date +%s) - t0 ))
 if [ $ready != 1 ]; then sum "NOT READY after ${T_READY} s"; tail -30 "$RUN/up-foreground.txt" | cut -c1-240; tail -30 "$ST/logs/engine.log" 2>/dev/null | cut -c1-240; exit 7; fi
-sum "cold start: launch of 'leleka up --foreground --kar-fd' to /ready: ${T_READY} s (holder's own load not included)"
+if [ -n "$FD" ]; then sum "cold start: launch of 'leleka up --foreground --kar-fd' to /ready: ${T_READY} s (the holder's own seal is not included; see the product seal line above)"; else sum "cold start: launch of 'leleka up --foreground' (it seals the archive itself) to /ready: ${T_READY} s"; fi
 grep -a "leleka-load-time" "$ST/logs/engine.log" "$RUN/up-foreground.txt" 2>/dev/null | cut -c1-200 | tee "$RUN/load-laps.txt" | tail -14
 sum "after ready: MemAvailable $(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo) GiB, Shmem $(awk '/^Shmem:/{print int($2/1048576)}' /proc/meminfo) GiB, Cached $(awk '/^Cached/{print int($2/1048576)}' /proc/meminfo) GiB; VRAM $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
 "$PFX/bin/leleka" status --state-dir "$ST" 2>&1 | tee "$RUN/status.txt" | cut -c1-200 | head -40
