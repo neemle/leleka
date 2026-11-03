@@ -1,5 +1,5 @@
 # Rust crates linked into the six shipped binaries (normal dependencies of leleka-deploy, strata-control, strata-desktop-core; x86_64-unknown-linux-gnu; default features)
-# Cargo.lock sha256 (LF-normalised) 10d08d0c03448a8abec0ca3fc49595a0630dfa5bf1dfb2e2337bdbd2bdffd2b6 ; generated offline with cargo metadata --locked --offline on 2026-11-02, base f9003b7ce
+# Cargo.lock sha256 (LF-normalised) 84b74b1d6a56c3245104dbb8f3bd78671991a55e4aed4cceae1bbfcc03218ade ; generated offline with cargo metadata --locked --offline on 2026-11-03, base 4cbbd2729
 # name	version	SPDX licence expression (as declared by the crate)	repository
 ahash	0.8.12	MIT OR Apache-2.0	https://github.com/tkaitchuck/ahash
 aho-corasick	1.1.5	Unlicense OR MIT	https://github.com/BurntSushi/aho-corasick
@@ -47,9 +47,9 @@ futures-macro	0.3.34	MIT OR Apache-2.0	https://github.com/rust-lang/futures-rs
 futures-sink	0.3.34	MIT OR Apache-2.0	https://github.com/rust-lang/futures-rs
 futures-task	0.3.34	MIT OR Apache-2.0	https://github.com/rust-lang/futures-rs
 futures-util	0.3.34	MIT OR Apache-2.0	https://github.com/rust-lang/futures-rs
-getrandom	0.2.17	MIT OR Apache-2.0	https://github.com/rust-random/getrandom
-getrandom	0.3.4	MIT OR Apache-2.0	https://github.com/rust-random/getrandom
 getrandom	0.4.3	MIT OR Apache-2.0	https://github.com/rust-random/getrandom
+getrandom	0.3.4	MIT OR Apache-2.0	https://github.com/rust-random/getrandom
+getrandom	0.2.17	MIT OR Apache-2.0	https://github.com/rust-random/getrandom
 h2	0.4.19	MIT	https://github.com/hyperium/h2
 hashbrown	0.17.1	MIT OR Apache-2.0	https://github.com/rust-lang/hashbrown
 heck	0.5.0	MIT OR Apache-2.0	https://github.com/withoutboats/heck

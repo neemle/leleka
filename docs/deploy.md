@@ -2,7 +2,7 @@
 
 **Windows 11:** `leleka.exe` (WSL2 bridge and native engine) is described in [`windows.md`](windows.md).
 
-Status 2026-10-17, branch `claude/deploy` (base `claude/port-gpu-bringup` @ `5e0bd84`). This page describes the deployment
+Written 2026-10-17 on branch `claude/deploy`; sections 1 and 4 re-checked for release 0.1 on 2026-11-03 (the acceptance run on the 5090 is in `docs/release/5090-v0.1-checklist.md` section 7). This page describes the deployment
 tool `leleka` (crate `crates/deploy`, no Python at run time), what it does, every flag, and what was and was not run to
 check it. Results are in [section 10](#10-what-was-run-and-what-was-not); nothing here is a performance or model-quality
 claim. Background: [`rust-runtime-run.md`](rust-runtime-run.md) (the processes), [`model-assets.md`](model-assets.md) (the model
@@ -14,7 +14,7 @@ commands `leleka` drives), [`laptop-profile.md`](laptop-profile.md), [`sm86-asse
 Server (Linux x86_64, NVIDIA driver >= 595, systemd), as root, from the unpacked release:
 
 ```sh
-tar -xJf leleka-VERSION-linux-x86_64.tar.xz && cd leleka-VERSION-linux-x86_64
+tar -xJf leleka-VERSION-COMMIT12-5090-linux-x86_64.tar.xz && cd leleka-VERSION-COMMIT12-5090-linux-x86_64
 sudo ./install.sh --assets /data/leleka        # preflight, fetch+verify, KAR archive, install, start, wait for ready
 ```
 
@@ -114,7 +114,7 @@ Both profiles run `--backend-mode original` and the level-2 archive; the routed-
 `LELEKA_ORIGINAL_SERVE_*` environment); they are **not** tuned, not quality-gated and carry no speed claim. A GPU that fits neither
 (a 24 GB 4090, say) gets an error that names the way out: write a profile file. Fields: see `crates/deploy/src/profile.rs`
 (`gpu_budget_bytes`, `context_tokens`, `prefill_capacity`, `kv`, `kv_resident`, `prompt_cache`, `kar_source`, `min_*`, `engine_env`
-restricted to `LELEKA_ORIGINAL_SERVE_*`); unknown fields are refused.
+restricted to `LELEKA_ORIGINAL_SERVE_*`, `LELEKA_SM120_*` and `LELEKA_CHAIN`); unknown fields are refused.
 
 One binary serves both architectures: the sealed sm_120 PTX is used as is on Blackwell, and the build with `--features sm86`
 (every release) swaps in the sm_86 companion PTX on 8.6 <= cc < 12.0 cards ([`sm86-assets.md`](sm86-assets.md)). Preflight reads `MANIFEST.json` and refuses a
