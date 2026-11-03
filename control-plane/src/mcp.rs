@@ -1425,7 +1425,8 @@ mod tests {
 
     #[test]
     fn results_read_as_text_with_other_blocks_named() {
-        // serde_json keeps object key order (`preserve_order`, enabled by leleka-harmony), so an unknown block prints as written.
+        // An unknown block prints as written (Python's `json.dumps(block)` in the Original keeps the server's key order; the
+        // separators differ, see json_order.rs). That needs serde_json's `preserve_order`, declared in control-plane/Cargo.toml.
         let result = json!({"content": [
             {"type": "text", "text": "hello"},
             {"type": "resource", "resource": {"uri": "file:///a", "mimeType": "image/png"}},

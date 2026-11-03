@@ -44,6 +44,7 @@ mod history_store;
 mod immutable_directory;
 pub use leleka_quant_core::iq3_s;
 pub mod hardware_view;
+pub mod json_order;
 pub mod kar;
 pub mod kar_codec;
 pub mod kar_fixture;

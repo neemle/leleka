@@ -206,3 +206,17 @@ fn omitting_the_date_removes_only_that_line() {
     ));
     assert_eq!(with.replace("Current date: 2026-10-14\n", ""), without);
 }
+
+/// Guard for the `preserve_order` feature in `Cargo.toml`: a tool's properties and a call's arguments are printed in the order
+/// they were written, so a build that sorts them changes the bytes of the prompt (the oracle cases above fail too, but this
+/// one says why).
+#[test]
+fn serde_json_keeps_insertion_order_in_this_build() {
+    let text = r#"{"zeta":1,"alpha":{"y":[{"d":1,"c":2}],"b":null}}"#;
+    let value: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(
+        value.to_string(),
+        text,
+        "serde_json lost insertion order: is `preserve_order` still enabled in crates/harmony/Cargo.toml?"
+    );
+}

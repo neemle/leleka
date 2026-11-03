@@ -19,7 +19,9 @@ leleka-serving-policy = { path = "../crates/serving-policy" }
 minijinja = { version = "=2.24.0", default-features = false, features = ["builtins", "macros", "multi_template", "adjacent_loop_items", "serde", "preserve_order", "loop_controls"] }
 minijinja-contrib = { version = "=2.24.0", default-features = false, features = ["pycompat"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `preserve_order`: the native adapter re-renders tool-call arguments in the order the client wrote them (as the Python Original
+# and strata-control do). Without it a build of this crate alone sorted the keys while a build next to strata-control did not.
+serde_json = { version = "1", features = ["preserve_order"] }
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["rt", "macros", "process", "io-util", "time", "sync", "net", "signal", "fs"] }
 axum = "0.8"

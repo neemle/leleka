@@ -263,9 +263,11 @@ impl Request {
                         flush(&mut run, &mut input);
                         let text = text_only(content)?;
                         // The local template has text tool outputs, not a separate error bit.
-                        // Keep the bit and exact normalized content together in the tool role.
+                        // Keep the bit and exact normalized content together in the tool role, as
+                        // `{"content":...,"is_error":true}`: sorted keys, the oracle's bytes
+                        // (`scripts/smoke-messages.py`), whatever serde_json's `preserve_order` says.
                         let output = if is_error == Some(true) {
-                            json!({"is_error":true,"content":text}).to_string()
+                            crate::json_order::error_result_text(&text)
                         } else {
                             text
                         };
@@ -600,6 +602,21 @@ fn stream_response(mut body: Body) -> Response {
 mod tests {
     use super::*;
 
+    /// The arguments string of a replayed `tool_use` keeps the order the client wrote (the Original is Python: `json.loads`,
+    /// then the template walks the dict in that order). It does not depend on a sort: `{"z":1,"a":2}` stays `z`, `a`.
+    #[test]
+    fn tool_use_arguments_keep_the_order_the_client_wrote() {
+        let (native, _) = serde_json::from_value::<Request>(json!({"model":"fixture","max_tokens":8,"messages":[
+            {"role":"user","content":"Do it"},
+            {"role":"assistant","content":[{"type":"tool_use","id":"call","name":"work","input":{"z":1,"a":{"y":true,"b":[{"d":1,"c":2}]}}}]},
+            {"role":"user","content":[{"type":"tool_result","tool_use_id":"call","content":"ok"}]}
+        ]})).unwrap().into_responses().unwrap();
+        assert_eq!(
+            native["input"][1]["arguments"],
+            r#"{"z":1,"a":{"y":true,"b":[{"d":1,"c":2}]}}"#
+        );
+    }
+
     #[test]
     fn tool_results_preserve_errors_empty_content_and_success_bytes() {
         let text = "failure 🌍\n\"quote\" \\ path\u{0000}";
@@ -638,10 +655,16 @@ mod tests {
                 assert_eq!(native["input"][2]["type"], "function_call_output");
                 assert_eq!(native["input"].as_array().unwrap().len(), 3);
                 if error == Some(true) {
+                    // the exact bytes the model reads: sorted keys, compact, no ASCII escaping
+                    // (`json.dumps(..., ensure_ascii=False, separators=(",", ":"), sort_keys=True)`)
                     assert_eq!(
-                        serde_json::from_str::<Value>(output).unwrap(),
-                        json!({"is_error":true,"content":normalized})
+                        output,
+                        format!(
+                            r#"{{"content":{},"is_error":true}}"#,
+                            serde_json::to_string(&normalized).unwrap()
+                        )
                     );
+                    assert!(output.starts_with(r#"{"content":""#));
                 } else {
                     assert_eq!(output, normalized);
                 }
