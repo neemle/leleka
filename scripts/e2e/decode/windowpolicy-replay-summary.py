@@ -3,12 +3,20 @@
 the per-pass tok/s, and the paired difference to the first arm of every repetition.   usage: windowpolicy-replay-summary.py <replay.full>"""
 import re, statistics as st, sys
 
-passes = []
+# the REPLAY PASS line rounds the decode time to 0.1 s (1.2 % of a pass): the per-request lines carry decode_ms to 0.1 ms, so the passes are rebuilt from them
+reqs = {}
+labels = {}
 for ln in open(sys.argv[1], errors="replace"):
-    m = re.match(r"REPLAY PASS (\d+) (\S+) arm=(\S+) requests=(\d+) weighted_decode_tok_s=([\d.]+) \(tokens (\d+) / decode ([\d.]+) s\) rounds=(\d+)", ln)
+    m = re.match(r"REPLAY #(\d+) pass=(\d+) (\S+) arm=(\S+) .*? produced=(\d+) rounds=(\d+) tok_per_round=\S+ decode_ms=([\d.]+)", ln)
     if m:
-        n, lab, arm, _, tps, tok, sec, rounds = m.groups()
-        passes.append(dict(n=int(n), lab=lab, arm=arm, tps=float(tps), tok=int(tok), sec=float(sec), rounds=int(rounds)))
+        n, ps, lab, arm, produced, rounds, ms = m.groups()
+        r = reqs.setdefault(int(ps), dict(lab=lab, arm=arm, tok=0, sec=0.0, rounds=0))
+        r["tok"] += int(produced)
+        r["sec"] += float(ms) / 1000.0
+        r["rounds"] += int(rounds)
+passes = []
+for ps, r in sorted(reqs.items()):
+    passes.append(dict(n=ps, lab=r["lab"], arm=r["arm"], tps=r["tok"] / r["sec"], tok=r["tok"], sec=r["sec"], rounds=r["rounds"]))
 rows = [p for p in passes if p["lab"] != "warm"]
 arms = []
 for p in rows:
