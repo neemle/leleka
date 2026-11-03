@@ -18,8 +18,15 @@
 //   leleka_kv_append_q8_step  (n_head_kv, head_dim / 64, k_q ? 2 : 1) / 64
 //   leleka_kv_gather_q8_step  ceil(max_ids * n_head_kv * (head_dim / 4) / 256) / 256
 //
-// STATUS: NOT COMPILED OR RUN (no nvcc here). PTX pin is zero until Root freezes it. Intended offline compile:
-// nvcc 12.8.93 -ptx -O3 -arch=sm_120, precise math (the Original builds kv_q8.cu with default flags).
+// RE-SYNC 2026-11-03 (Strata pin 41cf05a0): kv_append_q8_kernel became `template <bool MULTI>` with `step_stride` /
+// `cur_stride` (the Original's S26 multi-token append); the body is copied verbatim and the entry instantiates the
+// single-token form (MULTI = false, strides 0), the old behaviour bit for bit, with its ABI unchanged. The MULTI
+// branch is therefore not instantiated here. The Original's 8-wide gather (kv_gather_q8_wide_kernel) exists only
+// under STRATA_EXPERIMENTAL_SM60 and is not part of this sm_120 program (tests/literal_port.rs lists it as excluded).
+// Not compiled after the re-sync (no nvcc on that host): the sealed PTX is the 2026-10-15 build of the previous source
+// and experimental::PENDING_RESEAL makes the program refuse to open until the server reseals it.
+// Sealed 2026-10-15 with nvcc 13.2.86 -ptx -O3 -arch=sm_120 -std=c++17, precise math (the Original builds kv_q8.cu with
+// default flags); recipe in docs/cuda-seal-plan-additions-experimental.json.
 #include <cstdint>
 #include <cstring>
 
@@ -121,14 +128,22 @@ STRATA_HD inline float f32_from_f16(uint16_t h) {
 namespace {
 
 // One block = one 64-value group of one KV head of K (blockIdx.z = 0) or V (1); 64 threads, one value each.
+// MULTI (S26 STRATA_LFUSE): blockIdx.z = 2 * token + (K / V); token j reads step + j * step_stride and its rows at
+// kcur / vcur + j * cur_stride - every token's code is the single launch's
+template <bool MULTI = false>
 __device__ __forceinline__ void kv_append_q8_kernel_body(int8_t* __restrict__ k_q, int8_t* __restrict__ v_q,
                                     uint16_t* __restrict__ k_scale, uint16_t* __restrict__ v_scale,
                                     const int32_t* __restrict__ table, const int32_t* __restrict__ step,
                                     const float* __restrict__ kcur, const float* __restrict__ vcur, int kv_heads,
-                                    int head_dim, int page_size, KvHostPools host) {
+                                    int head_dim, int page_size, KvHostPools host, int step_stride = 0,
+                                    int cur_stride = 0) {
+    if constexpr (MULTI) {
+        const int j = blockIdx.z >> 1;
+        step += (size_t) j * step_stride; kcur += (size_t) j * cur_stride; vcur += (size_t) j * cur_stride;
+    }
     const long long pos = (long long) __ldg(step + kStepPos);
     const int h = blockIdx.x, g = blockIdx.y, t = threadIdx.x;
-    const bool is_v = k_q == nullptr || blockIdx.z == 1;
+    const bool is_v = k_q == nullptr || (MULTI ? (blockIdx.z & 1) == 1 : blockIdx.z == 1);   // k_q == nullptr: V-only (keyless) arm
     const int groups = head_dim / KV_Q8_GROUP;
     const float x = (is_v ? vcur : kcur)[h * head_dim + g * KV_Q8_GROUP + t];
     // max |x| over the 64 values: two warps, then combine through shared memory in a fixed order
@@ -159,7 +174,8 @@ __device__ __forceinline__ void kv_append_q8_kernel_body(int8_t* __restrict__ k_
     }
 }
 
-// One thread = 4 consecutive values of one cell and head (as the FP16 gather does with uint2).
+// One thread = 4 consecutive values of one cell and head (as the FP16 gather does with uint2).  This is the gather
+// the ready-made engine runs; the experimental build's 8-wide kernel is below it.
 __device__ __forceinline__ void kv_gather_q8_kernel_body(const int8_t* __restrict__ k_q, const int8_t* __restrict__ v_q,
                                     const uint16_t* __restrict__ k_scale, const uint16_t* __restrict__ v_scale,
                                     const int32_t* __restrict__ table, const int32_t* __restrict__ ids,

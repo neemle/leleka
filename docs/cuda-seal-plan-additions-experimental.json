@@ -5,8 +5,8 @@
     {
       "cu": "crates/cuda-driver/src/experimental_kv_q4.cu",
       "cu_pin": {
-        "sha256": "4b2ed68008f3aa87adf1445c608baee4439a0ca41213ac2e280a70e88448b420",
-        "bytes": 16598
+        "sha256": "378058e82084b697e13e8ac3cd25520372d2848ed3ebec78ac5e369ee9a91720",
+        "bytes": 17507
       },
       "ptx": "crates/cuda-driver/src/experimental_kv_q4.ptx",
       "flags": [
@@ -41,8 +41,8 @@
     {
       "cu": "crates/cuda-driver/src/experimental_kv_q8.cu",
       "cu_pin": {
-        "sha256": "93a45694250c1c9abecb372940ba52e158887bcbea58133215910e26a96a7174",
-        "bytes": 12008
+        "sha256": "007f00692c702313a79dee0f1aa433c3412f6b4d73de620b02e136d960203c9f",
+        "bytes": 13448
       },
       "ptx": "crates/cuda-driver/src/experimental_kv_q8.ptx",
       "flags": [
@@ -77,8 +77,8 @@
     {
       "cu": "crates/cuda-driver/src/experimental_kv_stream.cu",
       "cu_pin": {
-        "sha256": "ab873bf939f5235023dd92d706c8814ab78f955ab15e1293b8e0b96caa5cc153",
-        "bytes": 11751
+        "sha256": "8c9fe1c0e4164ac2b40304a389710615829842a2ac47ab4b4ef92b3ace5d5a4f",
+        "bytes": 12456
       },
       "ptx": "crates/cuda-driver/src/experimental_kv_stream.ptx",
       "flags": [
@@ -149,8 +149,8 @@
     {
       "cu": "crates/cuda-driver/src/experimental_qsa_attn.cu",
       "cu_pin": {
-        "sha256": "c65d991ad9fe700101ce012a80c94fc7de582117fae357c5eea8954370195d8f",
-        "bytes": 17458
+        "sha256": "907ffc8f7504efd0655d2311ac4787fb131dfd1ef7cbf1aebfdddf1b9d31c505",
+        "bytes": 23119
       },
       "ptx": "crates/cuda-driver/src/experimental_qsa_attn.ptx",
       "flags": [

@@ -18,10 +18,14 @@
 //   leleka_kv_append_q4_batch (T, n_head_kv, head_dim / 32) twice, is_v = 0 then 1 / 32
 //   leleka_kv_gather_q4_step  ceil(max_ids * n_head_kv * (head_dim / 32) / 4) / (32, 4)
 //
-// STATUS: NOT COMPILED OR RUN. There is no nvcc on the authoring host. The PTX pin in experimental.rs is zero
-// until Root compiles this file with the pinned toolchain and freezes its digests. Intended offline compile
-// (docs/cuda-seal-plan-additions-experimental.json): nvcc 12.8.93 -ptx -O3 -arch=sm_120, precise math (no
-// --use_fast_math; the Original compiles kv_q4.cu with the default flags).
+// RE-SYNC 2026-11-03 (Strata pin 41cf05a0): kv_append_q4_kernel gained `step_stride` and `planes` (the Original's
+// multi-token append: blockIdx.z = step_idx * planes + plane); the body is copied verbatim and the entry keeps its
+// ABI by passing step_stride 0 and planes 2, which is the single-step launch of the Original (kv_append_q4_step ->
+// kv_append_q4_steps(..., 0, 1)) and the old behaviour bit for bit. Not compiled after the re-sync (no nvcc on that
+// host): the sealed PTX is the 2026-10-15 build of the previous source and experimental::PENDING_RESEAL makes the
+// program refuse to open until the server reseals it.
+// Sealed 2026-10-15 with nvcc 13.2.86 -ptx -O3 -arch=sm_120 -std=c++17, precise math (no --use_fast_math; the Original
+// compiles kv_q4.cu with the default flags); recipe in docs/cuda-seal-plan-additions-experimental.json.
 #include <cstdint>
 #include <cstring>
 
@@ -207,16 +211,18 @@ __device__ __forceinline__ void q4_store(uint8_t* pool, long long row, int b, in
     if (lane < 16) blk->qs[lane] = byte;
 }
 
-// One block = one 32-value group of one KV head of K (blockIdx.z = 0) or V (1); 32 threads. KV streaming: the VRAM
-// page only if the block is resident (table >= 0), the host copy always (identity layout) when there is one.
+// One block = one 32-value group of one KV head of K (plane 0) or V (plane 1) for token step_idx; 32 threads.
 __device__ __forceinline__ void kv_append_q4_kernel_body(uint8_t* __restrict__ k_q4, uint8_t* __restrict__ v_q4,
                                     const int32_t* __restrict__ table, const int32_t* __restrict__ step,
+                                    int step_stride, int planes,
                                     const float* __restrict__ kcur, const float* __restrict__ vcur,
                                     int kv_heads, int head_dim, int page_size, KvHostPools host) {
-    const long long pos = (long long) __ldg(step + kStepPos);
+    const int step_idx = (int) (blockIdx.z / (unsigned) planes);
+    const bool is_v = (blockIdx.z % (unsigned) planes) == 1u;
+    const long long pos = (long long) __ldg(step + (long long) step_idx * step_stride + kStepPos);
     const int h = blockIdx.x, b = blockIdx.y, t = threadIdx.x;
-    const bool is_v = blockIdx.z == 1;
-    const float x = (is_v ? vcur : kcur)[h * head_dim + b * QK4_0 + t];
+    const long long step_off = (long long) step_idx * kv_heads * head_dim;
+    const float x = (is_v ? vcur : kcur)[step_off + h * head_dim + b * QK4_0 + t];
     uint8_t byte;
     const uint16_t d = q4_group(x, t, byte);
     const long long page = (long long) table[pos / page_size];
@@ -301,7 +307,10 @@ extern "C" __global__ void __launch_bounds__(32) leleka_kv_append_q4_step(
     KvHostPools host{};
     host.k_q4 = host_k_q4;
     host.v_q4 = host_v_q4;
-    kv_append_q4_kernel_body(k_q4, v_q4, table, step, kcur, vcur, kv_heads, head_dim, page_size, host);
+    // the Original's single-step wrapper (kv_append_q4_step -> kv_append_q4_steps(..., step_stride 0, n_steps 1)) with
+    // both planes: the launch is (n_head_kv, head_dim / 32, 2), so blockIdx.z is the plane and step_idx is 0
+    kv_append_q4_kernel_body(k_q4, v_q4, table, step, /*step_stride=*/0, /*planes=*/2, kcur, vcur, kv_heads, head_dim,
+                             page_size, host);
 }
 
 extern "C" __global__ void __launch_bounds__(32) leleka_kv_append_q4_batch(

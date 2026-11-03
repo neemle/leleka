@@ -21,8 +21,14 @@
 //   leleka_kv_ring_table      64 / 256
 //   leleka_kv_copy_u4         min(ceil(n_u4 / 128), 4096) / 128
 //
-// STATUS: NOT COMPILED OR RUN (no nvcc here). PTX pin is zero until Root freezes it. Intended offline compile:
-// nvcc 12.8.93 -ptx -O3 -arch=sm_120, precise math (the Original builds kv_stream.cu with default flags).
+// RE-SYNC 2026-11-03 (Strata pin 41cf05a0): resolve_kernel skips the shared atomicAdd of a thread that saw no lookup
+// (`if (lookups > 0) atomicAdd(...)`, upstream #783), the same counter value. The Original's host side also grew a
+// K8V4 (hybrid) block layout (runs_of, kv_block_bytes) and kv_unstage_to_host; those are host code and not part of
+// this program (the copy entry already takes up to four runs). Not compiled after the re-sync (no nvcc on that host):
+// the sealed PTX is the 2026-10-15 build of the previous source and experimental::PENDING_RESEAL makes the program
+// refuse to open until the server reseals it.
+// Sealed 2026-10-15 with nvcc 13.2.86 -ptx -O3 -arch=sm_120 -std=c++17, precise math (the Original builds kv_stream.cu
+// with default flags); recipe in docs/cuda-seal-plan-additions-experimental.json.
 #include <cstdint>
 
 namespace strata {
@@ -112,7 +118,7 @@ __device__ __forceinline__ void resolve_kernel_body(KvStreamMap m, const int32_t
             }
         }
     }
-    atomicAdd(&s_lookups, lookups);
+    if (lookups > 0) atomicAdd(&s_lookups, lookups);   // (#783, stuchapin909) most threads see none: skip the shared atomic
     __syncthreads();
     // 2. one victim per miss: a clock sweep from the hand. A slot this call uses (stamp == epoch) is never taken;
     //    a referenced one loses its bit as the hand passes it and is taken on the next pass.

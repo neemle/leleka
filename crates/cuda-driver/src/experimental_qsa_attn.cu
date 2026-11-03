@@ -20,8 +20,15 @@
 //   leleka_qsa_attn_chunk_m2 / _m3 / _m4   (n_chunks, n_head_kv, n_q) / 256
 //   leleka_qsa_attn_merge                  (n_head, n_q) / 256
 //
-// STATUS: NOT COMPILED OR RUN (no nvcc here). PTX pin is zero until Root freezes it. Intended offline compile:
-// nvcc 12.8.93 -ptx -O3 -arch=sm_120, precise math (the Original builds qsa_decode_attn.cu with default flags).
+// RE-SYNC 2026-11-03 (Strata pin 41cf05a0): the chunk kernel's body is now the Original's `attn_chunk_body<KV_MODE,
+// LANE_CELL, QUERY_SWIZZLE, REDUCE12>` (with reduce12_gfx906 / reduce12_head_of_lane), copied verbatim; the entries
+// instantiate it with the three flags off, which is the previous kernel's arithmetic. The Original's alternate
+// schedules and batch variants (attn_chunk_kernel_pre75 and its helpers, attn_merge_v2_kernel, the INT8 v3 kernel,
+// the slot / row kernels) are not part of this program: tests/literal_port.rs lists each as excluded with its reason.
+// Not compiled after the re-sync (no nvcc on that host): the sealed PTX is the 2026-10-15 build of the previous
+// source and experimental::PENDING_RESEAL makes the program refuse to open until the server reseals it.
+// Sealed 2026-10-15 with nvcc 13.2.86 -ptx -O3 -arch=sm_120 -std=c++17, precise math (the Original builds
+// qsa_decode_attn.cu with default flags); recipe in docs/cuda-seal-plan-additions-experimental.json.
 #include <cuda_fp16.h>
 
 #include <cfloat>
@@ -142,13 +149,46 @@ __device__ __forceinline__ void load8(const QsaAttnPools& p, bool value, long lo
     } else load8_q4(p, value, row, d0, out);
 }
 
-template <int KV_MODE>
-__device__ __forceinline__ void attn_chunk_kernel_body(const float* __restrict__ q, QsaAttnPools p,
-                                                             const int32_t* __restrict__ ids,
-                                                             const int32_t* __restrict__ step, int n_kv_heads,
-                                                             int page_size, float scale, float* __restrict__ part_acc,
-                                                             float* __restrict__ part_m, float* __restrict__ part_l,
-                                                             int n_chunks, int cap = 0, long long scratch_stride = 0) {
+// Exact-intent score reduce-scatter: the same butterfly pairs as twelve warp_sum calls,
+// with 16 shuffle exchanges instead of 60. Used only by the opt-in gfx906 INT8
+// query-swizzled specialization; softmax, value accumulation and merge are unchanged.
+__device__ __forceinline__ float reduce12_gfx906(const float (&part)[16], int lane) {
+    float r8[8];
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        const bool hi = (lane & 16) != 0;
+        r8[i] = (hi ? part[i + 8] : part[i]) + __shfl_xor_sync(0xffffffffu, hi ? part[i] : part[i + 8], 16);
+    }
+    float r4[4];
+#pragma unroll
+    for (int i = 0; i < 4; ++i) {
+        const bool hi = (lane & 8) != 0;
+        r4[i] = (hi ? r8[i + 4] : r8[i]) + __shfl_xor_sync(0xffffffffu, hi ? r8[i] : r8[i + 4], 8);
+    }
+    float r2[2];
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+        const bool hi = (lane & 4) != 0;
+        r2[i] = (hi ? r4[i + 2] : r4[i]) + __shfl_xor_sync(0xffffffffu, hi ? r4[i] : r4[i + 2], 4);
+    }
+    const bool hi2 = (lane & 2) != 0;
+    const float r1 = (hi2 ? r2[1] : r2[0]) + __shfl_xor_sync(0xffffffffu, hi2 ? r2[0] : r2[1], 2);
+    return r1 + __shfl_xor_sync(0xffffffffu, r1, 1);
+}
+__device__ __forceinline__ int reduce12_head_of_lane(int lane) {
+    return ((lane >> 4) & 1) * 8 + ((lane >> 3) & 1) * 4 + ((lane >> 2) & 1) * 2 + ((lane >> 1) & 1);
+}
+
+// The chunk kernel's body; `p` is the query's KV pools (the call's one set, or blockIdx.z's slot's set).
+// (the body is a device function so the batch window's rows kernel below can run it over each query's own pools without
+// the default kernel's signature, or the function-pointer types the pre-sm_75 / HIP selections build, changing)
+template <int KV_MODE, bool LANE_CELL, bool QUERY_SWIZZLE, bool REDUCE12>
+__device__ __forceinline__ void attn_chunk_body(const float* __restrict__ q, QsaAttnPools p,
+                                                const int32_t* __restrict__ ids, const int32_t* __restrict__ step,
+                                                int n_kv_heads, int page_size, float scale,
+                                                float* __restrict__ part_acc, float* __restrict__ part_m,
+                                                float* __restrict__ part_l, int n_chunks, int cap,
+                                                long long scratch_stride) {
     // batched form: query blockIdx.z, with its own q row, selection, step and scratch
     q += (size_t) blockIdx.z * (size_t) (n_kv_heads * G) * HD;
     ids += (size_t) blockIdx.z * (size_t) cap;
@@ -169,7 +209,15 @@ __device__ __forceinline__ void attn_chunk_kernel_body(const float* __restrict__
         if (t < G) { part_m[slot * G + t] = -FLT_MAX; part_l[slot * G + t] = 0.0f; }
         return;
     }
-    for (int i = t; i < G * HD; i += THREADS) sq[i / HD][i % HD] = q[(size_t) (kvh * G) * HD + i];
+    // Opt-in gfx906 batched attention: a bijective XOR of query dimensions in LDS only. It swaps the two
+    // float4 halves of lanes whose bit 2 is set, retaining 16-byte alignment and the 12 KB tile.
+    // The scoring reads undo this permutation; FP operands and operation order are unchanged.
+    static_assert(!QUERY_SWIZZLE || !LANE_CELL, "query swizzle is for warp scoring only");
+    for (int i = t; i < G * HD; i += THREADS) {
+        const int d = i % HD;
+        const int sd = QUERY_SWIZZLE ? (d ^ ((d >> 3) & 4)) : d;
+        sq[i / HD][sd] = q[(size_t) (kvh * G) * HD + i];
+    }
     if (t < CHUNK) {
         long long r = -1;
         if (t < n_here) {
@@ -182,12 +230,66 @@ __device__ __forceinline__ void attn_chunk_kernel_body(const float* __restrict__
         srow[t] = r;
     }
     __syncthreads();
+    if constexpr (LANE_CELL) {
+        // S25 (STRATA_ATTN_LANECELL=1): thread t scores cell t % 64 for heads 3 (t / 64) .. +2 by itself - the same
+        // 8-dimension partial per former lane (the identical expression), then the former warp_sum's butterfly as
+        // lane 0 ran it (a[l] += a[l + o] for o = 16 .. 1), so every score is bit-identical without 12 shuffle
+        // reductions per cell
+        constexpr int HPT = G * CHUNK / THREADS;   // heads per thread (3)
+        const int c = t % CHUNK, h0 = (t / CHUNK) * HPT;
+        if (c >= n_here || srow[c] < 0) {
+#pragma unroll
+            for (int j = 0; j < HPT; ++j) sp[h0 + j][c] = -FLT_MAX;
+        } else {
+            float a[HPT][32];
+#pragma unroll
+            for (int l = 0; l < 32; ++l) {
+                float k8[8];
+                load8<KV_MODE>(p, false, srow[c], l * 8, k8);
+#pragma unroll
+                for (int j = 0; j < HPT; ++j) {
+                    const float4 qa = *reinterpret_cast<const float4*>(&sq[h0 + j][l * 8]);
+                    const float4 qb = *reinterpret_cast<const float4*>(&sq[h0 + j][l * 8 + 4]);
+                    float s = k8[0] * qa.x + k8[1] * qa.y + k8[2] * qa.z + k8[3] * qa.w +
+                              k8[4] * qb.x + k8[5] * qb.y + k8[6] * qb.z + k8[7] * qb.w;
+                    a[j][l] = s;
+                }
+            }
+#pragma unroll
+            for (int j = 0; j < HPT; ++j) {
+#pragma unroll
+                for (int o = 16; o > 0; o >>= 1)
+#pragma unroll
+                    for (int l = 0; l < o; ++l) a[j][l] = a[j][l] + a[j][l + o];
+                sp[h0 + j][c] = a[j][0] * scale;
+            }
+        }
+    } else
     // scores: each warp takes cells warp, warp+8, ...; each lane holds 8 of the 256 dimensions.
     for (int c = warp; c < CHUNK; c += WARPS) {
         if (c >= n_here || srow[c] < 0) {
             if (lane < G) sp[lane][c] = -FLT_MAX;
             continue;
         }
+        if constexpr (REDUCE12) {
+        float k8[8];
+        load8<KV_MODE>(p, false, srow[c], lane * 8, k8);
+        float part[16];
+#pragma unroll
+        for (int h = 0; h < G; ++h) {
+            const int qflip = QUERY_SWIZZLE ? (lane & 4) : 0;
+            const float4 qa = *reinterpret_cast<const float4*>(&sq[h][lane * 8 + qflip]);
+            const float4 qb = *reinterpret_cast<const float4*>(&sq[h][lane * 8 + (qflip ^ 4)]);
+            float s = k8[0] * qa.x + k8[1] * qa.y + k8[2] * qa.z + k8[3] * qa.w +
+                      k8[4] * qb.x + k8[5] * qb.y + k8[6] * qb.z + k8[7] * qb.w;
+            part[h] = s;
+        }
+#pragma unroll
+        for (int h = G; h < 16; ++h) part[h] = 0.0f;
+        const float score = reduce12_gfx906(part, lane);
+        const int head = reduce12_head_of_lane(lane);
+        if ((lane & 1) == 0 && head < G) sp[head][c] = score * scale;
+        } else {
         float k8[8];
         load8<KV_MODE>(p, KV_MODE == 4, srow[c], lane * 8, k8);
         if constexpr (KV_MODE == 4) {
@@ -207,12 +309,14 @@ __device__ __forceinline__ void attn_chunk_kernel_body(const float* __restrict__
         }
 #pragma unroll
         for (int h = 0; h < G; ++h) {
-            const float4 qa = *reinterpret_cast<const float4*>(&sq[h][lane * 8]);
-            const float4 qb = *reinterpret_cast<const float4*>(&sq[h][lane * 8 + 4]);
+            const int qflip = QUERY_SWIZZLE ? (lane & 4) : 0;
+            const float4 qa = *reinterpret_cast<const float4*>(&sq[h][lane * 8 + qflip]);
+            const float4 qb = *reinterpret_cast<const float4*>(&sq[h][lane * 8 + (qflip ^ 4)]);
             float s = k8[0] * qa.x + k8[1] * qa.y + k8[2] * qa.z + k8[3] * qa.w +
                       k8[4] * qb.x + k8[5] * qb.y + k8[6] * qb.z + k8[7] * qb.w;
             s = warp_sum(s);
             if (lane == 0) sp[h][c] = s * scale;
+        }
         }
     }
     __syncthreads();
@@ -298,8 +402,8 @@ extern "C" __global__ void __launch_bounds__(256) leleka_qsa_attn_chunk_m2(
     p.k_q4 = k_q4;
     p.v_q4 = v_q4;
     p.page_table = page_table;
-    attn_chunk_kernel_body<2>(q, p, ids, step, n_kv_heads, page_size, 1.0f / sqrtf((float) HD), part_acc, part_m,
-                              part_l, n_chunks, cap, scratch_stride);
+    attn_chunk_body<2, false, false, false>(q, p, ids, step, n_kv_heads, page_size, 1.0f / sqrtf((float) HD),
+                                       part_acc, part_m, part_l, n_chunks, cap, scratch_stride);
 }
 
 extern "C" __global__ void __launch_bounds__(256) leleka_qsa_attn_chunk_m3(
@@ -312,8 +416,8 @@ extern "C" __global__ void __launch_bounds__(256) leleka_qsa_attn_chunk_m3(
     p.k_scale = k_scale;
     p.v_q4 = v_q4;
     p.page_table = page_table;
-    attn_chunk_kernel_body<3>(q, p, ids, step, n_kv_heads, page_size, 1.0f / sqrtf((float) HD), part_acc, part_m,
-                              part_l, n_chunks, cap, scratch_stride);
+    attn_chunk_body<3, false, false, false>(q, p, ids, step, n_kv_heads, page_size, 1.0f / sqrtf((float) HD),
+                                       part_acc, part_m, part_l, n_chunks, cap, scratch_stride);
 }
 
 extern "C" __global__ void __launch_bounds__(256) leleka_qsa_attn_chunk_m4(
@@ -331,8 +435,8 @@ extern "C" __global__ void __launch_bounds__(256) leleka_qsa_attn_chunk_m4(
     p.keyless_sin = keyless_sin;
     p.keyless_mrope = keyless_mrope;
     p.keyless_n_rot = keyless_n_rot;
-    attn_chunk_kernel_body<4>(q, p, ids, step, n_kv_heads, page_size, 1.0f / sqrtf((float) HD), part_acc, part_m,
-                              part_l, n_chunks, cap, scratch_stride);
+    attn_chunk_body<4, false, false, false>(q, p, ids, step, n_kv_heads, page_size, 1.0f / sqrtf((float) HD),
+                                       part_acc, part_m, part_l, n_chunks, cap, scratch_stride);
 }
 
 extern "C" __global__ void __launch_bounds__(256) leleka_qsa_attn_merge(

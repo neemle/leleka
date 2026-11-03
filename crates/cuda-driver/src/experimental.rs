@@ -8,9 +8,13 @@
 //! ([`ExperimentalError::NotEnabled`]) unless one of the modes that need it was explicitly enabled, then refuses
 //! again ([`ExperimentalError::Unpinned`]) while its PTX pin is zero or does not match the bytes.
 //!
-//! STATUS: the six PTX assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15; every pin below matches
-//! the checked-in bytes, and [`admit_ptx`] still refuses any zero pin, malformed bytes or digest mismatch.
-//! Loading on a GPU is verified separately by the host smokes; no numerical claim is made here.
+//! STATUS: the six PTX assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15; every PTX digest below
+//! matches the checked-in bytes, and [`admit_ptx`] still refuses any zero pin, malformed bytes or digest mismatch.
+//! On 2026-11-03 the `.cu` of four programs ([`PENDING_RESEAL`]) was re-synced to the upstream Original (Strata pin
+//! `41cf05a0`, `docs/experiments/2026-10-14-experimental-modes-port.md`, "Re-sync") on a host without nvcc: their
+//! PTX was not rebuilt, so `source_sha256` still names the previous source and [`admit`] refuses those programs
+//! ([`source_is_sealed`]) until the server reseals them. Loading on a GPU is verified separately by the host
+//! smokes; no numerical claim is made here.
 
 use crate::{Context, Error, qwen_ffi};
 use leleka_experimental_ref::{cvec, keyless, kv_q8, layout::QsaShapes, q4_0};
@@ -196,7 +200,8 @@ pub enum ExperimentalError {
     Invalid(&'static str),
     /// No enabled experimental mode needs this program.
     NotEnabled(&'static str),
-    /// The PTX asset is not pinned (all-zero digests) or its bytes differ.
+    /// The PTX asset is not pinned (all-zero digests), its bytes differ, or it was sealed from an older source than
+    /// the checked-in `.cu` ([`source_is_sealed`]).
     Unpinned(&'static str),
     Driver(Error),
 }
@@ -210,7 +215,7 @@ impl fmt::Display for ExperimentalError {
             ),
             Self::Unpinned(program) => write!(
                 f,
-                "experimental program {program} PTX is not pinned (TODO-ROOT)"
+                "experimental program {program} PTX is not pinned for its checked-in source (TODO-ROOT: pin zero, PTX bytes or source digest differ)"
             ),
             Self::Driver(error) => write!(f, "{error}"),
         }
@@ -320,12 +325,34 @@ pub fn admit_ptx(program: Program, ptx: &'static [u8], pin: &PtxPin) -> Result<(
     Ok(())
 }
 
-/// Both gates in order: opt-in, then the pin. No driver call happens before both pass.
+/// Programs whose checked-in `.cu` was re-synced to the upstream Original after their PTX was sealed, and whose PTX
+/// has not been rebuilt (the re-sync host has no nvcc). Their `PINS[..].source_sha256` is the digest of the
+/// previous source, so [`admit`] refuses them. The server-side reseal (nvcc 13.2.86, group `experimental`,
+/// `scripts/gpu-bringup/reseal_own.py --plan docs/cuda-seal-plan-additions-experimental.json`) refreshes both pin
+/// fields and empties this list; the unit test `pending_reseal_lists_exactly_the_unsealed_sources` forces that.
+pub const PENDING_RESEAL: &[Program] = &[
+    Program::KvQ4,
+    Program::KvQ8,
+    Program::KvStream,
+    Program::QsaAttn,
+];
+
+/// Whether the PTX pinned for `program` was built from the checked-in `.cu` (the pin's `source_sha256` is the
+/// digest of that source).
+pub fn source_is_sealed(program: Program) -> bool {
+    qwen_ffi::sha256(program.source().as_bytes()) == program.pin().source_sha256
+}
+
+/// All gates in order: opt-in, the PTX pin, then the source seal. No driver call happens before all pass.
 pub fn admit(program: Program, opt_in: &OptIn) -> Result<()> {
     if !opt_in.enables(program) {
         return Err(ExperimentalError::NotEnabled(program.name()));
     }
-    admit_ptx(program, program.ptx(), program.pin())
+    admit_ptx(program, program.ptx(), program.pin())?;
+    if !source_is_sealed(program) {
+        return Err(ExperimentalError::Unpinned(program.name()));
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------- entry signatures
@@ -905,8 +932,13 @@ mod tests {
             assert_ne!(pin.source_sha256, [0; 32], "{}", program.name());
             assert_ne!(pin.ptx_sha256, [0; 32], "{}", program.name());
             assert_eq!(pin.ptx_sha256, qwen_ffi::sha256(&ptx[..ptx.len() - 1]), "{}", program.name());
-            assert_eq!(pin.source_sha256, qwen_ffi::sha256(program.source().as_bytes()), "{}", program.name());
-            assert_eq!(admit(program, &all), Ok(()), "{}", program.name());
+            // a program re-synced after the seal (PENDING_RESEAL) keeps its old PTX and refuses to open
+            let expected = if PENDING_RESEAL.contains(&program) {
+                Err(ExperimentalError::Unpinned(program.name()))
+            } else {
+                Ok(())
+            };
+            assert_eq!(admit(program, &all), expected, "{}", program.name());
             // the opt-in gate still comes first
             assert_eq!(
                 admit(program, &OptIn::NONE),
@@ -928,6 +960,45 @@ mod tests {
             ] {
                 assert_eq!(admit_ptx(program, ptx, &zeroed), refuse);
             }
+        }
+    }
+
+    #[test]
+    fn pending_reseal_lists_exactly_the_unsealed_sources() {
+        for program in Program::ALL {
+            assert_eq!(
+                source_is_sealed(program),
+                !PENDING_RESEAL.contains(&program),
+                "{}: PENDING_RESEAL and the source digest of the pin disagree (after a server reseal the list must shrink, after a .cu edit without reseal it must grow)",
+                program.name()
+            );
+        }
+        for (i, program) in PENDING_RESEAL.iter().enumerate() {
+            assert!(
+                !PENDING_RESEAL[i + 1..].contains(program),
+                "{} listed twice",
+                program.name()
+            );
+        }
+    }
+
+    #[test]
+    fn a_program_whose_source_is_newer_than_its_ptx_refuses_even_with_a_matching_ptx_digest() {
+        let all = OptIn::NONE
+            .with(Mode::KvQ40)
+            .with(Mode::KvK8V4)
+            .with(Mode::KeylessVOnly)
+            .with(Mode::KvStreamed)
+            .with(Mode::ControlVectors);
+        for &program in PENDING_RESEAL {
+            // the PTX bytes are the sealed ones and match their digest ...
+            assert_eq!(admit_ptx(program, program.ptx(), program.pin()), Ok(()));
+            // ... but they were not built from the checked-in source: admit fails closed
+            assert!(!source_is_sealed(program));
+            assert_eq!(
+                admit(program, &all),
+                Err(ExperimentalError::Unpinned(program.name()))
+            );
         }
     }
 
