@@ -5821,10 +5821,15 @@ Oslo
         let truncated = make_request(
             json!({"input":[{"role":"user","content":"Check"},{"type":"reasoning","content":[{"type":"reasoning_text","text":"Unfinished"}]},{"role":"user","content":"Continue"}]}),
         );
+        // Strata 0.1.50 `ChatTemplate.render` (#843) does not render a completed empty assistant turn, and a reasoning content
+        // does not keep one: the unfinished thinking between the two user turns is not part of the prompt. (It was, before the
+        // sync to 41cf05a0; `STRATA_KEEP_EMPTY_TURNS=1` restores it in the Original and here.)
+        let prompt = render_request_prompt(&truncated).unwrap();
+        assert!(!prompt.contains("Unfinished"), "{prompt}");
         assert!(
-            render_request_prompt(&truncated)
-                .unwrap()
-                .contains("<think>\nUnfinished\n</think>")
+            prompt.contains(
+                "<|im_start|>user\nCheck<|im_end|>\n<|im_start|>user\nContinue<|im_end|>\n"
+            )
         );
     }
 

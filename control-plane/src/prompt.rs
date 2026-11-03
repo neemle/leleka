@@ -406,6 +406,90 @@ pub struct ChatInput<'a> {
     pub kwargs: Vec<(&'a str, Json)>,
 }
 
+/// `STRATA_KEEP_EMPTY_TURNS=1` renders completed empty assistant turns as before (`ChatTemplate.render`).
+fn keep_empty_turns() -> bool {
+    std::env::var_os("STRATA_KEEP_EMPTY_TURNS").is_some_and(|v| v == "1")
+}
+
+/// `serve/frontend.py` `_text_of`, as far as the emptiness test needs it: the text of a message's content, or the `TypeError`
+/// Python raises for a content it cannot iterate (a number or a boolean). A string is itself, a list joins the `text` of its text
+/// parts (type `text`, `input_text` or no type), an object is iterated by key (no part is a dict, so its text is empty).
+fn content_text(content: Option<&Json>) -> Result<String, String> {
+    match content {
+        None | Some(Json::Null) | Some(Json::Object(_)) => Ok(String::new()),
+        Some(Json::String(text)) => Ok(text.clone()),
+        Some(Json::Array(parts)) => {
+            let mut text = String::new();
+            for part in parts {
+                let Json::Object(_) = part else { continue };
+                let text_part = match part.get("type") {
+                    None | Some(Json::Null) => true,
+                    Some(Json::String(kind)) => kind == "text" || kind == "input_text",
+                    Some(_) => false,
+                };
+                if !text_part {
+                    continue;
+                }
+                match part.get("text") {
+                    None => {}
+                    Some(Json::String(piece)) => text.push_str(piece),
+                    Some(_) => {
+                        return Err("TypeError: sequence item: expected str instance".into());
+                    }
+                }
+            }
+            Ok(text)
+        }
+        Some(_) => Err("TypeError: object is not iterable".into()),
+    }
+}
+
+/// `serve/frontend.py` `_has_image`: a list content with an `image_url`, `input_image` or `image` part.
+fn content_has_image(content: Option<&Json>) -> bool {
+    let Some(Json::Array(parts)) = content else {
+        return false;
+    };
+    parts.iter().any(|part| {
+        matches!(part.get("type"), Some(Json::String(t)) if matches!(t.as_str(), "image_url" | "input_image" | "image"))
+    })
+}
+
+/// Python truthiness of a JSON value (`not m.get("tool_calls")`).
+fn truthy(value: Option<&Json>) -> bool {
+    match value {
+        None | Some(Json::Null) | Some(Json::Bool(false)) => false,
+        Some(Json::Bool(true)) => true,
+        Some(Json::Number(n)) => n.as_f64().is_none_or(|f| f != 0.0),
+        Some(Json::String(s)) => !s.is_empty(),
+        Some(Json::Array(items)) => !items.is_empty(),
+        Some(Json::Object(fields)) => !fields.is_empty(),
+    }
+}
+
+/// A completed empty assistant turn: an assistant message with no text (after `str.strip`), no picture and no tool calls.
+/// A reasoning content does not keep it.
+fn is_empty_assistant_turn(message: &Json) -> Result<bool, String> {
+    if !matches!(message.get("role"), Some(Json::String(role)) if role == "assistant") {
+        return Ok(false);
+    }
+    let content = message.get("content");
+    Ok(content_text(content)?.trim_matches(py_space).is_empty()
+        && !content_has_image(content)
+        && !truthy(message.get("tool_calls")))
+}
+
+/// `ChatTemplate.render` (serve/frontend.py, Strata 0.1.50, #843): "Do not use completed empty assistant turns as examples
+/// for the next reply. Keep the final message." The template sees the list without them; `STRATA_KEEP_EMPTY_TURNS=1` keeps them.
+fn without_empty_assistant_turns(messages: &[Json]) -> Result<Vec<Json>, String> {
+    let mut kept = Vec::with_capacity(messages.len());
+    for (index, message) in messages.iter().enumerate() {
+        if index + 1 == messages.len() || keep_empty_turns() || !is_empty_assistant_turn(message)? {
+            kept.push(message.clone());
+        }
+    }
+    Ok(kept)
+}
+
 pub struct Renderer {
     env: Environment<'static>,
 }
@@ -435,7 +519,8 @@ impl Renderer {
 
     pub fn render(&self, input: &ChatInput<'_>) -> Result<String, String> {
         let mut context: BTreeMap<&str, Value> = BTreeMap::new();
-        context.insert("messages", Value::from_serialize(input.messages));
+        let messages = without_empty_assistant_turns(input.messages)?;
+        context.insert("messages", Value::from_serialize(&messages));
         context.insert(
             "tools",
             input.tools.map_or(Value::from(()), Value::from_serialize),
@@ -506,6 +591,21 @@ pub struct Message<'a> {
 }
 
 impl<'a> Message<'a> {
+    /// A completed empty assistant turn (see [`without_empty_assistant_turns`]): no text after `str.strip`, no picture, and (the
+    /// typed messages carry none) no tool calls.
+    fn is_empty_assistant_turn(&self) -> bool {
+        if self.role != Role::Assistant {
+            return false;
+        }
+        match self.parts {
+            None => self.content.trim_matches(py_space).is_empty(),
+            Some(parts) => parts.iter().all(|part| match part {
+                Part::Text(text) => text.trim_matches(py_space).is_empty(),
+                Part::Image(_) => false,
+            }),
+        }
+    }
+
     pub fn text(role: Role, content: &'a str, reasoning: Option<&'a str>) -> Self {
         Self {
             role,
@@ -672,6 +772,18 @@ fn render_native(
     Ok(prompt)
 }
 
+/// The typed counterpart of [`without_empty_assistant_turns`].
+fn without_empty_turns<'a>(messages: &[Message<'a>]) -> Vec<Message<'a>> {
+    messages
+        .iter()
+        .enumerate()
+        .filter(|(index, message)| {
+            index + 1 == messages.len() || keep_empty_turns() || !message.is_empty_assistant_turn()
+        })
+        .map(|(_, message)| *message)
+        .collect()
+}
+
 /// [`render_with_tools`] and the sources of the pictures the prompt contains, in prompt order (`images_of`).
 pub fn render_with_images(
     messages: &[Message<'_>],
@@ -681,6 +793,10 @@ pub fn render_with_images(
     if messages.is_empty() {
         return Err("prompt needs a message".into());
     }
+    // The template never sees a completed empty assistant turn (`without_empty_assistant_turns`); the checks below and the native
+    // renderer work on the same list.
+    let kept = without_empty_turns(messages);
+    let messages = kept.as_slice();
     let first_non_system = messages
         .iter()
         .position(|message| !matches!(message.role, Role::System | Role::Developer))
@@ -970,7 +1086,7 @@ mod tests {
                 .map(chat_tool)
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap();
-            let native = render_native(&messages, effort, &chat_tools);
+            let native = render_native(&without_empty_turns(&messages), effort, &chat_tools);
             assert_eq!(
                 native,
                 reference,
@@ -1013,6 +1129,101 @@ mod tests {
         assert_eq!(
             render_with_tools(&messages, Effort::XHigh, &tools).unwrap(),
             case.rendered
+        );
+    }
+
+    /// Strata 0.1.50 `ChatTemplate.render` (#843): completed empty assistant turns are not rendered, the final message is kept
+    /// whatever it is, and a reasoning content does not keep a turn. The expectation is the unmodified `serve/frontend.py`'s
+    /// (`scripts/offline/diff_chat_template.py` runs the same comparison over thousands of generated conversations).
+    #[test]
+    fn completed_empty_assistant_turns_are_not_rendered() {
+        let head = "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n";
+        let user = |content| Json::object([("role", Json::str("user")), ("content", content)]);
+        let assistant = |content, extra: Vec<(&str, Json)>| {
+            let mut fields = vec![("role", Json::str("assistant")), ("content", content)];
+            fields.extend(extra);
+            Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+        };
+        let render = |messages: &[Json]| {
+            pinned()
+                .render(&ChatInput {
+                    messages,
+                    tools: None,
+                    add_generation_prompt: false,
+                    kwargs: vec![("reasoning_effort", Json::str("xhigh"))],
+                })
+                .unwrap()
+        };
+        let tail =
+            format!("{head}<|im_start|>user\nhi<|im_end|>\n<|im_start|>user\nagain<|im_end|>\n");
+        // null, empty, blank, text-less list content and a reasoning-only turn all vanish between the two user turns
+        for dropped in [
+            assistant(Json::Null, vec![]),
+            assistant(Json::str(""), vec![]),
+            assistant(Json::str(" \n\u{3000}"), vec![]),
+            assistant(Json::Array(vec![]), vec![]),
+            assistant(
+                Json::str(""),
+                vec![("reasoning_content", Json::str("thought"))],
+            ),
+            assistant(Json::str(""), vec![("tool_calls", Json::Array(vec![]))]),
+        ] {
+            let got = render(&[
+                user(Json::str("hi")),
+                dropped.clone(),
+                user(Json::str("again")),
+            ]);
+            assert_eq!(got, tail, "{dropped:?}");
+        }
+        // kept: a tool call, a picture, and the final message
+        let call = assistant(
+            Json::str(""),
+            vec![(
+                "tool_calls",
+                Json::Array(vec![Json::object([("name", Json::str("f"))])]),
+            )],
+        );
+        let got = render(&[user(Json::str("hi")), call, user(Json::str("again"))]);
+        assert_eq!(got.matches("<|im_start|>assistant").count(), 1, "{got}");
+        let picture = assistant(
+            Json::Array(vec![Json::object([("type", Json::str("image"))])]),
+            vec![],
+        );
+        let got = render(&[user(Json::str("hi")), picture, user(Json::str("again"))]);
+        assert!(got.contains("<|vision_start|>"), "{got}");
+        let got = render(&[user(Json::str("hi")), assistant(Json::Null, vec![])]);
+        assert_eq!(got.matches("<|im_start|>assistant").count(), 1, "{got}");
+        // a content Python cannot iterate fails the render instead of being dropped
+        let error = pinned().render(&ChatInput {
+            messages: &[
+                user(Json::str("hi")),
+                assistant(Json::Number(42.into()), vec![]),
+                user(Json::str("again")),
+            ],
+            tools: None,
+            add_generation_prompt: false,
+            kwargs: vec![],
+        });
+        assert!(error.is_err());
+        // the typed path takes the same turns out, native renderer included
+        let typed = |role, content| Message {
+            role,
+            content,
+            reasoning: Some("thought"),
+            parts: None,
+        };
+        let messages = [
+            typed(Role::User, "hi"),
+            typed(Role::Assistant, " "),
+            typed(Role::User, "again"),
+        ];
+        let native = render_with_tools(&messages, Effort::XHigh, &[]).unwrap();
+        assert_eq!(native, format!("{tail}<|im_start|>assistant\n<think>\n"));
+        assert_eq!(
+            render_via_template(&messages, Effort::XHigh, &[])
+                .unwrap()
+                .0,
+            native
         );
     }
 
