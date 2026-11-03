@@ -239,7 +239,7 @@ gate_profile() {
   if lf <docs/deploy.md | grep -q "$fmt"; then ok "docs/deploy.md names the profile GPU budget $fmt"; else bad "docs/deploy.md does not name the profile GPU budget $fmt (profile and docs disagree)"; fi
   chunk=$(sed -n 's/.*"prefill_capacity": *\([0-9]*\).*/\1/p' "$p")
   if lf <docs/deploy.md | grep -q "ships $chunk"; then ok "docs/deploy.md names the profile prefill chunk $chunk"; else bad "docs/deploy.md does not name the profile prefill chunk $chunk"; fi
-  if grep -q 'LELEKA_SM120_' crates/deploy/src/profile.rs && grep -q 'restricted to `LELEKA_ORIGINAL_SERVE_\*`' docs/deploy.md; then bad "docs/deploy.md section 4 says engine_env is restricted to LELEKA_ORIGINAL_SERVE_*; crates/deploy/src/profile.rs also admits LELEKA_SM120_* and LELEKA_CHAIN (stale text)"; else ok "docs/deploy.md and profile.rs agree on the admitted engine_env keys"; fi
+  if grep -q 'LELEKA_SM120_' crates/deploy/src/profile.rs && grep -q 'restricted to `LELEKA_ORIGINAL_SERVE_\*`)' docs/deploy.md; then bad "docs/deploy.md section 4 says engine_env is restricted to LELEKA_ORIGINAL_SERVE_*; crates/deploy/src/profile.rs also admits LELEKA_SM120_* and LELEKA_CHAIN (stale text)"; else ok "docs/deploy.md and profile.rs agree on the admitted engine_env keys"; fi
   if grep -q 'weighted decode 129-130 tok/s' "$p"; then bad "the profile description still quotes 129-130 tok/s (real Codex sessions of 2026-10-17, older code); the release notes quote the paired 245k series. Reword or date it"; else ok "the profile description quotes no stale speed"; fi
 }
 
