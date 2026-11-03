@@ -2,7 +2,7 @@
 """Prefetch lead-time probe for the in-GPU preparation scheduler (candidate C of the single-copy study).
 
 Input: the routing dump of a decode run (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING=FILE`, written by `single-copy-ab.sh PHASES=route`): records of
-(layer i32, k i32, k expert ids i32, k weights f32), k = 8. A decode window is a batch of T rows (the verified draft tokens); the engine calls the
+(layer i32, k i32, k expert ids i32, k weights f32), k = 10. A decode window is a batch of T rows (the verified draft tokens); the engine calls the
 router layer by layer and writes T records per layer, so one window is: for layer 0..47: T records. A window starts when the layer number drops.
 
 Question answered: at the START of a window (when the previous window's routing is known) and at the moment layer L-1 of the CURRENT window has been routed, how many of the
@@ -26,7 +26,7 @@ usage: routing-lead.py ROUTING.bin [--window-ms 11.0] [--profile expert-profile.
 """
 import struct, sys, collections, random
 
-K = 8
+K = 10   # TOP_K of the Original serve path
 
 
 def records(path):
@@ -162,7 +162,7 @@ def selftest():
             for layer in range(48):
                 for _r in range(t):
                     ids = rnd.sample(range(512), K)
-                    f.write(struct.pack("<ii", layer, K) + struct.pack("<8i", *ids) + struct.pack("<8f", *([0.125] * 8)))
+                    f.write(struct.pack("<ii", layer, K) + struct.pack("<10i", *ids) + struct.pack("<10f", *([0.1] * 10)))
     w = windows(path)
     assert len(w) == 60 and all(len(x) == 48 for x in w), (len(w), [len(x) for x in w[:3]])
     analyse(w, 11.0)
