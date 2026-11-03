@@ -20,6 +20,11 @@ section 3) and `--fast` on Windows, with the remaining debt reported by name. `-
 this laptop does not have (numpy, Docker, cmake, musl-gcc); those are listed as SKIPPED with what to install. A green run proves the product compiles, links, and passes its CPU-side tests; it does not prove
 any GPU kernel, model quality or speed (section 6).
 
+**Follow-up (branch `claude/ci-audit2`, section 3.4).** The steps skipped for lack of Docker or tools were then run inside containers on the
+laptop (Docker Desktop started for the purpose and stopped afterwards). That found what the first pass could not see: on a real Linux checkout
+**every workflow job died at its first step** (`scripts/install-pinned-rustup.sh: Permission denied`, the executable bit was lost in the 2026-10-14
+import), and the **static musl CLI did not compile** (`MADV_COLLAPSE`). Both are fixed on that branch.
+
 ## 1. Can the workflows run for this repository?
 
 | Question | Answer and evidence |
@@ -100,7 +105,7 @@ two builds sharing the CPU.
 | `check-local.sh --product` | WSL-ns | **PASS** 541 s | coverage gate, PTX LF check, build, six release binaries, `cargo check` of the CUDA crates, 2250 tests passed / 0 failed / 170 ignored, fmt and Clippy hard gates; 4 debt warnings (the two host-dependent deploy tests, rustfmt of 5 crates, Clippy of `leleka-cuda-driver` and `leleka-runtime`) |
 | `check-local.sh --full` (`STRICT_DEBT=0`) | WSL-ns | PASS up to the Python tests, then FAIL-ENV 227 s | stops at `test-keyless-routing.py`: `python3-numpy` is not installed in this WSL (the workflow installs it). Everything before it passed: fast path, type-check, shim, `py_compile`, 12 of 13 Python test scripts |
 | the rest of `--full`: control-plane format / Clippy `--no-deps` / tests (416) / replay | WSL-ns | PASS | 4 s / 9 s / 278 s / 81 s |
-| the rest of `--full`: `test-cuda-driver-bootstrap.sh`, `test-cuda-fixed-ptx.sh` | WSL | SKIPPED | the Docker daemon is not running (Docker Desktop stopped); starting it is a system change. `test-cuda-fixed-ptx.sh` also downloads ptxas (26.7 MB) and nvdisasm (4.1 MB) from `developer.download.nvidia.com`, which I did not do without the owner's go-ahead. Its offline half (source dataflow assertions on `matvec.ptx`) PASS |
+| the rest of `--full`: `test-cuda-driver-bootstrap.sh`, `test-cuda-fixed-ptx.sh` | WSL | SKIPPED (run in section 3.4) | the Docker daemon is not running (Docker Desktop stopped); starting it is a system change. `test-cuda-fixed-ptx.sh` also downloads ptxas (26.7 MB) and nvdisasm (4.1 MB) from `developer.download.nvidia.com`, which I did not do without the owner's go-ahead. Its offline half (source dataflow assertions on `matvec.ptx`) PASS |
 | the rest of `--full`: `cuda-stubs/check-cu.py` | | SKIPPED | `clang++` not installed (the script skips itself) |
 | the rest of `--full`: `build-cpu.sh` | WSL | FAIL-ENV | "CMake 3.24 or newer is required"; `cmake` is not installed on either side |
 | `STRICT_DEBT=1 check-local.sh --fast` | WSL-ns | FAIL 131 s, as designed | first debt: rustfmt of `leleka-model-format` |
@@ -129,6 +134,37 @@ The rebase brought a new workspace member and new code, and the gates found prob
 | `desktop.yml` Lints (`--no-deps`) / control-plane format and Clippy | WSL-ns | **PASS** 12 s / 10 s | |
 | `cargo test` control-plane (425) / desktop-core (161) | WSL-ns | **PASS** 267 s / 46 s | |
 | `cargo build --locked`, release `leleka`, `check-local.sh --fast`, coverage gate, format hard gates | Win | **PASS** 102 s / 25 s / 204 s / 0 s / 1 s | |
+
+### 3.4 The Docker- and tool-dependent steps, run in containers (branch `claude/ci-audit2`, base `main` at `55562fff7`)
+
+How: Docker Desktop 4.42.1 (engine 28.2.2) on the laptop; a builder image `leleka-ci-audit2-builder` made from the CI's own pinned Ubuntu base
+(`ubuntu@sha256:f610ab94...`) with the packages the workflows `apt-get install` (build-essential, cmake, ninja, clang, musl-tools, python3-numpy,
+docker CLI and buildx, systemd), rustup 1.29.0 and Rust 1.99.0 with the musl target. The source was a `git -c core.autocrlf=false archive` of the
+branch in a Docker volume (a real Linux filesystem with the git modes of the index, which is what a runner checkout is; the Windows and `/mnt/c`
+runs of section 3.1 show every file as executable and could not see the mode problem). The host's Docker socket was mounted so the scripts that
+call `docker` ran as they do on a runner. The musl build used a bind-mounted `CARGO_TARGET_DIR` inside the worktree (`target/musl-ci`).
+Nothing was installed on Windows or in the Ubuntu WSL distro. Logs: `artifacts/ci-audit2/` in the worktree (ignored by Git).
+
+| Step | Result | Notes |
+| --- | --- | --- |
+| any workflow job's first step, `scripts/install-pinned-rustup.sh`, and `scripts/test-cuda-fixed-ptx.sh` / `test-cuda-driver-bootstrap.sh` / `build-cpu.sh`, run by path from a git checkout | **FAIL, fixed** | `Permission denied`: the 2026-10-14 import commit `7f896a8bb` changed 100755 to 100644 on 16 scripts. Modes restored (`engine/strata` untouched) |
+| `scripts/test-cuda-fixed-ptx.sh` (verify job; pinned ptxas/nvdisasm in a GPU-less container) | **FAIL, fixed, PASS** 24 s | asserted the CUDA 13.0 pins; the lock moved to 13.2.2 on 2026-10-14. Pins updated to 13.2.86 from the official manifest (checked against the lock's `manifest_sha256`); the SASS dataflow assertions hold for the new ptxas |
+| `scripts/test-cuda-driver-bootstrap.sh` | **FAIL** (stale), now debt in `--full` | builds a synthetic workspace of `crates/cuda-driver` alone; the crate gained path dependencies (`leleka-context`, `-model-format`, `-experimental-ref`) so `cargo metadata` fails, and the script also runs `cargo fmt --check` and Clippy `-D warnings` on the crate (finding 9). The same mock-ELF gates run on the real tree in the next row |
+| `scripts/linux-tests/run.sh` (the `port-linux-tests` job) | **PASS** 441 s | `leleka-cuda-driver` 437 passed / 104 ignored, `leleka-runtime` 631 / 60, `leleka-native-cpu-expert` 30 / 4; 0 failed |
+| `scripts/linux-tests/run.sh --mocks` (fake `libcuda.so.1` protocol gates) | **FAIL, fixed, PASS** | the fake lacked `cuStreamSynchronize`, which `Driver::load` now resolves eagerly (load-only stub added to `mock_cuda.c`); `port.yml` now runs the gates |
+| musl static CLI build (`control-plane`, `--release --target x86_64-unknown-linux-musl`) | **FAIL, fixed, PASS** 353 s | `leleka-model-format` used `libc::MADV_COLLAPSE`, which libc 0.2.190 does not define for musl; spelled out locally (25, glibc's value). ELF: no `INTERP`, no `NEEDED`; `strata-next 0.1.0`, sha256 `f6d6cb85ad1a26d8cec804e3dd8eb1ad0b20f8c4b1d422bc366b7583c838d875` |
+| `linux-static-cli`: 29 `smoke-*.py` against that binary | 26 PASS, **3 FAIL** | `smoke-messages` (finding 3, now confirmed on a clean filesystem); `smoke-mtp-pack` (finding 14); `smoke-systemd-manager` (finding 15). `smoke-service-unit` needs `systemd-analyze`, added to that job's apt list |
+| `linux-static-cli`: embedded CPU worker packaging, controller deployment, runtime image build and probe | **PASS** | `build-linux-package.py --cpu-fixture`, `smoke-embedded-engine`, `smoke-controller-deployment`, `build-runtime-image.py --cpu-fixture`, `smoke-runtime-image`; the owned fixture image is removed. Needs BuildKit: Ubuntu's `docker.io` has no `buildx`, and `COPY --chmod` fails on the legacy builder, so `docker-buildx` is added to that job's apt list |
+| `linux-cli-container` (`deploy/Dockerfile.static-cli` build, `smoke-cli-container.py`) | **FAIL, fixed, PASS** 118 s | the Dockerfile added the musl target before copying `rust-toolchain.toml`; the floating `rust:1.99` tag is 1.99.1 and the pin is 1.99.0, so the target went to the wrong toolchain ("can't find crate for `core`"). Now after the COPY. "CLI OCI passed: actual image, exact upstream license, no embedded engine/model, non-root read-only health200/ready503, graceful stop" |
+| `build-cpu.sh` (cmake, 16 ctest targets) | **PASS** 150 s | 16/16 |
+| `scripts/cuda-stubs/check-cu.py` (clang) | **FAIL (advisory), partly fixed** | on glibc/libstdc++ all 104 files failed on name clashes with libm (1236 errors); stub definitions skipped under `__GLIBC__`, a missing include directory for `s26_tsum.cuh` added, and `check-local.sh` now runs the C++-only `--plain` pass off macOS: 101/104 pass. The 3 failures are `static_assert(sizeof(FusedGrArgs)==112)` / `GrMulti==912` in `chain_window.cu`, `mtp_original_full_fused_gr.cu`, `mtp_original_scalar_gr.cu`: the stub types give 168 / 1360, so either the stub types differ from the CUDA ones or the ABI drifted; not resolved here. Clang's CUDA frontend mode passes 22/104 on Linux (it needs macOS-only stub overloads) |
+| `check-local.sh --full` (CI `verify` job environment, includes `test-keyless-routing.py` with numpy) | **PASS** 437 s | exit 0: fast path, type-check, shim, 13 Python test scripts (146 unittest cases), Linux-only block, control-plane gates, replay, `build-cpu.sh`; 1402 Rust tests passed, 104 ignored; reported debt: `literal_port` (4), rustfmt/Clippy debt, `test-cuda-driver-bootstrap.sh`, the 3 stub files |
+| `port.yml` port-oracles: live differentials against the unmodified Python (numpy 2.5.4, PyYAML 6.0.3, tqdm 4.70.1, Jinja2 3.1.6, regex 2026.9.10; llama.cpp `gguf-py` at the pinned commit) | **4 PASS, 3 FAIL** | PASS: `tokenizer` (14,456,832 pre-tokenizer strings, 0 real mismatches), `dequant` (69 fixtures, 23 types, bit-exact), `tools` (5 tools byte-identical), `mtp_fetch` (10 scenarios). **FAIL**: `native_pack` 60 of 2755 cases, `gguf_header` 188 of 400, `chat_template` 136 of 3000 (finding 16) |
+| `desktop.yml` with .NET 10.0.403 | **PASS** 91 s | `dotnet restore --locked-mode`, build (0 warnings, 0 errors), `--self-check` (C# to gRPC to the Rust node), `reconnect.py`, `lifecycle.py`; the two macOS-only SSH tests do not apply |
+| workflow YAML parse, `test-gitea-release.py` (26 tests) after the edits | **PASS** | |
+| `hosted-cuda-package` (manual dispatch) | SKIPPED | builds the Original engine with a downloaded CUDA 13 toolkit (several GB, hours of compile) on an isolated CPU runner; no model or GPU is needed but it is a release build, not a check |
+| `keyless-cuda`, `static-cuda-package` (manual dispatch) | SKIPPED | need the self-hosted GPU runner |
+| `release-cli` publish, `linux-static-cli` publish | SKIPPED | publish through the Gitea API with a token; the build and verify steps before them are the rows above |
 
 ## 4. Findings, ranked
 
@@ -179,6 +215,23 @@ The rebase brought a new workspace member and new code, and the gates found prob
     job fails if a CR is found in a sealed PTX.
 13. **No timing or stability data**: nothing here is flaky-tested; each step was run once (twice for the fixed ones).
 
+14. **`smoke-mtp-pack.py` is stale after the upstream sync.** It discovers the MTP tensor names with a regex over
+    `engine/strata/src/core/mtp.cpp`; in engine 0.1.50 that file lists them in a `required[]` array and reads them through `wq(...)`, so
+    `self_attn.q_proj.weight` is not generated and `assert bad_index != good_index` fails. Needs the owner of the native MTP bootstrap.
+15. **`deploy/Dockerfile.systemd-smoke` pins apt package versions that no longer exist** (`systemd=255.4-1ubuntu8.17`,
+    `ca-certificates=20260601~24.04.1`; apt answers "Version ... was not found"), so `smoke-systemd-manager.py` cannot build its image. Version pins
+    rot against a rolling archive; use a snapshot mirror or drop the version pins and keep the base-image digest.
+16. **The offline-port differentials against the updated Original fail in three places**: `native_pack` (60 cases: `f16_nan` inputs and
+    `IQ3_XXS`/`IQ4_XS` PLE tensors differ), `gguf_header` (188 cases: GGUF tensor types 144 to 146 are "unsupported" in the Rust indexer) and
+    `chat_template` (136 cases: for example an assistant message with `content: null` renders as an extra empty assistant turn in Rust). The four
+    that pass (tokenizer, dequant, tools, mtp_fetch) are bit-exact or byte-identical. These look like the Rust ports not yet re-synced to engine 0.1.50
+    (`docs/offline-port.md`); the chat-template cases touch prompt bytes, so they deserve an owner's look before the next quality run.
+17. **Every workflow job failed at the first script on a real Linux checkout** (mode loss, see section 3.4) and **the static musl CLI did not
+    compile** since the huge-page work (2026-11-01), so `linux-static-cli`, `release-cli` and `linux-cli-container` were red as well. Fixed.
+18. **Docker Desktop on this laptop could not start**: `%LOCALAPPDATA%\Docker\run\dockerInference` was a stale 0-byte socket file from 2025-06-20 that
+    nothing (Docker, `del`, `icacls`) could remove ("The file cannot be accessed by the system", error 1920). The directory `run` was renamed to
+    `run.stale-before-ci-audit-20260625`, Docker created a fresh one; the renamed directory can be deleted.
+
 ## 5. What changed on this branch
 
 Commit "ci: build and test what ships ..." (CI and repairs):
@@ -212,6 +265,17 @@ are formatting, a type alias, a function moved above a test module, a test-only 
 identity cast, `chunks_exact(2)` to `as_chunks::<2>()` in a console-text decoder, and a removed unused `mut`. Release builds were
 re-run after them; bitwise identity of engine output is unaffected because no engine code path changed semantically.
 
+Branch `claude/ci-audit2` (follow-up, on `main` at `55562fff7`):
+
+* "scripts: restore the executable bit ..." (16 scripts, modes only).
+* "ci: repairs found by running the Docker- and tool-dependent steps in containers": `scripts/test-cuda-fixed-ptx.sh` pins (13.2.86),
+  `MADV_COLLAPSE` spelled out in `crates/model-format/src/huge_pages.rs` (value 25, as in glibc's libc; musl has none), the
+  `deploy/Dockerfile.static-cli` toolchain order, `mock_cuda.c` load-only `cuStreamSynchronize`, `port.yml` runs `run.sh --mocks`, the
+  `scripts/cuda-stubs` glibc fixes with `check-local.sh` using `--plain` off macOS, and `test-cuda-driver-bootstrap.sh` as debt in `--full`.
+* The documentation commit: this section, 3.4, findings 14 to 18, and `docker-buildx systemd` in the apt list of `linux-static-cli`.
+
+No kernel, `.cu`/`.ptx` content or engine numerics changed. The only edit to compiled engine-side code is the local `MADV_COLLAPSE` constant.
+
 ## 6. What CI cannot prove (and where the evidence is)
 
 | Not proved by any CI step | Evidence that exists, and where |
@@ -232,10 +296,11 @@ re-run after them; bitwise identity of engine output is unaffected because no en
 
 * **Check the Actions tab on the Gitea repository** (section 1) and register a runner with the `ubuntu-latest` label that has Docker,
   root in the job and network access if none exists; the three GPU jobs need the `strata-gpu` runner.
-* In WSL for local runs of everything: `sudo apt install python3-numpy cmake musl-tools clang` (numpy: five more smoke scripts and
-  `test-keyless-routing`; cmake: `build-cpu.sh`; musl-tools: the static CLI; clang: the CUDA stub syntax check). `dotnet` SDK 10 for the
-  desktop app. Start Docker Desktop (or use the Linux Docker on the server) for `test-cuda-driver-bootstrap.sh`, `test-cuda-fixed-ptx.sh`
-  and the container smokes. I installed none of these.
+* Local runs of everything no longer need host installs: the container recipe of section 3.4 reproduces the CI environment (the Dockerfile is
+  not committed; it is `ubuntu@sha256:f610ab94...` plus the apt lists of the workflows, `scripts/install-pinned-rustup.sh`, `docker-buildx`,
+  `systemd`). On the server, `scripts/check-local.sh` runs natively with those packages and Docker.
+* Decide on findings 14, 15 and 16 (stale MTP smoke, rotting apt pins, the three live differentials) and on the three
+  `static_assert` ABI failures of the stub check (section 3.4).
 * Decide on finding 3 (error `tool_result` key order in Messages prompts), finding 4 (re-sync of the experimental CUDA ports), finding 7
   (per-test `nvidia-smi` stand-ins), and whether to `git rm` the two stale lock files.
 * Merge: `claude/ci-audit` (5 commits on top of `44fb442f5`) merges cleanly into `main` at `1cebffd58` (`git merge-tree`); it adds a new
