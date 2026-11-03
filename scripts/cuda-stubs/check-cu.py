@@ -17,6 +17,7 @@ SRC = os.path.join(ROOT, 'crates', 'cuda-driver', 'src')
 INCLUDES = [
     STUBS,
     os.path.join(ROOT, 'engine', 'strata', 'include'),
+    os.path.join(ROOT, 'engine', 'strata', 'src', 'kernels', 'cuda'),  # sm120_iq_prefix.cuh includes "s26_tsum.cuh" from the Original
     os.path.join(ROOT, 'engine', 'strata', 'third_party', 'ggml'),
     os.path.join(SRC, 'third_party', 'llamacpp', 'ggml-cuda'),
     os.path.join(SRC, 'third_party', 'llamacpp', 'ggml-include'),

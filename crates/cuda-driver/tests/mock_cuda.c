@@ -169,6 +169,13 @@ CUresult cuMemsetD8_v2(CUdeviceptr destination,unsigned char value,size_t bytes)
     return 1;
 }
 
+/* Driver::load now resolves cuStreamSynchronize eagerly (the stream wait of the chained launches). Same load-only policy as above:
+   the synthetic harness never creates a stream. */
+CUresult cuStreamSynchronize(void *stream) {
+    (void)stream;
+    return 1;
+}
+
 /* Independent fixed vector ABI fixture. Arithmetic here is a CPU reference;
    it neither interprets nor executes PTX. */
 static int exact_image(const char *ptx,int matvec) {

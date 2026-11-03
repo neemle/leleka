@@ -342,7 +342,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install musl toolchain
-        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy docker.io
+        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy docker.io docker-buildx systemd
       - name: Install pinned Rust and target
         run: |
           scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl

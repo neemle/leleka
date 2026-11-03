@@ -20,21 +20,21 @@ import hashlib, json, pathlib, re, sys, tarfile, urllib.request
 root, work = map(pathlib.Path, sys.argv[1:])
 lock = json.loads((root/'deploy/cuda-toolkit.lock.json').read_text())
 component = next(row for row in lock['components'] if row['component'] == 'cuda_nvcc')
-expected = '48e35be3cfbf4b4fbc16828eaec8a7048ee789403049dc409f7b643d6259cf7a'
-assert component['version']=='13.0.88' and component['sha256']==expected
-assert component['relative_path']=='cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-13.0.88-archive.tar.xz'
-assert int(component['size'])==26657716
+expected = 'b04e5ca5b41f8b5629ce5f16930920e6af437f32c9777fcb67e0361f732b6f43'
+assert component['version']=='13.2.86' and component['sha256']==expected
+assert component['relative_path']=='cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-13.2.86-archive.tar.xz'
+assert int(component['size'])==31085360
 manifest_url=lock['manifest_url']
 with urllib.request.urlopen(manifest_url,timeout=60) as response:
     manifest=response.read(1_000_000)
 assert hashlib.sha256(manifest).hexdigest()==lock['manifest_sha256']
 entry=json.loads(manifest)['cuda_nvdisasm'];row=entry['linux-x86_64']
-expected_disasm='0541e0230f724a43d67288ef882c63351d0c302bf567591b7620d40f93c2c93c'
-assert entry['version']=='13.0.85' and row['sha256']==expected_disasm
-assert row['relative_path']=='cuda_nvdisasm/linux-x86_64/cuda_nvdisasm-linux-x86_64-13.0.85-archive.tar.xz'
-assert int(row['size'])==4129456
+expected_disasm='a920f95954b031c2437b0888e92e0d52f78ee84bf83ac47cfa9e28cb3de7a69c'
+assert entry['version']=='13.2.86' and row['sha256']==expected_disasm
+assert row['relative_path']=='cuda_nvdisasm/linux-x86_64/cuda_nvdisasm-linux-x86_64-13.2.86-archive.tar.xz'
+assert int(row['size'])==4282328
 print('Official manifest URL/SHA256:',manifest_url,lock['manifest_sha256'])
-for name,part,size,digest in [('ptxas',component,26657716,expected),('nvdisasm',row,4129456,expected_disasm)]:
+for name,part,size,digest in [('ptxas',component,31085360,expected),('nvdisasm',row,4282328,expected_disasm)]:
     url='https://developer.download.nvidia.com/compute/cuda/redist/'+part['relative_path']
     with urllib.request.urlopen(url,timeout=60) as response:data=response.read(size+1)
     assert len(data)==size and hashlib.sha256(data).hexdigest()==digest
