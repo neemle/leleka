@@ -34,14 +34,26 @@ def ids_file(path):
 
 
 class Engine:
-    def __init__(self, out, prefill, extra, engine, env_extra):
+    def __init__(self, out, prefill, extra, engine, env_extra, kind="vanilla", ple="gguf"):
         self.out = out
-        cmd = [engine, "--serve", "--pack", PACK, "--native", SHARDS % 1, "--ple-gguf", SHARDS % 2, "--expert-profile", PROFILE,
-               "--expert-cache", "auto", "--prefill", prefill, "--spec", "4", "--spec-min-p", "0.5", "--mtp", MTP,
-               "--max-context", "262144", "--kv", "int8", "--ple-io", "ram", "--kv-resident", "32768",
-               # the checkpoint of the last turn boundary is the only cache: one slot, no periodic checkpoints, no parked conversations
-               "--prompt-cache", "1", "--prompt-cache-every", "0", "--prompt-cache-root", "0", "--conversation-cache-mib", "0",
-               "--short-read", "1024"] + list(extra)
+        if kind == "old":
+            # the reference build of the earlier gate (docs/quality-gate.md): Strata engine 0.1.35 + local patches, static tier, 2048 per-layer slots from the placeholder
+            # profile, the flags of scripts/quality/q-common.sh orig_serve; PLE from the GGUF shard 2 (--ple gguf) or from the KAR archive file, level 2 (--ple kar)
+            assets = "/home/para/work/leleka/models/leleka-gates/assets"
+            cmd = [engine, "--pack", assets + "/data/iq3_s", "--native", SHARDS % 1, "--ple-gguf", SHARDS % 2, "--serve", "--mtp", assets + "/data/mtp-rt", "--kv", "int8",
+                   "--spec", "4", "--suffix-draft", "3", "--spec-min-p", "0.5", "--expert-profile", os.path.expanduser("~/work/gpu-runs/baseline/profile.bin"),
+                   "--pcie-frac", "0.55", "--prefill", "8192" if prefill == "auto" else prefill, "--max-context", "262144", "--kv-resident", "20480",
+                   "--prompt-cache", "1", "--prompt-cache-every", "0", "--prompt-cache-root", "0", "--short-read", "1024", "--expert-cache", "2048",
+                   "--expert-cache-per-layer", "--adapt-every", "0"] + list(extra)
+            if ple == "kar":
+                cmd += ["--ple-kar", assets + "/qwen-iq3-s-l2-v4.kar", "--ple-kar-level", "2"]
+        else:
+            cmd = [engine, "--serve", "--pack", PACK, "--native", SHARDS % 1, "--ple-gguf", SHARDS % 2, "--expert-profile", PROFILE,
+                   "--expert-cache", "auto", "--prefill", prefill, "--spec", "4", "--spec-min-p", "0.5", "--mtp", MTP,
+                   "--max-context", "262144", "--kv", "int8", "--ple-io", "ram", "--kv-resident", "32768",
+                   # the checkpoint of the last turn boundary is the only cache: one slot, no periodic checkpoints, no parked conversations
+                   "--prompt-cache", "1", "--prompt-cache-every", "0", "--prompt-cache-root", "0", "--conversation-cache-mib", "0",
+                   "--short-read", "1024"] + list(extra)
         self.cmd = cmd
         env = dict(os.environ)
         env.update({"STRATA_ROUTE_TAIL_SKIP": "0", "STRATA_PREFILL_CPU_SHARE": "0", "STRATA_LOGPOS": os.path.join(out, "logpos"),
@@ -142,6 +154,8 @@ def main():
     ap.add_argument("--ks", default="5,4,3,2,1")
     ap.add_argument("--max-new", type=int, default=300)
     ap.add_argument("--engine", default=ENGINE)
+    ap.add_argument("--kind", default="vanilla", choices=["vanilla", "old"])
+    ap.add_argument("--ple", default="gguf", choices=["gguf", "kar"])
     ap.add_argument("--extra-flag", action="append", default=[])
     ap.add_argument("--env", action="append", default=[], help="KEY=VALUE for the engine")
     a = ap.parse_args()
@@ -149,7 +163,10 @@ def main():
     ks = [int(x) for x in a.ks.split(",")]
     sources = [s for s in a.sources.split(",") if s]
     prompts = {k: ids_file(os.path.join(a.data, f"p{k}.ids")) for k in ks}
-    eng = Engine(a.out, a.prefill, a.extra_flag, a.engine, dict(e.split("=", 1) for e in a.env))
+    engine = a.engine
+    if a.kind == "old" and engine == ENGINE:
+        engine = "/home/para/work/leleka/models/leleka-gates/stra169-ladder/build-sm120/strata"
+    eng = Engine(a.out, a.prefill, a.extra_flag, engine, dict(e.split("=", 1) for e in a.env), a.kind, a.ple)
     plan = {"tag": a.tag, "cmd": eng.cmd, "requests": []}
     logpos = os.path.join(a.out, "logpos")
 

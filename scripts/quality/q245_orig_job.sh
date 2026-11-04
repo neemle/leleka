@@ -29,14 +29,15 @@ avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); echo "MemAva
 [ "$avail" -ge 90 ] || { echo "abort: MemAvailable $avail GiB < 90 (is the holder gone?)"; exit 4; }
 for tool in q245_orig.py q_lib.py; do [ -r "$Q/tools/$tool" ] || { echo "missing $Q/tools/$tool"; exit 3; }; done
 # frozen inputs that exist before the Original ran: prompts and the port's recorded replies
-( cd "$Q/inputs/data" && sha256sum --quiet -c <(sha256sum p?.ids r_port?.ids meta.json) ) || exit 3
+DATA=${Q_DATA:-$Q/inputs/data}
+if [ -n "${Q_MANIFEST:-}" ]; then ( cd / && sha256sum --quiet -c "$Q_MANIFEST" ) || { echo "inputs differ from $Q_MANIFEST"; exit 3; }; fi
 IFS=';' read -ra SPECS <<< "$Q_RUNS"
 for spec in "${SPECS[@]}"; do
   tag=${spec%%|*}; flags=${spec#*|}
   d=$Q/runs/orig-$tag; mkdir -p "$d"
   { date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version,power.limit --format=csv,noheader; sha256sum ~/.local/share/strata/components/engine/0.1.50-linux-x86_64-cuda-cuda13/strata; free -g | sed -n 2p; } > "$d/header.txt"
   notes "original process $tag: $flags"
-  python3 -I "$Q/tools/q245_orig.py" --data "$Q/inputs/data" --out "$d" --tag "$tag" $flags > "$d/driver.out" 2>&1; rc=$?
+  python3 -I "$Q/tools/q245_orig.py" --data "$DATA" --out "$d" --tag "$tag" $flags > "$d/driver.out" 2>&1; rc=$?
   notes "original process $tag ended rc=$rc ($d)"
   tail -3 "$d/driver.out" | cut -c1-200
   sleep 20

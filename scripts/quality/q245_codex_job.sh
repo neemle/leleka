@@ -73,7 +73,8 @@ export LD_LIBRARY_PATH=$CUBLAS:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PAT
 { date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version,power.limit --format=csv,noheader; free -g | sed -n 2p; uptime; $CODEX --version; sha256sum "$CODEX" "$PAD"; } | tee "$RUN/host.txt"
 
 smoke_check() {  # same arguments as run_cells: one smoke-mini cell; the first request must carry the pad (>= 120k input tokens)
-  local arm=$1 var=$2 url=$3 model=$4 elog=$5 key=$6 CELL=$RUN/$arm/smoke-mini-r0 n
+  local arm=$1 var=$2 url=$3 model=$4 elog=$5 key=$6 n
+  CELL=$RUN/$arm/smoke-mini-r0
   mkdir -p "$RUN/$arm"
   E2E_API_KEY=${key:-none} CLD_CODEX=$CODEX timeout 1500 python3 -I "$Q/codex/delta/cell.py" --cell-dir "$CELL" --variant "$var" --task smoke-mini --rep 0     --tasks-root "$TASKS_ROOT" --upstream "$url" --upstream-model "$model" --codex-bin "$CODEX" --wall-limit 900 --max-rounds 60     --engine-log "$elog" --active-dir "$RUN/active-$arm" --agents-md "$PAD" --config-extra "$CONFIG_EXTRA" >"$CELL.out" 2>&1
   n=$(python3 -I -c "
@@ -128,7 +129,7 @@ if [ "$MODE" = ours ]; then
   timeout 3000 "$BIN/leleka" up --mode none $COMMON >"$RUN/up-prepare.txt" 2>&1; log "up --mode none rc=$?"
   [ -f "$ST/leleka.json" ] || { echo "up did not prepare the state"; tail -20 "$RUN/up-prepare.txt"; exit 6; }
   for ARM in ${QC_ARMS:-reply off}; do
-    FLAGS=""; [ "$ARM" = off ] && FLAGS="--prefix-cache-tail off"
+    FLAGS=""   # `leleka up` has no --prefix-cache-tail flag: the off arm switches the tail with `leleka reconfigure` once the engine is up (below)
     CAPENV=""; [ "${QC_CAPTURE:-0}" = 1 ] && [ "$ARM" = reply ] && { mkdir -p "$RUN/capture-$ARM"; CAPENV="$RUN/capture-$ARM"; }
     ST_ARM=$RUN/$ARM; mkdir -p "$ST_ARM/stack"
     log "arm $ARM: leleka up --foreground $FLAGS capture=[$CAPENV]"
@@ -143,6 +144,10 @@ if [ "$MODE" = ours ]; then
     done
     if [ $ready != 1 ]; then log "arm $ARM NOT READY after $(( $(date +%s) - t0 )) s"; tail -20 "$ST_ARM/stack/up-foreground.txt" | cut -c1-240; stop_stack; continue; fi
     log "arm $ARM ready after $(( $(date +%s) - t0 )) s"
+    if [ "$ARM" = off ]; then
+      "$PFX/bin/leleka" reconfigure --state-dir "$ST" --prefix-cache-tail off >"$ST_ARM/stack/reconfigure.txt" 2>&1; log "arm off: reconfigure --prefix-cache-tail off rc=$?"
+      cat "$ST_ARM/stack/reconfigure.txt" | head -5 | cut -c1-200
+    fi
     "$PFX/bin/leleka" status --state-dir "$ST" >"$ST_ARM/stack/status.txt" 2>&1; "$PFX/bin/leleka" status --state-dir "$ST" --json >"$ST_ARM/stack/status.json" 2>&1
     "$PFX/bin/leleka" verify --quick --state-dir "$ST" --assets "$AS" >"$ST_ARM/stack/verify-quick.txt" 2>&1
     grep -iE "tail|prefix" "$ST_ARM/stack/status.txt" | head -5 | cut -c1-200

@@ -4,7 +4,8 @@
 # Copy of the shape of windowpolicy-id.sh (docs/experiments/window-policy-5090.md): shipped `rtx5090-32g` engine environment, adaptive window, adaptive tier,
 # upstream ranked expert profile, seed OFF, PCIe share 0.45, prefix cache 6144 MiB with the tail mode of the arm.
 #   Q_LABEL      run name (output $Q/runs/$Q_LABEL/port.full)                 (required)
-#   Q_CAP        capture dir name under $Q/inputs/data (cap-<name>)           (required)
+#   Q_CAP        capture dir name under $Q/inputs/$Q_DATA (cap-<name>)        (required)
+#   Q_DATA       data dir under $Q/inputs (default data; data-s3 = the Codex rounds)   Q_MANIFEST  its manifest (default $Q/inputs/MANIFEST.sha256)
 #   Q_ARMS       LELEKA_REPLAY_ARMS, label=mode,...; the literal @PF@ expands to the production arm flags   (required)
 #   Q_PREFIX_MIB prefix cache budget (default 6144; `none`: no prefix cache, every request prefills cold)
 #   Q_ENV        extra KEY=VALUE words for the process (override the defaults below)
@@ -19,7 +20,7 @@ BIN=${Q_BIN:-$Q/bin/rt-q245}
 PREFIX=${Q_PREFIX_MIB:-6144}
 O=$Q/runs/$LABEL
 mkdir -p "$O"
-( cd / && sha256sum --quiet -c "$Q/inputs/MANIFEST.sha256" ) || { echo "q245: MANIFEST.sha256 check failed" >&2; exit 3; }
+( cd / && sha256sum --quiet -c "${Q_MANIFEST:-$Q/inputs/MANIFEST.sha256}" ) || { echo "q245: MANIFEST.sha256 check failed" >&2; exit 3; }
 [ -x "$BIN" ] || { echo "missing $BIN" >&2; exit 3; }
 PF='!orig!fast!nocluster!store!qpf!gpool!mspan'
 ARMS=${ARMS//@PF@/$PF}
@@ -41,7 +42,7 @@ DEFAULTS=(
   LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=4 LELEKA_ORIGINAL_SERVE_SEED=off
   LELEKA_SM120_ATTN_DAILY_MTP=1
   LELEKA_SPEC_STATS=1 LELEKA_SPEC_TRACE=1 LELEKA_BRINGUP_TRACE=1 LELEKA_PREFIX_TRACE=1 LELEKA_TRACE_PREFILL_R=1 LELEKA_TRACE_LOGPROBS=16
-  LELEKA_ORIGINAL_SERVE_REPLAY=yes LELEKA_REPLAY_DIR=$Q/inputs/data/cap-$CAP LELEKA_REPLAY_FORCE=1 "LELEKA_REPLAY_ARMS=$ARMS"
+  LELEKA_ORIGINAL_SERVE_REPLAY=yes LELEKA_REPLAY_DIR=$Q/inputs/${Q_DATA:-data}/cap-$CAP LELEKA_REPLAY_FORCE=1 "LELEKA_REPLAY_ARMS=$ARMS"
 )
 [ "$PREFIX" = none ] || DEFAULTS+=(LELEKA_REPLAY_PREFIX_MIB=$PREFIX)
 [ -z "${Q_MAX_NEW:-}" ] || DEFAULTS+=(LELEKA_REPLAY_MAX_NEW=$Q_MAX_NEW)

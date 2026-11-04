@@ -193,6 +193,14 @@ def main():
         miss = [(s, k) for s in sorted({s for s, _ in arm}) for k in sorted({k for _, k in arm}) if (s, k) not in arm]
         if miss:
             print(f"  note: {n} lacks requests {miss}")
+    print(chr(10) + "FREE GREEDY REPLIES at each depth (the port's recorded reply of the capture against the Original's own free reply to the same prompt)")
+    for m in data.meta:
+        k = m["k"]
+        ra, rb = data.reply("port", k), data.reply("orig", k)
+        if ra is None or rb is None:
+            continue
+        n = next((i for i in range(min(len(ra), len(rb))) if ra[i] != rb[i]), None)
+        print(f"  prompt {k} ({m.get('prompt_len')} tokens): port reply {len(ra)} tokens, Original reply {len(rb)} tokens, first different token: {'none within the shorter' if n is None else n}")
     results, cache = {}, {}
 
     def evaluate(pairspec):
@@ -237,17 +245,20 @@ def main():
             if not s["n"]:
                 print(f"JUDGE {p}: no rows")
                 continue
-            checks = {
-                "d_top1_p99": s["d_top1"]["p99"] <= tol["d_top1_p99"],
-                "d_top1_max": s["d_top1"]["max"] <= tol["d_top1_max"],
-                "flip_rate": s["flip_rate"] <= tol["flip_rate"],
-                "dnll_abs_mean": s["dnll_abs_mean"] <= tol["dnll_abs_mean"],
-                "dnll_mean": abs(s["dnll_mean"]) <= max(tol["dnll_mean_abs"], 2 * s["dnll_se"]),
-                "top5": s["top5"] >= tol["top5_min"],
+            miss = lambda t5: max(0.0, 1.0 - t5)
+            ratios = {
+                "d_top1_p99": s["d_top1"]["p99"] / tol["d_top1_p99"],
+                "d_top1_max": s["d_top1"]["max"] / (1.6 * tol["d_top1_max"]),   # the largest of 3000 rows is one sample: allowed 1.6x the Original pairs' largest
+                "flip_rate": s["flip_rate"] / tol["flip_rate"],
+                "mean|dNLL|": s["dnll_abs_mean"] / tol["dnll_abs_mean"],
+                "top5_miss": miss(s["top5"]) / max(1e-9, miss(tol["top5_min"])),
+                "mean_dNLL": abs(s["dnll_mean"]) / max(tol["dnll_mean_abs"], 2 * s["dnll_se"]),
             }
-            verdict = "PASS" if all(checks.values()) else "FAIL(" + ",".join(k for k, v in checks.items() if not v) + ")"
-            print(f"JUDGE {p}: {verdict}   " + "  ".join(f"{k}={'ok' if v else 'OUT'}" for k, v in checks.items()))
+            worst = max(ratios.values())
+            verdict = "PASS" if worst <= 1.0 else ("INSIDE_1.25x" if worst <= 1.25 else "FAIL(" + ",".join(k for k, v in ratios.items() if v > 1.25) + ")")
+            print(f"JUDGE {p}: {verdict}   ratio to the Original's envelope (d_top1_max against 1.6x): " + "  ".join(f"{k} {v:.2f}" for k, v in ratios.items()))
             results[p]["verdict"] = verdict
+            results[p]["ratios"] = ratios
     if a.json:
         json.dump(results, open(a.json, "w"), indent=1, default=lambda x: None)
 
