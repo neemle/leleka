@@ -10,8 +10,9 @@ use crate::{
     facts::parse_env_file,
     http,
     layout::{MTP_PROFILE, Paths},
+    logs,
     profile::{ARCHIVE_BYTES, KarSource, MemfdExtents, PinSource, archive_sha256, extents_sha256},
-    logs, reconfigure, sealed, watchdog,
+    reconfigure, sealed, watchdog,
 };
 use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps};
 use serde::Serialize;
@@ -210,10 +211,24 @@ impl Log {
     /// Lifecycle events are rare by nature, so they are not sampled.
     fn event(&self, level: leleka_obs::Level, ev: &str, fields: &[leleka_obs::Field<'_>]) {
         let now = leleka_obs::now_ms();
-        let file_format = leleka_obs::Settings { min_level: leleka_obs::Level::Debug, format: leleka_obs::Format::Json, debug: false, legacy: false };
-        let file_line = leleka_obs::format_line(&file_format, now, level, "supervisor", ev, fields, 0) + "\n";
+        let file_format = leleka_obs::Settings {
+            min_level: leleka_obs::Level::Debug,
+            format: leleka_obs::Format::Json,
+            debug: false,
+            legacy: false,
+        };
+        let file_line =
+            leleka_obs::format_line(&file_format, now, level, "supervisor", ev, fields, 0) + "\n";
         if level >= leleka_obs::settings().min_level {
-            let shown = leleka_obs::format_line(leleka_obs::settings(), now, level, "supervisor", ev, fields, 0) + "\n";
+            let shown = leleka_obs::format_line(
+                leleka_obs::settings(),
+                now,
+                level,
+                "supervisor",
+                ev,
+                fields,
+                0,
+            ) + "\n";
             let _ = std::io::stderr().write_all(shown.as_bytes());
         }
         if let Ok(mut file) = self.file.lock() {
@@ -456,7 +471,14 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
     let result = match outcome {
         Ok(()) | Err(Flow::Stopped) => Ok(()),
         Err(Flow::Fatal(failure)) => {
-            supervisor.log.event(leleka_obs::Level::Error, "fatal", &[("code", failure.code.into()), ("msg", format!("fatal: {}", failure.message).as_str().into())]);
+            supervisor.log.event(
+                leleka_obs::Level::Error,
+                "fatal",
+                &[
+                    ("code", failure.code.into()),
+                    ("msg", format!("fatal: {}", failure.message).as_str().into()),
+                ],
+            );
             supervisor.set_phase(Phase::Failed, &failure.message);
             Err(failure)
         }
@@ -741,7 +763,10 @@ impl Supervisor {
                 };
                 match &extents {
                     Some(list) => {
-                        self.set_phase(Phase::Sealing, "copying the archive extents the serve path reads into a sealed memfd");
+                        self.set_phase(
+                            Phase::Sealing,
+                            "copying the archive extents the serve path reads into a sealed memfd",
+                        );
                         self.log.line(&format!(
                             "sealing {} extents ({:.2} GiB of {:.2} GiB) of {} into RAM; the rest of the memfd is a hole (once per service life)",
                             list.len(),
@@ -779,7 +804,9 @@ impl Supervisor {
                     ));
                 };
                 let sealed = match &extents {
-                    Some(list) => sealed::seal_extents_report(&kar, Some(ARCHIVE_BYTES), list, &mut progress),
+                    Some(list) => {
+                        sealed::seal_extents_report(&kar, Some(ARCHIVE_BYTES), list, &mut progress)
+                    }
                     None => sealed::seal_file_report(&kar, Some(ARCHIVE_BYTES), &mut progress),
                 };
                 if let Some(child) = preverify.as_mut() {
@@ -1044,7 +1071,8 @@ impl Supervisor {
         self.set_phase(Phase::StartingEngine, "starting the engine");
         // The expert tier is re-checked at every start: a missing or changed table is logged loudly and the engine is
         // not handed the switches that name it (`expert_profile::start_environment`).
-        let (env, tier) = crate::expert_profile::start_environment(&self.config, &self.paths.dirs.assets);
+        let (env, tier) =
+            crate::expert_profile::start_environment(&self.config, &self.paths.dirs.assets);
         self.log.line(&tier.line());
         let inference = self.paths.bin("leleka-inference");
         let (kar_arg, stdin) = match &self.archive {
@@ -1094,7 +1122,8 @@ impl Supervisor {
         // The engine hashed the sealed copy (or was told it matched). Either way this memfd is known good for the
         // life of this supervisor, so a restarted engine need not hash it again; and when the copy came from a file
         // in a stable state, record that state so the next start of the service can skip the hash too.
-        if self.config.verify_stamps && self.archive.is_some() && self.archive_sparse_pin.is_none() {
+        if self.config.verify_stamps && self.archive.is_some() && self.archive_sparse_pin.is_none()
+        {
             if !self.archive_attested
                 && let Some(identity) = self.source_identity
             {
@@ -1339,7 +1368,13 @@ impl Supervisor {
     }
 
     /// Leave the supervisor answer to a reconfigure request (best effort: the CLI times out without one).
-    fn answer(&self, id: &str, state: reconfigure::State, message: impl Into<String>, persisted: bool) {
+    fn answer(
+        &self,
+        id: &str,
+        state: reconfigure::State,
+        message: impl Into<String>,
+        persisted: bool,
+    ) {
         let outcome = reconfigure::Outcome {
             id: id.to_owned(),
             state,
@@ -1348,7 +1383,8 @@ impl Supervisor {
             persisted,
         };
         if let Err(error) = reconfigure::write_outcome(&self.paths, &outcome) {
-            self.log.line(&format!("reconfigure: cannot write the answer: {error}"));
+            self.log
+                .line(&format!("reconfigure: cannot write the answer: {error}"));
         }
     }
 
@@ -1371,7 +1407,13 @@ impl Supervisor {
             "--config".to_owned(),
             self.paths.strata_config().display().to_string(),
         ];
-        *api = self.spawn("api", &self.paths.bin("strata-next"), &args, &BTreeMap::new(), None)?;
+        *api = self.spawn(
+            "api",
+            &self.paths.bin("strata-next"),
+            &args,
+            &BTreeMap::new(),
+            None,
+        )?;
         self.pids[2] = api.id();
         self.wait_api_ready(api).await
     }
@@ -1413,28 +1455,60 @@ impl Supervisor {
                     } else {
                         (false, "in force until the service restarts".to_owned())
                     };
-                    self.answer(&id, reconfigure::State::Done, format!("recorded {changed:?}; {note}"), persisted);
+                    self.answer(
+                        &id,
+                        reconfigure::State::Done,
+                        format!("recorded {changed:?}; {note}"),
+                        persisted,
+                    );
                 }
             }
             return Ok(());
         }
         let resident = self.archive.is_some();
         let facts = self.host_facts();
-        match reconfigure::plan(&self.config, &request, &reconfigure::optimistic(&facts), resident) {
+        match reconfigure::plan(
+            &self.config,
+            &request,
+            &reconfigure::optimistic(&facts),
+            resident,
+        ) {
             Err(why) => {
-                self.log.line(&format!("reconfigure {id} refused before any change: {why}"));
-                self.answer(&id, reconfigure::State::Refused, format!("{why}; nothing was changed"), false);
+                self.log.line(&format!(
+                    "reconfigure {id} refused before any change: {why}"
+                ));
+                self.answer(
+                    &id,
+                    reconfigure::State::Refused,
+                    format!("{why}; nothing was changed"),
+                    false,
+                );
                 return Ok(());
             }
             Ok(planned) if planned.unchanged => {
-                self.answer(&id, reconfigure::State::Done, "the engine already runs with these settings", false);
+                self.answer(
+                    &id,
+                    reconfigure::State::Done,
+                    "the engine already runs with these settings",
+                    false,
+                );
                 return Ok(());
             }
             Ok(_) => {}
         }
-        self.answer(&id, reconfigure::State::Running, "stopping the engine", false);
-        self.set_phase(Phase::EngineRestarting, "reconfiguring: restarting the engine");
-        self.log.line("reconfigure: stopping the engine (the sealed archive stays with the supervisor)");
+        self.answer(
+            &id,
+            reconfigure::State::Running,
+            "stopping the engine",
+            false,
+        );
+        self.set_phase(
+            Phase::EngineRestarting,
+            "reconfiguring: restarting the engine",
+        );
+        self.log.line(
+            "reconfigure: stopping the engine (the sealed archive stays with the supervisor)",
+        );
         self.kill_children(&mut [Some(&mut *engine)]).await;
         self.pids[0] = None;
         // The memory of the card returns when the process is gone; give the driver a moment before asking what is free.
@@ -1453,7 +1527,10 @@ impl Supervisor {
         let refusal = match verdict {
             Ok(planned) => {
                 self.config = planned.config;
-                self.log.line(&format!("reconfigure: starting the engine with {}", reconfigure::effective(&self.config)));
+                self.log.line(&format!(
+                    "reconfigure: starting the engine with {}",
+                    reconfigure::effective(&self.config)
+                ));
                 match self.start_engine(gateway).await {
                     Ok(child) => {
                         *engine = child;
@@ -1465,7 +1542,9 @@ impl Supervisor {
                                     persisted = true;
                                     note = "written to leleka.json".to_owned();
                                     // the API advertises the context of strata.json: follow it
-                                    if self.config.profile.context_tokens != previous.profile.context_tokens {
+                                    if self.config.profile.context_tokens
+                                        != previous.profile.context_tokens
+                                    {
                                         self.restart_api(api).await?;
                                     }
                                 }
@@ -1474,7 +1553,12 @@ impl Supervisor {
                         }
                         self.set_phase(Phase::Ready, "ready (engine reconfigured)");
                         self.log.line("reconfigure: done");
-                        self.answer(&id, reconfigure::State::Done, format!("the engine runs with the new settings; {note}"), persisted);
+                        self.answer(
+                            &id,
+                            reconfigure::State::Done,
+                            format!("the engine runs with the new settings; {note}"),
+                            persisted,
+                        );
                         return Ok(());
                     }
                     Err(Flow::Stopped) => return Err(Flow::Stopped),
@@ -1485,7 +1569,9 @@ impl Supervisor {
         };
         // Refused on the stopped host, or the new engine did not come up: put the previous engine back.
         self.config = previous;
-        self.log.line(&format!("reconfigure {id}: {refusal}; restoring the previous settings"));
+        self.log.line(&format!(
+            "reconfigure {id}: {refusal}; restoring the previous settings"
+        ));
         let child = match self.start_engine(gateway).await {
             Ok(child) => child,
             Err(flow) => {
@@ -1496,7 +1582,12 @@ impl Supervisor {
         };
         *engine = child;
         self.set_phase(Phase::Ready, "ready (previous settings restored)");
-        self.answer(&id, reconfigure::State::Refused, format!("{refusal}; the previous settings are back"), false);
+        self.answer(
+            &id,
+            reconfigure::State::Refused,
+            format!("{refusal}; the previous settings are back"),
+            false,
+        );
         Ok(())
     }
 
@@ -1550,8 +1641,10 @@ impl Supervisor {
                 }
                 Err(Flow::Stopped) => return Err(Flow::Stopped),
                 Err(Flow::Fatal(failure)) => {
-                    self.log
-                        .line(&format!("the engine did not come back: {}", failure.message));
+                    self.log.line(&format!(
+                        "the engine did not come back: {}",
+                        failure.message
+                    ));
                 }
             }
         }
@@ -1573,7 +1666,14 @@ impl Supervisor {
 
     /// One look at `GET /metrics` (the control plane's own view of the worker and the active request) for the hang detector.
     async fn sample_health(&self) -> watchdog::Sample {
-        match http::get(self.api_addr, "/metrics", Some(&self.api_key), Duration::from_secs(5)).await {
+        match http::get(
+            self.api_addr,
+            "/metrics",
+            Some(&self.api_key),
+            Duration::from_secs(5),
+        )
+        .await
+        {
             Ok(response) if response.status == 200 => watchdog::parse_metrics(&response.body),
             Ok(response) => watchdog::Sample::Unreachable(format!("HTTP {}", response.status)),
             Err(why) => watchdog::Sample::Unreachable(why),
@@ -1590,14 +1690,25 @@ impl Supervisor {
     /// Keep the log directory bounded (`logs.rs`).
     fn enforce_logs(&self) {
         let policy = logs::Policy {
-            limit: self.config.logs.limit_mib.saturating_mul(1 << 20).max(1 << 20),
+            limit: self
+                .config
+                .logs
+                .limit_mib
+                .saturating_mul(1 << 20)
+                .max(1 << 20),
             keep: self.config.logs.keep,
         };
         for (path, outcome) in logs::enforce(&self.paths.logs(), policy) {
             match outcome {
-                Ok(true) => self.log.event(leleka_obs::Level::Info, "log_rotated", &[("file", path.display().to_string().as_str().into())]),
+                Ok(true) => self.log.event(
+                    leleka_obs::Level::Info,
+                    "log_rotated",
+                    &[("file", path.display().to_string().as_str().into())],
+                ),
                 Ok(false) => {}
-                Err(error) => self.log.line(&format!("cannot rotate {}: {error}", path.display())),
+                Err(error) => self
+                    .log
+                    .line(&format!("cannot rotate {}: {error}", path.display())),
             }
         }
     }

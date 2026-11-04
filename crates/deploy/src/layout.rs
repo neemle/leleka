@@ -69,7 +69,8 @@ impl Dirs {
             let _ = root;
             // Everything under the user profile (`%LOCALAPPDATA%\leleka`): the key and the tokens inherit the profile's ACL,
             // which excludes other users. The model volume (140 GB) is better put on a big disk with `--assets D:\leleka`.
-            let pick = |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
+            let pick =
+                |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
             let local = env("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| {
                 home.map(|h| h.join("AppData").join("Local"))
                     .unwrap_or_else(|| PathBuf::from("C:\\leleka-data"))
@@ -86,7 +87,11 @@ impl Dirs {
     }
 
     #[cfg_attr(windows, allow(dead_code))]
-    fn unix_defaults(root: bool, home: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Dirs {
+    fn unix_defaults(
+        root: bool,
+        home: Option<&Path>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Dirs {
         let pick = |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
         if root {
             Dirs {
@@ -237,8 +242,14 @@ mod tests {
     fn windows_defaults_live_under_the_profile() {
         let none = |_: &str| None;
         let dirs = Dirs::defaults(false, Some(Path::new("C:\\Users\\para")), &none);
-        assert_eq!(dirs.state, PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka\\state"));
-        assert_eq!(dirs.prefix, PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka"));
+        assert_eq!(
+            dirs.state,
+            PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka\\state")
+        );
+        assert_eq!(
+            dirs.prefix,
+            PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka")
+        );
         let overridden = Dirs::defaults(false, None, &|name| match name {
             "LOCALAPPDATA" => Some("D:\\Local".to_owned()),
             "LELEKA_ASSETS" => Some("E:\\models".to_owned()),

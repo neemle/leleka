@@ -2,7 +2,10 @@
 //! The generated text is in `service.rs` (unit-tested); this file only runs programs and prints.
 use crate::{
     cli::{ServiceAction, UpOptions},
-    service::{NATIVE_TASK, WSL_TASK, WSL_UNIT, TaskSpec, native_task, parse_schtasks_query, task_xml, utf16le_with_bom, wsl_task},
+    service::{
+        NATIVE_TASK, TaskSpec, WSL_TASK, WSL_UNIT, native_task, parse_schtasks_query, task_xml,
+        utf16le_with_bom, wsl_task,
+    },
     wsl::Bridge,
 };
 use std::{path::Path, process::Command, time::Duration};
@@ -40,10 +43,20 @@ pub fn schtasks(args: &[&str]) -> Result<String, String> {
 
 /// Register `spec` (replacing a task of the same name). Writes the XML next to `xml_dir` first.
 fn register(spec: &TaskSpec, xml_dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(xml_dir).map_err(|e| format!("cannot create {}: {e}", xml_dir.display()))?;
+    std::fs::create_dir_all(xml_dir)
+        .map_err(|e| format!("cannot create {}: {e}", xml_dir.display()))?;
     let file = xml_dir.join(format!("task-{}.xml", spec.name));
-    std::fs::write(&file, utf16le_with_bom(&task_xml(spec))).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
-    schtasks(&["/Create", "/TN", &spec.name, "/XML", &file.display().to_string(), "/F"]).map(|_| ())
+    std::fs::write(&file, utf16le_with_bom(&task_xml(spec)))
+        .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    schtasks(&[
+        "/Create",
+        "/TN",
+        &spec.name,
+        "/XML",
+        &file.display().to_string(),
+        "/F",
+    ])
+    .map(|_| ())
 }
 
 pub fn print_task_state(name: &str) -> bool {
@@ -72,7 +85,9 @@ pub fn print_task_state(name: &str) -> bool {
 /// `leleka service ...` on this host (the native route). Windows only; elsewhere systemd does this job.
 pub async fn run_native(action: ServiceAction, opts: UpOptions) -> i32 {
     if !cfg!(windows) {
-        note("`leleka service` manages a Windows scheduled task; on Linux `leleka up` installs the systemd unit");
+        note(
+            "`leleka service` manages a Windows scheduled task; on Linux `leleka up` installs the systemd unit",
+        );
         return 2;
     }
     let paths = opts.dirs.paths();
@@ -91,10 +106,17 @@ pub async fn run_native(action: ServiceAction, opts: UpOptions) -> i32 {
             }
             let exe = paths.bin("leleka");
             if !exe.is_file() {
-                note(&format!("{} is missing; `leleka up --native` installs the programs there", exe.display()));
+                note(&format!(
+                    "{} is missing; `leleka up --native` installs the programs there",
+                    exe.display()
+                ));
                 return 1;
             }
-            let spec = native_task(&exe.display().to_string(), &paths.run_config().display().to_string(), &current_user());
+            let spec = native_task(
+                &exe.display().to_string(),
+                &paths.run_config().display().to_string(),
+                &current_user(),
+            );
             if opts.dry_run {
                 println!("--dry-run: nothing is registered. `schtasks /Create /TN {} /XML <file> /F` with this task definition:
 {}", spec.name, task_xml(&spec));
@@ -102,8 +124,14 @@ pub async fn run_native(action: ServiceAction, opts: UpOptions) -> i32 {
             }
             match register(&spec, &opts.dirs.state) {
                 Ok(()) => {
-                    println!("installed the scheduled task {NATIVE_TASK}: `leleka.exe run --config {}` at logon of {}, restarted up to 3 times when it fails, no window", paths.run_config().display(), spec.user);
-                    println!("start it now with `leleka service start`; stop it with `leleka service stop`; remove it with `leleka service uninstall`");
+                    println!(
+                        "installed the scheduled task {NATIVE_TASK}: `leleka.exe run --config {}` at logon of {}, restarted up to 3 times when it fails, no window",
+                        paths.run_config().display(),
+                        spec.user
+                    );
+                    println!(
+                        "start it now with `leleka service start`; stop it with `leleka service stop`; remove it with `leleka service uninstall`"
+                    );
                     0
                 }
                 Err(message) => {
@@ -130,11 +158,15 @@ pub async fn run_native(action: ServiceAction, opts: UpOptions) -> i32 {
         }
         ServiceAction::Start => match schtasks(&["/Run", "/TN", NATIVE_TASK]) {
             Ok(_) => {
-                println!("started the task {NATIVE_TASK}; `leleka status` shows the load (the model takes minutes)");
+                println!(
+                    "started the task {NATIVE_TASK}; `leleka status` shows the load (the model takes minutes)"
+                );
                 0
             }
             Err(message) => {
-                note(&format!("cannot start the task (is it installed? `leleka service install`): {message}"));
+                note(&format!(
+                    "cannot start the task (is it installed? `leleka service install`): {message}"
+                ));
                 1
             }
         },
@@ -151,7 +183,10 @@ pub async fn run_native(action: ServiceAction, opts: UpOptions) -> i32 {
         ServiceAction::Status => {
             let installed = print_task_state(NATIVE_TASK);
             let running = crate::plan::service_running(&paths);
-            println!("supervisor: {}", if running { "running" } else { "not running" });
+            println!(
+                "supervisor: {}",
+                if running { "running" } else { "not running" }
+            );
             i32::from(!installed)
         }
     }
@@ -162,14 +197,33 @@ pub async fn run_native(action: ServiceAction, opts: UpOptions) -> i32 {
 
 /// `leleka service ...` for the WSL route. `hidden` is the logon task's own invocation of `hold`.
 pub async fn run_wsl(action: ServiceAction, bridge: &Bridge, hidden: bool) -> i32 {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "leleka.exe".into());
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "leleka.exe".into());
     let xml_dir = std::env::var_os("LOCALAPPDATA")
         .map(|d| std::path::PathBuf::from(d).join("leleka"))
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    let unit_state = || bridge.capture("systemctl", &["--user", "is-active", WSL_UNIT]).unwrap_or_default().trim().to_owned();
+    let unit_state = || {
+        bridge
+            .capture("systemctl", &["--user", "is-active", WSL_UNIT])
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
     match action {
         ServiceAction::Install => {
-            if bridge.capture("sh", &["-c", "test -f \"$HOME/.config/systemd/user/leleka.service\" && echo yes"]).unwrap_or_default().trim() != "yes" {
+            if bridge
+                .capture(
+                    "sh",
+                    &[
+                        "-c",
+                        "test -f \"$HOME/.config/systemd/user/leleka.service\" && echo yes",
+                    ],
+                )
+                .unwrap_or_default()
+                .trim()
+                != "yes"
+            {
                 note(&format!(
                     "the user unit leleka.service does not exist in {} yet: run `leleka up` once (with systemd enabled in the distribution) so that it installs the unit",
                     bridge.distro
@@ -183,12 +237,19 @@ pub async fn run_wsl(action: ServiceAction, bridge: &Bridge, hidden: bool) -> i3
             let spec = wsl_task(&exe, &bridge.distro, &current_user());
             match register(&spec, &xml_dir) {
                 Ok(()) => {
-                    println!("enabled {WSL_UNIT} in {} and installed the scheduled task {WSL_TASK}: at logon of {} it starts the unit and keeps the WSL2 VM alive (no window)", bridge.distro, spec.user);
-                    println!("start now: `leleka service start`; remove: `leleka service uninstall`");
+                    println!(
+                        "enabled {WSL_UNIT} in {} and installed the scheduled task {WSL_TASK}: at logon of {} it starts the unit and keeps the WSL2 VM alive (no window)",
+                        bridge.distro, spec.user
+                    );
+                    println!(
+                        "start now: `leleka service start`; remove: `leleka service uninstall`"
+                    );
                     0
                 }
                 Err(message) => {
-                    note(&format!("the unit is enabled, but the task could not be registered: {message}"));
+                    note(&format!(
+                        "the unit is enabled, but the task could not be registered: {message}"
+                    ));
                     1
                 }
             }
@@ -196,14 +257,20 @@ pub async fn run_wsl(action: ServiceAction, bridge: &Bridge, hidden: bool) -> i3
         ServiceAction::Uninstall => {
             let _ = bridge.capture("systemctl", &["--user", "disable", "--now", WSL_UNIT]);
             match schtasks(&["/Delete", "/TN", WSL_TASK, "/F"]) {
-                Ok(_) => println!("disabled {WSL_UNIT} in {} and removed the task {WSL_TASK}", bridge.distro),
+                Ok(_) => println!(
+                    "disabled {WSL_UNIT} in {} and removed the task {WSL_TASK}",
+                    bridge.distro
+                ),
                 Err(message) => note(&format!("unit disabled; task not removed: {message}")),
             }
             0
         }
         ServiceAction::Start => match bridge.capture("systemctl", &["--user", "start", WSL_UNIT]) {
             Ok(_) => {
-                println!("started {WSL_UNIT} in {}; `leleka status` shows the load", bridge.distro);
+                println!(
+                    "started {WSL_UNIT} in {}; `leleka status` shows the load",
+                    bridge.distro
+                );
                 0
             }
             Err(message) => {
@@ -222,7 +289,15 @@ pub async fn run_wsl(action: ServiceAction, bridge: &Bridge, hidden: bool) -> i3
             }
         },
         ServiceAction::Status => {
-            println!("unit {WSL_UNIT} in {}: {} ({})", bridge.distro, unit_state(), bridge.capture("systemctl", &["--user", "is-enabled", WSL_UNIT]).unwrap_or_else(|_| "not installed".into()).trim());
+            println!(
+                "unit {WSL_UNIT} in {}: {} ({})",
+                bridge.distro,
+                unit_state(),
+                bridge
+                    .capture("systemctl", &["--user", "is-enabled", WSL_UNIT])
+                    .unwrap_or_else(|_| "not installed".into())
+                    .trim()
+            );
             let installed = print_task_state(WSL_TASK);
             i32::from(!installed)
         }

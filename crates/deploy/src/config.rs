@@ -70,7 +70,12 @@ pub struct HealthPolicy {
 
 impl Default for HealthPolicy {
     fn default() -> Self {
-        HealthPolicy { enabled: true, interval_s: 10, fail_s: 120, max_request_s: 3900 }
+        HealthPolicy {
+            enabled: true,
+            interval_s: 10,
+            fail_s: 120,
+            max_request_s: 3900,
+        }
     }
 }
 
@@ -86,7 +91,10 @@ pub struct RequestLimits {
 
 impl Default for RequestLimits {
     fn default() -> Self {
-        RequestLimits { stall_timeout_s: 600, generation_timeout_s: 3600 }
+        RequestLimits {
+            stall_timeout_s: 600,
+            generation_timeout_s: 3600,
+        }
     }
 }
 
@@ -100,7 +108,10 @@ pub struct LogLimits {
 
 impl Default for LogLimits {
     fn default() -> Self {
-        LogLimits { limit_mib: 16, keep: 3 }
+        LogLimits {
+            limit_mib: 16,
+            keep: 3,
+        }
     }
 }
 
@@ -565,7 +576,11 @@ mod tests {
         );
         assert!(text.contains("--gpu-budget 16106127360 --context-tokens 262144"));
         assert!(text.contains("--original-prefill-capacity 6144"), "{text}");
-        assert!(text.contains("--prefix-cache-tail prompt") && text.contains("--prefix-cache-block 6144"), "{text}");
+        assert!(
+            text.contains("--prefix-cache-tail prompt")
+                && text.contains("--prefix-cache-block 6144"),
+            "{text}"
+        );
         assert!(text.contains("--expert-source mapped"));
         assert!(!text.contains("{FD}"));
     }
@@ -590,7 +605,10 @@ mod tests {
             "qwen4exp-kar-ple-mtp-v1"
         );
         assert_eq!(
-            strata["runtime"]["tokenizer_dir"].as_str().unwrap().replace('\\', "/"),
+            strata["runtime"]["tokenizer_dir"]
+                .as_str()
+                .unwrap()
+                .replace('\\', "/"),
             "/data/leleka/tokenizer-assets/tokenizer"
         );
         assert_eq!(strata["runtime"]["max_context"], 262144);
@@ -599,7 +617,10 @@ mod tests {
         let mut small = config_of("rtx3080-16g");
         small.profile.context_tokens = 8192;
         assert_eq!(small.strata_json()["runtime"]["max_output_tokens"], 8191);
-        assert_eq!(config_of("rtx3080-16g").strata_json()["runtime"]["max_output_tokens"], 32768);
+        assert_eq!(
+            config_of("rtx3080-16g").strata_json()["runtime"]["max_output_tokens"],
+            32768
+        );
         // No secret is ever part of a generated config.
         let text = to_file_text(&strata) + &to_file_text(&daemon) + &to_file_text(&config);
         assert!(!text.to_ascii_lowercase().contains("secret"));
@@ -671,14 +692,27 @@ mod tests {
         let saved = serde_json::to_string(&config("rtx5090-32g")).unwrap();
         let loaded: RunConfig = serde_json::from_str(&saved).unwrap();
         let env = loaded.engine_environment();
-        for (key, value) in [("LELEKA_SM120_ATTN_DAILY_MTP", "1"), ("LELEKA_ORIGINAL_SERVE_SEED", "off"), ("LELEKA_CHAIN", "all")] {
+        for (key, value) in [
+            ("LELEKA_SM120_ATTN_DAILY_MTP", "1"),
+            ("LELEKA_ORIGINAL_SERVE_SEED", "off"),
+            ("LELEKA_CHAIN", "all"),
+        ] {
             assert_eq!(env.get(key).map(String::as_str), Some(value), "{key}");
         }
-        assert!(!config("rtx3080-16g").engine_environment().contains_key("LELEKA_SM120_ATTN_DAILY_MTP"));
+        assert!(
+            !config("rtx3080-16g")
+                .engine_environment()
+                .contains_key("LELEKA_SM120_ATTN_DAILY_MTP")
+        );
         // an operator's `engine_env` (the `up` resolved one) wins over the profile
         let mut operator = loaded;
-        operator.engine_env.insert("LELEKA_SM120_ATTN_DAILY_MTP".into(), "0".into());
-        assert_eq!(operator.engine_environment()["LELEKA_SM120_ATTN_DAILY_MTP"], "0");
+        operator
+            .engine_env
+            .insert("LELEKA_SM120_ATTN_DAILY_MTP".into(), "0".into());
+        assert_eq!(
+            operator.engine_environment()["LELEKA_SM120_ATTN_DAILY_MTP"],
+            "0"
+        );
     }
 
     #[test]

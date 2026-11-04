@@ -146,15 +146,20 @@ fn seal_probe(file: &std::path::Path) -> i32 {
     use sha2::{Digest, Sha256};
     use std::os::unix::fs::FileExt;
     let started = std::time::Instant::now();
-    let (memfd, _identity, report) = match crate::sealed::seal_file_report(file, None, &mut |done, total| {
-        eprintln!("sealing: {:.1} of {:.1} GiB", done as f64 / 1073741824.0, total as f64 / 1073741824.0);
-    }) {
-        Ok(done) => done,
-        Err(message) => {
-            eprintln!("leleka seal-probe: {message}");
-            return 1;
-        }
-    };
+    let (memfd, _identity, report) =
+        match crate::sealed::seal_file_report(file, None, &mut |done, total| {
+            eprintln!(
+                "sealing: {:.1} of {:.1} GiB",
+                done as f64 / 1073741824.0,
+                total as f64 / 1073741824.0
+            );
+        }) {
+            Ok(done) => done,
+            Err(message) => {
+                eprintln!("leleka seal-probe: {message}");
+                return 1;
+            }
+        };
     let sealed_s = started.elapsed().as_secs_f64();
     let length = memfd.metadata().map_or(0, |m| m.len());
     let (mut from_memfd, mut from_file) = (Sha256::new(), Sha256::new());
@@ -170,7 +175,9 @@ fn seal_probe(file: &std::path::Path) -> i32 {
     let mut offset = 0u64;
     while offset < length {
         let n = (length - offset).min(block.len() as u64) as usize;
-        if memfd.read_exact_at(&mut block[..n], offset).is_err() || source.read_exact_at(&mut other[..n], offset).is_err() {
+        if memfd.read_exact_at(&mut block[..n], offset).is_err()
+            || source.read_exact_at(&mut other[..n], offset).is_err()
+        {
             eprintln!("leleka seal-probe: read failed at {offset}");
             return 1;
         }
@@ -178,7 +185,10 @@ fn seal_probe(file: &std::path::Path) -> i32 {
         from_file.update(&other[..n]);
         offset += n as u64;
     }
-    let (a, b) = (hex::encode(from_memfd.finalize()), hex::encode(from_file.finalize()));
+    let (a, b) = (
+        hex::encode(from_memfd.finalize()),
+        hex::encode(from_file.finalize()),
+    );
     println!(
         "seal-probe {} bytes {} read={} sealed in {:.1} s ({:.0} MB/s) sha256(memfd)={} sha256(file)={} {}",
         file.display(),
@@ -433,7 +443,10 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
         gib(ctx.facts.memory.total),
         gib(ctx.facts.memory.available)
     ));
-    text.push_str(&format!("  expert     {}\n", crate::expert_profile::tier_report(config, &ctx.opts.dirs.assets).line()));
+    text.push_str(&format!(
+        "  expert     {}\n",
+        crate::expert_profile::tier_report(config, &ctx.opts.dirs.assets).line()
+    ));
     text.push_str(&format!("  service    {}\n", ctx.mode.label()));
     if ctx.mode == Mode::Systemd(UnitScopeTag::User) {
         text.push_str("             a user unit runs while you have a session; `loginctl enable-linger $USER` starts it at boot
@@ -490,7 +503,11 @@ async fn status(opts: UpOptions) -> i32 {
     let expert_tier = crate::config::RunConfig::read(&paths.run_config())
         .ok()
         .map(|config| crate::expert_profile::tier_report(&config, &config.dirs().assets));
-    let gateway = if ready { steps::fetch_status(&paths, &api).await } else { None };
+    let gateway = if ready {
+        steps::fetch_status(&paths, &api).await
+    } else {
+        None
+    };
     let unit = match installed_scope(&paths) {
         Some(scope) => {
             let mut command = tokio::process::Command::new("systemctl");
@@ -531,7 +548,9 @@ pub fn print_status(
     run_dir: &str,
     requests: Option<&str>,
 ) -> i32 {
-    let machine = gateway.map(|g| g["machine"].clone()).filter(Value::is_object);
+    let machine = gateway
+        .map(|g| g["machine"].clone())
+        .filter(Value::is_object);
     if json {
         println!(
             "{}",
@@ -607,14 +626,23 @@ pub fn render_supervisor(s: &Value, now: u64) -> String {
         ));
     }
     if let Some(started) = s["started_unix"].as_u64() {
-        out.push_str(&format!("  up {}", duration_text(now.saturating_sub(started))));
+        out.push_str(&format!(
+            "  up {}",
+            duration_text(now.saturating_sub(started))
+        ));
         out.push_str(&format!(
             ", engine restarts {} in total ({} in a row)",
             s["restarts_total"].as_u64().unwrap_or(0),
             s["engine_restarts"].as_u64().unwrap_or(0)
         ));
-        if let (Some(at), Some(why)) = (s["last_restart_unix"].as_u64(), s["last_restart_reason"].as_str()) {
-            out.push_str(&format!("\n  last restart {} ago: {why}", duration_text(now.saturating_sub(at))));
+        if let (Some(at), Some(why)) = (
+            s["last_restart_unix"].as_u64(),
+            s["last_restart_reason"].as_str(),
+        ) {
+            out.push_str(&format!(
+                "\n  last restart {} ago: {why}",
+                duration_text(now.saturating_sub(at))
+            ));
         }
         out.push('\n');
     } else {
@@ -645,14 +673,21 @@ async fn reconfigure(opts: UpOptions, args: ReconfigureArgs) -> i32 {
         .map(|config| config.ports.api)
         .unwrap_or_else(|_| opts.ports.api.clone());
     let Ok(key) = std::fs::read_to_string(paths.api_key()) else {
-        eprintln!("leleka: no API key in {} (is the service prepared?)", paths.api_key().display());
+        eprintln!(
+            "leleka: no API key in {} (is the service prepared?)",
+            paths.api_key().display()
+        );
         return 1;
     };
     let Some(address) = crate::config::probe_address(&api) else {
         eprintln!("leleka: cannot reach the API address {api}");
         return 1;
     };
-    let persist = args.persist.then_some(PersistTarget { paths: &paths, settings: &args.settings, supervised });
+    let persist = args.persist.then_some(PersistTarget {
+        paths: &paths,
+        settings: &args.settings,
+        supervised,
+    });
     send_reconfigure(address, key.trim_end(), &settings, opts.json, persist).await
 }
 
@@ -665,9 +700,24 @@ pub struct PersistTarget<'a> {
 }
 
 /// POST the settings document to the gateway at `address` (a loopback address) and print the answer. Shared with the WSL bridge.
-pub async fn send_reconfigure(address: std::net::SocketAddr, key: &str, settings: &str, json: bool, persist: Option<PersistTarget<'_>>) -> i32 {
-    eprintln!("leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)");
-    let response = crate::http::post_json(address, "/v1/reconfigure", Some(key), settings, std::time::Duration::from_secs(1900)).await;
+pub async fn send_reconfigure(
+    address: std::net::SocketAddr,
+    key: &str,
+    settings: &str,
+    json: bool,
+    persist: Option<PersistTarget<'_>>,
+) -> i32 {
+    eprintln!(
+        "leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)"
+    );
+    let response = crate::http::post_json(
+        address,
+        "/v1/reconfigure",
+        Some(key),
+        settings,
+        std::time::Duration::from_secs(1900),
+    )
+    .await;
     match response {
         Ok(response) => {
             let document: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
@@ -675,25 +725,36 @@ pub async fn send_reconfigure(address: std::net::SocketAddr, key: &str, settings
             if response.status == 200
                 && let Some(target) = &persist
             {
-                persisted = Some(persist_settings(target.paths, target.settings, target.supervised).await);
+                persisted =
+                    Some(persist_settings(target.paths, target.settings, target.supervised).await);
             }
             if json {
                 let mut shown = document.clone();
                 if let (Some(object), Some(result)) = (shown.as_object_mut(), &persisted) {
                     object.insert("persisted".into(), json!(result.is_ok()));
                 }
-                println!("{}", serde_json::to_string_pretty(&shown).unwrap_or(response.body));
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&shown).unwrap_or(response.body)
+                );
             } else if response.status == 200 {
                 println!("reconfigured; the engine runs with:");
                 print!("{}", render_settings(&document["settings"]));
                 match &persisted {
                     Some(Ok(note)) => println!("persisted: {note}"),
-                    Some(Err(why)) => eprintln!("leleka: the engine runs with the new settings, but they were not persisted: {why}"),
+                    Some(Err(why)) => eprintln!(
+                        "leleka: the engine runs with the new settings, but they were not persisted: {why}"
+                    ),
                     None => {}
                 }
             } else {
-                let message = document["error"]["message"].as_str().unwrap_or(&response.body);
-                eprintln!("leleka: the change was refused (HTTP {}): {message}", response.status);
+                let message = document["error"]["message"]
+                    .as_str()
+                    .unwrap_or(&response.body);
+                eprintln!(
+                    "leleka: the change was refused (HTTP {}): {message}",
+                    response.status
+                );
             }
             i32::from(response.status != 200 || persisted.is_some_and(|result| result.is_err()))
         }
@@ -706,10 +767,17 @@ pub async fn send_reconfigure(address: std::net::SocketAddr, key: &str, settings
 
 /// `--persist` after a runtime change: the supervisor records it in the configuration it holds (so that a restart of the engine
 /// keeps it) and writes the file; with no supervisor the file is edited directly.
-async fn persist_settings(paths: &crate::layout::Paths, settings: &serde_json::Map<String, Value>, supervised: bool) -> Result<String, String> {
+async fn persist_settings(
+    paths: &crate::layout::Paths,
+    settings: &serde_json::Map<String, Value>,
+    supervised: bool,
+) -> Result<String, String> {
     if !supervised {
         let changed = crate::reconfigure::persist_offline(paths, settings)?;
-        return Ok(format!("leleka.json updated ({} changed; no supervisor was running)", changed.len()));
+        return Ok(format!(
+            "leleka.json updated ({} changed; no supervisor was running)",
+            changed.len()
+        ));
     }
     let request = crate::reconfigure::Request {
         id: crate::reconfigure::new_request_id(),
@@ -717,7 +785,8 @@ async fn persist_settings(paths: &crate::layout::Paths, settings: &serde_json::M
         persist: true,
         ..Default::default()
     };
-    let outcome = ask_supervisor(paths, &request, std::time::Duration::from_secs(60), false).await?;
+    let outcome =
+        ask_supervisor(paths, &request, std::time::Duration::from_secs(60), false).await?;
     if outcome.state == crate::reconfigure::State::Done && outcome.persisted {
         Ok(outcome.message)
     } else {
@@ -751,7 +820,10 @@ async fn ask_supervisor(
         }
         if started.elapsed() > limit {
             let _ = std::fs::remove_file(paths.reconfigure_request());
-            return Err(format!("the supervisor did not answer within {} s", limit.as_secs()));
+            return Err(format!(
+                "the supervisor did not answer within {} s",
+                limit.as_secs()
+            ));
         }
     }
 }
@@ -766,7 +838,8 @@ async fn reconfigure_by_restart(opts: &UpOptions, args: &ReconfigureArgs, superv
         );
         return 1;
     }
-    let load_timeout = crate::config::RunConfig::read(&paths.run_config()).map_or(1800, |config| config.load_timeout_s);
+    let load_timeout = crate::config::RunConfig::read(&paths.run_config())
+        .map_or(1800, |config| config.load_timeout_s);
     let request = crate::reconfigure::Request {
         id: crate::reconfigure::new_request_id(),
         gpu_budget_gib: args.gpu_budget_gib,
@@ -774,7 +847,9 @@ async fn reconfigure_by_restart(opts: &UpOptions, args: &ReconfigureArgs, superv
         settings: args.settings.clone(),
         persist: args.persist,
     };
-    eprintln!("leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway and the API keep their ports)");
+    eprintln!(
+        "leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway and the API keep their ports)"
+    );
     // two engine starts at worst (the new one fails, the previous one is restored), plus the stop and the host checks
     let limit = std::time::Duration::from_secs(2 * load_timeout + 300);
     let outcome = match ask_supervisor(&paths, &request, limit, !opts.json).await {
@@ -786,7 +861,10 @@ async fn reconfigure_by_restart(opts: &UpOptions, args: &ReconfigureArgs, superv
     };
     let done = outcome.state == crate::reconfigure::State::Done;
     if opts.json {
-        println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&outcome).unwrap_or_default()
+        );
     } else if done {
         println!("reconfigured: {}", outcome.message);
         if let Some(effective) = &outcome.effective {
@@ -800,7 +878,9 @@ async fn reconfigure_by_restart(opts: &UpOptions, args: &ReconfigureArgs, superv
 
 /// The numbers in force after a restart-in-place, one line each.
 pub fn render_effective(effective: &Value) -> String {
-    let Some(object) = effective.as_object() else { return String::new() };
+    let Some(object) = effective.as_object() else {
+        return String::new();
+    };
     let mut out = String::new();
     for (key, value) in object {
         if !value.is_null() {
@@ -812,13 +892,17 @@ pub fn render_effective(effective: &Value) -> String {
 
 /// The settings block of the engine, one line per member.
 pub fn render_settings(settings: &Value) -> String {
-    let Some(object) = settings.as_object() else { return String::new() };
+    let Some(object) = settings.as_object() else {
+        return String::new();
+    };
     let mut out = String::new();
     for (key, value) in object {
         if key == "prefix_cache" && value.is_object() {
             out.push_str(&format!(
                 "  prefix cache  {} MiB requested {}, tail {}, block {} tokens, kept {} min\n",
-                value["budget_mib"].as_u64().map_or("?".to_owned(), |m| m.to_string()),
+                value["budget_mib"]
+                    .as_u64()
+                    .map_or("?".to_owned(), |m| m.to_string()),
                 value["requested"],
                 value["tail"].as_str().unwrap_or("?"),
                 value["block_tokens"],
@@ -835,18 +919,37 @@ pub fn render_settings(settings: &Value) -> String {
 
 /// The human view of the engine telemetry document (`machine` of `/v1/status`): GPU, CPU, RAM, throughput, cache, context.
 pub fn render_machine(machine: &Value) -> String {
-    let gib = |mib: &Value| mib.as_f64().map_or("?".to_owned(), |m| format!("{:.1}", m / 1024.0));
+    let gib = |mib: &Value| {
+        mib.as_f64()
+            .map_or("?".to_owned(), |m| format!("{:.1}", m / 1024.0))
+    };
     let num = |value: &Value| value.as_f64().map_or("-".to_owned(), |v| format!("{v:.0}"));
-    let pct = |value: &Value| value.as_f64().map_or("-".to_owned(), |v| format!("{:.0}%", v * 100.0));
-    let mut out = format!("engine load ({}):\n", machine["phase"].as_str().unwrap_or("?"));
+    let pct = |value: &Value| {
+        value
+            .as_f64()
+            .map_or("-".to_owned(), |v| format!("{:.0}%", v * 100.0))
+    };
+    let mut out = format!(
+        "engine load ({}):\n",
+        machine["phase"].as_str().unwrap_or("?")
+    );
     let gpu = &machine["gpu"];
     if gpu.is_object() {
         out.push_str(&format!(
             "  gpu      {}% busy (memory bus {}%), VRAM {} of {} GiB{}{}{}\n",
-            gpu["util_pct"], gpu["mem_util_pct"], gib(&gpu["vram_used_mib"]), gib(&gpu["vram_total_mib"]),
-            gpu["power_w"].as_f64().map_or(String::new(), |w| format!(", {w:.0} W")),
-            gpu["sm_clock_mhz"].as_u64().map_or(String::new(), |m| format!(", {m} MHz")),
-            gpu["temp_c"].as_u64().map_or(String::new(), |t| format!(", {t} C")),
+            gpu["util_pct"],
+            gpu["mem_util_pct"],
+            gib(&gpu["vram_used_mib"]),
+            gib(&gpu["vram_total_mib"]),
+            gpu["power_w"]
+                .as_f64()
+                .map_or(String::new(), |w| format!(", {w:.0} W")),
+            gpu["sm_clock_mhz"]
+                .as_u64()
+                .map_or(String::new(), |m| format!(", {m} MHz")),
+            gpu["temp_c"]
+                .as_u64()
+                .map_or(String::new(), |t| format!(", {t} C")),
         ));
     }
     let cpu = &machine["cpu"];
@@ -866,23 +969,35 @@ pub fn render_machine(machine: &Value) -> String {
     let rates = &machine["throughput"];
     out.push_str(&format!(
         "  prefill  {} tok/s last, {} average, {} lifetime\n",
-        num(&rates["prefill_tok_s_last"]), num(&rates["prefill_tok_s_avg"]), num(&rates["prefill_tok_s_lifetime"])
+        num(&rates["prefill_tok_s_last"]),
+        num(&rates["prefill_tok_s_avg"]),
+        num(&rates["prefill_tok_s_lifetime"])
     ));
     out.push_str(&format!(
         "  decode   {} tok/s last, {} average, {} lifetime{}\n",
-        num(&rates["decode_tok_s_last"]), num(&rates["decode_tok_s_avg"]), num(&rates["decode_tok_s_lifetime"]),
-        rates["decode_tok_s_live"].as_f64().map_or(String::new(), |v| format!(", {v:.0} now"))
+        num(&rates["decode_tok_s_last"]),
+        num(&rates["decode_tok_s_avg"]),
+        num(&rates["decode_tok_s_lifetime"]),
+        rates["decode_tok_s_live"]
+            .as_f64()
+            .map_or(String::new(), |v| format!(", {v:.0} now"))
     ));
     let cache = &machine["cache"];
     out.push_str(&format!(
         "  cache    {} of requests hit, {} of prompt tokens reused (last request {} of {})\n",
-        pct(&cache["hit_ratio"]), pct(&cache["token_hit_ratio"]), cache["last_reused_tokens"], cache["last_prompt_tokens"]
+        pct(&cache["hit_ratio"]),
+        pct(&cache["token_hit_ratio"]),
+        cache["last_reused_tokens"],
+        cache["last_prompt_tokens"]
     ));
     let context = &machine["context"];
     out.push_str(&format!(
         "  context  {} of {} tokens{}\n",
-        context["live_tokens"], context["max_tokens"],
-        context["used_pct"].as_f64().map_or(String::new(), |p| format!(" ({p:.1}%)"))
+        context["live_tokens"],
+        context["max_tokens"],
+        context["used_pct"]
+            .as_f64()
+            .map_or(String::new(), |p| format!(" ({p:.1}%)"))
     ));
     if machine["settings"].is_object() {
         out.push_str("settings in force:\n");
@@ -913,16 +1028,28 @@ async fn verify_quick(opts: &UpOptions) -> i32 {
         let mut out = [0u8; 32];
         hex::decode_to_slice(hex_text, &mut out).ok().map(|()| out)
     };
-    let identity_of = |path: &std::path::Path| std::fs::File::open(path).and_then(|f| f.metadata()).ok().and_then(|m| FileIdentity::of(&m));
-    println!("model files (a file that matched its pinned digest and is unchanged is not hashed again at a start):");
+    let identity_of = |path: &std::path::Path| {
+        std::fs::File::open(path)
+            .and_then(|f| f.metadata())
+            .ok()
+            .and_then(|m| FileIdentity::of(&m))
+    };
+    println!(
+        "model files (a file that matched its pinned digest and is unchanged is not hashed again at a start):"
+    );
     for index in 0..2 {
         let path = paths.shard(index);
-        let state = match (decode(crate::profile::SHARD_SHA256_HEX[index]), identity_of(&path)) {
+        let state = match (
+            decode(crate::profile::SHARD_SHA256_HEX[index]),
+            identity_of(&path),
+        ) {
             (_, None) => {
                 problems.push(format!("shard {index} is missing: {}", path.display()));
                 "MISSING"
             }
-            (Some(digest), Some(id)) if stamps.trusts("gguf", &digest, &id) => "stamped (verified in its present state)",
+            (Some(digest), Some(id)) if stamps.trusts("gguf", &digest, &id) => {
+                "stamped (verified in its present state)"
+            }
             _ => {
                 notes.push(format!("shard {index} is not stamped: the next start hashes it (minutes); `leleka verify` renews the stamp"));
                 "not stamped"
@@ -937,10 +1064,16 @@ async fn verify_quick(opts: &UpOptions) -> i32 {
             "MISSING".to_owned()
         }
         Some(id) if id.size != crate::profile::ARCHIVE_BYTES => {
-            problems.push(format!("the archive has {} bytes, the pinned archive {}", id.size, crate::profile::ARCHIVE_BYTES));
+            problems.push(format!(
+                "the archive has {} bytes, the pinned archive {}",
+                id.size,
+                crate::profile::ARCHIVE_BYTES
+            ));
             "WRONG SIZE".to_owned()
         }
-        Some(id) if stamps.trusts("kar-source", &crate::profile::archive_sha256(), &id) => "stamped (verified in its present state)".to_owned(),
+        Some(id) if stamps.trusts("kar-source", &crate::profile::archive_sha256(), &id) => {
+            "stamped (verified in its present state)".to_owned()
+        }
         Some(_) => {
             notes.push("the archive is not stamped: the next start of the engine hashes the sealed copy (about a minute)".into());
             "not stamped".to_owned()
@@ -948,12 +1081,22 @@ async fn verify_quick(opts: &UpOptions) -> i32 {
     };
     println!("  archive: {kar_state}  {}", kar.display());
     let api = config.ports.api.clone();
-    let supervisor: Option<Value> = std::fs::read_to_string(paths.status_file()).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let supervisor: Option<Value> = std::fs::read_to_string(paths.status_file())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok());
     let ready = steps::probe_ready_at(&paths, &api).await;
     println!("service:");
     match &supervisor {
-        Some(s) => print!("  {}", render_supervisor(s, unix_now()).replace('\n', "\n  ").trim_end_matches(' ')),
-        None => println!("  no status file in {} (the service has not run)", paths.run_dir().display()),
+        Some(s) => print!(
+            "  {}",
+            render_supervisor(s, unix_now())
+                .replace('\n', "\n  ")
+                .trim_end_matches(' ')
+        ),
+        None => println!(
+            "  no status file in {} (the service has not run)",
+            paths.run_dir().display()
+        ),
     }
     println!("  API answers /ready: {}", if ready { "yes" } else { "NO" });
     if !ready {
@@ -962,20 +1105,37 @@ async fn verify_quick(opts: &UpOptions) -> i32 {
     if let Some(s) = &supervisor {
         let age = unix_now().saturating_sub(s["updated_unix"].as_u64().unwrap_or(0));
         if age > 120 && !matches!(s["phase"].as_str(), Some("stopped" | "failed")) {
-            problems.push(format!("the supervisor's status is {age} s old: it is not running"));
+            problems.push(format!(
+                "the supervisor's status is {age} s old: it is not running"
+            ));
         }
         if s["phase"].as_str() == Some("failed") {
-            problems.push(format!("the supervisor failed: {}", s["message"].as_str().unwrap_or("")));
+            problems.push(format!(
+                "the supervisor failed: {}",
+                s["message"].as_str().unwrap_or("")
+            ));
         }
     }
     let log_bytes = crate::logs::total_bytes(&paths.logs());
-    println!("  logs: {} MiB in {} (rotated at {} MiB per file, {} generations)", log_bytes >> 20, paths.logs().display(), config.logs.limit_mib, config.logs.keep);
+    println!(
+        "  logs: {} MiB in {} (rotated at {} MiB per file, {} generations)",
+        log_bytes >> 20,
+        paths.logs().display(),
+        config.logs.limit_mib,
+        config.logs.keep
+    );
     match crate::logview::recent_requests_line(&paths.logs(), leleka_obs::now_ms()) {
         Some(line) => println!("  {line}"),
-        None => println!("  requests: no request record yet in {} (`leleka logs --source requests`)", paths.logs().join("requests.log").display()),
+        None => println!(
+            "  requests: no request record yet in {} (`leleka logs --source requests`)",
+            paths.logs().join("requests.log").display()
+        ),
     }
     let recent = crate::logview::recent_requests(&paths.logs(), 200);
-    let failed = recent.iter().filter(|r| matches!(r["fin"].as_str(), Some("error" | "rejected"))).count();
+    let failed = recent
+        .iter()
+        .filter(|r| matches!(r["fin"].as_str(), Some("error" | "rejected")))
+        .count();
     if recent.len() >= 10 && failed * 5 > recent.len() {
         notes.push(format!("{failed} of the last {} requests failed or were rejected: see `leleka logs --level warn --since 1h`", recent.len()));
     }
@@ -1106,7 +1266,9 @@ async fn verify(opts: UpOptions) -> i32 {
         }
     }
     if tier_failed {
-        eprintln!("leleka: the expert profile is missing or does not match its pinned digest; rerun `leleka up` (or pass --no-expert-tier to accept the slower decode)");
+        eprintln!(
+            "leleka: the expert profile is missing or does not match its pinned digest; rerun `leleka up` (or pass --no-expert-tier to accept the slower decode)"
+        );
         code = 1;
     }
     say(&format!(
@@ -1160,12 +1322,17 @@ async fn down(opts: UpOptions) -> i32 {
 #[cfg(windows)]
 pub async fn stop_foreground(paths: &crate::layout::Paths) -> i32 {
     if !crate::plan::service_running(paths) {
-        eprintln!("leleka: no running supervisor for {} (Ctrl-C stops one that runs in a terminal)", paths.dirs.state.display());
+        eprintln!(
+            "leleka: no running supervisor for {} (Ctrl-C stops one that runs in a terminal)",
+            paths.dirs.state.display()
+        );
         return 0;
     }
     let request = paths.run_dir().join(supervisor::STOP_REQUEST_FILE);
-    if let Err(error) = std::fs::write(&request, b"stop
-") {
+    if let Err(error) = std::fs::write(
+        &request, b"stop
+",
+    ) {
         eprintln!("leleka: cannot write {}: {error}", request.display());
         return 1;
     }
@@ -1189,10 +1356,16 @@ mod version_tests {
     #[test]
     fn the_version_names_the_commit_and_the_strata_pin_and_keeps_the_first_line() {
         let text = version_text();
-        assert_eq!(text.lines().next(), Some(concat!("leleka ", env!("CARGO_PKG_VERSION"))));
+        assert_eq!(
+            text.lines().next(),
+            Some(concat!("leleka ", env!("CARGO_PKG_VERSION")))
+        );
         let pin = env!("LELEKA_BUILD_STRATA_PIN");
         // docs/upstream.md is in the repository this crate is built from; an exported tree without it reports `unknown`.
-        assert!(pin == "unknown" || (pin.len() == 40 && pin.bytes().all(|b| b.is_ascii_hexdigit())), "{pin}");
+        assert!(
+            pin == "unknown" || (pin.len() == 40 && pin.bytes().all(|b| b.is_ascii_hexdigit())),
+            "{pin}"
+        );
         assert!(text.contains(env!("LELEKA_BUILD_COMMIT")), "{text}");
         assert!(["clean", "dirty", "unknown"].contains(&env!("LELEKA_BUILD_TREE")));
     }
@@ -1215,9 +1388,24 @@ mod machine_tests {
             "cache": {"hit_ratio": 0.87, "token_hit_ratio": 0.91, "last_reused_tokens": 175104, "last_prompt_tokens": 179968},
             "context": {"live_tokens": 179968, "max_tokens": 262144, "used_pct": 68.65}
         }));
-        for needle in ["engine load (decode)", "91% busy", "VRAM 29.3 of 31.8 GiB", "480 W", "7.4 of 32 cores", "prefill  5050 tok/s", "decode   131 tok/s", "135 now", "87% of requests", "91% of prompt", "179968 of 262144 tokens (68.7%)"] {
-            assert!(text.contains(needle), "{needle}\
-{text}");
+        for needle in [
+            "engine load (decode)",
+            "91% busy",
+            "VRAM 29.3 of 31.8 GiB",
+            "480 W",
+            "7.4 of 32 cores",
+            "prefill  5050 tok/s",
+            "decode   131 tok/s",
+            "135 now",
+            "87% of requests",
+            "91% of prompt",
+            "179968 of 262144 tokens (68.7%)",
+        ] {
+            assert!(
+                text.contains(needle),
+                "{needle}\
+{text}"
+            );
         }
     }
 
@@ -1227,22 +1415,37 @@ mod machine_tests {
             "context_tokens": 65536, "prefill_capacity": 8192, "cpu_workers": 8,
             "prefix_cache": {"budget_mib": 20480, "requested": 20480, "tail": "reply", "block_tokens": 8192, "retention_min": 60}
         }));
-        for needle in ["context_tokens", "65536", "prefill_capacity", "cpu_workers", "prefix cache  20480 MiB requested 20480, tail reply, block 8192 tokens, kept 60 min"] {
-            assert!(text.contains(needle), "{needle}
-{text}");
+        for needle in [
+            "context_tokens",
+            "65536",
+            "prefill_capacity",
+            "cpu_workers",
+            "prefix cache  20480 MiB requested 20480, tail reply, block 8192 tokens, kept 60 min",
+        ] {
+            assert!(
+                text.contains(needle),
+                "{needle}
+{text}"
+            );
         }
-        assert!(super::render_settings(&json!({"prefix_cache": null})).contains("prefix cache  off"));
+        assert!(
+            super::render_settings(&json!({"prefix_cache": null})).contains("prefix cache  off")
+        );
     }
 
     #[test]
     fn missing_blocks_are_left_out_not_invented() {
-        let text = render_machine(&json!({"phase": "idle", "gpu": null, "cpu": null, "ram": null,
-            "throughput": {}, "cache": {}, "context": {"live_tokens": 0, "max_tokens": 8192}}));
-        assert!(!text.contains("  gpu ") && !text.contains("  cpu ") && !text.contains("  ram "), "{text}");
+        let text = render_machine(
+            &json!({"phase": "idle", "gpu": null, "cpu": null, "ram": null,
+            "throughput": {}, "cache": {}, "context": {"live_tokens": 0, "max_tokens": 8192}}),
+        );
+        assert!(
+            !text.contains("  gpu ") && !text.contains("  cpu ") && !text.contains("  ram "),
+            "{text}"
+        );
         assert!(text.contains("prefill  - tok/s"));
     }
 }
-
 
 #[cfg(test)]
 mod status_tests {
@@ -1255,14 +1458,24 @@ mod status_tests {
                        "engine_restarts": 0, "restarts_total": 3, "last_restart_unix": 990_000, "last_restart_reason": "the engine process exited (signal: 9)",
                        "health": "healthy", "log_bytes": 5 * 1024 * 1024});
         let fresh = render_supervisor(&s, 1_000_010);
-        assert!(fresh.contains("phase ready (pid 7)") && fresh.contains("up 27 h 46 min"), "{fresh}");
-        assert!(fresh.contains("3 in total") && fresh.contains("signal: 9") && fresh.contains("health: healthy; logs 5 MiB"), "{fresh}");
+        assert!(
+            fresh.contains("phase ready (pid 7)") && fresh.contains("up 27 h 46 min"),
+            "{fresh}"
+        );
+        assert!(
+            fresh.contains("3 in total")
+                && fresh.contains("signal: 9")
+                && fresh.contains("health: healthy; logs 5 MiB"),
+            "{fresh}"
+        );
         assert!(!fresh.contains("WARNING"), "{fresh}");
         let stale = render_supervisor(&s, 1_000_000 + 3 * 3600);
-        assert!(stale.contains("WARNING") && stale.contains("not running"), "{stale}");
+        assert!(
+            stale.contains("WARNING") && stale.contains("not running"),
+            "{stale}"
+        );
         // A supervisor that stopped cleanly is not "dead".
         let stopped = json!({"phase": "stopped", "updated_unix": 1_000_000});
         assert!(!render_supervisor(&stopped, 2_000_000).contains("WARNING"));
     }
-
 }

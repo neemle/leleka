@@ -342,7 +342,11 @@ pub fn plan(
     base.validate()?;
     let mut profile = base.clone();
 
-    let seen = if archive_resident { resources::with_resident_bytes(facts, profile.memfd_bytes()) } else { facts.clone() };
+    let seen = if archive_resident {
+        resources::with_resident_bytes(facts, profile.memfd_bytes())
+    } else {
+        facts.clone()
+    };
     let gpu = gpu_of(&seen, config.gpu).cloned();
     let resources = resources::compute(&seen, gpu.as_ref(), &profile, preset);
     if !resources.problems.is_empty() {
@@ -1098,7 +1102,10 @@ mod tests {
     fn the_effective_summary_names_the_numbers_in_force() {
         let summary = effective(&server_config());
         // the 5090 profile ships 32819404800 bytes (31,299 MiB, "31,300 MiB" in the slots-footprint notes), the budget the dense-slab slot gain needs
-        assert_eq!(summary["gpu_budget_gib"], 32819404800_f64 / (1u64 << 30) as f64);
+        assert_eq!(
+            summary["gpu_budget_gib"],
+            32819404800_f64 / (1u64 << 30) as f64
+        );
         assert_eq!(summary["preset"], "dedicated");
         assert_eq!(summary["context_tokens"], 262144);
         assert_eq!(summary["cpu_workers"], 15);

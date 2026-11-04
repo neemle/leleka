@@ -154,7 +154,12 @@ pub fn with_resident_bytes(facts: &Facts, bytes: u64) -> Facts {
     facts
 }
 
-pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Preset) -> ResourcePlan {
+pub fn compute(
+    facts: &Facts,
+    gpu: Option<&Gpu>,
+    profile: &Profile,
+    preset: Preset,
+) -> ResourcePlan {
     let mut plan = ResourcePlan {
         preset,
         cores: facts.cpu_cores,
@@ -200,7 +205,11 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
     if let Some(gpu) = gpu {
         let budget_mib = profile.gpu_budget_bytes / MIB;
         if preset == Preset::Workstation {
-            let cap_mib = (gpu.vram_free_mib.saturating_sub(WORKSTATION_VRAM_MARGIN_MIB) / 1024) * 1024;
+            let cap_mib = (gpu
+                .vram_free_mib
+                .saturating_sub(WORKSTATION_VRAM_MARGIN_MIB)
+                / 1024)
+                * 1024;
             if cap_mib < budget_mib {
                 plan.gpu_budget_bytes = cap_mib * MIB;
                 let need = profile.min_vram_free_mib.unwrap_or(budget_mib).min(cap_mib);
@@ -224,9 +233,14 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
         let target = match preset {
             // Windows reclaims standby and trimmed mapped pages on its own (the engine trims its working set under pressure), so a
             // free-RAM target above 8 GiB only starves the prefix cache: live 48 GB run 2026-10-26, 12 GiB left it a budget of 0.
-            Preset::Workstation if facts.os == "windows" => workstation_ram_target(ram.total).min(WINDOWS_WORKSTATION_RAM_TARGET_BYTES),
+            Preset::Workstation if facts.os == "windows" => {
+                workstation_ram_target(ram.total).min(WINDOWS_WORKSTATION_RAM_TARGET_BYTES)
+            }
             Preset::Workstation => workstation_ram_target(ram.total),
-            Preset::Dedicated => profile.memory.soft_floor_mib.map_or(4 * GIB, |mib| mib * MIB),
+            Preset::Dedicated => profile
+                .memory
+                .soft_floor_mib
+                .map_or(4 * GIB, |mib| mib * MIB),
         };
         if preset == Preset::Workstation {
             let soft = target / MIB;
@@ -234,20 +248,38 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
         }
         // The sealed memfd holds the whole archive; a file-backed archive with a resident expert bank (rtx5090-32g-file) holds only the bank and
         // the engine's pins, its archive pages are page cache that the kernel gives back. The mapped file form (laptop) is already the low tier.
-        let resident_file = profile.kar_source == KarSource::File && profile.expert_source == ExpertSource::Resident;
+        let resident_file = profile.kar_source == KarSource::File
+            && profile.expert_source == ExpertSource::Resident;
         if profile.kar_source == KarSource::Memfd || resident_file {
-            let engine = if profile.expert_source == ExpertSource::Resident { ENGINE_FIXED_RESIDENT_BYTES } else { ENGINE_EXTRA_BYTES };
-            let footprint = if resident_file { engine } else { profile.memfd_bytes() + engine };
+            let engine = if profile.expert_source == ExpertSource::Resident {
+                ENGINE_FIXED_RESIDENT_BYTES
+            } else {
+                ENGINE_EXTRA_BYTES
+            };
+            let footprint = if resident_file {
+                engine
+            } else {
+                profile.memfd_bytes() + engine
+            };
             let after = ram.available.saturating_sub(footprint);
-            let reserve = profile.memory.reserve_mib.map_or(DEFAULT_RESERVE_BYTES, |mib| mib * MIB);
+            let reserve = profile
+                .memory
+                .reserve_mib
+                .map_or(DEFAULT_RESERVE_BYTES, |mib| mib * MIB);
             if after >= target + reserve {
                 plan.ram_expected_free_after_bytes = Some(after);
             } else {
                 // Not enough RAM for the pinned form: map the archive and the experts from disk instead of failing.
-                let resident = ram.available.saturating_sub(target + reserve + MAPPED_OVERHEAD_BYTES) / GIB;
+                let resident = ram
+                    .available
+                    .saturating_sub(target + reserve + MAPPED_OVERHEAD_BYTES)
+                    / GIB;
                 let resident = resident.min(RESIDENT_BANK_GIB) as u32;
                 plan.mapped_resident_gib = Some(resident);
-                plan.ram_expected_free_after_bytes = Some(ram.available.saturating_sub(u64::from(resident) * GIB + MAPPED_OVERHEAD_BYTES));
+                plan.ram_expected_free_after_bytes = Some(
+                    ram.available
+                        .saturating_sub(u64::from(resident) * GIB + MAPPED_OVERHEAD_BYTES),
+                );
                 plan.warnings.push(format!(
                     "{} of host RAM available, the pinned form needs about {} plus {} free: {} served from disk (memory-mapped), {} GiB of experts stay page-locked; decode is slower than with everything in RAM",
                     gib_text(ram.available),
@@ -266,7 +298,11 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
         && ram.total > 0
     {
         let workstation = preset == Preset::Workstation;
-        let desktop = if workstation { WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES } else { WINDOWS_DESKTOP_RESERVE_BYTES };
+        let desktop = if workstation {
+            WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES
+        } else {
+            WINDOWS_DESKTOP_RESERVE_BYTES
+        };
         let engine_fixed = MAPPED_ENGINE_FIXED_BYTES;
         let room = ram.available.saturating_sub(desktop + engine_fixed) / GIB;
         plan.resident_budget_gib = Some(room.min(24) as u32);
@@ -299,7 +335,8 @@ pub fn apply(
     }
     if let Some((soft, hard)) = plan.ram_floors_mib {
         // The profile's floors are its dedicated-host values; the workstation preset only raises them.
-        let raised = |current: Option<u64>, wanted: u64| Some(current.map_or(wanted, |c| c.max(wanted)));
+        let raised =
+            |current: Option<u64>, wanted: u64| Some(current.map_or(wanted, |c| c.max(wanted)));
         profile.memory.soft_floor_mib = raised(profile.memory.soft_floor_mib, soft);
         profile.memory.hard_floor_mib = raised(profile.memory.hard_floor_mib, hard);
     }
@@ -311,7 +348,9 @@ pub fn apply(
         profile.memory.lock = Some("off".into());
         profile.memory.heal = Some(false);
         profile.min_ram_total_bytes = profile.min_ram_total_bytes.min(16 * GIB);
-        profile.min_ram_available_bytes = profile.min_ram_available_bytes.min(MAPPED_MIN_AVAILABLE_BYTES);
+        profile.min_ram_available_bytes = profile
+            .min_ram_available_bytes
+            .min(MAPPED_MIN_AVAILABLE_BYTES);
     }
     if let Some(resident) = plan.resident_budget_gib {
         profile.memory.resident_budget_gib.get_or_insert(resident);
@@ -331,7 +370,11 @@ pub fn apply(
     }
     if let Some((soft, hard)) = plan.windows_floors_mib {
         // only ever lowered, and only when the profile asks for more than the Windows values
-        if profile.memory.soft_floor_mib.is_none_or(|current| current > soft) {
+        if profile
+            .memory
+            .soft_floor_mib
+            .is_none_or(|current| current > soft)
+        {
             profile.memory.soft_floor_mib = Some(soft);
             profile.memory.hard_floor_mib = Some(hard);
         }
@@ -370,7 +413,10 @@ impl ResourcePlan {
                 "  host ram  caches shed below {} MiB available, requests refused below {} MiB{}\n",
                 soft,
                 hard,
-                after.map_or(String::new(), |b| format!("; ~{} free after the start", gib_text(b)))
+                after.map_or(String::new(), |b| format!(
+                    "; ~{} free after the start",
+                    gib_text(b)
+                ))
             )),
             (None, Some(after)) => out.push_str(&format!(
                 "  host ram  engine defaults; ~{} of {} free after the start\n",
@@ -393,13 +439,24 @@ mod tests {
     use crate::profile::SPARSE_MEMFD_BYTES_ESTIMATE;
 
     fn gpu(total: u64, free: u64) -> Gpu {
-        Gpu { index: 0, name: "gpu".into(), driver: "595.1".into(), vram_total_mib: total, vram_free_mib: free, sm: Some(120) }
+        Gpu {
+            index: 0,
+            name: "gpu".into(),
+            driver: "595.1".into(),
+            vram_total_mib: total,
+            vram_free_mib: free,
+            sm: Some(120),
+        }
     }
 
     fn host(cores: u32, ram_gib: u64, avail_gib: u64) -> Facts {
         Facts {
             cpu_cores: cores,
-            memory: Memory { total: ram_gib * GIB, available: avail_gib * GIB, swap_total: 0 },
+            memory: Memory {
+                total: ram_gib * GIB,
+                available: avail_gib * GIB,
+                swap_total: 0,
+            },
             ..Facts::default()
         }
     }
@@ -427,7 +484,12 @@ mod tests {
         let apply_with = |budget_gib: u64| {
             let mut profile = laptop();
             let mut env = BTreeMap::new();
-            let plan = compute(&host(16, 48, 36), Some(&gpu(16384, 16384)), &profile, Preset::Dedicated);
+            let plan = compute(
+                &host(16, 48, 36),
+                Some(&gpu(16384, 16384)),
+                &profile,
+                Preset::Dedicated,
+            );
             profile.gpu_budget_bytes = budget_gib * GIB;
             apply(&plan, &mut profile, &mut env, true);
             (profile.prefill_capacity, profile.memory.prefix_cache_block)
@@ -437,7 +499,12 @@ mod tests {
         assert_eq!(apply_with(12), (Some(3072), Some(3072)));
         assert_eq!(apply_with(10), (Some(2048), Some(2048)));
         let mut server = server();
-        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server, Preset::Dedicated);
+        let plan = compute(
+            &host(32, 121, 100),
+            Some(&gpu(32607, 32100)),
+            &server,
+            Preset::Dedicated,
+        );
         apply(&plan, &mut server, &mut BTreeMap::new(), false);
         assert_eq!(server.prefill_capacity, Some(8192));
     }
@@ -446,19 +513,45 @@ mod tests {
     fn workers_never_exceed_the_physical_cores_but_the_hosts_where_those_are_known() {
         let mut laptop_host = host(16, 48, 36);
         laptop_host.cpu_physical_cores = 8;
-        assert_eq!(compute(&laptop_host, None, &laptop(), Preset::Workstation).cpu_workers, Some(7), "8c/16t: 12 workers would put 5 of them on SMT siblings");
-        assert_eq!(compute(&host(16, 48, 36), None, &laptop(), Preset::Workstation).cpu_workers, Some(12), "physical cores unknown: unchanged");
+        assert_eq!(
+            compute(&laptop_host, None, &laptop(), Preset::Workstation).cpu_workers,
+            Some(7),
+            "8c/16t: 12 workers would put 5 of them on SMT siblings"
+        );
+        assert_eq!(
+            compute(&host(16, 48, 36), None, &laptop(), Preset::Workstation).cpu_workers,
+            Some(12),
+            "physical cores unknown: unchanged"
+        );
         let mut server_host = host(32, 121, 100);
         server_host.cpu_physical_cores = 16;
-        assert_eq!(compute(&server_host, Some(&gpu(32607, 32100)), &server(), Preset::Dedicated).cpu_workers, Some(15), "the 16-core server is unchanged");
+        assert_eq!(
+            compute(
+                &server_host,
+                Some(&gpu(32607, 32100)),
+                &server(),
+                Preset::Dedicated
+            )
+            .cpu_workers,
+            Some(15),
+            "the 16-core server is unchanged"
+        );
         let mut small = host(2, 16, 8);
         small.cpu_physical_cores = 1;
-        assert_eq!(compute(&small, None, &laptop(), Preset::Dedicated).cpu_workers, Some(1));
+        assert_eq!(
+            compute(&small, None, &laptop(), Preset::Dedicated).cpu_workers,
+            Some(1)
+        );
     }
 
     #[test]
     fn dedicated_takes_the_profile_and_caps_workers_at_the_useful_maximum() {
-        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated);
+        let plan = compute(
+            &host(32, 121, 100),
+            Some(&gpu(32607, 32100)),
+            &server(),
+            Preset::Dedicated,
+        );
         assert_eq!(plan.cpu_workers, Some(15));
         assert_eq!(plan.gpu_budget_bytes, server().gpu_budget_bytes);
         assert_eq!(plan.ram_floors_mib, None);
@@ -467,9 +560,22 @@ mod tests {
 
     #[test]
     fn workstation_leaves_cores_ram_and_vram_on_the_server() {
-        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
-        assert_eq!(plan.cpu_workers, Some(15), "32 cores - 8 left free = 24, capped at the pool's 15");
-        assert_eq!(plan.gpu_budget_bytes, 29 * GIB, "32100 MiB free - 2048 MiB, rounded down to GiB");
+        let plan = compute(
+            &host(32, 121, 100),
+            Some(&gpu(32607, 32100)),
+            &server(),
+            Preset::Workstation,
+        );
+        assert_eq!(
+            plan.cpu_workers,
+            Some(15),
+            "32 cores - 8 left free = 24, capped at the pool's 15"
+        );
+        assert_eq!(
+            plan.gpu_budget_bytes,
+            29 * GIB,
+            "32100 MiB free - 2048 MiB, rounded down to GiB"
+        );
         assert_eq!(plan.ram_floors_mib, Some((16384, 8192)));
         assert!(plan.problems.is_empty(), "{:?}", plan.problems);
         let mut profile = server();
@@ -483,39 +589,75 @@ mod tests {
 
     #[test]
     fn workstation_on_a_16_thread_laptop_leaves_four_cores_and_scales_the_ram_target() {
-        let plan = compute(&host(16, 24, 21), Some(&gpu(16384, 15500)), &laptop(), Preset::Workstation);
+        let plan = compute(
+            &host(16, 24, 21),
+            Some(&gpu(16384, 15500)),
+            &laptop(),
+            Preset::Workstation,
+        );
         assert_eq!(plan.cpu_workers, Some(12), "16 threads - 4 left free");
         assert_eq!(plan.ram_floors_mib, Some((8192, 4096)));
         assert_eq!(plan.gpu_budget_bytes, 13 * GIB);
         assert!(plan.problems.is_empty(), "{:?}", plan.problems);
-        let small = compute(&host(8, 24, 21), Some(&gpu(16384, 15500)), &laptop(), Preset::Workstation);
+        let small = compute(
+            &host(8, 24, 21),
+            Some(&gpu(16384, 15500)),
+            &laptop(),
+            Preset::Workstation,
+        );
         assert_eq!(small.cpu_workers, Some(4));
     }
 
     #[test]
     fn an_unachievable_workstation_vram_target_is_a_problem_not_a_silent_shrink() {
-        let plan = compute(&host(16, 24, 21), Some(&gpu(16384, 9000)), &laptop(), Preset::Workstation);
+        let plan = compute(
+            &host(16, 24, 21),
+            Some(&gpu(16384, 9000)),
+            &laptop(),
+            Preset::Workstation,
+        );
         assert!(!plan.problems.is_empty());
-        let dedicated = compute(&host(16, 24, 21), Some(&gpu(16384, 9000)), &laptop(), Preset::Dedicated);
+        let dedicated = compute(
+            &host(16, 24, 21),
+            Some(&gpu(16384, 9000)),
+            &laptop(),
+            Preset::Dedicated,
+        );
         assert!(dedicated.problems.is_empty());
     }
 
     #[test]
     fn explicit_values_win_and_floors_are_only_raised() {
-        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
+        let plan = compute(
+            &host(32, 121, 100),
+            Some(&gpu(32607, 32100)),
+            &server(),
+            Preset::Workstation,
+        );
         let mut profile = server();
         profile.memory.soft_floor_mib = Some(30000);
-        profile.engine_env.insert(CPU_WORKERS_ENV.into(), "3".into());
+        profile
+            .engine_env
+            .insert(CPU_WORKERS_ENV.into(), "3".into());
         let mut env = BTreeMap::new();
         apply(&plan, &mut profile, &mut env, true);
-        assert_eq!(profile.gpu_budget_bytes, server().gpu_budget_bytes, "--gpu-budget-gib wins");
+        assert_eq!(
+            profile.gpu_budget_bytes,
+            server().gpu_budget_bytes,
+            "--gpu-budget-gib wins"
+        );
         assert_eq!(profile.memory.soft_floor_mib, Some(30000));
-        assert_eq!(profile.memory.hard_floor_mib, Some(8192), "floors are only ever raised");
+        assert_eq!(
+            profile.memory.hard_floor_mib,
+            Some(8192),
+            "floors are only ever raised"
+        );
         assert!(env.is_empty());
     }
 
     #[test]
-    fn a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credited_by_its_own_size() {
+    fn a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credited_by_its_own_size()
+     {
         // 80 GiB available at start: the full pinned form (55.3 GB memfd + the engine's 54 GiB) does not fit next to the 4 GiB target and
         // the 2 GiB reserve and is sent to the mapped form; with a 16 GB memfd it does
         let facts = host(32, 121, 80);
@@ -534,15 +676,24 @@ mod tests {
         // a resident sparse memfd is credited with its own size, not the archive's
         let resident = host(32, 121, 66);
         let credited = with_resident_bytes(&resident, sparse.memfd_bytes());
-        assert_eq!(credited.memory.available, 66 * GIB + SPARSE_MEMFD_BYTES_ESTIMATE);
-        assert_eq!(with_resident_archive(&resident).memory.available, 66 * GIB + ARCHIVE_BYTES);
+        assert_eq!(
+            credited.memory.available,
+            66 * GIB + SPARSE_MEMFD_BYTES_ESTIMATE
+        );
+        assert_eq!(
+            with_resident_archive(&resident).memory.available,
+            66 * GIB + ARCHIVE_BYTES
+        );
         // a plan that falls back to the mapped form is a different machine: the sparse switch is dropped with the memfd
         let tiny = host(32, 121, 2);
         let mut profile = sparse.clone();
         let fallback = compute(&tiny, Some(&gpu), &profile, Preset::Dedicated);
         assert!(fallback.mapped_resident_gib.is_some());
         apply(&fallback, &mut profile, &mut BTreeMap::new(), false);
-        assert_eq!((profile.kar_source, profile.memfd_extents), (KarSource::File, crate::profile::MemfdExtents::Full));
+        assert_eq!(
+            (profile.kar_source, profile.memfd_extents),
+            (KarSource::File, crate::profile::MemfdExtents::Full)
+        );
         profile.validate().unwrap();
     }
 
@@ -550,36 +701,91 @@ mod tests {
     fn a_resident_sealed_archive_is_not_charged_to_the_footprint_twice() {
         // the server with the 51.5 GiB memfd already resident: 121 GiB total, 66 GiB available (what the supervisor sees before the engine starts)
         let resident = host(32, 121, 66);
-        let charged_twice = compute(&resident, Some(&gpu(32607, 32100)), &server(), Preset::Dedicated);
-        assert!(charged_twice.mapped_resident_gib.is_some(), "without the correction the pinned form looks impossible");
-        let corrected = compute(&with_resident_archive(&resident), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated);
-        assert_eq!(corrected.mapped_resident_gib, None, "the archive is already paid for: the engine's 54 GiB fit next to the 4 GiB target and the 2 GiB reserve");
+        let charged_twice = compute(
+            &resident,
+            Some(&gpu(32607, 32100)),
+            &server(),
+            Preset::Dedicated,
+        );
+        assert!(
+            charged_twice.mapped_resident_gib.is_some(),
+            "without the correction the pinned form looks impossible"
+        );
+        let corrected = compute(
+            &with_resident_archive(&resident),
+            Some(&gpu(32607, 32100)),
+            &server(),
+            Preset::Dedicated,
+        );
+        assert_eq!(
+            corrected.mapped_resident_gib, None,
+            "the archive is already paid for: the engine's 54 GiB fit next to the 4 GiB target and the 2 GiB reserve"
+        );
         assert!(corrected.ram_expected_free_after_bytes.is_some());
         // a host that really lacks the engine's own memory is still sent to the mapped form
         let tiny = host(32, 121, 2);
-        assert!(compute(&with_resident_archive(&tiny), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated).mapped_resident_gib.is_some());
+        assert!(
+            compute(
+                &with_resident_archive(&tiny),
+                Some(&gpu(32607, 32100)),
+                &server(),
+                Preset::Dedicated
+            )
+            .mapped_resident_gib
+            .is_some()
+        );
         // saturating, not wrapping
-        assert!(with_resident_archive(&host(1, 1, u64::MAX / GIB)).memory.available >= u64::MAX / 2);
+        assert!(
+            with_resident_archive(&host(1, 1, u64::MAX / GIB))
+                .memory
+                .available
+                >= u64::MAX / 2
+        );
     }
 
     #[test]
     fn the_file_form_of_the_server_profile_is_charged_the_engine_only_not_the_archive() {
         let file = Profile::builtin("rtx5090-32g-file").unwrap();
-        assert_eq!((file.kar_source, file.expert_source), (KarSource::File, ExpertSource::Resident));
+        assert_eq!(
+            (file.kar_source, file.expert_source),
+            (KarSource::File, ExpertSource::Resident)
+        );
         // 121 GiB host with 100 GiB available and no holder: the 54 GiB of the engine fit; the 55 GB archive is page cache, not a charge
-        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &file, Preset::Dedicated);
+        let plan = compute(
+            &host(32, 121, 100),
+            Some(&gpu(32607, 32100)),
+            &file,
+            Preset::Dedicated,
+        );
         assert_eq!(plan.mapped_resident_gib, None);
         assert_eq!(plan.ram_expected_free_after_bytes, Some(46 * GIB));
         // the same host is already too small for the memfd profile once it has to create the archive copy
-        assert!(compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated).mapped_resident_gib.is_some());
+        assert!(
+            compute(
+                &host(32, 121, 100),
+                Some(&gpu(32607, 32100)),
+                &server(),
+                Preset::Dedicated
+            )
+            .mapped_resident_gib
+            .is_some()
+        );
         // a host that cannot hold the bank is sent to the mapped form, and the warning does not claim the archive moves
         let small = host(32, 64, 50);
         let plan = compute(&small, Some(&gpu(32607, 32100)), &file, Preset::Dedicated);
         assert!(plan.mapped_resident_gib.is_some());
-        assert!(plan.warnings[0].contains("the experts are served from disk") && !plan.warnings[0].contains("the archive and"), "{:?}", plan.warnings);
+        assert!(
+            plan.warnings[0].contains("the experts are served from disk")
+                && !plan.warnings[0].contains("the archive and"),
+            "{:?}",
+            plan.warnings
+        );
         let mut applied = file.clone();
         apply(&plan, &mut applied, &mut BTreeMap::new(), false);
-        assert_eq!((applied.kar_source, applied.expert_source), (KarSource::File, ExpertSource::Mapped));
+        assert_eq!(
+            (applied.kar_source, applied.expert_source),
+            (KarSource::File, ExpertSource::Mapped)
+        );
         applied.validate().unwrap();
     }
 
@@ -592,8 +798,17 @@ mod tests {
     #[test]
     fn not_enough_ram_for_the_pinned_form_switches_to_mapped_files_instead_of_failing() {
         // 121 GiB host with 70 GiB available: archive and resident experts (105.5 GiB) do not fit at all
-        let plan = compute(&host(32, 121, 70), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
-        assert_eq!(plan.mapped_resident_gib, Some(44), "70 - 16 target - 2 reserve - 8 overhead");
+        let plan = compute(
+            &host(32, 121, 70),
+            Some(&gpu(32607, 32100)),
+            &server(),
+            Preset::Workstation,
+        );
+        assert_eq!(
+            plan.mapped_resident_gib,
+            Some(44),
+            "70 - 16 target - 2 reserve - 8 overhead"
+        );
         assert_eq!(plan.warnings.len(), 1, "{:?}", plan.warnings);
         assert!(plan.render(&host(32, 121, 70)).contains("served from disk"));
         let mut profile = server();
@@ -603,15 +818,31 @@ mod tests {
         assert_eq!(profile.expert_source, ExpertSource::Mapped);
         assert_eq!(profile.memory.resident_budget_gib, Some(44));
         assert_eq!(profile.memory.lock.as_deref(), Some("off"));
-        assert!(profile.min_ram_available_bytes <= 10 * GIB && profile.min_ram_total_bytes <= 16 * GIB);
+        assert!(
+            profile.min_ram_available_bytes <= 10 * GIB && profile.min_ram_total_bytes <= 16 * GIB
+        );
         profile.validate().unwrap();
     }
 
     #[test]
     fn a_small_host_gets_zero_resident_experts_and_dedicated_switches_too() {
-        let plan = compute(&host(16, 24, 12), Some(&gpu(16384, 15500)), &server(), Preset::Dedicated);
-        assert_eq!(plan.mapped_resident_gib, Some(0), "12 GiB available is below the 4 GiB target plus 8 GiB overhead");
-        let ample = compute(&host(64, 256, 240), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
+        let plan = compute(
+            &host(16, 24, 12),
+            Some(&gpu(16384, 15500)),
+            &server(),
+            Preset::Dedicated,
+        );
+        assert_eq!(
+            plan.mapped_resident_gib,
+            Some(0),
+            "12 GiB available is below the 4 GiB target plus 8 GiB overhead"
+        );
+        let ample = compute(
+            &host(64, 256, 240),
+            Some(&gpu(32607, 32100)),
+            &server(),
+            Preset::Workstation,
+        );
         assert_eq!(ample.mapped_resident_gib, None);
         assert!(ample.warnings.is_empty(), "{:?}", ample.warnings);
     }
@@ -620,41 +851,88 @@ mod tests {
     fn the_windows_file_backed_form_sizes_its_page_locked_experts_from_the_free_ram() {
         let mut windows = host(16, 48, 34);
         windows.os = "windows".into();
-        let plan = compute(&windows, Some(&gpu(16384, 16175)), &laptop(), Preset::Dedicated);
-        assert_eq!(plan.resident_budget_gib, Some(11), "34 GiB free - 12 for the desktop - 11 for the engine's pools");
+        let plan = compute(
+            &windows,
+            Some(&gpu(16384, 16175)),
+            &laptop(),
+            Preset::Dedicated,
+        );
+        assert_eq!(
+            plan.resident_budget_gib,
+            Some(11),
+            "34 GiB free - 12 for the desktop - 11 for the engine's pools"
+        );
         let mut profile = laptop();
         let mut env = BTreeMap::new();
         apply(&plan, &mut profile, &mut env, false);
         assert_eq!(profile.memory.resident_budget_gib, Some(11));
-        assert_eq!((profile.memory.soft_floor_mib, profile.memory.hard_floor_mib), (Some(3072), Some(1536)), "Windows lowers the Linux floors of the laptop profile");
+        assert_eq!(
+            (profile.memory.soft_floor_mib, profile.memory.hard_floor_mib),
+            (Some(3072), Some(1536)),
+            "Windows lowers the Linux floors of the laptop profile"
+        );
         // an explicit profile value wins, and Linux hosts are left alone
         let mut explicit = laptop();
         explicit.memory.resident_budget_gib = Some(16);
-        assert_eq!(compute(&windows, None, &explicit, Preset::Dedicated).resident_budget_gib, None);
-        assert_eq!(compute(&host(16, 48, 34), None, &laptop(), Preset::Dedicated).resident_budget_gib, None);
+        assert_eq!(
+            compute(&windows, None, &explicit, Preset::Dedicated).resident_budget_gib,
+            None
+        );
+        assert_eq!(
+            compute(&host(16, 48, 34), None, &laptop(), Preset::Dedicated).resident_budget_gib,
+            None
+        );
         // a squeezed machine gets zero, not an underflow
         let mut squeezed = host(16, 48, 6);
         squeezed.os = "windows".into();
-        assert_eq!(compute(&squeezed, None, &laptop(), Preset::Dedicated).resident_budget_gib, Some(0));
+        assert_eq!(
+            compute(&squeezed, None, &laptop(), Preset::Dedicated).resident_budget_gib,
+            Some(0)
+        );
     }
 
     #[test]
     fn the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors() {
         let mut windows = host(16, 48, 34);
         windows.os = "windows".into();
-        let plan = compute(&windows, Some(&gpu(16384, 16175)), &laptop(), Preset::Workstation);
-        assert_eq!(plan.resident_budget_gib, Some(5), "34 GiB free - 18 for the agent, IDE and browser - 11 for the engine's pools");
-        assert_eq!(plan.windows_floors_mib, None, "the workstation floors are not lowered to the dedicated Windows values");
+        let plan = compute(
+            &windows,
+            Some(&gpu(16384, 16175)),
+            &laptop(),
+            Preset::Workstation,
+        );
+        assert_eq!(
+            plan.resident_budget_gib,
+            Some(5),
+            "34 GiB free - 18 for the agent, IDE and browser - 11 for the engine's pools"
+        );
+        assert_eq!(
+            plan.windows_floors_mib, None,
+            "the workstation floors are not lowered to the dedicated Windows values"
+        );
         assert_eq!(plan.mapped_working_set_gib, Some(8));
         let mut profile = laptop();
         let mut env = BTreeMap::new();
         apply(&plan, &mut profile, &mut env, false);
-        assert_eq!(profile.memory.soft_floor_mib, Some(8 * 1024), "Windows workstation keeps 8 GiB available (12 GiB left the prefix cache no budget)");
+        assert_eq!(
+            profile.memory.soft_floor_mib,
+            Some(8 * 1024),
+            "Windows workstation keeps 8 GiB available (12 GiB left the prefix cache no budget)"
+        );
         assert_eq!(profile.memory.hard_floor_mib, Some(4 * 1024));
-        assert_eq!(env.get(MAPPED_WORKING_SET_ENV).map(String::as_str), Some("8"));
+        assert_eq!(
+            env.get(MAPPED_WORKING_SET_ENV).map(String::as_str),
+            Some("8")
+        );
         // the dedicated preset on the same host is unchanged
         let dedicated = compute(&windows, None, &laptop(), Preset::Dedicated);
-        assert_eq!((dedicated.resident_budget_gib, dedicated.mapped_working_set_gib), (Some(11), None));
+        assert_eq!(
+            (
+                dedicated.resident_budget_gib,
+                dedicated.mapped_working_set_gib
+            ),
+            (Some(11), None)
+        );
     }
 
     #[test]

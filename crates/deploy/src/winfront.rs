@@ -9,8 +9,8 @@ use crate::{
     facts::{ProbeRequest, probe},
     steps::{fetch_status_with_key, probe_ready_with_key},
     wsl::{
-        Bridge, BridgeState, Forwarded, effective_wsl_memory, is_drvfs, linux_to_unc, list_distros, parse_wslconfig, pick_distro,
-        translate_args, wsl_exe, wslconfig_advice,
+        Bridge, BridgeState, Forwarded, effective_wsl_memory, is_drvfs, linux_to_unc, list_distros,
+        parse_wslconfig, pick_distro, translate_args, wsl_exe, wslconfig_advice,
     },
 };
 use serde_json::Value;
@@ -23,7 +23,10 @@ pub enum Route {
 }
 
 /// Remove `--wsl` / `--native` from `args`; the flag wins over `LELEKA_ROUTE`.
-pub fn split_route(args: &[String], env_route: Option<&str>) -> Result<(Option<Route>, Vec<String>), String> {
+pub fn split_route(
+    args: &[String],
+    env_route: Option<&str>,
+) -> Result<(Option<Route>, Vec<String>), String> {
     let mut route = match env_route {
         Some("wsl") => Some(Route::Wsl),
         Some("native") => Some(Route::Native),
@@ -44,7 +47,10 @@ pub fn split_route(args: &[String], env_route: Option<&str>) -> Result<(Option<R
 fn local_app_data() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("AppData").join("Local")))
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(|home| PathBuf::from(home).join("AppData").join("Local"))
+        })
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
@@ -72,7 +78,8 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
     let command = args.first()?.clone();
     match command.as_str() {
         "doctor" => return Some(doctor(&args[1..]).await),
-        "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" | "service" | "logs" | "report" => {}
+        "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" | "service" | "logs"
+        | "report" => {}
         _ => return None,
     }
     let have_wsl = wsl_exe().is_some();
@@ -87,7 +94,13 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
                 Route::Native
             }
         }
-        None if matches!(command.as_str(), "status" | "reconfigure" | "down" | "logs" | "report") && native_service_alive() => Route::Native,
+        None if matches!(
+            command.as_str(),
+            "status" | "reconfigure" | "down" | "logs" | "report"
+        ) && native_service_alive() =>
+        {
+            Route::Native
+        }
         None => Route::Wsl,
     };
     if route == Route::Native {
@@ -109,7 +122,10 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
 fn native_prepared() -> bool {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
-    crate::layout::Dirs::defaults(false, home.as_deref(), &var).paths().run_config().is_file()
+    crate::layout::Dirs::defaults(false, home.as_deref(), &var)
+        .paths()
+        .run_config()
+        .is_file()
 }
 
 async fn service_wsl(args: &[String]) -> i32 {
@@ -127,10 +143,17 @@ async fn service_wsl(args: &[String]) -> i32 {
         }
     };
     let hidden = args.iter().any(|a| a == "--hidden");
-    let rest: Vec<String> = args[1..].iter().filter(|a| *a != "--hidden").cloned().collect();
+    let rest: Vec<String> = args[1..]
+        .iter()
+        .filter(|a| *a != "--hidden")
+        .cloned()
+        .collect();
     if action == ServiceAction::Install && args.iter().any(|a| a == "--dry-run") {
-        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "leleka.exe".into());
-        let spec = crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
+        let exe = std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "leleka.exe".into());
+        let spec =
+            crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
         println!(
             "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: `schtasks /Create /TN {} /XML <file> /F` with this task definition:
 {}",
@@ -140,7 +163,10 @@ async fn service_wsl(args: &[String]) -> i32 {
         );
         return 0;
     }
-    let begin = matches!(action, ServiceAction::Install | ServiceAction::Start | ServiceAction::Hold);
+    let begin = matches!(
+        action,
+        ServiceAction::Install | ServiceAction::Start | ServiceAction::Hold
+    );
     match open_session(&rest, begin) {
         Ok(session) => crate::winservice::run_wsl(action, &session.bridge, hidden).await,
         Err(message) => match action {
@@ -150,7 +176,12 @@ async fn service_wsl(args: &[String]) -> i32 {
                 1
             }
             ServiceAction::Uninstall => {
-                match crate::winservice::schtasks(&["/Delete", "/TN", crate::service::WSL_TASK, "/F"]) {
+                match crate::winservice::schtasks(&[
+                    "/Delete",
+                    "/TN",
+                    crate::service::WSL_TASK,
+                    "/F",
+                ]) {
                     Ok(_) => println!("removed the task {}", crate::service::WSL_TASK),
                     Err(why) => note(&format!("task not removed: {why}")),
                 }
@@ -176,10 +207,15 @@ fn open_session(args: &[String], start: bool) -> Result<Session, String> {
     let wsl = wsl_exe().ok_or("wsl.exe was not found")?;
     let saved = BridgeState::read(&local_app_data());
     // The distribution can be named before the other flags are translated (UNC paths name it too).
-    let mut requested = std::env::var("LELEKA_WSL_DISTRO").ok().filter(|v| !v.is_empty());
+    let mut requested = std::env::var("LELEKA_WSL_DISTRO")
+        .ok()
+        .filter(|v| !v.is_empty());
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        if let Some(value) = arg.strip_prefix("--wsl-distro=").or_else(|| arg.strip_prefix("--distro=")) {
+        if let Some(value) = arg
+            .strip_prefix("--wsl-distro=")
+            .or_else(|| arg.strip_prefix("--distro="))
+        {
             requested = Some(value.to_owned());
         } else if arg == "--wsl-distro" || arg == "--distro" {
             requested = iter.next().cloned();
@@ -190,16 +226,26 @@ fn open_session(args: &[String], start: bool) -> Result<Session, String> {
     }
     let list = list_distros(&wsl)?;
     let distro = pick_distro(&list, requested.as_deref())?;
-    let running = list.iter().any(|d| d.name == distro && d.state.eq_ignore_ascii_case("running"));
+    let running = list
+        .iter()
+        .any(|d| d.name == distro && d.state.eq_ignore_ascii_case("running"));
     if !start && !running {
         return Err(format!(
             "the WSL distribution {distro} is not running, so neither is the engine (start it with `leleka up`)"
         ));
     }
-    let bridge = Bridge { wsl, distro: distro.clone() };
+    let bridge = Bridge {
+        wsl,
+        distro: distro.clone(),
+    };
     let home = bridge.home()?;
     let forwarded = translate_args(args, &distro, Some(&home))?;
-    Ok(Session { bridge, home, forwarded, saved })
+    Ok(Session {
+        bridge,
+        home,
+        forwarded,
+        saved,
+    })
 }
 
 impl Session {
@@ -274,14 +320,28 @@ async fn forward(command: &str, args: &[String]) -> i32 {
                 let have = std::env::var_os("USERPROFILE")
                     .map(|home| PathBuf::from(home).join(".wslconfig"))
                     .and_then(|path| std::fs::read_to_string(path).ok())
-                    .map(|text| effective_wsl_memory(&parse_wslconfig(&text), probe(&ProbeRequest::default()).memory.total));
+                    .map(|text| {
+                        effective_wsl_memory(
+                            &parse_wslconfig(&text),
+                            probe(&ProbeRequest::default()).memory.total,
+                        )
+                    });
                 if let Some(have) = have {
-                    note(&format!("WSL2 memory is {:.0} GiB (.wslconfig); fine for the laptop profile", have as f64 / (1u64 << 30) as f64));
+                    note(&format!(
+                        "WSL2 memory is {:.0} GiB (.wslconfig); fine for the laptop profile",
+                        have as f64 / (1u64 << 30) as f64
+                    ));
                 }
             }
         }
     }
-    let binary = match session.bridge.find_leleka(session.forwarded.wsl_bin.as_deref().or(session.saved.as_ref().map(|s| s.leleka_bin.as_str()))) {
+    let binary = match session.bridge.find_leleka(
+        session
+            .forwarded
+            .wsl_bin
+            .as_deref()
+            .or(session.saved.as_ref().map(|s| s.leleka_bin.as_str())),
+    ) {
         Ok(binary) => binary,
         Err(message) => {
             note(&message);
@@ -307,24 +367,31 @@ async fn forward(command: &str, args: &[String]) -> i32 {
             session.bridge.distro
         ));
         if command == "up" {
-            note(&format!("API endpoint will be http://{api} (WSL2 forwards loopback to Windows)"));
-            note(&format!("API key will be in {} (WSL path {state_dir}/api-key)", session.key_unc(&state_dir)));
+            note(&format!(
+                "API endpoint will be http://{api} (WSL2 forwards loopback to Windows)"
+            ));
+            note(&format!(
+                "API key will be in {} (WSL path {state_dir}/api-key)",
+                session.key_unc(&state_dir)
+            ));
         }
     }
     let mut linux_args = vec![command.to_owned()];
     linux_args.extend(session.forwarded.args.clone());
-    let mut child = match tokio::process::Command::from(session.bridge.command(&binary, &linux_args)).spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            note(&format!("cannot start wsl.exe: {error}"));
-            return 1;
-        }
-    };
-    let announce = (command == "up" && !json && !args.iter().any(|a| a == "--dry-run")).then(|| {
-        let bridge = session.bridge.clone();
-        let (state_dir, api) = (state_dir.clone(), api.clone());
-        tokio::spawn(async move { announce_when_ready(bridge, state_dir, api).await })
-    });
+    let mut child =
+        match tokio::process::Command::from(session.bridge.command(&binary, &linux_args)).spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                note(&format!("cannot start wsl.exe: {error}"));
+                return 1;
+            }
+        };
+    let announce =
+        (command == "up" && !json && !args.iter().any(|a| a == "--dry-run")).then(|| {
+            let bridge = session.bridge.clone();
+            let (state_dir, api) = (state_dir.clone(), api.clone());
+            tokio::spawn(async move { announce_when_ready(bridge, state_dir, api).await })
+        });
     let mut interrupts = 0;
     let status = loop {
         tokio::select! {
@@ -344,8 +411,14 @@ async fn forward(command: &str, args: &[String]) -> i32 {
     }
     match status {
         Ok(status) => {
-            let prepare_only = args.windows(2).any(|w| w[0] == "--mode" && w[1] == "none") || args.iter().any(|a| a == "--mode=none");
-            if command == "up" && status.success() && !json && !prepare_only && !args.iter().any(|a| a == "--dry-run") {
+            let prepare_only = args.windows(2).any(|w| w[0] == "--mode" && w[1] == "none")
+                || args.iter().any(|a| a == "--mode=none");
+            if command == "up"
+                && status.success()
+                && !json
+                && !prepare_only
+                && !args.iter().any(|a| a == "--dry-run")
+            {
                 // A service started under systemd keeps running after `up` returns: say how to reach it.
                 print_windows_summary(&session.bridge.distro, &state_dir, &api);
             }
@@ -362,7 +435,11 @@ fn print_windows_summary(distro: &str, state_dir: &str, api: &str) {
     eprintln!(
         "\nLeleka (WSL2 route) is reachable from Windows:\n  endpoint   http://{api}\n  api key    {}   (WSL: {state_dir}/api-key)\n  try        {}\n  status     leleka status        telemetry: GPU, CPU, RAM, tokens/s, cache, context\n  settings   leleka reconfigure --context-tokens N ...   |   stop: leleka down (or Ctrl-C in the `up` window)",
         linux_to_unc(distro, &format!("{state_dir}/api-key")),
-        crate::app::powershell_try(&linux_to_unc(distro, &format!("{state_dir}/api-key")), api, crate::layout::MODEL_ID)
+        crate::app::powershell_try(
+            &linux_to_unc(distro, &format!("{state_dir}/api-key")),
+            api,
+            crate::layout::MODEL_ID
+        )
     );
 }
 
@@ -371,7 +448,10 @@ async fn announce_when_ready(bridge: Bridge, state_dir: String, api: String) {
     loop {
         tokio::time::sleep(Duration::from_secs(10)).await;
         let (b, path) = (bridge.clone(), format!("{state_dir}/api-key"));
-        let key = tokio::task::spawn_blocking(move || b.read_file(&path)).await.ok().flatten();
+        let key = tokio::task::spawn_blocking(move || b.read_file(&path))
+            .await
+            .ok()
+            .flatten();
         if let Some(key) = key
             && probe_ready_with_key(&key, &api).await
         {
@@ -388,7 +468,10 @@ async fn status(args: &[String]) -> i32 {
             // Not an error of the tool: nothing is running. Same shape as a native "not ready".
             let json = args.iter().any(|a| a == "--json");
             if json {
-                println!("{{\"ready\": false, \"reason\": {}}}", Value::String(message));
+                println!(
+                    "{{\"ready\": false, \"reason\": {}}}",
+                    Value::String(message)
+                );
             } else {
                 println!("ready: false\n{message}");
             }
@@ -412,7 +495,10 @@ async fn status(args: &[String]) -> i32 {
         _ => None,
     };
     if !json && key.is_none() {
-        note(&format!("no API key in {state_dir}/api-key of {} (has `leleka up` run? other state? pass --state-dir)", session.bridge.distro));
+        note(&format!(
+            "no API key in {state_dir}/api-key of {} (has `leleka up` run? other state? pass --state-dir)",
+            session.bridge.distro
+        ));
     }
     // The table lives in the distribution: the digest is taken there (`sha256sum`), the report is the same as on a Linux host.
     let expert_tier = session
@@ -421,13 +507,31 @@ async fn status(args: &[String]) -> i32 {
         .and_then(|text| serde_json::from_str::<crate::config::RunConfig>(&text).ok())
         .map(|config| {
             let expected = crate::expert_profile::expected_digest(&config.profile).to_owned();
-            let path = config.profile.expert_profile.as_ref().map(|relative| format!("{}/{relative}", config.assets.trim_end_matches('/'))).unwrap_or_default();
+            let path = config
+                .profile
+                .expert_profile
+                .as_ref()
+                .map(|relative| format!("{}/{relative}", config.assets.trim_end_matches('/')))
+                .unwrap_or_default();
             crate::expert_profile::tier_report_with(&config, &path, || {
-                let observed = session.bridge.capture("sha256sum", &[path.as_str()]).ok().and_then(|out| out.split_whitespace().next().map(str::to_owned));
+                let observed = session
+                    .bridge
+                    .capture("sha256sum", &[path.as_str()])
+                    .ok()
+                    .and_then(|out| out.split_whitespace().next().map(str::to_owned));
                 crate::expert_profile::FileState::from_digest(observed.as_deref(), &expected)
             })
         });
-    print_status(json, ready, None, supervisor, gateway.as_ref(), expert_tier.as_ref(), &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")), None)
+    print_status(
+        json,
+        ready,
+        None,
+        supervisor,
+        gateway.as_ref(),
+        expert_tier.as_ref(),
+        &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")),
+        None,
+    )
 }
 
 async fn reconfigure(args: &[String]) -> i32 {
@@ -453,7 +557,10 @@ async fn reconfigure(args: &[String]) -> i32 {
     let state_dir = session.state_dir();
     let api = session.api(&state_dir);
     let Some(key) = session.bridge.read_file(&format!("{state_dir}/api-key")) else {
-        note(&format!("no API key in {state_dir}/api-key of {} (is the service prepared?)", session.bridge.distro));
+        note(&format!(
+            "no API key in {state_dir}/api-key of {} (is the service prepared?)",
+            session.bridge.distro
+        ));
         return 1;
     };
     let Some(address) = crate::config::probe_address(&api) else {
@@ -475,7 +582,9 @@ async fn down(args: &[String]) -> i32 {
     let state_dir = session.state_dir();
     let bridge = &session.bridge;
     // A systemd user unit inside the distribution?
-    let unit = bridge.capture("systemctl", &["--user", "is-active", "leleka.service"]).unwrap_or_default();
+    let unit = bridge
+        .capture("systemctl", &["--user", "is-active", "leleka.service"])
+        .unwrap_or_default();
     if unit.trim() == "active" || unit.trim() == "activating" {
         return match bridge.capture("systemctl", &["--user", "stop", "leleka.service"]) {
             Ok(_) => {
@@ -491,18 +600,28 @@ async fn down(args: &[String]) -> i32 {
     let supervisor: Option<Value> = bridge
         .read_file(&format!("{state_dir}/run/status.json"))
         .and_then(|text| serde_json::from_str(&text).ok());
-    let pid = supervisor.as_ref().and_then(|s| s["supervisor_pid"].as_u64());
-    let phase = supervisor.as_ref().and_then(|s| s["phase"].as_str()).unwrap_or("").to_owned();
+    let pid = supervisor
+        .as_ref()
+        .and_then(|s| s["supervisor_pid"].as_u64());
+    let phase = supervisor
+        .as_ref()
+        .and_then(|s| s["phase"].as_str())
+        .unwrap_or("")
+        .to_owned();
     let Some(pid) = pid.filter(|_| !matches!(phase.as_str(), "stopped" | "failed")) else {
         note("no running supervisor was found in this state directory");
         return 0;
     };
     let pid_text = pid.to_string();
     if bridge.capture("kill", &["-0", &pid_text]).is_err() {
-        note(&format!("the supervisor (pid {pid}) is not running any more"));
+        note(&format!(
+            "the supervisor (pid {pid}) is not running any more"
+        ));
         return 0;
     }
-    note(&format!("stopping the supervisor (pid {pid}) with SIGINT: the API drains first, then the gateway and the engine"));
+    note(&format!(
+        "stopping the supervisor (pid {pid}) with SIGINT: the API drains first, then the gateway and the engine"
+    ));
     if let Err(message) = bridge.capture("kill", &["-INT", &pid_text]) {
         note(&message);
         return 1;
@@ -515,7 +634,9 @@ async fn down(args: &[String]) -> i32 {
             return 0;
         }
     }
-    note("the supervisor is still draining after 120 s; check `leleka status` (it escalates to SIGKILL itself after its grace period)");
+    note(
+        "the supervisor is still draining after 120 s; check `leleka status` (it escalates to SIGKILL itself after its grace period)",
+    );
     1
 }
 
@@ -525,7 +646,12 @@ fn find_repo() -> Option<PathBuf> {
     let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
     for start in starts.into_iter().flatten() {
         for dir in start.ancestors() {
-            if dir.join("scripts").join("windows").join("fetch-cublas.ps1").is_file() {
+            if dir
+                .join("scripts")
+                .join("windows")
+                .join("fetch-cublas.ps1")
+                .is_file()
+            {
                 return Some(dir.to_path_buf());
             }
         }
@@ -550,7 +676,9 @@ async fn doctor(args: &[String]) -> i32 {
         }
     }
     let paths = dirs.paths();
-    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from));
     let facts = probe(&ProbeRequest {
         binary_dir: exe_dir.clone(),
         ..ProbeRequest::default()
@@ -559,9 +687,19 @@ async fn doctor(args: &[String]) -> i32 {
     println!("windows facts:");
     println!("  os/arch      {}/{}", facts.os, facts.arch);
     println!("  cpu          {} logical cores", facts.cpu_cores);
-    println!("  ram          {} total, {} available", gib(facts.memory.total), gib(facts.memory.available));
+    println!(
+        "  ram          {} total, {} available",
+        gib(facts.memory.total),
+        gib(facts.memory.available)
+    );
     if facts.gpus.is_empty() {
-        println!("  gpu          none ({})", facts.nvidia_smi_error.as_deref().unwrap_or("nvidia-smi listed nothing"));
+        println!(
+            "  gpu          none ({})",
+            facts
+                .nvidia_smi_error
+                .as_deref()
+                .unwrap_or("nvidia-smi listed nothing")
+        );
     }
     for gpu in &facts.gpus {
         println!(
@@ -575,41 +713,62 @@ async fn doctor(args: &[String]) -> i32 {
         );
     }
     let wslconfig = home.as_ref().map(|home| home.join(".wslconfig"));
-    let text = wslconfig.as_ref().and_then(|path| std::fs::read_to_string(path).ok());
+    let text = wslconfig
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok());
     println!("wsl2 (route A):");
     match &text {
         Some(text) => {
             let config = parse_wslconfig(text);
             println!(
                 "  .wslconfig   memory={} swap={}",
-                config.memory_bytes.map_or("(default: half of RAM)".into(), gib),
+                config
+                    .memory_bytes
+                    .map_or("(default: half of RAM)".into(), gib),
                 config.swap_bytes.map_or("(default)".into(), gib)
             );
         }
         None => println!("  .wslconfig   none (WSL2 gets half of the RAM and a small swap)"),
     }
-    match wslconfig_advice(&parse_wslconfig(text.as_deref().unwrap_or("")), facts.memory.total, 32) {
+    match wslconfig_advice(
+        &parse_wslconfig(text.as_deref().unwrap_or("")),
+        facts.memory.total,
+        32,
+    ) {
         Some(advice) => println!("  advice       {advice}"),
         None => println!("  advice       none: memory and swap are enough for the laptop profile"),
     }
     let mut linux_leleka_found = None;
     let wsl = wsl_exe();
     match &wsl {
-        None => println!("  wsl.exe      not found (WSL is not installed: use --native, or `wsl --install -d Ubuntu`)"),
+        None => println!(
+            "  wsl.exe      not found (WSL is not installed: use --native, or `wsl --install -d Ubuntu`)"
+        ),
         Some(wsl) => {
             println!("  wsl.exe      {}", wsl.display());
             match list_distros(wsl) {
                 Err(message) => println!("  distros      {message}"),
                 Ok(list) => {
                     for d in &list {
-                        println!("  distro       {}{} {} (WSL{})", if d.default { "* " } else { "" }, d.name, d.state, d.version);
+                        println!(
+                            "  distro       {}{} {} (WSL{})",
+                            if d.default { "* " } else { "" },
+                            d.name,
+                            d.state,
+                            d.version
+                        );
                     }
                     match pick_distro(&list, std::env::var("LELEKA_WSL_DISTRO").ok().as_deref()) {
                         Err(message) => println!("  chosen       {message}"),
                         Ok(distro) => {
                             println!("  chosen       {distro}");
-                            let bridge = Bridge { wsl: wsl.clone(), distro };
-                            if list.iter().any(|d| d.name == bridge.distro && d.state.eq_ignore_ascii_case("running")) {
+                            let bridge = Bridge {
+                                wsl: wsl.clone(),
+                                distro,
+                            };
+                            if list.iter().any(|d| {
+                                d.name == bridge.distro && d.state.eq_ignore_ascii_case("running")
+                            }) {
                                 match bridge.find_leleka(None) {
                                     Ok(path) => {
                                         println!("  linux leleka {path}");
@@ -621,7 +780,9 @@ async fn doctor(args: &[String]) -> i32 {
                                     }
                                 }
                             } else {
-                                println!("  linux leleka (the distribution is stopped; not started just to look)");
+                                println!(
+                                    "  linux leleka (the distribution is stopped; not started just to look)"
+                                );
                             }
                         }
                     }
@@ -630,21 +791,42 @@ async fn doctor(args: &[String]) -> i32 {
         }
     }
     if let Some(saved) = BridgeState::read(&local_app_data()) {
-        println!("  last up      distro {} state {} api {}", saved.distro, saved.state_dir, saved.api);
+        println!(
+            "  last up      distro {} state {} api {}",
+            saved.distro, saved.state_dir, saved.api
+        );
     }
     println!("native route:");
     let native_missing: Vec<String> = exe_dir
         .as_ref()
-        .map(|dir| crate::layout::BINARIES.iter().filter(|b| !dir.join(b).is_file()).map(|b| (*b).to_owned()).collect())
-        .unwrap_or_else(|| crate::layout::BINARIES.iter().map(|b| (*b).to_owned()).collect());
+        .map(|dir| {
+            crate::layout::BINARIES
+                .iter()
+                .filter(|b| !dir.join(b).is_file())
+                .map(|b| (*b).to_owned())
+                .collect()
+        })
+        .unwrap_or_else(|| {
+            crate::layout::BINARIES
+                .iter()
+                .map(|b| (*b).to_owned())
+                .collect()
+        });
     println!(
         "  programs     {}",
-        if native_missing.is_empty() { "all five .exe files are next to leleka.exe".to_owned() } else { format!("missing next to leleka.exe: {}", native_missing.join(", ")) }
+        if native_missing.is_empty() {
+            "all five .exe files are next to leleka.exe".to_owned()
+        } else {
+            format!("missing next to leleka.exe: {}", native_missing.join(", "))
+        }
     );
     let mut cublas_missing = Vec::new();
     for (soname, dll) in crate::facts::WINDOWS_LIBRARIES {
         let found = facts.lib(soname);
-        println!("  {dll:<18} {}", found.map_or("not found".to_owned(), |p| p.display().to_string()));
+        println!(
+            "  {dll:<18} {}",
+            found.map_or("not found".to_owned(), |p| p.display().to_string())
+        );
         if found.is_none() && soname != "libcuda.so.1" {
             cublas_missing.push(dll);
         }
@@ -657,7 +839,11 @@ async fn doctor(args: &[String]) -> i32 {
     if volume_missing.is_empty() {
         println!(
             "               complete{}",
-            if crate::doctor::expert_profile_present(&paths) { "" } else { " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` installs it, or pass --expert-profile-file; without it the VRAM expert tier is OFF)" }
+            if crate::doctor::expert_profile_present(&paths) {
+                ""
+            } else {
+                " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` installs it, or pass --expert-profile-file; without it the VRAM expert tier is OFF)"
+            }
         );
     }
     let inputs = crate::doctor::Inputs {
@@ -687,7 +873,10 @@ async fn doctor(args: &[String]) -> i32 {
             1
         }
         None => {
-            println!("next (native route): leleka up --native --foreground --assets {}", paths.dirs.assets.display());
+            println!(
+                "next (native route): leleka up --native --foreground --assets {}",
+                paths.dirs.assets.display()
+            );
             0
         }
     }
@@ -703,8 +892,12 @@ mod tests {
 
     #[test]
     fn the_route_flag_wins_over_the_environment_and_is_removed() {
-        let (route, rest) = split_route(&strings(&["up", "--native", "--gpu", "0"]), Some("wsl")).unwrap();
-        assert_eq!((route, rest), (Some(Route::Native), strings(&["up", "--gpu", "0"])));
+        let (route, rest) =
+            split_route(&strings(&["up", "--native", "--gpu", "0"]), Some("wsl")).unwrap();
+        assert_eq!(
+            (route, rest),
+            (Some(Route::Native), strings(&["up", "--gpu", "0"]))
+        );
         let (route, _) = split_route(&strings(&["up"]), Some("wsl")).unwrap();
         assert_eq!(route, Some(Route::Wsl));
         let (route, _) = split_route(&strings(&["up"]), None).unwrap();

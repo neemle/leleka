@@ -7,12 +7,15 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, STILL_ACTIVE},
     Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
     Storage::FileSystem::GetDiskFreeSpaceExW,
-    UI::WindowsAndMessaging::{SW_HIDE, ShowWindow},
     System::{
         Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent, GetConsoleWindow},
-        SystemInformation::{GetLogicalProcessorInformation, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION},
+        SystemInformation::{
+            GetLogicalProcessorInformation, RelationProcessorCore,
+            SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
+        },
         Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
+    UI::WindowsAndMessaging::{SW_HIDE, ShowWindow},
 };
 
 /// Physical cores of this machine (SMT siblings counted once), `None` when Windows does not say.
@@ -25,12 +28,17 @@ pub fn physical_cores() -> Option<u32> {
         return None;
     }
     // SAFETY: an all-zero SYSTEM_LOGICAL_PROCESSOR_INFORMATION is a valid value (integers and a union of integers).
-    let mut buffer: Vec<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> = (0..bytes as usize / entry).map(|_| unsafe { std::mem::zeroed() }).collect();
+    let mut buffer: Vec<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> = (0..bytes as usize / entry)
+        .map(|_| unsafe { std::mem::zeroed() })
+        .collect();
     // SAFETY: `buffer` has exactly `bytes` writable bytes.
     if unsafe { GetLogicalProcessorInformation(buffer.as_mut_ptr(), &mut bytes) } == 0 {
         return None;
     }
-    let cores = buffer.iter().filter(|e| e.Relationship == RelationProcessorCore).count() as u32;
+    let cores = buffer
+        .iter()
+        .filter(|e| e.Relationship == RelationProcessorCore)
+        .count() as u32;
     (cores > 0).then_some(cores)
 }
 
@@ -131,7 +139,9 @@ mod tests {
 
     #[test]
     fn the_temp_volume_reports_free_space_even_below_a_missing_directory() {
-        let missing = std::env::temp_dir().join("leleka-does-not-exist").join("deeper");
+        let missing = std::env::temp_dir()
+            .join("leleka-does-not-exist")
+            .join("deeper");
         assert!(free_bytes(&missing).is_some_and(|bytes| bytes > 0));
     }
 }

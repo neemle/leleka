@@ -81,13 +81,18 @@ pub fn pick_distro(list: &[Distro], requested: Option<&str>) -> Result<String, S
             .ok_or_else(|| {
                 format!(
                     "no WSL distribution named {name:?}; installed: {}",
-                    list.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ")
+                    list.iter()
+                        .map(|d| d.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             });
     }
     let usable: Vec<&Distro> = list
         .iter()
-        .filter(|d| d.version == 2 && !FOREIGN_DISTROS.contains(&d.name.to_ascii_lowercase().as_str()))
+        .filter(|d| {
+            d.version == 2 && !FOREIGN_DISTROS.contains(&d.name.to_ascii_lowercase().as_str())
+        })
         .collect();
     usable
         .iter()
@@ -111,40 +116,64 @@ pub fn to_wsl_path(path: &str, distro: &str, home: Option<&str>) -> Result<Strin
     let normalized = path.replace('\\', "/");
     if let Some(rest) = normalized.strip_prefix("//") {
         let mut parts = rest.splitn(3, '/');
-        let (host, share, tail) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        let (host, share, tail) = (
+            parts.next().unwrap_or(""),
+            parts.next().unwrap_or(""),
+            parts.next().unwrap_or(""),
+        );
         if host.eq_ignore_ascii_case("wsl$") || host.eq_ignore_ascii_case("wsl.localhost") {
             if !share.eq_ignore_ascii_case(distro) {
-                return Err(format!("{path} is in the WSL distribution {share:?}, but {distro:?} is the one in use"));
+                return Err(format!(
+                    "{path} is in the WSL distribution {share:?}, but {distro:?} is the one in use"
+                ));
             }
             return Ok(format!("/{}", tail.trim_end_matches('/')));
         }
-        return Err(format!("{path} is a network share; put the model volume on the WSL disk"));
+        return Err(format!(
+            "{path} is a network share; put the model volume on the WSL disk"
+        ));
     }
     let bytes = normalized.as_bytes();
     if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
         let drive = (bytes[0] as char).to_ascii_lowercase();
         let tail = normalized[3..].trim_end_matches('/');
-        return Ok(if tail.is_empty() { format!("/mnt/{drive}") } else { format!("/mnt/{drive}/{tail}") });
+        return Ok(if tail.is_empty() {
+            format!("/mnt/{drive}")
+        } else {
+            format!("/mnt/{drive}/{tail}")
+        });
     }
     if normalized == "~" || normalized.starts_with("~/") {
         let home = home.ok_or("cannot expand ~ without the home directory of the WSL user")?;
-        return Ok(format!("{}{}", home.trim_end_matches('/'), &normalized[1..]));
+        return Ok(format!(
+            "{}{}",
+            home.trim_end_matches('/'),
+            &normalized[1..]
+        ));
     }
     if normalized.starts_with('/') {
         return Ok(normalized);
     }
-    Err(format!("{path} must be an absolute path (a Linux path like /home/me/leleka, or a Windows path like C:\\leleka)"))
+    Err(format!(
+        "{path} must be an absolute path (a Linux path like /home/me/leleka, or a Windows path like C:\\leleka)"
+    ))
 }
 
 /// A Windows drive or share seen from WSL (`/mnt/c/...`): 9p, far too slow for mapped and direct reads of the model.
 pub fn is_drvfs(linux_path: &str) -> bool {
     let mut parts = linux_path.split('/').filter(|p| !p.is_empty());
-    parts.next() == Some("mnt") && parts.next().is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic())
+    parts.next() == Some("mnt")
+        && parts
+            .next()
+            .is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_alphabetic())
 }
 
 /// The UNC path under which Windows sees a file of the distribution (`\\wsl.localhost\Ubuntu\home\me\x`).
 pub fn linux_to_unc(distro: &str, linux_path: &str) -> String {
-    format!("\\\\wsl.localhost\\{distro}{}", linux_path.replace('/', "\\"))
+    format!(
+        "\\\\wsl.localhost\\{distro}{}",
+        linux_path.replace('/', "\\")
+    )
 }
 
 /// Flags of `leleka` whose value is a path in the distribution; their values are translated before forwarding.
@@ -172,17 +201,26 @@ pub struct Forwarded {
     pub api_port: Option<u16>,
 }
 
-pub fn translate_args(args: &[String], distro: &str, home: Option<&str>) -> Result<Forwarded, String> {
+pub fn translate_args(
+    args: &[String],
+    distro: &str,
+    home: Option<&str>,
+) -> Result<Forwarded, String> {
     let mut out = Forwarded::default();
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
         let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name.to_owned(), Some(value.to_owned())),
+            Some((name, value)) if name.starts_with("--") => {
+                (name.to_owned(), Some(value.to_owned()))
+            }
             _ => (arg.clone(), None),
         };
         let takes_value = PATH_FLAGS.contains(&name.as_str())
-            || matches!(name.as_str(), "--profile" | "--wsl-distro" | "--distro" | "--wsl-bin" | "--api-port");
+            || matches!(
+                name.as_str(),
+                "--profile" | "--wsl-distro" | "--distro" | "--wsl-bin" | "--api-port"
+            );
         if !takes_value {
             out.args.push(arg.clone());
             index += 1;
@@ -192,7 +230,9 @@ pub fn translate_args(args: &[String], distro: &str, home: Option<&str>) -> Resu
             Some(value) => value,
             None => {
                 index += 1;
-                args.get(index).ok_or_else(|| format!("{name} needs a value"))?.clone()
+                args.get(index)
+                    .ok_or_else(|| format!("{name} needs a value"))?
+                    .clone()
             }
         };
         index += 1;
@@ -200,8 +240,13 @@ pub fn translate_args(args: &[String], distro: &str, home: Option<&str>) -> Resu
             "--wsl-distro" | "--distro" => out.distro = Some(value),
             "--wsl-bin" => out.wsl_bin = Some(value),
             "--profile" => {
-                let looks_like_path = value.contains('/') || value.contains('\\') || value.ends_with(".json");
-                let value = if looks_like_path { to_wsl_path(&value, distro, home)? } else { value };
+                let looks_like_path =
+                    value.contains('/') || value.contains('\\') || value.ends_with(".json");
+                let value = if looks_like_path {
+                    to_wsl_path(&value, distro, home)?
+                } else {
+                    value
+                };
                 out.args.extend(["--profile".into(), value]);
             }
             "--api-port" => {
@@ -209,7 +254,8 @@ pub fn translate_args(args: &[String], distro: &str, home: Option<&str>) -> Resu
                 out.args.extend(["--api-port".into(), value]);
             }
             flag => {
-                let translated = to_wsl_path(&value, distro, home).map_err(|e| format!("{flag}: {e}"))?;
+                let translated =
+                    to_wsl_path(&value, distro, home).map_err(|e| format!("{flag}: {e}"))?;
                 match flag {
                     "--assets" => out.assets = Some(translated.clone()),
                     "--state-dir" => out.state_dir = Some(translated.clone()),
@@ -235,7 +281,10 @@ pub struct WslConfig {
 /// `40GB`, `40G`, `49152MB`, `40 GB`, plain bytes.
 pub fn parse_size(text: &str) -> Option<u64> {
     let text = text.trim().trim_matches('"').to_ascii_lowercase();
-    let digits: String = text.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let digits: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
     let unit = text[digits.len()..].trim();
     let number: f64 = digits.parse().ok()?;
     let scale = match unit {
@@ -259,13 +308,18 @@ pub fn parse_wslconfig(text: &str) -> WslConfig {
             continue;
         }
         if line.starts_with('[') {
-            in_wsl2 = line.trim_matches(['[', ']']).trim().eq_ignore_ascii_case("wsl2");
+            in_wsl2 = line
+                .trim_matches(['[', ']'])
+                .trim()
+                .eq_ignore_ascii_case("wsl2");
             continue;
         }
         if !in_wsl2 {
             continue;
         }
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         match key.trim().to_ascii_lowercase().as_str() {
             "memory" => config.memory_bytes = parse_size(value),
             "swap" => config.swap_bytes = parse_size(value),
@@ -295,7 +349,11 @@ pub fn wslconfig_advice(config: &WslConfig, host_total: u64, wanted_gib: u32) ->
         "WSL2 gives its VM {:.0} GiB of the {host_gib} GiB of this machine{}. The laptop profile wants about {wanted} GiB (page cache for the mapped experts and the archive) plus swap. \
 In {}\\.wslconfig put:\n[wsl2]\nmemory={wanted}GB\nswap=8GB\nthen run `wsl --shutdown` and start the distribution again.",
         have as f64 / GIB as f64,
-        if config.memory_bytes.is_some() { " (set in .wslconfig)" } else { " (the default: half)" },
+        if config.memory_bytes.is_some() {
+            " (set in .wslconfig)"
+        } else {
+            " (the default: half)"
+        },
         "%UserProfile%",
     );
     if have / GIB >= wanted {
@@ -330,7 +388,8 @@ impl BridgeState {
     pub fn write(&self, local_app_data: &Path) -> Result<(), String> {
         let path = Self::path(local_app_data);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
         }
         let mut text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         text.push('\n');
@@ -385,7 +444,11 @@ impl Bridge {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
             let stderr = decode_console_text(&output.stderr);
-            Err(format!("{program} failed in {}: {}", self.distro, stderr.lines().next().unwrap_or("no output").trim()))
+            Err(format!(
+                "{program} failed in {}: {}",
+                self.distro,
+                stderr.lines().next().unwrap_or("no output").trim()
+            ))
         }
     }
 
@@ -422,7 +485,9 @@ pub fn list_distros(wsl: &Path) -> Result<Vec<Distro>, String> {
         .map_err(|e| format!("cannot run {}: {e}", wsl.display()))?;
     let list = parse_distro_list(&decode_console_text(&output.stdout));
     if list.is_empty() {
-        return Err("`wsl -l -v` lists no distribution; install one with `wsl --install -d Ubuntu`".into());
+        return Err(
+            "`wsl -l -v` lists no distribution; install one with `wsl --install -d Ubuntu`".into(),
+        );
     }
     Ok(list)
 }
@@ -442,7 +507,10 @@ mod tests {
         // Without a BOM, and plain UTF-8 from a Linux program.
         let no_bom: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(decode_console_text(&no_bom), text);
-        assert_eq!(decode_console_text("/home/para\n".as_bytes()), "/home/para\n");
+        assert_eq!(
+            decode_console_text("/home/para\n".as_bytes()),
+            "/home/para\n"
+        );
     }
 
     #[test]
@@ -455,8 +523,16 @@ mod tests {
         // The default distribution belongs to Docker: skip it; Debian is WSL1: skip it too.
         assert_eq!(pick_distro(&list, None).unwrap(), "Ubuntu");
         assert_eq!(pick_distro(&list, Some("ubuntu")).unwrap(), "Ubuntu");
-        assert!(pick_distro(&list, Some("Arch")).unwrap_err().contains("installed: docker-desktop, Ubuntu, Debian"));
-        assert!(pick_distro(&list[..1], None).unwrap_err().contains("wsl --install"));
+        assert!(
+            pick_distro(&list, Some("Arch"))
+                .unwrap_err()
+                .contains("installed: docker-desktop, Ubuntu, Debian")
+        );
+        assert!(
+            pick_distro(&list[..1], None)
+                .unwrap_err()
+                .contains("wsl --install")
+        );
         let two = parse_distro_list("  NAME STATE VERSION\n  A Stopped 2\n* B Stopped 2\n");
         assert_eq!(pick_distro(&two, None).unwrap(), "B");
         assert!(parse_distro_list("garbage in\nthe output").is_empty());
@@ -465,26 +541,60 @@ mod tests {
     #[test]
     fn windows_paths_become_wsl_paths() {
         let to = |p: &str| to_wsl_path(p, "Ubuntu", Some("/home/para"));
-        assert_eq!(to("C:\\Users\\para\\leleka").unwrap(), "/mnt/c/Users/para/leleka");
+        assert_eq!(
+            to("C:\\Users\\para\\leleka").unwrap(),
+            "/mnt/c/Users/para/leleka"
+        );
         assert_eq!(to("d:/models/").unwrap(), "/mnt/d/models");
         assert_eq!(to("C:\\").unwrap(), "/mnt/c");
-        assert_eq!(to("\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop").unwrap(), "/home/para/laptop");
+        assert_eq!(
+            to("\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop").unwrap(),
+            "/home/para/laptop"
+        );
         assert_eq!(to("\\\\wsl$\\ubuntu\\home\\para").unwrap(), "/home/para");
-        assert!(to("\\\\wsl$\\Debian\\home\\x").unwrap_err().contains("Debian"));
-        assert!(to("\\\\fileserver\\share\\m").unwrap_err().contains("network share"));
+        assert!(
+            to("\\\\wsl$\\Debian\\home\\x")
+                .unwrap_err()
+                .contains("Debian")
+        );
+        assert!(
+            to("\\\\fileserver\\share\\m")
+                .unwrap_err()
+                .contains("network share")
+        );
         assert_eq!(to("/home/para/laptop").unwrap(), "/home/para/laptop");
         assert_eq!(to("~/laptop").unwrap(), "/home/para/laptop");
         assert!(to("relative\\dir").unwrap_err().contains("absolute"));
         assert!(to_wsl_path("~/x", "Ubuntu", None).is_err());
-        assert!(is_drvfs("/mnt/c/Users/x") && is_drvfs("/mnt/d") && !is_drvfs("/mnt/wsl/x") && !is_drvfs("/home/para/mnt/c"));
-        assert_eq!(linux_to_unc("Ubuntu", "/home/para/.local/state/leleka/api-key"), "\\\\wsl.localhost\\Ubuntu\\home\\para\\.local\\state\\leleka\\api-key");
+        assert!(
+            is_drvfs("/mnt/c/Users/x")
+                && is_drvfs("/mnt/d")
+                && !is_drvfs("/mnt/wsl/x")
+                && !is_drvfs("/home/para/mnt/c")
+        );
+        assert_eq!(
+            linux_to_unc("Ubuntu", "/home/para/.local/state/leleka/api-key"),
+            "\\\\wsl.localhost\\Ubuntu\\home\\para\\.local\\state\\leleka\\api-key"
+        );
     }
 
     #[test]
     fn forwarded_arguments_translate_only_the_path_flags() {
         let args: Vec<String> = [
-            "--assets", "\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop", "--state-dir=~/state", "--gpu", "0", "--foreground",
-            "--wsl-distro", "Ubuntu", "--profile", "rtx3080-16g", "--api-port", "9000", "--cublas-dir", "C:\\cuda\\bin",
+            "--assets",
+            "\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop",
+            "--state-dir=~/state",
+            "--gpu",
+            "0",
+            "--foreground",
+            "--wsl-distro",
+            "Ubuntu",
+            "--profile",
+            "rtx3080-16g",
+            "--api-port",
+            "9000",
+            "--cublas-dir",
+            "C:\\cuda\\bin",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -496,12 +606,35 @@ mod tests {
         assert_eq!(f.api_port, Some(9000));
         assert_eq!(
             f.args,
-            ["--assets", "/home/para/laptop", "--state-dir", "/home/para/state", "--gpu", "0", "--foreground", "--profile", "rtx3080-16g", "--api-port", "9000", "--cublas-dir", "/mnt/c/cuda/bin"]
+            [
+                "--assets",
+                "/home/para/laptop",
+                "--state-dir",
+                "/home/para/state",
+                "--gpu",
+                "0",
+                "--foreground",
+                "--profile",
+                "rtx3080-16g",
+                "--api-port",
+                "9000",
+                "--cublas-dir",
+                "/mnt/c/cuda/bin"
+            ]
         );
-        let profile = translate_args(&["--profile".into(), "C:\\p\\mine.json".into()], "U", None).unwrap();
+        let profile =
+            translate_args(&["--profile".into(), "C:\\p\\mine.json".into()], "U", None).unwrap();
         assert_eq!(profile.args, ["--profile", "/mnt/c/p/mine.json"]);
-        assert!(translate_args(&["--assets".into()], "U", None).unwrap_err().contains("needs a value"));
-        assert!(translate_args(&["--assets".into(), "rel".into()], "U", None).unwrap_err().contains("--assets"));
+        assert!(
+            translate_args(&["--assets".into()], "U", None)
+                .unwrap_err()
+                .contains("needs a value")
+        );
+        assert!(
+            translate_args(&["--assets".into(), "rel".into()], "U", None)
+                .unwrap_err()
+                .contains("--assets")
+        );
     }
 
     #[test]
@@ -510,19 +643,41 @@ mod tests {
         assert_eq!(parse_size(" 49152 MB "), Some(48 * GIB));
         assert_eq!(parse_size("\"8g\""), Some(8 * GIB));
         assert_eq!(parse_size("lots"), None);
-        let config = parse_wslconfig("[boot]\nmemory=1GB\n[wsl2]\n# c\nMemory=40GB ; inline\nswap=8GB\nprocessors=12\n[experimental]\nmemory=2GB\n");
-        assert_eq!(config, WslConfig { memory_bytes: Some(40 * GIB), swap_bytes: Some(8 * GIB), processors: Some(12) });
+        let config = parse_wslconfig(
+            "[boot]\nmemory=1GB\n[wsl2]\n# c\nMemory=40GB ; inline\nswap=8GB\nprocessors=12\n[experimental]\nmemory=2GB\n",
+        );
+        assert_eq!(
+            config,
+            WslConfig {
+                memory_bytes: Some(40 * GIB),
+                swap_bytes: Some(8 * GIB),
+                processors: Some(12)
+            }
+        );
         // This laptop: 48 GB, memory=40GB swap=8GB -> fine.
         assert_eq!(wslconfig_advice(&config, 48 * GIB, 32), None);
         // No file at all: half of 48 GB, no swap.
         let advice = wslconfig_advice(&WslConfig::default(), 48 * GIB, 32).unwrap();
-        assert!(advice.contains("24 GiB") && advice.contains("memory=32GB") && advice.contains("swap=8GB") && advice.contains("wsl --shutdown"), "{advice}");
+        assert!(
+            advice.contains("24 GiB")
+                && advice.contains("memory=32GB")
+                && advice.contains("swap=8GB")
+                && advice.contains("wsl --shutdown"),
+            "{advice}"
+        );
         // Small host: at least 8 GiB stay with Windows.
         let advice = wslconfig_advice(&WslConfig::default(), 32 * GIB, 32).unwrap();
         assert!(advice.contains("memory=24GB"), "{advice}");
         // Enough memory but no swap.
-        let only_memory = WslConfig { memory_bytes: Some(40 * GIB), ..WslConfig::default() };
-        assert!(wslconfig_advice(&only_memory, 48 * GIB, 32).unwrap().contains("no swap"));
+        let only_memory = WslConfig {
+            memory_bytes: Some(40 * GIB),
+            ..WslConfig::default()
+        };
+        assert!(
+            wslconfig_advice(&only_memory, 48 * GIB, 32)
+                .unwrap()
+                .contains("no swap")
+        );
     }
 
     #[test]

@@ -144,7 +144,9 @@ pub fn utf16le_with_bom(text: &str) -> Vec<u8> {
 
 /// The directory part of a Windows path, whatever OS this runs on (`std::path` only knows its own separator).
 fn parent_dir(path: &str) -> String {
-    path.rfind(['\\', '/']).map(|i| path[..i].to_owned()).unwrap_or_default()
+    path.rfind(['\\', '/'])
+        .map(|i| path[..i].to_owned())
+        .unwrap_or_default()
 }
 
 /// The task that runs the native supervisor: `leleka.exe run --config CONFIG --hidden`.
@@ -185,7 +187,9 @@ pub struct TaskState {
 pub fn parse_schtasks_query(text: &str) -> TaskState {
     let mut state = TaskState::default();
     for line in text.lines() {
-        let Some((key, value)) = line.split_once(':') else { continue };
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
         let value = value.trim().to_owned();
         match key.trim() {
             "Status" => state.status = Some(value),
@@ -215,7 +219,9 @@ mod tests {
         let mut stack: Vec<String> = Vec::new();
         let mut rest = xml;
         while let Some(start) = rest.find('<') {
-            let Some(end) = rest[start..].find('>') else { return false };
+            let Some(end) = rest[start..].find('>') else {
+                return false;
+            };
             let tag = &rest[start + 1..start + end];
             rest = &rest[start + end + 1..];
             if tag.starts_with('?') || tag.ends_with('/') {

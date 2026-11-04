@@ -271,7 +271,9 @@ pub const WINDOWS_LIBRARIES: [(&str, &str); 3] = [
 
 /// The first directory of `dirs` that holds a file called `name`.
 pub fn find_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    dirs.iter().map(|dir| dir.join(name)).find(|candidate| candidate.is_file())
+    dirs.iter()
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
 #[cfg(windows)]
@@ -289,7 +291,10 @@ mod windows {
 
     fn query(smi: &Path, columns: &str) -> std::io::Result<std::process::Output> {
         Command::new(smi)
-            .args([&format!("--query-gpu={columns}"), "--format=csv,noheader,nounits"])
+            .args([
+                &format!("--query-gpu={columns}"),
+                "--format=csv,noheader,nounits",
+            ])
             .output()
     }
 
@@ -310,22 +315,36 @@ mod windows {
         facts.cpu_physical_cores = crate::winsys::physical_cores().unwrap_or(0);
 
         match nvidia_smi() {
-            None => facts.nvidia_smi_error = Some("nvidia-smi.exe was not found in PATH or System32".into()),
+            None => {
+                facts.nvidia_smi_error =
+                    Some("nvidia-smi.exe was not found in PATH or System32".into())
+            }
             Some(smi) => {
                 facts.nvidia_smi_found = true;
-                match query(&smi, "index,name,driver_version,memory.total,memory.free,compute_cap") {
+                match query(
+                    &smi,
+                    "index,name,driver_version,memory.total,memory.free,compute_cap",
+                ) {
                     Ok(output) if output.status.success() => {
                         facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout));
                     }
-                    Ok(output) => match query(&smi, "index,name,driver_version,memory.total,memory.free") {
-                        Ok(second) if second.status.success() => {
-                            facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&second.stdout));
+                    Ok(output) => {
+                        match query(&smi, "index,name,driver_version,memory.total,memory.free") {
+                            Ok(second) if second.status.success() => {
+                                facts.gpus =
+                                    parse_nvidia_smi(&String::from_utf8_lossy(&second.stdout));
+                            }
+                            _ => {
+                                let text = String::from_utf8_lossy(&output.stderr);
+                                facts.nvidia_smi_error = Some(
+                                    text.lines()
+                                        .next()
+                                        .unwrap_or("nvidia-smi failed")
+                                        .to_owned(),
+                                );
+                            }
                         }
-                        _ => {
-                            let text = String::from_utf8_lossy(&output.stderr);
-                            facts.nvidia_smi_error = Some(text.lines().next().unwrap_or("nvidia-smi failed").to_owned());
-                        }
-                    },
+                    }
                     Err(error) => facts.nvidia_smi_error = Some(error.to_string()),
                 }
             }
@@ -339,18 +358,24 @@ mod windows {
         // LOCALAPPDATA is not set in every kind of terminal or service session: fall back to the profile folder.
         let local = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("AppData").join("Local")));
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(|home| PathBuf::from(home).join("AppData").join("Local"))
+            });
         if let Some(local) = local {
             library_dirs.push(local.join("leleka").join("cublas").join("bin"));
         }
         if let Some(paths) = std::env::var_os("PATH") {
-            library_dirs.extend(std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()));
+            library_dirs
+                .extend(std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()));
         }
         if let Some(root) = std::env::var_os("SystemRoot") {
             library_dirs.push(PathBuf::from(root).join("System32"));
         }
         for (soname, dll) in WINDOWS_LIBRARIES {
-            facts.libs.insert(soname.to_owned(), find_in_dirs(dll, &library_dirs));
+            facts
+                .libs
+                .insert(soname.to_owned(), find_in_dirs(dll, &library_dirs));
         }
 
         for (key, path) in &request.dirs {
@@ -370,7 +395,9 @@ mod windows {
         }
         if let Some(dir) = &request.binary_dir {
             for name in &request.binaries {
-                facts.binaries.insert(name.clone(), dir.join(name).is_file());
+                facts
+                    .binaries
+                    .insert(name.clone(), dir.join(name).is_file());
             }
         }
         facts
@@ -555,10 +582,18 @@ fn lab_holder_running() -> bool {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| entry.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && n != me))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && n != me)
+        })
         .any(|entry| {
-            std::fs::read(entry.path().join("cmdline"))
-                .is_ok_and(|bytes| bytes.split(|&b| b == 0).any(|arg| arg.windows(10).any(|w| w == b"kar_holder")))
+            std::fs::read(entry.path().join("cmdline")).is_ok_and(|bytes| {
+                bytes
+                    .split(|&b| b == 0)
+                    .any(|arg| arg.windows(10).any(|w| w == b"kar_holder"))
+            })
         })
 }
 

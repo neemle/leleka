@@ -214,7 +214,12 @@ fn start_supervisor(fixture: &Fixture, config: &Path, kar_fd: Option<i32>) -> Ch
     start_supervisor_with_env(fixture, config, kar_fd, &[])
 }
 
-fn start_supervisor_with_env(fixture: &Fixture, config: &Path, kar_fd: Option<i32>, env: &[(&str, &str)]) -> Child {
+fn start_supervisor_with_env(
+    fixture: &Fixture,
+    config: &Path,
+    kar_fd: Option<i32>,
+    env: &[(&str, &str)],
+) -> Child {
     let mut command = Process::new(LELEKA);
     command.arg("run").arg("--config").arg(config);
     command.envs(env.iter().copied());
@@ -357,7 +362,8 @@ fn sparse_profile() -> Profile {
 }
 
 #[test]
-fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims_the_archive_was_verified() {
+fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims_the_archive_was_verified()
+ {
     let fixture = Fixture::new("sparse");
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     let config = fixture.write_state(sparse_profile());
@@ -365,7 +371,11 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
     let memfd = inheritable_sealed_memfd(&vec![7u8; 100_000]);
     let pin = "ab".repeat(32);
     let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
-    let expected: String = if compiled == [0u8; 32] { pin.clone() } else { compiled.iter().map(|b| format!("{b:02x}")).collect() };
+    let expected: String = if compiled == [0u8; 32] {
+        pin.clone()
+    } else {
+        compiled.iter().map(|b| format!("{b:02x}")).collect()
+    };
     let mut supervisor = start_supervisor_with_env(
         &fixture,
         &config,
@@ -375,24 +385,49 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
     let ready = fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
     assert_eq!(ready["memfd_extents"], "ple_only");
     signal(ready["engine_pid"].as_u64().unwrap(), "KILL");
-    fixture.wait_for("engine restart", Duration::from_secs(60), |s| s["phase"] == "ready" && s["engine_restarts"] == 1);
+    fixture.wait_for("engine restart", Duration::from_secs(60), |s| {
+        s["phase"] == "ready" && s["engine_restarts"] == 1
+    });
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
-    let starts: Vec<&str> = calls.lines().filter(|l| l.starts_with("leleka-inference ")).collect();
+    let starts: Vec<&str> = calls
+        .lines()
+        .filter(|l| l.starts_with("leleka-inference "))
+        .collect();
     assert_eq!(starts.len(), 2, "{calls}");
     for (i, line) in starts.iter().enumerate() {
-        assert!(line.contains(&format!("--kar-sparse-extents-sha256 {expected}")), "engine {i}: {line}");
+        assert!(
+            line.contains(&format!("--kar-sparse-extents-sha256 {expected}")),
+            "engine {i}: {line}"
+        );
         assert!(line.contains("--kar-archive-fd"), "{line}");
         // the memfd is not the archive: no attestation by a stamp of the archive file, not even for the restarted engine
-        assert!(!line.contains("--kar-attested-by-stamp"), "engine {i}: {line}");
+        assert!(
+            !line.contains("--kar-attested-by-stamp"),
+            "engine {i}: {line}"
+        );
     }
     // and no stamp of the archive was recorded from it
-    let stamps: Vec<String> = fs::read_dir(paths.stamps()).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
-    assert!(!stamps.iter().any(|name| name.starts_with("kar")), "{stamps:?}");
-    let log = fs::read_to_string(fixture.root.join("supervisor.out")).unwrap_or_default() + &fixture.logs();
+    let stamps: Vec<String> = fs::read_dir(paths.stamps())
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        !stamps.iter().any(|name| name.starts_with("kar")),
+        "{stamps:?}"
+    );
+    let log = fs::read_to_string(fixture.root.join("supervisor.out")).unwrap_or_default()
+        + &fixture.logs();
     // (the sparse memfd was EXPERIMENTAL until it became the rtx5090-32g form; the digest line is the contract)
     assert!(log.contains(&expected), "{log}");
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()), "{}", fixture.logs());
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()),
+        "{}",
+        fixture.logs()
+    );
 }
 
 #[test]
@@ -401,19 +436,35 @@ fn a_sparse_memfd_profile_starts_on_the_compiled_digest_and_refuses_when_none_is
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     let config = fixture.write_state(sparse_profile());
     let memfd = inheritable_sealed_memfd(&vec![7u8; 100_000]);
-    let mut supervisor = start_supervisor_with_env(&fixture, &config, Some(std::os::fd::AsRawFd::as_raw_fd(&memfd)), &[]);
+    let mut supervisor = start_supervisor_with_env(
+        &fixture,
+        &config,
+        Some(std::os::fd::AsRawFd::as_raw_fd(&memfd)),
+        &[],
+    );
     if leleka_model_format::kar::PLE_EXTENTS_SHA256 != [0u8; 32] {
         // the extents digest is pinned in the binary (the release form): no operator pin is needed and the supervisor starts
         fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
         signal(u64::from(supervisor.id()), "TERM");
-        assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()), "{}", fixture.logs());
+        assert!(
+            wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()),
+            "{}",
+            fixture.logs()
+        );
         return;
     }
-    let status = wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must refuse");
+    let status =
+        wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must refuse");
     {
         assert_eq!(status.code(), Some(1));
-        let message = fixture.status().unwrap()["message"].as_str().unwrap().to_owned();
-        assert!(message.contains("kar_census") && message.contains("--hash-extents"), "{message}");
+        let message = fixture.status().unwrap()["message"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            message.contains("kar_census") && message.contains("--hash-extents"),
+            "{message}"
+        );
         // no engine was started
         let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap_or_default();
         assert_eq!(calls.matches("leleka-inference ").count(), 0, "{calls}");
@@ -435,21 +486,55 @@ fn seal_exec_hands_the_command_a_sealed_memfd_of_the_file_and_refuses_what_it_ca
             .output()
             .unwrap()
     };
-    let ok = run(&["--expect-bytes", "300000", "--", "sh", "-c", "wc -c < /proc/self/fd/{FD}; readlink /proc/self/fd/{FD}; cksum < /proc/self/fd/{FD}"]);
+    let ok = run(&[
+        "--expect-bytes",
+        "300000",
+        "--",
+        "sh",
+        "-c",
+        "wc -c < /proc/self/fd/{FD}; readlink /proc/self/fd/{FD}; cksum < /proc/self/fd/{FD}",
+    ]);
     let out = String::from_utf8_lossy(&ok.stdout);
-    assert!(ok.status.success(), "{}{}", out, String::from_utf8_lossy(&ok.stderr));
-    assert!(out.contains("300000") && out.contains("/memfd:leleka-sealed-archive"), "{out}");
-    let want = Process::new("cksum").stdin(fs::File::open(&file).unwrap()).output().unwrap();
-    assert!(out.contains(String::from_utf8_lossy(&want.stdout).trim()), "the descriptor holds the file byte for byte: {out}");
+    assert!(
+        ok.status.success(),
+        "{}{}",
+        out,
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    assert!(
+        out.contains("300000") && out.contains("/memfd:leleka-sealed-archive"),
+        "{out}"
+    );
+    let want = Process::new("cksum")
+        .stdin(fs::File::open(&file).unwrap())
+        .output()
+        .unwrap();
+    assert!(
+        out.contains(String::from_utf8_lossy(&want.stdout).trim()),
+        "the descriptor holds the file byte for byte: {out}"
+    );
     // a wrong length, a missing command and the sparse form without its length are refused (exit 2), nothing is run
-    for extra in [vec!["--expect-bytes", "1", "--", "true"], vec!["--expect-bytes", "300000"], vec!["--sparse-ple", "--", "true"]] {
+    for extra in [
+        vec!["--expect-bytes", "1", "--", "true"],
+        vec!["--expect-bytes", "300000"],
+        vec!["--sparse-ple", "--", "true"],
+    ] {
         let refused = run(&extra);
-        assert_eq!(refused.status.code(), Some(2), "{extra:?}: {}", String::from_utf8_lossy(&refused.stderr));
+        assert_eq!(
+            refused.status.code(),
+            Some(2),
+            "{extra:?}: {}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
     }
     // a file that is not a KAR archive cannot be sealed sparse
     let sparse = run(&["--sparse-ple", "--expect-bytes", "300000", "--", "true"]);
     assert_eq!(sparse.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&sparse.stderr).contains("not a valid KAR archive"), "{}", String::from_utf8_lossy(&sparse.stderr));
+    assert!(
+        String::from_utf8_lossy(&sparse.stderr).contains("not a valid KAR archive"),
+        "{}",
+        String::from_utf8_lossy(&sparse.stderr)
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -460,7 +545,8 @@ fn supervisor_lifecycle_with_a_read_only_archive_file() {
 
 /// Rewrite `leleka.json` with `change` applied (the fixture writes the defaults).
 fn tune(config: &Path, change: impl FnOnce(&mut serde_json::Value)) {
-    let mut value: serde_json::Value = serde_json::from_str(&fs::read_to_string(config).unwrap()).unwrap();
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(config).unwrap()).unwrap();
     change(&mut value);
     fs::write(config, serde_json::to_string_pretty(&value).unwrap()).unwrap();
 }
@@ -481,7 +567,8 @@ fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
     fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
     tune(&config, |c| {
-        c["health"] = serde_json::json!({"enabled": true, "interval_s": 1, "fail_s": 30, "max_request_s": 3});
+        c["health"] =
+            serde_json::json!({"enabled": true, "interval_s": 1, "fail_s": 30, "max_request_s": 3});
         c["restart"]["backoff_initial_s"] = serde_json::json!(1);
     });
     let mut supervisor = start_supervisor(&fixture, &config, None);
@@ -491,16 +578,30 @@ fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
     // The process lives and the API answers, but a request has been active for ten minutes.
     fs::write(fixture.fake_dir().join("hang-decode"), "").unwrap();
     let again = fixture.wait_for("restart after the stall", Duration::from_secs(60), |s| {
-        s["phase"] == "ready" && s["restarts_total"] == 1 && s["engine_pid"].as_u64() != Some(hung_pid)
+        s["phase"] == "ready"
+            && s["restarts_total"] == 1
+            && s["engine_pid"].as_u64() != Some(hung_pid)
     });
     let reason = again["last_restart_reason"].as_str().unwrap();
-    assert!(reason.contains("request has been active") && reason.contains("600"), "{reason}");
+    assert!(
+        reason.contains("request has been active") && reason.contains("600"),
+        "{reason}"
+    );
     assert!(!pid_alive(hung_pid), "the hung engine must be gone");
     // The fake reports the hang once; afterwards the new engine is judged healthy.
-    let healthy = fixture.wait_for("healthy again", Duration::from_secs(30), |s| s["health"] == "healthy");
-    assert_eq!(healthy["restarts_total"], 1, "no second restart without a second stall");
+    let healthy = fixture.wait_for("healthy again", Duration::from_secs(30), |s| {
+        s["health"] == "healthy"
+    });
+    assert_eq!(
+        healthy["restarts_total"], 1,
+        "no second restart without a second stall"
+    );
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60))
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
@@ -520,7 +621,8 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     // Crash it and make every restart fail: three attempts in a row, then the service ends with a message.
     fs::write(fixture.fake_dir().join("fail-engine"), "").unwrap();
     signal(ready["engine_pid"].as_u64().unwrap(), "KILL");
-    let status = wait_exit(&mut supervisor, Duration::from_secs(90)).expect("the supervisor must give up");
+    let status =
+        wait_exit(&mut supervisor, Duration::from_secs(90)).expect("the supervisor must give up");
     assert_eq!(status.code(), Some(1));
     let state = fixture.status().unwrap();
     assert_eq!(state["phase"], "failed");
@@ -528,7 +630,10 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     assert!(message.contains("failed 3 times in a row"), "{message}");
     assert_eq!(state["restarts_total"], 1);
     let log = fs::read_to_string(fixture.dirs.paths().logs().join("leleka.log")).unwrap();
-    assert!(log.matches("the engine did not come back").count() >= 3, "{log}");
+    assert!(
+        log.matches("the engine did not come back").count() >= 3,
+        "{log}"
+    );
 
     // A restart that fails once and then works is just a slower restart.
     let fixture = Fixture::new("backoff2");
@@ -545,13 +650,21 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
     fs::write(fixture.fake_dir().join("fail-engine"), "").unwrap();
     signal(ready["engine_pid"].as_u64().unwrap(), "KILL");
-    fixture.wait_for("restart attempts", Duration::from_secs(30), |s| s["phase"] == "engine_restarting");
+    fixture.wait_for("restart attempts", Duration::from_secs(30), |s| {
+        s["phase"] == "engine_restarting"
+    });
     std::thread::sleep(Duration::from_millis(2500));
     fs::remove_file(fixture.fake_dir().join("fail-engine")).unwrap();
-    let again = fixture.wait_for("recovered", Duration::from_secs(60), |s| s["phase"] == "ready" && s["restarts_total"] == 1);
+    let again = fixture.wait_for("recovered", Duration::from_secs(60), |s| {
+        s["phase"] == "ready" && s["restarts_total"] == 1
+    });
     assert!(again["engine_restarts"].as_u64().unwrap() >= 2, "{again}");
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60))
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
@@ -562,7 +675,9 @@ fn logs_past_their_limit_are_rotated_while_the_service_runs() {
     let config = fixture.write_state(file_profile());
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
     fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
-    tune(&config, |c| c["logs"] = serde_json::json!({"limit_mib": 1, "keep": 2}));
+    tune(&config, |c| {
+        c["logs"] = serde_json::json!({"limit_mib": 1, "keep": 2})
+    });
     let big = fixture.dirs.paths().logs().join("api.log");
     fs::write(&big, "x".repeat(300) + "\n").unwrap();
     {
@@ -585,7 +700,11 @@ fn logs_past_their_limit_are_rotated_while_the_service_runs() {
     let doc = fixture.status().unwrap();
     assert!(doc["log_bytes"].as_u64().unwrap() > 0);
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60))
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
@@ -597,9 +716,15 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
     let paths = fixture.dirs.paths();
     fs::create_dir_all(paths.shard(0).parent().unwrap()).unwrap();
     for (index, size) in [(0usize, 54_817_524_224u64), (1, 28_800_138_432)] {
-        fs::File::create(paths.shard(index)).unwrap().set_len(size).unwrap();
+        fs::File::create(paths.shard(index))
+            .unwrap()
+            .set_len(size)
+            .unwrap();
     }
-    fs::File::create(paths.kar()).unwrap().set_len(55_295_529_472).unwrap();
+    fs::File::create(paths.kar())
+        .unwrap()
+        .set_len(55_295_529_472)
+        .unwrap();
     let quick = || {
         Process::new(LELEKA)
             .args(["verify", "--quick", "--state-dir"])
@@ -615,14 +740,24 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
     let before = quick();
     let text = String::from_utf8_lossy(&before.stdout).into_owned();
     assert_eq!(before.status.code(), Some(1), "{text}");
-    assert!(text.contains("not stamped") && text.contains("PROBLEM: the API does not answer") && text.contains("health: NOT OK"), "{text}");
+    assert!(
+        text.contains("not stamped")
+            && text.contains("PROBLEM: the API does not answer")
+            && text.contains("health: NOT OK"),
+        "{text}"
+    );
     // Running: healthy.
     let mut supervisor = start_supervisor(&fixture, &config, None);
     fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
     let after = quick();
     let text = String::from_utf8_lossy(&after.stdout).into_owned();
     assert_eq!(after.status.code(), Some(0), "{text}");
-    assert!(text.contains("health: OK") && text.contains("API answers /ready: yes") && text.contains("engine restarts 0 in total"), "{text}");
+    assert!(
+        text.contains("health: OK")
+            && text.contains("API answers /ready: yes")
+            && text.contains("engine restarts 0 in total"),
+        "{text}"
+    );
     // `leleka status` shows the same supervisor facts.
     let status = Process::new(LELEKA)
         .args(["status", "--state-dir"])
@@ -634,9 +769,16 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&status.stdout).into_owned();
-    assert!(text.contains("supervisor: phase ready") && text.contains("health: "), "{text}");
+    assert!(
+        text.contains("supervisor: phase ready") && text.contains("health: "),
+        "{text}"
+    );
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60))
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
@@ -647,7 +789,9 @@ fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() 
     let config = fixture.write_state(file_profile());
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
     fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
-    tune(&config, |c| c["health"]["enabled"] = serde_json::json!(false));
+    tune(&config, |c| {
+        c["health"]["enabled"] = serde_json::json!(false)
+    });
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
     let (engine, gateway, api) = (
@@ -656,11 +800,18 @@ fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() 
         ready["api_pid"].as_u64().unwrap(),
     );
     signal(api, "KILL");
-    let after_api = fixture.wait_for("a new API", Duration::from_secs(30), |s| s["api_pid"].as_u64().is_some_and(|p| p != api) && s["phase"] == "ready");
+    let after_api = fixture.wait_for("a new API", Duration::from_secs(30), |s| {
+        s["api_pid"].as_u64().is_some_and(|p| p != api) && s["phase"] == "ready"
+    });
     assert_eq!(after_api["engine_pid"].as_u64(), Some(engine));
-    assert_eq!(after_api["restarts_total"], 0, "an API restart is not an engine restart");
+    assert_eq!(
+        after_api["restarts_total"], 0,
+        "an API restart is not an engine restart"
+    );
     signal(gateway, "KILL");
-    let after_gateway = fixture.wait_for("a new gateway", Duration::from_secs(30), |s| s["gateway_pid"].as_u64().is_some_and(|p| p != gateway));
+    let after_gateway = fixture.wait_for("a new gateway", Duration::from_secs(30), |s| {
+        s["gateway_pid"].as_u64().is_some_and(|p| p != gateway)
+    });
     assert_eq!(after_gateway["engine_pid"].as_u64(), Some(engine));
     let started = Instant::now();
     while fixture.http_status("/ready") != 200 && started.elapsed() < Duration::from_secs(30) {
@@ -668,7 +819,11 @@ fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() 
     }
     assert_eq!(fixture.http_status("/ready"), 200);
     signal(u64::from(supervisor.id()), "TERM");
-    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60))
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
@@ -1136,7 +1291,9 @@ async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verif
 
 #[tokio::test]
 async fn up_installs_the_expert_profile_offline_and_reports_it() {
-    use leleka_deploy::expert_profile::{FileState, PROFILE_ENV, file_state, sha256_hex, tier_report};
+    use leleka_deploy::expert_profile::{
+        FileState, PROFILE_ENV, file_state, sha256_hex, tier_report,
+    };
     let fixture = Fixture::new("expert");
     let bin_src = fixture.root.join("release/bin");
     fixture.install_fake_binaries(&bin_src);
@@ -1154,56 +1311,127 @@ async fn up_installs_the_expert_profile_offline_and_reports_it() {
     fs::write(&local, &table).unwrap();
     let paths = fixture.dirs.paths();
     let table_path = fixture.dirs.assets.join("data/expert-profile.bin");
-    let flags = [profile_file.display().to_string(), local.display().to_string()];
+    let flags = [
+        profile_file.display().to_string(),
+        local.display().to_string(),
+    ];
 
     // No table, offline, no override: the plan blocks with both ways out, before anything is downloaded.
-    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &["--no-fetch"]);
+    let opts = up_options_with(
+        &fixture,
+        &bin_src,
+        &cublas,
+        &mtp,
+        &flags[0],
+        &["--no-fetch"],
+    );
     let ctx = healthy_context(&opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
     let step = steps.iter().find(|s| s.id == "expert-profile").unwrap();
     assert_eq!(step.state.tag(), "BLOCKED", "{step:?}");
-    assert!(step.state.why().contains("--expert-profile-file") && step.state.why().contains("--no-expert-tier"));
+    assert!(
+        step.state.why().contains("--expert-profile-file")
+            && step.state.why().contains("--no-expert-tier")
+    );
 
     // With the local copy: installed, verified, configured, reported ON.
-    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &["--expert-profile-file", &flags[1]]);
+    let opts = up_options_with(
+        &fixture,
+        &bin_src,
+        &cublas,
+        &mtp,
+        &flags[0],
+        &["--expert-profile-file", &flags[1]],
+    );
     let ctx = healthy_context(&opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
-    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "todo");
+    assert_eq!(
+        steps
+            .iter()
+            .find(|s| s.id == "expert-profile")
+            .unwrap()
+            .state
+            .tag(),
+        "todo"
+    );
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
     assert_eq!(file_state(&table_path, &digest), FileState::Valid);
     let config = RunConfig::read(&paths.run_config()).unwrap();
-    assert_eq!(config.engine_env.get(PROFILE_ENV), Some(&table_path.display().to_string()));
+    assert_eq!(
+        config.engine_env.get(PROFILE_ENV),
+        Some(&table_path.display().to_string())
+    );
     let report = tier_report(&config, &fixture.dirs.assets);
-    assert!(report.on && report.line().starts_with("expert tier ON"), "{}", report.line());
+    assert!(
+        report.on && report.line().starts_with("expert tier ON"),
+        "{}",
+        report.line()
+    );
 
     // Second run: done, nothing rewritten.
     let ctx = healthy_context(&opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
-    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "done");
+    assert_eq!(
+        steps
+            .iter()
+            .find(|s| s.id == "expert-profile")
+            .unwrap()
+            .state
+            .tag(),
+        "done"
+    );
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
 
     // The file changes behind the service's back: the report turns OFF and the start drops the switches.
     fs::write(&table_path, b"corrupted").unwrap();
     let report = tier_report(&config, &fixture.dirs.assets);
-    assert!(!report.on && report.line().starts_with("WARNING expert tier OFF"), "{}", report.line());
+    assert!(
+        !report.on && report.line().starts_with("WARNING expert tier OFF"),
+        "{}",
+        report.line()
+    );
     let (env, _) = leleka_deploy::expert_profile::start_environment(&config, &fixture.dirs.assets);
     assert!(!env.contains_key(PROFILE_ENV));
     // `up` without an override refuses to guess: the wrong file blocks the plan (it is never silently ignored).
     let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &[]);
     let ctx = healthy_context(&opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
-    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "BLOCKED");
-    assert!(run_up(&ctx, &steps).await.unwrap_err().contains("expert-profile"));
+    assert_eq!(
+        steps
+            .iter()
+            .find(|s| s.id == "expert-profile")
+            .unwrap()
+            .state
+            .tag(),
+        "BLOCKED"
+    );
+    assert!(
+        run_up(&ctx, &steps)
+            .await
+            .unwrap_err()
+            .contains("expert-profile")
+    );
 
     // The explicit opt-out is recorded and reported as such.
-    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, &flags[0], &["--no-expert-tier"]);
+    let opts = up_options_with(
+        &fixture,
+        &bin_src,
+        &cublas,
+        &mtp,
+        &flags[0],
+        &["--no-expert-tier"],
+    );
     let ctx = healthy_context(&opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
     let config = RunConfig::read(&paths.run_config()).unwrap();
     assert!(!config.expert_tier && !config.engine_env.contains_key(PROFILE_ENV));
     let report = tier_report(&config, &fixture.dirs.assets);
-    assert!(!report.on && report.opted_out && report.line().contains("explicit opt-out"), "{}", report.line());
+    assert!(
+        !report.on && report.opted_out && report.line().contains("explicit opt-out"),
+        "{}",
+        report.line()
+    );
 }
 
 #[tokio::test]
@@ -1218,24 +1446,46 @@ async fn first_start_installs_the_embedded_expert_profile_without_a_network() {
     fake_libraries(&cublas);
     mtp_source(&mtp);
     // The real 3080 profile pins the upstream table; no --no-expert-tier, no --expert-profile-file, no network tool on PATH.
-    let opts = up_options_with(&fixture, &bin_src, &cublas, &mtp, "rtx3080-16g", &["--no-fetch"]);
+    let opts = up_options_with(
+        &fixture,
+        &bin_src,
+        &cublas,
+        &mtp,
+        "rtx3080-16g",
+        &["--no-fetch"],
+    );
     let mut ctx = healthy_context(&opts);
     ctx.facts.tools.insert("curl".into(), false);
     ctx.facts.tools.insert("wget".into(), false);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
     let step = steps.iter().find(|s| s.id == "expert-profile").unwrap();
     assert_eq!(step.state.tag(), "todo", "{step:?}");
-    assert!(step.state.why().contains("embedded in this binary"), "{step:?}");
+    assert!(
+        step.state.why().contains("embedded in this binary"),
+        "{step:?}"
+    );
     leleka_deploy::steps::provision_expert_profile(&ctx).unwrap();
     let table = fixture.dirs.assets.join("data/expert-profile.bin");
     assert_eq!(file_state(&table, PINNED_SHA256), FileState::Valid);
     assert_eq!(fs::metadata(&table).unwrap().len(), PINNED_BYTES);
     let config = ctx.config.as_ref().unwrap();
     let report = tier_report(config, &fixture.dirs.assets);
-    assert!(report.on && report.line().contains("8f59b4aa...388975baf"), "{}", report.line());
+    assert!(
+        report.on && report.line().contains("8f59b4aa...388975baf"),
+        "{}",
+        report.line()
+    );
     // Re-planned: nothing left to do.
     let steps = plan_steps(&healthy_context(&opts), &FsState::default());
-    assert_eq!(steps.iter().find(|s| s.id == "expert-profile").unwrap().state.tag(), "done");
+    assert_eq!(
+        steps
+            .iter()
+            .find(|s| s.id == "expert-profile")
+            .unwrap()
+            .state
+            .tag(),
+        "done"
+    );
 }
 
 #[tokio::test]
@@ -1394,7 +1644,10 @@ fn profiles_and_usage_commands() {
         .output()
         .unwrap();
     let profile: Profile = serde_json::from_slice(&show.stdout).unwrap();
-    assert_eq!(profile.context_tokens, 262144, "the shipped laptop profile is the owner's 256k workload (crates/deploy/src/profile.rs)");
+    assert_eq!(
+        profile.context_tokens, 262144,
+        "the shipped laptop profile is the owner's 256k workload (crates/deploy/src/profile.rs)"
+    );
     let bad = Process::new(LELEKA)
         .args(["up", "--bogus"])
         .output()
@@ -1413,7 +1666,13 @@ mod reconfigure_flow {
 
     const GIB: u64 = 1 << 30;
 
-    fn request(id: &str, budget_gib: Option<u64>, preset: Option<Preset>, settings: serde_json::Value, persist: bool) -> Request {
+    fn request(
+        id: &str,
+        budget_gib: Option<u64>,
+        preset: Option<Preset>,
+        settings: serde_json::Value,
+        persist: bool,
+    ) -> Request {
         Request {
             id: id.to_owned(),
             gpu_budget_gib: budget_gib,
@@ -1432,7 +1691,12 @@ mod reconfigure_flow {
             {
                 return outcome;
             }
-            assert!(started.elapsed() < limit, "no answer to {}; logs:\n{}", request.id, fixture.logs());
+            assert!(
+                started.elapsed() < limit,
+                "no answer to {}; logs:\n{}",
+                request.id,
+                fixture.logs()
+            );
             std::thread::sleep(Duration::from_millis(200));
         }
     }
@@ -1452,9 +1716,18 @@ mod reconfigure_flow {
         profile.kar_source = KarSource::Memfd;
         let config = fixture.write_state(profile);
         let memfd = inheritable_sealed_memfd(&vec![7u8; 100_000]);
-        let supervisor = start_supervisor(&fixture, &config, Some(std::os::fd::AsRawFd::as_raw_fd(&memfd)));
+        let supervisor = start_supervisor(
+            &fixture,
+            &config,
+            Some(std::os::fd::AsRawFd::as_raw_fd(&memfd)),
+        );
         let first = fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
-        Service { fixture, supervisor, _memfd: memfd, first }
+        Service {
+            fixture,
+            supervisor,
+            _memfd: memfd,
+            first,
+        }
     }
 
     impl Service {
@@ -1469,7 +1742,12 @@ mod reconfigure_flow {
 
         fn stop(mut self) {
             signal(u64::from(self.supervisor.id()), "TERM");
-            assert!(wait_exit(&mut self.supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()), "{}", self.fixture.logs());
+            assert!(
+                wait_exit(&mut self.supervisor, Duration::from_secs(60))
+                    .is_some_and(|s| s.success()),
+                "{}",
+                self.fixture.logs()
+            );
         }
     }
 
@@ -1483,30 +1761,82 @@ mod reconfigure_flow {
             service.first["api_pid"].as_u64().unwrap(),
         );
         let before = fs::read_to_string(fixture.dirs.paths().run_config()).unwrap();
-        let outcome = ask(fixture, &request("budget", Some(2), None, json!({}), false), Duration::from_secs(120));
-        assert_eq!(outcome.state, State::Done, "{}\n{}", outcome.message, fixture.logs());
+        let outcome = ask(
+            fixture,
+            &request("budget", Some(2), None, json!({}), false),
+            Duration::from_secs(120),
+        );
+        assert_eq!(
+            outcome.state,
+            State::Done,
+            "{}\n{}",
+            outcome.message,
+            fixture.logs()
+        );
         assert!(!outcome.persisted);
         assert_eq!(outcome.effective.as_ref().unwrap()["gpu_budget_gib"], 2.0);
-        let after = fixture.wait_for("ready again", Duration::from_secs(60), |s| s["phase"] == "ready");
-        assert_ne!(after["engine_pid"].as_u64().unwrap(), engine, "the engine process is new");
+        let after = fixture.wait_for("ready again", Duration::from_secs(60), |s| {
+            s["phase"] == "ready"
+        });
+        assert_ne!(
+            after["engine_pid"].as_u64().unwrap(),
+            engine,
+            "the engine process is new"
+        );
         assert!(!pid_alive(engine), "the old engine is gone");
-        assert_eq!(after["gateway_pid"].as_u64().unwrap(), gateway, "the gateway keeps its process");
-        assert_eq!(after["api_pid"].as_u64().unwrap(), api, "the API keeps its process");
-        assert_eq!(after["engine_restarts"], 0, "a planned restart is not a crash");
+        assert_eq!(
+            after["gateway_pid"].as_u64().unwrap(),
+            gateway,
+            "the gateway keeps its process"
+        );
+        assert_eq!(
+            after["api_pid"].as_u64().unwrap(),
+            api,
+            "the API keeps its process"
+        );
+        assert_eq!(
+            after["engine_restarts"], 0,
+            "a planned restart is not a crash"
+        );
         assert_eq!(fixture.http_status("/ready"), 200);
         let starts = service.starts();
         assert_eq!(starts.len(), 2, "{starts:?}");
-        assert!(starts[0].contains(&format!("--gpu-budget {}", 15 * GIB)), "{}", starts[0]);
-        assert!(starts[1].contains(&format!("--gpu-budget {}", 2 * GIB)), "{}", starts[1]);
+        assert!(
+            starts[0].contains(&format!("--gpu-budget {}", 15 * GIB)),
+            "{}",
+            starts[0]
+        );
+        assert!(
+            starts[1].contains(&format!("--gpu-budget {}", 2 * GIB)),
+            "{}",
+            starts[1]
+        );
         // the sealed descriptor of the first engine was handed on, and it is the one already verified
-        assert!(starts[1].contains("--kar-archive-fd") && starts[1].contains("--kar-attested-by-stamp"), "{}", starts[1]);
-        let engine_log = fs::read_to_string(fixture.dirs.paths().logs().join("engine.log")).unwrap();
+        assert!(
+            starts[1].contains("--kar-archive-fd") && starts[1].contains("--kar-attested-by-stamp"),
+            "{}",
+            starts[1]
+        );
+        let engine_log =
+            fs::read_to_string(fixture.dirs.paths().logs().join("engine.log")).unwrap();
         assert_eq!(engine_log.matches("kar fd ").count(), 2, "{engine_log}");
         // not persisted: the file still has the old budget
-        assert_eq!(fs::read_to_string(fixture.dirs.paths().run_config()).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(fixture.dirs.paths().run_config()).unwrap(),
+            before
+        );
         // asking for what is in force is answered at once, without another restart
-        let same = ask(fixture, &request("same", Some(2), None, json!({}), false), Duration::from_secs(20));
-        assert_eq!((same.state, same.message.contains("already")), (State::Done, true), "{}", same.message);
+        let same = ask(
+            fixture,
+            &request("same", Some(2), None, json!({}), false),
+            Duration::from_secs(20),
+        );
+        assert_eq!(
+            (same.state, same.message.contains("already")),
+            (State::Done, true),
+            "{}",
+            same.message
+        );
         assert_eq!(service.starts().len(), 2);
         service.stop();
     }
@@ -1519,31 +1849,64 @@ mod reconfigure_flow {
         let api = service.first["api_pid"].as_u64().unwrap();
         let outcome = ask(
             fixture,
-            &request("persist", Some(3), Some(Preset::Workstation), json!({"context_tokens": 4096, "cpu_workers": 3}), true),
+            &request(
+                "persist",
+                Some(3),
+                Some(Preset::Workstation),
+                json!({"context_tokens": 4096, "cpu_workers": 3}),
+                true,
+            ),
             Duration::from_secs(120),
         );
-        assert_eq!(outcome.state, State::Done, "{}\n{}", outcome.message, fixture.logs());
+        assert_eq!(
+            outcome.state,
+            State::Done,
+            "{}\n{}",
+            outcome.message,
+            fixture.logs()
+        );
         assert!(outcome.persisted, "{}", outcome.message);
-        let config = leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
+        let config =
+            leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
         assert_eq!(config.profile.gpu_budget_bytes, 3 * GIB);
         assert_eq!(config.profile.context_tokens, 4096);
         assert_eq!(config.preset, Preset::Workstation);
-        assert!(config.base_profile.is_some(), "the unmodified profile is kept to undo the preset");
-        assert_eq!(config.engine_environment().get("LELEKA_ORIGINAL_SERVE_CPU_WORKERS").map(String::as_str), Some("3"));
+        assert!(
+            config.base_profile.is_some(),
+            "the unmodified profile is kept to undo the preset"
+        );
+        assert_eq!(
+            config
+                .engine_environment()
+                .get("LELEKA_ORIGINAL_SERVE_CPU_WORKERS")
+                .map(String::as_str),
+            Some("3")
+        );
         // the API advertises the new context: its process was restarted on the same port, the gateway was not
-        let strata: serde_json::Value = serde_json::from_str(&fs::read_to_string(fixture.dirs.paths().strata_config()).unwrap()).unwrap();
+        let strata: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(fixture.dirs.paths().strata_config()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(strata["runtime"]["max_context"], 4096);
-        let after = fixture.wait_for("ready again", Duration::from_secs(60), |s| s["phase"] == "ready");
+        let after = fixture.wait_for("ready again", Duration::from_secs(60), |s| {
+            s["phase"] == "ready"
+        });
         assert_ne!(after["api_pid"].as_u64().unwrap(), api);
         assert_eq!(after["gateway_pid"].as_u64().unwrap(), gateway);
         assert_eq!(fixture.http_status("/ready"), 200);
         // a crash of the new engine restarts it with the new numbers, not the old ones
         signal(after["engine_pid"].as_u64().unwrap(), "KILL");
-        let again = fixture.wait_for("crash restart", Duration::from_secs(60), |s| s["phase"] == "ready" && s["engine_restarts"] == 1);
+        let again = fixture.wait_for("crash restart", Duration::from_secs(60), |s| {
+            s["phase"] == "ready" && s["engine_restarts"] == 1
+        });
         assert_ne!(again["engine_pid"], after["engine_pid"]);
         let starts = service.starts();
         let last = starts.last().unwrap();
-        assert!(last.contains(&format!("--gpu-budget {}", 3 * GIB)) && last.contains("--context-tokens 4096"), "{last}");
+        assert!(
+            last.contains(&format!("--gpu-budget {}", 3 * GIB))
+                && last.contains("--context-tokens 4096"),
+            "{last}"
+        );
         service.stop();
     }
 
@@ -1552,20 +1915,52 @@ mod reconfigure_flow {
         let service = start("reconf-record");
         let fixture = &service.fixture;
         let engine = service.first["engine_pid"].as_u64().unwrap();
-        let outcome = ask(fixture, &request("record", None, None, json!({"prefix_cache_tail": "prompt", "spec_min_p": 0.25}), true), Duration::from_secs(30));
-        assert_eq!((outcome.state, outcome.persisted), (State::Done, true), "{}", outcome.message);
-        let config = leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
-        assert_eq!(config.profile.memory.prefix_cache_tail.as_deref(), Some("prompt"));
+        let outcome = ask(
+            fixture,
+            &request(
+                "record",
+                None,
+                None,
+                json!({"prefix_cache_tail": "prompt", "spec_min_p": 0.25}),
+                true,
+            ),
+            Duration::from_secs(30),
+        );
+        assert_eq!(
+            (outcome.state, outcome.persisted),
+            (State::Done, true),
+            "{}",
+            outcome.message
+        );
+        let config =
+            leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
+        assert_eq!(
+            config.profile.memory.prefix_cache_tail.as_deref(),
+            Some("prompt")
+        );
         assert_eq!(config.profile.spec_min_p, Some(0.25));
-        assert_eq!(fixture.status().unwrap()["engine_pid"].as_u64().unwrap(), engine, "no restart");
+        assert_eq!(
+            fixture.status().unwrap()["engine_pid"].as_u64().unwrap(),
+            engine,
+            "no restart"
+        );
         assert_eq!(service.starts().len(), 1);
         // not persisted: in force for this supervisor only
-        let quiet = ask(fixture, &request("quiet", None, None, json!({"context_tokens": 2048}), false), Duration::from_secs(30));
+        let quiet = ask(
+            fixture,
+            &request("quiet", None, None, json!({"context_tokens": 2048}), false),
+            Duration::from_secs(30),
+        );
         assert_eq!((quiet.state, quiet.persisted), (State::Done, false));
-        let file = leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
+        let file =
+            leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
         assert_ne!(file.profile.context_tokens, 2048);
         // an invalid document is refused and changes nothing
-        let bad = ask(fixture, &request("bad", None, None, json!({"cpu_workers": 99}), true), Duration::from_secs(30));
+        let bad = ask(
+            fixture,
+            &request("bad", None, None, json!({"cpu_workers": 99}), true),
+            Duration::from_secs(30),
+        );
         assert_eq!(bad.state, State::Refused);
         assert!(bad.message.contains("cpu_workers"), "{}", bad.message);
         service.stop();
@@ -1577,26 +1972,67 @@ mod reconfigure_flow {
         let fixture = &service.fixture;
         let engine = service.first["engine_pid"].as_u64().unwrap();
         // refused before the engine is touched
-        let bad = ask(fixture, &request("bad", Some(2), None, json!({"cpu_workers": 99}), false), Duration::from_secs(30));
+        let bad = ask(
+            fixture,
+            &request("bad", Some(2), None, json!({"cpu_workers": 99}), false),
+            Duration::from_secs(30),
+        );
         assert_eq!(bad.state, State::Refused);
-        assert!(bad.message.contains("nothing was changed"), "{}", bad.message);
-        let unknown = ask(fixture, &request("unknown", Some(2), None, json!({"nonsense": 1}), false), Duration::from_secs(30));
+        assert!(
+            bad.message.contains("nothing was changed"),
+            "{}",
+            bad.message
+        );
+        let unknown = ask(
+            fixture,
+            &request("unknown", Some(2), None, json!({"nonsense": 1}), false),
+            Duration::from_secs(30),
+        );
         assert_eq!(unknown.state, State::Refused);
-        assert_eq!(fixture.status().unwrap()["engine_pid"].as_u64().unwrap(), engine, "the engine was not stopped");
+        assert_eq!(
+            fixture.status().unwrap()["engine_pid"].as_u64().unwrap(),
+            engine,
+            "the engine was not stopped"
+        );
         assert!(pid_alive(engine));
         // a budget the new engine cannot start with: the previous engine is started again with the previous numbers
-        fs::write(fixture.fake_dir().join("fail-engine-budget"), (4 * GIB).to_string()).unwrap();
-        let outcome = ask(fixture, &request("fails", Some(4), None, json!({}), true), Duration::from_secs(180));
-        assert_eq!(outcome.state, State::Refused, "{}\n{}", outcome.message, fixture.logs());
-        assert!(outcome.message.contains("previous settings are back"), "{}", outcome.message);
-        let restored = fixture.wait_for("restored", Duration::from_secs(60), |s| s["phase"] == "ready");
+        fs::write(
+            fixture.fake_dir().join("fail-engine-budget"),
+            (4 * GIB).to_string(),
+        )
+        .unwrap();
+        let outcome = ask(
+            fixture,
+            &request("fails", Some(4), None, json!({}), true),
+            Duration::from_secs(180),
+        );
+        assert_eq!(
+            outcome.state,
+            State::Refused,
+            "{}\n{}",
+            outcome.message,
+            fixture.logs()
+        );
+        assert!(
+            outcome.message.contains("previous settings are back"),
+            "{}",
+            outcome.message
+        );
+        let restored = fixture.wait_for("restored", Duration::from_secs(60), |s| {
+            s["phase"] == "ready"
+        });
         assert_ne!(restored["engine_pid"].as_u64().unwrap(), engine);
         assert_eq!(fixture.http_status("/ready"), 200);
         let starts = service.starts();
         assert_eq!(starts.len(), 3, "{starts:?}");
-        assert!(starts[1].contains(&format!("--gpu-budget {}", 4 * GIB)) && starts[2].contains(&format!("--gpu-budget {}", 15 * GIB)), "{starts:?}");
+        assert!(
+            starts[1].contains(&format!("--gpu-budget {}", 4 * GIB))
+                && starts[2].contains(&format!("--gpu-budget {}", 15 * GIB)),
+            "{starts:?}"
+        );
         // nothing was persisted from the failed attempt
-        let config = leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
+        let config =
+            leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
         assert_eq!(config.profile.gpu_budget_bytes, 15 * GIB);
         service.stop();
     }
@@ -1619,21 +2055,36 @@ mod reconfigure_flow {
                 .unwrap()
         };
         let output = run(&["--gpu-budget-gib", "5", "--persist"]);
-        let text = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{text}\n{}", service.fixture.logs());
-        assert!(text.contains("reconfigured") && text.contains("gpu_budget_gib"), "{text}");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{text}\n{}",
+            service.fixture.logs()
+        );
+        assert!(
+            text.contains("reconfigured") && text.contains("gpu_budget_gib"),
+            "{text}"
+        );
         let config = leleka_deploy::config::RunConfig::read(&dirs.paths().run_config()).unwrap();
         assert_eq!(config.profile.gpu_budget_bytes, 5 * GIB);
         // a refusal is a non-zero exit with the reason
         let refused = run(&["--gpu-budget-gib", "6", "--cpu-workers", "70"]);
         assert!(!refused.status.success());
         let text = String::from_utf8_lossy(&refused.stderr);
-        assert!(text.contains("cpu_workers") || text.contains("1..=64") || text.contains("cpu-workers"), "{text}");
+        assert!(
+            text.contains("cpu_workers") || text.contains("1..=64") || text.contains("cpu-workers"),
+            "{text}"
+        );
         service.stop();
         // without a supervisor the restart path says what to do instead of hanging
         let stopped = run(&["--preset", "workstation"]);
         assert!(!stopped.status.success());
-        assert!(String::from_utf8_lossy(&stopped.stderr).contains("no supervisor runs"), "{}", String::from_utf8_lossy(&stopped.stderr));
+        assert!(
+            String::from_utf8_lossy(&stopped.stderr).contains("no supervisor runs"),
+            "{}",
+            String::from_utf8_lossy(&stopped.stderr)
+        );
     }
 
     #[test]
@@ -1642,10 +2093,25 @@ mod reconfigure_flow {
         let fixture = &service.fixture;
         // from now on no engine starts at all: the new one fails, and so does the restored one
         fs::write(fixture.fake_dir().join("fail-engine"), "").unwrap();
-        let outcome = ask(fixture, &request("lost", Some(4), None, json!({}), false), Duration::from_secs(120));
-        assert_eq!(outcome.state, State::Failed, "{}\n{}", outcome.message, fixture.logs());
-        assert!(outcome.message.contains("could not be restored"), "{}", outcome.message);
-        let status = wait_exit(&mut service.supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
+        let outcome = ask(
+            fixture,
+            &request("lost", Some(4), None, json!({}), false),
+            Duration::from_secs(120),
+        );
+        assert_eq!(
+            outcome.state,
+            State::Failed,
+            "{}\n{}",
+            outcome.message,
+            fixture.logs()
+        );
+        assert!(
+            outcome.message.contains("could not be restored"),
+            "{}",
+            outcome.message
+        );
+        let status = wait_exit(&mut service.supervisor, Duration::from_secs(60))
+            .expect("the supervisor must give up");
         assert_eq!(status.code(), Some(1));
         assert_eq!(fixture.status().unwrap()["phase"], "failed");
     }

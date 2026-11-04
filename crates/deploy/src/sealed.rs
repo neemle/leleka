@@ -88,12 +88,21 @@ pub fn seal_exec(_args: &[String]) -> Result<std::convert::Infallible, String> {
 
 /// The page-aligned ranges of the archive file at `kar` that the serve path reads, from its header and directory (about a megabyte of
 /// reads, none of the payload). Refuses a file that is not a valid KAR archive of `expect_bytes`.
-pub fn archive_serve_extents(kar: &std::path::Path, expect_bytes: u64) -> Result<Vec<leleka_model_format::kar::Extent>, String> {
+pub fn archive_serve_extents(
+    kar: &std::path::Path,
+    expect_bytes: u64,
+) -> Result<Vec<leleka_model_format::kar::Extent>, String> {
     use leleka_model_format::kar::{KarInspection, PLE_PART_NAMES};
-    let file = std::fs::File::open(kar).map_err(|e| format!("cannot open {}: {e}", kar.display()))?;
-    let inspection = KarInspection::inspect(file).map_err(|e| format!("{} is not a valid KAR archive: {e}", kar.display()))?;
+    let file =
+        std::fs::File::open(kar).map_err(|e| format!("cannot open {}: {e}", kar.display()))?;
+    let inspection = KarInspection::inspect(file)
+        .map_err(|e| format!("{} is not a valid KAR archive: {e}", kar.display()))?;
     if inspection.summary().archive_bytes != expect_bytes {
-        return Err(format!("{} has {} bytes, expected {expect_bytes}", kar.display(), inspection.summary().archive_bytes));
+        return Err(format!(
+            "{} has {} bytes, expected {expect_bytes}",
+            kar.display(),
+            inspection.summary().archive_bytes
+        ));
     }
     inspection
         .serve_reads(&PLE_PART_NAMES)
@@ -121,11 +130,17 @@ pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {
             "--" => break,
             "--file" => {
                 i += 1;
-                file = Some(std::path::PathBuf::from(args.get(i).filter(|v| !v.is_empty()).ok_or(usage)?));
+                file = Some(std::path::PathBuf::from(
+                    args.get(i).filter(|v| !v.is_empty()).ok_or(usage)?,
+                ));
             }
             "--expect-bytes" => {
                 i += 1;
-                expect_bytes = Some(args.get(i).and_then(|v| v.parse::<u64>().ok()).ok_or(usage)?);
+                expect_bytes = Some(
+                    args.get(i)
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .ok_or(usage)?,
+                );
             }
             "--sparse-ple" => sparse_ple = true,
             _ => return Err(usage.into()),
@@ -136,7 +151,12 @@ pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {
     if args.get(i).map(String::as_str) != Some("--") || command.is_empty() {
         return Err(usage.into());
     }
-    Ok(SealExecPlan { file: file.ok_or(usage)?, expect_bytes, sparse_ple, command })
+    Ok(SealExecPlan {
+        file: file.ok_or(usage)?,
+        expect_bytes,
+        sparse_ple,
+        command,
+    })
 }
 
 pub const PLACEHOLDER: &str = "{FD}";
@@ -204,7 +224,14 @@ mod linux {
         path: &Path,
         expect_bytes: Option<u64>,
         progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
+    ) -> Result<
+        (
+            File,
+            Option<FileIdentity>,
+            leleka_model_format::bulk_read::Report,
+        ),
+        String,
+    > {
         seal_ranges(path, expect_bytes, None, progress)
     }
 
@@ -220,7 +247,8 @@ mod linux {
         extents: &[Extent],
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(File, Option<FileIdentity>), String> {
-        seal_extents_report(path, expect_bytes, extents, progress).map(|(file, identity, _)| (file, identity))
+        seal_extents_report(path, expect_bytes, extents, progress)
+            .map(|(file, identity, _)| (file, identity))
     }
 
     /// As [`seal_extents`], also returning how the file was read.
@@ -229,7 +257,14 @@ mod linux {
         expect_bytes: Option<u64>,
         extents: &[Extent],
         progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
+    ) -> Result<
+        (
+            File,
+            Option<FileIdentity>,
+            leleka_model_format::bulk_read::Report,
+        ),
+        String,
+    > {
         seal_ranges(path, expect_bytes, Some(extents), progress)
     }
 
@@ -256,7 +291,14 @@ mod linux {
         expect_bytes: Option<u64>,
         extents: Option<&[Extent]>,
         progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<(File, Option<FileIdentity>, leleka_model_format::bulk_read::Report), String> {
+    ) -> Result<
+        (
+            File,
+            Option<FileIdentity>,
+            leleka_model_format::bulk_read::Report,
+        ),
+        String,
+    > {
         let source =
             File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
         let metadata = source
@@ -458,17 +500,27 @@ mod linux {
         let plan = super::parse_seal_exec(args)?;
         let started = std::time::Instant::now();
         let mut progress = |done: u64, total: u64| {
-            eprintln!("leleka seal-exec: {:.1} of {:.1} GiB", done as f64 / 1073741824.0, total as f64 / 1073741824.0);
+            eprintln!(
+                "leleka seal-exec: {:.1} of {:.1} GiB",
+                done as f64 / 1073741824.0,
+                total as f64 / 1073741824.0
+            );
         };
         let (memory, extents) = if plan.sparse_ple {
-            let expect = plan.expect_bytes.ok_or("--sparse-ple needs --expect-bytes (the pinned archive length)")?;
+            let expect = plan
+                .expect_bytes
+                .ok_or("--sparse-ple needs --expect-bytes (the pinned archive length)")?;
             let extents = super::archive_serve_extents(&plan.file, expect)?;
             let (memory, _) = seal_extents(&plan.file, Some(expect), &extents, &mut progress)?;
             (memory, Some(extents))
         } else {
-            (seal_file(&plan.file, plan.expect_bytes, &mut progress)?, None)
+            (
+                seal_file(&plan.file, plan.expect_bytes, &mut progress)?,
+                None,
+            )
         };
-        let moved = rustix::io::dup(memory.as_fd()).map_err(|e| format!("cannot duplicate the sealed descriptor: {e}"))?;
+        let moved = rustix::io::dup(memory.as_fd())
+            .map_err(|e| format!("cannot duplicate the sealed descriptor: {e}"))?;
         let number = moved.into_raw_fd();
         if number < 3 {
             return Err("the sealed descriptor landed on a standard stream".into());
@@ -559,7 +611,9 @@ mod linux {
             let path = std::env::temp_dir().join(format!("leleka-sparse-{}", std::process::id()));
             // Two full chunks and a bit, so extents span and split across the 32 MiB pieces.
             let size = COPY_CHUNK * 2 + 4096 * 5 + 77;
-            let payload: Vec<u8> = (0..size).map(|n| (((n / 4096) as u8).wrapping_mul(31) ^ (n as u8)) | 1).collect();
+            let payload: Vec<u8> = (0..size)
+                .map(|n| (((n / 4096) as u8).wrapping_mul(31) ^ (n as u8)) | 1)
+                .collect();
             std::fs::write(&path, &payload).unwrap();
             let extents = [
                 Extent::new(0, 8192),
@@ -569,9 +623,16 @@ mod linux {
             let want: u64 = extents.iter().map(|e| e.len).sum();
             let mut calls = Vec::new();
             let (mut sealed, identity) =
-                seal_extents(&path, Some(size as u64), &extents, &mut |a, b| calls.push((a, b))).unwrap();
+                seal_extents(&path, Some(size as u64), &extents, &mut |a, b| {
+                    calls.push((a, b))
+                })
+                .unwrap();
             assert!(identity.is_some());
-            assert_eq!(calls.last(), Some(&(want, want)), "progress counts the extent bytes");
+            assert_eq!(
+                calls.last(),
+                Some(&(want, want)),
+                "progress counts the extent bytes"
+            );
             // the memfd has the archive's length and the archive's seals
             let meta = sealed.metadata().unwrap();
             assert!(meta.nlink() == 0 && meta.len() == size as u64);
@@ -579,23 +640,37 @@ mod linux {
             assert!(sealed.write(b"x").is_err() && sealed.set_len(1).is_err());
             // only the extents were allocated: pages of data, no page for any hole
             let pages = |e: &Extent| (e.end().div_ceil(4096) - e.offset / 4096) * 4096;
-            assert_eq!(blocks_bytes(&sealed), extents.iter().map(pages).sum::<u64>());
+            assert_eq!(
+                blocks_bytes(&sealed),
+                extents.iter().map(pages).sum::<u64>()
+            );
             assert!(blocks_bytes(&sealed) < size as u64 / 4);
             // extents hold the source's bytes at the same offsets; holes read as zeros
             let mut copy = vec![0u8; size];
             sealed.read_exact_at(&mut copy, 0).unwrap();
             for (offset, byte) in copy.iter().enumerate() {
-                let inside = extents.iter().any(|e| (offset as u64) >= e.offset && (offset as u64) < e.end());
-                assert_eq!(*byte, if inside { payload[offset] } else { 0 }, "offset {offset}");
+                let inside = extents
+                    .iter()
+                    .any(|e| (offset as u64) >= e.offset && (offset as u64) < e.end());
+                assert_eq!(
+                    *byte,
+                    if inside { payload[offset] } else { 0 },
+                    "offset {offset}"
+                );
             }
             // reading the holes did not allocate them either
-            assert_eq!(blocks_bytes(&sealed), extents.iter().map(pages).sum::<u64>());
+            assert_eq!(
+                blocks_bytes(&sealed),
+                extents.iter().map(pages).sum::<u64>()
+            );
             std::fs::remove_file(path).unwrap();
         }
 
         #[test]
-        fn a_sparse_seal_refuses_extents_that_are_empty_unaligned_unsorted_or_outside_and_a_wrong_length() {
-            let path = std::env::temp_dir().join(format!("leleka-sparse-bad-{}", std::process::id()));
+        fn a_sparse_seal_refuses_extents_that_are_empty_unaligned_unsorted_or_outside_and_a_wrong_length()
+         {
+            let path =
+                std::env::temp_dir().join(format!("leleka-sparse-bad-{}", std::process::id()));
             std::fs::write(&path, vec![7u8; 5 * 4096]).unwrap();
             let size = Some(5 * 4096);
             for bad in [
@@ -606,7 +681,9 @@ mod linux {
                 vec![Extent::new(4 * 4096, 2 * 4096)],
                 vec![Extent::new(u64::MAX - 4095, 4096)],
             ] {
-                let e = seal_extents(&path, size, &bad, &mut |_, _| {}).err().unwrap_or_else(|| panic!("{bad:?} accepted"));
+                let e = seal_extents(&path, size, &bad, &mut |_, _| {})
+                    .err()
+                    .unwrap_or_else(|| panic!("{bad:?} accepted"));
                 assert!(e.contains("extent"), "{e}");
             }
             assert!(seal_extents(&path, Some(1), &[Extent::new(0, 4096)], &mut |_, _| {}).is_err());
@@ -636,7 +713,10 @@ mod tests {
 
     #[test]
     fn seal_exec_arguments_are_parsed_strictly() {
-        let plan = parse_seal_exec(&words("--file /a/b.kar --expect-bytes 55 --sparse-ple -- bash -c x{FD}")).unwrap();
+        let plan = parse_seal_exec(&words(
+            "--file /a/b.kar --expect-bytes 55 --sparse-ple -- bash -c x{FD}",
+        ))
+        .unwrap();
         assert_eq!(
             plan,
             SealExecPlan {
@@ -669,7 +749,11 @@ mod tests {
         std::fs::write(&path, vec![0u8; 4096]).unwrap();
         let error = archive_serve_extents(&path, 4096).unwrap_err();
         assert!(error.contains("not a valid KAR archive"), "{error}");
-        assert!(archive_serve_extents(std::path::Path::new("/definitely/not/here"), 1).unwrap_err().contains("cannot open"));
+        assert!(
+            archive_serve_extents(std::path::Path::new("/definitely/not/here"), 1)
+                .unwrap_err()
+                .contains("cannot open")
+        );
         std::fs::remove_file(path).unwrap();
     }
 

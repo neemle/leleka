@@ -27,7 +27,11 @@ const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn free_port() -> u16 {
-    TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port()
+    TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 struct Fixture {
@@ -38,10 +42,15 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Fixture {
-        let root = std::env::temp_dir().join(format!("leleka-e2e-win-{}-{name}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("leleka-e2e-win-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs { prefix: root.join("prefix"), state: root.join("state"), assets: root.join("assets") };
+        let dirs = Dirs {
+            prefix: root.join("prefix"),
+            state: root.join("state"),
+            assets: root.join("assets"),
+        };
         let ports = Ports {
             api: format!("127.0.0.1:{}", free_port()),
             engine: format!("127.0.0.1:{}", free_port()),
@@ -64,15 +73,24 @@ impl Fixture {
         fs::create_dir_all(paths.run_dir()).unwrap();
         fs::write(
             paths.env_file(),
-            format!("{RUNTIME_TOKEN_ENV}={}\n{GATEWAY_TOKEN_ENV}={}\n", "r".repeat(40), "g".repeat(40)),
+            format!(
+                "{RUNTIME_TOKEN_ENV}={}\n{GATEWAY_TOKEN_ENV}={}\n",
+                "r".repeat(40),
+                "g".repeat(40)
+            ),
         )
         .unwrap();
         fs::write(paths.api_key(), KEY).unwrap();
         // The laptop profile: the archive is a plain file, the experts are mapped. The double only checks that the file exists.
         fs::create_dir_all(&self.dirs.assets).unwrap();
         fs::write(paths.kar(), b"archive").unwrap();
-        let mut config =
-            RunConfig::new(&self.dirs, self.ports.clone(), 0, Profile::builtin("rtx3080-16g").unwrap(), BTreeMap::new());
+        let mut config = RunConfig::new(
+            &self.dirs,
+            self.ports.clone(),
+            0,
+            Profile::builtin("rtx3080-16g").unwrap(),
+            BTreeMap::new(),
+        );
         config.shutdown_grace_s = 3;
         fs::write(paths.run_config(), to_file_text(&config)).unwrap();
         fs::write(paths.daemon_config(), to_file_text(&config.daemon_json())).unwrap();
@@ -120,10 +138,17 @@ impl Fixture {
     }
 
     fn status(&self) -> Option<serde_json::Value> {
-        fs::read_to_string(self.dirs.paths().status_file()).ok().and_then(|t| serde_json::from_str(&t).ok())
+        fs::read_to_string(self.dirs.paths().status_file())
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
     }
 
-    fn wait_for(&self, what: &str, limit: Duration, mut done: impl FnMut(&serde_json::Value) -> bool) -> serde_json::Value {
+    fn wait_for(
+        &self,
+        what: &str,
+        limit: Duration,
+        mut done: impl FnMut(&serde_json::Value) -> bool,
+    ) -> serde_json::Value {
         let started = Instant::now();
         loop {
             if let Some(status) = self.status()
@@ -131,7 +156,12 @@ impl Fixture {
             {
                 return status;
             }
-            assert!(started.elapsed() < limit, "timed out waiting for {what}; status {:?}\n{}", self.status(), self.logs());
+            assert!(
+                started.elapsed() < limit,
+                "timed out waiting for {what}; status {:?}\n{}",
+                self.status(),
+                self.logs()
+            );
             std::thread::sleep(Duration::from_millis(200));
         }
     }
@@ -141,8 +171,16 @@ impl Fixture {
         for dir in [self.root.clone(), self.dirs.paths().logs()] {
             if let Ok(entries) = fs::read_dir(dir) {
                 for entry in entries.flatten() {
-                    if entry.path().extension().is_some_and(|e| e == "log" || e == "out") {
-                        out.push_str(&format!("--- {} ---\n{}\n", entry.path().display(), fs::read_to_string(entry.path()).unwrap_or_default()));
+                    if entry
+                        .path()
+                        .extension()
+                        .is_some_and(|e| e == "log" || e == "out")
+                    {
+                        out.push_str(&format!(
+                            "--- {} ---\n{}\n",
+                            entry.path().display(),
+                            fs::read_to_string(entry.path()).unwrap_or_default()
+                        ));
                     }
                 }
             }
@@ -151,16 +189,25 @@ impl Fixture {
     }
 
     fn http_status(&self, path: &str) -> u16 {
-        let Ok(mut stream) = std::net::TcpStream::connect(&self.ports.api) else { return 0 };
+        let Ok(mut stream) = std::net::TcpStream::connect(&self.ports.api) else {
+            return 0;
+        };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
         write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\nConnection: close\r\n\r\n").unwrap();
         let mut text = String::new();
         let _ = stream.read_to_string(&mut text);
-        text.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0)
+        text.split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
     }
 
     fn engine_pid(&self) -> Option<u32> {
-        fs::read_to_string(self.dirs.prefix.join("fake").join("engine.pid")).ok()?.trim().parse().ok()
+        fs::read_to_string(self.dirs.prefix.join("fake").join("engine.pid"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
     }
 }
 
@@ -168,7 +215,9 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         // Anything that survived a failed assertion must not outlive the test.
         if let Some(pid) = self.engine_pid() {
-            let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).output();
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &pid.to_string()])
+                .output();
         }
         let _ = fs::remove_dir_all(&self.root);
     }
@@ -190,7 +239,9 @@ fn alive(pid: u32) -> bool {
 }
 
 fn kill_tree(child: &mut Child) {
-    let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &child.id().to_string()]).output();
+    let _ = Command::new("taskkill")
+        .args(["/F", "/T", "/PID", &child.id().to_string()])
+        .output();
     let _ = child.wait();
 }
 
@@ -206,37 +257,68 @@ fn the_supervisor_starts_serves_status_and_reconfigure_and_stops_by_ctrl_break()
     assert_eq!(status["engine_restarts"], 0);
     assert_eq!(fixture.http_status("/ready"), 200, "{}", fixture.logs());
     assert_eq!(fixture.http_status("/health"), 200);
-    let engine = fixture.engine_pid().expect("the engine double wrote its pid");
+    let engine = fixture
+        .engine_pid()
+        .expect("the engine double wrote its pid");
     assert!(alive(engine));
 
     // `leleka status` reads the files and the API of this state directory.
     let (code, out, err) = fixture.cli(&["status"]);
     assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains("ready: true") && out.contains("supervisor: phase ready"), "{out}");
-    assert!(out.contains("engine load (idle)") && out.contains("context  0 of 8192 tokens"), "{out}");
+    assert!(
+        out.contains("ready: true") && out.contains("supervisor: phase ready"),
+        "{out}"
+    );
+    assert!(
+        out.contains("engine load (idle)") && out.contains("context  0 of 8192 tokens"),
+        "{out}"
+    );
     let (code, out, _) = fixture.cli(&["status", "--json"]);
     assert_eq!(code, 0);
     let document: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(document["ready"], true);
 
     // `leleka reconfigure` over HTTP.
-    let (code, out, err) = fixture.cli(&["reconfigure", "--context-tokens", "4096", "--cpu-workers", "3"]);
+    let (code, out, err) = fixture.cli(&[
+        "reconfigure",
+        "--context-tokens",
+        "4096",
+        "--cpu-workers",
+        "3",
+    ]);
     assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains("reconfigured") && out.contains("4096"), "{out}
-{}", fixture.logs());
+    assert!(
+        out.contains("reconfigured") && out.contains("4096"),
+        "{out}
+{}",
+        fixture.logs()
+    );
     // A change that needs a new engine process goes through the supervisor and keeps the other two programs.
     let (gateway, api) = (status["gateway_pid"].clone(), status["api_pid"].clone());
     let (code, out, err) = fixture.cli(&["reconfigure", "--gpu-budget-gib", "12"]);
     assert_eq!(code, 0, "{out}{err}\n{}", fixture.logs());
     let again = ready(&fixture);
-    assert_eq!(again["engine_restarts"], 0, "a planned restart is not a crash");
-    assert_eq!((again["gateway_pid"].clone(), again["api_pid"].clone()), (gateway, api), "gateway and API survive");
-    assert_ne!(fixture.engine_pid(), Some(engine), "the engine is a new process");
+    assert_eq!(
+        again["engine_restarts"], 0,
+        "a planned restart is not a crash"
+    );
+    assert_eq!(
+        (again["gateway_pid"].clone(), again["api_pid"].clone()),
+        (gateway, api),
+        "gateway and API survive"
+    );
+    assert_ne!(
+        fixture.engine_pid(),
+        Some(engine),
+        "the engine is a new process"
+    );
 
     // Ctrl-Break aimed at the supervisor's process group: the API drains, then the gateway and the engine stop.
     let engine = fixture.engine_pid().unwrap();
     if !leleka_deploy::winsys::send_ctrl_break(supervisor.id()) {
-        eprintln!("no console to send Ctrl-Break through; the stop-file test covers the shutdown path");
+        eprintln!(
+            "no console to send Ctrl-Break through; the stop-file test covers the shutdown path"
+        );
         let _ = fixture.cli(&["down"]);
     }
     let exit = wait_exit(&mut supervisor, Duration::from_secs(60));
@@ -249,7 +331,11 @@ fn the_supervisor_starts_serves_status_and_reconfigure_and_stops_by_ctrl_break()
     assert_eq!(last["phase"], "stopped", "{last}");
     std::thread::sleep(Duration::from_millis(500));
     assert!(!alive(engine), "the engine must be gone");
-    assert_eq!(fixture.http_status("/ready"), 0, "nothing listens on the API port any more");
+    assert_eq!(
+        fixture.http_status("/ready"),
+        0,
+        "nothing listens on the API port any more"
+    );
 }
 
 #[test]
@@ -262,14 +348,21 @@ fn leleka_down_stops_the_supervisor_through_the_stop_file() {
     let (code, out, err) = fixture.cli(&["down"]);
     assert_eq!(code, 0, "{out}{err}\n{}", fixture.logs());
     // The children are stopped with Ctrl-Break in order; none has to be killed after its grace period (30 s each).
-    assert!(asked.elapsed() < Duration::from_secs(25), "stopping took {:?}", asked.elapsed());
+    assert!(
+        asked.elapsed() < Duration::from_secs(25),
+        "stopping took {:?}",
+        asked.elapsed()
+    );
     let exit = wait_exit(&mut supervisor, Duration::from_secs(60));
     if exit.is_none() {
         kill_tree(&mut supervisor);
         panic!("the supervisor did not stop\n{}", fixture.logs());
     }
     assert_eq!(fixture.status().unwrap()["phase"], "stopped");
-    assert!(!Path::new(&fixture.dirs.paths().run_dir().join("stop.request")).exists(), "the request is consumed");
+    assert!(
+        !Path::new(&fixture.dirs.paths().run_dir().join("stop.request")).exists(),
+        "the request is consumed"
+    );
     std::thread::sleep(Duration::from_millis(500));
     assert!(!alive(engine));
     // Nothing runs now: `down` says so, `status` reports not ready.

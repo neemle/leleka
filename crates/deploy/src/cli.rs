@@ -514,15 +514,23 @@ pub fn split_reconfigure(args: &[String]) -> Result<(Vec<String>, ReconfigureArg
                 Some(value) => value,
                 None => {
                     index += 1;
-                    args.get(index).ok_or_else(|| format!("{name} needs a value"))?.clone()
+                    args.get(index)
+                        .ok_or_else(|| format!("{name} needs a value"))?
+                        .clone()
                 }
             };
             if name == "--preset" {
-                if extra.preset.replace(crate::resources::Preset::parse(&value)?).is_some() {
+                if extra
+                    .preset
+                    .replace(crate::resources::Preset::parse(&value)?)
+                    .is_some()
+                {
                     return Err(format!("{name} given twice"));
                 }
             } else {
-                let gib: u64 = value.parse().map_err(|_| format!("{name} needs a whole number of GiB"))?;
+                let gib: u64 = value
+                    .parse()
+                    .map_err(|_| format!("{name} needs a whole number of GiB"))?;
                 if !(1..=1024).contains(&gib) {
                     return Err(format!("{name} must be 1..1024"));
                 }
@@ -538,13 +546,23 @@ pub fn split_reconfigure(args: &[String]) -> Result<(Vec<String>, ReconfigureArg
                 Some(value) => value,
                 None => {
                     index += 1;
-                    args.get(index).ok_or_else(|| format!("{name} needs a value"))?.clone()
+                    args.get(index)
+                        .ok_or_else(|| format!("{name} needs a value"))?
+                        .clone()
                 }
             };
             let json = match *member {
                 "prefix_cache_mib" | "prefix_cache_tail" => serde_json::Value::String(value),
-                "spec_min_p" => serde_json::Value::from(value.parse::<f64>().map_err(|_| format!("{name} needs a number"))?),
-                _ => serde_json::Value::from(value.parse::<i64>().map_err(|_| format!("{name} needs a whole number"))?),
+                "spec_min_p" => serde_json::Value::from(
+                    value
+                        .parse::<f64>()
+                        .map_err(|_| format!("{name} needs a number"))?,
+                ),
+                _ => serde_json::Value::from(
+                    value
+                        .parse::<i64>()
+                        .map_err(|_| format!("{name} needs a whole number"))?,
+                ),
             };
             if document.insert((*member).to_owned(), json).is_some() {
                 return Err(format!("{name} given twice"));
@@ -578,7 +596,9 @@ fn split_flags(args: &[String], table: &[(&str, bool)]) -> Result<(Vec<String>, 
                     Some(value) => value,
                     None => {
                         index += 1;
-                        args.get(index).ok_or_else(|| format!("{name} needs a value"))?.clone()
+                        args.get(index)
+                            .ok_or_else(|| format!("{name} needs a value"))?
+                            .clone()
                     }
                 };
                 if flags.insert(name.to_owned(), Some(value)).is_some() {
@@ -601,10 +621,22 @@ fn split_flags(args: &[String], table: &[(&str, bool)]) -> Result<(Vec<String>, 
 fn logs_command(args: &[String], env: &Environment) -> Result<Command, String> {
     let (rest, flags) = split_flags(
         args,
-        &[("--tail", true), ("--since", true), ("--level", true), ("--component", true), ("--source", true), ("--request", true), ("--follow", false), ("-f", false)],
+        &[
+            ("--tail", true),
+            ("--since", true),
+            ("--level", true),
+            ("--component", true),
+            ("--source", true),
+            ("--request", true),
+            ("--follow", false),
+            ("-f", false),
+        ],
     )?;
     let logs = crate::logview::LogsArgs {
-        tail: flags.get("--tail").map(|_| number(&flags, "--tail", 50usize)).transpose()?,
+        tail: flags
+            .get("--tail")
+            .map(|_| number(&flags, "--tail", 50usize))
+            .transpose()?,
         since: text(&flags, "--since").map(str::to_owned),
         level: text(&flags, "--level").map(str::to_owned),
         component: text(&flags, "--component").map(str::to_owned),
@@ -624,19 +656,38 @@ fn logs_command(args: &[String], env: &Environment) -> Result<Command, String> {
 fn report_command(args: &[String], env: &Environment) -> Result<Command, String> {
     let (rest, flags) = split_flags(args, &[("--out", true), ("--last", true), ("--yes", false)])?;
     let last = ranged(&flags, "--last", 0usize..=500)?.unwrap_or(50);
-    let report = crate::logview::ReportArgs { out: text(&flags, "--out").map(str::to_owned), last, yes: flags.contains_key("--yes") };
+    let report = crate::logview::ReportArgs {
+        out: text(&flags, "--out").map(str::to_owned),
+        last,
+        yes: flags.contains_key("--yes"),
+    };
     Ok(Command::Report(up_options(&rest, env)?, report))
 }
 
 /// Options for tests of other modules: the three directories given, everything else at its default.
 #[cfg(test)]
 pub(crate) fn tests_options(dirs: Dirs) -> UpOptions {
-    let args: Vec<String> = ["--prefix", &dirs.prefix.display().to_string(), "--state-dir", &dirs.state.display().to_string(), "--assets", &dirs.assets.display().to_string()]
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
+    let args: Vec<String> = [
+        "--prefix",
+        &dirs.prefix.display().to_string(),
+        "--state-dir",
+        &dirs.state.display().to_string(),
+        "--assets",
+        &dirs.assets.display().to_string(),
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect();
     let var = |_: &str| None;
-    up_options(&args, &Environment { root: false, home: Some(dirs.state.clone()), var: &var }).expect("test options")
+    up_options(
+        &args,
+        &Environment {
+            root: false,
+            home: Some(dirs.state.clone()),
+            var: &var,
+        },
+    )
+    .expect("test options")
 }
 
 /// `leleka reconfigure`: pull the settings flags out, let `up_options` read the rest (where the service lives).
@@ -688,7 +739,11 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
                 "start" => ServiceAction::Start,
                 "stop" => ServiceAction::Stop,
                 "hold" => ServiceAction::Hold,
-                other => return Err(format!("unknown service action {other:?}; use install, uninstall, status, start or stop")),
+                other => {
+                    return Err(format!(
+                        "unknown service action {other:?}; use install, uninstall, status, start or stop"
+                    ));
+                }
             };
             up_options(rest, env).map(|options| Command::Service(action, options))
         }
@@ -724,25 +779,64 @@ mod tests {
 
     #[test]
     fn logs_and_report_take_their_own_flags_and_the_locating_ones() {
-        let state = if cfg!(windows) { "C:\\x\\state" } else { "/var/lib/x" };
-        let Ok(Command::Logs(options, logs)) =
-            parse_as(false, &["logs", "--tail", "20", "--since=15m", "--level", "warn", "--request", "0b1c2d3e", "--state-dir", state])
-        else {
+        let state = if cfg!(windows) {
+            "C:\\x\\state"
+        } else {
+            "/var/lib/x"
+        };
+        let Ok(Command::Logs(options, logs)) = parse_as(
+            false,
+            &[
+                "logs",
+                "--tail",
+                "20",
+                "--since=15m",
+                "--level",
+                "warn",
+                "--request",
+                "0b1c2d3e",
+                "--state-dir",
+                state,
+            ],
+        ) else {
             panic!()
         };
-        assert_eq!((logs.tail, logs.since.as_deref(), logs.level.as_deref(), logs.request.as_deref()), (Some(20), Some("15m"), Some("warn"), Some("0b1c2d3e")));
+        assert_eq!(
+            (
+                logs.tail,
+                logs.since.as_deref(),
+                logs.level.as_deref(),
+                logs.request.as_deref()
+            ),
+            (Some(20), Some("15m"), Some("warn"), Some("0b1c2d3e"))
+        );
         assert_eq!(options.dirs.state, PathBuf::from(state));
-        assert!(matches!(parse_as(false, &["logs", "-f", "--source", "api"]), Ok(Command::Logs(_, l)) if l.follow && l.source.as_deref() == Some("api")));
+        assert!(
+            matches!(parse_as(false, &["logs", "-f", "--source", "api"]), Ok(Command::Logs(_, l)) if l.follow && l.source.as_deref() == Some("api"))
+        );
         assert!(parse_as(false, &["logs", "--tail", "0"]).is_err());
         assert!(parse_as(false, &["logs", "--tail", "x"]).is_err());
         assert!(parse_as(false, &["logs", "-f", "--request", "abcdef"]).is_err());
         assert!(parse_as(false, &["logs", "--bogus"]).is_err());
-        let Ok(Command::Report(_, report)) = parse_as(false, &["report"]) else { panic!() };
-        assert!(!report.yes && report.last == 50 && report.out.is_none(), "the opt-in is explicit");
-        let Ok(Command::Report(_, report)) = parse_as(false, &["report", "--yes", "--last", "200", "--out", "-"]) else { panic!() };
+        let Ok(Command::Report(_, report)) = parse_as(false, &["report"]) else {
+            panic!()
+        };
+        assert!(
+            !report.yes && report.last == 50 && report.out.is_none(),
+            "the opt-in is explicit"
+        );
+        let Ok(Command::Report(_, report)) =
+            parse_as(false, &["report", "--yes", "--last", "200", "--out", "-"])
+        else {
+            panic!()
+        };
         assert!(report.yes && report.last == 200 && report.out.as_deref() == Some("-"));
         assert!(parse_as(false, &["report", "--last", "9999"]).is_err());
-        assert!(USAGE.contains("leleka logs") && USAGE.contains("leleka report") && USAGE.contains("--yes"));
+        assert!(
+            USAGE.contains("leleka logs")
+                && USAGE.contains("leleka report")
+                && USAGE.contains("--yes")
+        );
     }
 
     #[cfg(unix)]
@@ -763,16 +857,31 @@ mod tests {
 
     #[test]
     fn the_expert_profile_flags_parse_and_exclude_each_other() {
-        let Command::Up(options) = parse_as(false, &["up", "--expert-profile-file", "/mnt/usb/expert-profile.bin"]).unwrap() else {
+        let Command::Up(options) = parse_as(
+            false,
+            &["up", "--expert-profile-file", "/mnt/usb/expert-profile.bin"],
+        )
+        .unwrap() else {
             panic!()
         };
-        assert_eq!(options.expert_profile_file, Some(PathBuf::from("/mnt/usb/expert-profile.bin")));
+        assert_eq!(
+            options.expert_profile_file,
+            Some(PathBuf::from("/mnt/usb/expert-profile.bin"))
+        );
         assert!(!options.no_expert_tier);
-        let Command::Up(options) = parse_as(false, &["up", "--no-expert-tier"]).unwrap() else { panic!() };
+        let Command::Up(options) = parse_as(false, &["up", "--no-expert-tier"]).unwrap() else {
+            panic!()
+        };
         assert!(options.no_expert_tier && options.expert_profile_file.is_none());
-        let Command::Up(options) = parse_as(false, &["up"]).unwrap() else { panic!() };
+        let Command::Up(options) = parse_as(false, &["up"]).unwrap() else {
+            panic!()
+        };
         assert!(!options.no_expert_tier && options.expert_profile_file.is_none());
-        let error = parse_as(false, &["up", "--no-expert-tier", "--expert-profile-file", "/x"]).unwrap_err();
+        let error = parse_as(
+            false,
+            &["up", "--no-expert-tier", "--expert-profile-file", "/x"],
+        )
+        .unwrap_err();
         assert!(error.contains("contradict"), "{error}");
         assert!(parse_as(false, &["up", "--no-expert-tier=1"]).is_err());
     }
@@ -835,35 +944,81 @@ mod tests {
             Err(message) => Err(message),
         };
         assert_eq!(preset(&["up"]), Ok(Preset::Dedicated));
-        assert_eq!(preset(&["up", "--preset", "workstation"]), Ok(Preset::Workstation));
-        assert!(preset(&["up", "--preset", "shared"]).unwrap_err().contains("unknown preset"));
+        assert_eq!(
+            preset(&["up", "--preset", "workstation"]),
+            Ok(Preset::Workstation)
+        );
+        assert!(
+            preset(&["up", "--preset", "shared"])
+                .unwrap_err()
+                .contains("unknown preset")
+        );
     }
 
     #[test]
     fn reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags() {
         let Ok(Command::Reconfigure(options, args)) = parse_as(
             false,
-            &["reconfigure", "--context-tokens", "65536", "--prefix-cache-tail=reply", "--prefix-cache-mib", "20480", "--spec-min-p", "0.5", "--state-dir", "/var/lib/leleka/state"],
+            &[
+                "reconfigure",
+                "--context-tokens",
+                "65536",
+                "--prefix-cache-tail=reply",
+                "--prefix-cache-mib",
+                "20480",
+                "--spec-min-p",
+                "0.5",
+                "--state-dir",
+                "/var/lib/leleka/state",
+            ],
         ) else {
             panic!("reconfigure did not parse");
         };
-        assert_eq!(options.dirs.state, std::path::PathBuf::from("/var/lib/leleka/state"));
+        assert_eq!(
+            options.dirs.state,
+            std::path::PathBuf::from("/var/lib/leleka/state")
+        );
         assert!(!args.needs_restart() && !args.persist);
         let value = serde_json::Value::Object(args.settings);
         assert_eq!(value["context_tokens"], 65536);
         assert_eq!(value["prefix_cache_tail"], "reply");
         assert_eq!(value["prefix_cache_mib"], "20480");
         assert_eq!(value["spec_min_p"], 0.5);
-        assert!(parse_as(false, &["reconfigure"]).unwrap_err().contains("at least one setting"));
-        assert!(parse_as(false, &["reconfigure", "--cpu-workers", "many"]).unwrap_err().contains("whole number"));
-        assert!(parse_as(false, &["reconfigure", "--cpu-workers", "4", "--cpu-workers", "5"]).unwrap_err().contains("twice"));
+        assert!(
+            parse_as(false, &["reconfigure"])
+                .unwrap_err()
+                .contains("at least one setting")
+        );
+        assert!(
+            parse_as(false, &["reconfigure", "--cpu-workers", "many"])
+                .unwrap_err()
+                .contains("whole number")
+        );
+        assert!(
+            parse_as(
+                false,
+                &["reconfigure", "--cpu-workers", "4", "--cpu-workers", "5"]
+            )
+            .unwrap_err()
+            .contains("twice")
+        );
     }
 
     #[test]
     fn reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags() {
         let Ok(Command::Reconfigure(options, args)) = parse_as(
             false,
-            &["reconfigure", "--gpu-budget-gib", "24", "--preset=workstation", "--persist", "--context-tokens", "65536", "--state-dir", "/s"],
+            &[
+                "reconfigure",
+                "--gpu-budget-gib",
+                "24",
+                "--preset=workstation",
+                "--persist",
+                "--context-tokens",
+                "65536",
+                "--state-dir",
+                "/s",
+            ],
         ) else {
             panic!("reconfigure did not parse");
         };
@@ -876,14 +1031,56 @@ mod tests {
         assert_eq!(options.gpu_budget_gib, None);
         assert_eq!(options.preset, crate::resources::Preset::Dedicated);
         // the budget or the preset alone is a request; nothing at all is not
-        assert!(matches!(parse_as(false, &["reconfigure", "--preset", "dedicated"]), Ok(Command::Reconfigure(..))));
-        assert!(matches!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "20"]), Ok(Command::Reconfigure(..))));
-        assert!(parse_as(false, &["reconfigure", "--persist"]).unwrap_err().contains("at least one setting"));
-        assert!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "0"]).unwrap_err().contains("1..1024"));
-        assert!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "many"]).unwrap_err().contains("whole number"));
-        assert!(parse_as(false, &["reconfigure", "--preset", "shared"]).unwrap_err().contains("unknown preset"));
-        assert!(parse_as(false, &["reconfigure", "--persist=yes", "--cpu-workers", "2"]).unwrap_err().contains("no value"));
-        assert!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "20", "--gpu-budget-gib", "21"]).unwrap_err().contains("twice"));
+        assert!(matches!(
+            parse_as(false, &["reconfigure", "--preset", "dedicated"]),
+            Ok(Command::Reconfigure(..))
+        ));
+        assert!(matches!(
+            parse_as(false, &["reconfigure", "--gpu-budget-gib", "20"]),
+            Ok(Command::Reconfigure(..))
+        ));
+        assert!(
+            parse_as(false, &["reconfigure", "--persist"])
+                .unwrap_err()
+                .contains("at least one setting")
+        );
+        assert!(
+            parse_as(false, &["reconfigure", "--gpu-budget-gib", "0"])
+                .unwrap_err()
+                .contains("1..1024")
+        );
+        assert!(
+            parse_as(false, &["reconfigure", "--gpu-budget-gib", "many"])
+                .unwrap_err()
+                .contains("whole number")
+        );
+        assert!(
+            parse_as(false, &["reconfigure", "--preset", "shared"])
+                .unwrap_err()
+                .contains("unknown preset")
+        );
+        assert!(
+            parse_as(
+                false,
+                &["reconfigure", "--persist=yes", "--cpu-workers", "2"]
+            )
+            .unwrap_err()
+            .contains("no value")
+        );
+        assert!(
+            parse_as(
+                false,
+                &[
+                    "reconfigure",
+                    "--gpu-budget-gib",
+                    "20",
+                    "--gpu-budget-gib",
+                    "21"
+                ]
+            )
+            .unwrap_err()
+            .contains("twice")
+        );
     }
 
     #[test]
@@ -901,12 +1098,20 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_has_no_systemd_modes_and_defaults_to_the_profile() {
-        assert!(parse_as(false, &["up", "--mode", "system"]).unwrap_err().contains("--foreground"));
+        assert!(
+            parse_as(false, &["up", "--mode", "system"])
+                .unwrap_err()
+                .contains("--foreground")
+        );
         assert!(parse_as(false, &["up", "--mode=user"]).is_err());
         let Command::Up(options) = parse_as(false, &["up"]).unwrap() else {
             panic!()
         };
-        assert!(options.dirs.state.ends_with("leleka/state"), "{:?}", options.dirs);
+        assert!(
+            options.dirs.state.ends_with("leleka/state"),
+            "{:?}",
+            options.dirs
+        );
         assert_eq!(options.mode, ModeChoice::Auto);
         assert!(parse_as(false, &["up", "--assets", "D:\\models"]).is_ok());
         assert!(parse_as(false, &["up", "--assets", "models"]).is_err());

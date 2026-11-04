@@ -20,13 +20,13 @@ pub mod profile;
 pub mod reconfigure;
 pub mod resources;
 pub mod sealed;
+pub mod service;
 pub mod steps;
 pub mod supervisor;
 pub mod units;
 pub mod watchdog;
-#[cfg(windows)]
-pub mod winsys;
-pub mod service;
 pub mod winfront;
 pub mod winservice;
+#[cfg(windows)]
+pub mod winsys;
 pub mod wsl;

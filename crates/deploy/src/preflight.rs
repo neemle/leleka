@@ -143,7 +143,12 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
         checks.push(pass(
             "platform",
             "platform",
-            if windows { "windows x86_64 (native engine)" } else { "linux x86_64" }.into(),
+            if windows {
+                "windows x86_64 (native engine)"
+            } else {
+                "linux x86_64"
+            }
+            .into(),
         ));
     } else {
         checks.push(check(
@@ -335,7 +340,8 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
                 format!(
                     "{}: {} CPU workers, VRAM budget {} MiB",
                     plan.preset.as_str(),
-                    plan.cpu_workers.map_or("default".to_owned(), |w| w.to_string()),
+                    plan.cpu_workers
+                        .map_or("default".to_owned(), |w| w.to_string()),
                     plan.gpu_budget_bytes / (1 << 20)
                 ),
             ));
@@ -351,7 +357,13 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
             }
         }
         for warning in &plan.warnings {
-            checks.push(check("resources", Level::Warn, "resource preset", warning.clone(), None));
+            checks.push(check(
+                "resources",
+                Level::Warn,
+                "resource preset",
+                warning.clone(),
+                None,
+            ));
         }
     }
 
@@ -443,7 +455,8 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
             checks.push(pass(
                 "memfd",
                 "KAR file mode",
-                "the archive is opened read-only (shared for reading only) from the model volume".into(),
+                "the archive is opened read-only (shared for reading only) from the model volume"
+                    .into(),
             ));
         }
         if profile.expert_source == ExpertSource::Resident {
@@ -746,7 +759,8 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
         ));
     }
     if let Some(relative) = profile.expert_profile.as_deref() {
-        let pinned = crate::expert_profile::short_digest(crate::expert_profile::expected_digest(profile));
+        let pinned =
+            crate::expert_profile::short_digest(crate::expert_profile::expected_digest(profile));
         let path = needs.assets_dir.join(relative).display().to_string();
         let way_out = "run `leleka up` (it installs the pinned table that is embedded in the binary, or downloads it, and checks the digest), or pass --expert-profile-file PATH offline; --no-expert-tier accepts the slower decode";
         match &needs.expert_profile {
@@ -875,10 +889,15 @@ mod tests {
         };
         let report = report_for(Some(ExpertProfileState::Valid));
         assert_eq!(level_of(&report, "expert-profile"), Level::Pass);
-        assert!(report.render().contains("ON:") && report.render().contains("8f59b4aa...388975baf"));
+        assert!(
+            report.render().contains("ON:") && report.render().contains("8f59b4aa...388975baf")
+        );
         for (state, needle) in [
             (ExpertProfileState::Absent, "OFF until installed"),
-            (ExpertProfileState::WrongDigest, "does not have the pinned sha256"),
+            (
+                ExpertProfileState::WrongDigest,
+                "does not have the pinned sha256",
+            ),
             (ExpertProfileState::OptedOut, "--no-expert-tier was given"),
         ] {
             let report = report_for(Some(state));
@@ -887,7 +906,11 @@ mod tests {
             assert!(text.contains("OFF") && text.contains(needle), "{text}");
         }
         // an absent table names the way out
-        assert!(report_for(Some(ExpertProfileState::Absent)).render().contains("--expert-profile-file"));
+        assert!(
+            report_for(Some(ExpertProfileState::Absent))
+                .render()
+                .contains("--expert-profile-file")
+        );
     }
 
     #[test]
@@ -920,10 +943,16 @@ mod tests {
         facts.gpus[0].vram_free_mib = 1200;
         facts.lab_holder = true;
         let text = evaluate(&facts, &profile, &needs()).render();
-        assert!(text.contains("kar_holder") && text.contains("Lab mode"), "{text}");
+        assert!(
+            text.contains("kar_holder") && text.contains("Lab mode"),
+            "{text}"
+        );
         facts.lab_holder = false;
         let text = evaluate(&facts, &profile, &needs()).render();
-        assert!(!text.contains("kar_holder") && text.contains("--gpu-budget-gib"), "{text}");
+        assert!(
+            !text.contains("kar_holder") && text.contains("--gpu-budget-gib"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -1155,7 +1184,11 @@ mod tests {
                 vram_free_mib: 15234,
                 sm: Some(86),
             }],
-            memory: crate::facts::Memory { total: 48 << 30, available: 30 << 30, swap_total: 8 << 30 },
+            memory: crate::facts::Memory {
+                total: 48 << 30,
+                available: 30 << 30,
+                swap_total: 8 << 30,
+            },
             cpu_cores: 16,
             nvidia_smi_found: true,
             ..Facts::default()
@@ -1163,7 +1196,11 @@ mod tests {
         for key in ["assets", "state", "prefix"] {
             facts.dirs.insert(
                 key.into(),
-                crate::facts::DirFact { path: format!("C:/{key}").into(), free_bytes: Some(1 << 40), fs_type: None },
+                crate::facts::DirFact {
+                    path: format!("C:/{key}").into(),
+                    free_bytes: Some(1 << 40),
+                    fs_type: None,
+                },
             );
         }
         for name in crate::layout::BINARIES {
@@ -1179,25 +1216,47 @@ mod tests {
         let mut needs = needs();
         needs.binary_has_sm86 = Some(true);
         needs.may_install_cublas = false;
-        (needs.wants_systemd, needs.shard_bytes_missing, needs.kar_bytes_missing) = (false, 0, 0);
+        (
+            needs.wants_systemd,
+            needs.shard_bytes_missing,
+            needs.kar_bytes_missing,
+        ) = (false, 0, 0);
         // cuBLAS DLLs missing: a failure that names the DLLs and the remedy, never a download of the Linux tarball.
         let report = evaluate(&facts, &profile, &needs);
         let cublas = report.checks.iter().find(|c| c.id == "cublas").unwrap();
         assert_eq!(cublas.level, Level::Fail);
-        assert!(cublas.detail.contains("cublas64_12.dll") && cublas.fix.as_deref().unwrap().contains("--cublas-dir"), "{cublas:?}");
+        assert!(
+            cublas.detail.contains("cublas64_12.dll")
+                && cublas.fix.as_deref().unwrap().contains("--cublas-dir"),
+            "{cublas:?}"
+        );
         assert_eq!(level_of(&report, "platform"), Level::Pass);
         assert_eq!(level_of(&report, "gpu"), Level::Pass);
         assert_eq!(level_of(&report, "memfd"), Level::Pass);
-        facts.libs.insert("libcublas.so.12".into(), Some("C:/cuda/cublas64_12.dll".into()));
-        facts.libs.insert("libcublasLt.so.12".into(), Some("C:/cuda/cublasLt64_12.dll".into()));
-        facts.libs.insert("libcuda.so.1".into(), Some("C:/Windows/System32/nvcuda.dll".into()));
+        facts.libs.insert(
+            "libcublas.so.12".into(),
+            Some("C:/cuda/cublas64_12.dll".into()),
+        );
+        facts.libs.insert(
+            "libcublasLt.so.12".into(),
+            Some("C:/cuda/cublasLt64_12.dll".into()),
+        );
+        facts.libs.insert(
+            "libcuda.so.1".into(),
+            Some("C:/Windows/System32/nvcuda.dll".into()),
+        );
         let report = evaluate(&facts, &profile, &needs);
         assert!(!report.failed(), "{}", report.render());
         // The server profile holds the archive in a sealed memfd: refused with the reason.
         let server = Profile::builtin("rtx5090-32g").unwrap();
         let report = evaluate(&facts, &server, &needs);
         assert_eq!(level_of(&report, "memfd"), Level::Fail);
-        assert!(report.checks.iter().any(|c| c.id == "expert-source" && c.level == Level::Fail));
+        assert!(
+            report
+                .checks
+                .iter()
+                .any(|c| c.id == "expert-source" && c.level == Level::Fail)
+        );
     }
 
     #[test]
