@@ -6,8 +6,8 @@ full argv, the working directory, the environment that matters, the scope, the e
 time, the run position and the disposition. Nothing is invented: the exit code is the command's own and the commit is
 `git rev-parse HEAD`.
 
-Usage: scripts/dev/gate-evidence.py GATE-ID ITEM-KEY "scope text" -- command [args...]
-       (add --env NAME to record an environment variable that the command saw)
+Usage: scripts/dev/gate-evidence.py [--env NAME]... GATE-ID ITEM-KEY "scope text" -- command [args...]
+       (--env NAME, before the positionals, records an environment variable that the command saw)
 Paste stdout into a comment on ITEM-KEY. Exit code of this script is the command's exit code.
 """
 import argparse
@@ -27,7 +27,10 @@ def environment(names):
 
 
 def run_gate(argv):
-    result = subprocess.run(argv, capture_output=True, text=True)
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True)
+    except FileNotFoundError as error:
+        return 127, [f"cannot run {argv[0]}: {error}"]
     tail = (result.stdout + result.stderr).strip().splitlines()[-6:]
     return result.returncode, tail
 
@@ -61,7 +64,7 @@ def main(argv):
     parser.add_argument("--env", action="append", default=[])
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
-    args.command = [part for part in args.command if part != "--"]
+    args.command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not args.command:
         parser.error("a command is required after --")
     code, tail = run_gate(args.command)
