@@ -213,6 +213,8 @@ struct Emitter {
 }
 
 #[cfg(test)]
+mod golden;
+#[cfg(test)]
 mod tests;
 
 mod set_tool_call_recovery_fn;
