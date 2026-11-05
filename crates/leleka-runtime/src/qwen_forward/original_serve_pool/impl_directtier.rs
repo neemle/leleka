@@ -176,19 +176,22 @@ impl<'a> CpuExpertPool<'a> {
                 let mut routes = Vec::new();
                 routes.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
                 routes.resize_with(table, || None);
-                let group_fence = std::env::var("LELEKA_CPU_POOL_FENCE").as_deref() != Ok("job");
+                let pool_settings = &crate::settings::process().memory;
+                let group_fence = pool_settings.cpu_pool_group_fence;
                 if !group_fence {
                     eprintln!("leleka-serve cpu expert pool: one source fence per job (LELEKA_CPU_POOL_FENCE=job)");
                 }
                 // Opt-in, like the Original's: on the 8-core laptop with a warm page cache it measured no gain, and
                 // its router GEMVs (~0.7 ms per layer) compete with the workers for the cores.
-                let lookahead_enabled = std::env::var("LELEKA_CPU_POOL_LOOKAHEAD").as_deref() == Ok("on");
+                let lookahead_enabled = pool_settings.cpu_pool_lookahead;
                 let mut opened_cache = Vec::new();
                 opened_cache.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
                 opened_cache.resize_with(table, || None);
-                let open_cache_on = std::env::var("LELEKA_OPEN_CACHE").as_deref() == Ok("on");
+                let open_cache_on = pool_settings.open_cache;
+                let prefetch_text = pool_settings.cpu_prefetch.as_deref();
+                let prefetch_mode = super::super::prefetch_policy::Mode::from_value(prefetch_text, cfg!(windows));
                 let mut tier = DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on,
-                    prefetch: super::super::prefetch_policy::PrefetchPolicy::new(super::super::prefetch_policy::Mode::from_value(std::env::var("LELEKA_CPU_PREFETCH").ok().as_deref(), cfg!(windows))) };
+                    prefetch: super::super::prefetch_policy::PrefetchPolicy::new(prefetch_mode) };
                 if admit_eager() {
                     let started = std::time::Instant::now();
                     let n = tier.admit_all(binding)?;

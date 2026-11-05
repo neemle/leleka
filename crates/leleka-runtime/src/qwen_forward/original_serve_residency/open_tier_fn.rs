@@ -183,6 +183,5 @@ pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>
 /// the earlier variant (queued at the end of the prompt phase, waited later) as no gain: the PLE seed upload waited for the same
 /// DMA. The current variant has no GPU result yet (job 904), so it stays opt-in.
 pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_REFILL_DEFER").is_ok_and(|v| v == "on" || v == "1"))
+    crate::settings::process().memory.refill_defer
 }

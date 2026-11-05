@@ -165,7 +165,7 @@
   "env-read:leleka-npu-service": 1,
   "env-read:leleka-npu-worker": 1,
   "env-read:leleka-obs": 2,
-  "env-read:leleka-runtime": 59,
+  "env-read:leleka-runtime": 37,
   "env-read:leleka-tokenizer": 2,
   "env-read:strata-control": 19,
   "env-read:strata-desktop-core": 15,
@@ -198,7 +198,7 @@
   "process-global:leleka-model-format": 8,
   "process-global:leleka-native-cpu-expert": 32,
   "process-global:leleka-obs": 7,
-  "process-global:leleka-runtime": 93,
+  "process-global:leleka-runtime": 81,
   "process-global:leleka-tokenizer": 4,
   "process-global:strata-control": 14
  }

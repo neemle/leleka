@@ -19,8 +19,7 @@ impl Drop for DirectTier {
 
 /// `LELEKA_CPU_ADMIT_EAGER=off` keeps admission at an expert's first use (A/B control); default: every expert at open.
 pub(super) fn admit_eager() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !matches!(std::env::var("LELEKA_CPU_ADMIT_EAGER").as_deref(), Ok("off" | "0")))
+    crate::settings::process().memory.cpu_admit_eager
 }
 
 pub(super) fn sink_result(written: leleka_cuda_driver::Result<()>, failure: Option<Error>) -> Result<()> {

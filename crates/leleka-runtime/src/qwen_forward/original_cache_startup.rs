@@ -61,7 +61,11 @@ impl Geometry {
 static SIZED_OVERRIDE:std::sync::atomic::AtomicI8=std::sync::atomic::AtomicI8::new(-1);
 pub(crate) fn set_sized_override(value:i8){SIZED_OVERRIDE.store(value,std::sync::atomic::Ordering::Relaxed);}
 fn sized_per_layer()->bool{
-    match SIZED_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed){0=>false,1=>true,_=>std::env::var("LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED").map_or(true,|v|v!="0")}
+    match SIZED_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed){
+        0=>false,
+        1=>true,
+        _=>crate::settings::process().memory.per_layer_sized,
+    }
 }
 struct Plan{slots:usize,sizes:Vec<usize>,blob:usize,layers:Option<(usize,[usize;48])>}
 impl Plan {
@@ -160,7 +164,7 @@ pub(crate) fn open<'ctx>(binding:&ModelBinding,context:&'ctx Context<'ctx>,optio
     if plan.slots==0{return Ok(None);}
     let (mut failed,mut zero_reads)=(0usize,0usize);
     // Same optional fault-injection knob; no execution is done by this source port.
-    let mut fake_fails=std::env::var("STRATA_TEST_CACHE_FAIL").ok().and_then(|s|s.parse::<i32>().ok()).unwrap_or(0);
+    let mut fake_fails=crate::settings::process().memory.test_cache_fail;
     for attempt in 0usize..{
         let opened=if fake_fails>0{fake_fails-=1;Err(leleka_cuda_driver::Error::BudgetExceeded)}
             else if plan.sizes.is_empty(){context.original_expert_cache_uniform(plan.slots,48,512,geometry.max_blob)}

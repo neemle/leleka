@@ -107,8 +107,7 @@ pub(in crate::qwen_forward) fn split_group_pcie(
 /// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages `pin_resident` locked may
 /// take the PCIe share; every other miss stays with the CPU pool. Off by default (the unrestricted split).
 pub(in crate::qwen_forward) fn pcie_locked_only() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PCIE_LOCKED_ONLY").is_ok_and(|v| v == "on" || v == "1"))
+    crate::settings::process().memory.pcie_locked_only
 }
 
 /// Experiment knobs of the adaptive tier (claude/decode-parity; the defaults are generate.cpp's constants):
@@ -117,12 +116,12 @@ pub(in crate::qwen_forward) fn pcie_locked_only() -> bool {
 pub(super) fn adapt_tuning() -> (f32, f32, f32) {
     static TUNING: std::sync::OnceLock<(f32, f32, f32)> = std::sync::OnceLock::new();
     *TUNING.get_or_init(|| {
-        let var = |name: &str, default: f32| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(default);
-        let decay = adapt_decay(std::env::var("LELEKA_ADAPT_DECAY").ok().as_deref());
+        let memory = &crate::settings::process().memory;
+        let decay = adapt_decay(memory.adapt_decay.as_deref());
         if let Some(line) = decay.1 {
             eprintln!("leleka-serve {line}");
         }
-        (var("LELEKA_ADAPT_MIN_COUNT", 2.0), var("LELEKA_ADAPT_MARGIN", 1.5), decay.0)
+        (memory.adapt_min_count, memory.adapt_margin, decay.0)
     })
 }
 

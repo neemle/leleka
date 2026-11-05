@@ -13,6 +13,16 @@ pub(super) fn one_of(env: &impl EnvSource, key: &str, wants: &[&str]) -> bool {
     env.get(key).is_some_and(|v| wants.contains(&v.as_str()))
 }
 
+/// `std::env::var(key).map_or(true, |v| v != "0")`: on unless the value is exactly `0`.
+pub(super) fn on_unless_zero(env: &impl EnvSource, key: &str) -> bool {
+    env.get(key).is_none_or(|v| v != "0")
+}
+
+/// `std::env::var(key).ok().and_then(|v| v.trim().parse::<T>().ok())`.
+pub(super) fn trimmed_number<T: std::str::FromStr>(env: &impl EnvSource, key: &str) -> Option<T> {
+    env.get(key).and_then(|v| v.trim().parse().ok())
+}
+
 /// `!std::env::var(key).is_ok_and(|v| v == "off" || v == "0")`: on unless the value is exactly `off` or `0`.
 pub(super) fn on_unless_off(env: &impl EnvSource, key: &str) -> bool {
     !one_of(env, key, &["off", "0"])
