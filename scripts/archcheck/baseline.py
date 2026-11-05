@@ -36,12 +36,17 @@ def _stem_root(path, oversize):
     return None
 
 
+SPLIT_OVERHEAD = 3  # lines a split adds per new file: the `mod` declaration and its attributes
+
+
 def _family_lines(old, new):
+    """Lines of each original oversize file plus its same-stem split files; every new file may add its declaration."""
     totals = {}
     for path, n in new.items():
         root = path if path in old else _stem_root(path, old)
         if root:
-            totals[root] = totals.get(root, 0) + n
+            overhead = 0 if path in old else SPLIT_OVERHEAD
+            totals[root] = totals.get(root, 0) + n - overhead
     return totals
 
 

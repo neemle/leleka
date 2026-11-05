@@ -373,49 +373,5 @@ fn read_row(
     Ok(bytes)
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn epsilon_is_exact_original_layer_operand() {
-        assert_eq!(NATIVE_EPSILON.to_bits(), 0x358637bd);
-        let admitted_nearby_metadata = 1.0e-6_f64 + 5.0e-13;
-        assert_ne!(
-            (admitted_nearby_metadata as f32).to_bits(),
-            NATIVE_EPSILON.to_bits()
-        );
-    }
-    #[test]
-    fn closed_projection_kinds_and_exact_containers() {
-        for k in [0, 8, 12, 13, 14, 20, 23, 30] {
-            assert!(kind(k, false).is_ok());
-        }
-        for k in [1, 18, 21, 22, 42, u32::MAX] {
-            assert_eq!(kind(k, false), Err(E::UnsupportedKind));
-        }
-        for k in [8, 12, 13, 14, 20, 23] {
-            assert_eq!(kind(k, true), Err(E::UnsupportedKind));
-        }
-        assert_eq!(exact_bf16(0x80000000), Ok(0x8000));
-        assert_eq!(exact_bf16(0x3f800001), Err(E::UnsupportedKind));
-        assert_eq!(exact_bf16(0x7f800000), Err(E::NonFinite));
-    }
-    #[test]
-    fn fixed_shapes_and_bounded_rows_before_read() {
-        assert_eq!(
-            descriptor(30, &[2560, 10240], 52428800, 2560, 10240, false),
-            Ok(())
-        );
-        assert_eq!(
-            descriptor(30, &[10240, 2560], 52428800, 2560, 10240, false),
-            Err(E::Geometry)
-        );
-        assert_eq!(
-            descriptor(13, &[2560, 48], 84480, 2560, 48, true),
-            Err(E::UnsupportedKind)
-        );
-        for (first, count) in [(0, 0), (0, 65), (usize::MAX, 1), (10239, 2)] {
-            assert_eq!(block_range(first, count, 10240), Err(E::Range));
-        }
-        assert_eq!(block_range(10176, 64, 10240), Ok(()));
-    }
-}
+#[path = "qwen4exp_gdn/tests.rs"]
+mod tests;

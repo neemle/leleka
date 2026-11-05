@@ -883,25 +883,4 @@ async fn doctor(args: &[String]) -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn strings(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn the_route_flag_wins_over_the_environment_and_is_removed() {
-        let (route, rest) =
-            split_route(&strings(&["up", "--native", "--gpu", "0"]), Some("wsl")).unwrap();
-        assert_eq!(
-            (route, rest),
-            (Some(Route::Native), strings(&["up", "--gpu", "0"]))
-        );
-        let (route, _) = split_route(&strings(&["up"]), Some("wsl")).unwrap();
-        assert_eq!(route, Some(Route::Wsl));
-        let (route, _) = split_route(&strings(&["up"]), None).unwrap();
-        assert_eq!(route, None);
-        assert!(split_route(&strings(&["up"]), Some("docker")).is_err());
-    }
-}
+mod tests;

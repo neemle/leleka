@@ -119,6 +119,10 @@ class BaselineRewrite(unittest.TestCase):
         self.assertEqual(len(bl.raised(old, base(oversize={"src/sub/a.rs": 501}))), 1)
         self.assertEqual(len(bl.raised(old, base(oversize={"src/a.rs": 500, "src/b.rs": 450}))), 1)
 
+    def test_a_split_may_add_only_its_module_declaration(self):
+        old = base(oversize={"src/big.rs": 1000})
+        self.assertEqual(bl.raised(old, base(oversize={"src/big.rs": 503, "src/big/tests.rs": 500})), [])
+
     def test_a_split_into_a_same_stem_directory_may_not_gain_lines(self):
         old = base(oversize={"src/big.rs": 1000})
         self.assertEqual(bl.raised(old, base(oversize={"src/big.rs": 500, "src/big/part.rs": 480})), [])
