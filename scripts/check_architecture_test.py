@@ -134,6 +134,13 @@ class Rules(unittest.TestCase):
         fresh = {"violations": [], "oversize": {"src/a.rs": 500, "src/b.rs": 450}, "source": {}}
         self.assertEqual(len(ca.raised(old, fresh)), 1)
 
+    def test_baseline_update_accepts_a_split_into_a_same_stem_directory(self):
+        old = {"violations": [], "oversize": {"src/big.rs": 1000}, "source": {}}
+        split = {"violations": [], "oversize": {"src/big.rs": 500, "src/big/part.rs": 480}, "source": {}}
+        self.assertEqual(ca.raised(old, split), [])
+        bloated = {"violations": [], "oversize": {"src/big.rs": 600, "src/big/part.rs": 480}, "source": {}}
+        self.assertEqual(len(ca.raised(old, bloated)), 1)
+
     def test_pattern_counter_stops_at_cfg_test_and_skips_comments(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

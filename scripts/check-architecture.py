@@ -66,7 +66,7 @@ def file_lines(root, packages):
 
 def count_patterns(root, packages, patterns):
     """{"<pattern id>:<crate>": n} for the non-zero counts. Only src/ files, and only the lines before the first
-    column-0 `#[cfg(test)]` of a file (test modules sit at the bottom by convention); comment lines are skipped."""
+    column-0 `#[cfg(test)]` of a file (test modules sit at the bottom by convention); comment lines and test files are skipped."""
     compiled = [(p["id"], re.compile(p["regex"])) for p in patterns]
     counts = {}
     for pkg in packages:
@@ -74,6 +74,8 @@ def count_patterns(root, packages, patterns):
         if not src.is_dir():
             continue
         for path in rust_files(src):
+            if path.name == "tests.rs" or path.name.endswith("_tests.rs") or "tests" in path.relative_to(src).parts[:-1]:
+                continue  # a test module moved to its own file counts like the inline `#[cfg(test)]` module it replaces
             for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
                 if line.startswith("#[cfg(test)]"):
                     break
@@ -189,10 +191,27 @@ def raised(old, new):
     for path, n in old["oversize"].items():
         if path not in new["oversize"]:
             gone.setdefault(path.rsplit("/", 1)[-1], []).append(n)
+    # a file split into a directory of the same stem (responses.rs -> responses/*.rs): the family may not hold more lines than the original
+    def family(path):
+        parts = path.split("/")
+        for depth in range(len(parts) - 1, 0, -1):
+            root = "/".join(parts[:depth]) + ".rs"
+            if root in old["oversize"]:
+                return root
+        return None
+    family_lines = {}
+    for path, n in new["oversize"].items():
+        root = path if path in old["oversize"] else family(path)
+        if root:
+            family_lines[root] = family_lines.get(root, 0) + n
     for path, n in new["oversize"].items():
         if path in old["oversize"]:
-            if n > old["oversize"][path]:
+            if n > old["oversize"][path] and family_lines[path] > old["oversize"][path]:
                 problems.append(f"oversize {path}: {old['oversize'][path]} -> {n}")
+        elif family(path):
+            root = family(path)
+            if family_lines[root] > old["oversize"][root]:
+                problems.append(f"oversize {path}: split of {root} holds {family_lines[root]} lines, was {old['oversize'][root]}")
         elif not any(n <= before for before in gone.get(path.rsplit("/", 1)[-1], [])):
             problems.append(f"oversize {path}: new file with {n} lines")
     # code that moved to another crate raises the destination and lowers the source: compare the total per pattern
