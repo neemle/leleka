@@ -1,5 +1,8 @@
 //! Verification of the pinned sources (shards, KAR archive, ranked profile) at load time.
 use super::*;
+use leleka_model_format::weight_source::{
+    BackingKind, FileWeightSource, WeightError, WeightSource,
+};
 
 /// What the three source verifications returned. Errors are reduced to text because the verifying threads hand
 /// them over; the callers map each to the same fixed refusal as before.
@@ -92,54 +95,90 @@ pub fn set_verify_stamps(directory: PathBuf, rehash: bool) -> bool {
         leleka_model_format::verify_stamp::VerifyStamps::new(directory, rehash),
     )
 }
+const PROFILE_UNAVAILABLE: &str = "ranked expert profile unavailable";
+
+/// The pinned ranked expert profile: opened once through the `WeightSource` port, read into the one profile buffer
+/// the caller keeps, and accepted only when its length and digest match.
 pub(super) fn read_ranked_expert_profile(
     source: &RankedExpertProfileSource,
 ) -> Result<Vec<u8>, BackendError> {
-    use std::io::Read;
     if source.sha256 != RANKED_EXPERT_PROFILE_SHA {
         return Err(invalid("unrecognized ranked expert profile"));
     }
-    let file = std::fs::File::open(&source.path)
-        .map_err(|_| invalid("ranked expert profile unavailable"))?;
-    if file
-        .metadata()
-        .map_err(|_| invalid("ranked expert profile unavailable"))?
-        .len()
-        != RANKED_EXPERT_PROFILE_BYTES as u64
-    {
+    let file = std::fs::File::open(&source.path).map_err(|_| invalid(PROFILE_UNAVAILABLE))?;
+    let weights = FileWeightSource::unverified(&file, BackingKind::File)
+        .map_err(|_| invalid(PROFILE_UNAVAILABLE))?;
+    check_profile_domain(read_pinned_profile(&weights, &source.sha256)?)
+}
+
+pub(super) fn read_pinned_profile<S: WeightSource + ?Sized>(
+    weights: &S,
+    sha256: &str,
+) -> Result<Vec<u8>, BackendError> {
+    if weights.len() != RANKED_EXPERT_PROFILE_BYTES as u64 {
         return Err(invalid("ranked expert profile extent mismatch"));
     }
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(RANKED_EXPERT_PROFILE_BYTES + 1)
         .map_err(|_| exhausted("ranked expert profile metadata unavailable"))?;
-    file.take((RANKED_EXPERT_PROFILE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| invalid("ranked expert profile read failed"))?;
+    bytes.resize(RANKED_EXPERT_PROFILE_BYTES, 0);
+    fill_profile(weights, &mut bytes)?;
     let mut actual_digest = String::with_capacity(64);
     for value in Sha256::digest(&bytes) {
         use std::fmt::Write;
         let _ = write!(actual_digest, "{value:02x}");
     }
-    if bytes.len() != RANKED_EXPERT_PROFILE_BYTES || actual_digest != source.sha256 {
-        return Err(invalid("ranked expert profile digest mismatch"));
+    if actual_digest != sha256 {
+        return Err(profile_digest_mismatch());
     }
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    ))]
-    {
-        crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&bytes)
-            .map_err(|_| invalid("ranked expert profile domain mismatch"))?;
-        Ok(bytes)
+    Ok(bytes)
+}
+
+/// Read the whole profile into `bytes`. A file that ended early or grew after the length check does not hold the
+/// pinned bytes: it is the digest refusal, as when the profile was read to its end.
+fn fill_profile<S: WeightSource + ?Sized>(
+    weights: &S,
+    bytes: &mut [u8],
+) -> Result<(), BackendError> {
+    let read_failed = || invalid("ranked expert profile read failed");
+    let region = weights
+        .region(0..bytes.len() as u64)
+        .map_err(|_| read_failed())?;
+    match region.read_at(0, bytes) {
+        Ok(()) => {}
+        Err(WeightError::Io(std::io::ErrorKind::UnexpectedEof)) => {
+            return Err(profile_digest_mismatch());
+        }
+        Err(_) => return Err(read_failed()),
     }
-    #[cfg(not(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )))]
-    {
-        Err(unsupported(
-            "optimized CUDA execution requires Linux x86_64",
-        ))
+    match weights.live_len() {
+        Ok(len) if len == bytes.len() as u64 => Ok(()),
+        Ok(_) => Err(profile_digest_mismatch()),
+        Err(_) => Err(read_failed()),
     }
+}
+
+fn profile_digest_mismatch() -> BackendError {
+    invalid("ranked expert profile digest mismatch")
+}
+
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+fn check_profile_domain(bytes: Vec<u8>) -> Result<Vec<u8>, BackendError> {
+    crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&bytes)
+        .map_err(|_| invalid("ranked expert profile domain mismatch"))?;
+    Ok(bytes)
+}
+
+#[cfg(not(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+)))]
+fn check_profile_domain(_: Vec<u8>) -> Result<Vec<u8>, BackendError> {
+    Err(unsupported(
+        "optimized CUDA execution requires Linux x86_64",
+    ))
 }

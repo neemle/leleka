@@ -244,6 +244,8 @@ mod native_down_candidate_only;
 mod digests_golden;
 #[cfg(test)]
 mod load_tests;
+#[cfg(test)]
+mod profile_tests;
 
 #[cfg(test)]
 mod streamed_spill_policy_tests {

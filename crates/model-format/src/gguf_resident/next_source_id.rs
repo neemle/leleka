@@ -27,8 +27,20 @@ impl ResidentTensor {
     pub(crate) fn file_mapped(&self) -> bool {
         matches!(self.bytes, ResidentStorage::Mapped(_))
     }
+    pub(crate) fn backing(&self) -> crate::weight_source::BackingKind {
+        self.bytes.backing()
+    }
 }
 impl ResidentStorage {
+    pub(super) fn backing(&self) -> crate::weight_source::BackingKind {
+        use crate::weight_source::BackingKind;
+        match self {
+            Self::Owned(_) => BackingKind::Memory,
+            Self::Mapped(_) => BackingKind::MappedFile,
+            #[cfg(target_os = "linux")]
+            Self::Huge(_) => BackingKind::HugePages,
+        }
+    }
     pub(super) fn as_slice(&self) -> &[u8] {
         match self {
             Self::Owned(bytes) => bytes,

@@ -11,6 +11,7 @@ pub mod gguf;
 pub mod huge_pages;
 pub(crate) mod readahead;
 pub mod verify_stamp;
+pub mod weight_source;
 pub mod qwen4exp;
 
 pub mod kar;
