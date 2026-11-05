@@ -10,7 +10,7 @@ This page fixes the design before the first run; it contains no result. Numbers 
 | --- | --- | --- |
 | LEL | Leleka release package `leleka-0.1.0-17e372944279-5090-linux-x86_64.tar.xz` (tag `leleka-5090-v0.1` plus the deploy-only follow-up commits), `leleka up --foreground --kar-fd` from the holder's sealed memfd | shipped: profile `rtx5090-32g`, KAR level-2 PLE, prefix cache auto, tail `reply`, greedy |
 | VAN | vanilla Strata 0.2.6 (launcher `~/work/vanilla-strata/control`, engine 0.1.50), `launch --model iq3_s --context 256k --kv int8 --vision off --parallel 1 --tune skip` | **shipped defaults** (route tail skip ON, CPU prefill share auto); default GGUF PLE |
-| VANL (optional, only if the owner wants the attribution) | same, `STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0` | lossy defaults off, the Original of the 245k study |
+| **VANL = the reference** (owner, 2026-11-05: "in principle this is the reference") | same, `STRATA_ROUTE_TAIL_SKIP=0 STRATA_PREFILL_CPU_SHARE=0` | lossy defaults off, the Original of the 245k study; LEL is judged against it first, VAN shows what vanilla's lossy defaults cost |
 
 Same machine, same model files, same Codex CLI 0.163.0 (`~/work/codex-e2e/bin/codex`), same `config.toml.tmpl` (reasoning effort medium, context window 262144, no web search, workspace-write sandbox, no network).
 The logging proxy injects `temperature: 0` into every request of every arm (Codex sends none; vanilla would otherwise sample), so both are greedy. Greedy agent sessions are still not reproducible run to run
@@ -31,7 +31,7 @@ Limits, identical for both arms: cell wall limit 3000 s, 150 model requests (the
 ## 3. Protocol
 
 One **block** = one stack start of one arm (LEL load about 7-8 min, VAN about 5 min) running the warm-up cell and the tasks of one repetition. Three repetitions per arm and task, balanced against drift:
-rep 1 LEL then VAN, rep 2 VAN then LEL, rep 3 LEL then VAN; the task order inside a block alternates with the repetition. Both arms run on the same server state otherwise (the lab holder is stopped for VAN by the usual
+rep 1 LEL, VAN, VANL; rep 2 VANL, VAN, LEL; rep 3 LEL, VANL, VAN (9 blocks); the task order inside a block alternates with the repetition. Both arms run on the same server state otherwise (the lab holder is stopped for VAN by the usual
 holder-free window and restarted afterwards). Server drift (uptime, GPU clocks, temperature) is recorded per block (`stack-r<k>/mon.csv`, `host-r<k>.txt`).
 Stage 1 (queued behind the window-policy batch 2): `ttt` repetition 1 for LEL and VAN, which also shakes out the harness. Stage 2: the remaining repetitions and `nestng-crm` once its task is frozen and its dependencies are installed.
 

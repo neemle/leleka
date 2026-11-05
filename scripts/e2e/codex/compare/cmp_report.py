@@ -94,18 +94,21 @@ def main():
             if rs_:
                 md.append("| %s | %d | %d/%d | %s | %s | %s | %s | %s |" % (v, len(rs_), sum(1 for x in rs_ if x["accepted"] == "yes"), len(rs_), mean_sd([x["rounds"] for x in rs_]), mean_sd([x["tool_calls"] for x in rs_]),
                                                                           mean_sd([x["wall_s"] for x in rs_]), mean_sd([x["decode_tok_s"] for x in rs_]), mean_sd([x["s_per_request"] for x in rs_])))
-        if "LEL" in variants and "VAN" in variants:
+        # the reference is VANL (vanilla with both lossy defaults off = the Original of the quality studies); VAN is what a vanilla user gets by default
+        for x, y, why in (("LEL", "VANL", "Leleka minus the reference"), ("VAN", "VANL", "vanilla shipped minus the reference (the cost of vanilla's lossy defaults)"), ("LEL", "VAN", "Leleka minus vanilla shipped")):
+            if x not in variants or y not in variants:
+                continue
             pairs = []
-            for rep in sorted(set(x["rep"] for x in rows if x["task"] == t)):
-                a = [x for x in rows if x["task"] == t and x["variant"] == "LEL" and x["rep"] == rep]
-                b = [x for x in rows if x["task"] == t and x["variant"] == "VAN" and x["rep"] == rep]
-                if a and b:
-                    pairs.append((a[0], b[0]))
+            for rep in sorted(set(r["rep"] for r in rows if r["task"] == t)):
+                p1 = [r for r in rows if r["task"] == t and r["variant"] == x and r["rep"] == rep]
+                p2 = [r for r in rows if r["task"] == t and r["variant"] == y and r["rep"] == rep]
+                if p1 and p2:
+                    pairs.append((p1[0], p2[0]))
             if pairs:
-                md += ["", "Paired by repetition, Leleka minus vanilla (%d pair%s):" % (len(pairs), "" if len(pairs) == 1 else "s"), ""]
+                md += ["", "Paired by repetition, %s %s (%d pair%s):" % (x + " - " + y, why, len(pairs), "" if len(pairs) == 1 else "s"), ""]
                 for key, label in (("rounds", "rounds"), ("tool_calls", "tool calls"), ("wall_s", "wall s"), ("decode_tok_s", "decode tok/s")):
-                    ds = [a[key] - b[key] for a, b in pairs if isinstance(a[key], (int, float)) and isinstance(b[key], (int, float))]
-                    md.append("* %s: %s (per pair: %s)" % (label, mean_sd(ds), ", ".join("%+.1f" % x for x in ds)))
+                    ds = [p[0][key] - p[1][key] for p in pairs if isinstance(p[0][key], (int, float)) and isinstance(p[1][key], (int, float))]
+                    md.append("* %s: %s (per pair: %s)" % (label, mean_sd(ds), ", ".join("%+.1f" % d for d in ds)))
         md.append("")
     md += ["## Sessions to read", ""]
     md += ["* %s %s r%s: `%s` (%s, %s rounds)" % (r["variant"], r["task"], r["rep"], r["transcript"], r["accepted"], r["rounds"]) for r in rows if not r["task"].startswith("smoke")]
