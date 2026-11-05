@@ -10,6 +10,7 @@ use leleka_memory::ledger::{DeviceSample, OpenStage};
 use leleka_memory::{
     CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, RealProc, SamplerGuard, Space, VramFacts, When,
 };
+use crate::settings::{EnvSource, Settings};
 use std::sync::Mutex;
 
 /// Bytes of a conversation checkpoint (the GDN/PLE images, the draft ring and the index tails): 118 MB measured by the
@@ -58,13 +59,13 @@ fn refusal_error(text: String) -> BackendError {
 }
 
 /// Create (once) and return the process-wide governor.
-pub(crate) fn install(laptop: bool) -> Result<&'static Governor, BackendError> {
+pub(crate) fn install(laptop: bool, settings: &Settings) -> Result<&'static Governor, BackendError> {
     if let Some(g) = Governor::global() {
         return Ok(g);
     }
     let facts = HostFacts::probe(&RealProc);
     let total = facts.effective_total().unwrap_or(0);
-    let cfg = GovernorConfig::from_env(total, laptop, &|k| std::env::var(k).ok())
+    let cfg = GovernorConfig::from_env(total, laptop, &|k| settings.env().get(k))
         .map_err(|e| BackendError { code: leleka_backend_api::ErrorCode::InvalidRequest, message: e, retryable: false })?;
     let g = Governor::real(cfg).install();
     let mut sampler = SAMPLER.lock().unwrap_or_else(|p| p.into_inner());
@@ -75,9 +76,9 @@ pub(crate) fn install(laptop: bool) -> Result<&'static Governor, BackendError> {
 }
 
 /// Plan the host budget before a single model byte is read; refuse with numbers when the fixed footprint does not fit.
-pub(crate) fn startup(args: &StartArgs) -> Result<&'static Governor, BackendError> {
+pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static Governor, BackendError> {
     let laptop = args.expert_source_mapped || args.kar_file_backed == Some(true);
-    let g = install(laptop)?;
+    let g = install(laptop, settings)?;
     let footprint = leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(args.kv_resident).ok();
     let mut fixed = Vec::new();
     if let Some(f) = footprint {
@@ -92,10 +93,9 @@ pub(crate) fn startup(args: &StartArgs) -> Result<&'static Governor, BackendErro
         let total = g.probe().effective_total().unwrap_or(0);
         // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop competes for RAM (the workstation
         // preset on Windows sets it; the OS still decides what is really resident, this is the accounting of the start check and the cache budgets).
-        let reserve = std::env::var("LELEKA_MAPPED_WORKING_SET_GIB")
-            .ok()
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|v| v.is_finite() && *v > 0.0)
+        let reserve = settings
+            .serve
+            .mapped_working_set_gib
             .map_or_else(|| mapped_working_set(total, RESIDENT_BANK_BYTES), |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES));
         MAPPED_WORKING_SET.store(reserve, std::sync::atomic::Ordering::Release);
         fixed.push(FixedItem::new("expert_bank_working_set", reserve, Space::HostMapped, "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched"));
@@ -114,10 +114,10 @@ pub(crate) fn startup(args: &StartArgs) -> Result<&'static Governor, BackendErro
         _ => KarForm::MemfdInherited { bytes: args.kar_sparse_bytes.unwrap_or(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES) },
     };
     let host = g.probe();
-    let resident_complement = std::env::var("LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-        .filter(|v| v.is_finite() && *v > 0.0 && args.expert_source_mapped)
+    let resident_complement = settings
+        .serve
+        .resident_budget_gib
+        .filter(|_| args.expert_source_mapped)
         .map(|v| (v * (1u64 << 30) as f64) as u64);
     let input = PlanInput {
         host,

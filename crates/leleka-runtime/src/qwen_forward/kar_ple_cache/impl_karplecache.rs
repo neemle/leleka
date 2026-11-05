@@ -145,7 +145,7 @@ impl<'ctx> KarPleCache<'ctx> {
                 }
             }
             // LELEKA_PLE_AHEAD_VERIFY=1: every packet taken from the read-ahead is compared with a direct read of its row
-            if !from_ahead.is_empty() && std::env::var("LELEKA_PLE_AHEAD_VERIFY").is_ok_and(|v| v == "1") {
+            if !from_ahead.is_empty() && crate::settings::process().kv.ple_ahead_verify {
                 let rows: Vec<u64> = from_ahead.iter().map(|(_, row)| *row).collect();
                 let direct = binding
                     .read_rows_batch(&rows)

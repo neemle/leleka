@@ -14,7 +14,7 @@ pub fn original_serve_choice(
         kar_staged: config.kar_ple_source.is_some(),
         mtp: config.mtp_source.is_some(),
         kar_expert: config.kar_expert_source.is_some(),
-        gguf_ple: std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1"),
+        gguf_ple: crate::settings::process().serve.gguf_ple,
         experimental: !config.experimental.is_off(),
         context_tokens: config.context_tokens,
     };

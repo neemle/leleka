@@ -9,8 +9,7 @@ impl std::fmt::Debug for SpanCache {
     }
 }
 pub(super) fn span_cache_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LELEKA_SPAN_CACHE").is_ok_and(|v| v == "off" || v == "0"))
+    crate::settings::process().memory.span_cache
 }
 impl SpanCache {
     pub(super) fn key(layer: usize, expert: u32) -> u32 {
@@ -31,7 +30,7 @@ impl PcieLag {
     pub(super) const MAX: u32 = 176;
     pub(super) const WAIT: std::time::Duration = std::time::Duration::from_millis(3);
     pub(crate) fn from_environment(start_num: u32) -> Option<Self> {
-        if !std::env::var("LELEKA_PCIE_AUTO").is_ok_and(|v| v == "lag") || start_num == 0 {
+        if !crate::settings::process().memory.pcie_auto_lag || start_num == 0 {
             return None;
         }
         Some(Self { num: start_num.clamp(Self::MIN, Self::MAX), lag_us: 0.0, groups: 0, ema_us: None, rounds_since_up: 0 })
@@ -74,7 +73,7 @@ impl PcieAuto {
     pub(super) const TRIAL: u32 = 6;
     pub(super) const EXPLORE_EVERY: u32 = 30;
     pub(crate) fn from_environment(start_num: u32) -> Option<Self> {
-        if !std::env::var("LELEKA_PCIE_AUTO").is_ok_and(|v| v == "on") || start_num == 0 {
+        if !crate::settings::process().memory.pcie_auto_on || start_num == 0 {
             return None;
         }
         let levels: Vec<u32> = (2..=10).map(|i| i * 16).collect(); // 0.125 .. 0.625
@@ -135,7 +134,10 @@ impl PcieAuto {
 }
 impl ResidencyState {
     pub(crate) fn new(config: &ExpertTierConfig) -> Self {
-        let routing = std::env::var_os("LELEKA_ORIGINAL_SERVE_DUMP_ROUTING")
+        let routing = crate::settings::process()
+            .memory
+            .dump_routing
+            .as_ref()
             .and_then(|path| std::fs::File::create(path).ok())
             .map(std::io::BufWriter::new);
         Self {

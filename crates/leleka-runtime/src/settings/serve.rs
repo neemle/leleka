@@ -1,0 +1,49 @@
+//! Settings of the load and admission path: which profile is served, how the host memory is planned, and the
+//! experimental switches the Original serve load honours.
+use super::parse::{equals, number, one_of, positive_gib};
+use super::source::EnvSource;
+use std::ffi::OsString;
+
+/// What the operator chose for one serve process.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ServeSettings {
+    /// `LELEKA_ORIGINAL_SERVE_GGUF_PLE=1` (EXPERIMENTAL): the native-PLE MTP load needs no KAR archive.
+    pub(crate) gguf_ple: bool,
+    /// `LELEKA_PUBLIC_EVALUATION=yes`: the public evaluation spawn is allowed.
+    pub(crate) public_evaluation: bool,
+    /// `LELEKA_PROFILE`, as set.
+    pub(crate) profile: Option<String>,
+    /// `LELEKA_PROFILE_SHA256`, as set.
+    pub(crate) profile_sha256: Option<String>,
+    /// `LELEKA_CAPTURE_DIR`: the directory request captures are written to.
+    pub(crate) capture_dir: Option<OsString>,
+    /// `LELEKA_MAPPED_WORKING_SET_GIB`: finite and above zero, or unset.
+    pub(crate) mapped_working_set_gib: Option<f64>,
+    /// `LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB`: finite and above zero, or unset.
+    pub(crate) resident_budget_gib: Option<f64>,
+    /// `LELEKA_ORIGINAL_SERVE_CPU_WORKERS`: an `i32` in `1..=64`, or unset.
+    pub(crate) cpu_workers: Option<i32>,
+    /// `LELEKA_CPU_POOL_PLAN=on`: the CPU pool size comes from the host plan when the worker count is not set.
+    pub(crate) cpu_pool_plan: bool,
+    /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (OFF by default until the identity
+    /// gate and the paired A/B of docs/prefill-throughput.md have run).
+    pub(crate) prefill_loan_tiers: bool,
+}
+
+impl ServeSettings {
+    pub(super) fn from_source(env: &impl EnvSource) -> Self {
+        Self {
+            gguf_ple: equals(env, "LELEKA_ORIGINAL_SERVE_GGUF_PLE", "1"),
+            public_evaluation: equals(env, "LELEKA_PUBLIC_EVALUATION", "yes"),
+            profile: env.get("LELEKA_PROFILE"),
+            profile_sha256: env.get("LELEKA_PROFILE_SHA256"),
+            capture_dir: env.get_os("LELEKA_CAPTURE_DIR"),
+            mapped_working_set_gib: positive_gib(env, "LELEKA_MAPPED_WORKING_SET_GIB"),
+            resident_budget_gib: positive_gib(env, "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB"),
+            cpu_workers: number::<i32>(env, "LELEKA_ORIGINAL_SERVE_CPU_WORKERS")
+                .filter(|n| (1..=64).contains(n)),
+            cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
+            prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
+        }
+    }
+}

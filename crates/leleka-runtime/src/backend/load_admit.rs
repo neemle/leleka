@@ -12,7 +12,7 @@ pub(super) fn admit_load(
     validate_load(model, requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
     refuse_kar_experts_with_mtp(env.config, requested)?;
     let plan = plan_experimental(env.config)?;
-    let gguf_ple = gguf_ple_load(env.config, requested);
+    let gguf_ple = gguf_ple_load(env.config, requested, env.settings);
     check_original_gate(env, requested, plan.is_some(), gguf_ple)?;
     check_execution_gates(env, requested, gguf_ple)?;
     validate_selection(env.config, requested)?;
@@ -59,10 +59,14 @@ fn plan_experimental(
 
 // EXPERIMENTAL (LELEKA_ORIGINAL_SERVE_GGUF_PLE=1, profile rtx5090-32g-gguf-ple): the native-PLE MTP load is a
 // valid Original-serve load, only with no KAR source configured
-fn gguf_ple_load(config: &NativeBackendConfig, requested: &RuntimeConfig) -> bool {
+fn gguf_ple_load(
+    config: &NativeBackendConfig,
+    requested: &RuntimeConfig,
+    settings: &crate::settings::Settings,
+) -> bool {
     matches!(&requested.inference_mode,
             InferenceMode::ExperimentalMtp { profile_id } if profile_id == NATIVE_MTP_PROFILE)
-        && std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1")
+        && settings.serve.gguf_ple
         && config.kar_ple_source.is_none()
         && config.kar_ple_inherited.is_none()
 }
@@ -104,7 +108,7 @@ fn log_original_refusal(env: &LoadEnv<'_>, requested: &RuntimeConfig, has_plan: 
         env.optimized.is_some(),
         env.config.kar_expert_source.is_some(),
         has_plan,
-        std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1"),
+        env.settings.serve.gguf_ple,
         env.config.kar_ple_source.is_some() || env.config.kar_ple_inherited.is_some(),
         match &requested.inference_mode {
             InferenceMode::ExperimentalMtp { profile_id } => profile_id.as_str(),
@@ -204,7 +208,8 @@ pub(super) fn start_governor(env: &LoadEnv<'_>) -> Result<Governed, BackendError
     };
     let fail = |e| load_failure(LoadPhase::Config, e);
     let governor =
-        crate::memory_governor::startup(&governor_args(env.config, options)).map_err(fail)?;
+        crate::memory_governor::startup(&governor_args(env.config, options), env.settings)
+            .map_err(fail)?;
     if let Some(archive) = env.config.kar_ple_inherited.as_ref() {
         crate::memory_governor::guard_archive(governor, archive).map_err(fail)?;
     }

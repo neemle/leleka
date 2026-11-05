@@ -22,12 +22,7 @@ pub(super) fn publish_gather(entries: &mut Residents, misses: &[PlannedMiss], ro
 /// archive is a file the rows are read from at 20-45 k random reads a second (5 to 12 s of every 6144-token chunk); off elsewhere, where
 /// the server profile keeps the archive in a memfd and its rows are a memory read (not measured, so not changed).
 pub(super) fn ahead_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| match std::env::var("LELEKA_PLE_AHEAD").ok().as_deref() {
-        Some("on" | "1" | "yes") => true,
-        Some("off" | "0" | "no") => false,
-        _ => cfg!(windows),
-    })
+    crate::settings::process().kv.ple_ahead
 }
 impl Ahead {
     /// Wait for the outstanding read-ahead and keep what it read.

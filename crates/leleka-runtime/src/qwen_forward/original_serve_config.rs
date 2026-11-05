@@ -2,6 +2,7 @@
 //! context. Everything here is configuration, never a certificate: each value names the line of the
 //! Original it mirrors, so a hardware run can diff them against the CLI it is compared with.
 use super::contract::{Error, Result};
+use crate::settings::EnvSource;
 use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
 use leleka_cuda_driver::{
     DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalVerifyExpertLayout,
@@ -17,11 +18,11 @@ pub(in crate::qwen_forward) const VERIFY_MAX_T: usize = 8;
 /// the pinned MTP pack's expert bank next to the RT-directory copy (675 MiB, `MoeWeightCache::new_with_mtp_experts`) and the legacy host-canonical
 /// QSA index-key mirror (12 x 32 MiB, `QsaIndexKeyCache`). The switch exists as the A/B baseline and as a rollback; the default is OFF (not held).
 pub(in crate::qwen_forward) fn legacy_footprint() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| legacy_footprint_from(std::env::var("LELEKA_FOOTPRINT_LEGACY").ok().as_deref()))
+    crate::settings::process().kv.footprint_legacy
 }
+#[cfg(test)]
 fn legacy_footprint_from(value: Option<&str>) -> bool {
-    matches!(value.map(str::trim), Some("1" | "on" | "yes" | "true"))
+    crate::settings::trimmed_text_is_one_of(value, &crate::settings::FOOTPRINT_LEGACY_ON)
 }
 /// Whether the MoE cache uploads the pinned MTP pack's expert bank: only when the draft layer is NOT loaded from an RT directory (the pack-driven draft
 /// reads it) or the legacy footprint is asked for.
@@ -230,7 +231,7 @@ pub(in crate::qwen_forward) fn sampler_path(lookup: impl Fn(&str) -> Option<Stri
     }
 }
 pub(in crate::qwen_forward) fn sampler_path_from_environment() -> SamplerPath {
-    sampler_path(|name| std::env::var(name).ok())
+    sampler_path(|name| crate::settings::process().env().get(name))
 }
 
 /// The CPU reference `SamplerParams` of a request as the driver sampler takes them (field for field;

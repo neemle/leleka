@@ -20,13 +20,12 @@ fn prompt_stream_settings() -> Option<(usize, f64)> {
     let on = match PREFILL_STREAM_OVERRIDE.load(Ordering::Relaxed) {
         0 => false,
         1 => true,
-        _ => std::env::var("LELEKA_PREFILL_STREAM").map_or(true, |v| v != "0"),
+        _ => crate::settings::process().kv.prefill_stream,
     };
     if !on {
         return None;
     }
-    let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
-    Some((number("STRATA_PREFILL_STREAM_MIN", 4096), 45e9))
+    Some((crate::settings::process().kv.prefill_stream_min, 45e9))
 }
 /// Test harness switch for in-process paired A/B (`LELEKA_PREFILL_STREAM_SEQ`): -1 = the environment, 0 off, 1 on.
 pub static PREFILL_STREAM_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
@@ -48,8 +47,7 @@ pub(crate) fn span_cache_enabled() -> bool {
         1 => return true,
         _ => {}
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_MOE_SPAN_CACHE").map_or(true, |v| v != "0"))
+    crate::settings::process().kv.prefill_moe_span_cache
 }
 static SPAN_CACHE_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 /// Per-arm override for the replay harness: 1 on, 0 off, -1 follow the environment.

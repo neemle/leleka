@@ -145,6 +145,18 @@ class Measurement(unittest.TestCase):
         self.assertEqual([r for r in rows if "env::var" in r], [
             'let a = env::var("A");', '    let c = env::var("C");', 'let d = env::var("D");'])
 
+    def test_a_module_declared_inside_a_test_only_file_is_not_production_either(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            (src / "proofs" / "top").mkdir(parents=True)
+            (src / "lib.rs").write_text('let a = env::var("A");\n#[cfg(test)]\n#[path = "proofs/top.rs"]\nmod top;\n')
+            (src / "proofs" / "top.rs").write_text('#[path = "nested.rs"]\nmod nested;\nmod sibling;\nlet b = env::var("B");\n')
+            (src / "proofs" / "nested.rs").write_text('let c = env::var("C");\n')
+            (src / "proofs" / "top" / "sibling.rs").write_text('let d = env::var("D");\n')
+            package = dict(pkg("p"), dir=pathlib.Path(tmp))
+            counts = measure.count_patterns([package], [{"id": "e", "regex": r"env::var\("}])
+            self.assertEqual(counts, {"e:p": 1})
+
     def test_counts_are_per_crate_and_skip_test_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = pathlib.Path(tmp) / "src"

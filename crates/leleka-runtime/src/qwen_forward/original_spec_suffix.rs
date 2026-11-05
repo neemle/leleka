@@ -10,8 +10,7 @@ pub(crate) struct SuffixDrafter {
 }
 /// `LELEKA_SUFFIX_RESET=full`: clear the whole table on every reset (the earlier behaviour; A/B control).
 fn sparse_reset()->bool {
-    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    *ON.get_or_init(||!std::env::var("LELEKA_SUFFIX_RESET").is_ok_and(|v|v=="full"))
+    crate::settings::process().decode.suffix_reset_sparse
 }
 fn mix(mut x:u64)->u64 {
     x^=x>>33;x=x.wrapping_mul(0xff51afd7ed558ccd);x^=x>>33;

@@ -146,8 +146,7 @@ pub(in super::super) fn pool_enabled() -> bool {
         1 => return true,
         _ => {}
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_POOL").map_or(true, |v| v != "0"))
+    crate::settings::process().kv.prefill_gdn_pool
 }
 /// Per-arm override of the pool switch for the replay harness: 1 on, 0 off, -1 follow the environment.
 pub(crate) fn set_pool_override(value: i8) {

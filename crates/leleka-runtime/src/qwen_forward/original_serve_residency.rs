@@ -29,6 +29,7 @@ use super::{
     original_serve_verifier::driver_error,
 };
 use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::settings::EnvSource;
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use leleka_cuda_driver::{
     Context, MappedExpertBank, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalExpertCache, OriginalGpuStream,
@@ -241,6 +242,8 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tier_env_tests;
 
 mod tail_skip_rank_fn;
 #[allow(unused_imports)]

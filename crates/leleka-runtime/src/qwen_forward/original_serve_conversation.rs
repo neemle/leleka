@@ -56,7 +56,7 @@ impl ConversationConfig {
             prompt_cache_every: 16_384,
             prompt_cache_root: 2048,
             turn_token: Some(TURN_TOKEN),
-            reread_checkpoints: std::env::var_os("STRATA_CKPT_REREAD").is_some(),
+            reread_checkpoints: crate::settings::process().kv.ckpt_reread,
         }
     }
     pub(crate) fn validate(&self) -> Result<(), Error> {

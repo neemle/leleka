@@ -5,7 +5,7 @@ use leleka_model_format::qwen4exp::{ResidentExpertSourceError, ResidentExpertSou
 /// EXPERIMENTAL `LELEKA_ORIGINAL_SERVE_GGUF_PLE=1` (profile `rtx5090-32g-gguf-ple`): a binding without a KAR archive (PLE rows from the GGUF shard,
 /// `qwen4exp-native-mtp-v1`) may take the expert bank too. Off by default: without it a binding needs both providers, as before.
 fn gguf_ple_opt_in() -> bool {
-    std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1")
+    crate::settings::process().serve.gguf_ple
 }
 
 impl ModelBinding {

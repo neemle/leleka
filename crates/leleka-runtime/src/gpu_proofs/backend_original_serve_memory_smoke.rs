@@ -168,7 +168,7 @@ fn original_serve_memory_smoke() {
         expert_source_mapped: experts_mapped,
         prefix: prefix_arg,
         prompt_cache: 6,
-    })
+    }, crate::settings::process())
     .unwrap_or_else(|e| panic!("memory plan refused: {}", e.message));
     crate::memory_governor::guard_archive(governor, &inherited).unwrap_or_else(|e| panic!("memory guard refused: {}", e.message));
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
@@ -823,7 +823,7 @@ fn memory_archive_guard_probe() {
     let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
     let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
     let inherited = InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed");
-    let governor = crate::memory_governor::install(false).expect("governor");
+    let governor = crate::memory_governor::install(false, crate::settings::process()).expect("governor");
     let started = std::time::Instant::now();
     let report = crate::memory_governor::guard_archive(governor, &inherited);
     eprintln!("PROBE guard result: {:?} in {:.1} s", report.as_ref().map(|_| "ok").map_err(|e| e.message.clone()), started.elapsed().as_secs_f64());

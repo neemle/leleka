@@ -6,8 +6,8 @@ use super::*;
 
 /// A bring-up file (`LELEKA_CPU_PREFETCH_OFF_FILE`, A/B inside one engine): while it exists the page-touch pass is skipped, whatever the policy says.
 pub(super) fn prefetch_off_file_exists() -> bool {
-    static FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    FILE.get_or_init(|| std::env::var_os("LELEKA_CPU_PREFETCH_OFF_FILE").map(std::path::PathBuf::from)).as_ref().is_some_and(|f| f.exists())
+    let file = crate::settings::process().memory.pool.prefetch_off_file.as_ref();
+    file.is_some_and(|f| std::path::Path::new(f).exists())
 }
 
 /// Group the router's ids by expert. Experts are visited in first-use order (row-major), pairs keep
@@ -71,9 +71,9 @@ pub(in crate::qwen_forward) fn scatter(out: &mut [f32], job: &ExpertJob, values:
 }
 impl PoolPath {
     pub(in crate::qwen_forward) fn from_env() -> Self {
-        match std::env::var("LELEKA_CPU_POOL").as_deref() {
-            Ok("legacy") => Self::Legacy,
-            Ok("crosscheck") => Self::Crosscheck,
+        match crate::settings::process().memory.pool.path.as_deref() {
+            Some("legacy") => Self::Legacy,
+            Some("crosscheck") => Self::Crosscheck,
             _ => Self::Direct,
         }
     }

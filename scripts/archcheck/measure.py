@@ -96,18 +96,29 @@ _PATH_ATTR = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
 
 def test_only_modules(src):
     """Files compiled only for tests: a `mod x;` declared under a `#[cfg(...test...)]` attribute (with or without a
-    `#[path]`). `_under_test_module` extends this to the files below such a module."""
+    `#[path]`), and every module those files declare in turn. `_under_test_module` extends this to the files below
+    such a module."""
+    declared = {path.resolve(): _declarations(_text(path)) for path in rust_files(src)}
     found = set()
-    for path in rust_files(src):
-        for name, explicit in _test_declarations(_text(path)):
-            target = _module_file(path, name, explicit)
-            if target is not None:
+    queue = []
+    for path, decls in declared.items():
+        for name, explicit, tested in decls:
+            target = _module_file(path, name, explicit) if tested else None
+            if target is not None and target not in found:
                 found.add(target)
+                queue.append(target)
+    while queue:
+        owner = queue.pop()
+        for name, explicit, _ in declared.get(owner, []):
+            target = _module_file(owner, name, explicit)
+            if target is not None and target not in found:
+                found.add(target)
+                queue.append(target)
     return found
 
 
-def _test_declarations(text):
-    """[(module name, #[path] value or None)] of the `mod x;` lines whose attribute block is a test cfg."""
+def _declarations(text):
+    """[(module name, #[path] value or None, declared under a test cfg)] of the `mod x;` lines of a file."""
     out = []
     attrs = []
     for line in text.splitlines():
@@ -116,9 +127,10 @@ def _test_declarations(text):
             attrs.append(stripped)
             continue
         decl = _MOD_LINE.match(stripped)
-        if decl and _is_test_cfg(" ".join(attrs)):
-            explicit = _PATH_ATTR.search(" ".join(attrs))
-            out.append((decl.group(1), explicit.group(1) if explicit else None))
+        if decl:
+            block = " ".join(attrs)
+            explicit = _PATH_ATTR.search(block)
+            out.append((decl.group(1), explicit.group(1) if explicit else None, _is_test_cfg(block)))
         attrs = []
     return out
 

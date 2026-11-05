@@ -39,11 +39,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             });
         }
         let max_cells = usize::try_from(super::super::super::contract::serving_cells()).map_err(|_| failure(Error::Overflow))?;
-        let mut settings = OriginalServeSettings::from_environment(config.max_context, VOCABULARY, config.coupled);
+        let env = crate::settings::process().env();
+        let mut settings = OriginalServeSettings::from_environment(config.max_context, VOCABULARY, config.coupled, env);
         let mut arm_label = String::from("env");
-        let arm_order: Vec<String> = OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled).into_iter().map(|(l, _)| l).collect();
+        let arm_order: Vec<String> = OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled, env).into_iter().map(|(l, _)| l).collect();
         let mut parked = Vec::new();
-        let arms = OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled);
+        let arms = OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled, env);
         let verifier_max_t = arms.iter().map(|(_, s)| s.max_t).chain([settings.max_t]).max().unwrap_or(settings.max_t);
         if let Some(((label, first), rest)) = arms.split_first() {
             settings = *first;

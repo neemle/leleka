@@ -4,8 +4,11 @@
 /// Bring-up tracing: `LELEKA_BRINGUP_TRACE` set (any value) enables the `DBG`/`PROBE` diagnostics on stderr.
 /// Off by default so production serving prints nothing extra.
 pub(crate) fn bringup_trace_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LELEKA_BRINGUP_TRACE").is_some())
+    settings::process().diagnostics.bringup_trace
+}
+/// A driver error is printed when `LELEKA_BRINGUP_TRACE` or `LELEKA_TRACE_DRIVER_ERRORS` is set.
+pub(crate) fn driver_errors_traced() -> bool {
+    settings::process().diagnostics.traces_driver_errors()
 }
 macro_rules! bringup_trace {
     ($($arg:tt)*) => {
@@ -17,6 +20,7 @@ macro_rules! bringup_trace {
 pub(crate) use bringup_trace;
 
 pub(crate) mod load_clock;
+pub(crate) mod settings;
 pub mod backend;
 pub use leleka_context::{context_policy, memory_plan, rope_scaling};
 pub mod conversation;

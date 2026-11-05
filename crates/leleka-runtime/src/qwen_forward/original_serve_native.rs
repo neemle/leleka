@@ -109,14 +109,12 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
 
 /// The two bring-up window traces, read once (they sat on the per-window path).
 fn trace_logprobs()->Option<usize> {
-    static TOPK:std::sync::OnceLock<Option<usize>>=std::sync::OnceLock::new();
-    *TOPK.get_or_init(||std::env::var("LELEKA_TRACE_LOGPROBS").ok().and_then(|v|v.parse::<usize>().ok()).filter(|k|*k>0))
+    crate::settings::process().decode.trace_logprobs
 }
 /// `LELEKA_TRACE_DRAFT=1`: one line per completed draft (position, accepted row, the draft ids and the IEEE bits of their probabilities). The draft's numerics
 /// are bit-compared across builds and settings by diffing these lines (draft-round identity gate); nothing reads them in production.
 fn trace_draft()->bool {
-    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    *ON.get_or_init(||std::env::var("LELEKA_TRACE_DRAFT").is_ok_and(|v|v=="1"))
+    crate::settings::process().decode.trace_draft
 }
 fn trace_draft_line(position:i64,accepted_row:usize,c:&DraftCompletion) {
     if !trace_draft() {return;}
@@ -124,16 +122,14 @@ fn trace_draft_line(position:i64,accepted_row:usize,c:&DraftCompletion) {
     eprintln!("DRAFT position={position} accepted_row={accepted_row} cell={} ids={:?} pbits=[{}]",c.first_cell,c.ids,bits.join(","));
 }
 fn trace_residual()->Option<&'static std::ffi::OsString> {
-    static DIR:std::sync::OnceLock<Option<std::ffi::OsString>>=std::sync::OnceLock::new();
-    DIR.get_or_init(||std::env::var_os("LELEKA_TRACE_RESIDUAL")).as_ref()
+    crate::settings::process().decode.trace_residual.as_ref()
 }
 
 /// `LELEKA_SERVE_OVERLAP=off`: settle the commit (wait + publish) before the draft launches (the earlier, serialized
 /// order; A/B control). Default: the draft is enqueued while the commit runs (`draft_waits_for_commit` says whether it also waits for
 /// the commit event on the device), and the host publishes the session while the draft's first graph runs.
 fn overlap()->bool {
-    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    *ON.get_or_init(||!std::env::var("LELEKA_SERVE_OVERLAP").is_ok_and(|v|v=="off"||v=="0"))
+    crate::settings::process().decode.overlap
 }
 
 /// Whether the draft stream waits for the verifier's commit event on the device before its first command.
@@ -143,11 +139,11 @@ fn overlap()->bool {
 /// the draft behind the commit event, which put the commit graph (~0.36 ms: 36 GDN layers, 12 QSA appends, the PLE history) in front of
 /// every draft on the critical path. `LELEKA_SERVE_DRAFT_AFTER_COMMIT=on` restores that order (A/B control).
 fn draft_waits_for_commit()->bool {
-    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    *ON.get_or_init(||draft_waits_for_commit_from(std::env::var("LELEKA_SERVE_DRAFT_AFTER_COMMIT").ok().as_deref()))
+    crate::settings::process().decode.draft_after_commit
 }
+#[cfg(test)]
 fn draft_waits_for_commit_from(value:Option<&str>)->bool {
-    value.is_some_and(|v|v=="on"||v=="1")
+    crate::settings::text_is_one_of(value,&crate::settings::DRAFT_AFTER_COMMIT_ON)
 }
 
 impl<'ctx,R,H> OriginalServePort for NativeServePort<'ctx,R,H>

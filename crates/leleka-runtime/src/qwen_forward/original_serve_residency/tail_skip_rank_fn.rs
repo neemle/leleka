@@ -9,7 +9,7 @@ pub(crate) fn tail_skip_rank() -> u32 {
     if rank != TAIL_UNRESOLVED {
         return rank;
     }
-    let rank = std::env::var("LELEKA_ROUTE_TAIL_SKIP").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|r| (1..TOP_K as u32).contains(r)).unwrap_or(0);
+    let rank = crate::settings::process().memory.route_tail_skip.filter(|r| (1..TOP_K as u32).contains(r)).unwrap_or(0);
     TAIL_SKIP_RANK.store(rank, Ordering::Relaxed);
     rank
 }
@@ -25,7 +25,7 @@ pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
     }
     let cached: usize = (0..LAYERS).map(|l| (0..EXPERTS).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
     let percent = 100.0 * cached as f64 / (LAYERS * EXPERTS) as f64;
-    let limit = std::env::var("LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(90.0);
+    let limit = crate::settings::process().memory.route_tail_skip_max_cached;
     let effective = if percent >= limit { 0 } else { rank };
     static ANNOUNCED: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
     if ANNOUNCED.swap(effective, Ordering::Relaxed) != effective {
@@ -118,12 +118,16 @@ impl ExpertTierConfig {
     /// `_DECODE_RESERVE_MIB`, `_PCIE_FRAC`, `_ADAPT_EVERY`, `_ADAPT_SWAPS`, `_PREFILL_BORROW` (`no`).
     /// A value that does not parse is refused, never ignored.
     pub(crate) fn from_environment() -> Result<Self> {
-        let var = |name: &str| std::env::var(format!("LELEKA_ORIGINAL_SERVE_{name}")).ok();
+        Self::from_source(crate::settings::process().env())
+    }
+    /// The same switches read from `env`.
+    pub(crate) fn from_source(env: &impl EnvSource) -> Result<Self> {
+        let var = |name: &str| env.get(&format!("LELEKA_ORIGINAL_SERVE_{name}"));
         let mut config = Self::off();
         if let Some(v) = var("EXPERT_SLOTS") {
             config.slots = if v == "auto" { -1 } else { v.parse().map_err(|_| Error::InvalidDimension)? };
         }
-        config.profile = std::env::var_os("LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE").map(PathBuf::from);
+        config.profile = env.get_os("LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE").map(PathBuf::from);
         if let Some(v) = var("EXPERT_PER_LAYER") {
             config.per_layer = matches!(v.as_str(), "yes" | "1" | "on");
         }

@@ -90,12 +90,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let _span = profile::span("prefix.after_chunk");
         match prefix.after_chunk(self, prompt, end) {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
-                if std::env::var_os("LELEKA_PREFIX_TRACE").is_some() {
+                if crate::settings::process().diagnostics.prefix_trace {
                     operator_text(&format!("prefix admit: tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
                 }
             }
             Ok(other) => {
-                if std::env::var_os("LELEKA_PREFIX_TRACE").is_some() && !matches!(other, ChunkOutcome::Nothing) {
+                if crate::settings::process().diagnostics.prefix_trace && !matches!(other, ChunkOutcome::Nothing) {
                     operator_text(&format!("prefix admit (grid point {end}) not taken: {other:?}: {}", prefix.take_note().unwrap_or_default()));
                 }
             }

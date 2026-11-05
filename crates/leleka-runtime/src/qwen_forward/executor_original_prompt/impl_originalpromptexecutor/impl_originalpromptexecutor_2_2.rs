@@ -176,7 +176,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             crate::bringup_trace!("DBG[{:.0}s] final_row ok",crate::qwen_forward::original_serve_stack::dbg_el());
             // Bring-up gate (LELEKA_TRACE_PREFILL_R=1): FNV-1a of the bits of every row of the chunk's final residual R
             // (all four streams), for bit-exact A/B comparison of prefill variants. Slow (one drain per row); off by default.
-            if std::env::var_os("LELEKA_TRACE_PREFILL_R").is_some(){
+            if crate::settings::process().diagnostics.trace_prefill_r{
                 let first=txn.start_position();let count=txn.len();
                 let hash=rows.with_final_residual(binding,dense,&txn,&final_row,|residual|{
                     let mut hash=0xcbf29ce484222325u64;let mut rows_hash=Vec::with_capacity(count);

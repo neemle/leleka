@@ -23,6 +23,7 @@
 //!    ([`super::manager`]).
 
 use super::cache::{CheckpointKey, ConversationCache, ConversationImageKey, ParkedConversation};
+use crate::settings::EnvSource;
 
 /// Operator policy for parking resident sessions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,10 +89,17 @@ impl ResidentPolicy {
 
     /// The process environment's operator knobs.
     pub fn from_environment() -> Result<Self, &'static str> {
-        let read = |name: &str| match std::env::var(name) {
-            Ok(value) => Ok(Some(value)),
-            Err(std::env::VarError::NotPresent) => Ok(None),
-            Err(_) => Err("invalid conversation cache setting"),
+        Self::from_source(crate::settings::process().env())
+    }
+
+    /// The same knobs read from `env`: a value that is set but not valid unicode is refused.
+    pub(crate) fn from_source(env: &impl EnvSource) -> Result<Self, &'static str> {
+        let read = |name: &str| match env.get_os(name) {
+            None => Ok(None),
+            Some(value) => value
+                .into_string()
+                .map(Some)
+                .map_err(|_| "invalid conversation cache setting"),
         };
         let (mib, slots) = (
             read("LELEKA_CONVERSATION_CACHE_MIB")?,

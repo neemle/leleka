@@ -205,8 +205,7 @@ impl InputStage {
 }
 /// `LELEKA_TRACE_PLE`, read once (it sat on the per-token path of every window).
 pub(super) fn trace_ple() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LELEKA_TRACE_PLE").is_some())
+    crate::settings::process().diagnostics.trace_ple
 }
 pub(super) fn validate_ids(
     constants: &crate::model_binding::qwen4exp_input::InputConstants,

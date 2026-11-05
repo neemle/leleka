@@ -115,8 +115,7 @@ pub(crate) fn enabled() -> bool {
     crate::bringup_trace_enabled()
 }
 fn sync_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| enabled() && std::env::var_os("LELEKA_PREFILL_PROFILE_SYNC").is_some())
+    enabled() && crate::settings::process().diagnostics.prefill_profile_sync
 }
 
 /// Something the span can drain at its end in the synchronized attribution mode.
