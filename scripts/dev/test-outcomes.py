@@ -28,7 +28,7 @@ def extract(path):
             if doc:
                 binary = "doc:" + doc.group(1)
                 continue
-            result = re.match(r"test (.+?) \.\.\. (ok|FAILED|ignored)", line)
+            result = re.search(r"(?:^|\s)test (\S+) \.\.\. (ok|FAILED|ignored)", line)
             if result:
                 outcomes[(binary, result.group(1))] = result.group(2)
                 continue
@@ -57,6 +57,22 @@ def main(argv):
         changed = [(k, before[k], after[k]) for k in before if k in after and before[k] != after[k]]
         only_before = sorted(set(before) - set(after))
         only_after = sorted(set(after) - set(before))
+        # A test moved into a child module keeps its function name: pair such tests by (binary, last segment) when the
+        # pairing is unique on both sides, and compare their outcomes.
+        moved = []
+        for key in list(only_before):
+            tail = key[1].split("::")[-1]
+            old_same = [k for k in only_before if k[0] == key[0] and k[1].split("::")[-1] == tail]
+            new_same = [k for k in only_after if k[0] == key[0] and k[1].split("::")[-1] == tail]
+            if len(old_same) == 1 and len(new_same) == 1:
+                moved.append((key, new_same[0]))
+                only_before.remove(key)
+                only_after.remove(new_same[0])
+        for old_key, new_key in moved:
+            if before[old_key] != after[new_key]:
+                changed.append((old_key, before[old_key], after[new_key]))
+            else:
+                print(f"MOVED   {old_key[0]} :: {old_key[1]} -> {new_key[1]} ({after[new_key]})")
         for key, was, now in changed:
             print(f"CHANGED {key[0]} :: {key[1]}: {was} -> {now}")
         for key in only_before:
