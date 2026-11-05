@@ -195,9 +195,16 @@ def raised(old, new):
                 problems.append(f"oversize {path}: {old['oversize'][path]} -> {n}")
         elif not any(n <= before for before in gone.get(path.rsplit("/", 1)[-1], [])):
             problems.append(f"oversize {path}: new file with {n} lines")
-    for key, n in new["source"].items():
-        if n > old["source"].get(key, 0):
-            problems.append(f"source {key}: {old['source'].get(key, 0)} -> {n}")
+    # code that moved to another crate raises the destination and lowers the source: compare the total per pattern
+    def totals(section):
+        result = {}
+        for key, n in section.items():
+            result[key.split(":", 1)[0]] = result.get(key.split(":", 1)[0], 0) + n
+        return result
+    before, after = totals(old["source"]), totals(new["source"])
+    for pid, n in after.items():
+        if n > before.get(pid, 0):
+            problems.append(f"source {pid}: total {before.get(pid, 0)} -> {n}")
     return problems
 
 

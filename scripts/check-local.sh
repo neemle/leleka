@@ -143,7 +143,7 @@ product_path() {
     [[ -x "${out}/${bin}${exe}" ]] || { echo "missing release binary: ${out}/${bin}${exe}" >&2; failed+=("missing release binary ${bin}"); }
   done
   echo "== product: type-check the CUDA-feature crates (nothing is executed on a GPU)"
-  gate cargo check "${manifest[@]}" --all-targets -p leleka-cuda-driver --features cuda-driver -p leleka-runtime
+  gate cargo check "${manifest[@]}" --all-targets -p leleka-cuda-driver --features cuda-driver -p leleka-runtime -p leleka-native-parity-bench
   echo "== product: tests of the crates that ship"
   # The deploy end-to-end tests read the host GPU through nvidia-smi and the default loopback ports; the stand-in makes them
   # independent of the machine (a CI host has no GPU, a workstation has a busy one). LELEKA_REAL_NVIDIA_SMI=1 keeps the real tool.

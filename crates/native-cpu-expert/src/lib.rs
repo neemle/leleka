@@ -281,5 +281,3 @@ impl Drop for CpuPool {
 #[allow(unsafe_code)]
 #[cfg(target_os = "linux")]
 pub mod rust_bench_frontend;
-#[allow(unsafe_code)]
-pub mod rust_bench_cuda;

@@ -1,6 +1,8 @@
-//! Actual CUDA acquisition for the unchanged Original benchmark frontend.
+//! Actual CUDA acquisition for the unchanged Original benchmark frontend (moved out of leleka-native-cpu-expert so that the CPU
+//! expert adapter does not depend on the CUDA driver; STRA-338 S11).
+#![allow(unsafe_code)]
 #[cfg(all(target_os="linux",target_pointer_width="64"))]
-use crate::{rust_bench_frontend::{self,gpu::ParityGpu},rust_ggml::NativeFormat};
+use leleka_native_cpu_expert::{rust_bench_frontend::{self,gpu::ParityGpu},rust_ggml::NativeFormat};
 #[cfg(all(target_os="linux",target_pointer_width="64"))]
 mod platform{
  use super::*;

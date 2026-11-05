@@ -120,6 +120,8 @@ class Rules(unittest.TestCase):
         old = {"violations": [], "oversize": {"a.rs": 500}, "source": {"env-read:host": 3}}
         higher = {"violations": ["layer-up a -> b"], "oversize": {"a.rs": 501}, "source": {"env-read:host": 4}}
         self.assertEqual(len(ca.raised(old, higher)), 3)
+        moved = {"violations": [], "oversize": {"a.rs": 500}, "source": {"env-read:other": 3}}
+        self.assertEqual(ca.raised(old, moved), [])  # same total, different crate: the code moved
         lower = {"violations": [], "oversize": {"a.rs": 450}, "source": {"env-read:host": 2}}
         self.assertEqual(ca.raised(old, lower), [])
 

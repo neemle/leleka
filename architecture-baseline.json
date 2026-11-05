@@ -1,7 +1,6 @@
 {
  "_comment": "Debt that exists today. Every number may only fall (scripts/check-architecture.py --update-baseline refuses to raise one). Do not edit by hand; regenerate. Policy: architecture.json.",
  "violations": [
-  "adapter-sideways leleka-native-cpu-expert -> leleka-cuda-driver",
   "forbidden-dep leleka-memory libc",
   "forbidden-dep leleka-memory windows-sys"
  ],
@@ -363,7 +362,8 @@
   "env-read:leleka-libc-shim": 4,
   "env-read:leleka-memory": 3,
   "env-read:leleka-model-format": 4,
-  "env-read:leleka-native-cpu-expert": 20,
+  "env-read:leleka-native-cpu-expert": 19,
+  "env-read:leleka-native-parity-bench": 1,
   "env-read:leleka-npu-service": 1,
   "env-read:leleka-npu-worker": 1,
   "env-read:leleka-obs": 2,

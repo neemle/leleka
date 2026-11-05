@@ -1438,10 +1438,17 @@ dependencies = [
 name = "leleka-native-cpu-expert"
 version = "0.1.0"
 dependencies = [
- "leleka-cuda-driver",
  "leleka-libc-shim",
  "sha2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "leleka-native-parity-bench"
+version = "0.1.0"
+dependencies = [
+ "leleka-cuda-driver",
+ "leleka-native-cpu-expert",
 ]
 
 [[package]]
