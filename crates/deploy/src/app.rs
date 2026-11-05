@@ -328,6 +328,12 @@ pub async fn run_up(ctx: &Context, steps: &[Step]) -> Result<i32, String> {
         }
         Mode::Foreground => {
             if let Some(fd) = ctx.opts.kar_fd {
+                if config.profile.kar_source == crate::profile::KarSource::None {
+                    return Err(format!(
+                        "--kar-fd {fd} was given but profile {} has kar_source none (no archive is used); drop --kar-fd",
+                        config.profile.name
+                    ));
+                }
                 crate::sealed::check_inherited_archive(fd, crate::profile::ARCHIVE_BYTES)?;
             }
             if steps::probe_ready(ctx).await {
@@ -436,6 +442,8 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
                 }
             ),
             crate::profile::KarSource::File => "a read-only file (page cache only)".to_owned(),
+            crate::profile::KarSource::None =>
+                "none (EXPERIMENTAL: no archive; the PLE rows are read from the GGUF shard, qwen4exp-native-mtp-v1)".to_owned(),
         }
     ));
     text.push_str(&format!(
@@ -1059,6 +1067,7 @@ async fn verify_quick(opts: &UpOptions) -> i32 {
     }
     let kar = paths.kar();
     let kar_state = match identity_of(&kar) {
+        _ if config.profile.kar_source == crate::profile::KarSource::None => "not used (kar_source none)".to_owned(),
         None => {
             problems.push(format!("the archive is missing: {}", kar.display()));
             "MISSING".to_owned()

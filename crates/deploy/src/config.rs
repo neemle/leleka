@@ -3,7 +3,7 @@
 //! `leleka.json` holds no secret. Tokens live in `runtime.env` (mode 0600) and reach the children only through
 //! their environment, never through argv.
 use crate::{
-    layout::{Dirs, MODEL_DIGEST, MODEL_ID, MTP_PROFILE, Paths},
+    layout::{Dirs, MODEL_DIGEST, MODEL_ID, MTP_PROFILE, NATIVE_MTP_PROFILE, Paths},
     profile::{KarSource, Profile},
 };
 use serde::{Deserialize, Serialize};
@@ -172,6 +172,8 @@ pub enum KarArg {
     Fd,
     /// `--kar-archive-file PATH`.
     File,
+    /// No archive argument at all (`kar_source: none`): the engine reads the PLE rows from the GGUF shard.
+    None,
 }
 
 impl RunConfig {
@@ -290,10 +292,15 @@ impl RunConfig {
                 "--kar-archive-file".into(),
                 paths.kar().display().to_string(),
             ]),
+            KarArg::None => {}
+        }
+        if kar != KarArg::None {
+            args.extend([
+                "--kar-provenance".into(),
+                paths.kar_provenance().display().to_string(),
+            ]);
         }
         args.extend([
-            "--kar-provenance".into(),
-            paths.kar_provenance().display().to_string(),
             "--mtp-pack".into(),
             paths.mtp_pack().display().to_string(),
             "--mtp-staging".into(),
@@ -363,6 +370,16 @@ impl RunConfig {
         match self.profile.kar_source {
             KarSource::Memfd => KarArg::Fd,
             KarSource::File => KarArg::File,
+            KarSource::None => KarArg::None,
+        }
+    }
+
+    /// The typed load's profile id: the KAR PLE form, or `kar_source: none`'s native-PLE form (`qwen4exp-native-mtp-v1`).
+    pub fn mtp_profile(&self) -> &'static str {
+        if self.profile.kar_source == KarSource::None {
+            NATIVE_MTP_PROFILE
+        } else {
+            MTP_PROFILE
         }
     }
 
@@ -405,7 +422,7 @@ impl RunConfig {
                     "weight_format": "gguf:iq3_s",
                     "artifact_digest": self.model_digest,
                 },
-                "mode": {"type": "mtp", "profile_id": MTP_PROFILE},
+                "mode": {"type": "mtp", "profile_id": self.mtp_profile()},
                 "max_context": self.profile.context_tokens,
                 // A request to an engine that stopped answering ends with an error instead of staying open.
                 "stall_timeout_s": self.request_limits.stall_timeout_s,
@@ -583,6 +600,47 @@ mod tests {
         );
         assert!(text.contains("--expert-source mapped"));
         assert!(!text.contains("{FD}"));
+    }
+
+    #[test]
+    fn the_gguf_ple_profile_passes_no_archive_and_loads_the_native_mtp_profile() {
+        let c = config("rtx5090-32g-gguf-ple");
+        assert_eq!(c.kar_arg(), KarArg::None);
+        assert_eq!(c.mtp_profile(), "qwen4exp-native-mtp-v1");
+        let args = c.engine_args(c.kar_arg());
+        let text = flat(&args);
+        assert!(
+            !text.contains("--kar") && !text.contains("{FD}"),
+            "{text}"
+        );
+        // the seven fixed pairs stay first and the rest follows without a gap
+        assert_eq!(args[12], "--context-tokens");
+        assert_eq!(args[14], "--mtp-pack", "{text}");
+        assert!(text.contains("--backend-mode original --expert-source resident"), "{text}");
+        assert_eq!(
+            c.strata_json()["runtime"]["mode"]["profile_id"],
+            "qwen4exp-native-mtp-v1"
+        );
+        let verify = flat(&c.verify_args(true));
+        assert!(!verify.contains("--kar"), "{verify}");
+        assert_eq!(
+            c.engine_environment().get("LELEKA_PLE_DIRECT").map(String::as_str),
+            Some("0")
+        );
+    }
+
+    #[test]
+    fn every_other_profile_keeps_its_archive_arguments_and_profile_id() {
+        for name in ["rtx5090-32g", "rtx5090-32g-file", "rtx3080-16g"] {
+            let c = config(name);
+            assert_eq!(c.mtp_profile(), "qwen4exp-kar-ple-mtp-v1", "{name}");
+            let text = flat(&c.engine_args(c.kar_arg()));
+            assert!(
+                text.contains("--kar-archive-") && text.contains("--kar-provenance"),
+                "{name}: {text}"
+            );
+            assert!(!c.engine_environment().contains_key("LELEKA_PLE_DIRECT"), "{name}");
+        }
     }
 
     fn config_of(profile: &str) -> RunConfig {

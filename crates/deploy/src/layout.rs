@@ -40,6 +40,8 @@ pub const MTP_FILES: [&str; 4] = ["dense.bin", "dense.txt", "draft_vocab.bin", "
 pub const MANIFEST: &str = "qwen-iq3-s";
 pub const MODEL_ID: &str = "qwen-iq3";
 pub const MTP_PROFILE: &str = "qwen4exp-kar-ple-mtp-v1";
+/// The typed load of `kar_source: none` (experimental): the same MTP stack with the PLE rows read from the GGUF shard.
+pub const NATIVE_MTP_PROFILE: &str = "qwen4exp-native-mtp-v1";
 /// Digest of the pinned IQ3_S shard pair (`crates/leleka-runtime/src/backend.rs` `MODEL_DIGEST`).
 pub const MODEL_DIGEST: &str =
     "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";

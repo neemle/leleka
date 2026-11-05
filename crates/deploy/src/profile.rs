@@ -30,7 +30,7 @@ pub fn archive_sha256() -> [u8; 32] {
 /// Bytes of the two pinned IQ3_S GGUF shards.
 pub const SHARD_BYTES: [u64; 2] = [54_817_524_224, 28_800_138_432];
 
-pub const BUILTIN: [(&str, &str); 3] = [
+pub const BUILTIN: [(&str, &str); 4] = [
     (
         "rtx5090-32g",
         include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g.json"),
@@ -39,6 +39,11 @@ pub const BUILTIN: [(&str, &str); 3] = [
     (
         "rtx5090-32g-file",
         include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-file.json"),
+    ),
+    // Experimental A/B variant of the server profile without the KAR archive (the PLE rows come from GGUF shard 1): never auto-selected.
+    (
+        "rtx5090-32g-gguf-ple",
+        include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-gguf-ple.json"),
     ),
     (
         "rtx3080-16g",
@@ -56,6 +61,9 @@ pub enum KarSource {
     Memfd,
     /// An ordinary read-only file (`--kar-archive-file`): only the pages that are read pass through the file cache.
     File,
+    /// EXPERIMENTAL (`rtx5090-32g-gguf-ple`): no KAR archive at all. The engine reads the per-layer n-gram (PLE) rows from the GGUF shard
+    /// itself (`qwen4exp-native-mtp-v1`, the exact PLE of the Original); the archive is neither required, checked nor passed.
+    None,
 }
 
 impl KarSource {
@@ -63,6 +71,7 @@ impl KarSource {
         match self {
             KarSource::Memfd => "memfd",
             KarSource::File => "file",
+            KarSource::None => "none",
         }
     }
 }
@@ -365,7 +374,7 @@ impl Profile {
     /// Host RAM the sealed memfd holds for the life of the service (0 for a file-backed archive).
     pub fn memfd_bytes(&self) -> u64 {
         match (self.kar_source, self.memfd_extents) {
-            (KarSource::File, _) => 0,
+            (KarSource::File | KarSource::None, _) => 0,
             (KarSource::Memfd, MemfdExtents::Full) => ARCHIVE_BYTES,
             (KarSource::Memfd, MemfdExtents::PleOnly) => SPARSE_MEMFD_BYTES_ESTIMATE,
         }
@@ -472,16 +481,17 @@ impl Profile {
         self.memory.validate()?;
         for (key, value) in &self.engine_env {
             // LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md), LELEKA_SM120_* the compute-capability-12 kernel switches
-            // (docs/experiments/draft-round-5090.md); every other switch is a serve-stack one
+            // (docs/experiments/draft-round-5090.md), LELEKA_PLE_* the GGUF PLE row reader (`kar_source: none`); every other switch is a serve-stack one
             if !(key.starts_with("LELEKA_ORIGINAL_SERVE_")
                 || key.starts_with("LELEKA_SM120_")
+                || key.starts_with("LELEKA_PLE_")
                 || key == "LELEKA_CHAIN")
                 || !key
                     .bytes()
                     .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
             {
                 return Err(format!(
-                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_* or LELEKA_SM120_* name (or LELEKA_CHAIN)"
+                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_*, LELEKA_SM120_* or LELEKA_PLE_* name (or LELEKA_CHAIN)"
                 ));
             }
             if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
@@ -561,7 +571,7 @@ mod tests {
         for profile in Profile::builtins() {
             profile.validate().unwrap();
         }
-        assert_eq!(Profile::builtins().len(), 3);
+        assert_eq!(Profile::builtins().len(), 4);
     }
 
     #[test]
@@ -635,6 +645,48 @@ mod tests {
             resolve(Some("rtx5090-32g-file"), None).unwrap().kar_source,
             KarSource::File
         );
+    }
+
+    #[test]
+    fn the_gguf_ple_variant_differs_from_the_server_profile_only_in_the_ple_source() {
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        let ggufp = Profile::builtin("rtx5090-32g-gguf-ple").unwrap();
+        ggufp.validate().unwrap();
+        assert_eq!(ggufp.kar_source, KarSource::None);
+        assert_eq!(ggufp.memfd_bytes(), 0);
+        assert_eq!(KarSource::None.as_str(), "none");
+        for (name, same) in [
+            ("gpu_budget_bytes", server.gpu_budget_bytes == ggufp.gpu_budget_bytes),
+            ("context_tokens", server.context_tokens == ggufp.context_tokens),
+            ("prefill_capacity", server.prefill_capacity == ggufp.prefill_capacity),
+            ("spec_min_p", server.spec_min_p == ggufp.spec_min_p),
+            ("expert_profile", server.expert_profile == ggufp.expert_profile),
+            ("expert_source", server.expert_source == ggufp.expert_source),
+            ("prefix_cache_mib", server.memory.prefix_cache_mib == ggufp.memory.prefix_cache_mib),
+            ("prefix_cache_tail", server.memory.prefix_cache_tail == ggufp.memory.prefix_cache_tail),
+            ("prefix_cache_block", server.memory.prefix_cache_block == ggufp.memory.prefix_cache_block),
+        ] {
+            assert!(same, "{name} must match rtx5090-32g");
+        }
+        // the engine switches are the server's plus the page-cache form of the PLE reader
+        let mut expected = server.engine_env.clone();
+        expected.insert("LELEKA_PLE_DIRECT".into(), "0".into());
+        assert_eq!(ggufp.engine_env, expected);
+        // experimental: never auto-selected
+        assert!(!ggufp.matches(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)));
+        assert_eq!(
+            resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607))).unwrap().name,
+            "rtx5090-32g"
+        );
+        // only the PLE reader family is let through next to the serve-stack switches
+        let mut bad = ggufp.clone();
+        bad.engine_env.insert("LELEKA_PLEX".into(), "1".into());
+        assert!(bad.validate().is_err());
+        let mut json: serde_json::Value = serde_json::to_value(&ggufp).unwrap();
+        assert_eq!(json["kar_source"], "none");
+        json["kar_source"] = "memfd".into();
+        let back: Profile = serde_json::from_value(json).unwrap();
+        assert_eq!(back.kar_source, KarSource::Memfd);
     }
 
     #[test]

@@ -248,7 +248,8 @@ pub fn compute(
         }
         // The sealed memfd holds the whole archive; a file-backed archive with a resident expert bank (rtx5090-32g-file) holds only the bank and
         // the engine's pins, its archive pages are page cache that the kernel gives back. The mapped file form (laptop) is already the low tier.
-        let resident_file = profile.kar_source == KarSource::File
+        // `kar_source: none` has no archive at all (the PLE table is read from the shard through the page cache): the same footprint.
+        let resident_file = matches!(profile.kar_source, KarSource::File | KarSource::None)
             && profile.expert_source == ExpertSource::Resident;
         if profile.kar_source == KarSource::Memfd || resident_file {
             let engine = if profile.expert_source == ExpertSource::Resident {
