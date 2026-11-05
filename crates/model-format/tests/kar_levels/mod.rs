@@ -52,7 +52,7 @@ fn record(
 /// (name, dims, group, planes stored, dial min, dial max)
 type Spec<'a> = (&'a str, &'a [u64], u32, u8, u8, u8);
 
-fn archive(sha: u8, specs: &[Spec]) -> ArchiveView {
+pub(super) fn archive(sha: u8, specs: &[Spec]) -> ArchiveView {
     let mut offset = 1024u64;
     let mut records = Vec::new();
     for (name, dims, group, stored, min, max) in specs {
@@ -63,11 +63,11 @@ fn archive(sha: u8, specs: &[Spec]) -> ArchiveView {
     ArchiveView::from_records([sha; 32], offset, records).unwrap()
 }
 
-fn uniform(level: u8) -> ClassLevels {
+pub(super) fn uniform(level: u8) -> ClassLevels {
     ClassLevels::uniform(level).unwrap()
 }
 
-const EXPERT: &str = "blk.3.ffn_gate_exps.weight";
+pub(super) const EXPERT: &str = "blk.3.ffn_gate_exps.weight";
 
 #[test]
 fn tensor_classes_follow_gguf_name_suffixes() {
@@ -417,7 +417,7 @@ fn image_for(a: &ArchiveView, seed: u64) -> Vec<u8> {
 
 /// Random bytes with every f16 scale and book entry made finite, so the
 /// image is a decodable archive body for the records of `a`.
-fn finite_image(a: &ArchiveView, seed: u64) -> Vec<u8> {
+pub(super) fn finite_image(a: &ArchiveView, seed: u64) -> Vec<u8> {
     let mut image = image_for(a, seed);
     for r in a.records() {
         let scales = (r.scales_offset..r.scales_offset + r.scales_bytes).step_by(2);

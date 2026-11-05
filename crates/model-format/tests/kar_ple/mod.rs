@@ -54,7 +54,7 @@ fn payload_integrity(b: &mut [u8]) {
     put32(b, 448 + 108, oracle_crc(&b[1024..1280]));
     directory_digest(b);
 }
-fn tiny_archive() -> Vec<u8> {
+pub(super) fn tiny_archive() -> Vec<u8> {
     let mut b = vec![0u8; 1280];
     b[..8].copy_from_slice(b"KARCHIV2");
     for (at, v) in [(8, 2), (12, 0x04030201), (16, 256), (20, 192), (32, 2)] {

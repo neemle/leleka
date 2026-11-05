@@ -2,6 +2,12 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_model_format::weight_source::{
+    BackingKind, FileWeightSource, Verification, WeightIdentity,
+};
+
+#[cfg(test)]
+mod weight_source_tests;
 
 impl InheritedKarArchive {
     #[cfg(target_os = "linux")]
@@ -95,6 +101,29 @@ impl InheritedKarArchive {
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub fn open_read_only_file(_archive: &Path, _provenance: PathBuf) -> Result<Self, &'static str> {
         Err("KAR archive file requires Linux or Windows")
+    }
+
+    /// The admitted archive as a `WeightSource`: the descriptor is borrowed, so the 55 GB stay in the sealed memfd or
+    /// in the file and no second copy is made. Admission verified nothing yet (`load_pinned_inherited_archive` does),
+    /// so the identity says `Unverified`; the digest is the pinned one, or the pinned digest of the extents when the
+    /// memfd is sparse.
+    pub(crate) fn weight_source(&self) -> FileWeightSource<&File> {
+        let sha256 = self
+            .sparse
+            .as_ref()
+            .map_or(ARCHIVE_DIGEST, |sparse| sparse.extents_sha256);
+        let backing = if self.file_backed {
+            BackingKind::File
+        } else {
+            BackingKind::SealedMemfd
+        };
+        let identity = WeightIdentity {
+            sha256,
+            bytes: PINNED_ARCHIVE_BYTES,
+            verification: Verification::Unverified,
+            backing,
+        };
+        FileWeightSource::new(&self.archive, identity)
     }
 
     /// The admitted archive handle, for the memory governor's mapping (it is never read through it: the governor maps the

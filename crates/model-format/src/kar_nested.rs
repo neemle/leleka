@@ -7,6 +7,9 @@
 //! the identical rules. No payload bytes are read here.
 
 use super::{KarError, KarInspection, RECORD_BYTES, round_up, u16_at, u32_at, u64_at};
+use crate::weight_source::{
+    BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded,
+};
 
 /// Nesting order stored in directory byte 45. Only top-down is decodable by
 /// the CPU oracle and the CUDA path; bottom-up is legal in the container.
@@ -241,3 +244,33 @@ impl KarInspection {
         Ok(())
     }
 }
+
+/// The archive's open descriptor as a port source. Inspection checks structure and CRCs, not the archive digest, so the
+/// identity carries no digest and says `Unverified`; the pin lives with the verifier that holds the descriptor.
+impl WeightSource for KarInspection {
+    fn identity(&self) -> WeightIdentity {
+        WeightIdentity {
+            sha256: [0; 32],
+            bytes: self.summary.archive_bytes,
+            verification: Verification::Unverified,
+            backing: BackingKind::File,
+        }
+    }
+
+    fn region(&self, range: std::ops::Range<u64>) -> Result<Region<'_>, WeightError> {
+        bounded(&range, self.summary.archive_bytes)?;
+        Ok(Region::Positional {
+            file: &self.file,
+            offset: range.start,
+            len: range.end - range.start,
+        })
+    }
+
+    fn live_len(&self) -> Result<u64, WeightError> {
+        Ok(self.file.metadata()?.len())
+    }
+}
+
+#[cfg(test)]
+#[path = "weight_source/kar_inspection_tests.rs"]
+mod weight_source_tests;

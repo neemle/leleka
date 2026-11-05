@@ -3,6 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// `VerifiedGgufFile` as a `WeightSource` (private fields: the impl must live below `gguf`).
+mod port;
+
 
 impl VerifiedGgufFile {
     /// Verify `sha256:<64 hex digits>` and strictly index the same opened file.
