@@ -97,7 +97,7 @@
   "crates/leleka-runtime/src/qwen_forward/mtp_decoder_batch_gpu/check_loaded_fn.rs": 454,
   "crates/leleka-runtime/src/qwen_forward/original_serve_engine/tests.rs": 668,
   "crates/leleka-runtime/src/qwen_forward/original_serve_prefix/tests.rs": 674,
-  "crates/leleka-runtime/src/qwen_forward/original_spec_controller/tests.rs": 813,
+  "crates/leleka-runtime/src/qwen_forward/original_spec_controller/tests.rs": 815,
   "crates/leleka-runtime/src/qwen_forward/session/tests.rs": 538,
   "crates/model-format/src/gguf.rs": 1099,
   "crates/model-format/src/ple_reader/tests.rs": 750,

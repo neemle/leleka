@@ -1,0 +1,33 @@
+apply_pending
+verify
+begin_adaptation
+commit
+replay
+seed
+chain
+drain_draft
+join_adaptation
+drain_verified
+apply_pending
+verify
+begin_adaptation
+commit
+replay
+seed
+chain
+drain_draft
+join_adaptation
+drain_verified
+apply_pending
+verify
+begin_adaptation
+commit
+replay
+seed
+drain_draft
+join_adaptation
+drain_verified
+wait_commit
+plan rows=1 min_p=0
+max_end=14
+output=[752, 770, 860, 313, 569, 852, 273]

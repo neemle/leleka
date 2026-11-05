@@ -3,6 +3,8 @@
 use super::*;
 use super::super::original_spec_draft::{DraftPick,OriginalFirstDraftEngine};
 
+mod golden;
+
 const VOCAB:u32=1000;
 /// The fake target model: greedy continuation depends only on the last token.
 fn next(x:i32)->i32 {(x*5+1)%997}
