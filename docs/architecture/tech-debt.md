@@ -149,3 +149,103 @@ touched that were already over the limits and are not made worse: `Governor::wit
 Follow-ups: thread one clock and one memory handle through the engine core when it is extracted (S19), after which
 `StackConfig::clock` and `LoadEnv::clock` become the generic parameter of the stack; a settings crate for the
 environment caches above; `RECONFIGURING` and `INSTANCE` with a spawner object.
+
+## Request lifecycle seams and the FakeDevice (STRA-338 S15)
+
+**What was found.** The engine already has a device seam at every granularity the lifecycle needs, each a trait that
+the real CUDA path implements and that production code is generic over (no `dyn` per round, chunk or token):
+
+| Granularity | Trait (file) | Real implementer | Driven by (production code) |
+| --- | --- | --- | --- |
+| request | `RequestOwners` (`original_serve_request.rs`): `is_fresh`, `reset`, `resume`, `prefill`, `decode`, `finish` | `OriginalServeStack` | `run_request`: admission, cancel, resume or reset, finish |
+| request layer | `ServeDevice` (same file, new in S15): `serve`, `reused_tokens`, `last_timing`, `expert_tier_stats` | `OriginalServeStack` (delegates to its inherent methods) | `generate` of the Original serve loop: events, usage, deadline, telemetry |
+| prefix cache | `PrefixDevice` (`original_serve_prefix.rs`): `position`, `park_*`, `import`, `restore_draft` | `OriginalServeStack` | `PrefixServe`, `PromptPlan` |
+| verify round | `OriginalServePort` (`original_serve_engine.rs`): `run_window`, `commit_window`, `draft_committed`, checkpoints | `NativeServePort` | `OriginalServeEngine`, `OriginalSpecController`, `serve_request` |
+
+S15 added only `ServeDevice`: `generate` took `&mut OriginalServeStack` and now takes `&mut impl ServeDevice`; the four
+calls it makes (one per request) go through the trait, the stack's methods are the same functions called by the same
+code. `serve` is generic over the two closures (no `dyn` was added). The runner module is `pub(super)` so the tests can
+call `generate`. Nothing in the hot decode loop, the kernels, the launch order, the log text or the environment reads
+changed, so the production path is the same code as before (checked: the lib test ids and the warning count are
+unchanged, see below; no GPU run was possible).
+
+**Decision: the CUDA path was not moved onto a new trait.** It is already on the four above. What stays concrete is the
+glue between them, `prefill_actions` and `decode_phase` of `OriginalServeStack`, because both hold CUDA owners
+(`executor`, `session`, the verifier assembly with its fallback, the expert tier lend/refill/seed). Making that glue
+generic touches the decode phase (engine construction, `settle_state`, tail checkpoint) and the prefill phase (tier
+hooks), which is the S19 step and needs the GPU identity and A/B gates. So the test device mirrors the glue instead
+of sharing it (see "What the fake mirrors").
+
+**FakeDevice** (`qwen_forward/original_serve_stack/lifecycle_fake*.rs`, `cfg(test)`):
+
+- `FakeDevice` implements `OriginalServePort` and `PrefixDevice` over one scripted state: a positional buffer of one
+  token per cell, a digest of the tokens read in order (the recurrent state), the committed branch, an asynchronous
+  commit published by `wait_commit`, and a log of what the lifecycle asked of it.
+- The model is a fixed permutation of the printable ASCII range (`model`), so the text of any request is known whatever
+  the acceptance pattern. `Script` says how long a chunk and a round take on a `ManualClock`, how many drafted tokens
+  each draft call gets accepted (`accept`, the last entry repeats), and where one chunk or one round fails or the client
+  cancels (`fail_chunk`, `fail_round`, `cancel_in_round`; each fires once).
+- `FakeStack` implements `RequestOwners` and `ServeDevice` over it, with the prefix cache on a 256-token grid when asked.
+- Tests (`backend/lifecycle_tests.rs`, `lifecycle_tests/ends.rs`, `lifecycle_tests/prefix.rs`) drive the real
+  `generate` and `run_request`, `PromptPlan`, `PrefixServe`, `OriginalServeEngine`, `OriginalSpecController` and
+  `serve_request`: normal completion and the order of resume, prefill, rounds and finish; the length limit at exactly
+  `max_new` for three acceptance patterns; an EOS inside a round (counted, no text); partial acceptance (the committed
+  rows per round `1, 3, 1, 2, 4` for the script `2, 0, 1, 3`, windows of 1 then 4 rows, text unchanged); client cancel
+  in a decode round, then the next request after a reset; the 24 h deadline expiring between rounds and between
+  prompt chunks (a `ManualClock`, no sleep); a device error mid-prefill and mid-round (both checkpoints restored, the
+  next request served); a request refused by admission and one cancelled before the first owner call (no owner touched);
+  `prefill_ms` and `decode_ms` and the number of rounds against the clock; a prefix hit (deepest grid point, reuse of
+  512 tokens, the cells written back after another session, the resumed read ending in the full read's digest); a
+  cancelled request keeping the checkpoints and a failed one dropping them.
+
+**What the fake mirrors, and what it does not cover** (the list S19 and S20 work from):
+
+| Gap | Where | Removed by |
+| --- | --- | --- |
+| `FakeStack::read_prompt`/`serve_rounds` repeat the plan, cancel, chunk and prefix bookkeeping of `prefill_actions` and the engine/controller/serve-loop part of `decode_phase` | `lifecycle_fake/stack.rs` (about 100 lines) | S19, below |
+| text stop sequences | the gateway, not the engine: the engine stops on the EOS ids, `max_new` and the context | gateway track |
+| `TailMode::Reply` (`after_decode`), the conversation cache (`ResumeDevice`), the lend/refill/seed hooks of the expert tier | fake has no decoded cells, no `ServeConversation`, no tier | S19 hooks below |
+| NaN guard retry, adaptive window, the `broken` poison of the stack | `Script` has no non-finite output, `FakeStack` has no `mark_broken` | `Script::nonfinite_round`, then the stack's `broken` once the owners are behind a trait |
+| telemetry and the `PREVIOUS_TIER` static written by `generate` | process-wide, tests assert nothing on them | S19: pass a request sink to `generate` |
+| `generate` (about 140 lines), `OriginalServeStack::open` | unchanged | S19 |
+
+**S19 design: one generic lifecycle for the stack and the fake.** Move the glue out of `OriginalServeStack` into
+`qwen_forward/original_serve_lifecycle.rs`, generic over the device (monomorphised, called once per request or per
+chunk, never per token):
+
+```rust
+/// Condition prompt[resume..n-1] into the session, one chunk per action (prefill_actions without the CUDA setup).
+pub(crate) trait PromptDevice: PrefixDevice {
+    fn position(&self) -> Result<u64>;                 // session.target_origin()?.next_position()
+    fn read_chunk(&mut self, prompt: &[i32], first: usize, count: usize, cancel: &mut impl FnMut() -> bool) -> Result<()>;
+    fn after_action(&mut self, prompt: &[i32], action: &PromptAction);   // conversation cache hook
+}
+pub(crate) fn read_prompt<D: PromptDevice>(
+    dev: &mut D, prefix: Option<&mut PrefixServe<D::State, D::Block>>, plan: PromptPlan<'_>, prompt: &[i32],
+    cancel: &mut impl FnMut() -> bool,
+) -> Result<(), SpecError>;
+
+/// Open the decode side for one request and close it again (decode_phase: assemble ... settle_state/disassemble).
+pub(crate) trait DecodeDevice {
+    type Port: OriginalServePort;
+    fn open(&mut self, request: &ServeRequest) -> Result<Self::Port, SpecError>;
+    fn close(&mut self, port: Self::Port, result: &Result<ServeOutcome, SpecError>, want_tail: bool);
+}
+pub(crate) fn decode_request<D: DecodeDevice>(
+    dev: &mut D, controller: &mut OriginalSpecController, settings: &OriginalServeSettings, request: &ServeRequest,
+    emit: &mut impl FnMut(&[i32]) -> Result<()>, cancel: &mut impl FnMut() -> bool, clock_ms: impl FnMut() -> f64,
+) -> Result<ServeOutcome, SpecError>;   // OriginalServeEngine::new(port, ..), set_min_p, serve_request, close
+```
+
+`OriginalServeStack::prefill_actions` and `decode_phase` become thin wrappers that build the plan options, call the two
+functions and keep the tier lend/refill/seed, the verifier assembly and `settle_state` in `open`/`close`; `FakeStack`
+calls the same two functions with the `FakeDevice` and the 100 mirrored lines go. The serve loop itself
+(`serve_request`) and `OriginalServePort` are untouched, so the per-round path keeps its shape. Gates for that step:
+GPU identity (greedy output and tensor values against the baseline) and a paired A/B on the 5090 before it is merged.
+
+Checked for S15 (WSL, no GPU): `leleka-runtime` lib test ids 767 -> 781 (14 added, none missing; the two known failures
+`failed_cleanup_or_replaced_inode_never_deletes_unowned_file` and `frozen_same_fd_hash_owner_and_source_independence`
+fail on both sides); `cargo check --all-targets -p leleka-runtime -p leleka-deploy` warnings unchanged (243 lines
+starting with `warning`); clippy on `leleka-runtime --all-targets` gives the same warning set as the S14 tip and none in
+the new files; the architecture gate reports 0 errors and no ratchet moved (`dyn-trait` stays at 68: `ServeDevice::serve`
+is generic over the closures). Functions touched and already over the limits, not made worse: `generate` (about 140 lines).

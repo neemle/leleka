@@ -33,7 +33,7 @@ use super::{
     original_serve_profile as profile,
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_seed::{self, SeedReport},
-    original_serve_request::{run_request, RequestOwners, ServeError, ServeRequest},
+    original_serve_request::{run_request, RequestOwners, ServeDevice, ServeError, ServeRequest},
     original_serve_verifier::{
         assemble, assemble_with_window_fallback, disassemble, seed_ple_history, AssembleFailure, DecodeResources, ServeFailure, VerifyWeights,
         PLE_HISTORY_BYTES,
@@ -260,6 +260,9 @@ static DBG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::ne
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod lifecycle_fake;
 
 mod impl_default_for_ttftmarks;
 #[allow(unused_imports)]

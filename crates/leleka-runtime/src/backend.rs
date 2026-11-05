@@ -121,6 +121,8 @@ use errors::*;
 #[cfg(test)]
 mod clock_tests;
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

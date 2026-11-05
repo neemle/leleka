@@ -134,6 +134,23 @@ pub(in crate::qwen_forward) trait RequestOwners {
     fn finish(&mut self, _ended: Result<(), ServeError>) {}
 }
 
+/// What the request layer above a stack (`generate` of the Original serve loop) needs from it, once per request. The
+/// production device is `OriginalServeStack`; the lifecycle tests drive the same layer over a scripted one. Generic and
+/// statically dispatched: nothing here runs per token, per round or per chunk.
+pub(crate) trait ServeDevice {
+    /// One request: admission, reset or resume, prompt, decode (`run_request`).
+    fn serve<E, C>(&mut self, request: &ServeRequest, emit: &mut E, cancel: &mut C) -> Result<ServeOutcome, ServeError>
+    where
+        E: FnMut(&[i32]) -> Result<(), Error>,
+        C: FnMut() -> bool;
+    /// Prompt tokens the last request did not read again.
+    fn reused_tokens(&self) -> usize;
+    /// Milliseconds of the last request's prompt phase and decode phase.
+    fn last_timing(&self) -> (f64, f64);
+    /// The expert tier's counters, `None` without a tier.
+    fn expert_tier_stats(&self) -> Option<super::original_serve_residency::ResidencyStats>;
+}
+
 fn classify(error: SpecError) -> ServeError {
     match error {
         SpecError::Cancelled => ServeError::Cancelled,
