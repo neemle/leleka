@@ -72,8 +72,7 @@ fn iq4_stream_spans_chunks_with_exact_c_parity_and_source_offsets() {
                 raw,
                 &source[prefix + consumed..prefix + consumed + raw.len()]
             );
-            let mut reference =
-                vec![0.0; raw.len() / iq4_nl::BLOCK_BYTES * iq4_nl::BLOCK_ELEMENTS];
+            let mut reference = vec![0.0; raw.len() / iq4_nl::BLOCK_BYTES * iq4_nl::BLOCK_ELEMENTS];
             ggml_bridge::decode_into(20, raw, &mut reference).unwrap();
             let reference_bytes: Vec<u8> = reference
                 .iter()
@@ -568,8 +567,7 @@ fn q6_q2_streams_preserve_bounded_c_bytes_offsets_receipts_and_failure_semantics
                 *byte = (number * 17 + position * 29) as u8;
             }
             let header = if kind == 14 { 208 } else { 0 };
-            block[header..header + 2]
-                .copy_from_slice(&edges[number % edges.len()].to_le_bytes());
+            block[header..header + 2].copy_from_slice(&edges[number % edges.len()].to_le_bytes());
             source.extend_from_slice(&block);
         }
         let requested = blocks * bytes;
@@ -714,24 +712,21 @@ fn q6_q2_streams_preserve_nonfinite_headers_and_zero_factors() {
                 let mut oracle = vec![0.0; elements as usize];
                 ggml_bridge::decode_into(kind, &block, &mut oracle).unwrap();
                 let mut calls = 0;
-                let receipt =
-                    visit(&mut Cursor::new(&block), 0, kind, bytes, |raw, derived| {
-                        assert_eq!(raw, block);
-                        assert_eq!(derived.len(), elements as usize * 4);
-                        for (actual, reference) in
-                            derived.as_chunks::<4>().0.iter().zip(&oracle)
-                        {
-                            let actual = f32::from_le_bytes(*actual);
-                            if reference.is_nan() {
-                                assert!(actual.is_nan());
-                            } else {
-                                assert_eq!(actual.to_bits(), reference.to_bits());
-                            }
+                let receipt = visit(&mut Cursor::new(&block), 0, kind, bytes, |raw, derived| {
+                    assert_eq!(raw, block);
+                    assert_eq!(derived.len(), elements as usize * 4);
+                    for (actual, reference) in derived.as_chunks::<4>().0.iter().zip(&oracle) {
+                        let actual = f32::from_le_bytes(*actual);
+                        if reference.is_nan() {
+                            assert!(actual.is_nan());
+                        } else {
+                            assert_eq!(actual.to_bits(), reference.to_bits());
                         }
-                        calls += 1;
-                        Ok(())
-                    })
-                    .unwrap();
+                    }
+                    calls += 1;
+                    Ok(())
+                })
+                .unwrap();
                 assert_eq!(calls, 1);
                 assert_eq!(receipt, elements * 4);
             }
@@ -756,8 +751,7 @@ fn iq2s_iq3xxs_streams_preserve_bounded_c_bytes_offsets_receipts_and_failure_sem
                 *byte = (number * 17 + position * 29) as u8;
             }
             let header = 0;
-            block[header..header + 2]
-                .copy_from_slice(&edges[number % edges.len()].to_le_bytes());
+            block[header..header + 2].copy_from_slice(&edges[number % edges.len()].to_le_bytes());
             source.extend_from_slice(&block);
         }
         let requested = blocks * bytes;
@@ -892,23 +886,21 @@ fn iq2s_iq3xxs_streams_preserve_nonfinite_signed_zero_and_zero_packed_fields() {
                 let mut oracle = vec![0.0; elements as usize];
                 ggml_bridge::decode_into(kind, &block, &mut oracle).unwrap();
                 let mut calls = 0;
-                let receipt =
-                    visit(&mut Cursor::new(&block), 0, kind, bytes, |raw, derived| {
-                        assert_eq!(raw, block);
-                        assert_eq!(derived.len(), elements as usize * 4);
-                        for (actual, expected) in derived.as_chunks::<4>().0.iter().zip(&oracle)
-                        {
-                            let actual = f32::from_le_bytes(*actual);
-                            if expected.is_nan() {
-                                assert!(actual.is_nan());
-                            } else {
-                                assert_eq!(actual.to_bits(), expected.to_bits());
-                            }
+                let receipt = visit(&mut Cursor::new(&block), 0, kind, bytes, |raw, derived| {
+                    assert_eq!(raw, block);
+                    assert_eq!(derived.len(), elements as usize * 4);
+                    for (actual, expected) in derived.as_chunks::<4>().0.iter().zip(&oracle) {
+                        let actual = f32::from_le_bytes(*actual);
+                        if expected.is_nan() {
+                            assert!(actual.is_nan());
+                        } else {
+                            assert_eq!(actual.to_bits(), expected.to_bits());
                         }
-                        calls += 1;
-                        Ok(())
-                    })
-                    .unwrap();
+                    }
+                    calls += 1;
+                    Ok(())
+                })
+                .unwrap();
                 assert_eq!(calls, 1);
                 assert_eq!(receipt, elements * 4);
             }

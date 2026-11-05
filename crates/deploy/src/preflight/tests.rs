@@ -87,9 +87,7 @@ fn the_expert_tier_is_always_reported_on_or_off() {
     };
     let report = report_for(Some(ExpertProfileState::Valid));
     assert_eq!(level_of(&report, "expert-profile"), Level::Pass);
-    assert!(
-        report.render().contains("ON:") && report.render().contains("8f59b4aa...388975baf")
-    );
+    assert!(report.render().contains("ON:") && report.render().contains("8f59b4aa...388975baf"));
     for (state, needle) in [
         (ExpertProfileState::Absent, "OFF until installed"),
         (

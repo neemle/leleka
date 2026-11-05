@@ -49,8 +49,7 @@ fn mtp_pack_root_is_found_in_a_subdirectory() {
 #[ignore = "network"]
 fn provisions_the_pinned_table_from_upstream() {
     use crate::expert_profile::{
-        FileState, Outcome, PINNED_BYTES, PINNED_SHA256, Request, SOURCES, file_state,
-        provision,
+        FileState, Outcome, PINNED_BYTES, PINNED_SHA256, Request, SOURCES, file_state, provision,
     };
     let dir = temp("live");
     let dest = dir.join("data").join("expert-profile.bin");

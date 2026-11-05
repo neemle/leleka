@@ -76,7 +76,12 @@ fn tool_results_preserve_errors_empty_content_and_success_bytes() {
         json!({}),
         json!([{"type":"image","source":{}}]),
     ] {
-        assert!(make(json!({"type":"tool_result","tool_use_id":"call","content":content,"is_error":true})).is_err());
+        assert!(
+            make(
+                json!({"type":"tool_result","tool_use_id":"call","content":content,"is_error":true})
+            )
+            .is_err()
+        );
     }
     for flag in [json!("true"), json!(1), json!({})] {
         assert!(

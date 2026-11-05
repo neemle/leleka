@@ -140,9 +140,7 @@ fn a_dead_engine_ends_the_stream_without_a_terminal_event() {
 #[test]
 fn a_responder_sees_the_request_and_dropping_the_stream_stops_the_script() {
     let (mut engine, handle, model) = loaded();
-    handle.respond_with(|request| {
-        Script::stop_with(&[request.prompt.as_str()], Usage::default())
-    });
+    handle.respond_with(|request| Script::stop_with(&[request.prompt.as_str()], Usage::default()));
     let mut stream = engine.start_generation(&model, request("r1")).unwrap();
     let (events, _) = drain(&mut stream);
     assert_eq!(events[0], GenerationEvent::TextDelta { text: "p".into() });

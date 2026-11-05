@@ -54,10 +54,8 @@ fn explicit_distinct_profiles_and_strict_catalog() {
 }
 #[test]
 fn selection_refuses_ambiguous_or_unsettled_manager_state() {
-    let running =
-        json!({"manager":{"main_pid":42,"active_state":"active","sub_state":"running"}});
-    let stopped =
-        json!({"manager":{"main_pid":0,"active_state":"inactive","sub_state":"dead"}});
+    let running = json!({"manager":{"main_pid":42,"active_state":"active","sub_state":"running"}});
+    let stopped = json!({"manager":{"main_pid":0,"active_state":"inactive","sub_state":"dead"}});
     assert_eq!(
         select_active(&[("a".into(), stopped.clone())]).unwrap(),
         None
@@ -96,8 +94,7 @@ fn durable_phases_lock_and_private_inputs_fail_closed() {
     assert!(storage::Journal::open(&root, json!({"schema_version":1})).is_err());
     journal.phase("preparing").unwrap();
     let path = root.join("transaction.json");
-    let state: Value =
-        serde_json::from_slice(&storage::read(&path, true, 65536).unwrap()).unwrap();
+    let state: Value = serde_json::from_slice(&storage::read(&path, true, 65536).unwrap()).unwrap();
     assert_eq!(state["phase"], "preparing");
     journal.phase("rolled_back").unwrap();
     drop(journal);

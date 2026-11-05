@@ -12,7 +12,10 @@ fn record() -> Shared {
 #[test]
 fn the_request_is_captured_as_pretty_json_with_its_model_and_stream_flag() {
     let monitor = RequestMonitor::new(true);
-    let shared = monitor.begin("/v1/responses", br#"{"model":"qwen","stream":false,"text":{"format":{"type":"json_object"}},"input":"hi"}"#);
+    let shared = monitor.begin(
+        "/v1/responses",
+        br#"{"model":"qwen","stream":false,"text":{"format":{"type":"json_object"}},"input":"hi"}"#,
+    );
     let r = shared.lock().unwrap();
     assert_eq!(
         (r.model.clone(), r.stream, r.state),
@@ -53,9 +56,7 @@ fn chat_anthropic_and_responses_streams_are_read() {
     );
     r.absorb_event(&json!({"type": "response.completed", "response": {"usage": {"input_tokens": 3, "output_tokens": 4, "total_tokens": 7}}}));
     assert_eq!(r.usage.as_ref().unwrap()["total_tokens"], 7);
-    r.absorb_event(
-        &json!({"type": "response.failed", "response": {"error": {"message": "boom"}}}),
-    );
+    r.absorb_event(&json!({"type": "response.failed", "response": {"error": {"message": "boom"}}}));
     assert_eq!(r.error, Some(json!({"message": "boom"})));
     r.settle(None);
     assert_eq!(r.state, "error");

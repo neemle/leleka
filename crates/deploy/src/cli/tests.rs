@@ -74,9 +74,7 @@ fn logs_and_report_take_their_own_flags_and_the_locating_ones() {
     assert!(report.yes && report.last == 200 && report.out.as_deref() == Some("-"));
     assert!(parse_as(false, &["report", "--last", "9999"]).is_err());
     assert!(
-        USAGE.contains("leleka logs")
-            && USAGE.contains("leleka report")
-            && USAGE.contains("--yes")
+        USAGE.contains("leleka logs") && USAGE.contains("leleka report") && USAGE.contains("--yes")
     );
 }
 
@@ -326,8 +324,7 @@ fn reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags() {
 
 #[test]
 fn api_bind_is_explicit_and_only_for_the_api() {
-    let Command::Up(options) = parse_as(false, &["up", "--api-bind", "0.0.0.0"]).unwrap()
-    else {
+    let Command::Up(options) = parse_as(false, &["up", "--api-bind", "0.0.0.0"]).unwrap() else {
         panic!()
     };
     assert_eq!(options.ports.api, "0.0.0.0:8081");

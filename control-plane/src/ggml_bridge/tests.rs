@@ -490,8 +490,8 @@ fn pinned_ggml_q8_and_iq4xs_unaligned_batches_match_rust_bits() {
         (23, iq4_xs::BLOCK_BYTES, iq4_xs::BLOCK_ELEMENTS),
     ] {
         let scales = [
-            0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555,
-            0x3c00, 0xbc00, 0x7bff, 0xfbff,
+            0x0000, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3c00,
+            0xbc00, 0x7bff, 0xfbff,
         ];
         let mut storage = vec![0u8; scales.len() * block_bytes + 16];
         let start = storage.as_ptr().align_offset(16) + 1;
@@ -672,14 +672,13 @@ fn pinned_ggml_q4_q5_k_packed_fields_and_subscale_positions_match_rust_bits() {
 #[test]
 fn pinned_ggml_q4_q5_k_joint_finite_edges_and_exact_cancellation_match_rust_bits() {
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555,
-        0x3800, 0xb800, 0x3bff, 0xbbff, 0x3c00, 0xbc00, 0x3c01, 0xbc01, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
+        0xb800, 0x3bff, 0xbbff, 0x3c00, 0xbc00, 0x3c01, 0xbc01, 0x7bff, 0xfbff,
     ];
     for kind in [12, 13] {
         for (left, d) in edges.into_iter().enumerate() {
             for (right, dmin) in edges.into_iter().enumerate() {
-                let block =
-                    synthetic_k_block(kind, d, dmin, (left * 257 + right * 65_537) as u32);
+                let block = synthetic_k_block(kind, d, dmin, (left * 257 + right * 65_537) as u32);
                 assert_k_c_reference(kind, &block, true);
             }
         }
@@ -727,8 +726,7 @@ fn pinned_ggml_q4_q5_k_nonfinite_scale_roles_and_joint_edges_preserve_c_values()
         }
         for (left, d) in special.into_iter().enumerate() {
             for (right, dmin) in special.into_iter().enumerate() {
-                let block =
-                    synthetic_k_block(kind, d, dmin, (left * 257 + right * 65_537) as u32);
+                let block = synthetic_k_block(kind, d, dmin, (left * 257 + right * 65_537) as u32);
                 assert_k_c_reference(kind, &block, false);
             }
         }
@@ -739,8 +737,8 @@ fn pinned_ggml_q4_q5_k_nonfinite_scale_roles_and_joint_edges_preserve_c_values()
 fn pinned_ggml_q4_q5_k_aligned_unaligned_bulk_and_shape_contracts_match_rust() {
     use leleka_quant_core::{q4_k, q5_k};
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555,
-        0x3800, 0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
+        0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
     ];
     for (kind, block_bytes) in [(12, q4_k::BLOCK_BYTES), (13, q5_k::BLOCK_BYTES)] {
         for unaligned in [false, true] {
@@ -886,8 +884,7 @@ fn pinned_ggml_q6_signed_subscale_quant_pairs_cover_every_output_position() {
             let lane = position % 32;
             let low = block[half * 64 + (quadrant % 2) * 32 + lane];
             let high = block[128 + half * 32 + lane];
-            let code =
-                ((low >> ((quadrant / 2) * 4)) & 15) | (((high >> (quadrant * 2)) & 3) << 4);
+            let code = ((low >> ((quadrant / 2) * 4)) & 15) | (((high >> (quadrant * 2)) & 3) << 4);
             let scale = block[192 + half * 8 + quadrant * 2 + lane / 16];
             seen[usize::from(scale) * 64 + usize::from(code)] = true;
         }
@@ -967,8 +964,8 @@ fn pinned_ggml_q6_q2_all_nonfinite_headers_and_zero_factors_preserve_c_values() 
 #[test]
 fn pinned_ggml_q6_q2_aligned_unaligned_bulk_and_shape_sentinels_match() {
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555,
-        0x3800, 0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
+        0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
     ];
     for kind in [14, 42] {
         let (elements, bytes) = gguf::block_geometry(kind).unwrap();
@@ -1253,8 +1250,8 @@ fn pinned_ggml_iq2s_iq3xxs_all_nonfinite_headers_and_zero_fields_preserve_c_valu
 #[test]
 fn pinned_ggml_iq2s_iq3xxs_aligned_unaligned_bulk_and_shape_sentinels_match() {
     let edges = [
-        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555,
-        0x3800, 0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
+        0x0000u16, 0x8000, 0x0001, 0x8001, 0x03ff, 0x83ff, 0x0400, 0x8400, 0x3555, 0xb555, 0x3800,
+        0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
     ];
     for kind in [22, 18] {
         let bytes = if kind == 22 { 82 } else { 98 };
@@ -1279,9 +1276,7 @@ fn pinned_ggml_iq2s_iq3xxs_aligned_unaligned_bulk_and_shape_sentinels_match() {
                 (source.len(), outputs + 1),
             ] {
                 let mut output = vec![123.0; output_len];
-                assert!(
-                    rust_iq2s_iq3xxs_into(kind, &source[..input_len], &mut output).is_err()
-                );
+                assert!(rust_iq2s_iq3xxs_into(kind, &source[..input_len], &mut output).is_err());
                 assert!(output.iter().all(|value| *value == 123.0));
                 assert!(decode_into(kind, &source[..input_len], &mut output).is_err());
                 assert!(output.iter().all(|value| *value == 123.0));

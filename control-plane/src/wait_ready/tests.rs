@@ -17,7 +17,8 @@ async fn managed_readiness_requires_exact_numeric_pid_but_plain_wait_is_compatib
         Some(json!("123")),
         Some(json!(0)),
     ] {
-        let mut body = json!({"service":"strata-control", "model":"fixture", "ready":true, "worker":"ready"});
+        let mut body =
+            json!({"service":"strata-control", "model":"fixture", "ready":true, "worker":"ready"});
         if let Some(value) = reported.clone() {
             body["server_pid"] = value;
         }

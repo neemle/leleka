@@ -145,8 +145,7 @@ async fn metrics_expose_activity_without_changing_discovery() {
     let response = reqwest::get(url).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["content-type"], "application/json");
-    let body: serde_json::Value =
-        serde_json::from_str(&response.text().await.unwrap()).unwrap();
+    let body: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
     assert_eq!(body["active"], true);
     assert!(body["active_elapsed_ms"].is_u64());
     assert_eq!(body["generation"]["started"], 1);

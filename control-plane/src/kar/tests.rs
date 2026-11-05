@@ -169,8 +169,7 @@ fn inspects_a_raw_archive_and_rejects_corruption() {
 #[test]
 fn bounded_archive_range_decode_crosses_scale_and_plane_groups() {
     let weights = [-1.0f32, -0.25, 0.25, 1.0].repeat(24);
-    let encoded =
-        kar_codec::encode_with_boundaries(&weights, 32, &[-0.5, 0.0, 0.5], 2).unwrap();
+    let encoded = kar_codec::encode_with_boundaries(&weights, 32, &[-0.5, 0.0, 0.5], 2).unwrap();
     let book1 = [0xb800u16, 0x3800];
     let book2 = [0xba00u16, 0xb400, 0x3400, 0x3a00];
     let books: [&[u16]; 2] = [&book1, &book2];
@@ -199,8 +198,7 @@ fn bounded_archive_range_decode_crosses_scale_and_plane_groups() {
             planes: &planes,
         },
     }];
-    let path =
-        std::env::temp_dir().join(format!("strata-kar-range-{}.kar", std::process::id()));
+    let path = std::env::temp_dir().join(format!("strata-kar-range-{}.kar", std::process::id()));
     let _ = fs::remove_file(&path);
     kar_writer::write_archive(&path, &source, &tensor).unwrap();
     let full = decode_preview_tensor(&path, "expert", 2).unwrap();

@@ -37,8 +37,7 @@ fn an_undeclared_apply_patch_call_runs_through_the_declared_shell_tool() {
             arguments: json!({"cmd": format!("apply_patch <<'PATCH'\n{patch}\nPATCH")})
         }]
     );
-    let shell =
-        [json!({"name":"shell","parameters":{"properties":{"command":{"type":"array"}}}})];
+    let shell = [json!({"name":"shell","parameters":{"properties":{"command":{"type":"array"}}}})];
     assert_eq!(
         parse_complete(&output, &shell).unwrap(),
         vec![Segment::Call {
@@ -69,7 +68,8 @@ fn an_undeclared_apply_patch_call_runs_through_the_declared_shell_tool() {
 fn other_undeclared_functions_still_fail() {
     let exec =
         [json!({"name":"exec_command","parameters":{"properties":{"cmd":{"type":"string"}}}})];
-    let output = "<tool_call>\n<function=nope>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>";
+    let output =
+        "<tool_call>\n<function=nope>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>";
     assert!(
         parse_complete(output, &exec)
             .unwrap_err()
@@ -133,8 +133,7 @@ fn a_call_without_function_close_is_read_when_the_wrapper_closes_it() {
 #[test]
 fn a_value_that_quotes_a_malformed_tail_is_not_cut_when_the_real_close_exists() {
     // `</parameter>\n</tool_call>` inside the value is only a candidate end: a real `</parameter></function>` follows
-    let tools =
-        [json!({"name":"write","parameters":{"properties":{"content":{"type":"string"}}}})];
+    let tools = [json!({"name":"write","parameters":{"properties":{"content":{"type":"string"}}}})];
     let content =
         "a call that lost its closer ends like\n</parameter>\n</tool_call>\nand that is all";
     let text = format!(
@@ -151,8 +150,7 @@ fn a_value_that_quotes_a_malformed_tail_is_not_cut_when_the_real_close_exists() 
 #[test]
 fn a_missing_wrapper_close_is_confirmed_only_by_the_next_call_or_a_natural_end() {
     let tools = [json!({"name":"read","parameters":{"properties":{"path":{"type":"string"}}}})];
-    let open =
-        "<tool_call>\n<function=read>\n<parameter=path>\na.txt\n</parameter>\n</function>";
+    let open = "<tool_call>\n<function=read>\n<parameter=path>\na.txt\n</parameter>\n</function>";
     let whole = format!("{open}\n</tool_call>");
     let want = vec![("read".to_owned(), json!({"path":"a.txt"}))];
     assert_eq!(calls_of(parse_complete(&whole, &tools).unwrap()), want);
@@ -318,8 +316,7 @@ fn string_type_unions_preserve_raw_text_and_decode_declared_json_types() {
         (json!("string"), "\"x\"", json!("\"x\"")),
         (json!(["integer", "null"]), "12", json!(12)),
     ] {
-        let tools =
-            [json!({"name":"lookup","parameters":{"properties":{"value":{"type":types}}}})];
+        let tools = [json!({"name":"lookup","parameters":{"properties":{"value":{"type":types}}}})];
         let text = format!(
             "<tool_call><function=lookup><parameter=value>{raw}</parameter></function></tool_call>"
         );
@@ -346,9 +343,7 @@ fn string_type_unions_preserve_raw_text_and_decode_declared_json_types() {
 fn incomplete_or_undeclared_calls_are_never_published() {
     let tools = [json!({"name":"write","parameters":{"properties":{}}})];
     assert!(parse_complete("<tool_call><function=write><parameter=path>half", &tools).is_err());
-    assert!(
-        parse_complete("<tool_call><function=other></function></tool_call>", &tools).is_err()
-    );
+    assert!(parse_complete("<tool_call><function=other></function></tool_call>", &tools).is_err());
     assert!(parse_complete("<tool_call><function=write></function>", &tools).is_err());
 }
 
@@ -359,8 +354,7 @@ fn incremental_parser_holds_partial_markers_and_nested_tag_examples() {
     let output = format!(
         "First.\n\n<tool_call>\n<function=write>\n<parameter=content>\n{content}\n</parameter>\n</function>\n</tool_call>\nDone."
     );
-    let tools =
-        [json!({"name":"write","parameters":{"properties":{"content":{"type":"string"}}}})];
+    let tools = [json!({"name":"write","parameters":{"properties":{"content":{"type":"string"}}}})];
     let mut parser = Incremental::new(&tools);
     let mut segments = Vec::new();
     for ch in output.chars() {
@@ -610,8 +604,7 @@ fn a_bare_function_is_a_call_only_at_a_line_start_outside_code() {
 #[test]
 fn recovery_repairs_open_brackets_and_bare_strings_that_the_default_leaves_alone() {
     let tools = write_tools();
-    let stray =
-        "[{\"content\": \"a\", \"status\": \"pending\", \"in_progress\", \"done\": false}]";
+    let stray = "[{\"content\": \"a\", \"status\": \"pending\", \"in_progress\", \"done\": false}]";
     let cut = "[{\"content\": \"a\", \"status\": \"pending\"},";
     let text = |value: &str| {
         format!(

@@ -71,8 +71,7 @@ fn config_block_checks_the_originals_ranges() {
 
 #[test]
 fn shared_wins_over_config_and_the_request_wins_over_both() {
-    let config =
-        sampling_defaults_from_config(&json!({"temperature": 0.3, "min_p": 0.1})).unwrap();
+    let config = sampling_defaults_from_config(&json!({"temperature": 0.3, "min_p": 0.1})).unwrap();
     let shared = clean_shared_defaults(&json!({"temperature": 0.9, "seed": 4})).unwrap();
     let merged = merged_defaults(&config, &shared);
     assert_eq!(merged.sampling.temperature, Some(0.9));
@@ -89,10 +88,9 @@ fn shared_wins_over_config_and_the_request_wins_over_both() {
 
 #[test]
 fn props_params_use_llama_server_names() {
-    let config = sampling_defaults_from_config(
-        &json!({"repetition_penalty": 1.1, "penalty_last_n": 64}),
-    )
-    .unwrap();
+    let config =
+        sampling_defaults_from_config(&json!({"repetition_penalty": 1.1, "penalty_last_n": 64}))
+            .unwrap();
     let shared = clean_shared_defaults(&json!({"max_tokens": 512})).unwrap();
     let params = merged_defaults(&config, &shared).props_params(&shared);
     assert_eq!(

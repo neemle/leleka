@@ -137,8 +137,7 @@ fn runtime_settings_become_profile_fields_with_the_engines_ranges() {
         "{args}"
     );
     assert!(
-        args.contains("--prefix-cache-tail reply")
-            && args.contains("--prefix-cache-block 4096"),
+        args.contains("--prefix-cache-tail reply") && args.contains("--prefix-cache-block 4096"),
         "{args}"
     );
     assert!(args.contains("--spec-min-p 0.5"), "{args}");
@@ -347,9 +346,7 @@ fn unsafe_values_are_refused_by_the_planner() {
     assert!(error.contains("does not fit the 32607 MiB"), "{error}");
     // not a budget at all
     assert!(refused(request(Some(0), None, json!({})), &big_host(), true).contains("1..1024"));
-    assert!(
-        refused(request(Some(5000), None, json!({})), &big_host(), true).contains("1..1024")
-    );
+    assert!(refused(request(Some(5000), None, json!({})), &big_host(), true).contains("1..1024"));
     // another process holds the card (checked once the engine is stopped)
     let busy = host(32, 121, 100, vec![gpu(32607, 9000)]);
     let error = refused(request(Some(24), None, json!({})), &busy, true);

@@ -125,9 +125,7 @@ async fn checksum_mismatch_never_publishes_download() {
             request.extend_from_slice(&buffer[..count]);
         }
         socket
-            .write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nxxxxxx",
-            )
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nxxxxxx")
             .await
             .unwrap();
     });

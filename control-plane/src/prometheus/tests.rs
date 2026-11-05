@@ -133,9 +133,7 @@ fn the_format_is_chosen_by_query_or_accept() {
     // what a Prometheus server sends
     assert!(wanted(
         None,
-        Some(
-            "application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1"
-        )
+        Some("application/openmetrics-text;version=1.0.0,text/plain;version=0.0.4;q=0.5,*/*;q=0.1")
     ));
     assert!(wanted(None, Some("text/plain")));
     // a browser or SDK that prefers JSON keeps the JSON document

@@ -4,8 +4,7 @@ use super::*;
 
 #[test]
 fn nvidia_smi_csv_for_server_and_laptop() {
-    let server =
-        parse_nvidia_smi("0, NVIDIA GeForce RTX 5090, 595.99.02, 32607, 32105, 12.0\n");
+    let server = parse_nvidia_smi("0, NVIDIA GeForce RTX 5090, 595.99.02, 32607, 32105, 12.0\n");
     assert_eq!(server.len(), 1);
     assert_eq!(server[0].sm, Some(120));
     assert_eq!(server[0].driver_major(), Some(595));
@@ -18,8 +17,7 @@ fn nvidia_smi_csv_for_server_and_laptop() {
 
 #[test]
 fn missing_compute_capability_falls_back_to_the_name_table() {
-    let gpus =
-        parse_nvidia_smi("0, NVIDIA GeForce RTX 3080 Laptop GPU, 617.42, 16384, 15234\n");
+    let gpus = parse_nvidia_smi("0, NVIDIA GeForce RTX 3080 Laptop GPU, 617.42, 16384, 15234\n");
     assert_eq!(gpus[0].sm, Some(86));
     let gpus = parse_nvidia_smi("0, NVIDIA GeForce RTX 5090, 595.99.02, 32607, 32105, [N/A]\n");
     assert_eq!(gpus[0].sm, Some(120));

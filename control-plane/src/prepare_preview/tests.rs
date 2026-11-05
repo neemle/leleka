@@ -92,8 +92,7 @@ fn converts_two_small_f32_gguf_tensors_and_rejects_duplicate_output() {
     }
     let source_path =
         std::env::temp_dir().join(format!("strata-preview-{}.gguf", std::process::id()));
-    let output =
-        std::env::temp_dir().join(format!("strata-preview-{}.kar", std::process::id()));
+    let output = std::env::temp_dir().join(format!("strata-preview-{}.kar", std::process::id()));
     let _ = fs::remove_file(&output);
     fs::write(&source_path, &gguf).unwrap();
     let summary = prepare_f32(&source_path, &output, 2).unwrap();
@@ -192,8 +191,7 @@ fn prepares_iq3_preview_with_virtual_f32_source_and_provenance() {
     }
     block[74] = 0x55;
     gguf.extend_from_slice(&block);
-    let base =
-        std::env::temp_dir().join(format!("strata-preview-iq3-good-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("strata-preview-iq3-good-{}", std::process::id()));
     let source_path = base.with_extension("gguf");
     let output = base.with_extension("kar");
     let provenance = output.with_file_name(format!(
@@ -297,8 +295,7 @@ fn prepares_and_verifies_mixed_preview_with_each_source_kind() {
         payload[320 + 2 * index..322 + 2 * index].copy_from_slice(&bf16.to_le_bytes());
     }
     gguf.extend_from_slice(&payload);
-    let base =
-        std::env::temp_dir().join(format!("strata-preview-mixed-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("strata-preview-mixed-{}", std::process::id()));
     let source_path = base.with_extension("gguf");
     let output = base.with_extension("kar");
     let provenance = provenance_path(&output).unwrap();
@@ -390,8 +387,7 @@ async fn prepares_and_verifies_manifest_pinned_sharded_preview() {
     assert_eq!(record["shards"][0]["name"], "a-f32.gguf");
     assert_eq!(record["tensors"][1]["derived_offset"], 128);
     let streamed_output = directory.join("streamed.kar");
-    let streamed =
-        prepare_sharded_streamed(&manifest, &directory, &streamed_output, 2).unwrap();
+    let streamed = prepare_sharded_streamed(&manifest, &directory, &streamed_output, 2).unwrap();
     assert_eq!(streamed.archive.source_digest, identity.derived_sha256);
     assert_eq!(streamed.archive.tensor_count, 2);
     let decoded = kar::decode_preview_tensor(&streamed_output, "dense", 2).unwrap();
@@ -412,8 +408,7 @@ async fn prepares_and_verifies_manifest_pinned_sharded_preview() {
         verify_sharded_streamed(&manifest, &directory, &streamed_output, 2).unwrap(),
         streamed.archive
     );
-    let sampled =
-        crate::kar_quality::analyze(&manifest, &directory, &streamed_output, 2).unwrap();
+    let sampled = crate::kar_quality::analyze(&manifest, &directory, &streamed_output, 2).unwrap();
     assert_eq!(
         sampled.records.len(),
         streamed.archive.tensor_count as usize
@@ -424,13 +419,9 @@ async fn prepares_and_verifies_manifest_pinned_sharded_preview() {
             .iter()
             .all(|record| { record.sampled_elements > 0 && record.relative_l2.is_finite() })
     );
-    let reused = crate::kar_quality::analyze_previously_verified(
-        &manifest,
-        &directory,
-        &streamed_output,
-        2,
-    )
-    .unwrap();
+    let reused =
+        crate::kar_quality::analyze_previously_verified(&manifest, &directory, &streamed_output, 2)
+            .unwrap();
     assert!(
         reused
             .records
@@ -471,8 +462,7 @@ async fn prepares_and_verifies_manifest_pinned_sharded_preview() {
 #[cfg(unix)] // archive preparation is an offline Unix tool
 #[test]
 fn streamed_preparation_keeps_unsplittable_tensors_exact() {
-    let directory =
-        std::env::temp_dir().join(format!("strata-stream-raw-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("strata-stream-raw-{}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir(&directory).unwrap();
     let mut files = Vec::new();
@@ -589,8 +579,7 @@ fn selected_overlay_reconstructs_source_and_cleans_staging() {
         .sum::<f64>();
     assert!(((error_sum / reference_sum).sqrt() - result.maximum_relative_l2).abs() < 1e-7);
     assert!(result.provenance_path.exists());
-    let comparison =
-        crate::kar_overlay::compare(&manifest, &directory, &base, &overlay).unwrap();
+    let comparison = crate::kar_overlay::compare(&manifest, &directory, &base, &overlay).unwrap();
     assert_eq!(comparison.records.len(), 1);
     assert_eq!(comparison.records[0].name, "dense");
     let selection = crate::kar_overlay::resolve_verified(&base, &overlay).unwrap();
@@ -608,9 +597,7 @@ fn selected_overlay_reconstructs_source_and_cleans_staging() {
     )
     .unwrap();
     assert!(crate::kar_overlay::resolve_verified(&base, &overlay).is_err());
-    assert!(
-        (comparison.records[0].overlay_relative_l2 - result.maximum_relative_l2).abs() < 1e-7
-    );
+    assert!((comparison.records[0].overlay_relative_l2 - result.maximum_relative_l2).abs() < 1e-7);
     assert!(
         !directory
             .join(format!(
@@ -749,8 +736,7 @@ fn ple_partition_policy_is_versioned_and_verified() {
         files,
     };
     let archive = directory.join("ple.kar");
-    let prepared =
-        prepare_sharded_streamed_ple(&manifest, &directory, &archive, 2, 128).unwrap();
+    let prepared = prepare_sharded_streamed_ple(&manifest, &directory, &archive, 2, 128).unwrap();
     assert_eq!(prepared.archive.tensor_count, 6);
     assert_eq!(
         verify_sharded_streamed_ple(&manifest, &directory, &archive, 2, 128).unwrap(),

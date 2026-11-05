@@ -9,8 +9,7 @@ fn api_line(rid: &str, ts: &str, fin: &str, ttft: u64, tps: f64) -> String {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("leleka-logview-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("leleka-logview-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -102,8 +101,7 @@ fn rotated_generations_are_read_oldest_first_and_filters_apply() {
         },
     );
     assert!(
-        warn.iter().all(|e| e.level >= Level::Warn)
-            && warn.iter().any(|e| e.ev == "engine_lost")
+        warn.iter().all(|e| e.level >= Level::Warn) && warn.iter().any(|e| e.ev == "engine_lost")
     );
     let since = parse_utc_ms("2026-11-02T09:45:00Z").unwrap();
     let recent = collect(

@@ -138,9 +138,7 @@ fn neither_prompt_text_nor_credentials_can_reach_the_line() {
     let text = line(&r);
     assert_eq!(r.error_class, "other");
     assert!(
-        !text.contains("sk-test")
-            && !text.contains("password")
-            && !text.contains("prompt text"),
+        !text.contains("sk-test") && !text.contains("password") && !text.contains("prompt text"),
         "{text}"
     );
     assert!(text.contains("\"err_msg\":\"91 bytes\""), "{text}");
@@ -203,8 +201,7 @@ fn the_session_header_is_hashed_not_copied() {
 fn counted(endpoint: &str, outcome: &str) -> u64 {
     let mut text = String::new();
     render_prometheus(&mut text);
-    let prefix =
-        format!("leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} ");
+    let prefix = format!("leleka_requests_total{{endpoint=\"{endpoint}\",outcome=\"{outcome}\"}} ");
     text.lines()
         .find_map(|l| l.strip_prefix(prefix.as_str()))
         .and_then(|n| n.parse().ok())

@@ -87,13 +87,11 @@ fn arguments_and_scoped_names() {
         assert!(parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).is_err());
     }
     let options =
-        parse(&["--config", "/a", "--working-dir", "/b", "--start"].map(str::to_owned))
-            .unwrap();
+        parse(&["--config", "/a", "--working-dir", "/b", "--start"].map(str::to_owned)).unwrap();
     assert!(options.start);
     assert!(!options.enable);
     let enabled =
-        parse(&["--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned))
-            .unwrap();
+        parse(&["--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned)).unwrap();
     assert!(enabled.enable && !enabled.start);
     let invalid_control =
         ["start", "--config", "/a", "--working-dir", "/b", "--enable"].map(str::to_owned);
@@ -126,8 +124,7 @@ fn managed_readiness_options_and_active_process_are_strict() {
     args[0] = "start-ready".into();
     args.extend(["--ready-timeout-s", "0"].map(str::to_owned));
     assert!(control_options(&args).is_err());
-    let good =
-        serde_json::json!({"active_state":"active", "sub_state":"running", "main_pid":123});
+    let good = serde_json::json!({"active_state":"active", "sub_state":"running", "main_pid":123});
     assert_eq!(active_pid(&good).unwrap(), 123);
     for (key, value) in [
         ("main_pid", serde_json::json!(0)),

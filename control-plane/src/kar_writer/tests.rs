@@ -19,8 +19,7 @@ fn streams_canonical_nested_section_and_rejects_corruption() {
     let plane2 = [0x5555_5555];
     let planes: [&[u32]; 2] = [&plane1, &plane2];
     let source_digest: [u8; 32] = Sha256::digest(b"weights").into();
-    let original =
-        std::env::temp_dir().join(format!("strata-nested-{}.kar", std::process::id()));
+    let original = std::env::temp_dir().join(format!("strata-nested-{}.kar", std::process::id()));
     let streamed =
         std::env::temp_dir().join(format!("strata-nested-stream-{}.kar", std::process::id()));
     let spool =
@@ -130,10 +129,8 @@ fn streams_raw_tensor_across_buffer_boundary() {
         total_elements: 262_145,
         bytes: raw.len() as u64,
     };
-    let input =
-        std::env::temp_dir().join(format!("strata-kar-large-{}.bin", std::process::id()));
-    let output =
-        std::env::temp_dir().join(format!("strata-kar-large-{}.kar", std::process::id()));
+    let input = std::env::temp_dir().join(format!("strata-kar-large-{}.bin", std::process::id()));
+    let output = std::env::temp_dir().join(format!("strata-kar-large-{}.kar", std::process::id()));
     let _ = fs::remove_file(&output);
     fs::write(&input, &raw).unwrap();
     let tensors = [Tensor {
@@ -242,8 +239,7 @@ fn archive_bytes_match_pinned_koference_reference_writer() {
             },
         },
     ];
-    let path =
-        std::env::temp_dir().join(format!("strata-kar-writer-{}.kar", std::process::id()));
+    let path = std::env::temp_dir().join(format!("strata-kar-writer-{}.kar", std::process::id()));
     let _ = fs::remove_file(&path);
     let summary = write_archive(&path, &source, &tensors).unwrap();
     assert_eq!(summary.archive_bytes, 1280);
@@ -286,8 +282,7 @@ fn archive_bytes_match_pinned_koference_reference_writer() {
             .contains("non-finite f16 scale")
     );
     assert!(!other.exists());
-    let raw_file =
-        path.with_file_name(format!("strata-kar-raw-input-{}.bin", std::process::id()));
+    let raw_file = path.with_file_name(format!("strata-kar-raw-input-{}.bin", std::process::id()));
     let mut padded_raw = vec![0u8; 17];
     padded_raw.extend_from_slice(&raw);
     fs::write(&raw_file, &padded_raw).unwrap();
@@ -321,8 +316,7 @@ fn archive_bytes_match_pinned_koference_reference_writer() {
             },
         },
     ];
-    let streamed =
-        path.with_file_name(format!("strata-kar-streamed-{}.kar", std::process::id()));
+    let streamed = path.with_file_name(format!("strata-kar-streamed-{}.kar", std::process::id()));
     let _ = fs::remove_file(&streamed);
     write_archive(&streamed, &source, &streamed_tensors).unwrap();
     assert_eq!(fs::read(&streamed).unwrap(), archive);

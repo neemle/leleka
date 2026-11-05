@@ -97,9 +97,7 @@ fn the_embedded_table_is_installed_offline_before_any_download() {
         &mut never,
     )
     .unwrap();
-    assert!(
-        matches!(outcome, Outcome::Installed { origin, .. } if origin.ends_with("other.bin"))
-    );
+    assert!(matches!(outcome, Outcome::Installed { origin, .. } if origin.ends_with("other.bin")));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -108,8 +106,7 @@ fn an_embedded_table_that_fails_its_digest_falls_back_to_the_download() {
     let dir = temp("embedded-bad");
     let dest = dir.join("expert-profile.bin");
     let digest = fixture_digest();
-    let mut fetch =
-        |_: &str, part: &Path| std::fs::write(part, FIXTURE).map_err(|e| e.to_string());
+    let mut fetch = |_: &str, part: &Path| std::fs::write(part, FIXTURE).map_err(|e| e.to_string());
     let request = Request {
         dest: &dest,
         expected: &digest,
@@ -306,8 +303,7 @@ fn a_wrong_file_in_the_way_is_moved_aside_never_deleted() {
     let dir = temp("aside");
     let dest = dir.join("expert-profile.bin");
     std::fs::write(&dest, b"learned by hand").unwrap();
-    let mut fetch =
-        |_: &str, part: &Path| std::fs::write(part, FIXTURE).map_err(|e| e.to_string());
+    let mut fetch = |_: &str, part: &Path| std::fs::write(part, FIXTURE).map_err(|e| e.to_string());
     let digest = fixture_digest();
     let outcome = provision(
         &Request {

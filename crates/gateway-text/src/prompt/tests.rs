@@ -203,8 +203,7 @@ fn native_render_equals_the_template() {
             Effort::High,
             Effort::XHigh,
         ][rng.below(5)];
-        let reference =
-            render_via_template(&messages, effort, &tools).map(|(prompt, _)| prompt);
+        let reference = render_via_template(&messages, effort, &tools).map(|(prompt, _)| prompt);
         let chat_tools = tools
             .iter()
             .map(chat_tool)
@@ -278,8 +277,7 @@ fn completed_empty_assistant_turns_are_not_rendered() {
             })
             .unwrap()
     };
-    let tail =
-        format!("{head}<|im_start|>user\nhi<|im_end|>\n<|im_start|>user\nagain<|im_end|>\n");
+    let tail = format!("{head}<|im_start|>user\nhi<|im_end|>\n<|im_start|>user\nagain<|im_end|>\n");
     // null, empty, blank, text-less list content and a reasoning-only turn all vanish between the two user turns
     for dropped in [
         assistant(Json::Null, vec![]),
@@ -475,9 +473,10 @@ fn trim_is_pythons_strip() {
 
 #[test]
 fn objects_keep_the_order_they_were_written_in() {
-    let tools: Vec<Json> =
-        serde_json::from_str(r#"[{"type":"function","function":{"name":"f","parameters":{"z":1,"a":{"y":2,"b":3}}}}]"#)
-            .unwrap();
+    let tools: Vec<Json> = serde_json::from_str(
+        r#"[{"type":"function","function":{"name":"f","parameters":{"z":1,"a":{"y":2,"b":3}}}}]"#,
+    )
+    .unwrap();
     let out = pinned()
         .render(&ChatInput {
             messages: &[Json::object([
