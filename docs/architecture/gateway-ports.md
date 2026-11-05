@@ -3,7 +3,20 @@
 The HTTP/Responses gateway (`strata-control`, binary `strata-next`) talks to everything outside the request through five
 small traits in `control-plane/src/ports/`. `AppState` holds `Arc<dyn Port>` (type aliases `SharedClock`,
 `SharedEngine`, `SharedResponseStore`, `SharedToolHub`, `SharedVisionEncoder`), never a concrete adapter. The real
-adapters are chosen in one place, `serve()` in `control-plane/src/main.rs` (the composition root).
+adapters are chosen in one place, `serve()` in `control-plane/src/serve.rs` (the composition root, called from `main.rs`).
+
+`AppState` (`app/state.rs`) is grouped by responsibility, and the ports sit in the group they belong to:
+
+| Group | Holds | Ports |
+|---|---|---|
+| `lifecycle` | admission, drain, in-flight count | |
+| `engine: EngineLink` | `client`, `control` channel, `worker` status, `pool`, `queue_timeout` | `EngineClient` (`engine.client`) |
+| `http: HttpPolicy` | `api_key`, `cors`, `trusted_origins` | |
+| `model: ModelView` | `name`, `aliases`, `tokenizer`, `chat_template`, `prefix_cache`, `memory` | `VisionEncoder` (`model.vision`) |
+| `services: Services` | `settings`, `monitor`, `started_at` | `ResponseStore`, `ToolHub`, `Clock` |
+
+The pure part of the gateway (request sampling, the reasoning budget, the model-family codec, JSON ordering, the Chat
+Completions translation) is the crate `leleka-gateway-domain` (layer L2); `strata-control` re-exports it under the old paths.
 
 | Port | Trait file | What the gateway asks | Real adapter |
 |---|---|---|---|

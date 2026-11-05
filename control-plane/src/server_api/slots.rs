@@ -198,7 +198,7 @@ pub async fn unload_post(State(state): State<AppState>) -> Response {
 
 /// `POST /load`: load now, e.g. ahead of a request.
 pub async fn load_post(State(state): State<AppState>) -> Response {
-    state.engine.worker.write().await.last_activity = Some(tokio::time::Instant::now());
+    state.engine.worker.write().await.last_activity = Some(state.services.clock.now());
     if state.engine.worker.read().await.state == WorkerState::Ready {
         return reply(StatusCode::OK, json!({"status": "loaded"}));
     }

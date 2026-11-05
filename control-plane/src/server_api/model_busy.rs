@@ -33,7 +33,7 @@ pub async fn v1_load(State(state): State<AppState>, headers: HeaderMap, body: By
             return model_busy();
         }
     }
-    state.engine.worker.write().await.last_activity = Some(tokio::time::Instant::now());
+    state.engine.worker.write().await.last_activity = Some(state.services.clock.now());
     if state.engine.worker.read().await.state != WorkerState::Ready
         && let Err(error) = load(&state).await
     {

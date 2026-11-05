@@ -45,7 +45,7 @@ pub(super) fn context_of(worker: &WorkerStatus) -> usize {
 pub async fn ensure_loaded(state: &AppState) -> Result<(), Box<Response>> {
     let unloaded = {
         let mut worker = state.engine.worker.write().await;
-        worker.last_activity = Some(tokio::time::Instant::now());
+        worker.last_activity = Some(state.services.clock.now());
         worker.state == WorkerState::Unloaded
     };
     if !unloaded {
