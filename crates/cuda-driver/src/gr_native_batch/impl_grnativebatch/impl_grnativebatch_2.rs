@@ -1,0 +1,219 @@
+//! Moved out of the parent module by STRA-338: impl GrNativeBatch.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+impl<'ctx> GrNativeBatch<'ctx> {
+    pub fn prompt_device_bytes(tokens: usize) -> Result<usize> {
+        if !(1..=8192).contains(&tokens) {
+            return Err(Error::InvalidQwenShape);
+        }
+        BYTES.iter().try_fold(0usize, |sum, n| {
+            sum.checked_add(n * tokens).ok_or(Error::BudgetExceeded)
+        })
+    }
+    pub(in super::super) fn new(
+        context: &'ctx Context<'ctx>,
+        tokens: usize,
+        streams: &[f32],
+        profile: GrNativeProfile,
+    ) -> Result<Self> {
+        Self::new_bounded(context, tokens, streams, profile, 64)
+    }
+    pub(in super::super) fn new_bounded(
+        context: &'ctx Context<'ctx>,
+        tokens: usize,
+        streams: &[f32],
+        profile: GrNativeProfile,
+        limit: usize,
+    ) -> Result<Self> {
+        if !(1..=limit).contains(&tokens) || streams.len() != tokens * 10240 {
+            return Err(Error::InvalidQwenShape);
+        }
+        if streams.iter().any(|x| !x.is_finite()) {
+            return Err(Error::InvalidDriverValue("GR micro input finite"));
+        }
+        // Explicit unsealed source-only placeholder is never a CUDA producer.
+        if PTX.starts_with(b"// UNSEALED") {
+            return Err(Error::InvalidDriverValue("GR native asset unsealed"));
+        }
+        if context.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        let bank = BYTES.iter().try_fold(0usize, |n, x| {
+            n.checked_add(x * tokens).ok_or(Error::BudgetExceeded)
+        })?;
+        let required = bank.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        if context
+            .allocated_bytes()
+            .checked_add(required)
+            .is_none_or(|n| n > context.budget_bytes())
+            || context.memory_info()?.0 < required
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        let mut owner = Self {
+            context,
+            tokens,
+            profile,
+            buffers: std::array::from_fn(|_| None),
+            module: None,
+            scalars: Some(Box::new([1., 0., 1.])),
+            phase: 0,
+            failed: false,
+        };
+        let attempted = (|| {
+            for (i, n) in BYTES.into_iter().enumerate() {
+                owner.buffers[i] = Some(context.allocate(n * tokens)?);
+            }
+            let guard = context.enter()?;
+            let loaded = (|| {
+                owner.module = Some(KernelModule::load(PTX, ENTRIES)?);
+                Ok(())
+            })();
+            let pop = guard.finish();
+            if pop.is_err() {
+                context.poison();
+                context.retain_driver();
+            }
+            combine(loaded, pop)?;
+            if context.memory_info()?.0 < RESERVE {
+                return Err(Error::BudgetExceeded);
+            }
+            owner.buffers[0]
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .copy_from_owned(encode(streams)?)?;
+            Ok(())
+        })();
+        if let Err(primary) = attempted {
+            let _ = owner.close();
+            return Err(primary);
+        }
+        Ok(owner)
+    }
+    pub fn is_failed(&self) -> bool {
+        self.failed || self.context.is_poisoned()
+    }
+    pub fn allocated_bytes(&self) -> usize {
+        self.buffers.iter().flatten().map(DeviceBuffer::len).sum()
+    }
+    pub(in super::super) fn buffer(&self, i: usize) -> Result<&DeviceBuffer<'ctx>> {
+        if self.is_failed() {
+            return Err(Error::ContextPoisoned);
+        }
+        self.buffers
+            .get(i)
+            .and_then(Option::as_ref)
+            .ok_or(Error::ContextPoisoned)
+    }
+    pub(in super::super) fn handle(&self, i: usize) -> Result<ffi::BufferHandle> {
+        let b = self.buffer(i)?;
+        let bytes = BYTES.get(i).ok_or(Error::InvalidQwenShape)? * self.tokens;
+        if !std::ptr::eq(self.context, b.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if b.len() != bytes {
+            return Err(Error::InvalidQwenShape);
+        }
+        let handle = b.handle.ok_or(Error::ContextPoisoned)?;
+        handle.validate_projection_extent(bytes, 256)?;
+        Ok(handle)
+    }
+    pub(in super::super) fn validate(&self, weights: &[&DeviceBuffer<'_>]) -> Result<()> {
+        if self.is_failed() {
+            return Err(Error::ContextPoisoned);
+        }
+        for (i, b) in self.buffers.iter().enumerate() {
+            let b = b.as_ref().ok_or(Error::ContextPoisoned)?;
+            let h = self.handle(i)?;
+            for prior in self.buffers[..i].iter().flatten() {
+                if h.overlaps(
+                    b.bytes,
+                    prior.handle.ok_or(Error::ContextPoisoned)?,
+                    prior.bytes,
+                ) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+            for w in weights {
+                if !std::ptr::eq(self.context, w.context) {
+                    return Err(Error::ContextMismatch);
+                }
+                if h.overlaps(b.bytes, w.handle.ok_or(Error::ContextPoisoned)?, w.bytes) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(in super::super) fn low(&self, slot: usize) -> Result<A> {
+        if self.profile == GrNativeProfile::HighOnly {
+            Ok(A::NullAddress)
+        } else {
+            Ok(A::Address(self.handle(slot)?))
+        }
+    }
+    pub(in super::super) fn args(values: Vec<A>) -> KernelArguments {
+        KernelArguments::new(values)
+    }
+    pub(in super::super) fn scan(&self, slot: usize, width: usize, stage: u32) -> Result<KernelArguments> {
+        Ok(Self::args(vec![
+            A::Address(self.handle(slot)?),
+            A::Address(self.handle(14)?),
+            A::I64(width as i64),
+            A::I64(self.tokens as i64),
+            A::U32(stage),
+        ]))
+    }
+    pub(in super::super) fn launch(
+        &self,
+        blas: &Blas,
+        index: usize,
+        count: usize,
+        args: &mut KernelArguments,
+    ) -> Result<()> {
+        let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
+        let stream = blas.stream();
+        module.launch(index, count.div_ceil(256) as u32, 256, stream, args)
+    }
+    #[allow(clippy::too_many_arguments)] // Fixed Original GEMM roles and owned alpha/beta ABI.
+    pub(in super::super) fn gemm(
+        &self,
+        blas: &Blas,
+        input: usize,
+        low: usize,
+        weight: ffi::BufferHandle,
+        output: usize,
+        n: i32,
+        k: i32,
+        alpha: &f32,
+        beta0: &f32,
+        beta1: &f32,
+    ) -> Result<()> {
+        blas.gemm_bf16(
+            self.handle(input)?,
+            weight,
+            self.handle(output)?,
+            self.tokens as i32,
+            n,
+            k,
+            alpha,
+            beta0,
+        )?;
+        if self.profile == GrNativeProfile::HighAndLow {
+            blas.gemm_bf16(
+                self.handle(low)?,
+                weight,
+                self.handle(output)?,
+                self.tokens as i32,
+                n,
+                k,
+                alpha,
+                beta1,
+            )?;
+        }
+        Ok(())
+    }
+}

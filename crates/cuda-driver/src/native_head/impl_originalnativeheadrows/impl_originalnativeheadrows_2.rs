@@ -1,0 +1,249 @@
+//! Moved out of the parent module by STRA-338: impl OriginalNativeHeadRows.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+impl<'ctx> OriginalNativeHeadRows<'ctx> {
+    pub(in super::super) fn new(head: Rc<HeadOwned<'ctx>>, t: usize) -> Result<Self> {
+        if !(1..=8).contains(&t) {
+            return Err(Error::InvalidQwenShape);
+        }
+        head.validate(head.context)?;
+        let charge = t
+            .checked_mul(head.n * 4 + head.n / 32 * 36 + head.vocab * 4)
+            .ok_or(Error::InvalidSize)?;
+        admission(head.context, charge)?;
+        let mut owner = Self {
+            head,
+            mixed: None,
+            q8: None,
+            logits: None,
+            mapped: None,
+            commands: RefCell::new(Vec::new()),
+            t,
+            failed: Cell::new(false),
+        };
+        let op = (|| {
+            owner.mixed = Some(owner.head.context.allocate(t * owner.head.n * 4)?);
+            owner.q8 = Some(owner.head.context.allocate(t * owner.head.n / 32 * 36)?);
+            owner.logits = Some(owner.head.context.allocate(t * owner.head.vocab * 4)?);
+            let guard = owner.head.context.enter()?;
+            let mapped = MappedAllocation::new(t * 4);
+            let pop = guard.finish();
+            if pop.is_err() {
+                owner.head.context.poison();
+                owner.head.context.retain_driver();
+            }
+            owner.mapped = Some(combine(mapped, pop)?);
+            Ok(())
+        })();
+        if let Err(primary) = op {
+            return combine(Err(primary), owner.close_inner());
+        }
+        Ok(owner)
+    }
+    pub fn rows(&self) -> usize {
+        self.t
+    }
+    pub(crate) fn belongs_to(&self, head: &OriginalNativeHead<'ctx>) -> bool {
+        Rc::ptr_eq(&self.head, &head.inner)
+    }
+    pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
+        self.head.validate(c)?;
+        if self.failed.get()
+            || self.mixed.is_none()
+            || self.q8.is_none()
+            || self.logits.is_none()
+            || self.mapped.is_none()
+        {
+            Err(Error::ContextPoisoned)
+        } else {
+            Ok(())
+        }
+    }
+    /// The actual producer fills this whole destination; no host readiness is minted.
+    pub fn mixed_mut(&mut self) -> Result<&mut DeviceBuffer<'ctx>> {
+        self.validate_context(self.head.context)?;
+        self.mixed.as_mut().ok_or(Error::ContextPoisoned)
+    }
+    pub(in super::super) fn buffer<'a>(&'a self, b: &'a Option<DeviceBuffer<'ctx>>) -> Result<&'a DeviceBuffer<'ctx>> {
+        b.as_ref().ok_or(Error::ContextPoisoned)
+    }
+    pub(in super::super) fn output_address(&self) -> Result<u64> {
+        self.mapped
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .address(0, self.t * 4)
+    }
+    pub(in super::super) fn projection(&self) -> Result<Vec<Command>> {
+        self.validate_context(self.head.context)?;
+        projection_commands(
+            &self.head,
+            self.buffer(&self.mixed)?,
+            self.buffer(&self.q8)?,
+            self.buffer(&self.logits)?,
+            self.t,
+        )
+    }
+    pub(in super::super) fn greedy(&self) -> Result<Command> {
+        let mut p = SamplerParams::default();
+        p.greedy = true;
+        p.temperature = 0.0;
+        Command::new(
+            greedy_entry(),
+            [self.t as u32, 1, 1],
+            [1024, 1, 1],
+            0,
+            vec![
+                Arg::Address(address(self.buffer(&self.logits)?)?),
+                Arg::I32(self.head.vocab as i32),
+                Arg::Address(0),
+                Arg::I32(0),
+                Arg::Params(p),
+                Arg::I32(0),
+                Arg::I32(0),
+                Arg::Address(self.output_address()?),
+            ],
+        )
+    }
+    pub(in super::super) fn prepare_commands(&self, commands: &[Command]) -> Result<()> {
+        self.commands
+            .borrow_mut()
+            .try_reserve_exact(commands.len())
+            .map_err(|_| Error::HostAllocation)?;
+        let k = self.head.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
+        for c in commands {
+            k.module(c.name)?.admit(c)?;
+        }
+        Ok(())
+    }
+    pub(in super::super) fn submit(&self, stream: usize, mut commands: Vec<Command>) -> Result<()> {
+        if stream == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        let k = self.head.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
+        let mut op = Ok(());
+        for c in &mut commands {
+            if op.is_ok() {
+                op = k.module(c.name)?.launch(stream, c);
+            }
+        }
+        self.commands.borrow_mut().extend(commands);
+        if op.as_ref().err().is_some_and(transport) {
+            self.failed.set(true);
+            self.head.failed.set(true);
+            self.head.context.poison();
+        }
+        op
+    }
+    /// Exact captured Verifier tail: one quantize ALL T, native MMVQ ALL T, greedy.
+    pub fn capture_head_greedy(&mut self, capture: &mut OriginalCapture<'_, 'ctx>) -> Result<()> {
+        capture.validate_context(self.head.context)?;
+        let mut c = self.projection()?;
+        c.push(self.greedy()?);
+        self.prepare_commands(&c)?;
+        self.submit(capture.stream_handle(self.head.context)?, c)
+    }
+    pub fn enqueue_head_greedy<'a>(
+        &'a mut self,
+        stream: &'a mut OriginalGpuStream<'ctx>,
+    ) -> Result<NativeHeadFlight<'a, 'ctx>> {
+        stream.validate_context(self.head.context)?;
+        let mut c = self.projection()?;
+        c.push(self.greedy()?);
+        self.prepare_commands(&c)?;
+        let op = stream.with_enqueue(|h| self.submit(h, c));
+        if let Err(primary) = op {
+            return combine(Err(primary), stream.synchronize());
+        }
+        Ok(NativeHeadFlight {
+            rows: self,
+            stream,
+            active: true,
+        })
+    }
+    // Called ONLY by the genuine graph bridge after an actual launched graph drain,
+    // or by NativeHeadFlight after its same-stream wait. No caller completion flag.
+    pub(crate) fn finish_same_stream(
+        &mut self,
+        stream: &mut OriginalGpuStream<'ctx>,
+        sampling: NativeHeadSampling<'_, 'ctx>,
+    ) -> Result<NativeHeadSelection> {
+        let NativeHeadSampling {
+            position: pos0,
+            params,
+            history,
+            history_len,
+            path,
+            enabled: head_sampling,
+        } = sampling;
+        self.validate_context(self.head.context)?;
+        stream.validate_context(self.head.context)?;
+        params.validate()?;
+        if history_len > i32::MAX as usize {
+            return Err(Error::InvalidSize);
+        }
+        if pos0.checked_add(self.t as u64 - 1).is_none() {
+            return Err(Error::InvalidSize);
+        }
+        self.commands.borrow_mut().clear();
+        if head_sampling && ((!params.greedy && params.temperature > 0.0) || history.is_some()) {
+            let mut p = params;
+            p.counter = pos0;
+            // Original sampler ignores the history pointer entirely with penalties off.
+            // An empty optional history must not create a zero-byte admission failure.
+            let (history, history_len) = if p.penalty_last_n > 0 {
+                let h = history.ok_or(Error::InvalidQwenShape)?;
+                if history_len == 0 {
+                    return Err(Error::InvalidQwenShape);
+                }
+                admit_history_prefix(
+                    self.head.context,
+                    h,
+                    self.t
+                        .checked_mul(history_len)
+                        .and_then(|n| n.checked_mul(4))
+                        .ok_or(Error::InvalidSize)?,
+                )?;
+                disjoint(h, self.buffer(&self.mixed)?)?;
+                disjoint(h, self.buffer(&self.q8)?)?;
+                disjoint(h, self.buffer(&self.logits)?)?;
+                (Some(h), history_len)
+            } else {
+                (None, 0)
+            };
+            let mut commands = self.sample_commands(
+                p,
+                history,
+                history_len,
+                path,
+                stream.native_head_stream_key()?,
+            )?;
+            self.prepare_commands(&commands)?;
+            let span_sample = crate::host_profile::span("head.sample_sync");
+            let operation = stream.with_enqueue(|h| self.submit(h, std::mem::take(&mut commands)));
+            let sync = stream.synchronize();
+            drop(span_sample);
+            combine(operation, sync)?;
+            self.commands.borrow_mut().clear();
+        }
+        let _span_ids = crate::host_profile::span("head.read_ids");
+        let ids = self
+            .mapped
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .read_i32(self.t)?;
+        if ids
+            .iter()
+            .any(|&id| id < 0 || id as usize >= self.head.vocab)
+        {
+            return Err(Error::InvalidDriverValue("Original NativeHead sampled id"));
+        }
+        Ok(NativeHeadSelection {
+            ids,
+            position: pos0,
+            vocabulary: self.head.vocab,
+        })
+    }
+}

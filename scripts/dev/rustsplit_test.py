@@ -127,6 +127,16 @@ class Planning(unittest.TestCase):
         parent, _ = plan_split('#[cfg(unix)]\npub fn a() {}\n', 100)
         self.assertIn('#[cfg(unix)]\n#[allow(unused_imports)]\npub use a_fn::a;', parent)
 
+    def test_a_long_inherent_impl_is_cut_between_its_methods(self):
+        methods = "".join(f"    fn m{n}(&self) -> u32 {{\n        {n}\n    }}\n" for n in range(6))
+        source = f"/// Docs.\nimpl<T> Big<T>\nwhere\n    T: Copy,\n{{\n{methods}}}\n"
+        parent, children = plan_split(source, 8)
+        text = "".join(children.values())
+        self.assertEqual(text.count("impl<T> Big<T>"), 3)
+        self.assertEqual(text.count("/// Docs."), 1)
+        self.assertEqual(len(re.findall(r"fn m\d", text)), 6)
+        self.assertEqual(text.count("{") , text.count("}"))
+
     def test_nothing_to_move_gives_none(self):
         self.assertIsNone(plan_split("use a::b;\nconst X: u8 = 1;\n", 100))
 

@@ -1,0 +1,113 @@
+//! Moved out of the parent module by STRA-338: impl PrefixStore (3).
+
+#[allow(unused_imports)]
+use super::*;
+
+
+
+impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
+
+    pub(in super::super) fn enforce_budget(&mut self, fresh: u64) {
+        while self.bytes() > self.cfg.budget_bytes || self.nodes.len() > self.cfg.max_nodes {
+            let victim = self
+                .scores(&HashSet::new(), &HashSet::new())
+                .into_iter()
+                .min_by(|a, b| a.score.total_cmp(&b.score).then(a.key.cmp(&b.key)));
+            let Some(victim) = victim else { break };
+            if victim.key == fresh {
+                self.stats.rejected_after_build += 1;
+            }
+            self.evict(victim.key);
+        }
+    }
+
+    /// The caller could not build the payloads of an admitted candidate.
+    pub fn abort(&mut self, candidate: Candidate) {
+        drop(candidate);
+        self.release_orphans();
+    }
+
+    pub(in super::super) fn release_orphans(&mut self) {
+        for h in std::mem::take(&mut self.orphans) {
+            if self.blocks.get(&h).is_some_and(|b| b.refs == 0) {
+                if let Some(block) = self.blocks.remove(&h) {
+                    self.block_bytes -= block.bytes;
+                }
+            }
+        }
+    }
+
+    /// Remove a node and every block only it covered.
+    pub(in super::super) fn evict(&mut self, key: u64) {
+        self.evict_keeping(key, &HashSet::new());
+    }
+
+    /// `evict`, except that blocks in `keep` stay (as orphans) when this was their last node.
+    pub(in super::super) fn evict_keeping(&mut self, key: u64, keep: &HashSet<u64>) {
+        let Some(node) = self.nodes.remove(&key) else { return };
+        self.node_bytes -= node.bytes;
+        self.stats.evicted += 1;
+        if node.tail.is_some() {
+            if let Some(parent) = node.path.last() {
+                if let Some(list) = self.tails.get_mut(parent) {
+                    list.retain(|k| *k != key);
+                    if list.is_empty() {
+                        self.tails.remove(parent);
+                    }
+                }
+            }
+        }
+        for h in node.path.iter() {
+            let gone = match self.blocks.get_mut(h) {
+                Some(block) => {
+                    block.refs -= 1;
+                    block.refs == 0
+                }
+                None => false,
+            };
+            if gone && keep.contains(h) {
+                self.orphans.insert(*h);
+            } else if gone {
+                if let Some(block) = self.blocks.remove(h) {
+                    self.block_bytes -= block.bytes;
+                }
+            }
+        }
+    }
+
+    /// Drop everything (the device state the payloads were taken from is gone or suspect).
+    pub fn clear(&mut self) {
+        self.orphans.clear();
+        self.blocks.clear();
+        self.nodes.clear();
+        self.tails.clear();
+        self.node_bytes = 0;
+        self.block_bytes = 0;
+    }
+
+    /// Change the budget (e.g. the operator or the memory guard); evicts down to it.
+    pub fn set_budget(&mut self, bytes: usize) {
+        self.cfg.budget_bytes = bytes;
+        self.enforce_budget(0);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn check_invariants(&self) {
+        let mut refs: HashMap<u64, u32> = HashMap::new();
+        let mut node_bytes = 0;
+        for node in self.nodes.values() {
+            node_bytes += node.bytes;
+            for h in node.path.iter() {
+                assert!(self.blocks.contains_key(h), "a node's block is missing");
+                *refs.entry(*h).or_default() += 1;
+            }
+        }
+        let mut block_bytes = 0;
+        for (h, b) in &self.blocks {
+            assert_eq!(refs.get(h).copied().unwrap_or(0), b.refs, "refcount of a block");
+            assert!(b.refs > 0 || self.orphans.contains(h), "an unreferenced block is kept");
+            block_bytes += b.bytes;
+        }
+        assert_eq!((node_bytes, block_bytes), (self.node_bytes, self.block_bytes));
+    }
+}

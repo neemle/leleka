@@ -1,0 +1,254 @@
+//! Moved out of the parent module by STRA-338: impl GdnBatchPrefix.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+
+impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
+    pub fn tokens(&self) -> usize {
+        self.tokens
+    }
+    pub(in super::super) fn ready(&self, step: Step) -> Result<()> {
+        if let Some(error) = &self.refusal {
+            return Err(error.clone());
+        }
+        if self.step != step {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.batch.status_handle()?;
+        Ok(())
+    }
+    pub(in super::super) fn latch(&mut self, result: Result<()>) -> Result<()> {
+        if let Err(error) = &result {
+            self.refusal.get_or_insert_with(|| error.clone());
+        }
+        result
+    }
+    pub(in super::super) fn function(&self, kernel: Kernel) -> Result<ffi::FunctionHandle> {
+        Ok(self
+            .batch
+            .functions
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .get(kernel))
+    }
+    /// Admit one caller buffer under `role`. `bytes` is the exact size unless
+    /// `at_least`, in which case the whole allocation is bound.
+    pub(in super::super) fn bind(
+        &mut self,
+        role: Role,
+        buffer: &'lease DeviceBuffer<'lease>,
+        bytes: usize,
+        at_least: bool,
+    ) -> Result<ffi::BufferHandle> {
+        if !std::ptr::eq(self.batch.context, buffer.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if bytes == 0 || (at_least && buffer.bytes < bytes) || (!at_least && buffer.bytes != bytes)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
+        handle.validate_projection_extent(buffer.bytes, 4)?;
+        let status = self.batch.status_handle()?;
+        if handle.overlaps(buffer.bytes, status, STATUS_BYTES) {
+            return Err(Error::OutputAliasesInput);
+        }
+        self.bindings.bind(role, handle, buffer.bytes)?;
+        if !self.held.iter().any(|held| std::ptr::eq(*held, buffer)) {
+            self.held.push(buffer);
+        }
+        Ok(handle)
+    }
+    pub(in super::super) fn push_kernel(
+        &mut self,
+        kernel: Kernel,
+        geometry: ([u32; 3], [u32; 3]),
+        args: &[ffi::KernelArg],
+    ) -> Result<()> {
+        let function = self.function(kernel)?;
+        self.commands.push(Command::Kernel {
+            function,
+            stream: self.stream,
+            grid: geometry.0,
+            block: geometry.1,
+            args: ffi::GdnPrefillArguments::new(args)?,
+        });
+        Ok(())
+    }
+    /// Complete finite scan of the whole buffer bound to `role`, into the
+    /// stage's own status word. Stages are scanned strictly in program order.
+    pub(in super::super) fn scan(&mut self, stage: GdnBatchStage, role: Role) -> Result<()> {
+        if self.checks != stage.slot() {
+            return Err(Error::InvalidQwenShape);
+        }
+        let (handle, bytes) = self.bindings.get(role)?;
+        let elements = stage.elements(self.tokens);
+        if bytes != stage.bytes(self.tokens) {
+            return Err(Error::InvalidQwenShape);
+        }
+        let status =
+            self.batch
+                .status_handle()?
+                .checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
+        let kernel = if stage.is_half() {
+            Kernel::FiniteF16
+        } else {
+            Kernel::FiniteF32
+        };
+        self.push_kernel(
+            kernel,
+            linear(elements)?,
+            &[
+                ffi::KernelArg::Pointer(handle),
+                ffi::KernelArg::Pointer(status),
+                ffi::KernelArg::U32(u32::try_from(elements).map_err(|_| Error::InvalidQwenShape)?),
+            ],
+        )?;
+        self.checks = stage.slot() + 1;
+        Ok(())
+    }
+    /// The status word of a stage whose witness a kernel writes itself.
+    pub(in super::super) fn witness_word(&mut self, stage: GdnBatchStage) -> Result<ffi::BufferHandle> {
+        if self.checks != stage.slot() || stage != GdnBatchStage::StateSteps {
+            return Err(Error::InvalidQwenShape);
+        }
+        let word =
+            self.batch
+                .status_handle()?
+                .checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
+        self.checks = stage.slot() + 1;
+        Ok(word)
+    }
+    pub(in super::super) fn handle(&self, role: Role) -> Result<ffi::BufferHandle> {
+        Ok(self.bindings.get(role)?.0)
+    }
+    pub(in super::super) fn buffer_ref(&self, role: Role) -> Result<&'lease DeviceBuffer<'lease>> {
+        let handle = self.handle(role)?;
+        self.held
+            .iter()
+            .copied()
+            .find(|buffer| buffer.handle == Some(handle))
+            .ok_or(Error::InvalidQwenShape)
+    }
+
+    // ---------------------------------------------------------------- images
+    /// Original tail of `gr_mix_kernel`: the FP16 image, the BF16 hi image and
+    /// (when `mixed_bf_lo` is given) the BF16 lo image of an f32 `mixed`
+    /// `[tokens][2560]`, then the FP16 image scan. For a producer that already
+    /// delivers the three images use [`Self::images_supplied`].
+    pub fn pack_mixed(
+        &mut self,
+        mixed: &'lease DeviceBuffer<'lease>,
+        mixed_h: &'lease DeviceBuffer<'lease>,
+        mixed_bf: &'lease DeviceBuffer<'lease>,
+        mixed_bf_lo: Option<&'lease DeviceBuffer<'lease>>,
+    ) -> Result<()> {
+        let result = (|| {
+            self.ready(Step::Images)?;
+            let t = self.tokens;
+            let source = self.bind(Role::Mixed, mixed, t * N * F32, false)?;
+            let h = self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
+            let bf = self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
+            let lo = match mixed_bf_lo {
+                Some(buffer) => ffi::KernelArg::Pointer(self.bind(
+                    Role::MixedBfLo,
+                    buffer,
+                    t * N * F16,
+                    false,
+                )?),
+                None => ffi::KernelArg::NullPointer,
+            };
+            self.push_kernel(
+                Kernel::MixedPack,
+                linear(t * N)?,
+                &[
+                    ffi::KernelArg::Pointer(source),
+                    ffi::KernelArg::Pointer(h),
+                    ffi::KernelArg::Pointer(bf),
+                    lo,
+                    ffi::KernelArg::I64(t as i64),
+                ],
+            )?;
+            self.scan(GdnBatchStage::MixedH, Role::MixedH)?;
+            self.step = self.step.next();
+            Ok(())
+        })();
+        self.latch(result)
+    }
+    /// The three images were produced by the caller's own (original) gr_mix.
+    pub fn images_supplied(
+        &mut self,
+        mixed_h: &'lease DeviceBuffer<'lease>,
+        mixed_bf: &'lease DeviceBuffer<'lease>,
+        mixed_bf_lo: Option<&'lease DeviceBuffer<'lease>>,
+    ) -> Result<()> {
+        let result = (|| {
+            self.ready(Step::Images)?;
+            let t = self.tokens;
+            self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
+            self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
+            if let Some(buffer) = mixed_bf_lo {
+                self.bind(Role::MixedBfLo, buffer, t * N * F16, false)?;
+            }
+            self.scan(GdnBatchStage::MixedH, Role::MixedH)?;
+            self.step = self.step.next();
+            Ok(())
+        })();
+        self.latch(result)
+    }
+
+    // ---------------------------------------------------------------- projections
+    #[allow(clippy::too_many_arguments)] // The fixed operands of one native projection.
+    pub(in super::super) fn project_native(
+        &mut self,
+        format: GdnNativeFormat,
+        weights: (Role, &'lease DeviceBuffer<'lease>),
+        scratch: &'lease DeviceBuffer<'lease>,
+        activation: Role,
+        output: (Role, &'lease DeviceBuffer<'lease>),
+        rows: usize,
+        depth: usize,
+        output_bytes: usize,
+    ) -> Result<()> {
+        let t = self.tokens;
+        let matrix = format.matrix_bytes(rows, depth)?;
+        let half_bytes = rows * depth * F16;
+        let blocks = self.bind(weights.0, weights.1, matrix, false)?;
+        let scratch_handle = self.bind(Role::Scratch, scratch, half_bytes, true)?;
+        self.bind(output.0, output.1, output_bytes, false)?;
+        // The dequantized weights: one thread per 32-value group, 256 per block.
+        let groups_per_row = depth / 32;
+        let groups = rows * groups_per_row;
+        self.push_kernel(
+            format.kernel(),
+            linear(groups)?,
+            &[
+                ffi::KernelArg::Pointer(blocks),
+                ffi::KernelArg::I64((depth / format.block().0 * format.block().1) as i64),
+                ffi::KernelArg::I64(0),
+                ffi::KernelArg::I64(rows as i64),
+                ffi::KernelArg::I64(groups_per_row as i64),
+                ffi::KernelArg::Pointer(scratch_handle),
+            ],
+        )?;
+        let x = self.buffer_ref(activation)?;
+        self.commands.push(Command::Gemm {
+            gemm: self.gemm,
+            bf16: false,
+            x,
+            w: scratch,
+            y: output.1,
+            shape: GemmShape {
+                tokens: t,
+                rows,
+                depth,
+                ldy: rows,
+                y_offset: 0,
+                beta: 0.0,
+            },
+        });
+        Ok(())
+    }
+}
