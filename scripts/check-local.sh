@@ -121,6 +121,9 @@ product_path() {
   gate() { if "$@"; then return 0; fi; failed+=("$*"); echo "PRODUCT STEP FAILED: $*" >&2; return 0; }
   echo "== product: coverage gate"
   gate python3 "${repo_root}/scripts/check-ci-coverage.py"
+  echo "== product: architecture gate (layers, adapter edges, size and source ratchets; STRA-338)"
+  gate python3 "${repo_root}/scripts/check_architecture_test.py"
+  gate python3 "${repo_root}/scripts/check-architecture.py"
   echo "== product: sealed PTX are byte-exact LF (a CRLF checkout makes the engine refuse to start)"
   if grep -rl --include='*.ptx' $'\r' "${repo_root}/crates/cuda-driver" >&2; then
     echo "CR found in the sealed PTX listed above: check out with core.autocrlf=false (.gitattributes marks them -text)" >&2
