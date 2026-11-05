@@ -119,6 +119,8 @@ pub(crate) struct TracePort<P>(pub P);
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod env_tests;
 
 mod impl_draftcompletion;
 mod impl_originalfirstdraftengine_for_originalservee;

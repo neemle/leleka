@@ -42,7 +42,7 @@ impl NanGuard {
         }
         Ok(guard)
     }
-    /// Read once per stack from the captured environment; a malformed value is reported and the guard stays at its default.
+    /// Read once per stack from the captured environment; a malformed value is reported, the guard keeps its default.
     pub(crate) fn from_environment(env:&impl crate::settings::EnvSource)->Self {
         let get=|k:&str|env.get(k);
         Self::parse(get("LELEKA_ORIGINAL_SERVE_NAN_GUARD").as_deref(),get("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES").as_deref(),get("LELEKA_ORIGINAL_SERVE_NAN_INJECT").as_deref())

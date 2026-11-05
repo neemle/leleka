@@ -56,37 +56,20 @@ fn profile_names_are_kept_as_set() {
 }
 
 #[test]
+#[rustfmt::skip]
 fn a_gib_budget_is_finite_and_above_zero_and_untrimmed() {
-    for key in [
-        "LELEKA_MAPPED_WORKING_SET_GIB",
-        "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB",
-    ] {
-        let env = |v: &str| MapEnv::of(&[(key, v)]);
+    let rows = [
+        ("12", Some(12.0)), ("0.5", Some(0.5)), ("1e1", Some(10.0)), ("0", None), ("-1", None), ("inf", None),
+        ("NaN", None), ("abc", None), ("", None), (" 12", None), ("12 ", None),
+    ];
+    for key in ["LELEKA_MAPPED_WORKING_SET_GIB", "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB"] {
         assert_eq!(positive_gib(&MapEnv::new(), key), None);
-        for (value, want) in [
-            ("12", Some(12.0)),
-            ("0.5", Some(0.5)),
-            ("1e1", Some(10.0)),
-            ("0", None),
-            ("-1", None),
-            ("inf", None),
-            ("NaN", None),
-            ("abc", None),
-            ("", None),
-            (" 12", None),
-            ("12 ", None),
-        ] {
-            assert_eq!(positive_gib(&env(value), key), want, "{key}={value:?}");
+        for (value, want) in rows {
+            assert_eq!(positive_gib(&MapEnv::of(&[(key, value)]), key), want, "{key}={value:?}");
         }
     }
-    let both = serve(&[
-        ("LELEKA_MAPPED_WORKING_SET_GIB", "8"),
-        ("LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB", "3.5"),
-    ]);
-    assert_eq!(
-        (both.mapped_working_set_gib, both.resident_budget_gib),
-        (Some(8.0), Some(3.5))
-    );
+    let both = serve(&[("LELEKA_MAPPED_WORKING_SET_GIB", "8"), ("LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB", "3.5")]);
+    assert_eq!((both.mapped_working_set_gib, both.resident_budget_gib), (Some(8.0), Some(3.5)));
 }
 
 #[test]
@@ -113,34 +96,14 @@ fn cpu_workers_is_an_i32_in_one_to_sixty_four() {
 }
 
 #[test]
+#[rustfmt::skip]
 fn pool_plan_is_exactly_on_and_loan_tiers_are_one_or_on() {
     assert!(!serve(&[]).cpu_pool_plan && !serve(&[]).prefill_loan_tiers);
-    for (value, want) in [
-        ("on", true),
-        ("1", false),
-        ("yes", false),
-        ("off", false),
-        ("", false),
-    ] {
-        assert_eq!(
-            serve(&[("LELEKA_CPU_POOL_PLAN", value)]).cpu_pool_plan,
-            want,
-            "plan {value:?}"
-        );
+    for (value, want) in [("on", true), ("1", false), ("yes", false), ("off", false), ("", false)] {
+        assert_eq!(serve(&[("LELEKA_CPU_POOL_PLAN", value)]).cpu_pool_plan, want, "plan {value:?}");
     }
-    for (value, want) in [
-        ("1", true),
-        ("on", true),
-        ("0", false),
-        ("off", false),
-        ("yes", false),
-        ("true", false),
-        ("", false),
-    ] {
-        assert_eq!(
-            serve(&[("LELEKA_PREFILL_LOAN_TIERS", value)]).prefill_loan_tiers,
-            want,
-            "tiers {value:?}"
-        );
+    let tiers = [("1", true), ("on", true), ("0", false), ("off", false), ("yes", false), ("true", false), ("", false)];
+    for (value, want) in tiers {
+        assert_eq!(serve(&[("LELEKA_PREFILL_LOAN_TIERS", value)]).prefill_loan_tiers, want, "tiers {value:?}");
     }
 }

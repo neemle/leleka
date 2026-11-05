@@ -26,7 +26,7 @@ fn span_cache_and_swap_wait_are_on_unless_off_or_zero() {
     rows("LELEKA_SERVE_SWAP_WAIT", |m| m.swap_wait, true, &spellings);
     rows(
         "LELEKA_CPU_ADMIT_EAGER",
-        |m| m.cpu_admit_eager,
+        |m| m.pool.admit_eager,
         true,
         &spellings,
     );
@@ -71,19 +71,19 @@ fn the_pcie_auto_modes_are_exact_words() {
 fn the_pool_switches_are_exact_words() {
     rows(
         "LELEKA_CPU_POOL_FENCE",
-        |m| m.cpu_pool_group_fence,
+        |m| m.pool.group_fence,
         true,
         &[("job", false), ("group", true), ("JOB", true), ("", true)],
     );
     rows(
         "LELEKA_CPU_POOL_LOOKAHEAD",
-        |m| m.cpu_pool_lookahead,
+        |m| m.pool.lookahead,
         false,
         &[("on", true), ("1", false), ("off", false)],
     );
     rows(
         "LELEKA_OPEN_CACHE",
-        |m| m.open_cache,
+        |m| m.pool.open_cache,
         false,
         &[("on", true), ("1", false), ("off", false)],
     );
@@ -150,48 +150,20 @@ fn the_adaptive_decay_is_kept_as_set_for_its_range_check() {
 }
 
 #[test]
+#[rustfmt::skip]
 fn the_tail_skip_numbers_are_trimmed() {
     assert_eq!(memory(&[]).route_tail_skip, None);
-    for (value, want) in [
-        ("7", Some(7)),
-        (" 7 ", Some(7)),
-        ("0", Some(0)),
-        ("-1", None),
-        ("7.0", None),
-        ("x", None),
-        ("", None),
-    ] {
-        assert_eq!(
-            memory(&[("LELEKA_ROUTE_TAIL_SKIP", value)]).route_tail_skip,
-            want,
-            "{value:?}"
-        );
+    let tail = [("7", Some(7)), (" 7 ", Some(7)), ("0", Some(0)), ("-1", None), ("7.0", None), ("x", None), ("", None)];
+    for (value, want) in tail {
+        assert_eq!(memory(&[("LELEKA_ROUTE_TAIL_SKIP", value)]).route_tail_skip, want, "{value:?}");
     }
     let key = "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED";
     assert_eq!(memory(&[]).route_tail_skip_max_cached, 90.0);
-    for (value, want) in [
-        ("50", 50.0),
-        (" 50 ", 50.0),
-        ("0", 0.0),
-        ("-5", -5.0),
-        ("x", 90.0),
-        ("", 90.0),
-    ] {
-        assert_eq!(
-            memory(&[(key, value)]).route_tail_skip_max_cached,
-            want,
-            "{value:?}"
-        );
+    for (value, want) in [("50", 50.0), (" 50 ", 50.0), ("0", 0.0), ("-5", -5.0), ("x", 90.0), ("", 90.0)] {
+        assert_eq!(memory(&[(key, value)]).route_tail_skip_max_cached, want, "{value:?}");
     }
-    assert!(
-        memory(&[(key, "NaN")]).route_tail_skip_max_cached.is_nan(),
-        "a NaN limit is not replaced"
-    );
-    assert!(
-        memory(&[(key, "inf")])
-            .route_tail_skip_max_cached
-            .is_infinite()
-    );
+    assert!(memory(&[(key, "NaN")]).route_tail_skip_max_cached.is_nan(), "a NaN limit is not replaced");
+    assert!(memory(&[(key, "inf")]).route_tail_skip_max_cached.is_infinite());
 }
 
 #[test]
@@ -215,10 +187,10 @@ fn the_pool_words_and_paths_are_kept_as_set() {
     let none = memory(&[]);
     assert_eq!(
         (
-            none.cpu_pool,
-            none.cpu_prefetch,
+            none.pool.path,
+            none.pool.prefetch,
             none.dump_routing,
-            none.cpu_prefetch_off_file
+            none.pool.prefetch_off_file
         ),
         (None, None, None, None)
     );
@@ -228,11 +200,11 @@ fn the_pool_words_and_paths_are_kept_as_set() {
         ("LELEKA_ORIGINAL_SERVE_DUMP_ROUTING", "/tmp/r"),
         ("LELEKA_CPU_PREFETCH_OFF_FILE", "/tmp/off"),
     ]);
-    assert_eq!(set.cpu_pool.as_deref(), Some("legacy"));
-    assert_eq!(set.cpu_prefetch.as_deref(), Some("auto"));
+    assert_eq!(set.pool.path.as_deref(), Some("legacy"));
+    assert_eq!(set.pool.prefetch.as_deref(), Some("auto"));
     assert_eq!(set.dump_routing, Some(std::ffi::OsString::from("/tmp/r")));
     assert_eq!(
-        set.cpu_prefetch_off_file,
+        set.pool.prefetch_off_file,
         Some(std::ffi::OsString::from("/tmp/off"))
     );
 }

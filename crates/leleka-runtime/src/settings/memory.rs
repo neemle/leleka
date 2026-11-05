@@ -35,20 +35,27 @@ pub(crate) struct MemorySettings {
     pub(crate) per_layer_sized: bool,
     /// `STRATA_TEST_CACHE_FAIL`: how many expert cache opens fail on purpose (an `i32`, 0 otherwise).
     pub(crate) test_cache_fail: i32,
+    /// The CPU expert pool.
+    pub(crate) pool: CpuPoolSettings,
+}
+
+/// What the operator chose for the CPU expert pool.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CpuPoolSettings {
     /// `LELEKA_CPU_POOL`, as set (`legacy`, `crosscheck`, anything else is the direct pool).
-    pub(crate) cpu_pool: Option<String>,
+    pub(crate) path: Option<String>,
     /// `LELEKA_CPU_POOL_FENCE`: one fence per group unless the value is exactly `job`.
-    pub(crate) cpu_pool_group_fence: bool,
+    pub(crate) group_fence: bool,
     /// `LELEKA_CPU_POOL_LOOKAHEAD=on`.
-    pub(crate) cpu_pool_lookahead: bool,
+    pub(crate) lookahead: bool,
     /// `LELEKA_OPEN_CACHE=on`.
     pub(crate) open_cache: bool,
     /// `LELEKA_CPU_PREFETCH`, as set (parsed by the prefetch policy).
-    pub(crate) cpu_prefetch: Option<String>,
+    pub(crate) prefetch: Option<String>,
     /// `LELEKA_CPU_ADMIT_EAGER`: on unless `off` or `0`.
-    pub(crate) cpu_admit_eager: bool,
+    pub(crate) admit_eager: bool,
     /// `LELEKA_CPU_PREFETCH_OFF_FILE`: while this file exists the page-touch pass is skipped.
-    pub(crate) cpu_prefetch_off_file: Option<OsString>,
+    pub(crate) prefetch_off_file: Option<OsString>,
 }
 
 impl MemorySettings {
@@ -77,13 +84,21 @@ impl MemorySettings {
             dump_routing: env.get_os("LELEKA_ORIGINAL_SERVE_DUMP_ROUTING"),
             per_layer_sized: on_unless_zero(env, "LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED"),
             test_cache_fail: number::<i32>(env, "STRATA_TEST_CACHE_FAIL").unwrap_or(0),
-            cpu_pool: env.get("LELEKA_CPU_POOL"),
-            cpu_pool_group_fence: !equals(env, "LELEKA_CPU_POOL_FENCE", "job"),
-            cpu_pool_lookahead: equals(env, "LELEKA_CPU_POOL_LOOKAHEAD", "on"),
+            pool: CpuPoolSettings::from_source(env),
+        }
+    }
+}
+
+impl CpuPoolSettings {
+    fn from_source(env: &impl EnvSource) -> Self {
+        Self {
+            path: env.get("LELEKA_CPU_POOL"),
+            group_fence: !equals(env, "LELEKA_CPU_POOL_FENCE", "job"),
+            lookahead: equals(env, "LELEKA_CPU_POOL_LOOKAHEAD", "on"),
             open_cache: equals(env, "LELEKA_OPEN_CACHE", "on"),
-            cpu_prefetch: env.get("LELEKA_CPU_PREFETCH"),
-            cpu_admit_eager: on_unless_off(env, "LELEKA_CPU_ADMIT_EAGER"),
-            cpu_prefetch_off_file: env.get_os("LELEKA_CPU_PREFETCH_OFF_FILE"),
+            prefetch: env.get("LELEKA_CPU_PREFETCH"),
+            admit_eager: on_unless_off(env, "LELEKA_CPU_ADMIT_EAGER"),
+            prefetch_off_file: env.get_os("LELEKA_CPU_PREFETCH_OFF_FILE"),
         }
     }
 }

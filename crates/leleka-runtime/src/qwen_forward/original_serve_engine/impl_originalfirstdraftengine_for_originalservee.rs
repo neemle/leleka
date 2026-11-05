@@ -74,7 +74,9 @@ impl OriginalServeSettings {
     /// `LELEKA_SPEC_ARMS=fixed3,fixed4,fixed6,adaptive`: named window policies one process can switch between per request (an
     /// A/B inside one model load, same tier and caches). `fixedN` is the Original's `--spec N` (suffix 3), `adaptive` the
     /// adaptive window; the verifier is built for the widest arm. Empty when unset.
-    pub(crate) fn arms_from_environment(max_context:i64,vocabulary:u32,coupled:bool,env:&impl EnvSource)->Vec<(String,Self)> {
+    pub(crate) fn arms_from_environment(
+        max_context:i64,vocabulary:u32,coupled:bool,env:&impl EnvSource,
+    )->Vec<(String,Self)> {
         let Some(list)=env.get("LELEKA_SPEC_ARMS") else {return Vec::new()};
         let base=Self::from_environment(max_context,vocabulary,coupled,env);
         let mut arms=Vec::new();

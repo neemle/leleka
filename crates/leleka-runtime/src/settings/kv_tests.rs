@@ -13,45 +13,14 @@ fn rows(key: &str, field: fn(&KvSettings) -> bool, unset: bool, values: &[(&str,
 }
 
 #[test]
+#[rustfmt::skip]
 fn the_prefill_switches_are_on_unless_exactly_zero() {
-    let spellings = [
-        ("0", false),
-        ("off", true),
-        ("1", true),
-        ("", true),
-        ("00", true),
-        (" 0", true),
-    ];
-    rows(
-        "LELEKA_PREFILL_STREAM",
-        |k| k.prefill_stream,
-        true,
-        &spellings,
-    );
-    rows(
-        "LELEKA_PREFILL_MOE_SPAN_CACHE",
-        |k| k.prefill_moe_span_cache,
-        true,
-        &spellings,
-    );
-    rows(
-        "LELEKA_PREFILL_GDN_POOL",
-        |k| k.prefill_gdn_pool,
-        true,
-        &spellings,
-    );
-    rows(
-        "LELEKA_PREFILL_GDN_MIRROR",
-        |k| k.prefill_gdn_mirror,
-        true,
-        &spellings,
-    );
-    rows(
-        "LELEKA_PREFILL_STAGED_INPUT",
-        |k| k.prefill_staged_input,
-        true,
-        &spellings,
-    );
+    let spellings = [("0", false), ("off", true), ("1", true), ("", true), ("00", true), (" 0", true)];
+    rows("LELEKA_PREFILL_STREAM", |k| k.prefill_stream, true, &spellings);
+    rows("LELEKA_PREFILL_MOE_SPAN_CACHE", |k| k.prefill_moe_span_cache, true, &spellings);
+    rows("LELEKA_PREFILL_GDN_POOL", |k| k.prefill_gdn_pool, true, &spellings);
+    rows("LELEKA_PREFILL_GDN_MIRROR", |k| k.prefill_gdn_mirror, true, &spellings);
+    rows("LELEKA_PREFILL_STAGED_INPUT", |k| k.prefill_staged_input, true, &spellings);
 }
 
 #[test]
@@ -131,37 +100,18 @@ fn the_legacy_footprint_spellings_are_trimmed() {
 }
 
 #[test]
+#[rustfmt::skip]
 fn the_ple_read_ahead_follows_a_word_or_the_platform() {
     let platform = cfg!(windows);
     assert_eq!(kv(&[]).ple_ahead, platform);
-    for (value, want) in [
-        ("on", true),
-        ("1", true),
-        ("yes", true),
-        ("off", false),
-        ("0", false),
-        ("no", false),
-    ] {
-        assert_eq!(
-            kv(&[("LELEKA_PLE_AHEAD", value)]).ple_ahead,
-            want,
-            "{value:?}"
-        );
+    for (value, want) in [("on", true), ("1", true), ("yes", true), ("off", false), ("0", false), ("no", false)] {
+        assert_eq!(kv(&[("LELEKA_PLE_AHEAD", value)]).ple_ahead, want, "{value:?}");
     }
     for value in ["", "auto", "ON", "true", " on"] {
-        assert_eq!(
-            kv(&[("LELEKA_PLE_AHEAD", value)]).ple_ahead,
-            platform,
-            "{value:?}"
-        );
+        assert_eq!(kv(&[("LELEKA_PLE_AHEAD", value)]).ple_ahead, platform, "{value:?}");
     }
     let verify = [("1", true), ("on", false), ("0", false), ("", false)];
-    rows(
-        "LELEKA_PLE_AHEAD_VERIFY",
-        |k| k.ple_ahead_verify,
-        false,
-        &verify,
-    );
+    rows("LELEKA_PLE_AHEAD_VERIFY", |k| k.ple_ahead_verify, false, &verify);
 }
 
 #[test]

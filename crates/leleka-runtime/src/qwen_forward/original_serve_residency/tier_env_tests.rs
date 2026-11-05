@@ -46,36 +46,15 @@ fn slots_are_auto_or_a_number_not_below_minus_one() {
 }
 
 #[test]
+#[rustfmt::skip]
 fn per_layer_and_prefill_borrow_never_fail() {
-    for (value, want) in [
-        ("yes", true),
-        ("1", true),
-        ("on", true),
-        ("no", false),
-        ("0", false),
-        ("true", false),
-        ("", false),
-    ] {
-        assert_eq!(
-            read(&[("EXPERT_PER_LAYER", value)]).map(|c| c.per_layer),
-            Ok(want),
-            "{value:?}"
-        );
+    let layer = [("yes", true), ("1", true), ("on", true), ("no", false), ("0", false), ("true", false), ("", false)];
+    for (value, want) in layer {
+        assert_eq!(read(&[("EXPERT_PER_LAYER", value)]).map(|c| c.per_layer), Ok(want), "{value:?}");
     }
-    for (value, want) in [
-        ("no", false),
-        ("0", false),
-        ("off", false),
-        ("yes", true),
-        ("1", true),
-        ("", true),
-        ("NO", true),
-    ] {
-        assert_eq!(
-            read(&[("PREFILL_BORROW", value)]).map(|c| c.prefill_borrow),
-            Ok(want),
-            "{value:?}"
-        );
+    let borrow = [("no", false), ("0", false), ("off", false), ("yes", true), ("1", true), ("", true), ("NO", true)];
+    for (value, want) in borrow {
+        assert_eq!(read(&[("PREFILL_BORROW", value)]).map(|c| c.prefill_borrow), Ok(want), "{value:?}");
     }
 }
 

@@ -176,19 +176,19 @@ impl<'a> CpuExpertPool<'a> {
                 let mut routes = Vec::new();
                 routes.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
                 routes.resize_with(table, || None);
-                let pool_settings = &crate::settings::process().memory;
-                let group_fence = pool_settings.cpu_pool_group_fence;
+                let pool_settings = &crate::settings::process().memory.pool;
+                let group_fence = pool_settings.group_fence;
                 if !group_fence {
                     eprintln!("leleka-serve cpu expert pool: one source fence per job (LELEKA_CPU_POOL_FENCE=job)");
                 }
                 // Opt-in, like the Original's: on the 8-core laptop with a warm page cache it measured no gain, and
                 // its router GEMVs (~0.7 ms per layer) compete with the workers for the cores.
-                let lookahead_enabled = pool_settings.cpu_pool_lookahead;
+                let lookahead_enabled = pool_settings.lookahead;
                 let mut opened_cache = Vec::new();
                 opened_cache.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
                 opened_cache.resize_with(table, || None);
                 let open_cache_on = pool_settings.open_cache;
-                let prefetch_text = pool_settings.cpu_prefetch.as_deref();
+                let prefetch_text = pool_settings.prefetch.as_deref();
                 let prefetch_mode = super::super::prefetch_policy::Mode::from_value(prefetch_text, cfg!(windows));
                 let mut tier = DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on,
                     prefetch: super::super::prefetch_policy::PrefetchPolicy::new(prefetch_mode) };

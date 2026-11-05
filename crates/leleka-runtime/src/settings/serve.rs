@@ -25,8 +25,8 @@ pub(crate) struct ServeSettings {
     pub(crate) cpu_workers: Option<i32>,
     /// `LELEKA_CPU_POOL_PLAN=on`: the CPU pool size comes from the host plan when the worker count is not set.
     pub(crate) cpu_pool_plan: bool,
-    /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (OFF by default until the identity gate and the
-    /// paired A/B of docs/prefill-throughput.md have run).
+    /// `LELEKA_PREFILL_LOAN_TIERS` is `1` or `on`: the prefill loan ladder (OFF by default until the identity
+    /// gate and the paired A/B of docs/prefill-throughput.md have run).
     pub(crate) prefill_loan_tiers: bool,
 }
 

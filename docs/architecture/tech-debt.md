@@ -26,10 +26,67 @@ limits except the one line named first. What was moved verbatim in S5a and is st
 | `config.rs` | the `*_EXECUTION` identity strings are single lines of 120 to 200 columns | string continuation, with the golden digest test as the guard |
 
 Process-wide state and reads that the policy file `architecture.json` counts and that this directory still holds:
-`RECONFIGURING`, `INSTANCE` and `GPU_ORDINAL` (process globals, S14), the `LELEKA_ORIGINAL_SERVE_GGUF_PLE`,
-`LELEKA_PUBLIC_EVALUATION` and similar environment reads in `load_admit.rs`, `spawn_optimized.rs`, `spawn_original.rs`
-(Settings, S13), `Instant::now()` in `generate*.rs`, `utf8.rs` and `sources.rs` (Clock, S14), and the `Box<dyn Backend>`
-returned by the factories (startup composition only).
+`RECONFIGURING`, `INSTANCE` and `GPU_ORDINAL` (process globals, S14), `Instant::now()` in `generate*.rs`, `utf8.rs` and
+`sources.rs` (Clock, S14), and the `Box<dyn Backend>` returned by the factories (startup composition only). The
+environment reads that were here (`LELEKA_ORIGINAL_SERVE_GGUF_PLE`, `LELEKA_PUBLIC_EVALUATION`) now read `Settings`
+(S13, below).
 
 `qwen_forward/moe_weight_cache.rs` gained three `pub(crate) use` lines (`AdaptiveWitness`, `LearnedMainWitness`,
 `SharedPermanentWitness`) so the witness gates in `load_moe_gates.rs` can name the types; no code changed there.
+
+## crates/leleka-runtime `settings/` (STRA-338 S13)
+
+Production code in leleka-runtime no longer calls `std::env`. `settings.rs` holds the port (`EnvSource`, with the
+`ProcessEnv` adapter and the `MapEnv` fixture) and `Settings`: the operator namespace (`LELEKA_*`, `STRATA_*`) is
+captured once, the plain switches and numbers are typed fields of five topic structs (`serve`, `decode`, `memory`,
+`kv`, `diagnostics`), and the parsers that report errors (conversation cache, PLE reader, expert tier, memory
+governor, the speculative engine, adaptive config, NaN guard, sampler path) read the capture through
+`Settings::env()`. Each topic has golden tests with a `MapEnv` (`settings/*_tests.rs`, `tier_env_tests.rs`,
+`original_serve_engine/env_tests.rs`). The `env-read:leleka-runtime` ratchet is 1: `ProcessEnv::get_os` is the only
+`std::env::var_os` left (`vars_os` in `entries_with_prefix` does not match the pattern). The ratchets now count
+production code only: a file declared under a test cfg, and everything it declares, is skipped.
+
+What is still outside the port, and why:
+
+| Where | What | Removed by |
+| --- | --- | --- |
+| `settings::process()` | one `OnceLock<Settings>`: leaf code (the nine `driver_error` functions, the GDN/prefill switches, the serve loop traces) cannot take a parameter without threading it through hundreds of `map_err(driver_error)` calls; `LoadEnv::settings` carries it on the load path, the rest asks `process()` | injecting the settings (and the clock, S14) into the executors and the stack when the engine core is extracted (S19) |
+| `leleka-cuda-driver` (76 reads, 96 keys) | the driver parses its own options (`OriginalStagerOptions`, `OriginalResidentOptions`, the draft vocabulary, `logpos_topk_from_environment` and others); runtime never calls them, the driver does | a settings crate below the driver (L1) that both crates use, then the same capture-and-topic move |
+| `leleka-native-cpu-expert` (19), `leleka-gptoss` (6), `leleka-model-format` (5), `leleka-libc-shim` (4), `leleka-memory` (3), `leleka-deploy` (41), `strata-control` (19), `strata-desktop-core` (15) and the other CPU/iGPU/NPU crates | same pattern in their own crates; deploy sets the child's environment on purpose | follow-up steps per crate, after the settings crate exists |
+| `memory_governor`, `ResidentPolicy::from_environment` | public or crate-wide entry points keep their signature and read `settings::process().env()` | callers pass the capture once the load path owns a `Settings` reference everywhere |
+| replay and GPU proof modules (`backend_original_serve_replay.rs`, `gpu_proofs/`) | read their operator inputs from `std::env` | test-only, not counted |
+
+Keys whose spellings differ on purpose (kept as they were, not unified):
+
+- `LELEKA_SPEC` is read twice: as a number (trimmed, malformed ignored) and as set-ness (decides whether the adaptive
+  window is the default, so a malformed value still switches it off).
+- On-by-default switches use three families: off only for exactly `0` (prefill group, per-layer sizing), off for `off`
+  or `0` (overlap, adapt defer, span cache, swap wait, eager admission), packed unless `0` or `off` (dense slab).
+  Opt-in switches use exact words: `1`, `on` (loan tiers, refill defer, locked-only), `1|on|yes` (embed alias),
+  trimmed `1|on|yes|true` (legacy footprint), `on|1` (draft after commit), `serial`, `full`, `lag`.
+- Trimming differs per number: trimmed for `LELEKA_SPEC*`, tail skip, prefix retention, `STRATA_PREFILL_STREAM_MIN`;
+  untrimmed for the CPU worker count, the GiB budgets, the cache-fail count, the logprob depth and the adaptive tuning.
+- Set-ness switches (`LELEKA_BRINGUP_TRACE`, the trace group, `STRATA_CKPT_REREAD`) are on for any value, `0` and the
+  empty string included; `LELEKA_SPEC_TRACE`, `_STATS` and `LELEKA_SERVE_PROFILE` are off for `0` and empty.
+- `LELEKA_PCIE_AUTO` selects two modes by two words (`lag`, `on`); `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED` accepts NaN;
+  `LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB` only counts over a file-mapped bank (the check stays at the call site).
+- A malformed value is refused (conversation cache, PLE reader, expert tier, memory governor), logged and replaced by
+  the default (NaN guard, adapt decay), or ignored (everything else), exactly where it was before.
+
+No key is re-read at run time through the port. Reads that used to happen per request, per chunk or per error and are
+now fields of the capture: `LELEKA_CAPTURE_DIR`, `STRATA_OLD_SAMPLER` and `STRATA_SAMPLER_ONE_BLOCK` (per request),
+`LELEKA_PREFILL_STREAM`, `STRATA_PREFILL_STREAM_MIN`, `LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED`,
+`LELEKA_TRACE_PREFILL_R`, `LELEKA_PLE_AHEAD_VERIFY` (per prefill chunk or batch), `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED`
+(per decode phase), `LELEKA_TRACE_DRIVER_ERRORS` (per error). Nothing in the process sets an environment variable
+after start, so the values are the same. The one live toggle is the file named by `LELEKA_CPU_PREFETCH_OFF_FILE`: the
+path is a setting, its existence is still asked of the file system on every call. The replay harness overrides
+(`set_span_cache_override`, `set_pool_override`, `set_sized_override`, `set_tail_skip_arm`, `PREFILL_STREAM_OVERRIDE`)
+keep their atomics; with no override they follow the settings.
+
+Functions this step touched that were already over the limits (a few lines changed inside each, not made worse):
+`memory_governor::startup` (63 lines), `backend_original_serve::{generate, run}`, `OriginalServeStack::open`
+(259 lines), `OriginalPromptExecutor::forward`, `KarPleCache::stage_batch`, `DirectTier::with_path`,
+`ExpertTierConfig::from_source` (67 lines, 16 branches: it was `from_environment`), `seed_residency`,
+`spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots`, and three lines of 144 to 173 columns that
+were already there (`impl_default_for_ttftmarks.rs` header, `impl_originalservestack_2.rs` arm lines,
+`backend_original_serve.rs` capture call).
