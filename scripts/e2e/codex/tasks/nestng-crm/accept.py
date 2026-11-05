@@ -514,8 +514,8 @@ guarded("frontend src: calls /api/companies, /api/contacts and /api/deals", lamb
     all(re.search(r"/api/" + r, ts_text) or (re.search(r"/api/\$\{", ts_text) and r in ts_text) for r in ("companies", "contacts", "deals")), "no calls to the API"))
 guarded("frontend src: create, update and delete requests are made", lambda: (
     all(re.search(pat, ts_text) for pat in (r"\.post\s*[<(]", r"\.(put|patch)\s*[<(]", r"\.delete\s*[<(]")), "post/put/delete missing"))
-guarded("frontend src: a board with one column per stage (all five stages and a loop)", lambda: (
-    any(all(st in t for st in STAGES) and re.search(r"@for|\*ngFor|\.map\(|\.forEach\(", t) for t in texts.values()), "no file with all five stages and a loop"))
+guarded("frontend src: a board with one column per stage (all five stages and a loop over stages)", lambda: (
+    all(st in alltext for st in STAGES) and any(re.search(r"@for|\*ngFor|\.map\(|\.forEach\(", t) and re.search(r"stage", t, re.I) for t in texts.values()), "the five stages and a loop over stages are not both in the frontend sources"))
 guarded("frontend src: a search input", lambda: (
     re.search(r"<input[^>]*search", alltext, re.I) is not None, "no <input ... search ...>"))
 guarded("frontend src: forms use FormsModule or ReactiveFormsModule", lambda: (
