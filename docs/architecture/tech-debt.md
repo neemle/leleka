@@ -321,5 +321,11 @@ length check is the digest refusal, as when the profile was read to its end (`li
    native code, so the port would have to lend raw pointers across FFI. Needs its own review of lifetimes; left alone.
 4. The memory governor's mappings (`archive_handle()`, `guard_archive*`) still take the `File`; they map, they do not read.
 
-Checked for S18 (WSL, no GPU): see the commit messages for the numbers; the architecture gate reports 0 errors and no ratchet
-moved; no `unsafe` was added (the only mapping owner stays `FileSpan`).
+Checked for S18 (WSL, no GPU): `leleka-runtime` lib test ids 781 -> 787 (6 added, none missing; the two known failures
+`failed_cleanup_or_replaced_inode_never_deletes_unowned_file` and `frozen_same_fd_hash_owner_and_source_independence`
+fail on both sides); `leleka-model-format` lib 155 -> 166 passed (11 added; the three `qwen4exp` tests that replace
+files under `/mnt/c` fail with "size changed after verification" on the S15 tip and on this one alike);
+`cargo check --all-targets -p leleka-runtime -p leleka-deploy` warnings unchanged (243 lines starting with `warning`);
+clippy on both crates reports nothing in the new or changed files; the architecture gate reports 0 errors and no ratchet
+moved (`dyn-trait` unchanged: the port is generic); no `unsafe` was added (the only mapping owner stays `FileSpan`).
+Functions touched and already over the limits, not made worse: `verify_sources_parallel` (42 lines, not edited).
