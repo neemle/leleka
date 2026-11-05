@@ -1,0 +1,138 @@
+//! Moved out of the parent module by STRA-338: fn render, fn render_now, impl Sampler, impl Drop_for_Sampler, fn start.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+pub(super) fn render(state: &State, measured: &Measured) -> String {
+    let mib = |bytes: Option<u64>| bytes.map_or(0, |b| b >> 20);
+    let ram = measured.meminfo.mem_total.map(|total| Ram {
+        total_mib: total >> 20,
+        available_mib: mib(measured.meminfo.mem_available),
+        process_rss_mib: mib(measured.status.vm_rss),
+        process_pinned_mib: mib(measured.status.vm_pin),
+        swap_used_mib: measured.meminfo.swap_total.unwrap_or(0).saturating_sub(measured.meminfo.swap_free.unwrap_or(0)) >> 20,
+    });
+    let live_rate = match (state.phase, state.first_token) {
+        (Phase::Decode, Some(first)) if state.produced_now > 1 => {
+            let secs = first.elapsed().as_secs_f64();
+            (secs > 0.05).then(|| round1(state.produced_now as f64 / secs))
+        }
+        _ => None,
+    };
+    let document = Document {
+        version: 1,
+        ts_ms: measured.now_ms,
+        uptime_s: measured.uptime_s,
+        phase: state.phase,
+        request: state.started.filter(|_| state.phase != Phase::Idle).map(|started| LiveRequest {
+            prompt_tokens: state.prompt_now,
+            generated_tokens: state.produced_now,
+            elapsed_s: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+        }),
+        gpu: measured.gpu.clone(),
+        ram,
+        cpu: measured.cpu.map(|(process, system)| Cpu {
+            cores: measured.cores,
+            process_busy_cores: round1(process),
+            system_busy_pct: round1(system),
+        }),
+        throughput: Rates {
+            prefill_tok_s_last: state.last_prefill_tok_s.map(round1),
+            prefill_tok_s_avg: state.prefill_ema.map(round1),
+            prefill_tok_s_lifetime: lifetime_rate(state.prefill_tokens, state.prefill_ms),
+            decode_tok_s_last: state.last_decode_tok_s.map(round1),
+            decode_tok_s_avg: state.decode_ema.map(round1),
+            decode_tok_s_lifetime: lifetime_rate(state.decode_tokens, state.decode_ms),
+            decode_tok_s_live: live_rate,
+        },
+        cache: Cache {
+            requests: state.requests,
+            hit_requests: state.cache_hit_requests,
+            hit_ratio: ratio(state.cache_hit_requests, state.requests),
+            prompt_tokens: state.prompt_tokens,
+            reused_tokens: state.reused_tokens,
+            token_hit_ratio: ratio(state.reused_tokens, state.prompt_tokens),
+            last_prompt_tokens: state.last_prompt_tokens,
+            last_reused_tokens: state.last_reused_tokens,
+        },
+        context: Context {
+            live_tokens: state.context_live,
+            max_tokens: state.context_max,
+            used_pct: ratio(state.context_live, state.context_max).map(|r| (r * 1e4).round() / 1e2),
+        },
+        nan_guard: NanGuard { healed_windows: state.nan_healed, unhealed_windows: state.nan_unhealed, last: state.nan_last.clone() },
+        spec: Spec {
+            rounds: state.spec_rounds,
+            tokens: state.spec_tokens,
+            tokens_per_round: (state.spec_rounds > 0).then(|| (state.spec_tokens as f64 / state.spec_rounds as f64 * 100.0).round() / 100.0),
+        },
+        expert_tier: state.expert_tier.map(|counters| Tier {
+            counters,
+            vram_ratio: ratio(counters.vram_entries, counters.vram_entries + counters.pcie_entries + counters.cpu_entries),
+        }),
+        last_request: state.last_request.clone(),
+        settings: lock(&SETTINGS).clone(),
+    };
+    serde_json::to_string(&document).unwrap_or_default()
+}
+
+/// Render the current document from the recorded state and one measurement (public for tests and for a one-shot read).
+pub fn render_now(measured: &Measured) -> String {
+    let guard = lock(&STATE);
+    match guard.as_ref() {
+        Some(state) => render(state, measured),
+        None => render(&State::default(), measured),
+    }
+}
+
+impl Sampler {
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+impl Drop for Sampler {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Start the once-a-second sampler over the real `/proc`. `gpu_probe` reads the device (NVML); `None` reports no GPU block.
+pub fn start(gpu_probe: Option<GpuProbe>, period: Duration) -> Sampler {
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let spawned = std::thread::Builder::new().name("leleka-telemetry".into()).spawn(move || {
+        let src = RealProc;
+        let began = Instant::now();
+        let cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
+        let mut previous = read_cpu(&src).map(|reading| (reading, Instant::now()));
+        while !flag.load(Ordering::Acquire) {
+            std::thread::sleep(period);
+            let now = Instant::now();
+            let reading = read_cpu(&src);
+            let cpu = match (&previous, &reading) {
+                (Some((before, at)), Some(after)) => Some(cpu_usage(before, after, now.duration_since(*at))),
+                _ => None,
+            };
+            if let Some(reading) = reading {
+                previous = Some((reading, now));
+            }
+            let measured = Measured {
+                now_ms: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+                uptime_s: began.elapsed().as_secs(),
+                gpu: gpu_probe.as_ref().and_then(|probe| probe()),
+                meminfo: procfs::parse_meminfo(&src.read("/proc/meminfo").unwrap_or_default()),
+                status: procfs::parse_status(&src.read("/proc/self/status").unwrap_or_default()),
+                cores,
+                cpu,
+            };
+            let text = render_now(&measured);
+            *lock(&PUBLISHED) = Some(text);
+        }
+    });
+    if spawned.is_err() {
+        stop.store(true, Ordering::Release);
+    }
+    Sampler { stop }
+}

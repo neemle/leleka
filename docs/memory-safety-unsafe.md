@@ -162,7 +162,7 @@ Files: `mtp_original_{full,scalar,prefill,int8}_ffi.rs`, `*_mapped.rs` (full, sc
 | `rust_quant`, `rust_q2`, `rust_legacy`, `rust_iq`, `rust_kq`, `rust_k_blocks`, `rust_ggml_extra` | `loadu`/`storeu` and block dots; the activation is length-asserted or safely indexed | sound; row-length asserts added (hardening) |
 | `rust_ggml.rs`, `rust_native_general.rs` `quantize_raw`, `dot_raw` | casts `&mut [u8]` to `Q8K`/`Q8Zero`/`Q8One`/`u16`; bytes sit at offset 0 of a 64-aligned struct; `check(kind, n)`, `NativeFormat::validate` and the 4096/1024-byte caps bound the lengths | sound; extent and alignment asserts added |
 | `rust_weight_iq.rs` `qsort` FFI | the comparator never indexes; NaN only mis-orders a 256-byte array | sound (offline tool) |
-| `rust_bench_cuda.rs` `env::set_var` | first action of the process-entry leaf, before CUDA and pool threads exist | sound with comment; `pub fn main` must never be called from a multithreaded host |
+| `crates/native-parity-bench/src/lib.rs` `env::set_var` (moved from native-cpu-expert `rust_bench_cuda.rs`, STRA-338 S11) | first action of the process-entry leaf, before CUDA and pool threads exist | sound with comment; `pub fn main` must never be called from a multithreaded host |
 | `rust_bench_frontend.rs` (22 `printf`) | vararg types checked against formats; the `setenv` branch is dead | sound |
 | `rust_bench_model.rs` `mmap`/`munmap` | `MAP_FAILED` checked; `checked_add` on the cursor | sound; **RISK** SIGBUS on external truncation |
 

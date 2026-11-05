@@ -30,309 +30,6 @@ struct SparseArchive {
     /// The page-aligned extents, derived from the header and directory of the memfd (metadata reads only).
     extents: Vec<leleka_model_format::kar::Extent>,
 }
-impl InheritedKarArchive {
-    #[cfg(target_os = "linux")]
-    pub fn open(fd: u32, provenance: PathBuf) -> Result<Self, &'static str> {
-        let archive = open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
-            .map_err(|_| "inherited KAR descriptor is not a pinned sealed archive")?;
-        let provenance = private_copy::open_regular(&provenance, None)
-            .map_err(|_| "inherited KAR provenance is not a regular file")?;
-        verify_open_provenance(&provenance, PROVENANCE_DIGEST)
-            .map_err(|_| "inherited KAR provenance verification failed")?;
-        Ok(Self {
-            archive,
-            provenance,
-            file_backed: false,
-            sparse: None,
-        })
-    }
-
-    /// `open` for a memfd that holds only the extents the serve path reads (`memfd_extents: ple_only`; **experimental**, off by
-    /// default). Admission is the same (a sealed, unlinked memfd of the pinned length); what changes is the verification
-    /// (`load_pinned_inherited_archive`): the digest of the extents stands in for the archive's SHA-256, and the memory governor
-    /// locks and heals the extents only. `extents_sha256` comes from the supervisor (`--kar-sparse-extents-sha256`); when the
-    /// binary carries a pinned digest the two must agree.
-    #[cfg(target_os = "linux")]
-    pub fn open_sparse(fd: u32, provenance: PathBuf, extents_sha256: [u8; 32]) -> Result<Self, &'static str> {
-        let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
-        if extents_sha256 == [0u8; 32] || (compiled != [0u8; 32] && compiled != extents_sha256) {
-            return Err("sparse KAR extents digest is zero or differs from the pinned one");
-        }
-        let mut opened = Self::open(fd, provenance)?;
-        let reader = open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
-            .map_err(|_| "inherited KAR descriptor is not a pinned sealed archive")?;
-        let reads = leleka_model_format::kar::KarInspection::inspect(reader)
-            .and_then(|inspection| inspection.serve_reads(&leleka_model_format::kar::PLE_PART_NAMES))
-            .map_err(|_| "the header and directory of the sparse KAR memfd are not readable")?;
-        opened.sparse = Some(SparseArchive { extents_sha256, extents: reads.extents });
-        Ok(opened)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub fn open_sparse(_fd: u32, _provenance: PathBuf, _extents_sha256: [u8; 32]) -> Result<Self, &'static str> {
-        Err("a sparse sealed KAR archive requires Linux")
-    }
-
-    /// The `(offset, len)` ranges a sparse memfd holds, for the residency guard; `None` for a full archive.
-    pub fn sparse_extents(&self) -> Option<Vec<(u64, u64)>> {
-        self.sparse.as_ref().map(|s| s.extents.iter().map(|e| (e.offset, e.len)).collect())
-    }
-
-    /// The low-RAM form of the same pinned archive: the archive stays an ordinary file on the SSD and only the
-    /// rows a request reads pass through the OS file cache, like the Original's `PleTable::open_kar` (ngram.cpp:
-    /// `kar_open` with payload verification, then a read-only mapping of the file). A sealed memfd copy keeps
-    /// all 55,295,529,472 bytes in shmem for the life of the process, which a 32-48 GB PC cannot hold.
-    ///
-    /// Weaker than the seal and therefore explicit: the full SHA-256 and every payload CRC are still verified at
-    /// load (`load_pinned_inherited_archive`), but immutability afterwards rests on the operator: the file must
-    /// be a regular file owned by this user with no write permission bits (`chmod a-w`) and a single link, and
-    /// every later row read rechecks its length and inode.
-    #[cfg(target_os = "linux")]
-    pub fn open_read_only_file(archive: &Path, provenance: PathBuf) -> Result<Self, &'static str> {
-        let archive = open_read_only_archive(archive, PINNED_ARCHIVE_BYTES)
-            .map_err(|_| "KAR archive file is not the pinned read-only archive")?;
-        let provenance = private_copy::open_regular(&provenance, None)
-            .map_err(|_| "KAR provenance is not a regular file")?;
-        verify_open_provenance(&provenance, PROVENANCE_DIGEST)
-            .map_err(|_| "KAR provenance verification failed")?;
-        Ok(Self {
-            archive,
-            provenance,
-            file_backed: true,
-            sparse: None,
-        })
-    }
-
-    #[cfg(target_os = "windows")]
-    pub fn open_read_only_file(archive: &Path, provenance: PathBuf) -> Result<Self, &'static str> {
-        let archive = win_archive::open_read_only_archive(archive, PINNED_ARCHIVE_BYTES)
-            .map_err(|_| "KAR archive file is not the pinned read-only archive")?;
-        let provenance = win_archive::open_regular(&provenance)
-            .map_err(|_| "KAR provenance is not a regular file")?;
-        win_archive::verify_open_provenance(&provenance, PROVENANCE_DIGEST)
-            .map_err(|_| "KAR provenance verification failed")?;
-        Ok(Self {
-            archive,
-            provenance,
-            file_backed: true,
-            sparse: None,
-        })
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    pub fn open_read_only_file(_archive: &Path, _provenance: PathBuf) -> Result<Self, &'static str> {
-        Err("KAR archive file requires Linux or Windows")
-    }
-
-    /// The admitted archive handle, for the memory governor's mapping (it is never read through it: the governor maps the
-    /// descriptor only to lock it and to count its swapped pages).
-    pub(crate) fn archive_handle(&self) -> &File {
-        &self.archive
-    }
-
-    /// True for `open_read_only_file`.
-    pub fn file_backed(&self) -> bool {
-        self.file_backed
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub fn open(_fd: u32, _provenance: PathBuf) -> Result<Self, &'static str> {
-        Err("a sealed inherited KAR archive requires Linux; on Windows use --kar-archive-file")
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn open_sealed_archive_fd(fd: u32, expected_bytes: u64) -> InputResult<File> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    if !(3..=1_048_576).contains(&fd) || expected_bytes == 0 {
-        return Err(InputBindingError::Range);
-    }
-    // Opening proc creates an independent file description, unlike dup/try_clone.
-    // The retained owned handle remains valid after the supplied descriptor closes.
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(0x800) // O_NONBLOCK: reject a pipe/FIFO without waiting for its peer.
-        .open(format!("/proc/self/fd/{fd}"))
-        .map_err(private_copy::provenance_error)?;
-    let meta = file.metadata().map_err(private_copy::provenance_error)?;
-    if !meta.is_file() || meta.len() != expected_bytes || meta.nlink() != 0 {
-        return Err(InputBindingError::Range);
-    }
-    let required = rustix::fs::SealFlags::WRITE
-        | rustix::fs::SealFlags::GROW
-        | rustix::fs::SealFlags::SHRINK
-        | rustix::fs::SealFlags::SEAL;
-    if !rustix::fs::fcntl_get_seals(&file)
-        .map_err(|_| InputBindingError::Read)?
-        .contains(required)
-    {
-        return Err(InputBindingError::Metadata);
-    }
-    Ok(file)
-}
-
-/// An ordinary archive file for `InheritedKarArchive::open_read_only_file`: regular, the pinned length, one
-/// link, owned by this user, no write permission bits for anyone.
-#[cfg(target_os = "linux")]
-fn open_read_only_archive(path: &Path, expected_bytes: u64) -> InputResult<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(0x800 | 0x20000) // O_NONBLOCK (reject FIFOs), O_NOFOLLOW
-        .open(path)
-        .map_err(private_copy::provenance_error)?;
-    check_read_only_archive(&file, expected_bytes)?;
-    Ok(file)
-}
-
-#[cfg(target_os = "linux")]
-fn check_read_only_archive(file: &File, expected_bytes: u64) -> InputResult<()> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = file.metadata().map_err(private_copy::provenance_error)?;
-    if !meta.is_file() || meta.len() != expected_bytes || meta.nlink() != 1 {
-        return Err(InputBindingError::Range);
-    }
-    // /proc/self is owned by this process's effective user
-    let me = std::fs::metadata("/proc/self").map_err(private_copy::provenance_error)?.uid();
-    if meta.mode() & 0o222 != 0 || meta.uid() != me {
-        return Err(InputBindingError::Metadata);
-    }
-    Ok(())
-}
-
-/// An independent reader of the admitted read-only archive (same inode, rechecked).
-#[cfg(target_os = "linux")]
-fn reopen_read_only_archive(source: &File, expected_bytes: u64) -> InputResult<File> {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(0x800)
-        .open(format!("/proc/self/fd/{}", source.as_raw_fd()))
-        .map_err(private_copy::provenance_error)?;
-    let (a, b) = (
-        source.metadata().map_err(private_copy::provenance_error)?,
-        file.metadata().map_err(private_copy::provenance_error)?,
-    );
-    if a.dev() != b.dev() || a.ino() != b.ino() {
-        return Err(InputBindingError::Metadata);
-    }
-    check_read_only_archive(&file, expected_bytes)?;
-    Ok(file)
-}
-
-#[cfg(target_os = "linux")]
-fn verify_open_provenance(file: &File, expected_digest: [u8; 32]) -> InputResult<()> {
-    use sha2::{Digest, Sha256};
-    use std::os::unix::fs::FileExt;
-    let meta = file.metadata().map_err(private_copy::provenance_error)?;
-    let length = meta.len();
-    if !meta.is_file() || length == 0 || length > 1024 * 1024 {
-        return Err(InputBindingError::Range);
-    }
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut offset = 0u64;
-    while offset < length {
-        let count = usize::try_from((length - offset).min(buffer.len() as u64))
-            .map_err(|_| InputBindingError::Range)?;
-        file.read_exact_at(&mut buffer[..count], offset)
-            .map_err(private_copy::provenance_error)?;
-        digest.update(&buffer[..count]);
-        offset += count as u64;
-    }
-    if file
-        .metadata()
-        .map_err(private_copy::provenance_error)?
-        .len()
-        != length
-        || digest.finalize().as_slice() != expected_digest
-    {
-        return Err(InputBindingError::Metadata);
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn load_pinned_inherited_archive(
-    source: &InheritedKarArchive,
-) -> InputResult<VerifiedKarPleArtifact> {
-    use std::os::fd::AsRawFd;
-    let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
-    let reader = if source.file_backed {
-        reopen_read_only_archive(&source.archive, PINNED_ARCHIVE_BYTES)
-            .map_err(|e| input_failure(LoadPhase::Source, e))?
-    } else {
-        let fd = u32::try_from(source.archive.as_raw_fd()).map_err(|_| InputBindingError::Range)?;
-        open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
-            .map_err(|e| input_failure(LoadPhase::Source, e))?
-    };
-    verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
-        .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
-    let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
-        .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
-    // Only an independently owned, detached, fully sealed inode reaches this boundary.
-    let Some(sparse) = source.sparse.as_ref() else {
-        let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
-            .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
-        log_startup_read(source, &artifact);
-        return Ok(artifact);
-    };
-    // A sparse memfd: the digest of its extents, not the archive's SHA-256. The extents the governor locks must be exactly the
-    // ones the verifier hashed and the row reader reads.
-    let artifact = VerifiedKarPleArtifact::verify_sparse(inspection.into_owner_controlled(), profile, &sparse.extents_sha256)
-        .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
-    if artifact.serve_extents() != sparse.extents.as_slice() {
-        return Err(input_failure(LoadPhase::Verify, InputBindingError::Metadata));
-    }
-    log_startup_read(source, &artifact);
-    Ok(artifact)
-}
-
-/// One line in the engine log of what opening the archive read from it: the header, directory and books, and whether the whole archive
-/// was hashed (a stamp or the parent's attestation makes that 0). The rows a request reads later are not in it; they pass through the
-/// page cache of an ordinary file one 4 KiB page at a time.
-fn log_startup_read(source: &InheritedKarArchive, artifact: &VerifiedKarPleArtifact) {
-    let read = artifact.startup_read();
-    eprintln!(
-        "leleka-kar-startup source={} verify={} metadata_bytes={} book_bytes={} hashed_bytes={} total_read_bytes={} identity_recheck={}",
-        if source.file_backed { "file" } else { "memfd" },
-        read.trust.as_str(),
-        read.metadata_bytes,
-        read.book_bytes,
-        read.hashed_bytes,
-        read.total_bytes(),
-        artifact.rechecks_file_identity()
-    );
-}
-
-/// Windows: only the file-backed form exists (`open_read_only_file`); the archive is shared read-only while open.
-#[cfg(target_os = "windows")]
-pub(crate) fn load_pinned_inherited_archive(
-    source: &InheritedKarArchive,
-) -> InputResult<VerifiedKarPleArtifact> {
-    let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
-    if !source.file_backed {
-        return Err(input_failure(LoadPhase::Source, InputBindingError::UnsupportedKind));
-    }
-    let reader = win_archive::reopen_read_only_archive(&source.archive, PINNED_ARCHIVE_BYTES)
-        .map_err(|e| input_failure(LoadPhase::Source, e))?;
-    win_archive::verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
-        .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
-    let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
-        .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
-    let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
-        .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
-    log_startup_read(source, &artifact);
-    Ok(artifact)
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-pub(crate) fn load_pinned_inherited_archive(
-    _source: &InheritedKarArchive,
-) -> InputResult<VerifiedKarPleArtifact> {
-    Err(InputBindingError::UnsupportedKind)
-}
 
 /// The Windows counterpart of the Linux file checks. No sealing and no mode bits exist here, so the form is the
 /// same weaker one as Linux's `open_read_only_file`: the pinned length, one regular file, a share mode that keeps
@@ -470,29 +167,9 @@ pub(crate) struct KarRowPacket {
     payload: [u8; 50],
     partition: u16,
 }
-impl KarRowPacket {
-    pub(crate) fn payload(&self) -> &[u8; 50] {
-        &self.payload
-    }
-    pub(crate) fn partition(&self) -> u16 {
-        self.partition
-    }
-}
 /// `KarPleBinding::row_reader`: the PLE rows read from a thread of its own (a duplicate of the archive handle).
 pub(crate) struct KarRowReader {
     reader: leleka_model_format::kar::KarPleRowReader,
-}
-impl KarRowReader {
-    pub(crate) fn read_rows(&self, rows: &[u64], max_threads: usize) -> InputResult<Vec<KarRowPacket>> {
-        let packets = self.reader.read_rows(rows, max_threads).map_err(error)?;
-        Ok(packets
-            .into_iter()
-            .map(|p| KarRowPacket {
-                payload: *p.payload(),
-                partition: p.partition(),
-            })
-            .collect())
-    }
 }
 pub(crate) struct KarPleBinding {
     identity: BindingIdentity,
@@ -500,96 +177,6 @@ pub(crate) struct KarPleBinding {
     archive_digest: [u8; 32],
     profile_digest: [u8; 32],
     books: Box<[[u16; 4]]>,
-}
-impl KarPleBinding {
-    pub(crate) fn new(
-        identity: &BindingIdentity,
-        archive: VerifiedKarPleArtifact,
-    ) -> InputResult<Self> {
-        // These are the same immutable source pins as Qwen4ExpArtifact. A label is insufficient.
-        const NATIVE: [[u8; 32]; 2] = NATIVE_DIGESTS;
-        if archive.row_count() != PLE_ROWS || archive.native_shard_sha256() != &NATIVE {
-            return Err(InputBindingError::Metadata);
-        }
-        let mut books = Vec::new();
-        books
-            .try_reserve_exact(archive.partition_books().len())
-            .map_err(|_| InputBindingError::Allocation)?;
-        books.extend_from_slice(archive.partition_books());
-        if books.is_empty() || books.len() > 65535 {
-            return Err(InputBindingError::Geometry);
-        }
-        Ok(Self {
-            identity: identity.clone(),
-            archive_digest: *archive.archive_sha256(),
-            profile_digest: *archive.profile_sha256(),
-            books: books.into_boxed_slice(),
-            archive: RefCell::new(archive),
-        })
-    }
-    pub(crate) fn identity(&self) -> BindingIdentity {
-        self.identity.clone()
-    }
-    pub(crate) fn matches(&self, identity: &BindingIdentity) -> bool {
-        self.identity.matches(identity)
-    }
-    pub(crate) fn archive_digest(&self) -> &[u8; 32] {
-        &self.archive_digest
-    }
-    pub(crate) fn profile_digest(&self) -> &[u8; 32] {
-        &self.profile_digest
-    }
-    pub(crate) fn books(&self) -> &[[u16; 4]] {
-        &self.books
-    }
-    pub(crate) fn read_rows(&self, rows: &[u64; 16]) -> InputResult<[KarRowPacket; 16]> {
-        let packets = self
-            .archive
-            .try_borrow_mut()
-            .map_err(|_| InputBindingError::Busy)?
-            .read_rows(rows)
-            .map_err(error)?;
-        Ok(packets.map(|p| KarRowPacket {
-            payload: *p.payload(),
-            partition: p.partition(),
-        }))
-    }
-    /// An owned reader of the same rows for another thread (the prefill's read-ahead of the next chunk's rows).
-    pub(crate) fn row_reader(&self) -> InputResult<KarRowReader> {
-        let reader = self
-            .archive
-            .try_borrow()
-            .map_err(|_| InputBindingError::Busy)?
-            .row_reader()
-            .map_err(error)?;
-        Ok(KarRowReader { reader })
-    }
-    /// `read_rows` for any number of rows (the batched prefill's cache misses).
-    pub(crate) fn read_rows_batch(&self, rows: &[u64]) -> InputResult<Vec<KarRowPacket>> {
-        let packets = self
-            .archive
-            .try_borrow()
-            .map_err(|_| InputBindingError::Busy)?
-            .read_rows_batch(rows)
-            .map_err(error)?;
-        Ok(packets
-            .into_iter()
-            .map(|p| KarRowPacket {
-                payload: *p.payload(),
-                partition: p.partition(),
-            })
-            .collect())
-    }
-}
-fn error(error: KarError) -> InputBindingError {
-    match error {
-        KarError::Allocation => InputBindingError::Allocation,
-        KarError::Io(_) => InputBindingError::Read,
-        KarError::Range(_) => InputBindingError::Range,
-        KarError::Format(_) | KarError::Integrity(_) | KarError::Profile(_) => {
-            InputBindingError::Metadata
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -612,53 +199,6 @@ enum LoadPhase {
     CopyTrailingBytes,
 }
 
-// Every label comes from a closed source-defined class. Neither error Display
-// nor error-supplied text is included; diagnostics never alter the typed error.
-fn input_diagnostic<W: std::io::Write>(
-    sink: &mut W,
-    phase: LoadPhase,
-    error: InputBindingError,
-) -> InputBindingError {
-    let _ = writeln!(sink, "leleka-kar phase={phase:?} class={error:?}");
-    error
-}
-fn input_failure(phase: LoadPhase, error: InputBindingError) -> InputBindingError {
-    input_diagnostic(&mut std::io::stderr().lock(), phase, error)
-}
-fn kar_diagnostic<W: std::io::Write>(sink: &mut W, phase: LoadPhase, failure: &KarError) {
-    let class = match failure {
-        KarError::Allocation => "Allocation",
-        KarError::Io(_) => "Io",
-        KarError::Range(_) => "Range",
-        KarError::Format("KAR header CRC-32 mismatch") => "HeaderCrc",
-        KarError::Format(_) => "Format",
-        KarError::Integrity("KAR archive/provenance identity mismatch") => "ArchiveIdentity",
-        KarError::Integrity("KAR full archive SHA-256 mismatch") => "ArchiveSha",
-        KarError::Integrity("KAR payload CRC-32 mismatch") => "PayloadCrc",
-        KarError::Integrity("KAR archive length changed") => "ArchiveLength",
-        KarError::Integrity("KAR sparse extents SHA-256 mismatch") => "ExtentsSha",
-        KarError::Integrity(_) => "Integrity",
-        KarError::Profile("KAR PLE partition missing") => "PartitionMissing",
-        KarError::Profile("KAR PLE partition/source mapping mismatch") => "PartitionMapping",
-        KarError::Profile("KAR PLE nonfinite book") => "BookFinite",
-        KarError::Profile(_) => "Profile",
-    };
-    if let KarError::Io(cause) = failure {
-        let _ = writeln!(
-            sink,
-            "leleka-kar phase={phase:?} class={class} kind={:?} errno={:?}",
-            cause.kind(),
-            cause.raw_os_error()
-        );
-    } else {
-        let _ = writeln!(sink, "leleka-kar phase={phase:?} class={class}");
-    }
-}
-fn kar_failure(phase: LoadPhase, failure: KarError) -> InputBindingError {
-    kar_diagnostic(&mut std::io::stderr().lock(), phase, &failure);
-    error(failure)
-}
-
 const NATIVE_DIGESTS: [[u8; 32]; 2] = [
     [
         76, 30, 178, 206, 180, 145, 94, 17, 146, 244, 243, 134, 2, 24, 151, 189, 229, 106, 151,
@@ -669,47 +209,6 @@ const NATIVE_DIGESTS: [[u8; 32]; 2] = [
         223, 216, 199, 148, 132, 124, 32, 75, 193, 97, 225, 19,
     ],
 ];
-
-/// Candidate expectations from independently verified v4 conversion receipts
-/// d51353be and 0d8a4a52. Construction reads no archive and grants no serving
-/// capability: retained immutable-source verification remains mandatory.
-pub(crate) fn pinned_profile() -> InputResult<KarPleProfile> {
-    KarPleProfile::new(pinned_profile_spec()?).map_err(error)
-}
-
-fn pinned_parts() -> InputResult<Vec<KarPlePartProvenance>> {
-    let mut parts = Vec::new();
-    parts
-        .try_reserve_exact(2)
-        .map_err(|_| InputBindingError::Allocation)?;
-    parts.push(KarPlePartProvenance {
-        name: "per_layer_token_embd.weight#strata-part-001-of-002".into(),
-        row_base: 0,
-        row_count: 200_000_000,
-        derived_f32_offset: 502_974_615_040,
-        derived_f32_sha256: PART0_F32_DIGEST,
-    });
-    parts.push(KarPlePartProvenance {
-        name: "per_layer_token_embd.weight#strata-part-002-of-002".into(),
-        row_base: 200_000_000,
-        row_count: 120_001_536,
-        derived_f32_offset: 630_974_615_040,
-        derived_f32_sha256: PART1_F32_DIGEST,
-    });
-    Ok(parts)
-}
-
-fn pinned_profile_spec() -> InputResult<KarPleProfileSpec> {
-    Ok(KarPleProfileSpec {
-        archive_bytes: 55_295_529_472,
-        archive_sha256: ARCHIVE_DIGEST,
-        provenance_sha256: PROVENANCE_DIGEST,
-        virtual_f32_bytes: 707_775_598_080,
-        virtual_f32_sha256: VIRTUAL_F32_DIGEST,
-        native_shard_sha256: NATIVE_DIGESTS,
-        parts: pinned_parts()?,
-    })
-}
 
 const ARCHIVE_DIGEST: [u8; 32] = [
     0x53, 0x6d, 0x61, 0x2c, 0xa6, 0x0e, 0xab, 0x46, 0x0c, 0xb9, 0x78, 0xf5, 0x17, 0x48, 0xfc, 0x6f,
@@ -867,71 +366,6 @@ mod pinned_profile_tests {
         assert_eq!(next_row, PLE_ROWS);
         assert_eq!(next_byte, spec.virtual_f32_bytes);
     }
-}
-
-/// Freeze a fresh private inode before inspection; never admit the shared source
-/// inode as owner-controlled. Only the Linux provisioning path is supported.
-#[cfg(target_os = "linux")]
-pub(crate) fn load_pinned_archive(
-    source: &Path,
-    owner_root: &Path,
-) -> InputResult<VerifiedKarPleArtifact> {
-    let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
-    let mut source_file = private_copy::open_regular(source, Some(55_295_529_472))
-        .map_err(|e| input_failure(LoadPhase::Source, e))?;
-    verify_pinned_provenance(source).map_err(|e| input_failure(LoadPhase::Provenance, e))?;
-    let reader = private_copy::freeze(&mut source_file, owner_root, 55_295_529_472)
-        .map_err(|e| input_failure(LoadPhase::Freeze, e))?;
-    let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
-        .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
-    // freeze() returns an owner-controlled immutable snapshot: Linux verifies
-    // irrevocable seals; the macOS test path closes its writer and detaches names.
-    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
-        .map_err(|e| kar_failure(LoadPhase::Verify, e))
-}
-
-#[cfg(target_os = "linux")]
-fn verify_pinned_provenance(source: &Path) -> InputResult<()> {
-    use sha2::{Digest, Sha256};
-    use std::io::Read;
-    let mut name = source.as_os_str().to_os_string();
-    name.push(".provenance.json");
-    let mut file = private_copy::open_regular(Path::new(&name), None)?;
-    let length = file
-        .metadata()
-        .map_err(private_copy::provenance_error)?
-        .len();
-    if length == 0 || length > 1024 * 1024 {
-        return Err(InputBindingError::Range);
-    }
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut total = 0u64;
-    loop {
-        let count = file
-            .read(&mut buffer)
-            .map_err(private_copy::provenance_error)?;
-        if count == 0 {
-            break;
-        }
-        total += count as u64;
-        if total > length {
-            return Err(InputBindingError::Range);
-        }
-        digest.update(&buffer[..count]);
-    }
-    if total != length || digest.finalize().as_slice() != PROVENANCE_DIGEST {
-        return Err(InputBindingError::Metadata);
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn load_pinned_archive(
-    _source: &Path,
-    _owner_root: &Path,
-) -> InputResult<VerifiedKarPleArtifact> {
-    Err(InputBindingError::UnsupportedKind)
 }
 
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
@@ -1536,9 +970,57 @@ mod private_copy {
     }
 }
 
-impl InheritedKarArchive {
-    /// Crate-private metadata observation for provisional digest-stream capture.
-    /// This is the actual retained immutable operator archive, not a producer
-    /// certificate; full KAR hash/provenance admission still runs at binding.
-    pub(crate) fn expert_capture_observation(&self) -> &File { &self.archive }
-}
+mod impl_inheritedkararchive;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+use impl_inheritedkararchive::open_sealed_archive_fd;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+use impl_inheritedkararchive::open_read_only_archive;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+use impl_inheritedkararchive::check_read_only_archive;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+use impl_inheritedkararchive::reopen_read_only_archive;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+use impl_inheritedkararchive::verify_open_provenance;
+mod load_pinned_inherited_archive_fn;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+pub(crate) use load_pinned_inherited_archive_fn::load_pinned_inherited_archive;
+#[allow(unused_imports)]
+use load_pinned_inherited_archive_fn::log_startup_read;
+#[cfg(target_os = "windows")]
+#[allow(unused_imports)]
+pub(crate) use load_pinned_inherited_archive_fn::load_pinned_inherited_archive;
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[allow(unused_imports)]
+pub(crate) use load_pinned_inherited_archive_fn::load_pinned_inherited_archive;
+#[allow(unused_imports)]
+use load_pinned_inherited_archive_fn::error;
+#[allow(unused_imports)]
+use load_pinned_inherited_archive_fn::input_diagnostic;
+#[allow(unused_imports)]
+use load_pinned_inherited_archive_fn::input_failure;
+#[allow(unused_imports)]
+use load_pinned_inherited_archive_fn::kar_diagnostic;
+#[allow(unused_imports)]
+use load_pinned_inherited_archive_fn::kar_failure;
+mod pinned_profile_fn;
+#[allow(unused_imports)]
+pub(crate) use pinned_profile_fn::pinned_profile;
+#[allow(unused_imports)]
+use pinned_profile_fn::pinned_parts;
+#[allow(unused_imports)]
+use pinned_profile_fn::pinned_profile_spec;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+pub(crate) use pinned_profile_fn::load_pinned_archive;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+use pinned_profile_fn::verify_pinned_provenance;
+#[cfg(not(target_os = "linux"))]
+#[allow(unused_imports)]
+pub(crate) use pinned_profile_fn::load_pinned_archive;

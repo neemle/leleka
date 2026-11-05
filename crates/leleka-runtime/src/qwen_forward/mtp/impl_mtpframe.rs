@@ -1,0 +1,245 @@
+//! Moved out of the parent module by STRA-338: impl MtpFrame, impl MtpInput, fn queued_fc_shape, fn input_refusal, impl MtpStepProduct.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl MtpFrame {
+    pub(in super::super) fn validate(&self, binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()> {
+        self.origin.validate(session)?;
+        if !self.binding.matches(&binding.identity()) || self.epoch.get() != self.generation {
+            return Err(Error::IdentityMismatch);
+        }
+        binding
+            .mtp_weights()
+            .map_err(binding_error)?
+            .validate_binding(binding)
+            .map_err(binding_error)?;
+        if self.token != TokenId::new(u64::from(self.token.get()), Dimension::new(248320)?)?
+            || self.position.get() >= crate::qwen_forward::contract::serving_cells()
+            || self.depth >= 4
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    pub(in super::super) fn token(&self) -> TokenId {
+        self.token
+    }
+    pub(in super::super) fn position(&self) -> Position {
+        self.position
+    }
+    pub(in super::super) fn same(&self, other: &Self) -> bool {
+        self.binding.matches(&other.binding)
+            && self.token == other.token
+            && self.position == other.position
+            && self.generation == other.generation
+            && self.depth == other.depth
+            && Rc::ptr_eq(&self.epoch, &other.epoch)
+            && self.origin.same_prefix(&other.origin)
+    }
+}
+impl MtpInput {
+    pub(in super::super) fn from_previous(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        draft: &MtpSession,
+        previous: &MtpStepProduct,
+        cache: &MoeWeightCache<'_>,
+    ) -> Result<Self> {
+        previous.frame.validate(binding, session)?;
+        let position = Position::new(
+            previous
+                .frame
+                .position
+                .get()
+                .checked_add(1)
+                .ok_or(Error::Overflow)?,
+            crate::qwen_forward::contract::position_dimension(),
+        )?;
+        let mut frame = draft.frame(
+            binding,
+            position,
+            previous.predicted,
+            previous.frame.origin.clone(),
+        )?;
+        frame.depth = previous.frame.depth.checked_add(1).ok_or(Error::Overflow)?;
+        frame.validate(binding, session)?;
+        Self::compute(binding, session, frame, &previous.streams, cache)
+    }
+    pub(in super::super) fn frame(&self) -> &MtpFrame {
+        &self.frame
+    }
+    pub(in super::super) fn streams(&self) -> &[f32] {
+        &self.streams
+    }
+    /// R_i plus the exact next-token embedding, transformed by MTP's own
+    /// pre-FC norms and two Q8_0 matrices. No CPU forward arithmetic.
+    pub(in super::super) fn from_target(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        draft: &MtpSession,
+        source: &TargetStepProduct,
+        next_token: TokenId,
+        cache: &MoeWeightCache<'_>,
+    ) -> Result<Self> {
+        let (_, position, streams, origin) = source.mtp_source(binding, session)?;
+        let frame = draft.frame(binding, position, next_token, origin)?;
+        frame.validate(binding, session)?;
+        Self::compute(binding, session, frame, streams, cache)
+    }
+    pub(in super::super) fn from_prefill(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        draft: &MtpSession,
+        source: &PrefillStepProduct,
+        next_token: TokenId,
+        cache: &MoeWeightCache<'_>,
+    ) -> Result<Self> {
+        let (_, position, streams, origin) = source.mtp_source(binding, session)?;
+        let frame = draft.frame(binding, position, next_token, origin)?;
+        frame.validate(binding, session)?;
+        Self::compute(binding, session, frame, streams, cache)
+    }
+    pub(super) fn compute(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        frame: MtpFrame,
+        streams: &[f32],
+        cache: &MoeWeightCache<'_>,
+    ) -> Result<Self> {
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::MtpInput,
+        );
+        frame.validate(binding, session)?;
+        validate_values(streams, 10240)?;
+        let context = session.mtp_context()?;
+        preflight(context, 2 * 40960 + 5 * 10240 + 2 * 1310720 + 10000)?;
+        let embedding = binding
+            .embedding_row(frame.token.get())
+            .map_err(binding_error)?;
+        if cache.has_mtp_input_workspace() {
+            return Self::compute_queued(binding, session, frame, streams, &embedding, cache);
+        }
+        let en = norm(
+            context,
+            binding,
+            MtpRole::EmbeddingNorm,
+            &embedding,
+            false,
+            cache,
+        )?;
+        let e2 = project(context, binding, MtpRole::FcEmbedding, &en, cache)?;
+        let hn = norm(context, binding, MtpRole::HiddenNorm, streams, true, cache)?;
+        let mut h2 = reserve(10240)?;
+        for chunk in hn.as_chunks::<2560>().0 {
+            h2.extend_from_slice(&project(context, binding, MtpRole::FcHidden, chunk, cache)?);
+        }
+        let hidden = upload(context, &h2)?;
+        let emb = upload(context, &e2)?;
+        let mut out = allocate(context, 10240)?;
+        context
+            .mtp_broadcast_f32(&hidden, &emb, &mut out)
+            .map_err(driver_error)?;
+        let result = download(&out, 10240)?;
+        release([hidden, emb, out])?;
+        frame.validate(binding, session)?;
+        Ok(Self {
+            frame,
+            streams: result,
+        })
+    }
+    // Each role is acquired at the original stage. Scratch is exclusively
+    // borrowed from a separate owner while actual dense weights stay immutable.
+    pub(super) fn compute_queued(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        frame: MtpFrame,
+        streams: &[f32],
+        embedding: &[f32],
+        cache: &MoeWeightCache<'_>,
+    ) -> Result<Self> {
+        let context = session.mtp_context()?;
+        let en_gamma = f32_weights(binding, MtpRole::EmbeddingNorm, cache)?;
+        validate_values(embedding, 2560)?;
+        validate_values(&en_gamma, 2560)?;
+        let (_, _, _, en_weights) = cache.mtp_matrix(binding, context, MtpRole::EmbeddingNorm)?;
+        let owner = cache.mtp_input_workspace_owner(binding, context)?;
+        owner.with_workspace(|workspace| {
+            let mut prefix = workspace.begin(embedding, streams).map_err(driver_error)?;
+            let admitted: Result<()> = (|| {
+                prefix.embedding_norm(en_weights).map_err(driver_error)?;
+                let (kind, rows, columns, weights) =
+                    cache.mtp_matrix(binding, context, MtpRole::FcEmbedding)?;
+                queued_fc_shape(kind, rows, columns)?;
+                preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
+                prefix.embedding_projection(weights).map_err(driver_error)?;
+                let hn_gamma = f32_weights(binding, MtpRole::HiddenNorm, cache)?;
+                validate_values(streams, 10240)?;
+                validate_values(&hn_gamma, 10240)?;
+                let (_, _, _, hn_weights) =
+                    cache.mtp_matrix(binding, context, MtpRole::HiddenNorm)?;
+                prefix.hidden_norm(hn_weights).map_err(driver_error)?;
+                // The original host H assembly allocation remains at its role
+                // point; this queue changes only numerical transport storage.
+                let _h2 = reserve::<f32>(10240)?;
+                for _ in 0..4 {
+                    let (kind, rows, columns, weights) =
+                        cache.mtp_matrix(binding, context, MtpRole::FcHidden)?;
+                    queued_fc_shape(kind, rows, columns)?;
+                    preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
+                    prefix.hidden_projection(weights).map_err(driver_error)?;
+                }
+                Ok(())
+            })();
+            if let Err(primary) = admitted {
+                // A fully completed earlier numerical refusal retains its old
+                // priority over a later cache/source/shape admission refusal.
+                // CUDA uncertainty keeps conservative transport precedence.
+                return match prefix.drain_prefix().map_err(driver_error)? {
+                    Some(refusal) => Err(input_refusal(refusal)),
+                    None => Err(primary),
+                };
+            }
+            let completion = prefix.finish().map_err(driver_error)?;
+            #[cfg(test)]
+            if let Some(stage) = completion.refusal_stage() {
+                eprintln!("PUBLIC MTP input queued numeric stage={stage}");
+            }
+            let result = completion.into_streams().map_err(input_refusal)?;
+            validate_values(&result, 10240)?;
+            frame.validate(binding, session)?;
+            cache.validate(binding, context)?;
+            #[cfg(test)]
+            cache.note_mtp_input_completed();
+            Ok(Self { frame, streams: result })
+        })
+    }
+}
+// Only the actual loaded Q8_0 pack opts in; old BF16/unsupported paths stay None.
+pub(super) fn queued_fc_shape(kind: MtpKind, rows: usize, columns: usize) -> Result<()> {
+    if kind != MtpKind::Q8_0 {
+        return Err(Error::Unsupported(Stage::Binding));
+    }
+    if (rows, columns) != (2560, 2560) {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(())
+}
+pub(super) fn input_refusal(refusal: leleka_cuda_driver::MtpInputRefusal) -> Error {
+    match refusal {
+        // Preserve the existing driver_error(InvalidQ8Activation) mapping.
+        leleka_cuda_driver::MtpInputRefusal::NonFinite
+        | leleka_cuda_driver::MtpInputRefusal::InvalidQ8Activation => Error::NonFinite,
+    }
+}
+impl MtpStepProduct {
+    pub(in super::super) fn predicted(
+        &self,
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+    ) -> Result<TokenId> {
+        self.frame.validate(binding, session)?;
+        Ok(self.predicted)
+    }
+}

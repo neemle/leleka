@@ -3710,62 +3710,62 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "backend_measurement_sdet.rs"]
+#[path = "gpu_proofs/backend_measurement_sdet.rs"]
 mod backend_measurement_sdet;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "combined_prefix_numeric.rs"]
+#[path = "gpu_proofs/combined_prefix_numeric.rs"]
 mod combined_prefix_numeric;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "combined_prefix_numeric_sdet.rs"]
+#[path = "gpu_proofs/combined_prefix_numeric_sdet.rs"]
 mod combined_prefix_numeric_sdet;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "singleload_proof.rs"]
+#[path = "gpu_proofs/singleload_proof.rs"]
 mod singleload_proof;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "backend_original_serve_smoke.rs"]
+#[path = "gpu_proofs/backend_original_serve_smoke.rs"]
 mod original_serve_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "backend_original_serve_prefix_smoke.rs"]
+#[path = "gpu_proofs/backend_original_serve_prefix_smoke.rs"]
 mod original_serve_prefix_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_replay.rs"]
 mod original_serve_replay;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "backend_original_serve_ttft.rs"]
+#[path = "gpu_proofs/backend_original_serve_ttft.rs"]
 mod original_serve_ttft;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "backend_original_serve_memory_smoke.rs"]
+#[path = "gpu_proofs/backend_original_serve_memory_smoke.rs"]
 mod original_serve_memory_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "backend_original_serve_laptop.rs"]
+#[path = "gpu_proofs/backend_original_serve_laptop.rs"]
 mod original_serve_laptop;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "backend_original_serve_arms.rs"]
+#[path = "gpu_proofs/backend_original_serve_arms.rs"]
 mod original_serve_arms;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "resident_mmq_model_proof.rs"]
+#[path = "gpu_proofs/resident_mmq_model_proof.rs"]
 mod resident_mmq_model_proof;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "native_resident_mmq_model_proof.rs"]
+#[path = "gpu_proofs/native_resident_mmq_model_proof.rs"]
 mod native_resident_mmq_model_proof;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "layer0_native_mmq_proof.rs"]
+#[path = "gpu_proofs/layer0_native_mmq_proof.rs"]
 mod layer0_native_mmq_proof;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "combined_changed_boundary_proof.rs"]
+#[path = "gpu_proofs/combined_changed_boundary_proof.rs"]
 mod combined_changed_boundary_proof;
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
-#[path = "native_down_public_pair.rs"]
+#[path = "gpu_proofs/native_down_public_pair.rs"]
 mod native_down_public_pair;
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
-#[path = "native_down_candidate_only.rs"]
+#[path = "gpu_proofs/native_down_candidate_only.rs"]
 mod native_down_candidate_only;
 
 #[cfg(test)]

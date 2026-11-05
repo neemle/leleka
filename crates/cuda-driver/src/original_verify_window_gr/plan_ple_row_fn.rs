@@ -1,0 +1,212 @@
+//! Moved out of the parent module by STRA-338: fn plan_ple_row, fn plan_ple_layer1, impl OriginalVerifyGrBinding.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+// ------------------------------------------------------------------------------------------------
+// ple_layer1
+// ------------------------------------------------------------------------------------------------
+
+/// One window row of the layer-1 PLE block (`for t in [tb, te)` of `pre(1, group)`), WITHOUT the
+/// trailing `copy_from_mapped(hist_snap_ + t*HS, ss.ple.hist, HS)`: the caller records that with
+/// `OriginalVerifyGdnJournal::capture_ple_snapshot(t)` after submitting this row, so each row's
+/// snapshot sees that row's history.
+///
+/// Order: `gr_write(Rt, bo, inj2 -> Rt)` (the pending layer-0 write), then `ple_block(ple_+t*N, Rt,
+/// hist, w, po{normalized, result=Rt})`: key projection (BF16 MMVF, or q8_1 + MMVQ for a native
+/// Q2_0 / IQ3_XXS / IQ4_XS / Q8_0 key), value projection (BF16 MMVF), `native_ple_postops`
+/// (rms of the key, rms of the hidden, gate, broadcast, rms of the gated, conv + residual into
+/// `Rt`), then `ple_history_advance(hist, normalized)`.
+///
+/// The Original copies `normalized` out of the workspace (a device-to-device memcpy node) and then
+/// shifts the history with `history_advance_kernel`; here `ple_history(T = 1)` reads `normalized`
+/// from the workspace and performs the identical shift-and-append (pure data movement, same
+/// 40x256 launch), so the memcpy node is not recorded. `native_ple_postops_batch`'s kernels at
+/// `T = 1` have the single-token kernels' launch geometry and per-element arithmetic.
+pub(crate) fn plan_ple_row(
+    arena: &dyn ArenaMap,
+    geo: &OriginalVerifyGeometry,
+    cfg: &GrConfig,
+    ple: &PleConfig,
+    a: &PleAddrs,
+    row: usize,
+) -> Result<Vec<Launch>> {
+    check_geometry(geo)?;
+    if row >= geo.max_t {
+        return Err(Error::InvalidQwenShape);
+    }
+    if !(ple.native_value_bf16 && ple.native_postops) {
+        return Err(refuse("ple_layer1"));
+    }
+    let mut out = Vec::with_capacity(14);
+    out.push(write_row(arena, cfg, row, "ple_layer1")?);
+
+    let r = row_span(arena, "R", row, D * 4)?;
+    let emb = row_span(arena, "ple", row, N * 4)?;
+    let key = a.scratch + SCRATCH_KEY;
+    let query = a.scratch + SCRATCH_QUERY;
+    let norm = a.scratch + SCRATCH_NORM;
+    let gated = a.scratch + SCRATCH_GATED;
+    let conv = a.scratch + SCRATCH_CONV;
+    let value = a.scratch + SCRATCH_VALUE;
+    let gate = a.scratch + SCRATCH_GATE;
+
+    // key = ple_key @ emb
+    match a.key {
+        PleKey::Bf16(w) => out.push(plan_bf16_gemv(emb, N, w, key, D, N, D, 1)?),
+        PleKey::Native { ty, data } => {
+            if !matches!(ty, 42 | 18 | 23 | 8) {
+                return Err(Error::UnsupportedQwenOperation);
+            }
+            let q8 = arena.span("xq", 0, q8_1_row_bytes(N))?;
+            out.push(plan_quantize_q8_1(emb, q8, N, 1)?);
+            out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, N, D, 1, ple.dispatch)?);
+        }
+    }
+    // value = ple_value @ emb
+    out.push(plan_bf16_gemv(emb, N, a.value, value, N, N, N, 1)?);
+
+    // native_ple_postops(d_key, hidden, d_value, hist, w, {key=d_query, query=d_norm, gate=d_gate,
+    //                    gated=d_gated, normalized=d_norm, conv=d_conv, result=hidden})
+    let rms = |input: u64, gamma: u64, output: u64| {
+        Launch::new(&PLE_BATCH, "ple_rms", [HC as u32, 1, 1], [1024, 1, 1], 0, vec![A::P(input), A::P(gamma), A::P(output)])
+    };
+    out.push(rms(key, a.norm_key, query)?);
+    out.push(rms(r, a.norm_query, norm)?);
+    out.push(Launch::new(
+        &PLE_BATCH,
+        "ple_gate",
+        [HC as u32, 1, 1],
+        [512, 1, 1],
+        0,
+        vec![A::P(query), A::P(norm), A::P(gate), A::F32(1.0f32 / (N as f32).sqrt())],
+    )?);
+    let blocks = (D as u32) / THREADS;
+    out.push(Launch::new(
+        &PLE_BATCH,
+        "ple_broadcast",
+        [blocks, 1, 1],
+        [THREADS, 1, 1],
+        0,
+        vec![A::P(value), A::P(gate), A::P(gated), A::I32(1)],
+    )?);
+    out.push(rms(gated, a.norm_conv, norm)?);
+    out.push(Launch::new(
+        &PLE_BATCH,
+        "ple_conv",
+        [blocks, 1, 1],
+        [THREADS, 1, 1],
+        0,
+        vec![A::P(a.history), A::P(norm), A::P(a.conv1d), A::P(r), A::P(gated), A::P(conv), A::I32(1)],
+    )?);
+    // ple_history_advance(hist, normalized)
+    out.push(Launch::new(
+        &PLE_BATCH,
+        "ple_history",
+        [blocks, 1, 1],
+        [THREADS, 1, 1],
+        0,
+        vec![A::P(a.history), A::P(norm), A::I32(1)],
+    )?);
+    Ok(out)
+}
+
+/// `pre(1, group)`'s PLE loop for the rows `[tb, te)`: one `(row, launches)` entry per row, to be
+/// submitted in order, each followed by `capture_ple_snapshot(row)`.
+pub(crate) fn plan_ple_layer1(
+    arena: &dyn ArenaMap,
+    geo: &OriginalVerifyGeometry,
+    cfg: &GrConfig,
+    ple: &PleConfig,
+    a: &PleAddrs,
+    rows: Rows,
+) -> Result<Vec<(usize, Vec<Launch>)>> {
+    check_rows(geo, rows)?;
+    (rows.begin..rows.end).map(|t| Ok((t, plan_ple_row(arena, geo, cfg, ple, a, t)?))).collect()
+}
+impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
+    pub fn new(
+        context: &'ctx Context<'ctx>,
+        layers: Vec<HcLayerBuffers<'a, 'ctx>>,
+        output: HcOutputBuffers<'a, 'ctx>,
+        ple: Option<PleBuffers<'a, 'ctx>>,
+    ) -> Result<Self> {
+        if layers.len() != LAYERS {
+            return Err(Error::InvalidQwenShape);
+        }
+        let binding = Self { context, layers, output, ple };
+        // fail early: every address is validated once here and again when it is used
+        for layer in 0..LAYERS {
+            binding.half_addrs(layer, HcHalf::Attention)?;
+            binding.half_addrs(layer, HcHalf::Ffn)?;
+        }
+        binding.head_addrs()?;
+        if binding.ple.is_some() {
+            binding.ple_addrs()?;
+        }
+        Ok(binding)
+    }
+    pub(super) fn half(&self, layer: usize, half: HcHalf) -> Result<&HcHalfBuffers<'a, 'ctx>> {
+        let l = self.layers.get(layer).ok_or(Error::InvalidQwenShape)?;
+        Ok(match half {
+            HcHalf::Attention => &l.attention,
+            HcHalf::Ffn => &l.ffn,
+        })
+    }
+    /// `hc_attn_*` / `hc_ffn_*` of `layer`.
+    pub(crate) fn half_addrs(&self, layer: usize, half: HcHalf) -> Result<HcAddrs> {
+        let h = self.half(layer, half)?;
+        let c = self.context;
+        Ok(HcAddrs {
+            norm: admit(c, h.norm, HC_NORM_BYTES)?,
+            down: admit(c, h.down, HC_DOWN_BYTES)?,
+            up: admit(c, h.up, HC_UP_BYTES)?,
+            inject: admit(c, h.inject, HC_INJECT_BYTES)?,
+        })
+    }
+    pub(crate) fn head_addrs(&self) -> Result<HeadAddrs> {
+        let c = self.context;
+        Ok(HeadAddrs {
+            norm: admit(c, self.output.norm, HC_NORM_BYTES)?,
+            down: admit(c, self.output.down, HC_DOWN_BYTES)?,
+            up: admit(c, self.output.up, HC_UP_BYTES)?,
+        })
+    }
+    pub fn has_ple(&self) -> bool {
+        self.ple.is_some()
+    }
+    pub(crate) fn ple_addrs(&self) -> Result<PleAddrs> {
+        let p = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
+        let c = self.context;
+        let key = match &p.key {
+            PleKeyBuffer::Bf16(b) => PleKey::Bf16(admit(c, b, PLE_KEY_BF16_BYTES)?),
+            PleKeyBuffer::Native { ty, data } => {
+                if !matches!(ty, 42 | 18 | 23 | 8) {
+                    return Err(Error::UnsupportedQwenOperation);
+                }
+                let bytes = native_head_row_bytes(*ty, N)?.checked_mul(D).ok_or(Error::InvalidSize)?;
+                PleKey::Native { ty: *ty, data: admit(c, data, bytes)? }
+            }
+        };
+        let scratch = p.scratch;
+        if !std::ptr::eq(c, scratch.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if scratch.len() < PLE_SCRATCH_BYTES {
+            return Err(Error::ShapeMismatch { expected: PLE_SCRATCH_BYTES, actual: scratch.len() });
+        }
+        let scratch_handle = handle(scratch)?;
+        scratch_handle.validate_projection_extent(PLE_SCRATCH_BYTES, 4)?;
+        Ok(PleAddrs {
+            key,
+            value: admit(c, p.value, PLE_VALUE_BYTES)?,
+            norm_key: admit(c, p.norm_key, PLE_NORM_BYTES)?,
+            norm_query: admit(c, p.norm_query, PLE_NORM_BYTES)?,
+            norm_conv: admit(c, p.norm_conv, PLE_NORM_BYTES)?,
+            conv1d: admit(c, p.conv1d, PLE_CONV_BYTES)?,
+            scratch: scratch_handle.qwen_address(),
+            history: admit(c, p.history, PLE_HISTORY_BYTES)?,
+        })
+    }
+}

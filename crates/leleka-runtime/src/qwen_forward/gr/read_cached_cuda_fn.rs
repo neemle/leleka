@@ -1,0 +1,238 @@
+//! Moved out of the parent module by STRA-338: fn read_cached_cuda, fn inject_cached_cuda, fn copy_cached_f32, fn upload_cached_f32, fn release_all, fn admit_budget ....
+
+#[allow(unused_imports)]
+use super::*;
+
+
+pub(super) fn read_cached_cuda(
+    context: &Context<'_>,
+    epsilon: f32,
+    inject_present: bool,
+    scratch: &GrScratch<'_>,
+    resident: [Option<&DeviceBuffer<'_>>; 4],
+) -> Result<ReadCandidate> {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+        crate::qwen_forward::owner_wall_profile::Stage::Gr,
+    );
+    let gamma = resident[0].ok_or(Error::IdentityMismatch)?;
+    let down_weights = resident[1].ok_or(Error::IdentityMismatch)?;
+    let up_weights = resident[2].ok_or(Error::IdentityMismatch)?;
+    scratch.buffer(context)?;
+    let mut outputs = scratch
+        .outputs
+        .as_ref()
+        .ok_or(Error::CudaExecution)?
+        .try_borrow_mut()
+        .map_err(|_| Error::IdentityMismatch)?;
+    for (buffer, bytes) in outputs.iter().zip(GR_OUTPUT_BYTES) {
+        if buffer.len() != bytes {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    let [xn, down, activated, gates, products, mixed] = &mut *outputs;
+    let mut output = scratch
+        .read_inject
+        .as_ref()
+        .ok_or(Error::CudaExecution)?
+        .try_borrow_mut()
+        .map_err(|_| Error::IdentityMismatch)?;
+    if output.len() != 16 {
+        return Err(Error::InvalidDimension);
+    }
+    let result: Result<ReadCandidate> = (|| {
+        let mask = diagnose(
+            GrPhase::QueuedRead,
+            context
+                .gr_read_chain_queued(
+                    scratch.buffer(context)?,
+                    gamma,
+                    down_weights,
+                    up_weights,
+                    epsilon,
+                    xn,
+                    down,
+                    activated,
+                    gates,
+                    products,
+                    mixed,
+                )
+                .map_err(driver_error),
+        )?;
+        if mask != 0 {
+            let phase = match mask.trailing_zeros() {
+                0 => GrPhase::Norm,
+                1 => GrPhase::Down,
+                2 => GrPhase::Silu,
+                3 => GrPhase::Up,
+                4 => GrPhase::GateProducts,
+                _ => return Err(Error::IdentityMismatch),
+            };
+            return diagnose(phase, Err(Error::NonFinite));
+        }
+        let mixed_values = diagnose(GrPhase::GateMixed, download_f32(mixed, 2560))?;
+        let inject_values = if inject_present {
+            let matrix = resident[3].ok_or(Error::IdentityMismatch)?;
+            diagnose(
+                GrPhase::InjectProjection,
+                context
+                    .gr_inject_projection_bf16_f32(matrix, xn, &mut output)
+                    .map_err(driver_error),
+            )?;
+            let values = diagnose(GrPhase::InjectProjection, download_f32(&output, 4))?;
+            Some(
+                values
+                    .as_ref()
+                    .try_into()
+                    .map_err(|_| Error::InvalidDimension)?,
+            )
+        } else {
+            None
+        };
+        Ok(ReadCandidate {
+            mixed: mixed_values,
+            inject: inject_values,
+        })
+    })();
+    if result
+        .as_ref()
+        .is_err_and(|error| *error == Error::CudaExecution)
+    {
+        scratch.failed.set(true);
+    }
+    result
+}
+
+pub(super) fn inject_cached_cuda(
+    context: &Context<'_>,
+    scratch: &GrScratch<'_>,
+    block_out: &[f32],
+    inject_values: &[f32; 4],
+) -> Result<Box<[f32]>> {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+        crate::qwen_forward::owner_wall_profile::Stage::Gr,
+    );
+    // Preserve the original admission reserve; the actual buffers are eager.
+    admit_budget(context, 40960 + 10240 + 16)?;
+    scratch.buffer(context)?;
+    validate_values(block_out, 2560)?;
+    validate_values(inject_values, 4)?;
+    let mut owned = scratch
+        .injection
+        .as_ref()
+        .ok_or(Error::CudaExecution)?
+        .try_borrow_mut()
+        .map_err(|_| Error::IdentityMismatch)?;
+    for (buffer, bytes) in owned.iter().zip([10240, 16, 40960]) {
+        if buffer.len() != bytes {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    let [block, inject, candidate] = &mut *owned;
+    let result: Result<Box<[f32]>> = (|| {
+        // Same current host arrays are uploaded each call; this is allocation
+        // reuse only, not a host/device numeric certificate or cache hit.
+        copy_cached_f32(block, block_out, &scratch.failed)?;
+        copy_cached_f32(inject, inject_values, &scratch.failed)?;
+        context
+            .gr_inject_residual_f32(scratch.buffer(context)?, block, inject, candidate)
+            .map_err(driver_error)?;
+        download_f32(candidate, 10240)
+    })();
+    if matches!(result, Err(Error::CudaExecution)) {
+        scratch.failed.set(true);
+    }
+    result
+}
+
+pub(super) fn copy_cached_f32(
+    buffer: &mut DeviceBuffer<'_>,
+    values: &[f32],
+    failed: &Cell<bool>,
+) -> Result<()> {
+    let byte_count = values.len().checked_mul(4).ok_or(Error::Overflow)?;
+    if byte_count != buffer.len() {
+        return Err(Error::InvalidDimension);
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(byte_count)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let result = buffer.copy_from(&bytes).map_err(driver_error);
+    if result.is_err() {
+        failed.set(true);
+    }
+    result
+}
+
+pub(super) fn upload_cached_f32<'ctx>(
+    context: &'ctx Context<'_>,
+    values: &[f32],
+    failed: &Cell<bool>,
+) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    let copy = buffer.copy_from(&bytes).map_err(driver_error);
+    if let Err(primary) = copy {
+        failed.set(true);
+        let _ = buffer.release();
+        return Err(primary);
+    }
+    Ok(buffer)
+}
+
+pub(super) fn release_all<const N: usize>(buffers: [Option<DeviceBuffer<'_>>; N]) -> Result<()> {
+    let mut first = Ok(());
+    for buffer in buffers.into_iter().flatten() {
+        let result = buffer.release().map_err(driver_error);
+        if first.is_ok() {
+            first = result;
+        }
+    }
+    first
+}
+
+pub(super) fn admit_budget(context: &Context<'_>, required: usize) -> Result<()> {
+    if context
+        .allocated_bytes()
+        .checked_add(required)
+        .is_none_or(|total| total > context.budget_bytes())
+    {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+pub(super) fn upload_f32<'ctx>(context: &'ctx Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    buffer.copy_from(&bytes).map_err(driver_error)?;
+    Ok(buffer)
+}
+pub(super) fn upload_bf16<'ctx>(context: &'ctx Context<'_>, values: &[u16]) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(2).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    buffer.copy_from(&bytes).map_err(driver_error)?;
+    Ok(buffer)
+}

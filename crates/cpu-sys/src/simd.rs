@@ -20,143 +20,6 @@ pub const KVALUES_MXFP4: [i8; 16] = [0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4,
 pub const MXFP4_BYTES: usize = 17;
 pub const Q8_0_BYTES: usize = 34;
 
-// ------------------------------------------------------------------ portable helpers ----------
-
-/// `2^(e - 128)`: the E8M0 scale times one half, as ggml uses it with the doubled value table.
-pub fn e8m0_half(e: u8) -> f32 {
-    let bits = if e < 2 {
-        0x0020_0000u32 << e
-    } else {
-        (u32::from(e) - 1) << 23
-    };
-    f32::from_bits(bits)
-}
-
-/// IEEE binary16 to binary32 for every bit pattern.
-pub fn f16_to_f32(h: u16) -> f32 {
-    let sign = u32::from(h & 0x8000) << 16;
-    let mut exp = u32::from((h >> 10) & 0x1F);
-    let mut man = u32::from(h & 0x3FF);
-    let bits = if exp == 0 {
-        if man == 0 {
-            sign
-        } else {
-            exp = 113; // 127 - 14
-            while man & 0x400 == 0 {
-                man <<= 1;
-                exp -= 1;
-            }
-            man &= 0x3FF;
-            sign | (exp << 23) | (man << 13)
-        }
-    } else if exp == 31 {
-        sign | 0x7F80_0000 | (man << 13)
-    } else {
-        sign | ((exp + 112) << 23) | (man << 13)
-    };
-    f32::from_bits(bits)
-}
-
-/// IEEE binary32 to binary16, round to nearest even, overflow to infinity.
-pub fn f32_to_f16(f: f32) -> u16 {
-    let magic = f32::from_bits(((127 - 15) + (23 - 10) + 1) << 23);
-    let mut u = f.to_bits();
-    let sign = u & 0x8000_0000;
-    u ^= sign;
-    let o: u16 = if u >= ((127 + 16) << 23) {
-        if u > (255 << 23) { 0x7E00 } else { 0x7C00 }
-    } else if u < (113 << 23) {
-        let r = f32::from_bits(u) + magic;
-        (r.to_bits() - magic.to_bits()) as u16
-    } else {
-        let odd = (u >> 13) & 1;
-        u = u.wrapping_add((15u32.wrapping_sub(127) << 23).wrapping_add(0xFFF));
-        u += odd;
-        (u >> 13) as u16
-    };
-    o | (sign >> 16) as u16
-}
-
-fn load_u16(b: &[u8]) -> u16 {
-    u16::from_le_bytes([b[0], b[1]])
-}
-
-// ------------------------------------------------------------------ portable kernels ----------
-
-/// Exact `sum(w[i] * x[i])`.
-pub fn dot_i8i8_scalar(w: &[i8], x: &[i8]) -> i32 {
-    w.iter()
-        .zip(x)
-        .map(|(a, b)| i32::from(*a) * i32::from(*b))
-        .sum()
-}
-
-/// Packed int4 weights (`value = nibble - 8`, element `2k` in the low nibble) times int8.
-pub fn dot_i4i8_scalar(w4: &[u8], x: &[i8]) -> i32 {
-    dot_i4i8_tail(w4, x, 0)
-}
-
-fn mxfp4_block_isum(xb: &[u8], q8: &[u8]) -> i32 {
-    let mut sum = 0i32;
-    for j in 0..16 {
-        let b = xb[1 + j];
-        sum += i32::from(KVALUES_MXFP4[usize::from(b & 0xF)]) * i32::from(q8[j] as i8)
-            + i32::from(KVALUES_MXFP4[usize::from(b >> 4)]) * i32::from(q8[j + 16] as i8);
-    }
-    sum
-}
-
-/// MXFP4 weights times Q8_0 activations (ggml layouts), blocks summed in order in float.
-pub fn dot_mxfp4_q8_0_scalar(x: &[u8], y: &[u8]) -> f32 {
-    let mut sum = 0.0f32;
-    for (xb, yb) in x.chunks_exact(MXFP4_BYTES).zip(y.chunks_exact(Q8_0_BYTES)) {
-        let d = f16_to_f32(load_u16(yb)) * e8m0_half(xb[0]);
-        sum += d * mxfp4_block_isum(xb, &yb[2..]) as f32;
-    }
-    sum
-}
-
-/// The exact integer sum of each MXFP4 x Q8_0 block.
-pub fn mxfp4_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) {
-    for ((xb, yb), o) in x
-        .chunks_exact(MXFP4_BYTES)
-        .zip(y.chunks_exact(Q8_0_BYTES))
-        .zip(out)
-    {
-        *o = mxfp4_block_isum(xb, &yb[2..]);
-    }
-}
-
-/// MXFP4 weights times an activation in the "q8r" layout (f32 scales, contiguous int8 quants).
-pub fn dot_mxfp4_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
-    let mut sum = 0.0f32;
-    for (ib, xb) in x.chunks_exact(MXFP4_BYTES).enumerate() {
-        let q8 = &yq[ib * 32..ib * 32 + 32];
-        let mut isum = 0i32;
-        for j in 0..16 {
-            let b = xb[1 + j];
-            isum += i32::from(KVALUES_MXFP4[usize::from(b & 0xF)]) * i32::from(q8[j])
-                + i32::from(KVALUES_MXFP4[usize::from(b >> 4)]) * i32::from(q8[j + 16]);
-        }
-        sum += (ys[ib] * e8m0_half(xb[0])) * isum as f32;
-    }
-    sum
-}
-
-/// Q8_0 weights times an activation in the "q8r" layout.
-pub fn dot_q8_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
-    let mut sum = 0.0f32;
-    for (ib, xb) in x.chunks_exact(Q8_0_BYTES).enumerate() {
-        let isum: i32 = xb[2..]
-            .iter()
-            .zip(&yq[ib * 32..ib * 32 + 32])
-            .map(|(w, a)| i32::from(*w as i8) * i32::from(*a))
-            .sum();
-        sum += (f16_to_f32(load_u16(xb)) * ys[ib]) * isum as f32;
-    }
-    sum
-}
-
 // ------------------------------------------------------------------- attention kernels ----------
 //
 // Single-precision helpers for attention over a key/value cache laid out with a fixed stride between
@@ -166,139 +29,6 @@ pub fn dot_q8_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
 
 /// Positions handled per block: the rows of a block stay in the L1 cache while every head uses them.
 pub const ATTN_BLOCK: usize = 16;
-
-/// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])` for each head `g` and
-/// position `i < n`, with `hd = q.len() / heads`.
-pub fn attn_scores_scalar(
-    q: &[f32],
-    heads: usize,
-    keys: &[f32],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) {
-    let hd = q.len() / heads;
-    for g in 0..heads {
-        let query = &q[g * hd..(g + 1) * hd];
-        for i in 0..n {
-            let k = &keys[i * stride..i * stride + hd];
-            let mut dot = 0.0f32;
-            for (a, b) in query.iter().zip(k) {
-                dot += a * b;
-            }
-            out[g * n + i] = dot * scale;
-        }
-    }
-}
-
-/// `out[g * hd ..][..hd] = sum_i weights[g * n + i] * values[i * stride ..][..hd]`, with
-/// `hd = out.len() / heads`.
-pub fn attn_weighted_sum_scalar(
-    weights: &[f32],
-    heads: usize,
-    n: usize,
-    values: &[f32],
-    stride: usize,
-    out: &mut [f32],
-) {
-    let hd = out.len() / heads;
-    out.fill(0.0);
-    for g in 0..heads {
-        for i in 0..n {
-            let w = weights[g * n + i];
-            for (o, v) in out[g * hd..(g + 1) * hd]
-                .iter_mut()
-                .zip(&values[i * stride..i * stride + hd])
-            {
-                *o += w * v;
-            }
-        }
-    }
-}
-
-/// As [`attn_scores_scalar`] with the keys stored as IEEE half floats (bit patterns).
-pub fn attn_scores_f16_scalar(
-    q: &[f32],
-    heads: usize,
-    keys: &[u16],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) {
-    let hd = q.len() / heads;
-    for g in 0..heads {
-        let query = &q[g * hd..(g + 1) * hd];
-        for i in 0..n {
-            let k = &keys[i * stride..i * stride + hd];
-            let mut dot = 0.0f32;
-            for (a, b) in query.iter().zip(k) {
-                dot += a * f16_to_f32(*b);
-            }
-            out[g * n + i] = dot * scale;
-        }
-    }
-}
-
-/// As [`attn_weighted_sum_scalar`] with the values stored as IEEE half floats.
-pub fn attn_weighted_sum_f16_scalar(
-    weights: &[f32],
-    heads: usize,
-    n: usize,
-    values: &[u16],
-    stride: usize,
-    out: &mut [f32],
-) {
-    let hd = out.len() / heads;
-    out.fill(0.0);
-    for g in 0..heads {
-        for i in 0..n {
-            let w = weights[g * n + i];
-            for (o, v) in out[g * hd..(g + 1) * hd]
-                .iter_mut()
-                .zip(&values[i * stride..i * stride + hd])
-            {
-                *o += w * f16_to_f32(*v);
-            }
-        }
-    }
-}
-
-/// The gpt-oss expert activation ("swiglu-oai" in ggml): the gate is clamped from above, the linear
-/// part to `[-limit, limit]`, and `out = gate * sigmoid(alpha * gate) * (linear + 1)`.
-pub fn swiglu_oai_scalar(gate: &[f32], up: &[f32], alpha: f32, limit: f32, out: &mut [f32]) {
-    for ((o, g), u) in out.iter_mut().zip(gate).zip(up) {
-        let x = g.min(limit);
-        let y = u.clamp(-limit, limit);
-        let sigmoid = 1.0 / (1.0 + (alpha * -x).exp());
-        *o = x * sigmoid * (1.0 + y);
-    }
-}
-
-/// Converts IEEE half bit patterns to floats, `dst.len() == src.len()`.
-pub fn f16_to_f32_slice_scalar(src: &[u16], dst: &mut [f32]) {
-    for (d, s) in dst.iter_mut().zip(src) {
-        *d = f16_to_f32(*s);
-    }
-}
-
-/// Converts floats to IEEE half bit patterns (round to nearest even), `dst.len() == src.len()`.
-pub fn f32_to_f16_slice_scalar(src: &[f32], dst: &mut [u16]) {
-    for (d, s) in dst.iter_mut().zip(src) {
-        *d = f32_to_f16(*s);
-    }
-}
-
-/// Replaces every `x[i]` by `exp(x[i] - max)` and returns the sum of the results.
-pub fn exp_shift_sum_scalar(x: &mut [f32], max: f32) -> f32 {
-    let mut sum = 0.0f32;
-    for v in x {
-        *v = (*v - max).exp();
-        sum += *v;
-    }
-    sum
-}
 /// Bias that turns signed weights into unsigned ones for the VNNI tile kernels (`w + 128`).
 pub const WEIGHT_BIAS: i32 = 128;
 
@@ -317,34 +47,6 @@ pub struct ActRef<'a> {
     pub corr: &'a [i32],
 }
 
-/// Fill `bcast` and `corr` for an activation with the given `scales` and `quants`.
-pub fn prepare_act(scales: &[f32], quants: &[i8], bcast: &mut [f32], corr: &mut [i32]) {
-    for (ib, block) in quants.chunks_exact(32).enumerate() {
-        bcast[ib * 8..ib * 8 + 8].fill(scales[ib]);
-        let sum: i32 = block.iter().map(|q| i32::from(*q)).sum();
-        corr[ib * 8..ib * 8 + 8].fill(0);
-        corr[ib * 8] = -WEIGHT_BIAS * sum;
-    }
-}
-
-/// A tile of MXFP4 rows by activations, portable: `out[r * acts.len() + a]`.
-pub fn mxfp4_q8r_tile_scalar(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
-    for (r, row) in x.iter().enumerate() {
-        for (a, act) in acts.iter().enumerate() {
-            out[r * acts.len() + a] = dot_mxfp4_q8r_scalar(row, act.scales, act.quants);
-        }
-    }
-}
-
-/// A tile of Q8_0 rows by activations, portable: `out[r * acts.len() + a]`.
-pub fn q8_q8r_tile_scalar(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
-    for (r, row) in x.iter().enumerate() {
-        for (a, act) in acts.iter().enumerate() {
-            out[r * acts.len() + a] = dot_q8_q8r_scalar(row, act.scales, act.quants);
-        }
-    }
-}
-
 /// One activation in the "q8r" layout for the multi-activation kernels: one f32 scale per block and the
 /// int8 quants, `scales.len() * 32` of them.
 #[derive(Clone, Copy, Debug)]
@@ -355,71 +57,6 @@ pub struct Q8rRef<'a> {
 
 /// Most activations one multi-activation kernel call takes.
 pub const MULTI_MAX: usize = 16;
-
-/// One MXFP4 row against several activations, portable: `out[a]` is [`dot_mxfp4_q8r_scalar`] of `acts[a]`.
-pub fn dot_mxfp4_q8r_multi_scalar(x: &[u8], acts: &[Q8rRef], out: &mut [f32]) {
-    for (act, o) in acts.iter().zip(out) {
-        *o = dot_mxfp4_q8r_scalar(x, act.scales, act.quants);
-    }
-}
-
-/// One Q8_0 row against several activations, portable: `out[a]` is [`dot_q8_q8r_scalar`] of `acts[a]`,
-/// which equals [`dot_q8_0_q8_0_scalar`] of the activation's Q8_0 blocks bit for bit.
-pub fn dot_q8_0_q8r_multi_scalar(x: &[u8], acts: &[Q8rRef], out: &mut [f32]) {
-    for (act, o) in acts.iter().zip(out) {
-        *o = dot_q8_q8r_scalar(x, act.scales, act.quants);
-    }
-}
-
-/// Quantize floats (a multiple of 32) to Q8_0 blocks: scale = amax / 127 stored as a half, quants
-/// rounded to nearest even and clamped to `[-127, 127]`.
-pub fn quantize_q8_0_scalar(x: &[f32], out: &mut [u8]) {
-    for (xb, yb) in x.chunks_exact(32).zip(out.chunks_exact_mut(Q8_0_BYTES)) {
-        let mut amax = 0.0f32;
-        for v in xb {
-            let a = v.abs();
-            if a > amax {
-                amax = a;
-            }
-        }
-        let d = amax / 127.0;
-        let id = if d != 0.0 { 1.0 / d } else { 0.0 };
-        yb[..2].copy_from_slice(&f32_to_f16(d).to_le_bytes());
-        for (j, v) in xb.iter().enumerate() {
-            let q = (v * id).round_ties_even().clamp(-127.0, 127.0);
-            yb[2 + j] = (q as i8) as u8;
-        }
-    }
-}
-
-fn q8_block_isum(a: &[u8], b: &[u8]) -> i32 {
-    a[2..]
-        .iter()
-        .zip(&b[2..])
-        .map(|(p, q)| i32::from(*p as i8) * i32::from(*q as i8))
-        .sum()
-}
-
-/// Q8_0 weights times Q8_0 activations.
-pub fn dot_q8_0_q8_0_scalar(x: &[u8], y: &[u8]) -> f32 {
-    let mut sum = 0.0f32;
-    for (xb, yb) in x.chunks_exact(Q8_0_BYTES).zip(y.chunks_exact(Q8_0_BYTES)) {
-        let d = f16_to_f32(load_u16(xb)) * f16_to_f32(load_u16(yb));
-        sum += d * q8_block_isum(xb, yb) as f32;
-    }
-    sum
-}
-
-/// The exact integer sum of each Q8_0 x Q8_0 block.
-pub fn q8_0_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) {
-    for ((xb, yb), o) in x
-        .chunks_exact(Q8_0_BYTES)
-        .zip(y.chunks_exact(Q8_0_BYTES))
-        .zip(out)
-    {
-        *o = q8_block_isum(xb, yb);
-    }
-}
 
 // --------------------------------------------------------------------------- x86-64 ----------
 
@@ -1804,19 +1441,63 @@ pub mod x86 {
     }
 }
 
-/// Scalar tail shared by the SIMD int4 kernels: elements `from..` of the packed product.
-fn dot_i4i8_tail(w4: &[u8], x: &[i8], from: usize) -> i32 {
-    let n = x.len();
-    let mut sum = 0i32;
-    let mut i = from;
-    while i + 1 < n {
-        let b = w4[i >> 1];
-        sum += (i32::from(b & 0xF) - 8) * i32::from(x[i])
-            + (i32::from(b >> 4) - 8) * i32::from(x[i + 1]);
-        i += 2;
-    }
-    if i < n {
-        sum += (i32::from(w4[i >> 1] & 0xF) - 8) * i32::from(x[i]);
-    }
-    sum
-}
+mod e8m0_half_fn;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::e8m0_half;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::f16_to_f32;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::f32_to_f16;
+#[allow(unused_imports)]
+use e8m0_half_fn::load_u16;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::dot_i8i8_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::dot_i4i8_scalar;
+#[allow(unused_imports)]
+use e8m0_half_fn::mxfp4_block_isum;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::dot_mxfp4_q8_0_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::mxfp4_q8_0_isums_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::dot_mxfp4_q8r_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::dot_q8_q8r_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::attn_scores_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::attn_weighted_sum_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::attn_scores_f16_scalar;
+#[allow(unused_imports)]
+pub use e8m0_half_fn::attn_weighted_sum_f16_scalar;
+mod swiglu_oai_scalar_fn;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::swiglu_oai_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::f16_to_f32_slice_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::f32_to_f16_slice_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::exp_shift_sum_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::prepare_act;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::mxfp4_q8r_tile_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::q8_q8r_tile_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::dot_mxfp4_q8r_multi_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::dot_q8_0_q8r_multi_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::quantize_q8_0_scalar;
+#[allow(unused_imports)]
+use swiglu_oai_scalar_fn::q8_block_isum;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::dot_q8_0_q8_0_scalar;
+#[allow(unused_imports)]
+pub use swiglu_oai_scalar_fn::q8_0_q8_0_isums_scalar;
+#[allow(unused_imports)]
+use swiglu_oai_scalar_fn::dot_i4i8_tail;

@@ -1,0 +1,131 @@
+//! Moved out of the parent module by STRA-338: impl QwenChunkTxn (3).
+
+#[allow(unused_imports)]
+use super::*;
+
+
+
+impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
+
+    pub(in crate::qwen_forward) fn select_verified_prefix(
+        &self,
+        binding: &ModelBinding,
+        source: &TargetStepProduct,
+        eos: Option<TokenId>,
+    ) -> Result<VerifiedTargetPrefix> {
+        self.validate_publish()?;
+        if !(1..=4).contains(&self.rows.len()) {
+            return Err(Error::InvalidDimension);
+        }
+        let (_, position, _, source_origin) = source.mtp_source(binding, self.session)?;
+        if !self.session.binding.matches(&binding.identity())
+            || !source_origin.same_prefix(&self.origin)
+            || position.get().checked_add(1) != Some(self.start_position())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        let seed = source.predicted(self.session)?;
+        let mut tokens = [seed; 4];
+        let mut heads = [seed; 4];
+        // Every row is genuine and complete, including a rejected tail.
+        for index in 0..self.rows.len() {
+            tokens[index] = self.rows[index].token;
+            heads[index] = self
+                .validate_verification_state(index)?
+                .head
+                .ok_or(Error::Unsupported(Stage::Output))?;
+        }
+        let (count, expected) = greedy_prefix(
+            seed,
+            eos,
+            &tokens[..self.rows.len()],
+            &heads[..self.rows.len()],
+        )?;
+        Ok(VerifiedTargetPrefix {
+            chunk: self.chunk.clone(),
+            origin: self.origin.clone(),
+            count,
+            next: expected,
+        })
+    }
+
+    pub(in crate::qwen_forward) fn validate_verified_prefix(
+        &self,
+        prefix: &VerifiedTargetPrefix,
+    ) -> Result<()> {
+        self.validate_publish()?;
+        if !Rc::ptr_eq(&prefix.chunk, &self.chunk)
+            || !prefix.origin.same_prefix(&self.origin)
+            || prefix.count == 0
+            || prefix.count > self.rows.len()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        prefix.origin.validate(self.session)?;
+        for index in 0..self.rows.len() {
+            self.validate_verification_state(index)?
+                .head
+                .ok_or(Error::Unsupported(Stage::Output))?;
+        }
+        if self.validate_verification_state(prefix.count - 1)?.head != Some(prefix.next) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+
+    pub(in crate::qwen_forward) fn publish_verified_joint(
+        mut self,
+        prefix: VerifiedTargetPrefix,
+        draft: impl VerifiedDraftPublication,
+    ) -> Result<ChunkCommit> {
+        self.validate_verified_prefix(&prefix)?;
+        draft.validate(&self, &prefix)?;
+        self.session.complete_cuda()?;
+        let row = &self.rows[prefix.count - 1];
+        let source = &self.witnesses[prefix.count - 1];
+        let predecessors = [
+            row.predecessors[1],
+            i32::try_from(row.token.get()).map_err(|_| Error::InvalidToken)?,
+        ];
+        let end = row.position.get().checked_add(1).ok_or(Error::Overflow)?;
+        let mut streams = Vec::new();
+        streams
+            .try_reserve_exact(10240)
+            .map_err(|_| Error::InputAllocation)?;
+        streams.extend_from_slice(source.streams.as_ref());
+        let streams = streams.into_boxed_slice();
+        let binding = source.binding.clone();
+        let token = row.token;
+        let position = row.position;
+        let journal = self.verification.take().ok_or(Error::IdentityMismatch)?;
+        let state = journal
+            .states
+            .into_iter()
+            .nth(prefix.count - 1)
+            .ok_or(Error::IdentityMismatch)?;
+        if journal.device_lease.is_some() {
+            let end_position=Position::new(end,crate::qwen_forward::contract::position_dimension())?;
+            for slot in 0..STATE_CAPACITY {if self.session.gdn_layers[slot] {
+                state.gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?
+                    .validate(&self.session.binding,&self.session.gdn_owner,LayerId::new(slot as u64,Dimension::new(48)?)?,end_position)?;
+            }}
+        }
+        // All fallible work precedes either owner mutation. Rejected tail
+        // states and row witnesses are dropped; no epoch or position rewind.
+        self.session.ple_state = state.ple;
+        self.session.gdn_states = state.gdn;
+        self.session.qsa_states = state.qsa;
+        self.session.predecessors = predecessors;
+        self.session.next_position = end;
+        draft.publish();
+        let origin = super::super::super::super::checkpoint::committed_origin(self.session);
+        Ok(ChunkCommit {
+            binding,
+            token,
+            position,
+            output: Some(prefix.next),
+            streams,
+            origin,
+        })
+    }
+}

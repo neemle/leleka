@@ -1,0 +1,60 @@
+//! Moved out of the parent module by STRA-338: impl Context.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+impl Context<'_> {
+    /// Admit the PTX against the pin, then load and cache the module once.
+    /// Refuses (`Unpinned`) without touching the driver while the pin is zero.
+    pub(crate) fn kar_levels_kernels(&self) -> Result<KarLevelsKernels> {
+        if let Some(kernels) = self.kar_levels.get() {
+            return Ok(kernels);
+        }
+        admit_ptx(KAR_DECODE_LEVELS_PTX, &KAR_DECODE_LEVELS_PIN)?;
+        if self.poisoned.get() {
+            return Err(Error::ContextPoisoned.into());
+        }
+        let api = &self.driver.api;
+        let guard = self.enter()?;
+        let module = match api.load_kar_levels_module(KAR_DECODE_LEVELS_PTX) {
+            Ok(module) => module,
+            Err(error) => return Err(failure(error, guard.finish())),
+        };
+        let resolved = api
+            .kar_levels_function(module, ENTRY_DECODE)
+            .and_then(|decode| {
+                api.kar_levels_function(module, ENTRY_MULTIPLY)
+                    .map(|multiply| (decode, multiply))
+            })
+            .and_then(|(decode, multiply)| {
+                api.kar_levels_function(module, ENTRY_SWIGLU)
+                    .map(|swiglu| (decode, multiply, swiglu))
+            });
+        match resolved {
+            Ok((decode, multiply, swiglu)) => {
+                // Nothing is published until every entry resolves and the
+                // context restore succeeds (a failed pop poisons the context).
+                guard.finish()?;
+                let kernels = KarLevelsKernels {
+                    module,
+                    decode,
+                    multiply,
+                    swiglu,
+                };
+                self.kar_levels.set(Some(kernels));
+                Ok(kernels)
+            }
+            Err(error) => {
+                let cleanup = api.unload(module);
+                if cleanup.is_err() {
+                    self.poisoned.set(true);
+                    std::mem::forget(Rc::clone(api));
+                }
+                let primary =
+                    combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
+                Err(failure(primary, guard.finish()))
+            }
+        }
+    }
+}

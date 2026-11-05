@@ -12,70 +12,6 @@ use super::s_gemv_legacy::{self as sg, Codebook, Kernel, SForm};
 use super::{Context, DeviceBuffer, Driver, device_arena, native_flash_attn as flash};
 
 struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 32) as u32
-    }
-    /// A standard-normal-ish value (sum of twelve uniforms).
-    fn normal(&mut self) -> f32 {
-        (0..12)
-            .map(|_| (self.next() >> 8) as f32 / 16_777_216.0)
-            .sum::<f32>()
-            - 6.0
-    }
-}
-
-/// binary32 -> binary16 bits, round to nearest even (the smokes only use values well inside the normal range).
-fn f16_bits(value: f32) -> u16 {
-    let bits = value.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-    let mantissa = bits & 0x007f_ffff;
-    if exponent <= 0 {
-        return sign;
-    }
-    if exponent >= 31 {
-        return sign | 0x7c00;
-    }
-    let mut half = ((exponent as u32) << 10) | (mantissa >> 13);
-    let round = mantissa & 0x1fff;
-    if round > 0x1000 || (round == 0x1000 && half & 1 == 1) {
-        half += 1;
-    }
-    sign | half as u16
-}
-
-fn upload<'c>(ctx: &'c Context<'c>, bytes: &[u8]) -> DeviceBuffer<'c> {
-    let mut padded = bytes.to_vec();
-    padded.resize(bytes.len().max(16), 0);
-    let mut b = ctx.allocate(padded.len()).unwrap();
-    b.copy_from(&padded).unwrap();
-    b
-}
-fn download(b: &DeviceBuffer<'_>, len: usize) -> Vec<u8> {
-    let mut all = vec![0u8; b.len()];
-    b.copy_to(&mut all).unwrap();
-    all.truncate(len);
-    all
-}
-fn f32s(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-        .collect()
-}
-fn open<'c>(ctx: &'c Context<'c>, program: Program) -> ClosedKernels<'c> {
-    ClosedKernels::open(ctx, program).unwrap_or_else(|e| {
-        panic!(
-            "{} open failed ({e}); TODO-ROOT: build PTX and freeze the pin",
-            program.name()
-        )
-    })
-}
 
 #[test]
 #[ignore = "Root schedules the first closed-program GPU gate after nvcc build and pin freeze"]
@@ -243,25 +179,6 @@ fn closed_gpu_native_flash_attn_matches_the_fp64_specification() {
     ctx.close().unwrap();
 }
 
-fn zero_kv<'c>(ctx: &'c Context<'c>) -> DeviceBuffer<'c> {
-    upload(ctx, &vec![0u8; 256 * 1024])
-}
-
-fn json_bytes(v: &serde_json::Value) -> Vec<u8> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x.as_u64().unwrap() as u8)
-        .collect()
-}
-fn json_f32(v: &serde_json::Value) -> Vec<f32> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x.as_f64().unwrap() as f32)
-        .collect()
-}
-
 /// The shim-executed golden fixture (inputs and the outputs of the same `.cu` run on the host) replayed on the device.
 /// Fully exact cases must match bit for bit; the others to a relative 1e-4 of the largest output (nvcc may contract the
 /// kernels' multiply-adds, which the host shim does not).
@@ -406,3 +323,22 @@ fn closed_gpu_s_gemv_matches_the_shim_executed_golden() {
     }
     ctx.close().unwrap();
 }
+
+#[path = "closed_kernels_gpu_smoke/impl_rng.rs"]
+mod impl_rng;
+#[allow(unused_imports)]
+use impl_rng::f16_bits;
+#[allow(unused_imports)]
+use impl_rng::upload;
+#[allow(unused_imports)]
+use impl_rng::download;
+#[allow(unused_imports)]
+use impl_rng::f32s;
+#[allow(unused_imports)]
+use impl_rng::open;
+#[allow(unused_imports)]
+use impl_rng::zero_kv;
+#[allow(unused_imports)]
+use impl_rng::json_bytes;
+#[allow(unused_imports)]
+use impl_rng::json_f32;

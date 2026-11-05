@@ -1,0 +1,378 @@
+//! Moved out of the parent module by STRA-338: impl MmqExperiment.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl<'ctx> MmqExperiment<'ctx> {
+    pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
+        if context.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        let mut owner = Self {
+            context,
+            modules: [None, None, None, None, None],
+            functions: None,
+            fixups: None,
+            quantizer: None,
+            sms: 0,
+            original_modules: [None, None],
+            original_functions: None,
+            original_fixups: None,
+        };
+        let guard = context.enter()?;
+        crate::arch_ptx::latch_stream_k_policy();
+        let result = (|| {
+            owner.sms = context.driver.api.mmq_capabilities()?;
+            owner.modules[0] = Some(context.driver.api.load_mmq(0)?);
+            owner.modules[1] = Some(context.driver.api.load_mmq(1)?);
+            owner.modules[2] = Some(context.driver.api.load_mmq(2)?);
+            owner.modules[3] = Some(context.driver.api.load_mmq(3)?);
+            owner.modules[4] = Some(context.driver.api.load_mmq(4)?);
+            let mut fixups = Vec::new();
+            fixups
+                .try_reserve_exact(28)
+                .map_err(|_| Error::HostAllocation)?;
+            let mut functions = Vec::new();
+            functions
+                .try_reserve_exact(28)
+                .map_err(|_| Error::HostAllocation)?;
+            for format in [
+                MmqFormat::Iq3XxsGateUp,
+                MmqFormat::Iq2SGateUp,
+                MmqFormat::Iq4NlDown,
+                MmqFormat::Q2Down,
+            ] {
+                for tile in Tile::ALL {
+                    let module = if tile == Tile::J64 { 0 } else { 3 };
+                    let fixup_module = if tile == Tile::J64 { 2 } else { 4 };
+                    let f = context.driver.api.mmq_function(
+                        owner.modules[module].ok_or(Error::ContextPoisoned)?,
+                        Some((format, tile)),
+                        false,
+                    )?;
+                    let mut l = format.layout(1)?;
+                    l.tile = tile;
+                    let j = tile.width();
+                    let stride = if format == MmqFormat::Iq2SGateUp {
+                        84
+                    } else {
+                        76
+                    };
+                    l.shared = 128 * stride * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024;
+                    context.driver.api.mmq_shared(f, l.shared)?;
+                    functions.push(f);
+                    fixups.push(context.driver.api.mmq_function(
+                        owner.modules[fixup_module].ok_or(Error::ContextPoisoned)?,
+                        Some((format, tile)),
+                        true,
+                    )?);
+                }
+            }
+            let functions: [ffi::FunctionHandle; 28] = functions
+                .try_into()
+                .map_err(|_| Error::InvalidProjectionShape)?;
+            let fixups: [ffi::FunctionHandle; 28] = fixups
+                .try_into()
+                .map_err(|_| Error::InvalidProjectionShape)?;
+            owner.functions = Some(std::array::from_fn(|f| {
+                std::array::from_fn(|j| functions[f * 7 + j])
+            }));
+            owner.fixups = Some(std::array::from_fn(|f| {
+                std::array::from_fn(|j| fixups[f * 7 + j])
+            }));
+
+            owner.quantizer = Some(context.driver.api.mmq_function(
+                owner.modules[1].ok_or(Error::ContextPoisoned)?,
+                None,
+                false,
+            )?);
+            Ok(())
+        })();
+        let result = combine(result, guard.finish());
+        if let Err(error) = result {
+            return combine(Err(error), owner.close());
+        }
+        Ok(owner)
+    }
+    pub(super) fn enable_original_formats(&mut self) -> Result<()> {
+        self.check()?;
+        if self.original_modules.iter().any(Option::is_some) {
+            return Err(Error::InvalidProjectionShape);
+        }
+        original_formats_asset(5)?;
+        original_formats_asset(6)?;
+        let guard = self.context.enter()?;
+        let result = (|| {
+            self.original_modules[0] = Some(self.context.driver.api.load_mmq(5)?);
+            self.original_modules[1] = Some(self.context.driver.api.load_mmq(6)?);
+            let mut functions = Vec::new();
+            let mut fixups = Vec::new();
+            functions
+                .try_reserve_exact(14)
+                .map_err(|_| Error::HostAllocation)?;
+            fixups
+                .try_reserve_exact(14)
+                .map_err(|_| Error::HostAllocation)?;
+            for format in [MmqFormat::Iq3SGateUp, MmqFormat::Iq4XsGateUp] {
+                for tile in Tile::ALL {
+                    let f = self.context.driver.api.mmq_function(
+                        self.original_modules[0].ok_or(Error::ContextPoisoned)?,
+                        Some((format, tile)),
+                        false,
+                    )?;
+                    let l = format.adaptive_layout(tile.width(), MmqProfile::OriginalAdaptive)?;
+                    self.context.driver.api.mmq_shared(f, l.shared)?;
+                    functions.push(f);
+                    fixups.push(self.context.driver.api.mmq_function(
+                        self.original_modules[1].ok_or(Error::ContextPoisoned)?,
+                        Some((format, tile)),
+                        true,
+                    )?);
+                }
+            }
+            let functions: [ffi::FunctionHandle; 14] = functions
+                .try_into()
+                .map_err(|_| Error::InvalidProjectionShape)?;
+            let fixups: [ffi::FunctionHandle; 14] = fixups
+                .try_into()
+                .map_err(|_| Error::InvalidProjectionShape)?;
+            self.original_functions = Some(std::array::from_fn(|i| {
+                std::array::from_fn(|j| functions[i * 7 + j])
+            }));
+            self.original_fixups = Some(std::array::from_fn(|i| {
+                std::array::from_fn(|j| fixups[i * 7 + j])
+            }));
+            Ok(())
+        })();
+        combine(result, guard.finish())
+    }
+    pub(super) fn function(&self, format: MmqFormat, tile: Tile, fixup: bool) -> Result<ffi::FunctionHandle> {
+        self.check()?;
+        if format.index() < 4 {
+            let table = if fixup { self.fixups } else { self.functions };
+            Ok(table.ok_or(Error::ContextPoisoned)?[format.index()][tile.index()])
+        } else {
+            let table = if fixup {
+                self.original_fixups
+            } else {
+                self.original_functions
+            };
+            Ok(table.ok_or(Error::UnsupportedProjection)?[format.index() - 4][tile.index()])
+        }
+    }
+    pub fn weights(&self, format: MmqFormat, raw: &[u8]) -> Result<MmqWeights<'ctx>> {
+        self.check()?;
+        self.context.mmq_weights(format, raw)
+    }
+    pub(super) fn check(&self) -> Result<()> {
+        if self.context.is_poisoned()
+            || self.functions.is_none()
+            || self.fixups.is_none()
+            || self.quantizer.is_none()
+            || self.modules.iter().any(Option::is_none)
+        {
+            Err(Error::ContextPoisoned)
+        } else {
+            Ok(())
+        }
+    }
+    pub(super) fn release_buffer(&self, b: DeviceBuffer<'_>) -> Result<()> {
+        let r = b.release();
+        if r.is_err() {
+            self.context.poisoned.set(true)
+        }
+        r
+    }
+    /// Original D4 quantizer then original int8 MMA. Full finite readbacks retained.
+    pub fn project(
+        &self,
+        profile: MmqProfile,
+        weights: &MmqWeights<'_>,
+        input: &DeviceBuffer<'_>,
+        tokens: u32,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<Box<[f32]>> {
+        let (values, packed) = self.project_observed(profile, weights, input, tokens, output)?;
+        drop(packed);
+        Ok(values)
+    }
+    pub(super) fn project_observed(
+        &self,
+        profile: MmqProfile,
+        weights: &MmqWeights<'_>,
+        input: &DeviceBuffer<'_>,
+        tokens: u32,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<MmqObservation> {
+        self.check()?;
+        let l = weights.format.adaptive_layout(tokens, profile)?;
+        let w = weights.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
+        if !std::ptr::eq(self.context, weights.context)
+            || !std::ptr::eq(self.context, w.context)
+            || !std::ptr::eq(self.context, input.context)
+            || !std::ptr::eq(self.context, output.context)
+        {
+            return Err(Error::ContextMismatch);
+        }
+        if w.bytes != l.weight || input.bytes != l.input || output.bytes != l.output {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let wh = w.handle.ok_or(Error::ContextPoisoned)?;
+        let ih = input.handle.ok_or(Error::ContextPoisoned)?;
+        let oh = output.handle.ok_or(Error::ContextPoisoned)?;
+        wh.validate_projection_extent(l.weight, 2)?;
+        ih.validate_projection_extent(l.input, 16)?;
+        oh.validate_projection_extent(l.output, 4)?;
+        if wh.overlaps(l.weight, ih, l.input)
+            || oh.overlaps(l.output, wh, l.weight)
+            || oh.overlaps(l.output, ih, l.input)
+        {
+            return Err(Error::OutputAliasesInput);
+        }
+        let mut host = bytes(l.input)?;
+        if let Err(e) = input.copy_to(&mut host) {
+            self.context.poisoned.set(true);
+            return Err(e);
+        }
+        if !finite_f32(&host) {
+            return Err(Error::InvalidQ8Activation);
+        }
+        let tiles = l.rows / 128;
+        let efficiency = 100 * tiles / (self.sms * tiles.div_ceil(self.sms));
+        let grid = match profile {
+            MmqProfile::CompleteTiles => tiles,
+            MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive if efficiency >= 90 || crate::arch_ptx::stream_k_off() => tiles,
+            MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive => self.sms,
+        };
+        let fixup = tiles % grid != 0;
+        let mut temporary = None;
+        let mut packed = self.context.allocate(l.packed)?;
+        let result = (|| {
+            let zeros = bytes(l.packed)?;
+            packed.copy_from(&zeros)?;
+            let ph = packed.handle.ok_or(Error::ContextPoisoned)?;
+            ph.validate_projection_extent(l.packed, 16)?;
+            if [(wh, l.weight), (ih, l.input), (oh, l.output)]
+                .into_iter()
+                .any(|(h, n)| ph.overlaps(l.packed, h, n))
+            {
+                return Err(Error::OutputAliasesInput);
+            }
+            let mut quant = ffi::MmqQuantArguments::new(ih, ph, l);
+            let guard = self.context.enter()?;
+            let launch = self.context.driver.api.quantize_mmq(
+                self.quantizer.ok_or(Error::ContextPoisoned)?,
+                l,
+                &mut quant,
+            );
+            if launch.is_err() {
+                self.context.poisoned.set(true)
+            }
+            self.context.complete_launch(launch, quant, guard)?;
+            let mut q = bytes(l.packed)?;
+            packed.copy_to(&mut q)?;
+            if q[l.payload..].iter().any(|b| *b != 0)
+                || q[..l.payload]
+                    .as_chunks::<144>()
+                    .0
+                    .iter()
+                    .any(|block| !finite_f32(&block[..16]))
+            {
+                return Err(Error::InvalidQ8Activation);
+            }
+            if fixup {
+                let extent = (grid as usize)
+                    .checked_mul(l.tile.width() as usize * 128 * 4)
+                    .ok_or(Error::InvalidProjectionShape)?;
+                let b = self.context.allocate(extent)?;
+                temporary = Some(b);
+                let b = temporary.as_mut().ok_or(Error::ContextPoisoned)?;
+                b.copy_from(&bytes(extent)?)?;
+                let th = b.handle.ok_or(Error::ContextPoisoned)?;
+                th.validate_projection_extent(extent, 4)?;
+                if [
+                    (wh, l.weight),
+                    (ih, l.input),
+                    (oh, l.output),
+                    (ph, l.packed),
+                ]
+                .into_iter()
+                .any(|(h, n)| th.overlaps(extent, h, n))
+                {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+            let th = temporary.as_ref().and_then(|b| b.handle);
+            let mut args = ffi::MmqArguments::new(wh, ph, oh, th, l);
+            let guard = self.context.enter()?;
+            let f = self.function(weights.format, l.tile, false)?;
+            let launch = self.context.driver.api.project_mmq(f, l, grid, &mut args);
+            if launch.is_err() {
+                self.context.poisoned.set(true)
+            }
+            self.context.complete_launch(launch, args, guard)?;
+            if let Some(th) = th {
+                let mut args = ffi::MmqFixupArguments::new(oh, th, l);
+                let guard = self.context.enter()?;
+                let f = self.function(weights.format, l.tile, true)?;
+                let launch = self.context.driver.api.fixup_mmq(f, grid, &mut args);
+                if launch.is_err() {
+                    self.context.poisoned.set(true)
+                }
+                self.context.complete_launch(launch, args, guard)?;
+            }
+            let mut out = bytes(l.output)?;
+            output.copy_to(&mut out)?;
+            if !finite_f32(&out) {
+                return Err(Error::InvalidQ8Activation);
+            }
+            let mut values = Vec::new();
+            values
+                .try_reserve_exact(out.len() / 4)
+                .map_err(|_| Error::HostAllocation)?;
+            values.extend(
+                out.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|v| f32::from_le_bytes(*v)),
+            );
+            Ok((values.into_boxed_slice(), q.into_boxed_slice()))
+        })();
+        if matches!(
+            &result,
+            Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)
+        ) {
+            self.context.poisoned.set(true)
+        }
+        let cleanup = temporary.map_or(Ok(()), |b| self.release_buffer(b));
+        combine(result, combine(cleanup, self.release_buffer(packed)))
+    }
+    pub fn close(mut self) -> Result<()> {
+        self.close_inner()
+    }
+    pub(super) fn close_inner(&mut self) -> Result<()> {
+        self.functions = None;
+        self.fixups = None;
+        self.quantizer = None;
+        self.original_functions = None;
+        self.original_fixups = None;
+        let mut result = Ok(());
+        for module in self
+            .modules
+            .iter_mut()
+            .chain(self.original_modules.iter_mut())
+        {
+            if let Some(m) = module.take() {
+                let step = match self.context.enter() {
+                    Ok(guard) => combine(self.context.driver.api.unload(m), guard.finish()),
+                    Err(error) => Err(error),
+                };
+                if step.is_err() {
+                    self.context.poisoned.set(true)
+                }
+                result = combine(result, step);
+            }
+        }
+        result
+    }
+}

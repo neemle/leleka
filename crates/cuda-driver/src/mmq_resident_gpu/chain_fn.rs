@@ -1,0 +1,248 @@
+//! Moved out of the parent module by STRA-338: fn chain, fn witness, impl LivePacketAlias.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn chain(
+    r: &Receipt,
+    w: &mut MmqWorkspace<'_>,
+    kind: u32,
+    t: u32,
+    gu: &MmqWeights<'_>,
+    down: &MmqWeights<'_>,
+) -> usize {
+    let c = w.context;
+    let old = c.mmq_experiment().unwrap();
+    let input_bytes = file(r, kind, t, "input.f32");
+    let input = upload(c, &input_bytes);
+    let mut gate = c.allocate(t as usize * 2560).unwrap();
+    let mut up = c.allocate(t as usize * 2560).unwrap();
+    // Immutable qualified modules + original native SwiGLU baseline FIRST.
+    let (gate_values, q8) = old
+        .project_observed(MmqProfile::OriginalAdaptive, gu, &input, t, &mut gate)
+        .unwrap();
+    let (up_values, _) = old
+        .project_observed(MmqProfile::OriginalAdaptive, gu, &input, t, &mut up)
+        .unwrap();
+    compare(
+        &gate_values,
+        &file(r, kind, t, "reference_streamk.f32"),
+        "baseline GU original",
+    );
+    same(
+        &q8,
+        &file(r, kind, t, "reference_q8.bin"),
+        "baseline original Q8",
+    );
+    let mut hidden = c.allocate(t as usize * 2560).unwrap();
+    c.moe_swiglu_columns(&gate, &up, &mut hidden, t as usize)
+        .unwrap();
+    let hidden_values = download(&hidden, t as usize * 2560);
+    finite(&hidden_values);
+    let mut output = c.allocate(t as usize * 10240).unwrap();
+    let (down_values, _) = old
+        .project_observed(MmqProfile::OriginalAdaptive, down, &hidden, t, &mut output)
+        .unwrap();
+    let down_bytes = download(&output, t as usize * 10240);
+    finite(&down_bytes);
+    compare(&down_values, &down_bytes, "baseline Down actual");
+    output.release().unwrap();
+    hidden.release().unwrap();
+    up.release().unwrap();
+    gate.release().unwrap();
+    input.release().unwrap();
+    old.close().unwrap();
+    let charge = c.allocated_bytes();
+    let mut prepared = w.prepare_gate_up_chunk(&floats(&input_bytes), t).unwrap();
+    let ids: Vec<_> = (0..t).collect();
+    let group = prepared.gather_gate_up(&ids).unwrap();
+    let actual_hidden = group.gate_up(gu, gu).unwrap();
+    same(
+        &download(
+            actual_hidden.workspace.buffer(GATE).unwrap(),
+            t as usize * 2560,
+        ),
+        &encoded(&gate_values),
+        "resident Gate",
+    );
+    same(
+        &download(
+            actual_hidden.workspace.buffer(UP).unwrap(),
+            t as usize * 2560,
+        ),
+        &encoded(&up_values),
+        "resident Up",
+    );
+    same(
+        &download(
+            actual_hidden.workspace.buffer(HIDDEN).unwrap(),
+            t as usize * 2560,
+        ),
+        &hidden_values,
+        "resident original SwiGLU",
+    );
+    let actual = actual_hidden.down(down).unwrap();
+    same(
+        &download(actual.workspace.buffer(DOWN).unwrap(), down_bytes.len()),
+        &down_bytes,
+        "resident actual Down",
+    );
+    let mut packet = upload(c, &vec![0xa5; 102400]);
+    let before = download(&packet, 102400);
+    for (column, slot) in [(0, 0), (t / 2, 4), (t - 1, 9)] {
+        actual
+            .copy_down_column_to_slot(column, &mut packet, slot)
+            .unwrap();
+    }
+    let mut expected = before.clone();
+    for (column, slot) in [(0, 0), (t / 2, 4), (t - 1, 9)] {
+        let s = column as usize * 10240;
+        let d = slot as usize * 10240;
+        expected[d..d + 10240].copy_from_slice(&down_bytes[s..s + 10240]);
+    }
+    same(
+        &download(&packet, 102400),
+        &expected,
+        "full slotpacket + untouched slots",
+    );
+    for (column, slot) in [(t, 0), (u32::MAX, 0), (0, 10), (0, u32::MAX)] {
+        assert!(matches!(
+            actual.copy_down_column_to_slot(column, &mut packet, slot),
+            Err(Error::InvalidProjectionShape)
+        ));
+        same(
+            &download(&packet, 102400),
+            &expected,
+            "refused slot immutable",
+        );
+    }
+    let mut short = upload(c, &[0xa5; 4]);
+    assert!(matches!(
+        actual.copy_down_column_to_slot(0, &mut short, 0),
+        Err(Error::InvalidProjectionShape)
+    ));
+    same(&download(&short, 4), &[0xa5; 4], "short packet immutable");
+    short.release().unwrap();
+    if t == 4 {
+        let foreign = c.driver.device(0).unwrap().create_context(102400).unwrap();
+        let mut destination = upload(&foreign, &before);
+        assert!(matches!(
+            actual.copy_down_column_to_slot(0, &mut destination, 0),
+            Err(Error::ContextMismatch)
+        ));
+        same(
+            &download(&destination, 102400),
+            &before,
+            "foreign slot destination immutable",
+        );
+        destination.release().unwrap();
+        assert_eq!(foreign.allocated_bytes(), 0);
+        foreign.close().unwrap();
+    }
+    // Source-only exclusive lifetime: no second mutable workspace use while actual exists.
+    packet.release().unwrap();
+    assert_eq!(c.allocated_bytes(), charge);
+    t as usize * (640 * 3 + 2560)
+}
+pub(super) fn witness(w: &mut MmqWorkspace<'_>, reference: &[u8]) -> usize {
+    let mut checked = 0;
+    let mut base = vec![0u8; 163840];
+    for (i, b) in base.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        *b = [0.0_f32, -0.0, f32::from_bits(1), -1.0][i % 4].to_le_bytes();
+    }
+    for bad in [
+        None,
+        Some(f32::NAN),
+        Some(f32::INFINITY),
+        Some(f32::NEG_INFINITY),
+    ] {
+        let mut data = base.clone();
+        if let Some(v) = bad {
+            let n = data.len();
+            data[n - 4..].copy_from_slice(&v.to_le_bytes());
+        }
+        w.buffers[GATE].as_mut().unwrap().copy_from(&data).unwrap();
+        let result = w.finite(GATE, data.len() / 4, false);
+        if bad.is_none() {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(Error::NonFiniteMmqOutput("Gate"))));
+        }
+        assert_eq!(
+            download(w.buffer(STATUS).unwrap(), 4),
+            u32::from(bad.is_some()).to_le_bytes()
+        );
+        assert!(!w.context.is_poisoned());
+        checked += 1;
+    }
+    let amount = (reference.len() - 9216) / 144;
+    let check = |w: &mut MmqWorkspace<'_>, data: &[u8], expected: u32| {
+        w.buffers[GROUP]
+            .as_mut()
+            .unwrap()
+            .copy_from_range(0, data)
+            .unwrap();
+        let r = w.finite(GROUP, amount, true);
+        match expected {
+            0 => r.unwrap(),
+            1 | 3 => assert!(matches!(r, Err(Error::InvalidQ8Activation))),
+            2 => assert!(matches!(
+                r,
+                Err(Error::InvalidDriverValue("MMQ dirty Q8 tail"))
+            )),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            download(w.buffer(STATUS).unwrap(), 4),
+            expected.to_le_bytes()
+        );
+        assert!(!w.context.is_poisoned());
+    };
+    check(w, reference, 0);
+    checked += 1;
+    for scale in 0..4 {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut data = reference.to_vec();
+            let at = (amount - 1) * 144 + scale * 4;
+            data[at..at + 4].copy_from_slice(&bad.to_le_bytes());
+            check(w, &data, 1);
+            checked += 1;
+        }
+    }
+    for at in [reference.len() - 9216, reference.len() - 1] {
+        let mut data = reference.to_vec();
+        data[at] = 1;
+        check(w, &data, 2);
+        checked += 1;
+    }
+    let mut data = reference.to_vec();
+    data[(amount - 1) * 144 + 16..(amount - 1) * 144 + 20].copy_from_slice(&f32::NAN.to_le_bytes());
+    check(w, &data, 0);
+    checked += 1;
+    data[(amount - 1) * 144..(amount - 1) * 144 + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    *data.last_mut().unwrap() = 1;
+    check(w, &data, 3);
+    checked += 1;
+    w.buffers[GATE]
+        .as_mut()
+        .unwrap()
+        .copy_from(&vec![0xa5; 163840])
+        .unwrap();
+    w.zero(GATE, 16).unwrap();
+    let zeros = download(w.buffer(GATE).unwrap(), 163840);
+    assert_eq!(&zeros[..16], &[0; 16]);
+    assert!(zeros[16..].iter().all(|v| *v == 0xa5));
+    checked
+}
+impl<'borrow, 'ctx> LivePacketAlias<'borrow, 'ctx> {
+    pub(super) fn new(
+        buffer: &'borrow mut DeviceBuffer<'ctx>,
+        handle: Option<crate::ffi::BufferHandle>,
+    ) -> Self {
+        let original = std::mem::replace(&mut buffer.handle, handle);
+        Self { buffer, original }
+    }
+    pub(super) fn buffer(&mut self) -> &mut DeviceBuffer<'ctx> {
+        self.buffer
+    }
+}

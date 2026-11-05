@@ -1,0 +1,215 @@
+//! Moved out of the parent module by STRA-338: impl QwenChunkTxn.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+
+impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
+    /// Actual extra simultaneous owners of the selected native prompt PLE
+    /// batch. Caller reserves this before begin; default and verification
+    /// admission retain their existing exact charge and 512 MiB ceiling.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(in crate::qwen_forward) fn native_prefill_host_charge(tokens: usize) -> Result<usize> {
+        if !(1..=256).contains(&tokens) { return Err(Error::InvalidDimension); }
+        tokens.min(64).checked_mul(409600 + 51200)
+            .and_then(|bytes| bytes.checked_add(3_645_440 + 819_200 + 8192))
+            // Genuine pooled flatten + end readback bytes/F32 + driver upload
+            // staging may coexist; persistent canonical pages stay separately
+            // admitted by the model owner. Construction/directory/attention
+            // readback temporaries also remain within this request charge.
+            .and_then(|bytes| bytes.checked_add(4 * 33_556_992 + 4 * 1024 * 1024))
+            // Whole native router/shared host staging, route readback and the
+            // complete combined-output bytes/F32/row copies coexist with GR.
+            .and_then(|bytes| bytes.checked_add(tokens.min(64) * 50_000 + 8192))
+            .ok_or(Error::Overflow)
+    }
+    pub(in crate::qwen_forward) fn begin(
+        session: &'session mut QwenSession<'driver>,
+        binding: &ModelBinding,
+        tokens: &[TokenId],
+        known_next: Option<TokenId>,
+        host_remaining: usize,
+    ) -> Result<Self> {
+        Self::begin_bounded(session, binding, tokens, known_next, host_remaining, false)
+    }
+    /// Private experimental admission. Normal serving's begin still caps64.
+    pub(in crate::qwen_forward) fn begin_windowed256(
+        session: &'session mut QwenSession<'driver>,
+        binding: &ModelBinding,
+        tokens: &[TokenId],
+        known_next: Option<TokenId>,
+        host_remaining: usize,
+    ) -> Result<Self> {
+        Self::begin_bounded(
+            session,
+            binding,
+            tokens,
+            known_next,
+            host_remaining.min(512 * 1024 * 1024),
+            true,
+        )
+    }
+    pub(in super::super) fn begin_bounded(
+        session: &'session mut QwenSession<'driver>,
+        binding: &ModelBinding,
+        tokens: &[TokenId],
+        known_next: Option<TokenId>,
+        host_remaining: usize,
+        windowed: bool,
+    ) -> Result<Self> {
+        let limit = if windowed { 256 } else { 64 };
+        let origin = session.target_origin()?;
+        if !session.binding.matches(&binding.identity())
+            || session.layer_count != 48
+            || tokens.is_empty()
+            || tokens.len() > limit
+        {
+            return Err(Error::InvalidDimension);
+        }
+        let end = session
+            .next_position
+            .checked_add(tokens.len() as u64)
+            .ok_or(Error::Overflow)?;
+        let context_bound = Dimension::new(u64::from(binding.input_constants().context_length()))?;
+        if end >= u64::from(context_bound.get()) || end >= crate::qwen_forward::contract::serving_cells() {
+            return Err(Error::InvalidPosition);
+        }
+        let vocab = Dimension::new(248320)?;
+        for token in tokens.iter().copied().chain(known_next) {
+            if token != TokenId::new(u64::from(token.get()), vocab)? {
+                return Err(Error::InvalidToken);
+            }
+        }
+        let charge = if windowed {
+            host_charge_bounded(tokens.len(), end, 256)?
+        } else {
+            host_charge(tokens.len(), end)?
+        };
+        if charge > host_remaining {
+            return Err(Error::InputAllocation);
+        }
+        let context = session.mtp_context()?;
+        if context
+            .allocated_bytes()
+            .checked_add(128 * 1024 * 1024)
+            .is_none_or(|n| n > context.budget_bytes())
+        {
+            return Err(Error::InputAllocation);
+        }
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(tokens.len())
+            .map_err(|_| Error::InputAllocation)?;
+        let mut witnesses = Vec::new();
+        witnesses
+            .try_reserve_exact(tokens.len())
+            .map_err(|_| Error::InputAllocation)?;
+        let mut predecessors = session.predecessors;
+        for (index, token) in tokens.iter().copied().enumerate() {
+            let position = Position::new(session.next_position + index as u64, context_bound)?;
+            rows.push(Row {
+                token,
+                position,
+                predecessors,
+                input: None,
+                completed: 0,
+            });
+            predecessors = [
+                predecessors[1],
+                i32::try_from(token.get()).map_err(|_| Error::InvalidToken)?,
+            ];
+        }
+        Ok(Self {
+            verification: None,
+            next_ple: session.ple_state.clone(),
+            next_gdn: session.gdn_states.clone(),
+            gdn_chunk: None,
+            next_qsa: session.qsa_states.clone(),
+            session,
+            origin,
+            chunk: Rc::new(()),
+            rows,
+            witnesses,
+            next_layer: 0,
+            next_row: 0,
+            batch_layer: None,
+            batch_rows: Vec::new(),
+            batch_completed: 0,
+            attention_layer: None,
+            attention_next: 0,
+            attention_sources: Vec::new(),
+            attention_authorized: None,
+            known_next,
+            output: None,
+            finished: false,
+            aborted: false,
+            end,
+            windowed,
+            micro_cursor: 0,
+            active_micro: None,
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            test_micro_width: 64,
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            test_window_journal: Vec::new(),
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            test_partial_words: 0,
+        })
+    }
+    pub(in super::super) fn check(&self) -> Result<()> {
+        self.origin.validate(self.session)?;
+        if self.aborted {
+            return Err(Error::Unsupported(Stage::Session));
+        }
+        Ok(())
+    }
+    /// Phase belongs to this live transaction's actual verification journal.
+    /// Row count, window width and caller policy cannot mint this distinction.
+    pub(in crate::qwen_forward) fn is_mtp_verification(&self) -> Result<bool> {
+        self.check()?;
+        Ok(self.verification.is_some())
+    }
+    pub(in super::super) fn phase_span(&self) -> Result<(usize, usize)> {
+        self.check()?;
+        if !self.windowed {
+            return Ok((0, self.rows.len()));
+        }
+        let active = self.active_micro.as_ref().ok_or(Error::IdentityMismatch)?;
+        if active.layer.get() != self.next_layer
+            || active.first != self.micro_cursor
+            || active.end <= active.first
+            || active.end - active.first > 64
+            || active.end > self.rows.len()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok((active.first, active.end))
+    }
+    pub(in super::super) fn window_proof(&self) -> Option<Rc<()>> {
+        self.active_micro.as_ref().map(|a| Rc::clone(&a.proof))
+    }
+    pub(in super::super) fn validate_window_proof(&self, proof: &Option<Rc<()>>) -> Result<()> {
+        self.phase_span()?;
+        match (self.active_micro.as_ref(), proof) {
+            (None, None) if !self.windowed => Ok(()),
+            (Some(active), Some(proof)) if Rc::ptr_eq(&active.proof, proof) => Ok(()),
+            _ => Err(Error::IdentityMismatch),
+        }
+    }
+    /// Closed adapters receive a local kernel column, then obtain its actual
+    /// global row from the current transaction's active range.
+    pub(in crate::qwen_forward) fn micro_row_index(&self, local: usize) -> Result<usize> {
+        let (first, end) = self.phase_span()?;
+        let index = first.checked_add(local).ok_or(Error::Overflow)?;
+        if index >= end {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(index)
+    }
+    pub(in crate::qwen_forward) fn micro_len(&self) -> Result<usize> {
+        let (first, end) = self.phase_span()?;
+        Ok(end - first)
+    }
+    pub(in crate::qwen_forward) fn warm_row_limit(&self) -> usize {
+        if self.windowed { 256 } else { 64 }
+    }
+}

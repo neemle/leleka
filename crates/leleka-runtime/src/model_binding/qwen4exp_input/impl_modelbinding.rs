@@ -1,0 +1,250 @@
+//! Moved out of the parent module by STRA-338: impl ModelBinding, fn bind_expert_counts.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl ModelBinding {
+    pub(crate) fn bind() -> Result<Self, BindingError> {
+        Err(BindingError::Unsupported)
+    }
+    pub(crate) fn from_artifact(artifact: Qwen4ExpArtifact) -> InputResult<Self> {
+        let constants = InputConstants::from_artifact(&artifact)?;
+        let embedding = artifact
+            .tensor(TensorRole::Global(GlobalRole::TokenEmbedding))
+            .map_err(|_| InputBindingError::Geometry)?;
+        if embedding.shard() != 0 || embedding.dimensions() != [2560, 248_320] {
+            return Err(InputBindingError::Geometry);
+        }
+        let embedding_kind = embedding.kind();
+        let embedding_bytes = decode::row_bytes(embedding_kind, EMBEDDING_VALUES)?;
+        validate_ple_descriptor(&artifact)?;
+        let layers = bind_layers(&artifact)?;
+        let (expert_count, expert_used_count) = bind_expert_counts(&artifact)?;
+        Ok(Self {
+            artifact: RefCell::new(artifact),
+            constants,
+            embedding_kind,
+            embedding_bytes,
+            identity: BindingIdentity(Rc::new(())),
+            layers,
+            expert_count,
+            expert_used_count,
+            kar_ple: None,
+            kar_experts: None,
+            mtp: None,
+            ple_reader: std::cell::OnceCell::new(),
+        })
+    }
+    /// Select the experimental provider before publishing the binding. There
+    /// is deliberately no setter or fallback after a loaded identity exists.
+    pub(crate) fn from_artifact_with_kar_ple(
+        artifact: Qwen4ExpArtifact,
+        kar: leleka_model_format::kar::VerifiedKarPleArtifact,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact(artifact)?;
+        binding.kar_ple = Some(super::super::qwen4exp_kar_ple::KarPleBinding::new(
+            &binding.identity,
+            kar,
+        )?);
+        Ok(binding)
+    }
+    /// Select the KAR routed-expert weight source before publishing the
+    /// binding (consuming builder; there is no setter on a loaded identity).
+    /// The map is already validated against 48 layers x 512 experts; this
+    /// additionally pins it to the artifact's own topology.
+    pub(crate) fn with_kar_expert_source(
+        mut self,
+        source: super::super::kar_expert_source::KarExpertSource,
+    ) -> InputResult<Self> {
+        if self.kar_experts.is_some()
+            || source.layer_count() != self.layer_count()
+            || source.expert_count() != self.expert_count()
+        {
+            return Err(InputBindingError::Geometry);
+        }
+        self.kar_experts = Some(source);
+        Ok(self)
+    }
+    pub(crate) fn kar_expert_source(&self) -> Option<&super::super::kar_expert_source::KarExpertSource> {
+        self.kar_experts.as_ref()
+    }
+    pub(crate) fn kar_ple_binding(&self) -> Option<&super::super::qwen4exp_kar_ple::KarPleBinding> {
+        self.kar_ple.as_ref()
+    }
+    /// Operator paths are consumed inside model binding, never from a request.
+    /// The private loader retains an exclusively owned unnamed read-only inode.
+    pub(crate) fn from_artifact_with_pinned_kar_ple(
+        artifact: Qwen4ExpArtifact,
+        source: &std::path::Path,
+        owner_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let kar = super::super::qwen4exp_kar_ple::load_pinned_archive(source, owner_root)?;
+        Self::from_artifact_with_kar_ple(artifact, kar)
+    }
+    pub(crate) fn expert_count(&self) -> u32 {
+        self.expert_count
+    }
+
+    pub(crate) fn from_artifact_with_inherited_kar_ple(
+        artifact: Qwen4ExpArtifact,
+        source: &super::super::qwen4exp_kar_ple::InheritedKarArchive,
+    ) -> InputResult<Self> {
+        let kar = super::super::qwen4exp_kar_ple::load_pinned_inherited_archive(source)?;
+        Self::from_artifact_with_kar_ple(artifact, kar)
+    }
+
+    /// Construct a fresh unpublished binding; no existing session can retain it.
+    /// A retained pack is metadata/weight admission only, never draft readiness.
+    pub(crate) fn from_artifact_with_pinned_mtp(
+        artifact: Qwen4ExpArtifact,
+        source: &std::path::Path,
+        owner_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact(artifact)?;
+        let weights = MtpWeights::load_pinned(&binding, source, owner_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        Ok(binding)
+    }
+
+    pub(crate) fn has_mtp(&self) -> bool {
+        self.mtp.is_some()
+    }
+
+    pub(crate) fn mtp_weights(&self) -> InputResult<&MtpWeights> {
+        let weights = self.mtp.as_ref().ok_or(InputBindingError::Metadata)?;
+        weights.validate_binding(self)?;
+        Ok(weights)
+    }
+
+    /// Both providers are admitted before this fresh binding is published.
+    pub(crate) fn from_artifact_with_pinned_kar_mtp(
+        artifact: Qwen4ExpArtifact,
+        kar_source: &std::path::Path,
+        kar_root: &std::path::Path,
+        mtp_source: &std::path::Path,
+        mtp_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact_with_pinned_kar_ple(artifact, kar_source, kar_root)?;
+        let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        Ok(binding)
+    }
+
+    pub(crate) fn mtp_pack_identity(&self) -> InputResult<[&'static str; 3]> {
+        self.mtp_weights()?;
+        Ok(mtp::pack_identity())
+    }
+
+    /// Both providers are fully admitted before publishing this fresh binding.
+    pub(crate) fn from_artifact_with_inherited_kar_mtp(
+        artifact: Qwen4ExpArtifact,
+        source: &super::super::qwen4exp_kar_ple::InheritedKarArchive,
+        mtp_source: &std::path::Path,
+        mtp_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact_with_inherited_kar_ple(artifact, source)?;
+        crate::load_clock::lap("kar_inspect_verify_and_bind");
+        let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        crate::load_clock::lap("mtp_pack_verify_and_bind");
+        Ok(binding)
+    }
+    /// As `from_artifact_with_inherited_kar_mtp`, for an archive that was verified earlier (on another thread,
+    /// at the same time as the shards): the archive is still fully verified, only not here.
+    pub(crate) fn from_artifact_with_verified_kar_mtp(
+        artifact: Qwen4ExpArtifact,
+        kar: leleka_model_format::kar::VerifiedKarPleArtifact,
+        mtp_source: &std::path::Path,
+        mtp_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact_with_kar_ple(artifact, kar)?;
+        crate::load_clock::lap("kar_bind");
+        let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        crate::load_clock::lap("mtp_pack_verify_and_bind");
+        Ok(binding)
+    }
+    pub(crate) fn expert_used_count(&self) -> u32 {
+        self.expert_used_count
+    }
+    pub(crate) fn ordered_layers(&self) -> &[BoundLayer] {
+        &self.layers
+    }
+    pub(crate) fn layer_count(&self) -> u32 {
+        self.layers.len() as u32
+    }
+    pub(crate) fn identity(&self) -> BindingIdentity {
+        self.identity.clone()
+    }
+    pub(crate) fn input_constants(&self) -> &InputConstants {
+        &self.constants
+    }
+    pub(crate) fn embedding_row(&self, token: u32) -> InputResult<Box<[f32]>> {
+        if token >= VOCABULARY {
+            return Err(InputBindingError::Range);
+        }
+        let bytes = self.read_row(
+            GlobalRole::TokenEmbedding,
+            u64::from(token),
+            self.embedding_bytes,
+        )?;
+        decode::row(self.embedding_kind, &bytes, EMBEDDING_VALUES)
+    }
+    pub(crate) fn native_embedding_layout(&self)->InputResult<(u32,usize,usize,usize)>{
+        let artifact=self.artifact.try_borrow().map_err(|_|InputBindingError::Busy)?;
+        let tensor=artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_|InputBindingError::Geometry)?;
+        let total=self.embedding_bytes.checked_mul(VOCABULARY as usize).ok_or(InputBindingError::Geometry)?;
+        if tensor.shard()!=0||tensor.kind()!=self.embedding_kind||tensor.dimensions()!=[2560,248320]
+            ||tensor.byte_length()!=total as u64{return Err(InputBindingError::Geometry);}
+        Ok((self.embedding_kind,self.embedding_bytes,VOCABULARY as usize,total))
+    }
+    pub(crate) fn stream_native_embedding(&self,consume:impl FnMut(&[u8])->std::io::Result<()>)->InputResult<()> {
+        self.native_embedding_layout()?;
+        self.artifact.try_borrow_mut().map_err(|_|InputBindingError::Busy)?
+            .stream_token_embedding(consume).map_err(|_|InputBindingError::Read)
+    }
+    pub(crate) fn ple_row(&self, row: u64) -> InputResult<Box<[f32]>> {
+        if row >= PLE_ROWS {
+            return Err(InputBindingError::Range);
+        }
+        let bytes = self.read_row(GlobalRole::PerLayerTokenEmbedding, row, 90)?;
+        decode::row(20, &bytes, PLE_ROW_VALUES)
+    }
+    pub(super) fn read_row(&self, role: GlobalRole, row: u64, byte_count: usize) -> InputResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(byte_count)
+            .map_err(|_| InputBindingError::Allocation)?;
+        self.artifact
+            .try_borrow_mut()
+            .map_err(|_| InputBindingError::Busy)?
+            .stream_row(TensorRole::Global(role), row, |chunk| {
+                if bytes
+                    .len()
+                    .checked_add(chunk.len())
+                    .is_none_or(|end| end > byte_count)
+                {
+                    return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
+                }
+                bytes.extend_from_slice(chunk);
+                Ok(())
+            })
+            .map_err(|_| InputBindingError::Read)?;
+        if bytes.len() != byte_count {
+            return Err(InputBindingError::Read);
+        }
+        Ok(bytes)
+    }
+}
+pub(super) fn bind_expert_counts(artifact: &Qwen4ExpArtifact) -> InputResult<(u32, u32)> {
+    let count = artifact.topology().expert_count();
+    let used = artifact.topology().expert_used_count();
+    if count == 0 || used == 0 || used > count {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok((count, used))
+}

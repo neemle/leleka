@@ -1,0 +1,204 @@
+//! Moved out of the parent module by STRA-338: fn project, fn dispatch_projection, fn project_retained, fn convolve, fn normalize_qk.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn project(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &GdnWeights,
+    role: GdnMatrixRole,
+    activation: &[f32],
+    cache: Option<&DenseWeightCache<'_>>,
+    source: Option<&GdnInputLease<'_, '_, '_>>,
+) -> Result<Box<[f32]>> {
+    let (c, r) = weights.shape(role);
+    validate_values(activation, c)?;
+    if let Some(source) = source {
+        source.buffer(
+            &binding.identity(),
+            context,
+            weights.layer(),
+            role,
+            activation,
+        )?;
+        let cache = cache.ok_or(Error::IdentityMismatch)?;
+        let entry = cache.gdn(binding, weights.layer())?;
+        if !std::ptr::eq(entry.weights.as_ref(), weights) {
+            return Err(Error::IdentityMismatch);
+        }
+        let (matrix, kind) = cache.gdn_matrix(entry, role)?;
+        return project_retained(context, matrix, kind, c, r, source);
+    }
+    let a = upload(context, activation)?;
+    let mut owned = None;
+    let (matrix, kind) = if let Some(cache) = cache {
+        let entry = cache.gdn(binding, weights.layer())?;
+        cache.gdn_matrix(entry, role)?
+    } else {
+        let block = binding
+            .gdn_matrix_block(weights, role, 0, r)
+            .map_err(binding_error)?;
+        let mut buffer = context
+            .allocate(block.bytes().len())
+            .map_err(driver_error)?;
+        buffer.copy_from(block.bytes()).map_err(driver_error)?;
+        let kind = block.kind();
+        owned = Some(buffer);
+        (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
+    };
+    let mut output = allocate(context, r)?;
+    dispatch_projection(context, matrix, &a, &mut output, kind, c, r).map_err(driver_error)?;
+    let values = download(&output, r)?;
+    output.release().map_err(driver_error)?;
+    if let Some(buffer) = owned {
+        buffer.release().map_err(driver_error)?;
+    }
+    a.release().map_err(driver_error)?;
+    validate_values(&values, r)?;
+    Ok(values)
+}
+
+pub(super) fn dispatch_projection(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    a: &DeviceBuffer<'_>,
+    output: &mut DeviceBuffer<'_>,
+    kind: GdnMatrixKind,
+    c: usize,
+    r: usize,
+) -> std::result::Result<(), DriverError> {
+    match kind {
+        GdnMatrixKind::Bf16 => context.bf16_f32(
+            matrix,
+            a,
+            output,
+            Bf16ProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        GdnMatrixKind::Q5K => context.q5_k_q8_1(
+            matrix,
+            a,
+            output,
+            Q5KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        GdnMatrixKind::Q6K => context.q6_k_q8_1(
+            matrix,
+            a,
+            output,
+            Q6KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        kind => context.project_q8_1(
+            matrix,
+            a,
+            output,
+            ProjectionSpec {
+                rows: r,
+                columns: c,
+                kind: ProjectionKind::Dense(match kind {
+                    GdnMatrixKind::Q8_0 => DenseFormat::Q8_0,
+                    GdnMatrixKind::Q4K => DenseFormat::Q4_K,
+                    GdnMatrixKind::Iq4Nl => DenseFormat::IQ4_NL,
+                    GdnMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
+                    _ => return Err(DriverError::InvalidProjectionShape),
+                }),
+            },
+        ),
+    }
+}
+
+pub(super) fn project_retained(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    kind: GdnMatrixKind,
+    columns: usize,
+    rows: usize,
+    source: &GdnInputLease<'_, '_, '_>,
+) -> Result<Box<[f32]>> {
+    // The actual device input comes only from the lease, never an unrelated buffer.
+    let activation = source.activation(context, columns)?;
+    let mut output = match allocate(context, rows) {
+        Ok(output) => output,
+        Err(error) => {
+            if error == Error::CudaExecution {
+                source.poison();
+            }
+            return Err(error);
+        }
+    };
+    let operation = (|| {
+        dispatch_projection(
+            context,
+            matrix,
+            activation,
+            &mut output,
+            kind,
+            columns,
+            rows,
+        )
+        .map_err(driver_error)?;
+        download(&output, rows)
+    })();
+    let cleanup = output.release().map_err(driver_error);
+    if matches!(operation, Err(Error::CudaExecution)) || cleanup.is_err() {
+        source.poison();
+    }
+    let values = operation?;
+    cleanup?;
+    Ok(values)
+}
+
+pub(super) fn convolve(
+    context: &Context<'_>,
+    history: &[f32],
+    input: &[f32],
+    weights: &[f32],
+    resident: Option<&DeviceBuffer<'_>>,
+) -> Result<CandidatePair> {
+    validate_values(history, HISTORY_ELEMENTS)?;
+    validate_values(input, CHANNELS)?;
+    validate_values(weights, 4 * CHANNELS)?;
+    let hist = upload(context, history)?;
+    let x = upload(context, input)?;
+    let owned = if resident.is_none() {
+        Some(upload(context, weights)?)
+    } else {
+        None
+    };
+    let w = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let mut next = allocate(context, HISTORY_ELEMENTS)?;
+    let mut raw = allocate(context, CHANNELS)?;
+    let mut h = allocate(context, CHANNELS)?;
+    context
+        .gdn_conv_silu_f32(&hist, &x, w, &mut next, &mut raw, &mut h)
+        .map_err(driver_error)?;
+    // Validate raw too: a later SiLU must never mask a failed convolution.
+    let _raw = download(&raw, CHANNELS)?;
+    let next_values = download(&next, HISTORY_ELEMENTS)?;
+    let h_values = download(&h, CHANNELS)?;
+    release([hist, x, next, raw, h])?;
+    if let Some(w) = owned {
+        w.release().map_err(driver_error)?;
+    }
+    Ok((next_values, h_values))
+}
+pub(super) fn normalize_qk(context: &Context<'_>, h: &[f32], epsilon: f32) -> Result<Box<[f32]>> {
+    let input = upload(context, h)?;
+    // Fixed ABI writes only4096 of10240 words. Initialize all other words.
+    let zeros = zeros(CHANNELS)?;
+    let mut output = upload(context, &zeros)?;
+    context
+        .gdn_qk_l2_f32(&input, &mut output, epsilon)
+        .map_err(driver_error)?;
+    let values = download(&output, CHANNELS)?;
+    release([input, output])?;
+    Ok(values)
+}

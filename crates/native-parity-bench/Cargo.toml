@@ -1,0 +1,23 @@
+[package]
+name = "leleka-native-parity-bench"
+version = "0.1.0"
+description = "Offline CPU-vs-CUDA expert parity bench (native_expert_parity); the only place CPU adapter and CUDA driver meet."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Same unsafe policy as leleka-native-cpu-expert: the process-entry leaf sets one variable before any thread exists.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+leleka-native-cpu-expert = { path = "../native-cpu-expert" }
+leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
+
+[[bin]]
+name = "native_expert_parity"
+path = "src/bin/native_expert_parity.rs"

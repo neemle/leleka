@@ -1,0 +1,81 @@
+//! Moved out of the parent module by STRA-338: fn kind, fn shared, fn format_index, fn layout, impl Context, impl GroupArena_for_crate.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn kind(f: MmqFormat) -> u32 {
+    match f {
+        MmqFormat::Iq3XxsGateUp => 18,
+        MmqFormat::Iq2SGateUp => 22,
+        MmqFormat::Iq3SGateUp => 21,
+        MmqFormat::Iq4XsGateUp => 23,
+        MmqFormat::Iq4NlGateUp | MmqFormat::Iq4NlDown => 20,
+        MmqFormat::Q2Down => 42,
+    }
+}
+pub(super) fn shared(f: MmqFormat, j: u32) -> u32 {
+    128 * if f == MmqFormat::Iq2SGateUp { 84 } else { 76 } * 4
+        + j * 4
+        + (j * 144).div_ceil(1024) * 1024
+}
+pub(super) fn format_index(f: MmqFormat) -> Result<usize> {
+    FORMATS
+        .iter()
+        .position(|x| *x == f)
+        .ok_or(Error::UnsupportedProjection)
+}
+pub(super) fn layout(f: MmqFormat, rows: u32, tokens: u32, width: u32) -> Result<Layout> {
+    let mut l = f.layout(1)?;
+    l.rows = rows;
+    l.tokens = tokens;
+    l.input = l.columns as usize * tokens as usize * 4;
+    l.payload = l.padded_columns as usize / 128 * tokens as usize * 144;
+    l.packed = l.payload + 128 * 144;
+    l.output = rows as usize * tokens as usize * 4;
+    l.raw_weight = rows as usize * l.columns as usize / l.qk as usize * l.block_bytes;
+    l.weight = l.raw_weight + 4096;
+    l.shared = shared(f, width);
+    Ok(l)
+}
+impl Context<'_> {
+    /// Selected Original prompt grouping; old native/verification constructors are unchanged.
+    pub fn native_integer_iq3_mmq_original_grouped_workspace(
+        &self,
+        capacity: u32,
+    ) -> Result<MmqWorkspace<'_>> {
+        for k in 0..3 {
+            asset(k)?;
+        }
+        let mut owner = self.native_integer_iq3_mmq_original_formats_workspace()?;
+        let result = (|| {
+            let sms = owner.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
+            owner.original_group = Some(OriginalGroupBank::new(self, sms, capacity, false)?);
+            Ok(())
+        })();
+        if let Err(e) = result {
+            return combine(Err(e), owner.close());
+        }
+        Ok(owner)
+    }
+}
+impl GroupArena for crate::OriginalDeviceGrRead<'_, '_, '_> {
+    fn span(&self, index: usize) -> Result<(ffi::BufferHandle, usize)> {
+        use crate::PrefillPhase as P;
+        match index {
+            X => self
+                .lease()
+                .common_span(crate::original_prefill_arena::OriginalPromptSpan::Mixed),
+            ROW_IDS => self.lease().span(P::Moe, "src_dev"),
+            IDENTITY => self.lease().span(P::Common, "ids_identity"),
+            BOUNDS => self.lease().span(P::Common, "bounds_dev"),
+            WG => self.lease().span(P::Common, "grp_gu"),
+            WD => self.lease().span(P::Common, "grp_d"),
+            GU => self.lease().span(P::Moe, "GU"),
+            H => self.lease().span(P::Moe, "H"),
+            HQ => self.lease().span(P::Moe, "Hq"),
+            XQ => self.lease().span(P::Moe, "Xq"),
+            D => self.lease().span(P::Moe, "Dm"),
+            _ => Err(Error::InvalidProjectionShape),
+        }
+    }
+}

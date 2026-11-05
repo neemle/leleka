@@ -1,0 +1,176 @@
+//! Moved out of the parent module by STRA-338: fn verify_enabled, fn layer_priority, fn apply_priority, fn block_bytes, fn scales_finite, impl Shared.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+/// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA is released.
+pub(super) fn verify_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::bringup_trace_enabled() && std::env::var_os("LELEKA_STAGE_VERIFY").is_some())
+}
+
+/// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only, `LELEKA_STAGE_PRIORITY=on|off|<GiB>`).
+///
+/// Every chunk of a long prompt reads every expert the GPU does not hold, layer 0 to 47, then starts again at layer 0. The file cache keeps
+/// the most recently used pages, so a scan longer than the cache finds none of its pages again: with 10 GiB of cache and 40 GiB to read,
+/// every chunk reads all 40 GiB from the drive. Reading the first layers at a low memory priority makes the memory manager repurpose their
+/// pages first, so the pages of the last layers stay cached from one chunk to the next (measured with `wsrun-lvv/iobench.ps1`: a cyclic
+/// scan of 12 GiB through ~7 GiB of cache took 3.0-3.7 s per pass without it and 0.8 s with it). The first `layers - n` layers read at
+/// low priority, where `n` layers fit the budget: `LELEKA_STAGE_PRIORITY=<GiB>`, or with `on` 90 % of the available RAM less 2 GiB. Only
+/// which pages the cache keeps changes, never a byte read or its order. Off unless asked for (until measured on the laptop).
+pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> u8 {
+    #[cfg(windows)]
+    {
+        use std::sync::OnceLock;
+        static MODE: OnceLock<Option<Option<u64>>> = OnceLock::new();
+        let mode = *MODE.get_or_init(|| match std::env::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
+            Some("on") | Some("auto") | Some("1") => Some(None),
+            Some(other) => other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64)),
+            None => None,
+        });
+        let Some(fixed) = mode else { return 0 };
+        let budget = match fixed {
+            Some(bytes) => bytes,
+            None => match libc::physical_memory() {
+                Some((_, available)) => (available.saturating_sub(2 << 30) as f64 * 0.9) as u64,
+                None => return 0,
+            },
+        };
+        let high = (budget / per_layer_bytes.max(1) as u64) as usize;
+        if layer + high < LAYERS { LOW_PRIORITY } else { NORMAL_PRIORITY }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (layer, per_layer_bytes);
+        0
+    }
+}
+
+/// Set the calling thread's memory priority (a no-op off Windows).
+pub(super) fn apply_priority(priority: u8) {
+    #[cfg(windows)]
+    {
+        let _ = libc::set_thread_memory_priority(u32::from(priority));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = priority;
+    }
+}
+
+/// Block bytes of the routed formats with one leading FP16 scale per block (IQ3_XXS, IQ3_S, IQ2_S, IQ4_XS,
+/// IQ4_NL, Q2_0); `None` for any other kind, which is refused.
+pub(super) fn block_bytes(kind: u32) -> Option<usize> {
+    match kind {
+        18 => Some(98),
+        21 => Some(110),
+        22 => Some(82),
+        23 => Some(136),
+        20 | 42 => Some(18),
+        _ => None,
+    }
+}
+/// Every block's FP16 scale finite (exponent field not all ones), whole blocks only.
+pub(in super::super) fn scales_finite(kind: u32, bytes: &[u8]) -> bool {
+    let Some(block) = block_bytes(kind) else { return false };
+    bytes.len().is_multiple_of(block)
+        && bytes.chunks_exact(block).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00)
+}
+
+impl Shared {
+    pub(super) fn claim(&self, generation: u32) -> Option<usize> {
+        let mut current = self.head.load(Ordering::Acquire);
+        loop {
+            if (current >> 32) as u32 != generation {
+                return None;
+            }
+            let n = ((current >> 16) & 0xffff) as usize;
+            let j = (current & 0xffff) as usize;
+            if j >= n {
+                return None;
+            }
+            // SeqCst: this successful claim and `HostStage::finish`'s `head` store / `active` load form a store-buffering
+            // (Dekker) pair with `work`'s `active` increment; weaker orderings let `finish` read `active == 0` while a
+            // helper's claim still read the pre-`finish` `head`, i.e. a copy from a bank the caller is about to release.
+            match self.head.compare_exchange_weak(current, current + 1, Ordering::SeqCst, Ordering::Acquire) {
+                Ok(_) => return Some(j),
+                Err(actual) => current = actual,
+            }
+        }
+    }
+    /// `finish` (or a later generation) emptied the claim word: no job of generation `seen` may be copied any more.
+    pub(super) fn finished(&self, seen: u32) -> bool {
+        let head = self.head.load(Ordering::Acquire);
+        (head >> 32) as u32 != seen || (head >> 16) & 0xffff == 0
+    }
+    pub(super) fn work(&self) {
+        let mut seen = 0u32;
+        let mut applied = NORMAL_PRIORITY;
+        loop {
+            let jobs = {
+                let mut wake = self.wake.lock().unwrap_or_else(|p| p.into_inner());
+                while !wake.quit && wake.generation == seen {
+                    wake = self.cv.wait(wake).unwrap_or_else(|p| p.into_inner());
+                }
+                if wake.quit {
+                    return;
+                }
+                seen = wake.generation;
+                Arc::clone(&wake.jobs)
+            };
+            loop {
+                self.active.fetch_add(1, Ordering::SeqCst); // before the claim; pairs with `finish` (see `claim`)
+                let Some(j) = self.claim(seen) else {
+                    self.active.fetch_sub(1, Ordering::AcqRel);
+                    break;
+                };
+                let ring = self.buffers.len();
+                // buffer j % ring holds job j - ring until that job's DMA completed
+                let mut cancelled = false;
+                while j >= ring && self.released.load(Ordering::Acquire) <= j - ring {
+                    if self.finished(seen) {
+                        cancelled = true;
+                        break;
+                    }
+                    thread::yield_now();
+                }
+                // `finish` empties `head` BEFORE it raises `released` to "everything free": a helper that read only the
+                // raised `released` leaves the loop above without having looked at `head`, and would copy into a ring
+                // buffer whose previous DMA may still be reading it. Look once more, now that `released` was seen.
+                cancelled |= self.finished(seen);
+                if !cancelled {
+                    let job = jobs[j];
+                    let wanted = if job.priority == 0 { NORMAL_PRIORITY } else { job.priority };
+                    if wanted != applied {
+                        apply_priority(wanted);
+                        applied = wanted;
+                    }
+                    let base = self.buffers[j % ring];
+                    let mut offset = 0usize;
+                    let mut finite = true;
+                    for (address, length, kind) in job.pieces {
+                        if offset + length > self.buffer_bytes {
+                            finite = false;
+                            break;
+                        }
+                        // SAFETY: `address..+length` lies in a bank the copy ring retains until `finish` has seen
+                        // this helper leave (active == 0); the destination is this job's exclusive buffer (its
+                        // previous job's DMA completed: `released`), inside the owned allocation.
+                        let (source, destination) = unsafe {
+                            (
+                                std::slice::from_raw_parts(address as *const u8, length),
+                                std::slice::from_raw_parts_mut((base + offset) as *mut u8, length),
+                            )
+                        };
+                        destination.copy_from_slice(source);
+                        finite &= scales_finite(kind, destination);
+                        offset += length;
+                    }
+                    self.ready[j].store(if finite { seen } else { seen | NON_FINITE }, Ordering::Release);
+                }
+                self.active.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    }
+}

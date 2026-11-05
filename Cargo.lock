@@ -1281,6 +1281,7 @@ dependencies = [
  "leleka-gguf",
  "leleka-gptoss",
  "leleka-tokenizer",
+ "leleka-worker-protocol",
 ]
 
 [[package]]
@@ -1317,6 +1318,20 @@ name = "leleka-experimental-ref"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "leleka-gateway-text"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "minijinja",
+ "minijinja-contrib",
+ "regex",
+ "regex-syntax",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1438,10 +1453,17 @@ dependencies = [
 name = "leleka-native-cpu-expert"
 version = "0.1.0"
 dependencies = [
- "leleka-cuda-driver",
  "leleka-libc-shim",
  "sha2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "leleka-native-parity-bench"
+version = "0.1.0"
+dependencies = [
+ "leleka-cuda-driver",
+ "leleka-native-cpu-expert",
 ]
 
 [[package]]
@@ -1561,6 +1583,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "leleka-worker-protocol"
+version = "0.1.0"
 
 [[package]]
 name = "libc"
@@ -2767,6 +2793,7 @@ dependencies = [
  "http-body-util",
  "jsonschema",
  "leleka-backend-api",
+ "leleka-gateway-text",
  "leleka-gguf",
  "leleka-harmony",
  "leleka-kar-codec",
@@ -2779,6 +2806,7 @@ dependencies = [
  "leleka-sampler-ref",
  "leleka-serving-policy",
  "leleka-tokenizer",
+ "leleka-worker-protocol",
  "libc",
  "minijinja",
  "minijinja-contrib",
@@ -2805,17 +2833,14 @@ dependencies = [
  "hex",
  "jsonschema",
  "leleka-backend-api",
+ "leleka-gateway-text",
  "leleka-obs",
  "leleka-runtime",
  "leleka-runtime-client",
  "leleka-sampler-ref",
  "leleka-serving-policy",
- "minijinja",
- "minijinja-contrib",
  "prost",
  "protoc-bin-vendored",
- "regex",
- "regex-syntax",
  "reqwest",
  "rustix",
  "serde",

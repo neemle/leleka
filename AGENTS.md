@@ -16,6 +16,7 @@ Read `PROJECT_CHARTER.md` before changing architecture, performance policy, or s
 - For non-lossy changes, compare greedy output or tensor values against the defined baseline and record numerical tolerances.
 - Do not label a change as a performance improvement without paired A/B measurements on the same workload and a quality result. Record hardware, software, model digest, configuration, cache state, token counts, and distributions as required by the charter.
 - Do not conflate a synthetic kernel gain with an end-to-end agent workload gain. Report both when relevant.
+- Dependency direction, file sizes and source patterns are gated by `scripts/check-architecture.py` (policy `architecture.json`, debt `architecture-baseline.json`, run by `scripts/check-local.sh --product`). A number in the baseline may only fall; lower it with `--update-baseline`, never raise it without `--allow-increase` and a reason in review.
 - Keep the Strata upstream commit and local changes traceable. Do not overwrite or silently replace the upstream provenance record.
 
 ## Repository state

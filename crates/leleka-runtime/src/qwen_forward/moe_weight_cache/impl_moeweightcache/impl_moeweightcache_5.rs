@@ -1,0 +1,138 @@
+//! Moved out of the parent module by STRA-338: impl MoeWeightCache (5).
+
+#[allow(unused_imports)]
+use super::*;
+
+
+impl<'ctx> MoeWeightCache<'ctx> {
+    #[cfg(test)]
+    pub(in crate::qwen_forward) fn note_test_mmq_dispatch(&self, resident: bool, rows: usize) {
+        let (layers, columns, fallback) = self.mmq_dispatch_witness.get();
+        self.mmq_dispatch_witness.set(if resident {
+            (layers + 1, columns + rows as u64 * 10, fallback)
+        } else {
+            (layers, columns, fallback + 1)
+        });
+    }
+    /// Stable actor-owned context, admitted against the actual transaction's
+    /// context pointer. Never extend a short session/closure reference.
+    pub(in super::super::super) fn mmq_context(
+        &self,
+        binding: &ModelBinding,
+        observed: &Context<'_>,
+    ) -> Result<&'ctx Context<'ctx>> {
+        self.validate(binding, observed)?;
+        Ok(self.context)
+    }
+    pub(in super::super) fn weight_layout(&self, key: MoeWeightDescriptor) -> Result<Option<(MmqFormat, usize)>> {
+        if self.original_prompt_mmq { original_dual_layout(key) } else { dual_layout(key) }
+    }
+    pub(in super::super::super) fn has_original_prompt_mmq(&self) -> bool { self.original_prompt_mmq }
+    /// Root's selected adaptive capacity factory calls this before any routed
+    /// prefix/adaptive publication. Same actual workspace, no second experiment.
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    pub(crate) fn admit_original_expert_groups(&mut self,binding:&ModelBinding,
+        context:&Context<'_>,capacity:u32)->Result<()> {
+        self.validate(binding,context)?;
+        if !self.original_prompt_mmq || !self.main.is_empty() || self.main_bytes!=0
+            || self.adaptive.is_some() {return Err(Error::IdentityMismatch);}
+        let workspace=self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
+        workspace.enable_original_expert_groups(capacity).map_err(driver_error)?;
+        self.room(0)?;
+        self.validate(binding,context)
+    }
+
+    pub(in super::super::super) fn requires_iq3_mmq_admission(&self) -> bool {
+        self.mmq_policy == MmqRoutingPolicy::NativeIntegerIq3
+    }
+    /// Called only after every phase row and existing kind admission has been
+    /// checked. The new policy additionally verifies every actual descriptor
+    /// before activation quantization, cache fill, or a GU kernel can run.
+    pub(in super::super::super) fn admit_mmq_chunk(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        rows: usize,
+        triplets: &[[MoeWeightDescriptor; 3]],
+        original_prompt: bool,
+    ) -> Result<Option<MmqChunkAdmission>> {
+        self.validate(binding, context)?;
+        if !(if original_prompt { 1..=64 } else { 2..=64 }).contains(&rows)
+            || self.mmq_workspace.is_none() || (original_prompt && !self.original_prompt_mmq) {
+            return Err(Error::IdentityMismatch);
+        }
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if self.adaptive.is_some() && !original_prompt {
+            return Ok(None);
+        }
+        if original_prompt || self.requires_iq3_mmq_admission() {
+            if triplets.len() != rows.checked_mul(10).ok_or(Error::Overflow)? {
+                return Err(Error::InvalidDimension);
+            }
+            for keys in triplets {
+                if !(if original_prompt { original_mmq_triplet(keys)? } else { integer_iq3_triplet(keys)? }) {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(Some(MmqChunkAdmission {
+            owner: Rc::clone(&self.mmq_owner),
+            policy: self.mmq_policy,
+            original_prompt,
+        }))
+    }
+    pub(in super::super::super) fn with_mmq_workspace<T>(
+        &mut self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        admission: &MmqChunkAdmission,
+        execute: impl FnOnce(&mut Self, &mut MmqWorkspace<'ctx>) -> Result<T>,
+    ) -> Result<T> {
+        self.validate(binding, context)?;
+        if !Rc::ptr_eq(&self.mmq_owner, &admission.owner) || admission.policy != self.mmq_policy
+            || (admission.original_prompt && !self.original_prompt_mmq) {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut workspace = self.mmq_workspace.take().ok_or(Error::IdentityMismatch)?;
+        let result = execute(self, &mut workspace);
+        self.mmq_workspace = Some(workspace);
+        if context.is_poisoned() || matches!(&result, Err(Error::CudaExecution)) {
+            self.failed.set(true);
+        }
+        result
+    }
+    /// Hold all three real immutable cache entries simultaneously. Staging
+    /// uses their original binding descriptors and padded charge once; a
+    /// missing/evicted descriptor refuses, never manufactures a weight view.
+    pub(in super::super::super) fn with_mmq_triplet<T>(
+        &mut self,
+        binding: &ModelBinding,
+        weights: &MoeExpertWeights,
+        selection: MoeExpertSelection,
+        original_prompt: bool,
+        execute: impl FnOnce(&MmqWeights<'ctx>, &MmqWeights<'ctx>, &MmqWeights<'ctx>) -> Result<T>,
+    ) -> Result<T> {
+        if original_prompt && !self.original_prompt_mmq { return Err(Error::IdentityMismatch); }
+        if original_prompt || self.requires_iq3_mmq_admission() {
+            return self.with_integer_mmq_triplet(binding, weights, selection, original_prompt, execute);
+        }
+        self.validate(binding, self.context)?;
+        let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
+        let mut keys = Vec::new();
+        keys.try_reserve_exact(3)
+            .map_err(|_| Error::InputAllocation)?;
+        for role in roles {
+            let _ = self.matrix(binding, weights, selection, role)?;
+            keys.push(
+                binding
+                    .moe_weight_descriptor(weights, selection, role)
+                    .map_err(binding_error)?,
+            );
+        }
+        execute(
+            self.mmq_owner(&keys[0])?,
+            self.mmq_owner(&keys[1])?,
+            self.mmq_owner(&keys[2])?,
+        )
+    }
+}

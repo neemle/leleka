@@ -1,0 +1,144 @@
+//! Moved out of the parent module by STRA-338: impl Context (5).
+
+#[allow(unused_imports)]
+use super::*;
+
+
+
+impl Context<'_> {
+    /// The unchanged recurrence consumes fixed Q/K/V ranges of completed
+    /// producer allocations. No general buffer view or range is exposed.
+    #[allow(clippy::too_many_arguments)] // Seven fixed source-defined owners.
+    pub fn gdn_step_from_products_f32(
+        &self,
+        state: &DeviceBuffer<'_>,
+        qk: &DeviceBuffer<'_>,
+        h: &DeviceBuffer<'_>,
+        gate: &DeviceBuffer<'_>,
+        beta: &DeviceBuffer<'_>,
+        next_state: &mut DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        let original = Operation::GdnStep.layout();
+        // Admit the WHOLE real allocations, including aliases outside the
+        // consumed ranges, before deriving any private pointer operands.
+        let mut whole = original;
+        whole.bytes = [3145728, 40960, 40960, 192, 192, 3145728, 24576, 0, 0];
+        whole.align = [4; 9];
+        whole.count = 7;
+        whole.outputs = 0b1100000;
+        let (asset, _, owners) = admission(
+            self,
+            &[state, qk, h, gate, beta, next_state, output],
+            Admission {
+                operation: Operation::GdnStep,
+                layout: Ok(whole),
+                asset: qwen_ffi::asset(Operation::GdnStep),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )?;
+        let q = owners[1].checked_subspan(40960, 0, 8192)?;
+        let k = owners[1].checked_subspan(40960, 8192, 8192)?;
+        let v = owners[2].checked_subspan(40960, 16384, 24576)?;
+        let handles = [
+            owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0],
+        ];
+        ranges_layout(Operation::GdnStep, original, handles, original.bytes, false)?;
+        // Same asset, eight-operand ABI, geometry and completed execution as
+        // the original separate-input method. Runtime retains full finite
+        // producer checks and authenticated row ownership before this call.
+        execute(
+            self,
+            &self.qwen_kernels,
+            asset,
+            Arguments::with_layout(Operation::GdnStep, original, handles, 0.0),
+        )
+    }
+    pub fn gdn_out_norm_f32(
+        &self,
+        input: &DeviceBuffer<'_>,
+        z: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        epsilon: f32,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::GdnOutNorm,
+            &[input, z, gamma, output],
+            epsilon,
+            false,
+        )
+    }
+    /// One fixed512-expert/top10 router. Exact whole buffers are logits2048B,
+    /// IDs40B and weights40B; each is aligned4 and owned by this Context.
+    /// The typed producer validates finite logits before upload and validates
+    /// IDs/weights after readback. Driver success attests completion only.
+    pub fn qwen_route_top10(
+        &self,
+        logits: &DeviceBuffer<'_>,
+        ids: &mut DeviceBuffer<'_>,
+        weights: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::RouteTop10, &[logits, ids, weights], 0.0, false)
+    }
+    /// BF16 weights × unchanged F32 vector, using the native adaptive MMVF
+    /// schedule. All raw weight/activation bit patterns remain admissible.
+    /// The output is publishable only after a successful completed return.
+    pub fn bf16_f32(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        shape: crate::Bf16ProjectionShape,
+    ) -> Result<()> {
+        let (asset, layout, handles) = admission(
+            self,
+            &[weights, activation, output],
+            Admission {
+                operation: Operation::Bf16,
+                layout: qwen_ffi::bf16_layout(shape.rows, shape.columns),
+                asset: qwen_ffi::asset(Operation::Bf16),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )
+        .map_err(|error| {
+            if error == Error::InvalidQwenShape {
+                Error::InvalidBf16ProjectionShape
+            } else {
+                error
+            }
+        })?;
+        let arguments = Arguments::with_layout(Operation::Bf16, layout, handles, 0.0);
+        execute(self, &self.qwen_kernels, asset, arguments)
+    }
+    pub(in super::super) fn qwen_call(
+        &self,
+        operation: Operation,
+        buffers: &[&DeviceBuffer<'_>],
+        epsilon: f32,
+        in_place: bool,
+    ) -> Result<()> {
+        let (asset, layout, handles) = admission(
+            self,
+            buffers,
+            Admission {
+                operation,
+                layout: Ok(operation.layout()),
+                asset: qwen_ffi::asset(operation),
+                epsilon,
+                in_place,
+            },
+        )?;
+        execute(
+            self,
+            &self.qwen_kernels,
+            asset,
+            Arguments::with_layout(operation, layout, handles, epsilon),
+        )
+    }
+    pub(in super::super::super) fn unload_qwen_kernels(&self) -> Result<()> {
+        unload(self, &self.qwen_kernels)
+    }
+}

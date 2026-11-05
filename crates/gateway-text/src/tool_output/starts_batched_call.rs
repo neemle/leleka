@@ -1,0 +1,211 @@
+//! Moved out of the parent module by STRA-338: fn starts_batched_call, fn parse_call, fn starts_next_call, fn patch_shell, impl PatchShell, impl Kinds.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// Whether `tail` (after a call's `</function>`) opens another call in the same wrapper (`Options::recovery`).
+pub(super) fn starts_batched_call(tail: &str, tools: &[Value]) -> bool {
+    tail.starts_with("<function=")
+        || tail
+            .strip_prefix("<parameter=")
+            .and_then(|after| after.find('>').map(|end| is_declared(&after[..end], tools)))
+            .unwrap_or(false)
+}
+
+/// The next call, and how much of `text` (which starts after `<tool_call>`, or at `<function=` when `bare`) it used, and
+/// whether another call of the same wrapper follows (`Options::recovery`). `closes_call`: a `</parameter>` followed by
+/// `</tool_call>` may end a call whose `</function>` was left out (only when no `</parameter>` that is followed by
+/// `<parameter=` or `</function>` ends the value; see `find_parameter_end`).
+pub(super) fn parse_call(
+    text: &str,
+    tools: &[Value],
+    options: Options,
+    closes_call: bool,
+    bare: bool,
+    notes: &mut Notes,
+) -> Result<(Segment, usize, bool), String> {
+    let (name, mut offset) = read_opener(text, tools, options)?;
+    if name.is_empty() {
+        return Err("tool call function name is empty".to_owned());
+    }
+    let tool = tools
+        .iter()
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name));
+    // The model sometimes calls `apply_patch` as a function although the agent declared none (Codex runs patches as
+    // `apply_patch <<'PATCH'` through its shell tool): run it that way instead of failing the stream, which the agent
+    // would only retry into the same call until the turn dies.
+    let patch_shell = if tool.is_none() && name == "apply_patch" {
+        patch_shell(tools)
+    } else {
+        None
+    };
+    if tool.is_none() && patch_shell.is_none() {
+        // Fail closed: an undeclared tool is never run, and its text is not shown as an answer either (an agent would
+        // take that for the end of its turn). The client sees a failed response and retries.
+        return Err(format!("undeclared function in tool call: {name}"));
+    }
+    let mut arguments = Map::new();
+    let mut found = Notes::default();
+    let mut more = false;
+    loop {
+        offset += text[offset..].len() - text[offset..].trim_start().len();
+        let rest = &text[offset..];
+        if let Some(after) = rest.strip_prefix("</function>") {
+            offset += "</function>".len();
+            offset += after.len() - after.trim_start().len();
+            let tail = &text[offset..];
+            if tail.starts_with("</tool_call>") {
+                offset += "</tool_call>".len();
+            } else if bare {
+                // no wrapper: the call ends here
+            } else if options.recovery && starts_batched_call(tail, tools) {
+                more = true;
+            } else if starts_next_call(tail) || (options.natural_stop && tail.is_empty()) {
+                // The wrapper's closer was left out and the next call's opener, or the end of a generation that stopped by
+                // itself, shows that the call is whole.
+                found.closers_supplied += 1;
+            } else {
+                return Err("tool call is missing </tool_call>".to_owned());
+            }
+            break;
+        }
+        let after = rest
+            .strip_prefix("<parameter=")
+            .ok_or("tool call has an invalid parameter or is incomplete")?;
+        let end = after.find('>').ok_or("tool parameter name is incomplete")?;
+        let parameter = &after[..end];
+        if parameter.is_empty() {
+            return Err("tool parameter name is empty".to_owned());
+        }
+        offset += "<parameter=".len() + end + 1;
+        let (value_end, call_closed) = find_parameter_end(&text[offset..], closes_call && !bare)
+            .ok_or("tool parameter is incomplete")?;
+        let mut value = &text[offset..offset + value_end];
+        value = value.strip_prefix('\n').unwrap_or(value);
+        value = value.strip_suffix('\n').unwrap_or(value);
+        let declared = tool
+            .and_then(|tool| tool.get("parameters"))
+            .and_then(|value| value.get("properties"))
+            .and_then(|value| value.get(parameter))
+            .and_then(|value| value.get("type"));
+        let parsed = parameter_value(value, declared, options.recovery, &mut found);
+        if arguments.insert(parameter.to_owned(), parsed).is_some() {
+            return Err(format!("duplicate tool parameter: {parameter}"));
+        }
+        offset += value_end + "</parameter>".len();
+        if call_closed {
+            // `</parameter>` and then `</tool_call>`: the `</function>` was left out.
+            offset += text[offset..].len() - text[offset..].trim_start().len();
+            offset += "</tool_call>".len();
+            found.closers_supplied += 1;
+            break;
+        }
+    }
+    notes.absorb(&found);
+    if let Some(shell) = &patch_shell {
+        let (name, arguments) = shell.rewrite(&arguments);
+        return Ok((Segment::Call { name, arguments }, offset, more));
+    }
+    Ok((
+        Segment::Call {
+            name: name.to_owned(),
+            arguments: Value::Object(arguments),
+        },
+        offset,
+        more,
+    ))
+}
+
+/// Whether `tail` starts the next call: `<tool_call>` and then `<function=NAME>`.
+pub(super) fn starts_next_call(tail: &str) -> bool {
+    let Some(rest) = tail.strip_prefix("<tool_call>") else {
+        return false;
+    };
+    let Some(rest) = rest.trim_start().strip_prefix("<function=") else {
+        return false;
+    };
+    let Some(end) = rest.find('>') else {
+        return false;
+    };
+    is_tool_name(rest[..end].trim())
+}
+
+/// The shell tool of a Codex-style agent: `exec_command {cmd}`, `shell_command {command}` or `shell {command: [..]}`.
+pub(super) fn patch_shell(tools: &[Value]) -> Option<PatchShell> {
+    let property = |tool: &Value, name: &str| {
+        tool.get("parameters")?
+            .get("properties")?
+            .get(name)
+            .and_then(|p| p.get("type"))
+            .cloned()
+    };
+    for (tool_name, argument, argv) in [
+        ("exec_command", "cmd", false),
+        ("shell_command", "command", false),
+        ("shell", "command", true),
+    ] {
+        let Some(tool) = tools
+            .iter()
+            .find(|tool| tool.get("name").and_then(Value::as_str) == Some(tool_name))
+        else {
+            continue;
+        };
+        if let Some(kind) = property(tool, argument) {
+            let is_array = kind == "array";
+            if is_array == argv {
+                return Some(PatchShell {
+                    tool: tool_name.to_owned(),
+                    argument,
+                    argv,
+                });
+            }
+        }
+    }
+    None
+}
+
+impl PatchShell {
+    /// The patch text is the parameter that holds `*** Begin Patch` (else the first one); the call becomes the heredoc form.
+    pub(super) fn rewrite(&self, arguments: &Map<String, Value>) -> (String, Value) {
+        let patch = arguments
+            .values()
+            .filter_map(Value::as_str)
+            .find(|text| text.contains("*** Begin Patch"))
+            .or_else(|| arguments.values().find_map(Value::as_str))
+            .unwrap_or("");
+        let script = format!(
+            "apply_patch <<'PATCH'\n{}\nPATCH",
+            patch.trim_end_matches('\n')
+        );
+        let value = if self.argv {
+            json!(["bash", "-lc", script])
+        } else {
+            Value::String(script)
+        };
+        (self.tool.clone(), json!({ self.argument: value }))
+    }
+}
+
+impl Kinds {
+    pub(super) fn of(declared: Option<&Value>) -> Self {
+        let has = |wanted: &str| match declared {
+            Some(Value::String(kind)) => kind == wanted,
+            Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == wanted),
+            _ => false,
+        };
+        Self {
+            string: has("string"),
+            array: has("array"),
+            object: has("object"),
+        }
+    }
+
+    /// An array or object parameter that cannot be a string, so a damaged value is not simply text.
+    pub(super) fn structured(self) -> bool {
+        !self.string && (self.array || self.object)
+    }
+
+    pub(super) fn fits(self, value: &Value) -> bool {
+        (self.array && value.is_array()) || (self.object && value.is_object())
+    }
+}

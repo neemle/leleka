@@ -1,0 +1,243 @@
+//! Moved out of the parent module by STRA-338: impl VerifiedGgufFile.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+impl VerifiedGgufFile {
+    /// Verify `sha256:<64 hex digits>` and strictly index the same opened file.
+    /// The opened file's contents must remain stable until this handle is dropped.
+    pub fn open(path: &Path, expected_digest: &str) -> Result<Self> {
+        let expected = parse_artifact_digest(expected_digest)?;
+        // Refuse an ordinary nonregular path before opening it (notably FIFOs).
+        // The opened-file check below is authoritative for the accepted source.
+        if !std::fs::metadata(path)?.is_file() {
+            return Err("GGUF source must be a regular file".into());
+        }
+        let mut file = File::open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
+            return Err("GGUF source must be a regular file".into());
+        }
+        let size = metadata.len();
+        let identity = crate::verify_stamp::FileIdentity::of(&metadata);
+        let stamps = crate::verify_stamp::global();
+        // A stamp skips the hash only for this very file in this very state, keyed by the pinned digest.
+        let trusted = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("gguf", &expected, id));
+        let actual: [u8; 32] = if trusted {
+            expected
+        } else {
+            sha256_pipelined(&file, size)?
+        };
+        if actual != expected {
+            return Err("GGUF artifact SHA256 mismatch".into());
+        }
+        if file.metadata()?.len() != size {
+            return Err("GGUF source size changed during verification".into());
+        }
+        if !trusted
+            && let (Some(stamps), Some(before)) = (stamps, identity)
+            && crate::verify_stamp::FileIdentity::of(&file.metadata()?) == Some(before)
+        {
+            // Only a file that did not change while it was hashed can vouch for itself next time.
+            let _ = stamps.record("gguf", &expected, &before);
+        }
+        let index = read_index_file(&mut file, size, true)?;
+        if file.metadata()?.len() != size {
+            return Err("GGUF source size changed during indexing".into());
+        }
+        Ok(Self {
+            file,
+            index,
+            artifact_sha256: actual,
+            resident_source_id: None,
+        })
+    }
+
+    pub fn index(&self) -> &TensorIndex {
+        &self.index
+    }
+
+    /// A duplicate of the retained descriptor (same open file, not a path
+    /// reopen) for positional reads. `pread` neither uses nor moves the shared
+    /// cursor. The indexed size is observed first, as for every stream.
+    pub fn duplicate_descriptor(&self) -> Result<File> {
+        self.check_size()?;
+        Ok(self.file.try_clone()?)
+    }
+
+    /// Digest verified when opening, not a promise of later source immutability.
+    pub fn artifact_sha256(&self) -> [u8; 32] {
+        self.artifact_sha256
+    }
+
+    /// Parse the bounded model/tokenizer metadata through the already verified
+    /// descriptor. The path is never reopened and the indexed file size is
+    /// checked on both sides of the snapshot.
+    #[cfg(test)]
+    pub(crate) fn metadata_snapshot(&mut self) -> Result<MetadataSnapshot> {
+        self.check_size()?;
+        let snapshot = read_metadata_snapshot(
+            &mut self.file,
+            self.index.summary.file_size,
+            Some(QWEN4EXP_BINDING_KEYS),
+            true,
+        )?;
+        self.check_size()?;
+        Ok(snapshot)
+    }
+
+    /// Parse only split metadata for the model binder's early admission phase.
+    /// Profile and tokenizer fields are skipped so their errors cannot precede
+    /// rejection of an invalid shard split.
+    pub(crate) fn split_snapshot(&mut self) -> Result<MetadataSnapshot> {
+        self.check_size()?;
+        let snapshot = read_split_metadata_snapshot(&mut self.file, self.index.summary.file_size)?;
+        self.check_size()?;
+        Ok(snapshot)
+    }
+
+    /// Parse only Qwen profile fields, deferring tokenizer work so the model
+    /// binder can preserve profile-before-tokenizer error precedence.
+    pub(crate) fn profile_snapshot(&mut self) -> Result<MetadataSnapshot> {
+        self.check_size()?;
+        let snapshot = read_metadata_snapshot(
+            &mut self.file,
+            self.index.summary.file_size,
+            Some(QWEN4EXP_BINDING_KEYS),
+            false,
+        )?;
+        self.check_size()?;
+        Ok(snapshot)
+    }
+
+    pub(crate) fn tokenizer_snapshot(&mut self) -> Result<Option<TokenizerMetadata>> {
+        self.check_size()?;
+        let snapshot =
+            read_metadata_snapshot(&mut self.file, self.index.summary.file_size, None, true)?;
+        self.check_size()?;
+        Ok(snapshot.tokenizer)
+    }
+
+    /// Stream an exact byte range within an indexed tensor through a buffer of
+    /// at most 16 MiB. The consumer may return an I/O error to abort the stream.
+    /// No pathname is reopened; all range checks precede the first callback.
+    pub fn stream_tensor(
+        &mut self,
+        tensor_number: usize,
+        offset: u64,
+        bytes: u64,
+        consume: impl FnMut(&[u8]) -> std::io::Result<()>,
+    ) -> Result<()> {
+        let tensor = self
+            .index
+            .tensors
+            .get(tensor_number)
+            .ok_or("GGUF tensor index is out of bounds")?;
+        if tensor.bytes == 0
+            || offset
+                .checked_add(bytes)
+                .is_none_or(|end| end > tensor.bytes)
+        {
+            return Err("GGUF tensor byte range is out of bounds".into());
+        }
+        let absolute = self
+            .index
+            .summary
+            .data_start
+            .checked_add(tensor.offset)
+            .and_then(|start| start.checked_add(offset))
+            .ok_or("GGUF tensor offset overflow")?;
+        if absolute
+            .checked_add(bytes)
+            .is_none_or(|end| end > self.index.summary.file_size)
+        {
+            return Err("GGUF tensor exceeds indexed file".into());
+        }
+        self.check_size()?;
+        // Cached descriptor validation admits an empty span. Preserve both
+        // same-FD size checks without moving the retained reader's cursor.
+        if bytes != 0 {
+            stream_file_span(&mut self.file, absolute, bytes, consume)?;
+        }
+        self.check_size()
+    }
+
+    /// Closed owned-span transport. The caller has fallibly allocated and
+    /// initialized this exact final owner; no stream scratch or append copy.
+    /// Same opened FD, indexed bounds and original pre/post size observations.
+    pub(crate) fn read_tensor_owned(
+        &mut self,
+        tensor_number: usize,
+        offset: u64,
+        mut bytes: Box<[u8]>,
+    ) -> Result<Box<[u8]>> {
+        self.read_tensor_into(tensor_number, offset, &mut bytes)?;
+        Ok(bytes)
+    }
+    /// `read_tensor_owned` into caller-owned storage (the huge-page bank buffers of `huge_pages`): the same
+    /// FD, indexed bounds and pre/post size observations; every byte of `bytes` is written on success.
+    pub(crate) fn read_tensor_into(
+        &mut self,
+        tensor_number: usize,
+        offset: u64,
+        bytes: &mut [u8],
+    ) -> Result<()> {
+        let length = u64::try_from(bytes.len())?;
+        let tensor = self
+            .index
+            .tensors
+            .get(tensor_number)
+            .ok_or("GGUF tensor index is out of bounds")?;
+        if tensor.bytes == 0
+            || offset
+                .checked_add(length)
+                .is_none_or(|end| end > tensor.bytes)
+        {
+            return Err("GGUF tensor byte range is out of bounds".into());
+        }
+        let absolute = self
+            .index
+            .summary
+            .data_start
+            .checked_add(tensor.offset)
+            .and_then(|start| start.checked_add(offset))
+            .ok_or("GGUF tensor offset overflow")?;
+        if absolute
+            .checked_add(length)
+            .is_none_or(|end| end > self.index.summary.file_size)
+        {
+            return Err("GGUF tensor exceeds indexed file".into());
+        }
+        self.check_size()?;
+        // Original empty stream does not seek or invoke a consumer.
+        if length != 0 {
+            read_file_span_into(&mut self.file, absolute, bytes)?;
+        }
+        self.check_size()?;
+        Ok(())
+    }
+
+    /// Hash the complete indexed tensor without allocating its full payload.
+    pub fn tensor_sha256(&mut self, tensor_number: usize) -> Result<[u8; 32]> {
+        let bytes = self
+            .index
+            .tensors
+            .get(tensor_number)
+            .ok_or("GGUF tensor index is out of bounds")?
+            .bytes;
+        let mut digest = Sha256::new();
+        self.stream_tensor(tensor_number, 0, bytes, |chunk| {
+            digest.update(chunk);
+            Ok(())
+        })?;
+        Ok(digest.finalize().into())
+    }
+
+    pub(super) fn check_size(&self) -> Result<()> {
+        if self.file.metadata()?.len() != self.index.summary.file_size {
+            return Err("GGUF source size changed after verification".into());
+        }
+        Ok(())
+    }
+}

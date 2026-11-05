@@ -11,8 +11,8 @@
 # ~10 GPU-min a process. Verdict: q_pair (top-16 logprob rows, all common rows must be identical) and draftround-idcmp.py (the draft trace lines must be identical).
 set -uo pipefail
 LOCK=/data/leleka-e2e/gpu.lock
-D=/data/leleka-e2e/decode/dt
-DR=/data/leleka-e2e/draft-round
+D=${D:-/data/leleka-e2e/decode/dt}          # binaries (dt/<name>), dt/tools, dt/scripts; override to run from another tree
+DR=${DR:-/data/leleka-e2e/draft-round}   # tools + MANIFEST.sha256; override to run from another tree
 O=${ID_OUT:?ID_OUT}
 ID_BIN=${ID_BIN:?ID_BIN}
 MAX_NEW=${MAX_NEW:-240}

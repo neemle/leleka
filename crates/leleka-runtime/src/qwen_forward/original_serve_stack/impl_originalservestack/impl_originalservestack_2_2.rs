@@ -1,0 +1,257 @@
+//! Moved out of the parent module by STRA-338: impl OriginalServeStack (2).
+
+#[allow(unused_imports)]
+use super::*;
+
+
+
+impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
+
+    /// `Some` once a physical owner was lost: the stack must be closed and rebuilt.
+    pub(crate) fn health(&self) -> Option<Error> {
+        self.broken
+    }
+
+    /// One request. Admission, reset, prompt conditioning and decode in order; see `run_request`.
+    pub(crate) fn serve(
+        &mut self,
+        request: &ServeRequest,
+        emit: &mut dyn FnMut(&[i32]) -> Result<()>,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> std::result::Result<ServeOutcome, ServeError> {
+        self.apply_memory_directive();
+        self.marks = TtftMarks::start();
+        let max_context = self.config.max_context;
+        let result = run_request(self, request, max_context, emit, cancel);
+        self.note_memory();
+        result
+    }
+
+    /// Follow the memory governor between requests: under pressure the prefix cache evicts (and restores its budget when the
+    /// pressure is over), and the conversation checkpoints are dropped. Cheap: a few atomics when nothing changed.
+    pub(in super::super) fn apply_memory_directive(&mut self) {
+        let Some(governor) = leleka_memory::Governor::global() else { return };
+        let used = self.prefix.as_ref().map_or(0, |p| p.bytes() as u64);
+        let directive = governor.directive(used);
+        if let Some(prefix) = self.prefix.as_mut() {
+            let before = prefix.bytes();
+            let freed = prefix.apply_shed(directive.prefix_budget, governor);
+            if freed > 0 {
+                operator_note(&format!(
+                    "memory pressure ({}): prefix cache evicted {} MiB ({} -> {} MiB), budget {} MiB",
+                    directive.level.as_str(),
+                    freed >> 20,
+                    before >> 20,
+                    prefix.bytes() >> 20,
+                    prefix.budget_bytes() >> 20
+                ));
+            }
+        }
+        if directive.drop_conversation
+            && let Some(conversation) = self.conversation.as_mut()
+            && conversation.checkpoint_count() > 0
+        {
+            conversation.invalidate();
+            operator_note(&format!("memory pressure ({}): conversation checkpoints dropped", directive.level.as_str()));
+        }
+    }
+
+    /// Keep the inventory's elastic classes current (the prefix store and the conversation checkpoints).
+    pub(in super::super) fn note_memory(&self) {
+        if leleka_memory::Governor::global().is_none() {
+            return;
+        }
+        if let Some(prefix) = self.prefix.as_ref() {
+            crate::memory_governor::set_bytes("prefix.store", prefix.bytes() as u64);
+            if let Some(g) = leleka_memory::Governor::global() {
+                g.note_prefix_used(prefix.bytes() as u64);
+            }
+        }
+        if let Some(conversation) = self.conversation.as_ref() {
+            crate::memory_governor::set_bytes("conversation.checkpoints", conversation.checkpoint_count() as u64 * crate::memory_governor::CHECKPOINT_BYTES);
+        }
+    }
+
+    /// Register the stack's allocation classes with the inventory (sizes from the owners' own formulas and counters).
+    pub(in super::super) fn register_memory_classes(&self) {
+        use leleka_memory::{Space, When};
+        let Some(governor) = leleka_memory::Governor::global() else { return };
+        let _ = governor;
+        if let Some(f) = self.config.kv_footprint() {
+            crate::memory_governor::account("kv", "host_pinned", Space::HostPinned, When::Startup, "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)", f.pinned_host_bytes as u64);
+            crate::memory_governor::account("kv", "vram_window", Space::Device, When::Startup, "12 layers x resident pages x 4244 B (+ page table + resolver state)", f.vram_bytes as u64);
+            crate::memory_governor::account("kv", "prompt_stage", Space::Device, When::Startup, "one INT8 staging pool of the prompt path (identity layout)", f.stage_bytes as u64);
+        }
+        if let Ok(bytes) = prefill_bytes(self.layout) {
+            crate::memory_governor::account(
+                "prefill",
+                if self.loan.is_some() { "arena_borrowed" } else { "arena" },
+                Space::Device,
+                When::Startup,
+                if self.loan.is_some() { "carve of the prefill arena, borrowed from the last slots of the expert cache (not additional)" } else { "carve of the prefill arena at the chunk capacity" },
+                if self.loan.is_some() { 0 } else { bytes as u64 },
+            );
+        }
+        if let Some(cache) = self.expert_cache.as_ref() {
+            crate::memory_governor::account("expert_cache", "slots", Space::Device, When::Startup, "slots x slot bytes (VRAM expert tier)", cache.bytes() as u64);
+        }
+        crate::memory_governor::account("ple", "history_and_scratch", Space::Device, When::Startup, "PLE history image + scratch", (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
+        crate::memory_governor::account("context", "accounted_total", Space::Device, When::Lazy, "sum of the context's budgeted allocations (not additive with the classes above; see the ledger for the driver-seen total)", 0);
+        if let Some(prefix) = self.prefix.as_ref() {
+            crate::memory_governor::account(
+                "prefix",
+                "store",
+                Space::HostPageable,
+                When::Elastic,
+                "blocks (14,208 B per token) + node states (~127 MiB each) under the governor-granted budget",
+                prefix.bytes() as u64,
+            );
+        }
+        if self.conversation.is_some() {
+            crate::memory_governor::account(
+                "conversation",
+                "checkpoints",
+                Space::HostPageable,
+                When::Elastic,
+                "checkpoints x ~118 MiB (GDN/PLE images, draft ring, index tails)",
+                0,
+            );
+        }
+    }
+
+    /// Labels of the window policies of `LELEKA_SPEC_ARMS` in the order given (empty when unset), the live one included.
+    #[allow(dead_code)]
+    pub(crate) fn spec_arms(&self) -> Vec<String> {
+        self.arm_order.clone()
+    }
+    /// Make `label` the window policy of the following requests (between requests only). Returns false for an unknown label.
+    #[allow(dead_code)]
+    pub(crate) fn select_spec_arm(&mut self, label: &str) -> bool {
+        if self.arm_label == label {
+            return true;
+        }
+        let Some(at) = self.parked.iter().position(|(l, _, _)| l == label) else { return false };
+        let (new_label, new_settings, new_controller) = self.parked.swap_remove(at);
+        let old_label = std::mem::replace(&mut self.arm_label, new_label);
+        let old_settings = std::mem::replace(&mut self.settings, new_settings);
+        let old_controller = std::mem::replace(&mut self.controller, new_controller);
+        self.parked.push((old_label, old_settings, old_controller));
+        true
+    }
+    /// The live arm's own request floor, if its label pinned one (`fixed4@0`).
+    #[allow(dead_code)]
+    pub(crate) fn spec_arm_min_p(&self) -> Option<f32> {
+        self.settings.request_min_p
+    }
+    #[allow(dead_code)]
+    pub(crate) fn spec_arm(&self) -> &str {
+        &self.arm_label
+    }
+
+    /// Wall-clock milliseconds of the last request's prompt phase and decode phase.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn last_timing(&self) -> (f64, f64) {
+        self.timing
+    }
+
+    /// Where the last request's time to first token went: `(resumed, prefilled, assembled, first_round)`, each the
+    /// milliseconds since `serve` was entered when that stage ended (`resumed`: the cache lookup, import and any reset;
+    /// `prefilled`: the prompt chunks, the lent-slot refill and the seed; `assembled`: the verifier (graphs, canonical
+    /// state upload); `first_round`: the first verified round was emitted). NaN for a stage the request did not reach.
+    #[allow(dead_code)]
+    pub(crate) fn ttft_marks(&self) -> [f64; 4] {
+        self.marks.as_array()
+    }
+
+    /// The VRAM expert tier's counters (`None` when the tier is off).
+    pub(crate) fn expert_tier_stats(&self) -> Option<original_serve_residency::ResidencyStats> {
+        self.expert_cache.as_ref().map(|cache| {
+            let mut stats = self.residency.stats;
+            stats.swaps = cache.swaps();
+            stats
+        })
+    }
+
+    /// The tier's configuration, for an experiment that switches the adaptive tier or the seed between requests (the
+    /// adaptive counts are allocated at open, so `adapt_every` may be changed freely, a seed needs the tier on).
+    #[allow(dead_code)]
+    pub(crate) fn expert_tier_mut(&mut self) -> &mut ExpertTierConfig {
+        &mut self.config.expert_tier
+    }
+
+    /// The last request's seed from the prompt's routing (`None`: seed off, or no prompt rows were read).
+    #[allow(dead_code)]
+    pub(crate) fn last_seed(&self) -> Option<SeedReport> {
+        self.seed_report
+    }
+
+    /// Cumulative (vram, pcie, cpu) window entries after each verified round of the last request.
+    #[allow(dead_code)]
+    pub(crate) fn round_marks(&self) -> Vec<[u64; 3]> {
+        self.residency.round_marks()
+    }
+
+    /// A first-request state for an experiment: the tier back on the starting profile's set, the adaptive counts and
+    /// the draft/adaptation controller as in a new process. Returns the swaps the restore needed.
+    #[allow(dead_code)]
+    pub(crate) fn reset_expert_tier(&mut self) -> Result<usize> {
+        if let Some(error) = self.broken {
+            return Err(error);
+        }
+        self.residency.clear_usage();
+        self.controller = self.settings.controller()?;
+        match self.expert_cache.as_mut() {
+            Some(cache) => original_serve_seed::restore_placement(self.binding, &self.moe, cache, &mut self.pool, &mut self.residency.spans, &self.initial_owners),
+            None => Ok(0),
+        }
+    }
+
+    /// Prompt tokens the last request reused from the conversation cache (generate.cpp `REUSED`).
+    pub(crate) fn reused_tokens(&self) -> usize {
+        self.reused
+    }
+
+    /// The position the conversation cache resumed the last request at (equals `reused_tokens` unless
+    /// `STRATA_CKPT_REREAD` re-read that prefix from 0).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn resume_point(&self) -> usize {
+        self.resume_point
+    }
+
+    /// Drop every conversation checkpoint and the live state: the next request reads its whole prompt.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn forget_conversation(&mut self) {
+        if let Some(conversation) = self.conversation.as_mut() {
+            conversation.invalidate();
+        }
+        if let Some(prefix) = self.prefix.as_mut() {
+            prefix.invalidate();
+        }
+    }
+
+    /// Verification arm: while set, requests read their whole prompt on the grid without using or changing the prefix
+    /// cache (the reference a cached request must reproduce).
+    #[allow(dead_code)]
+    pub(crate) fn prefix_bypass(&mut self, bypass: bool) {
+        if let Some(prefix) = self.prefix.as_mut() {
+            prefix.set_bypass(bypass);
+        }
+    }
+
+    /// Drop the cached sessions nobody used for the retention time (60 minutes by default); the idle loop calls this.
+    pub(crate) fn prefix_expire_idle(&mut self) -> usize {
+        self.prefix.as_mut().map_or(0, |prefix| prefix.expire_idle())
+    }
+
+    /// The prefix cache's summary for a front router (`None` when the cache is off).
+    #[allow(dead_code)]
+    pub(crate) fn prefix_summary(&self, max_heads: usize) -> Option<PrefixSummary> {
+        self.prefix.as_ref().map(|prefix| prefix.summary(max_heads))
+    }
+
+    /// The `prefix_match` query: how many tokens of the prompt whose block hash chain is `chain` are cached.
+    #[allow(dead_code)]
+    pub(crate) fn prefix_match(&self, chain: &[u64]) -> Option<PrefixMatch> {
+        self.prefix.as_ref().map(|prefix| prefix.prefix_match(chain))
+    }
+}

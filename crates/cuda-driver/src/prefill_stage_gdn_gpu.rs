@@ -7,75 +7,11 @@ use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 const ENABLE: &str = "LELEKA_PREFILL_STAGE_GPU";
 
 struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-    fn f(&mut self, scale: f32) -> f32 {
-        ((self.next() % 20001) as f32 / 10000.0 - 1.0) * scale
-    }
-    /// A finite f16 bit pattern.
-    fn f16(&mut self) -> u16 {
-        let r = self.next();
-        (((r >> 3) & 1) as u16) << 15 | ((1 + (r >> 8) % 30) as u16) << 10 | ((r >> 20) & 0x3ff) as u16
-    }
-}
-fn f32_bytes(v: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(v.len() * 4);
-    v.iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes()));
-    out
-}
-fn upload<'c>(context: &'c Context<'c>, bytes: &[u8]) -> DeviceBuffer<'c> {
-    let mut b = context.allocate(bytes.len().max(16).next_multiple_of(16)).expect("alloc");
-    let mut padded = bytes.to_vec();
-    padded.resize(b.len(), 0);
-    b.copy_from(&padded).expect("upload");
-    b
-}
-fn hd(b: &DeviceBuffer<'_>) -> ffi::BufferHandle {
-    b.handle.expect("handle")
-}
-fn download(b: &DeviceBuffer<'_>, n: usize) -> Vec<u8> {
-    b.copy_to_owned(b.len()).expect("download")[..n].to_vec()
-}
-fn words(b: &DeviceBuffer<'_>, n: usize) -> Vec<u32> {
-    download(b, n * 4).chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
-}
 
 struct Old<'a> {
     context: &'a Context<'a>,
     stream: usize,
     funcs: &'a Functions,
-}
-impl Old<'_> {
-    fn run(&self, launches: Vec<(Kernel, [u32; 3], [u32; 3], Vec<ffi::KernelArg>)>) {
-        let guard = self.context.enter().expect("enter");
-        for (kernel, grid, block, args) in launches {
-            let mut args = ffi::GdnPrefillArguments::new(&args).expect("args");
-            self.context
-                .driver
-                .api
-                .launch_gdn_native(self.funcs.get(kernel), GdnStream::from_raw(self.stream), grid, block, &mut args)
-                .expect("launch");
-        }
-        self.context.driver.api.synchronize().expect("sync");
-        guard.finish().expect("finish");
-    }
-}
-fn run_stage(context: &Context<'_>, stream: usize, module: &KernelModule, launches: Vec<(usize, u32, Vec<A>)>) {
-    let guard = context.enter().expect("enter");
-    let mut keep = Vec::new();
-    for (index, grid, args) in launches {
-        let mut args = KernelArguments::new(args);
-        module.launch(index, grid, 256, stream, &mut args).expect("launch");
-        keep.push(args);
-    }
-    context.driver.api.synchronize().expect("sync");
-    guard.finish().expect("finish");
-    drop(keep);
 }
 
 #[test]
@@ -467,3 +403,18 @@ fn gdn_recurrence_kh_equals_the_original_bit_for_bit() {
         eprintln!("PREFILL-GDN rec-kh case {case} t={t} variant {variant}: readout, state and witness ({w}) equal the original");
     }
 }
+
+#[path = "prefill_stage_gdn_gpu/impl_rng.rs"]
+mod impl_rng;
+#[allow(unused_imports)]
+use impl_rng::f32_bytes;
+#[allow(unused_imports)]
+use impl_rng::upload;
+#[allow(unused_imports)]
+use impl_rng::hd;
+#[allow(unused_imports)]
+use impl_rng::download;
+#[allow(unused_imports)]
+use impl_rng::words;
+#[allow(unused_imports)]
+use impl_rng::run_stage;

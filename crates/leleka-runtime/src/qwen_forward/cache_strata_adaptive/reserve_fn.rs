@@ -1,0 +1,201 @@
+//! Moved out of the parent module by STRA-338: fn reserve, fn cell, fn blob_bytes, impl AdaptivePolicy.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn reserve<T>(count: usize) -> Result<Vec<T>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    Ok(v)
+}
+pub(super) fn cell(layer: u32, expert: u32) -> Result<usize> {
+    if layer as usize >= LAYERS || expert as usize >= EXPERTS {
+        return Err(Error::InvalidExpert);
+    }
+    Ok(layer as usize * EXPERTS + expert as usize)
+}
+pub(super) fn blob_bytes(keys: &[MoeWeightDescriptor; 3]) -> Result<usize> {
+    let layer = keys[0].layer;
+    let expert = keys[0].expert.ok_or(Error::InvalidExpert)?;
+    cell(layer, expert)?;
+    let mut bytes = 0usize;
+    for (role, key) in keys.iter().enumerate() {
+        let (rows, columns) = if role == 2 { (2560, 640) } else { (640, 2560) };
+        if key.layer != layer || key.expert != Some(expert) || key.role as usize != role
+            || (key.rows, key.columns) != (rows, columns) || key.bytes == 0
+            || key.bytes % 256 != 0
+            || if role == 2 { !matches!(key.raw_kind, 20 | 42) }
+                else { !matches!(key.raw_kind, 18 | 21 | 22 | 23) }
+        {
+            return Err(Error::InvalidDimension);
+        }
+        bytes = bytes.checked_add(key.bytes).ok_or(Error::Overflow)?;
+    }
+    // Original NativeFmt has one common Gate/Up format per layer.
+    if keys[0].raw_kind != keys[1].raw_kind || keys[0].bytes != keys[1].bytes {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(bytes)
+}
+impl AdaptivePolicy {
+    /// Caller supplies actual bound descriptors, never arbitrary ready weights.
+    /// Real Context/free/typed snapshots form limits. This does not upload or
+    /// certify weights; the subsequent real slot constructor must verify them.
+    pub(in super::super) fn new(
+        profile: &RankedProfile,
+        template: [[MoeWeightDescriptor; 3]; LAYERS],
+        limits: ProfileLimits,
+    ) -> Result<Self> {
+        let mut charges = [[0usize; 3]; LAYERS];
+        for (layer, keys) in template.iter().enumerate() {
+            if keys[0].layer as usize != layer || keys[0].expert != Some(0) {
+                return Err(Error::IdentityMismatch);
+            }
+            blob_bytes(keys)?;
+            charges[layer] = keys.map(|key| key.bytes);
+        }
+        // Same full expert ranked prefix and existing 24GiB/physical/typed/
+        // window/largest-triplet/128MiB subtraction. Raw native slots do not
+        // borrow the unrelated padded MMQ layout's charges.
+        let plan = PrefixPlan::new(profile, &charges, limits)?;
+        let mut usage = reserve(CELLS)?;
+        usage.resize(CELLS, 0.0);
+        let mut resident = reserve(CELLS)?;
+        resident.resize(CELLS, -1);
+        let mut slots = reserve(plan.prefix)?;
+        for &(layer, expert) in &profile.ordered_pairs()[..plan.prefix] {
+            let mut keys = template[usize::from(layer)];
+            for key in &mut keys { key.expert = Some(u32::from(expert)); }
+            let bytes = blob_bytes(&keys)?;
+            let index = cell(u32::from(layer), u32::from(expert))?;
+            if resident[index] != -1 { return Err(Error::IdentityMismatch); }
+            resident[index] = i32::try_from(slots.len()).map_err(|_| Error::Overflow)?;
+            slots.push(Slot { keys, bytes });
+        }
+        let candidates = reserve(EXPERTS)?;
+        let victims = reserve(EXPERTS)?;
+        let ranked = reserve(CELLS)?;
+        let pending = reserve(ADAPT_SWAPS)?;
+        let mut owner = Self { usage, resident, slots, candidates, victims, ranked, pending,
+            rounds: 0, template, charged_bytes: plan.charged_bytes, metadata_bytes: 0 };
+        let mut metadata = std::mem::size_of::<Self>();
+        for bytes in [owner.usage.capacity() * std::mem::size_of::<f32>(),
+            owner.resident.capacity() * std::mem::size_of::<i32>(),
+            owner.slots.capacity() * std::mem::size_of::<Slot>(),
+            owner.candidates.capacity() * std::mem::size_of::<(f32, u32)>(),
+            owner.victims.capacity() * std::mem::size_of::<(f32, u32)>(),
+            owner.ranked.capacity() * std::mem::size_of::<Swap>(),
+            owner.pending.capacity() * std::mem::size_of::<Swap>()] {
+            metadata = metadata.checked_add(bytes).ok_or(Error::Overflow)?;
+        }
+        if metadata > HOST_CAP { return Err(Error::InputAllocation); }
+        owner.metadata_bytes = metadata;
+        Ok(owner)
+    }
+    pub(in super::super) fn metadata_bytes(&self) -> usize { self.metadata_bytes }
+    pub(in super::super) fn charged_bytes(&self) -> usize { self.charged_bytes }
+    pub(in super::super) fn initial_slots(&self) -> &[Slot] { &self.slots }
+    pub(in super::super) fn resident_slot(&self, layer: u32, expert: u32) -> Result<Option<usize>> {
+        let slot = self.resident[cell(layer, expert)?];
+        if slot < 0 { return Ok(None); }
+        let slot = slot as usize;
+        let key = self.slots.get(slot).ok_or(Error::IdentityMismatch)?.keys[0];
+        if key.layer != layer || key.expert != Some(expert) { return Err(Error::IdentityMismatch); }
+        Ok(Some(slot))
+    }
+    /// Exactly one increment per actual routed occurrence, including repeated
+    /// expert IDs on different rows. No matrix-hit/miss or accepted-only proxy.
+    pub(in super::super) fn observe(&mut self, layer: u32, experts: &[u32]) -> Result<()> {
+        if experts.is_empty() || experts.len() > 640 { return Err(Error::InvalidDimension); }
+        for &expert in experts { cell(layer, expert)?; }
+        // Admission is atomic even near the floating-point domain boundary.
+        for &expert in experts {
+            if !(self.usage[cell(layer, expert)?] + experts.len() as f32).is_finite() { return Err(Error::NonFinite); }
+        }
+        for &expert in experts { self.usage[cell(layer, expert)?] += 1.0; }
+        Ok(())
+    }
+    /// Called only after the actual verifier completed, before commit/draft,
+    /// as generate.cpp does. Rounds persist across requests; model reset does
+    /// not reset this immutable expert cache policy.
+    pub(in super::super) fn completed_window(&mut self) -> Result<&[Swap]> {
+        self.rounds = self.rounds.checked_add(1).ok_or(Error::Overflow)?;
+        self.ranked.clear();
+        if !self.rounds.is_multiple_of(ADAPT_EVERY) || !self.pending.is_empty() {
+            return Ok(&self.ranked);
+        }
+        for layer in 0..LAYERS {
+            self.candidates.clear(); self.victims.clear();
+            for expert in 0..EXPERTS {
+                let index = layer * EXPERTS + expert;
+                let value = self.usage[index];
+                if !value.is_finite() { return Err(Error::NonFinite); }
+                if self.resident[index] < 0 {
+                    if value >= 2.0 { self.candidates.push((value, expert as u32)); }
+                } else { self.victims.push((value, expert as u32)); }
+            }
+            self.candidates.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            self.victims.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            for (&candidate, &victim) in self.candidates.iter().zip(&self.victims) {
+                if candidate.0 < victim.0 + 1.5 { break; }
+                let slot = self.resident[layer * EXPERTS + victim.1 as usize];
+                if slot < 0 { return Err(Error::IdentityMismatch); }
+                self.ranked.push(Swap { gain: candidate.0 - victim.0, layer: layer as u32,
+                    incoming: candidate.1, outgoing: victim.1, slot: slot as usize });
+            }
+        }
+        self.ranked.sort_unstable_by(|a, b| b.gain.total_cmp(&a.gain));
+        self.ranked.truncate(ADAPT_SWAPS);
+        Ok(&self.ranked)
+    }
+    pub(in super::super) fn incoming_keys(&self, swap: Swap) -> Result<[MoeWeightDescriptor; 3]> {
+        self.validate_swap(swap)?;
+        let mut keys = self.template[swap.layer as usize];
+        for key in &mut keys { key.expert = Some(swap.incoming); }
+        if blob_bytes(&keys)? != self.slots[swap.slot].bytes { return Err(Error::IdentityMismatch); }
+        Ok(keys)
+    }
+    pub(super) fn validate_swap(&self, swap: Swap) -> Result<()> {
+        if !swap.gain.is_finite() || swap.gain < 1.5 || swap.incoming == swap.outgoing
+            || self.resident_slot(swap.layer, swap.outgoing)? != Some(swap.slot)
+            || self.resident_slot(swap.layer, swap.incoming)?.is_some()
+            || !self.ranked.contains(&swap)
+        { return Err(Error::IdentityMismatch); }
+        Ok(())
+    }
+    /// PRIVATE adapter seam, only after the real driver took ownership of the
+    /// entire selected slot batch. Incoming and outgoing both CPU until genuine
+    /// event completion. Not exposed as an external launch/ready certificate.
+    pub(in super::super) fn mark_enqueued(&mut self, swaps: &[Swap]) -> Result<()> {
+        if !self.pending.is_empty() || swaps.len() > ADAPT_SWAPS { return Err(Error::IdentityMismatch); }
+        for (index, &swap) in swaps.iter().enumerate() {
+            self.validate_swap(swap)?;
+            if swaps[..index].iter().any(|s| s.slot == swap.slot
+                || (s.layer == swap.layer && (s.incoming == swap.incoming || s.outgoing == swap.outgoing)))
+            { return Err(Error::IdentityMismatch); }
+        }
+        for &swap in swaps {
+            self.resident[cell(swap.layer, swap.outgoing)?] = -1;
+            self.pending.push(swap);
+        }
+        // Source decays on a due scheduling round, including zero swaps. It
+        // does not decay while the previous pending batch is still in flight.
+        for value in &mut self.usage { *value *= 0.7; }
+        Ok(())
+    }
+    /// Must be invoked ONLY by the owning adapter after consuming the opaque
+    /// successful driver receipt. Metadata alone cannot certify event success.
+    pub(in super::super) fn publish_completed(&mut self, index: usize) -> Result<()> {
+        let swap = *self.pending.get(index).ok_or(Error::IdentityMismatch)?;
+        if self.resident[cell(swap.layer, swap.incoming)?] != -1
+            || self.resident[cell(swap.layer, swap.outgoing)?] != -1
+            || self.slots[swap.slot].keys[0].expert != Some(swap.outgoing)
+        { return Err(Error::IdentityMismatch); }
+        let mut keys = self.template[swap.layer as usize];
+        for key in &mut keys { key.expert = Some(swap.incoming); }
+        self.slots[swap.slot].keys = keys;
+        self.resident[cell(swap.layer, swap.incoming)?] = swap.slot as i32;
+        self.pending.remove(index);
+        Ok(())
+    }
+}

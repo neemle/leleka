@@ -1,0 +1,233 @@
+//! Moved out of the parent module by STRA-338: impl Http, fn read_events.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl Http {
+    pub(super) fn new(config: &Map<String, Value>) -> Self {
+        let url = config
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let headers = config
+            .get("headers")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+                )
+            })
+            .collect();
+        Self {
+            url,
+            headers,
+            client: reqwest::Client::new(),
+            session: Mutex::new(None),
+            protocol: Mutex::new(None),
+            next_id: AtomicU64::new(0),
+            broken: Mutex::new(None),
+        }
+    }
+
+    pub(super) fn alive(&self) -> bool {
+        self.broken.lock().expect("mcp http").is_none()
+    }
+
+    pub(super) fn builder(
+        &self,
+        method: reqwest::Method,
+        timeout: Duration,
+    ) -> reqwest::RequestBuilder {
+        let mut builder = self
+            .client
+            .request(method, &self.url)
+            .timeout(timeout)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .header("User-Agent", "strata");
+        for (key, value) in &self.headers {
+            builder = builder.header(key.as_str(), value.as_str());
+        }
+        if let Some(session) = self.session.lock().expect("mcp http").clone() {
+            builder = builder.header("Mcp-Session-Id", session);
+        }
+        if let Some(protocol) = self.protocol.lock().expect("mcp http").clone() {
+            builder = builder.header("MCP-Protocol-Version", protocol);
+        }
+        builder
+    }
+
+    /// POST one message; for a request (`id` set) return the response that answers it.
+    pub(super) async fn post(
+        &self,
+        message: &Value,
+        id: Option<u64>,
+        timeout: Duration,
+    ) -> Result<Option<Value>, McpError> {
+        let response = self
+            .builder(reqwest::Method::POST, timeout)
+            .body(serde_json::to_vec(message).expect("json"))
+            .send()
+            .await
+            .map_err(|error| failed(format!("could not reach {}: {error}", self.url)))?;
+        if let Some(session) = response
+            .headers()
+            .get("Mcp-Session-Id")
+            .and_then(|v| v.to_str().ok())
+        {
+            *self.session.lock().expect("mcp http") = Some(session.to_owned());
+        }
+        let status = response.status();
+        if !status.is_success() {
+            let had_session = self.session.lock().expect("mcp http").is_some();
+            let detail: String = response
+                .text()
+                .await
+                .unwrap_or_default()
+                .chars()
+                .take(300)
+                .collect();
+            if status.as_u16() == 404 && had_session {
+                // The session expired: a restart starts a new one.
+                *self.broken.lock().expect("mcp http") =
+                    Some(failed("the server ended the session"));
+            }
+            return Err(failed(format!(
+                "HTTP {} {}{}",
+                status.as_u16(),
+                status.canonical_reason().unwrap_or(""),
+                if detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {detail}")
+                }
+            )));
+        }
+        let Some(id) = id else { return Ok(None) }; // a notification: 202, nothing to read
+        let is_events = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|t| t.contains("text/event-stream"));
+        let found = if is_events {
+            read_events(response, id).await
+        } else {
+            let body = response
+                .text()
+                .await
+                .map_err(|error| failed(format!("could not reach {}: {error}", self.url)))?;
+            if body.trim().is_empty() {
+                None
+            } else {
+                let parsed: Value = serde_json::from_str(&body)
+                    .map_err(|error| failed(format!("could not reach {}: {error}", self.url)))?;
+                match parsed {
+                    Value::Array(items) => items,
+                    other => vec![other],
+                }
+                .into_iter()
+                .find(|m| {
+                    m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none()
+                })
+            }
+        };
+        found
+            .map(Some)
+            .ok_or_else(|| failed("the server's answer did not contain a response"))
+    }
+
+    pub(super) async fn request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        mut cancel: Option<Cancel>,
+    ) -> Result<Value, McpError> {
+        if let Some(error) = self.broken.lock().expect("mcp http").clone() {
+            return Err(error);
+        }
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let outcome = tokio::select! {
+            answer = self.post(&message, Some(id), timeout + Duration::from_secs(5)) => {
+                return match answer {
+                    Ok(Some(message)) => response_result(&message),
+                    Ok(None) => Err(failed("the server's answer did not contain a response")),
+                    Err(error) => Err(error),
+                };
+            }
+            () = tokio::time::sleep(timeout) => McpError::Timeout(format!("{method} timed out after {} s", fmt_g(timeout.as_secs_f64()))),
+            () = cancelled(&mut cancel) => McpError::Cancelled,
+        };
+        let _ = self
+            .notify(
+                "notifications/cancelled",
+                Some(json!({"requestId": id, "reason": outcome.to_string()})),
+            )
+            .await;
+        Err(outcome)
+    }
+
+    pub(super) async fn notify(&self, method: &str, params: Option<Value>) -> Result<(), McpError> {
+        let mut message = json!({"jsonrpc": "2.0", "method": method});
+        if let Some(params) = params {
+            message["params"] = params;
+        }
+        self.post(&message, None, Duration::from_secs(10))
+            .await
+            .map(|_| ())
+    }
+
+    pub(super) async fn close(&self) {
+        let Some(_) = self.session.lock().expect("mcp http").clone() else {
+            return;
+        };
+        // End the session on the server (it may not allow that).
+        let _ = self
+            .builder(reqwest::Method::DELETE, Duration::from_secs(3))
+            .send()
+            .await;
+    }
+}
+
+/// Read an event stream until the event that answers `id` (it may carry notifications first).
+pub(super) async fn read_events(mut response: reqwest::Response, id: u64) -> Option<Value> {
+    let mut buffer = Vec::<u8>::new();
+    let mut data: Vec<String> = Vec::new();
+    loop {
+        let chunk = response.chunk().await.ok().flatten();
+        let finished = chunk.is_none();
+        if let Some(chunk) = chunk {
+            buffer.extend_from_slice(&chunk);
+        }
+        while let Some(newline) = buffer.iter().position(|b| *b == b'\n') {
+            let raw: Vec<u8> = buffer.drain(..=newline).collect();
+            let line = String::from_utf8_lossy(&raw)
+                .trim_end_matches(['\r', '\n'])
+                .to_owned();
+            if let Some(rest) = line.strip_prefix("data:") {
+                data.push(rest.trim_start_matches(' ').to_owned());
+            } else if line.is_empty() && !data.is_empty() {
+                let parsed = serde_json::from_str::<Value>(&data.join("\n")).ok();
+                data.clear();
+                let batch = match parsed {
+                    Some(Value::Array(items)) => items,
+                    Some(other) => vec![other],
+                    None => Vec::new(),
+                };
+                if let Some(found) = batch.into_iter().find(|m| {
+                    m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none()
+                }) {
+                    return Some(found);
+                }
+            }
+        }
+        if finished {
+            return None;
+        }
+    }
+}

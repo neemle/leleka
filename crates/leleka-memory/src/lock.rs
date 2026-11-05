@@ -31,17 +31,6 @@ pub enum LockMode {
     Require,
 }
 
-impl LockMode {
-    pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "off" | "0" => Some(Self::Off),
-            "try" | "auto" => Some(Self::Try),
-            "require" | "on" | "1" => Some(Self::Require),
-            _ => None,
-        }
-    }
-}
-
 /// What to do about locking, decided from the numbers alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "decision", rename_all = "snake_case")]
@@ -54,33 +43,6 @@ pub enum LockDecision {
     Insufficient { need: u64, soft: u64, hard: u64, advice: Vec<String> },
 }
 
-/// Pure: can `len` bytes be locked given `RLIMIT_MEMLOCK` (`soft`, `hard`), what is already locked and the capabilities?
-pub fn plan_lock(mode: LockMode, len: u64, memlock: Option<(u64, u64)>, status: &ProcStatus) -> LockDecision {
-    if mode == LockMode::Off {
-        return LockDecision::Off;
-    }
-    if status.cap_eff.is_some_and(|c| c & CAP_IPC_LOCK_BIT != 0) {
-        return LockDecision::Attempt { raise_soft_to: None };
-    }
-    let already = status.vm_lck.unwrap_or(0);
-    let need = len.saturating_add(already);
-    match memlock {
-        Some((soft, _)) if soft >= need => LockDecision::Attempt { raise_soft_to: None },
-        Some((_, hard)) if hard >= need => LockDecision::Attempt { raise_soft_to: Some(need) },
-        Some((soft, hard)) => LockDecision::Insufficient {
-            need,
-            soft,
-            hard,
-            advice: vec![
-                format!("raise RLIMIT_MEMLOCK to at least {} MiB: systemd `LimitMEMLOCK=infinity` in the service unit (the leleka unit sets it), or `ulimit -l unlimited` / /etc/security/limits.conf `memlock` for the user", need >> 20),
-                "or grant the binary CAP_IPC_LOCK (`setcap cap_ipc_lock+ep` / systemd `AmbientCapabilities=CAP_IPC_LOCK`)".into(),
-                "without the lock the guard still detects swapped pages and pulls them back (MADV_POPULATE_READ); lower vm.swappiness and `MemoryLow=` on the service cgroup also keep the memfd out of swap".into(),
-            ],
-        },
-        None => LockDecision::Attempt { raise_soft_to: None },
-    }
-}
-
 /// How a lock attempt ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
@@ -89,16 +51,6 @@ pub enum LockOutcome {
     /// Some chunks locked before the kernel (or the guard) said stop.
     Partial { locked: u64, wanted: u64, why: String },
     NotAttempted { why: String },
-}
-
-impl LockOutcome {
-    pub fn locked_bytes(&self) -> u64 {
-        match self {
-            LockOutcome::Locked { bytes } => *bytes,
-            LockOutcome::Partial { locked, .. } => *locked,
-            LockOutcome::NotAttempted { .. } => 0,
-        }
-    }
 }
 
 /// The swap state of the mapping.
@@ -113,50 +65,8 @@ pub struct Residency {
     pub locked_bytes: u64,
 }
 
-/// Find the mapping that starts at `start` in `smaps` text and report its swap.
-pub fn residency_from_smaps(smaps: &str, start: u64, len: u64) -> Option<Residency> {
-    procfs::parse_smaps(smaps)
-        .into_iter()
-        .find(|e| e.start == start && e.end - e.start >= len)
-        .map(|e| Residency { mapping_bytes: e.end - e.start, swapped_bytes: e.swap, rss_bytes: e.rss, locked_bytes: e.locked })
-}
-
 /// A byte range `(offset, len)` of the archive mapping.
 pub type Span = (u64, u64);
-
-/// Total bytes of a list of spans.
-pub fn spans_bytes(spans: &[Span]) -> u64 {
-    spans.iter().map(|s| s.1).sum()
-}
-
-/// Are the spans usable for `mlock` / `madvise` on a mapping of `len` bytes: page-aligned starts, non-empty, sorted, disjoint, inside?
-pub fn check_spans(spans: &[Span], len: u64) -> Result<(), String> {
-    let mut previous_end = 0u64;
-    for (i, (offset, n)) in spans.iter().enumerate() {
-        let end = offset.checked_add(*n).ok_or_else(|| format!("span {i} overflows"))?;
-        if !offset.is_multiple_of(PAGE) || *n == 0 || end > len || *offset < previous_end {
-            return Err(format!("span {i} ({offset}+{n}) is unaligned, empty, out of order or outside the mapping of {len} bytes"));
-        }
-        previous_end = end;
-    }
-    Ok(())
-}
-
-/// The piece of the spans at position `pos` of their concatenation ("compact space"): `(offset in the mapping, bytes)`, at most
-/// `max` bytes and never across the end of a span. `None` when `pos` is past the last byte (or `max` is 0). A sparse archive
-/// is walked with this so that nothing is ever asked of a hole.
-pub fn compact_piece(spans: &[Span], pos: u64, max: u64) -> Option<(u64, u64)> {
-    let mut start = 0u64;
-    for (offset, n) in spans {
-        if pos < start + n {
-            let inside = pos - start;
-            let piece = (n - inside).min(max);
-            return (piece > 0).then_some((offset + inside, piece));
-        }
-        start += n;
-    }
-    None
-}
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 pub use sys::{FdMapping, raise_memlock_soft};
@@ -515,84 +425,8 @@ mod sys {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    fn status(cap: Option<u64>, lck: u64) -> ProcStatus {
-        ProcStatus { cap_eff: cap, vm_lck: Some(lck), ..ProcStatus::default() }
-    }
-    const G: u64 = 1 << 30;
-
-    #[test]
-    fn the_5090_server_default_limit_cannot_lock_the_55gb_archive_and_says_how_to() {
-        // para@homelab: soft = hard = 8 MiB, no CAP_IPC_LOCK
-        let d = plan_lock(LockMode::Try, 55 * G, Some((8 << 20, 8 << 20)), &status(Some(0), 8 << 10));
-        let LockDecision::Insufficient { need, soft, hard, advice } = d else { panic!("{d:?}") };
-        assert!(need > 55 * G && soft == 8 << 20 && hard == 8 << 20);
-        let text = advice.join("\n");
-        assert!(text.contains("LimitMEMLOCK=infinity") && text.contains("CAP_IPC_LOCK") && text.contains("MADV_POPULATE_READ"), "{text}");
-    }
-
-    #[test]
-    fn unlimited_limits_or_the_capability_allow_the_lock() {
-        assert_eq!(plan_lock(LockMode::Try, 55 * G, Some((u64::MAX, u64::MAX)), &status(Some(0), 0)), LockDecision::Attempt { raise_soft_to: None });
-        assert_eq!(plan_lock(LockMode::Try, 55 * G, Some((8 << 20, 8 << 20)), &status(Some(CAP_IPC_LOCK_BIT), 0)), LockDecision::Attempt { raise_soft_to: None });
-        assert_eq!(plan_lock(LockMode::Try, 55 * G, None, &status(None, 0)), LockDecision::Attempt { raise_soft_to: None }, "unknown limits: try and see");
-    }
-
-    #[test]
-    fn a_hard_limit_that_covers_it_lifts_the_soft_one_first() {
-        let d = plan_lock(LockMode::Try, 55 * G, Some((8 << 20, u64::MAX)), &status(Some(0), 0));
-        assert_eq!(d, LockDecision::Attempt { raise_soft_to: Some(55 * G) });
-    }
-
-    #[test]
-    fn spans_are_checked_summed_and_walked_in_compact_space() {
-        let p = PAGE;
-        let spans = [(2 * p, 3 * p), (10 * p, 2 * p), (20 * p, p + 100)];
-        assert_eq!(spans_bytes(&spans), 6 * p + 100);
-        assert!(check_spans(&spans, 21 * p + 100).is_ok());
-        assert!(check_spans(&spans, 21 * p + 99).is_err(), "the last span ends past the mapping");
-        assert!(check_spans(&[], 0).is_ok());
-        assert!(check_spans(&[(1, p)], 10 * p).is_err() && check_spans(&[(0, 0)], p).is_err());
-        assert!(check_spans(&[(0, 2 * p), (p, p)], 10 * p).is_err() && check_spans(&[(4 * p, p), (0, p)], 10 * p).is_err());
-        // compact space: positions 0..3p are the first span, 3p..5p the second, 5p.. the third
-        assert_eq!(compact_piece(&spans, 0, u64::MAX), Some((2 * p, 3 * p)));
-        assert_eq!(compact_piece(&spans, p, p), Some((3 * p, p)));
-        assert_eq!(compact_piece(&spans, 3 * p - 10, 100), Some((5 * p - 10, 10)), "never across the end of a span");
-        assert_eq!(compact_piece(&spans, 3 * p, 5 * p), Some((10 * p, 2 * p)));
-        assert_eq!(compact_piece(&spans, 5 * p, 1), Some((20 * p, 1)));
-        assert_eq!(compact_piece(&spans, 6 * p + 100, 1), None);
-        assert_eq!(compact_piece(&spans, 0, 0), None);
-        // walking the whole compact space with a small step visits every byte exactly once and nothing outside the spans
-        let (mut pos, mut seen) = (0u64, 0u64);
-        while let Some((offset, n)) = compact_piece(&spans, pos, 3000) {
-            assert!(spans.iter().any(|&(o, l)| offset >= o && offset + n <= o + l), "{offset}+{n} left the spans");
-            pos += n;
-            seen += n;
-        }
-        assert_eq!(seen, spans_bytes(&spans));
-    }
-
-    #[test]
-    fn off_never_locks() {
-        assert_eq!(plan_lock(LockMode::Off, 1, Some((u64::MAX, u64::MAX)), &status(None, 0)), LockDecision::Off);
-        assert_eq!(LockMode::parse("require"), Some(LockMode::Require));
-        assert_eq!(LockMode::parse("nope"), None);
-    }
-
-    #[test]
-    fn already_locked_pages_count_against_the_limit() {
-        let d = plan_lock(LockMode::Try, 4 * G, Some((6 * G, 6 * G)), &status(Some(0), 3 * G));
-        assert!(matches!(d, LockDecision::Insufficient { .. }), "{d:?}");
-    }
-
-    #[test]
-    fn residency_is_read_from_the_mapping_that_starts_at_our_address() {
-        let smaps = "7f0000000000-7f0100000000 r--s 00000000 00:01 4242 /memfd:kar-archive (deleted)\nSize: 4194304 kB\nRss: 4000000 kB\nSwap: 194304 kB\nLocked: 0 kB\n";
-        let r = residency_from_smaps(smaps, 0x7f00_0000_0000, 1 << 30).unwrap();
-        assert_eq!((r.swapped_bytes, r.rss_bytes), (194_304 * 1024, 4_000_000 * 1024));
-        assert!(residency_from_smaps(smaps, 0x1000, 1).is_none());
-        assert!(residency_from_smaps(smaps, 0x7f00_0000_0000, 1 << 40).is_none(), "a smaller mapping is not ours");
-    }
-}
+mod impl_lockmode;
+#[allow(unused_imports)]
+pub use impl_lockmode::*;

@@ -1,0 +1,201 @@
+//! Moved out of the parent module by STRA-338: fn endpoint_index, fn session_tag, fn classify_error, fn class_of_status, impl ReqCtx, impl Drop_for_ReqCtx ....
+
+#[allow(unused_imports)]
+use super::*;
+
+pub fn endpoint_index(path: &str) -> usize {
+    match path {
+        "/v1/responses" => 0,
+        "/v1/chat/completions" => 1,
+        "/v1/messages" => 2,
+        _ => 3,
+    }
+}
+
+/// The session id of the log: a short digest of what the client sent, so lines of one conversation correlate and the
+/// client's own identifier (which could be a user id) is not written down.
+pub fn session_tag(headers: &HeaderMap) -> Option<String> {
+    let raw = SESSION_HEADERS
+        .iter()
+        .find_map(|name| headers.get(*name))
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())?;
+    let digest = Sha256::digest(raw.as_bytes());
+    Some(format!("s-{}", hex::encode(&digest[..5])))
+}
+
+/// A short error class and whether the message is our own wording (safe to log) rather than something that might echo input.
+pub fn classify_error(message: &str) -> (&'static str, bool) {
+    let m = message;
+    if m.starts_with("engine made no progress") {
+        ("stall", true)
+    } else if m.contains("exceeded configured execution deadline") {
+        ("deadline", true)
+    } else if m.contains("memory_pressure") {
+        ("memory_pressure", true)
+    } else if m.starts_with("engine refused the generation") {
+        ("engine_refused", true)
+    } else if m.starts_with("engine stream ended") || m.contains("without a terminal event") {
+        ("stream_ended", true)
+    } else if m.starts_with("engine did not terminate the generation") {
+        ("cancel_timeout", true)
+    } else if m.contains("worker is restarting")
+        || m.contains("not attached to the engine")
+        || m.contains("runtime restarted")
+        || m.contains("stopped before completing")
+    {
+        ("engine_lost", true)
+    } else {
+        ("other", false)
+    }
+}
+
+/// The class of a rejection by HTTP status (a request that never reached the engine).
+pub fn class_of_status(status: u16) -> &'static str {
+    match status {
+        400 | 404 | 405 | 413 | 415 | 422 => "bad_request",
+        429 => "overloaded",
+        503 => "unavailable",
+        _ => "other",
+    }
+}
+
+impl ReqCtx {
+    pub fn new(
+        id: String,
+        endpoint: usize,
+        sid: Option<String>,
+        model: Option<String>,
+        memory: Option<Arc<crate::memory_view::MemoryView>>,
+    ) -> Self {
+        Self {
+            state: Mutex::new(Live {
+                id,
+                sid,
+                endpoint,
+                stream: None,
+                model,
+                profile: std::env::var("LELEKA_PROFILE")
+                    .ok()
+                    .filter(|p| !p.is_empty()),
+                admitted: Instant::now(),
+                engine_start: None,
+                first_token: None,
+                done: None,
+                error: None,
+                http_status: None,
+                restart: false,
+                emitted: false,
+                memory,
+            }),
+        }
+    }
+
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut Live) -> T) -> Option<T> {
+        self.state.lock().ok().map(|mut s| f(&mut s))
+    }
+
+    pub fn id(&self) -> String {
+        self.with(|s| s.id.clone()).unwrap_or_default()
+    }
+
+    pub fn set_stream(&self, stream: bool) {
+        self.with(|s| s.stream = Some(stream));
+    }
+
+    pub fn set_http_status(&self, status: u16) {
+        self.with(|s| s.http_status = Some(status));
+    }
+
+    /// The worker handed the request to the engine: the queue wait ends.
+    pub fn engine_start(&self) {
+        self.with(|s| {
+            s.engine_start.get_or_insert_with(Instant::now);
+        });
+    }
+
+    pub fn first_token(&self) {
+        self.with(|s| {
+            s.first_token.get_or_insert_with(Instant::now);
+        });
+    }
+
+    pub fn done(&self, done: &Done, disconnected: bool) {
+        self.with(|s| {
+            s.done = Some(DoneInfo {
+                prompt_tokens: done.prompt_tokens,
+                cached_tokens: done.reused.unwrap_or(0),
+                output_tokens: done.generated,
+                decode_ms: done.decode_ms,
+                finish: match done.finish {
+                    Finish::Stop => "stop",
+                    Finish::Length => "length",
+                    Finish::Cancel => "cancel",
+                },
+                disconnected,
+            });
+        });
+    }
+
+    pub fn error(&self, message: &str) {
+        let (class, ours) = classify_error(message);
+        let shown = if ours {
+            leleka_obs::redact::clip(message, 160).to_owned()
+        } else {
+            format!("{} bytes", message.len())
+        };
+        self.with(|s| {
+            if s.error.is_none() {
+                s.error = Some((class, shown));
+            }
+        });
+    }
+
+    /// The engine was lost while this request was in flight.
+    pub fn engine_restarted(&self) {
+        self.with(|s| s.restart = true);
+    }
+
+    /// Write the record now (once).
+    pub fn finalize(&self) {
+        let record = self.with(|s| {
+            if s.emitted {
+                return None;
+            }
+            s.emitted = true;
+            Some(Record::from_state(s))
+        });
+        if let Some(Some(record)) = record {
+            record.publish();
+        }
+    }
+}
+
+impl Drop for ReqCtx {
+    fn drop(&mut self) {
+        let record = match self.state.get_mut() {
+            Ok(state) if !state.emitted => {
+                state.emitted = true;
+                Some(Record::from_state(state))
+            }
+            _ => None,
+        };
+        if let Some(record) = record {
+            record.publish();
+        }
+    }
+}
+
+impl std::fmt::Debug for ObsHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ObsHandle")
+    }
+}
+
+impl PartialEq for ObsHandle {
+    /// Never part of a request's identity.
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}

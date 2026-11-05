@@ -121,6 +121,9 @@ product_path() {
   gate() { if "$@"; then return 0; fi; failed+=("$*"); echo "PRODUCT STEP FAILED: $*" >&2; return 0; }
   echo "== product: coverage gate"
   gate python3 "${repo_root}/scripts/check-ci-coverage.py"
+  echo "== product: architecture gate (layers, adapter edges, size and source ratchets; STRA-338)"
+  gate python3 "${repo_root}/scripts/check_architecture_test.py"
+  gate python3 "${repo_root}/scripts/check-architecture.py"
   echo "== product: sealed PTX are byte-exact LF (a CRLF checkout makes the engine refuse to start)"
   if grep -rl --include='*.ptx' $'\r' "${repo_root}/crates/cuda-driver" >&2; then
     echo "CR found in the sealed PTX listed above: check out with core.autocrlf=false (.gitattributes marks them -text)" >&2
@@ -140,7 +143,7 @@ product_path() {
     [[ -x "${out}/${bin}${exe}" ]] || { echo "missing release binary: ${out}/${bin}${exe}" >&2; failed+=("missing release binary ${bin}"); }
   done
   echo "== product: type-check the CUDA-feature crates (nothing is executed on a GPU)"
-  gate cargo check "${manifest[@]}" --all-targets -p leleka-cuda-driver --features cuda-driver -p leleka-runtime
+  gate cargo check "${manifest[@]}" --all-targets -p leleka-cuda-driver --features cuda-driver -p leleka-runtime -p leleka-native-parity-bench
   echo "== product: tests of the crates that ship"
   # The deploy end-to-end tests read the host GPU through nvidia-smi and the default loopback ports; the stand-in makes them
   # independent of the machine (a CI host has no GPU, a workstation has a busy one). LELEKA_REAL_NVIDIA_SMI=1 keeps the real tool.
@@ -152,7 +155,7 @@ product_path() {
   local host_tests=(dry_run_prints_the_plan_and_changes_nothing a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it)
   PATH="${smi_path}" gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-deploy --features test-fakes --     --skip "${host_tests[0]}" --skip "${host_tests[1]}"
   PATH="${smi_path}" gate debt cargo test "${manifest[@]}" -p leleka-deploy --features test-fakes --test e2e -- "${host_tests[@]}"
-  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-runtime-client -p strata-control -p strata-desktop-core
+  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-runtime-client -p leleka-gateway-text -p leleka-worker-protocol -p strata-control -p strata-desktop-core
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-driver --features cuda-driver
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-runtime -p leleka-native-cpu-expert
   # the remaining default-members (CPU, iGPU and NPU runtime, formats); the strict crates and experimental-ref run in the fast path

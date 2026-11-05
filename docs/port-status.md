@@ -39,7 +39,7 @@ A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; b
 | `mtp_fetch.py` | `control-plane/src/mtp_fetch.rs` | full | O: `diff_mtp_fetch.py` and `tests/mtp_fetch.rs` against a local HTTP mirror |
 | `mtp_pack.py` (BF16 to Q2_0/Q4_0/Q8_0 experts GGUF) | `control-plane/src/mtp_pack.rs` is a structural validator of the output only | partial: validator only, producer absent | T |
 | `setup.py` RoPE and RAM/context policy | `crates/context/src/setup_policy.rs` | full for the pure policy functions | O: `setup_policy_oracle.json` |
-| `serve/frontend.py` `ChatTemplate` | `control-plane/src/prompt.rs` (minijinja 2.24.0) | full for the pinned template | O: `diff_chat_template.py` (3000 cases), `chat_golden.json` (10 cases) |
+| `serve/frontend.py` `ChatTemplate` | `crates/gateway-text/src/prompt.rs` (minijinja 2.24.0) | full for the pinned template | O: `diff_chat_template.py` (3000 cases), `chat_golden.json` (10 cases) |
 | `Service.reasoning_budget` / `Service.run` | `control-plane/src/reasoning_budget.rs`, `crates/serving-policy/src/reasoning.rs` | full as a pure loop; not wired into the live worker | O: 247 budget lookups, 400 generations of the real `Service.run` |
 | `pack_index.py`, `strata_pack.py`, `pack_layer.py`, `canonical_xcheck.py` | none | absent by decision (Q2_0/AVX-512 path only) | not applicable |
 | `setup.py` hardware probing, installer, AMD/HIP/Windows parts | none | different (`doctor.rs`, `cuda_memory.rs`, `preflight.rs`, `service_*.rs`) | T |

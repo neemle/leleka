@@ -13,6 +13,8 @@
   "leleka-deploy",
   "leleka-memory",
   "leleka-runtime-client",
+  "leleka-gateway-text",
+  "leleka-worker-protocol",
   "strata-control",
   "strata-desktop-core",
   "leleka-cuda-driver",
@@ -36,7 +38,9 @@
   "leleka-gpu-npu-worker",
   "leleka-obs"
  ],
- "typechecked": [],
+ "typechecked": [
+  "leleka-native-parity-bench"
+ ],
  "exempt": {
   "leleka-libc-shim": "Windows-only (dlopen family -> LoadLibrary for leleka-cuda-driver on Windows); it compiles to nothing on Linux, so no Linux CI step can build it. Covered by the Windows laptop runs recorded in docs/ci-audit.md."
  }

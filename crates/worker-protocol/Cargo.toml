@@ -1,0 +1,12 @@
+[package]
+name = "leleka-worker-protocol"
+version = "0.1.0"
+description = "The stdin/stdout line protocol between the gateway and an inference worker (Strata `--serve`), both ends in one crate."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

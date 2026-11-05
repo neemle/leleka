@@ -1,0 +1,54 @@
+//! Moved out of the parent module by STRA-338: fn kv_verify.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+/// Diagnostic read-back after a synchronised restore: compares the
+/// authoritative bytes (and the resident draft-ring pages), fingerprinting the
+/// authoritative payload only (FNV-1a 64). Never changes model state.
+pub fn kv_verify(
+    image: &ConversationKv,
+    layer: KvLayer,
+    st: &QsaDesc,
+    g: &ModelGeometry,
+    upto: i64,
+    index: bool,
+    mem: &mut dyn StateMemory,
+) -> ConvResult<u64> {
+    kv_validate(image, st, g, upto, index)?;
+    let mut v = Verifier {
+        mem,
+        buffer: vec![0; 65536],
+        hash: 1469598103934665603,
+        error: None,
+    };
+    for (saved, pool) in image.buffers().into_iter().zip(KvPool::ALL) {
+        if !saved.visit(0, saved.size(), |chunk, at| {
+            v.compare(region(layer, pool, false), at, chunk, true)
+        }) {
+            return Err(v.failure());
+        }
+    }
+    if st.kv_mode == 2 && image.cells > 0 {
+        let end = image.cells / image.page_size;
+        let begin = (end - st.n_slots).max(0);
+        for (saved, pool) in image.buffers().into_iter().take(4).zip(KvPool::ALL) {
+            if saved.is_empty() {
+                continue;
+            }
+            let page_bytes = saved.size() / end as usize;
+            for page in begin..end {
+                let first = page as usize * page_bytes;
+                let ring = (page % st.n_slots) as usize * page_bytes;
+                let ok = saved.visit(first, page_bytes, |chunk, at| {
+                    v.compare(region(layer, pool, true), ring + at - first, chunk, false)
+                });
+                if !ok {
+                    return Err(v.failure());
+                }
+            }
+        }
+    }
+    Ok(v.hash)
+}

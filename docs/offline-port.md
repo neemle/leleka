@@ -26,7 +26,7 @@ Two kinds of check exist for each package:
 | 6. Small packers | `crates/offline-tools` | `embd_bf16_pack.py`, `ple_fp8_pack.py`, `draft_vocab.py`, `make_profile.py` | `diff_tools.py`, `tools_oracle.json` |
 | 7. MTP | `crates/offline-tools/src/mtp_rt.rs`, `control-plane/src/mtp_fetch.rs` | `mtp_rt.py`, `mtp_fetch.py` | `diff_tools.py`; `diff_mtp_fetch.py` and `tests/mtp_fetch.rs` against a local HTTP mirror |
 | 8. RoPE / RAM policy | `crates/context` (`rope_scaling`, `context_policy` from `claude/port-rope`, plus `setup_policy.rs`) | `setup.py` | `setup_policy_oracle.json` |
-| 9. Chat template | `control-plane/src/prompt.rs` (minijinja `=2.24.0`) | `serve/frontend.py` `ChatTemplate` (jinja2) | `diff_chat_template.py` (3000 cases by default, 12000 run once; 0 failures), `chat_template_oracle.json`, all 10 `chat_golden.json` cases as unit tests |
+| 9. Chat template | `crates/gateway-text/src/prompt.rs` (minijinja `=2.24.0`) | `serve/frontend.py` `ChatTemplate` (jinja2) | `diff_chat_template.py` (3000 cases by default, 12000 run once; 0 failures), `chat_template_oracle.json`, all 10 `chat_golden.json` cases as unit tests |
 | 9. Reasoning budget | `control-plane/src/reasoning_budget.rs` | `serve/server.py` `Service.reasoning_budget` / `Service.run` | `reasoning_budget_oracle.json` (247 budget lookups, 400 generations of the real `Service.run` over a scripted engine) |
 
 ## Deliberate divergences
