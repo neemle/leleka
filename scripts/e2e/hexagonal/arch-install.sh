@@ -40,11 +40,12 @@ install_binaries() { # $1 = main or cand
   place "$rt" "$HX/dt/rt-$kind" 0555
 }
 
-# ONLY_CAND=1 replaces the candidate binaries only (the reference and the helpers stay byte for byte, so a running job is not disturbed)
+# ONLY_CAND=1 (with CAND_NAME=<name>, default cand) installs/replaces one candidate only (the reference and the helpers stay byte for byte, so a running job is not disturbed)
 if [[ "${ONLY_CAND:-0}" == 1 ]]; then
-  chmod u+w "$HX/dt" "$HX/dt/bin-cand" 2>/dev/null || true
-  chmod u+w "$HX/dt"/bin-cand/* "$HX/dt/rt-cand" 2>/dev/null || true
-  install_binaries cand
+  N=${CAND_NAME:-cand}   # CAND_NAME=c3 installs dt/bin-c3 and dt/rt-c3 beside the running candidate (jobs queued on dt/bin-cand are not disturbed)
+  chmod u+w "$HX/dt" "$HX/dt/bin-$N" 2>/dev/null || true
+  chmod u+w "$HX/dt"/bin-$N/* "$HX/dt/rt-$N" 2>/dev/null || true
+  install_binaries "$N"
 else
   chmod -R u+w "$HX" 2>/dev/null || true
   install_tools
