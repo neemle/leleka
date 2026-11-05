@@ -31,7 +31,6 @@
   "control-plane/src/request_monitor.rs": 723,
   "control-plane/src/responses.rs": 2780,
   "control-plane/src/responses/harmony_prompt.rs": 621,
-  "control-plane/src/responses/stream.rs": 755,
   "control-plane/src/responses/tests.rs": 2961,
   "control-plane/src/server_api.rs": 692,
   "control-plane/src/service_install.rs": 935,

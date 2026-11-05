@@ -1,12 +1,13 @@
 //! The line protocol the gateway speaks to an inference worker (the format of Strata's `--serve` mode).
 //!
-//! Input lines: `GEN <max_new> [temperature=<f>] [top_p=<f>] [seed=<n>] <id>,<id>,...`, `STOP` (abandon the running generation), `QUIT`.
-//! Output lines: `READY <max_context> stop` once, then per request any number of `PP <read> <total>`, `REUSED <n>`, `T <id>`, and exactly
-//! one `DONE ...` or `ERR <message>`.
+//! Input lines: `GEN <max_new> [temperature=<f>] [top_p=<f>] [seed=<n>] <id>,<id>,...`, `STOP` (abandon the running
+//! generation), `QUIT`. Output lines: `READY <max_context> stop` once, then per request any number of
+//! `PP <read> <total>`, `REUSED <n>`, `T <id>`, and exactly one `DONE ...` or `ERR <message>`.
 //!
-//! Both ends live here so they cannot drift: [`lines`] writes what a worker prints, [`events`] reads it as the gateway does, and
-//! [`command`] reads what the gateway sends a CPU worker. The gateway's richer `GEN` writer (every sampling key of the Original, golden
-//! tested against the Python server) stays in `strata-control`'s `wire.rs`; this crate holds the parts both sides share.
+//! Both ends live here so they cannot drift: [`lines`] writes what a worker prints, [`events`] reads it as the gateway
+//! does, and [`command`] reads what the gateway sends a CPU worker. The gateway's richer `GEN` writer (every sampling
+//! key of the Original, golden tested against the Python server) stays in `strata-control`'s `wire.rs`; this crate
+//! holds the parts both sides share.
 
 pub mod command;
 pub mod events;
@@ -63,7 +64,7 @@ thing"
         }
     }
 
-    /// The gateway's `READY` handshake is not an event: it is read once by the process supervisor, never by `parse_line`.
+    /// The `READY` handshake is not an event: the process supervisor reads it once, `parse_line` never does.
     #[test]
     fn ready_is_not_a_request_event() {
         assert!(parse_line(&lines::ready_line(16384)).is_err());

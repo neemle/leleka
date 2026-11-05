@@ -1,4 +1,4 @@
-//! What the gateway sends a CPU worker: `GEN`, `STOP`, `QUIT` (the subset of the Original's keys the CPU worker supports).
+//! What the gateway sends a CPU worker: `GEN`, `STOP`, `QUIT` (the subset of the Original's keys it supports).
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Generate {
