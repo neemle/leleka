@@ -55,28 +55,36 @@ fn original_serve_replay_smoke() {
     files.sort();
     let files: Vec<PathBuf> = files.into_iter().skip(number("LELEKA_REPLAY_FIRST", 0)).take(number("LELEKA_REPLAY_COUNT", usize::MAX)).collect();
     assert!(!files.is_empty(), "no captured requests selected");
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
     let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
     let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let eos = *artifact.tokenizer().special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    // LELEKA_KAR_SPARSE_EXTENTS_SHA256=<64 hex>: the descriptor is a sparse memfd (`leleka seal-exec --sparse-ple`, docs/kar-sparse-memfd.md); it is verified against the
-    // pinned digest of its extents instead of the archive's SHA-256. Unset: the full archive, as always.
-    let inherited = match env::var("LELEKA_KAR_SPARSE_EXTENTS_SHA256") {
-        Ok(text) => {
-            assert_eq!(text.len(), 64, "LELEKA_KAR_SPARSE_EXTENTS_SHA256 must be 64 hex digits");
-            let digest: [u8; 32] = std::array::from_fn(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).expect("LELEKA_KAR_SPARSE_EXTENTS_SHA256 must be hex"));
-            InheritedKarArchive::open_sparse(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"), digest).expect("sparse inherited KAR admission failed")
-        }
-        Err(_) => InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed"),
+    // LELEKA_REPLAY_GGUF_PLE=1 (quality / speed study of `kar_source: none`, docs/experiments/kar-off-ab-5090.md): no KAR archive at all, the per-layer
+    // n-gram (PLE) rows are read from the GGUF shard by the native reader (the binding of the `qwen4exp-native-mtp-v1` load). Unset: the inherited KAR descriptor, as always.
+    let gguf_ple = env::var("LELEKA_REPLAY_GGUF_PLE").is_ok_and(|v| v == "1");
+    let mut binding = if gguf_ple {
+        ModelBinding::from_artifact_with_pinned_mtp(artifact, &required_path("LELEKA_STRA169_MTP_PACK"), &required_path("LELEKA_STRA169_MTP_STAGING"))
+            .expect("pinned GGUF-PLE+MTP binding failed")
+    } else {
+        let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+        // LELEKA_KAR_SPARSE_EXTENTS_SHA256=<64 hex>: the descriptor is a sparse memfd (`leleka seal-exec --sparse-ple`, docs/kar-sparse-memfd.md); it is verified against the
+        // pinned digest of its extents instead of the archive's SHA-256. Unset: the full archive, as always.
+        let inherited = match env::var("LELEKA_KAR_SPARSE_EXTENTS_SHA256") {
+            Ok(text) => {
+                assert_eq!(text.len(), 64, "LELEKA_KAR_SPARSE_EXTENTS_SHA256 must be 64 hex digits");
+                let digest: [u8; 32] = std::array::from_fn(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).expect("LELEKA_KAR_SPARSE_EXTENTS_SHA256 must be hex"));
+                InheritedKarArchive::open_sparse(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"), digest).expect("sparse inherited KAR admission failed")
+            }
+            Err(_) => InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed"),
+        };
+        ModelBinding::from_artifact_with_inherited_kar_mtp(
+            artifact,
+            &inherited,
+            &required_path("LELEKA_STRA169_MTP_PACK"),
+            &required_path("LELEKA_STRA169_MTP_STAGING"),
+        )
+        .expect("actual pinned KAR+MTP binding failed")
     };
-    let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
-        artifact,
-        &inherited,
-        &required_path("LELEKA_STRA169_MTP_PACK"),
-        &required_path("LELEKA_STRA169_MTP_STAGING"),
-    )
-    .expect("actual pinned KAR+MTP binding failed");
     binding.load_resident_expert_source().expect("resident expert source load failed");
     if let Some(report) = leleka_model_format::huge_pages::settle() {
         eprintln!("{report}");
