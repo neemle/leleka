@@ -13,6 +13,7 @@
   "leleka-deploy",
   "leleka-memory",
   "leleka-runtime-client",
+  "leleka-gateway-text",
   "strata-control",
   "strata-desktop-core",
   "leleka-cuda-driver",

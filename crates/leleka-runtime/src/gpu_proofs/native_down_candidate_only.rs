@@ -10,7 +10,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
 };
 // EXACT existing daemon pure renderer, Effort::None. No hand-built ChatML.
-#[path = "../../../../control-plane/src/prompt.rs"]
+#[path = "../../../../crates/gateway-text/src/prompt.rs"]
 #[allow(dead_code)]
 mod public_renderer;
 const ARTIFACT_CAP: usize = 16 * 1024 * 1024;
@@ -535,13 +535,13 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     save(
         &root,
         "BASELINE-ADMISSION.json",
-        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
+        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
     );
     save(&root, "PUBLIC-REQUEST.json", &canonical);
     save(
         &root,
         "FRAME.json",
-        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
+        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
     let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
         .expect("inherited sealed KAR failed");
@@ -870,13 +870,13 @@ fn pinned_five_public_cases_one_loaded_owner() {
     save(
         &root,
         "BASELINE-ADMISSION.json",
-        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
+        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
     );
     save(&root, "PUBLIC-REQUEST.json", &canonical);
     save(
         &root,
         "FRAME.json",
-        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
+        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
     let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
         .expect("inherited sealed KAR failed");
@@ -1146,13 +1146,13 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
     save(
         &root,
         "BASELINE-ADMISSION.json",
-        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
+        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
     );
     save(&root, "PUBLIC-REQUEST.json", &canonical);
     save(
         &root,
         "FRAME.json",
-        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
+        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
     let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
         .expect("inherited sealed KAR failed");
@@ -1424,13 +1424,13 @@ fn pinned_five_public_cases_resident_owners() {
     save(
         &root,
         "BASELINE-ADMISSION.json",
-        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
+        &json!({"baseline_sha256":BASELINE_SHA,"retained_run":"24993ad2-9c7c-4a90-bfac-3e6e0b5685c1","retained_source_sha256":"ea8b6183c4f9bb5851054f908913d87b06c896c6408e8b737b97da77e3aba7e1","actual_baseline_phase":"warm","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_ids_match":true,"context_tokens":262144,"temperature_milli":0,"max_output_tokens":CAP,"historical_timing_used":false,"baseline_campaign_succeeded":false}),
     );
     save(&root, "PUBLIC-REQUEST.json", &canonical);
     save(
         &root,
         "FRAME.json",
-        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
+        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
     let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
         .expect("inherited sealed KAR failed");

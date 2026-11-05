@@ -1320,6 +1320,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-gateway-text"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "minijinja",
+ "minijinja-contrib",
+ "regex",
+ "regex-syntax",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "leleka-gguf"
 version = "0.1.0"
 
@@ -2774,6 +2788,7 @@ dependencies = [
  "http-body-util",
  "jsonschema",
  "leleka-backend-api",
+ "leleka-gateway-text",
  "leleka-gguf",
  "leleka-harmony",
  "leleka-kar-codec",
@@ -2812,6 +2827,7 @@ dependencies = [
  "hex",
  "jsonschema",
  "leleka-backend-api",
+ "leleka-gateway-text",
  "leleka-obs",
  "leleka-runtime",
  "leleka-runtime-client",

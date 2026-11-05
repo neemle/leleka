@@ -14,17 +14,11 @@ pub mod runtime_rpc;
 mod runtime_sampling;
 pub mod runtime_tool_response;
 pub mod runtime_tools;
-// Reuse the verified pure Rust template; no control-plane crate/C bridge link.
-#[path = "../../control-plane/src/prompt.rs"]
-#[allow(dead_code)]
-// Native text and experimental daemon tools use Effort::None.
-mod runtime_prompt;
-#[path = "../../control-plane/src/response_tools.rs"]
-#[allow(dead_code)]
-mod runtime_tool_catalog;
-#[path = "../../control-plane/src/tool_output.rs"]
-#[allow(dead_code)]
-mod runtime_tool_parser;
+// The verified pure Rust template, tool catalog and tool-call parser come from the leaf crate shared with the gateway (no control-plane
+// crate or C bridge link, and no second compile of the same files). Native text and experimental daemon tools use Effort::None.
+use leleka_gateway_text::prompt as runtime_prompt;
+use leleka_gateway_text::response_tools as runtime_tool_catalog;
+use leleka_gateway_text::tool_output as runtime_tool_parser;
 
 mod operation_journal;
 

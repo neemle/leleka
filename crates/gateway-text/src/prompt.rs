@@ -31,7 +31,7 @@ use serde::{
 use serde_json::Value as Plain;
 
 /// The pinned chat template, embedded at build time.
-pub const PINNED_TEMPLATE: &str = include_str!("../../engine/strata/serve/chat_template.jinja");
+pub const PINNED_TEMPLATE: &str = include_str!("../../../engine/strata/serve/chat_template.jinja");
 
 // ---------------------------------------------------------------------------------------------------------------
 // ordered JSON
@@ -898,7 +898,10 @@ mod tests {
     }
 
     fn golden() -> Vec<Case> {
-        serde_json::from_str(include_str!("../../engine/strata/serve/chat_golden.json")).unwrap()
+        serde_json::from_str(include_str!(
+            "../../../engine/strata/serve/chat_golden.json"
+        ))
+        .unwrap()
     }
 
     /// All ten cases of `serve/chat_golden.json`, straight through the Jinja template: system merging, tool

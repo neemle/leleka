@@ -73,7 +73,7 @@ pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
         requests.push((req, ids));
     }
     assert_eq!(requests.len(), CASE_IDS.len());
-    let renderer = sha(include_bytes!("../../../../control-plane/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
     let mut entries = Vec::new();
     // Check all five genuine products BEFORE writing the first frame. The
     // frozen consumer later independently re-tokenizes every frame again.

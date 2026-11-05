@@ -11,7 +11,7 @@ use std::{
 // EXACT existing daemon pure renderer, Effort::None. No hand-built ChatML.
 #[path = "long_public_preflight/long_public_request.rs"]
 mod long_public_preflight;
-#[path = "../../../../control-plane/src/prompt.rs"]
+#[path = "../../../../crates/gateway-text/src/prompt.rs"]
 #[allow(dead_code)]
 mod public_renderer;
 const ARTIFACT_CAP: usize = 16 * 1024 * 1024;
@@ -377,7 +377,7 @@ fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
     save(
         &root,
         "FRAME.json",
-        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../control-plane/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
+        &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
     let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
         .expect("inherited sealed KAR failed");
