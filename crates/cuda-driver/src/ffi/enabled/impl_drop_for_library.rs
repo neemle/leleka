@@ -1,0 +1,22 @@
+//! Moved out of the parent module by STRA-338: impl Drop_for_Library, fn check.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        // SAFETY: this is the successful dlopen handle, owned exactly once.
+        // All loaded functions live in Api alongside this Library. Driver
+        // owner borrows retain Api through all resource operations/cleanup.
+        unsafe {
+            libc::dlclose(self.0);
+        }
+    }
+}
+pub(super) fn check(operation: &'static str, code: CuResult) -> Result<()> {
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(Error::Driver { operation, code })
+    }
+}
