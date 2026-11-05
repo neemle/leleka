@@ -35,7 +35,19 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             configured_budget: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
             shed: false,
             note: None,
+            clock: Stopwatch::start(AnyClock::System),
         }
+    }
+
+    /// The same cache on another clock: the retention scale and the phase timers follow it from now on.
+    pub(in super::super::super) fn with_clock(mut self, clock: AnyClock) -> Self {
+        self.clock = Stopwatch::start(clock);
+        self
+    }
+
+    /// Milliseconds since this cache was built, on its clock (the store's wall-time scale for session retention).
+    pub(in super::super::super) fn wall_ms(&self) -> u64 {
+        self.clock.elapsed_ms()
     }
 
     /// Apply the memory governor's shed directive (`Governor::directive`): `Some(bytes)` evicts down to that budget (lowest
@@ -146,12 +158,12 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             self.req = None;
             return Ok(None);
         }
-        self.store.tick_at(prompt.len(), wall_ms());
+        self.store.tick_at(prompt.len(), self.wall_ms());
         let limit = prompt.len().saturating_sub(1);
         self.req = Some(Req { limit, last_grid: limit / g * g });
-        let lookup = Instant::now();
+        let lookup = self.clock.now();
         let found = self.store.longest_match(prompt, limit);
-        let match_us = lookup.elapsed().as_secs_f64() * 1e6;
+        let match_us = self.clock.since(lookup).as_secs_f64() * 1e6;
         let Some(hit) = found else {
             self.store.record_miss();
             self.last_match_us = match_us;
@@ -170,7 +182,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let branch = self.store.is_branch_point(hit.key);
         let common = common_full.min(hit.tokens);
         let copy = common < hit.tokens;
-        let started = Instant::now();
+        let started = self.clock.now();
         let full = hit.tokens / g;
         let first_block = (common / g).min(full);
         let mut blocks = if copy { self.store.blocks_from(hit.key, first_block).ok_or(Error::IdentityMismatch)? } else { Vec::new() };
@@ -184,10 +196,10 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         // the import overwrites every cell from the first named block on
         self.live.truncate(if blocks.is_empty() { common } else { first_block * g });
         device.import(state, &blocks)?;
-        let imported_ms = started.elapsed().as_secs_f64() * 1e3;
+        let imported_ms = self.clock.since(started).as_secs_f64() * 1e3;
         device.restore_draft(state, hit.tokens)?;
         let copied_tokens: usize = blocks.iter().map(|(j, _)| if *j < full { g } else { hit.tokens - full * g }).sum();
-        let import_ms = started.elapsed().as_secs_f64() * 1e3;
+        let import_ms = self.clock.since(started).as_secs_f64() * 1e3;
         self.last_import_split = (imported_ms, import_ms - imported_ms);
         self.live.clear();
         self.live.extend_from_slice(&prompt[..hit.tokens]);

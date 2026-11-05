@@ -6,6 +6,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 
 fn measured() -> Measured {
     Measured {
+        at: Instant::now(),
         now_ms: 1,
         uptime_s: 5,
         gpu: Some(GpuSample { index: 0, util_pct: 91, mem_util_pct: 40, vram_used_mib: 30000, vram_total_mib: 32607, power_w: Some(480.0), sm_clock_mhz: Some(2900), temp_c: Some(61), name: Some("NVIDIA GeForce RTX 5090".into()), ..Default::default() }),
@@ -175,4 +176,23 @@ fn an_empty_state_renders_nulls_not_zeros_for_unmeasured_rates() {
     assert!(doc["throughput"]["decode_tok_s_last"].is_null());
     assert!(doc["cache"]["hit_ratio"].is_null());
     assert!(doc["context"]["used_pct"].is_null());
+}
+
+#[test]
+fn the_in_flight_clocks_follow_the_instants_the_caller_read() {
+    let _serial = lock(&SERIAL);
+    *lock(&STATE) = None;
+    let clock = leleka_obs::time::ManualClock::new();
+    request_started_at(5_000, clock.now());
+    clock.advance_ms(2000);
+    tokens_delivered_at(3, clock.now());
+    clock.advance_ms(1000);
+    tokens_delivered_at(10, clock.now());
+    clock.advance_ms(2000);
+    let tick = Measured { at: clock.now(), ..measured() };
+    let doc: serde_json::Value = serde_json::from_str(&render_now(&tick)).unwrap();
+    assert_eq!(doc["request"]["elapsed_s"], 5.0);
+    // 13 tokens since the first delivery, 3 s after it
+    assert_eq!(doc["throughput"]["decode_tok_s_live"], 4.3);
+    *lock(&STATE) = None;
 }

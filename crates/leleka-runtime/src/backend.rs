@@ -37,6 +37,7 @@ use leleka_backend_api::{
     ModelDescriptor, RecentIds, RuntimeConfig, SupportedModelTuple, Usage,
 };
 use leleka_cuda_driver::Driver;
+use leleka_obs::time::{Clock, SystemClock};
 use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
 use leleka_tokenizer::Tokenizer;
 pub use measurement::{
@@ -117,6 +118,8 @@ use utf8::*;
 mod errors;
 use errors::*;
 
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod tests;
 

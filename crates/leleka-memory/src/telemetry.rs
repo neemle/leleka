@@ -9,6 +9,7 @@ use crate::{
     host::{ProcSource, RealProc},
     procfs,
 };
+use leleka_obs::time::{Clock, SystemClock};
 use serde::Serialize;
 use std::{
     sync::{
@@ -252,6 +253,8 @@ struct Document {
 
 /// Everything the sampler measured this tick.
 pub struct Measured {
+    /// The monotonic reading this tick was taken at; the request clocks of the document are measured against it.
+    pub at: Instant,
     pub now_ms: u64,
     pub uptime_s: u64,
     pub gpu: Option<GpuSample>,

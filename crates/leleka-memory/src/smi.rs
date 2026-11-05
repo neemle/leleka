@@ -7,6 +7,7 @@
 //! [`RUN_LIMIT`]. The parser is a pure function over the CSV text and is unit-tested on real output samples, including
 //! the `[N/A]` and `[Not Supported]` placeholders.
 use crate::telemetry::GpuSample;
+use leleka_obs::time::{Clock, SystemClock};
 use std::{
     io::Read,
     process::{Command, Stdio},
@@ -116,18 +117,27 @@ pub fn probe(index: u32) -> Option<Box<dyn Fn() -> Option<GpuSample> + Send + Sy
 
 /// [`probe`] over a given binary.
 pub fn probe_with(binary: std::path::PathBuf, index: u32) -> Box<dyn Fn() -> Option<GpuSample> + Send + Sync> {
+    Box::new(probe_with_clock(binary, index, SystemClock))
+}
+
+/// [`probe_with`] whose rate limit is judged on `clock`.
+pub fn probe_with_clock(
+    binary: std::path::PathBuf,
+    index: u32,
+    clock: impl Clock + Send + Sync + 'static,
+) -> impl Fn() -> Option<GpuSample> + Send + Sync {
     let last: Mutex<Option<(Instant, Option<GpuSample>)>> = Mutex::new(None);
-    Box::new(move || {
+    move || {
         let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some((at, sample)) = last.as_ref()
-            && at.elapsed() < MIN_INTERVAL
+            && clock.since(*at) < MIN_INTERVAL
         {
             return sample.clone();
         }
         let sample = query(&binary, index);
-        *last = Some((Instant::now(), sample.clone()));
+        *last = Some((clock.now(), sample.clone()));
         sample
-    })
+    }
 }
 
 #[cfg(test)]
@@ -223,6 +233,32 @@ mod tests {
         std::fs::write(&failing, "#!/bin/sh\nexit 9\n").unwrap();
         std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(query(&failing, 0), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn the_probe_asks_again_only_after_the_clock_passes_the_interval() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("leleka-smi-clock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let counter = dir.join("calls");
+        let script = dir.join("nvidia-smi");
+        let body = format!("#!/bin/sh
+echo x >> {}
+echo '0, 55, 20, 2048, 8192, 75.5, 1800, 50, Test GPU'
+", counter.display());
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let clock = leleka_obs::time::ManualClock::new();
+        let probe = probe_with_clock(script, 0, clock.clone());
+        let runs = || std::fs::read_to_string(&counter).map_or(0, |text| text.lines().count());
+        assert!(probe().is_some());
+        clock.advance(MIN_INTERVAL - Duration::from_millis(1));
+        assert!(probe().is_some());
+        assert_eq!(runs(), 1, "inside the interval the last answer is reused");
+        clock.advance_ms(1);
+        assert!(probe().is_some());
+        assert_eq!(runs(), 2, "at the interval the device is asked again");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

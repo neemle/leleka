@@ -3,7 +3,7 @@
 use super::*;
 use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
 
-const G: usize = 256;
+pub(super) const G: usize = 256;
 
 /// A payload with a size.
 struct Bytes(usize);
@@ -13,7 +13,7 @@ impl ByteSize for Bytes {
     }
 }
 /// The state a fake device parks: where the session stood, and a digest of the tokens it had read.
-struct State {
+pub(super) struct State {
     position: u64,
     digest: u64,
 }
@@ -22,7 +22,7 @@ impl ByteSize for State {
         100
     }
 }
-struct Block {
+pub(super) struct Block {
     cells: Vec<i32>,
 }
 impl ByteSize for Block {
@@ -33,7 +33,7 @@ impl ByteSize for Block {
 
 /// A device whose positional buffer is a token per cell and whose recurrent state is a digest of every token
 /// read in order, so a restore that mixes up cells or states is visible as soon as it is used.
-struct Fake {
+pub(super) struct Fake {
     cells: Vec<i32>,
     position: u64,
     digest: u64,
@@ -42,7 +42,7 @@ struct Fake {
     available: Option<u64>,
 }
 impl Fake {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { cells: vec![-1; 1 << 16], position: 0, digest: 0, log: Vec::new(), fail_import: false, available: Some(1 << 40) }
     }
     fn read(&mut self, tokens: &[i32], first: usize) {
@@ -95,7 +95,7 @@ impl PrefixDevice for Fake {
     }
 }
 
-fn cfg() -> PrefixConfig {
+pub(super) fn cfg() -> PrefixConfig {
     PrefixConfig { block_tokens: G, ..PrefixConfig::auto() }
 }
 fn serve() -> PrefixServe<State, Block> {
@@ -104,7 +104,7 @@ fn serve() -> PrefixServe<State, Block> {
 
 /// One request against the fake: begin, read the plan's chunks on the grid, finish. Returns (start, digest the
 /// session holds at the end of the prefill = a function of all tokens read).
-fn request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], stop_after_chunks: Option<usize>) -> (Option<Start>, u64) {
+pub(super) fn request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], stop_after_chunks: Option<usize>) -> (Option<Start>, u64) {
     let start = s.begin(d, prompt).unwrap();
     let resume = match &start {
         Some(st) => st.resume,

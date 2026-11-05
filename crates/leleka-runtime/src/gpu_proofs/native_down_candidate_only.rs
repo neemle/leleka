@@ -222,7 +222,7 @@ impl Inputs<'_, '_, '_> {
                 shared: &self.shared,
                 context_tokens: 262144,
                 eos: self.eos,
-                mtp: true,
+                mtp: true, clock: SystemClock,
             },
             ids,
             req.max_output_tokens,
@@ -241,7 +241,7 @@ impl Inputs<'_, '_, '_> {
                     },
                 };
                 let diagnostic = format!("{terminal:?}");
-                let published = emit_terminal(&sink, terminal.clone()).is_ok();
+                let published = emit_terminal(&sink, terminal.clone(), &SystemClock).is_ok();
                 drop(sink);
                 let joined = drain.join();
                 let consumer_failed = joined.is_err();
@@ -262,7 +262,7 @@ impl Inputs<'_, '_, '_> {
             reason: reason.clone(),
             usage: usage.clone(),
         };
-        let published = emit_terminal(&sink, terminal.clone()).is_ok();
+        let published = emit_terminal(&sink, terminal.clone(), &SystemClock).is_ok();
         drop(sink);
         let (text, seen_usage, seen_terminal, first_text_at) =
             drain.join().expect("actual pair consumer failed");

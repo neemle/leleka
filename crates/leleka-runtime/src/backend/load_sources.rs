@@ -25,7 +25,7 @@ pub(super) fn open_sources(
     let parallel_sources = !flags.resident_owners && !flags.streamed_spill;
     let archive_wanted = kar_mtp_requested(requested);
     let mut prefetched =
-        parallel_sources.then(|| verify_sources_parallel(env.config, archive_wanted));
+        parallel_sources.then(|| verify_sources_parallel(env.config, archive_wanted, &env.clock));
     let (shard0, capture) =
         open_shard0(env.config, prefetched.as_mut(), flags).map_err(shard0_refusal)?;
     crate::load_clock::lap("shard0_result");

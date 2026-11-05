@@ -29,9 +29,14 @@ pub fn set_context_max(tokens: u64) {
 
 /// A request entered the engine with `prompt_tokens` in its prompt (the cache hit is known when it finishes; the figures of the last finished request stay until then).
 pub fn request_started(prompt_tokens: u64) {
+    request_started_at(prompt_tokens, SystemClock.now());
+}
+
+/// [`request_started`] with the instant the request entered the engine, read by the caller from its own clock.
+pub fn request_started_at(prompt_tokens: u64, at: Instant) {
     with_state(|s| {
         s.phase = Phase::Prefill;
-        s.started = Some(Instant::now());
+        s.started = Some(at);
         s.first_token = None;
         s.produced_now = 0;
         s.prompt_now = prompt_tokens;
@@ -41,9 +46,14 @@ pub fn request_started(prompt_tokens: u64) {
 
 /// Tokens were delivered: the first delivery ends the prefill phase.
 pub fn tokens_delivered(count: u64) {
+    tokens_delivered_at(count, SystemClock.now());
+}
+
+/// [`tokens_delivered`] with the instant of the delivery, read by the caller from its own clock.
+pub fn tokens_delivered_at(count: u64, at: Instant) {
     with_state(|s| {
         if s.first_token.is_none() {
-            s.first_token = Some(Instant::now());
+            s.first_token = Some(at);
             s.phase = Phase::Decode;
         }
         s.produced_now += count;

@@ -5,6 +5,7 @@
 //! registered with the inventory (cuBLAS workspaces, graphs, the CUDA context) show up here.
 
 use crate::host::{HostFacts, ProcSource};
+use leleka_obs::time::{AnyClock, Clock};
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -76,20 +77,25 @@ pub struct OpenStage {
 #[derive(Debug, Default)]
 pub struct Ledger {
     stages: Mutex<Vec<Stage>>,
+    clock: AnyClock,
 }
 
 impl Ledger {
     pub fn new() -> Self {
         Self::default()
     }
+    /// A ledger that times its stages on `clock`.
+    pub fn with_clock(clock: AnyClock) -> Self {
+        Self { stages: Mutex::default(), clock }
+    }
     pub fn begin(&self, name: &str, src: &dyn ProcSource, device: Option<DeviceSample>) -> OpenStage {
-        OpenStage { name: name.to_owned(), started: Instant::now(), host: HostSample::take(src), device }
+        OpenStage { name: name.to_owned(), started: self.clock.now(), host: HostSample::take(src), device }
     }
     pub fn end(&self, open: OpenStage, src: &dyn ProcSource, device: Option<DeviceSample>) -> Stage {
         let after = HostSample::take(src);
         let stage = Stage {
             name: open.name,
-            millis: open.started.elapsed().as_secs_f64() * 1e3,
+            millis: self.clock.since(open.started).as_secs_f64() * 1e3,
             rss: delta(after.rss, open.host.rss),
             pinned: delta(after.pinned, open.host.pinned),
             shmem: delta(after.shmem, open.host.shmem),

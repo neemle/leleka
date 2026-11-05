@@ -69,7 +69,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let tier = &self.config.expert_tier;
         let (max, keep, usage) = (tier.seed_swaps, tier.seed_keep, tier.seed_usage);
         let Some(cache) = self.expert_cache.as_mut() else { return Ok(()) };
-        let started = Instant::now();
+        let started = self.config.clock.now();
         let max_rows = tier.seed_max_rows;
         if max_rows > 0 {
             let rows = original_serve_seed::summarize(counts, &[]).rows;
@@ -81,11 +81,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
         }
         let swaps = original_serve_seed::plan(counts, cache, max, keep);
-        let planned = started.elapsed();
+        let planned = self.config.clock.since(started);
         let mut report = original_serve_seed::summarize(counts, &swaps);
         original_serve_seed::queue_swaps(self.binding, &self.moe, cache, &mut self.pool, &mut self.residency.spans, &swaps)?;
         report.plan_ms = planned.as_secs_f64() * 1e3;
-        report.queue_ms = (started.elapsed() - planned).as_secs_f64() * 1e3;
+        report.queue_ms = (self.config.clock.since(started) - planned).as_secs_f64() * 1e3;
         self.residency.add_usage(counts, usage);
         if crate::settings::process().diagnostics.seed_trace {
             eprintln!(

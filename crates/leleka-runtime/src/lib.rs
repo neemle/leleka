@@ -19,6 +19,7 @@ macro_rules! bringup_trace {
 }
 pub(crate) use bringup_trace;
 
+pub(crate) mod idle_sweep;
 pub(crate) mod load_clock;
 pub(crate) mod settings;
 pub mod backend;

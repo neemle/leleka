@@ -1,23 +1,23 @@
 //! The MTP speculative generation loop.
 use super::*;
 
-pub(super) fn generate_mtp(
-    run: Generation<'_, '_, '_>,
+pub(super) fn generate_mtp<C: Clock>(
+    run: Generation<'_, '_, '_, C>,
     prompt: &[u32],
     max: u32,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
     generate_mtp_resume(run, prompt, max, None, &mut None)
 }
 
-pub(super) fn generate_mtp_resume(
-    mut run: Generation<'_, '_, '_>,
+pub(super) fn generate_mtp_resume<C: Clock>(
+    mut run: Generation<'_, '_, '_, C>,
     prompt: &[u32],
     max: u32,
     resume: Option<MtpContinuation>,
     publish: &mut Option<MtpContinuation>,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
     *publish = None;
-    let start = Instant::now();
+    let start = run.clock.now();
     let (mut decoder, mut latest, reused, mut committed) = match resume {
         Some(old) => {
             if !append_compatible(&old.tokens, prompt) {
@@ -81,7 +81,7 @@ pub(super) fn generate_mtp_resume(
     let adaptive_prefill = false;
     let mut position = reused;
     while position < prompt.len() {
-        if start.elapsed() > GENERATION_TIMEOUT {
+        if run.clock.since(start) > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
         let mut end = position
@@ -119,7 +119,7 @@ pub(super) fn generate_mtp_resume(
     let mut utf8 = Utf8Pending::default();
     let mut count = 0_u64;
     let reason = loop {
-        if start.elapsed() > GENERATION_TIMEOUT {
+        if run.clock.since(start) > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
         if run.cancelled() {
@@ -177,11 +177,11 @@ pub(super) fn generate_mtp_resume(
                     cancel.load(Ordering::Acquire)
                         || shared.shutdown.load(Ordering::Acquire)
                         || sink.is_closed()
-                        || start.elapsed() > GENERATION_TIMEOUT
+                        || run.clock.since(start) > GENERATION_TIMEOUT
                 },
             )
             .map_err(|e| match e {
-                MtpWindowError::Cancelled if start.elapsed() > GENERATION_TIMEOUT => {
+                MtpWindowError::Cancelled if run.clock.since(start) > GENERATION_TIMEOUT => {
                     GenerationFailure::Backend(unavailable("generation deadline exceeded"))
                 }
                 MtpWindowError::Cancelled => GenerationFailure::Cancelled,

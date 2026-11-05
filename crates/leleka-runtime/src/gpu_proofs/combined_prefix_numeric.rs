@@ -119,7 +119,7 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
             shared: &self.shared,
             context_tokens: 128,
             eos: self.eos,
-            mtp: true,
+            mtp: true, clock: SystemClock,
         };
         let vocabulary = Dimension::new(248320).expect("reference vocabulary refused");
         let mut decoder = MtpDecoder::new(self.binding).expect("reference draft refused");
@@ -183,7 +183,7 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
                 shared: &self.shared,
                 context_tokens: 128,
                 eos: self.eos,
-                mtp: true,
+                mtp: true, clock: SystemClock,
             },
             prompt,
             1,

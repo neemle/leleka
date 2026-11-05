@@ -26,9 +26,9 @@ limits except the one line named first. What was moved verbatim in S5a and is st
 | `config.rs` | the `*_EXECUTION` identity strings are single lines of 120 to 200 columns | string continuation, with the golden digest test as the guard |
 
 Process-wide state and reads that the policy file `architecture.json` counts and that this directory still holds:
-`RECONFIGURING`, `INSTANCE` and `GPU_ORDINAL` (process globals, S14), `Instant::now()` in `generate*.rs`, `utf8.rs` and
-`sources.rs` (Clock, S14), and the `Box<dyn Backend>` returned by the factories (startup composition only). The
-environment reads that were here (`LELEKA_ORIGINAL_SERVE_GGUF_PLE`, `LELEKA_PUBLIC_EVALUATION`) now read `Settings`
+`RECONFIGURING` and `INSTANCE` (process atomics that `config.rs` still owns, see S14 below), and the
+`Box<dyn Backend>` returned by the factories (startup composition only). The `Instant::now()` sites of `generate*.rs`,
+`utf8.rs`, `sources.rs` and `GPU_ORDINAL` moved in S14. The environment reads that were here (`LELEKA_ORIGINAL_SERVE_GGUF_PLE`, `LELEKA_PUBLIC_EVALUATION`) now read `Settings`
 (S13, below).
 
 `qwen_forward/moe_weight_cache.rs` gained three `pub(crate) use` lines (`AdaptiveWitness`, `LearnedMainWitness`,
@@ -90,3 +90,62 @@ Functions this step touched that were already over the limits (a few lines chang
 `spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots`, and three lines of 144 to 173 columns that
 were already there (`impl_default_for_ttftmarks.rs` header, `impl_originalservestack_2.rs` arm lines,
 `backend_original_serve.rs` capture call).
+
+## Clock and MemoryPressure (STRA-338 S14)
+
+**Clock** (`leleka_obs::time`, `time/clock.rs`): `trait Clock { fn now(&self) -> Instant; fn since(&self, earlier: Instant) -> Duration }`
+with `SystemClock` (zero-sized, the only production `Instant::now()` of the port), `ManualClock` (shared timeline,
+`advance`, and `ticking(step)` which moves after every reading so a polling loop with a deadline ends in a known number
+of rounds), `AnyClock` (an enum of the two, for the owner that cannot be generic) and `Stopwatch<C>` (a clock plus its
+start: "milliseconds since"). The reading stays a plain `Instant`, so values from either clock are stored and compared
+as before. Rule: a clock is read at coarse points (a request, a tile, a decision, a sampling tick); hot loops compare
+against the reading taken at their start (`run.clock.since(start)` is a statically dispatched call on a generic `C`
+that is `SystemClock` in production).
+
+Where it is injected:
+
+| Place | How |
+| --- | --- |
+| `Generation<C = SystemClock>` (`generate.rs`, `generate_mtp.rs`) | the request start and the per-step deadline checks; `LoadEnv::clock` hands `SystemClock` to `build_run` |
+| `emit_terminal`, `emit_event` (`utf8.rs`; the second one replaces two identical copies in `generate.rs` and the Original serve loop) | the 30 s backpressure limit |
+| `verify_sources_parallel` | one reading per phase, passed to `load_clock::span` |
+| `measurement::Recorder<C = SystemClock>` | prefill and decode durations of an observed request |
+| Original serve loop (`backend_original_serve.rs`, `Run::clock`) | request deadline, telemetry instants, reconfigure duration, `idle_sweep::IdleSweep` (the 15 s housekeeping cadence, its own tested type) |
+| `StackConfig::clock: AnyClock` | TTFT marks, the seed plan timers, the prefix device phase timers, and the clock of `PrefixServe` |
+| `PrefixServe::with_clock` (a `Stopwatch<AnyClock>`) | the retention scale (`wall_ms`, now milliseconds since the cache was built instead of a process `OnceLock<Instant>`: only differences are used) and the lookup, import and park timers |
+| leleka-memory: `Governor::with_parts`, `Ledger::with_clock`, `telemetry::start_with_clock`, `request_started_at`/`tokens_delivered_at`, `smi::probe_with_clock` | uptime and shed cadence, stage timing, the sampler tick, the in-flight request clocks (the old entry points call the same code with `SystemClock`) |
+
+Still on `std::time::Instant` on purpose: the per-window and per-miss timers of the CPU expert pool, lookahead,
+residency lag and the verify engine, the prefill/GDN profile spans, `owner_wall_profile` (diagnostics inside the
+decode loop, one reading per kernel or per miss: a clock parameter there is the engine-core step, S19); `load_clock.rs`
+(a process-wide lap printer behind a `Mutex`); `DBG_T0` (debug trace epoch); `open_tier_fn` (one startup log line);
+`smi::query` (a subprocess wait loop, real I/O). The gateway and control-plane crates keep their own sites for the
+gateway track.
+
+**MemoryPressure** (`leleka_memory::pressure_port`): `trait MemoryPressure: ProcSource + Send + Sync { fn facts(&self) -> HostFacts }`.
+`ProcPressure<S: ProcSource>` is the production adapter (`/proc` and `/sys` on Linux, the Win32 text renderings of
+`winproc.rs` on Windows, parsed by `HostFacts::probe` exactly as before); `ScriptedPressure` hands out one scripted
+reading per probe, the last one repeating (`available_mib(&[..])`). The governor reads the host only through it
+(`probe`, `available_now`, the sample, the lock allowance and the heal check); it is also a `ProcSource` because the
+residency guard and the census still read single files (`smaps`). `Governor::new(cfg, Arc<dyn ProcSource>)` keeps its
+signature; `with_pressure` and `with_parts(cfg, pressure, AnyClock)` are the composition points. Tests drive rising,
+falling and flapping pressure, the once-a-second shed step, the stale-sampler fallback and the admission decisions
+without a sleep (`governor/pressure_tests.rs`).
+
+Process globals: `GPU_ORDINAL` is gone (the ordinal travels in `Run`, the value it always had), and the retention
+`OnceLock<Instant>` with it. Left, and why: `RECONFIGURING` (one flag for every backend of the process; moving it into
+`Shared` would make concurrent backends independent, which is a behaviour change for a process that hosts two),
+`INSTANCE` (the owner id counter that `spawn_backend_configured` draws from; it needs a spawner object that the callers
+do not have), `Governor::global()` (about twenty calls in the runtime; they need a memory handle on the stack, the
+conversation manager and the prefix cache, the same S19 move as `settings::process()`), `serving_cells()` (30 reads of
+one validated constant), the two `std::cell::OnceCell` fields (per-instance lazy cells that the pattern also matches),
+`NO_TRIM_FILE`, `heap::OFF` and `TUNING` (environment caches that belong to the Settings follow-up).
+
+Ratchets (totals over the workspace): `instant-now` 242 -> 209 (leleka-runtime 42 -> 17, leleka-memory 12 -> 1,
+leleka-obs 0 -> 3 for the three adapters), `process-global` 267 -> 265, `dyn-trait` 215 -> 215. Functions this step
+touched that were already over the limits and are not made worse: `Governor::with_parts` (35 lines, the old `new` had
+34), `seed_residency` (34, as before), `guard_archive_extents`,
+`residency_tick`, `telemetry::render`, the Original serve `generate` and `run`, `decode_phase`, `OriginalServeStack::open`.
+Follow-ups: thread one clock and one memory handle through the engine core when it is extracted (S19), after which
+`StackConfig::clock` and `LoadEnv::clock` become the generic parameter of the stack; a settings crate for the
+environment caches above; `RECONFIGURING` and `INSTANCE` with a spawner object.

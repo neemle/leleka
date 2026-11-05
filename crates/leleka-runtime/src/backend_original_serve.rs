@@ -294,10 +294,10 @@ pub(super) use runner::{run, Run};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod runner {
     use super::super::{
-        emit_terminal, exhausted, invalid, load_failure, prepare_prompt, request_sampler, clock_seed, unavailable,
-        ActiveGuard, BackendError, Command, ContractError, ErrorCode, FinishReason, GenerationEvent,
+        emit_event, emit_terminal, exhausted, invalid, load_failure, prepare_prompt, request_sampler, clock_seed, unavailable,
+        ActiveGuard, BackendError, Command, ErrorCode, FinishReason, GenerationEvent,
         GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, Reply, Shared,
-        Tokenizer, Usage, Utf8Pending, BACKPRESSURE_TIMEOUT, GENERATION_TIMEOUT, QUEUE,
+        Tokenizer, Usage, Utf8Pending, GENERATION_TIMEOUT, QUEUE,
     };
     use super::{context_fits, OriginalServeOptions, PrefixTail, PREFIX_SUMMARY};
 
@@ -335,6 +335,7 @@ mod runner {
         original_serve_verifier::ServeFailure,
     };
     use leleka_backend_api::GenerationRequest;
+    use {crate::idle_sweep::IdleSweep, leleka_obs::time::{Clock, SystemClock}};
     use std::{
         path::PathBuf,
         rc::Rc,
@@ -343,7 +344,7 @@ mod runner {
             mpsc::{self, Receiver},
         },
         thread,
-        time::{Duration, Instant},
+        time::Duration,
     };
 
     /// Everything the Original owner loop needs from `serve_load` once the context exists.
@@ -360,6 +361,8 @@ mod runner {
         pub(in super::super) options: &'a OriginalServeOptions,
         /// The model files, for the start-up report only (size and mtime are read; the content never is).
         pub(in super::super) model_files: Vec<PathBuf>,
+        pub(in super::super) clock: SystemClock,
+        pub(in super::super) gpu_ordinal: u32, // for the telemetry sampler (NVML indexes the same physical order)
     }
 
     /// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells), rings and pools.
@@ -462,27 +465,6 @@ mod runner {
                 if let Ok(mut cell) = PREFIX_SUMMARY.lock() {
                     *cell = Some(json);
                 }
-            }
-        }
-    }
-
-    fn emit_event(
-        sink: &GenerationSink,
-        cancelled: &dyn Fn() -> bool,
-        event: GenerationEvent,
-    ) -> Result<(), GenerationFailure> {
-        let start = Instant::now();
-        loop {
-            if cancelled() {
-                return Err(GenerationFailure::Cancelled);
-            }
-            match sink.try_emit(event.clone()) {
-                Ok(()) => return Ok(()),
-                Err(ContractError::GenerationBackpressure) if start.elapsed() < BACKPRESSURE_TIMEOUT => {
-                    thread::sleep(Duration::from_millis(5))
-                }
-                Err(ContractError::GenerationClosed) => return Err(GenerationFailure::Cancelled),
-                _ => return Err(exhausted("generation output backpressure deadline exceeded").into()),
             }
         }
     }
@@ -607,6 +589,7 @@ mod runner {
         prompt: &[u32],
         request: &GenerationRequest,
         spec_min_p: f32,
+        clock: &impl Clock,
     ) -> Result<(FinishReason, Usage), GenerationFailure> {
         let sampler = request_sampler(request, clock_seed()).map_err(|_| invalid("unsupported generation request"))?;
         let serve_request = ServeRequest::new(
@@ -619,17 +602,17 @@ mod runner {
         );
         let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(eos);
         let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
-        let start = Instant::now();
+        let start = clock.now();
         let mut utf8 = Utf8Pending::default();
         let mut count: u64 = 0;
         let mut captured: Option<GenerationFailure> = None;
         let mut timed_out = false;
         let mut generated_ids: Vec<i32> = Vec::new();
-        leleka_memory::telemetry::request_started(prompt.len() as u64);
+        leleka_memory::telemetry::request_started_at(prompt.len() as u64, start);
         let result = {
             let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
                 generated_ids.extend_from_slice(tokens);
-                leleka_memory::telemetry::tokens_delivered(tokens.len() as u64);
+                leleka_memory::telemetry::tokens_delivered_at(tokens.len() as u64, clock.now());
                 let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
                     count += 1;
                     if stop_tokens.contains(&token) {
@@ -640,7 +623,7 @@ mod runner {
                         .decode_bytes(&[token as u32])
                         .map_err(|_| unavailable("native token decoding failed"))?;
                     if let Some(text) = utf8.push(&bytes)? {
-                        emit_event(sink, &cancelled, GenerationEvent::TextDelta { text })?;
+                        emit_event(sink, &cancelled, clock, GenerationEvent::TextDelta { text })?;
                     }
                     Ok(())
                 };
@@ -653,7 +636,7 @@ mod runner {
                 Ok(())
             };
             let mut cancel_probe = || {
-                if start.elapsed() > GENERATION_TIMEOUT {
+                if clock.since(start) > GENERATION_TIMEOUT {
                     timed_out = true;
                     return true;
                 }
@@ -700,7 +683,7 @@ mod runner {
             ServeStop::Length | ServeStop::Context => FinishReason::Length,
         };
         if matches!(reason, FinishReason::Length) {
-            utf8.finish_length(|text| emit_event(sink, &cancelled, GenerationEvent::TextDelta { text }))?;
+            utf8.finish_length(|text| emit_event(sink, &cancelled, clock, GenerationEvent::TextDelta { text }))?;
         } else {
             utf8.finish()?;
         }
@@ -721,7 +704,7 @@ mod runner {
             swaps: s.swaps,
         });
         leleka_memory::telemetry::request_detail(&request.request_id, outcome.rounds as u64, tier);
-        emit_event(sink, &cancelled, GenerationEvent::Usage(usage.clone()))?;
+        emit_event(sink, &cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
         log_request_end(&request.request_id, &usage, prompt_ms, decode_ms, outcome.produced as u64, outcome.rounds as u64, tier);
         if leleka_obs::settings().legacy {
             // the exact lines scripts/e2e/analyze_session.py parses
@@ -744,7 +727,7 @@ mod runner {
     /// Open the stack, answer the load, then serve commands until unload/shutdown. Returns the unload reply
     /// target, as `serve_load` does after its loop.
     pub(in super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
-        let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files } = args;
+        let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files, clock, gpu_ordinal } = args;
         // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
         let mut options = options.clone();
         let mut context_tokens = context_tokens;
@@ -790,7 +773,7 @@ mod runner {
         leleka_memory::telemetry::set_settings(crate::serve_tuning::describe(&options, context_tokens, workers, None));
         // operator telemetry: GPU/RAM/CPU once a second, throughput and cache hits recorded per request
         leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
-        let _telemetry = leleka_memory::telemetry::start(gpu_probe(crate::backend::GPU_ORDINAL.load(Ordering::Relaxed)), Duration::from_secs(1));
+        let _telemetry = leleka_memory::telemetry::start(gpu_probe(gpu_ordinal), Duration::from_secs(1));
         let mut stack = Some(stack);
         if shared.shutdown.load(Ordering::Acquire) {
             if let Some(stack) = stack.take() {
@@ -810,20 +793,19 @@ mod runner {
             return Ok(());
         }
         let mut unload_reply = None;
-        let mut last_sweep = Instant::now();
+        let mut sweep = IdleSweep::new(Duration::from_secs(15), &clock);
         while !shared.shutdown.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     // sessions idle past the retention time give their host memory back
-                    if last_sweep.elapsed() >= Duration::from_secs(15) {
-                        last_sweep = Instant::now();
-                        if let Some(owner) = stack.as_mut() {
-                            let expired = owner.prefix_expire_idle();
-                            if expired > 0 {
-                                use std::io::Write;
-                                let _ = writeln!(std::io::stderr().lock(), "leleka-serve prefix retention: expired {expired} idle checkpoint(s); {}", owner.prefix_metrics().unwrap_or_default());
-                                publish_prefix_summary(owner, shared);
-                            }
+                    if sweep.due(&clock)
+                        && let Some(owner) = stack.as_mut()
+                    {
+                        let expired = owner.prefix_expire_idle();
+                        if expired > 0 {
+                            use std::io::Write;
+                            let _ = writeln!(std::io::stderr().lock(), "leleka-serve prefix retention: expired {expired} idle checkpoint(s); {}", owner.prefix_metrics().unwrap_or_default());
+                            publish_prefix_summary(owner, shared);
                         }
                     }
                     continue;
@@ -860,7 +842,7 @@ mod runner {
                             }
                         }
                         let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure: {changed:?}; reopening the serve stack");
-                        let started = Instant::now();
+                        let started = clock.now();
                         shared.ready.store(false, Ordering::Release);
                         if let Some(old) = stack.take() {
                             if old.close().is_err() {
@@ -914,7 +896,7 @@ mod runner {
                         leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
                         let effective = crate::serve_tuning::describe(&options, context_tokens, workers, None);
                         leleka_memory::telemetry::set_settings(effective.clone());
-                        let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure done in {:.1} s", started.elapsed().as_secs_f64());
+                        let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure done in {:.1} s", clock.since(started).as_secs_f64());
                         Ok(effective.to_string())
                     })();
                     let _ = reply.send(outcome);
@@ -978,10 +960,11 @@ mod runner {
                                 message: "Original serve stack is not available".into(),
                                 retryable: false,
                             },
+                            &clock,
                         );
                         continue;
                     };
-                    let result = generate(owner, &tokenizer, &sink, &cancel, shared, eos, &prompt, &request, options.spec_min_p);
+                    let result = generate(owner, &tokenizer, &sink, &cancel, shared, eos, &prompt, &request, options.spec_min_p, &clock);
                     let terminal = match result {
                         Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
                         Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,
@@ -991,7 +974,7 @@ mod runner {
                             retryable: false,
                         },
                     };
-                    let _ = emit_terminal(&sink, terminal);
+                    let _ = emit_terminal(&sink, terminal, &clock);
                     publish_prefix_summary(owner, shared);
                     if let Some(lost) = owner.health() {
                         // a lost physical owner cannot be repaired in place: stop serving, keep the process

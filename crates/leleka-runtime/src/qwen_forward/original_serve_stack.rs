@@ -72,6 +72,7 @@ use conversation::{ResumeDevice, ServeConversation};
 #[path = "original_serve_prefix.rs"]
 mod prefix;
 pub(crate) use prefix::{PrefixBudget, PrefixConfig, TailMode};
+use leleka_obs::time::{AnyClock, Clock};
 use prefix::{ChunkOutcome, PrefixDevice, PrefixServe};
 use crate::prefix_cache::{ByteSize, PrefixMatch, PrefixSummary};
 
@@ -131,6 +132,8 @@ pub(crate) struct StackConfig {
     pub(crate) expert_tier: ExpertTierConfig,
     /// Smaller prompt loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=1`; off: every chunk borrows the full loan of `capacity`).
     pub(crate) loan_tiers: bool,
+    /// The time of the request phases, the prefix cache's retention and the seed plan (the system clock by default).
+    pub(crate) clock: AnyClock,
 }
 
 /// One rung of the loan ladder: the arena layout for chunks of at most `rows` rows and the slots it needs.

@@ -24,14 +24,17 @@ pub(super) fn run_generation<'c>(
     )
 }
 
+/// The session of the exchange and the recorder that observes it, when there is one.
+type RunParts<'a, 'c> = (
+    &'a mut QwenSession<'c>,
+    Option<&'a RefCell<measurement::Recorder>>,
+);
+
 pub(super) fn build_run<'a, 'c, 'd>(
     sv: &'a mut Serving<'_, 'c, 'd>,
     job: &'a Job,
     admitted: &'a Admitted,
-    (session, measurement): (
-        &'a mut QwenSession<'c>,
-        Option<&'a RefCell<measurement::Recorder>>,
-    ),
+    (session, measurement): RunParts<'a, 'c>,
 ) -> Generation<'a, 'c, 'd> {
     Generation {
         measurement,
@@ -52,6 +55,7 @@ pub(super) fn build_run<'a, 'c, 'd>(
             sv.loaded.effective_mode,
             InferenceMode::ExperimentalMtp { .. }
         ),
+        clock: sv.env.clock,
     }
 }
 

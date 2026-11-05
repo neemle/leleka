@@ -21,7 +21,7 @@ use super::super::contract::Error;
 use crate::prefix_cache::{
     budget, fingerprint, ByteSize, Consider, PolicyParams, PrefixMatch, PrefixStore, PrefixSummary, Reject, Stats, StoreConfig,
 };
-use std::time::Instant;
+use leleka_obs::time::{AnyClock, Clock, Stopwatch};
 
 /// What the operator asked for (`--prefix-cache-mib`, `--prefix-cache-block`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,18 +151,22 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     shed: bool,
     /// Why the last checkpoint attempt was not taken, with the numbers (read once by the stack for its log line).
     note: Option<String>,
+    /// The retention clock of the store (milliseconds since the cache was built) and the timers of the request phases.
+    clock: Stopwatch<AnyClock>,
 }
 
 #[cfg(test)]
 #[path = "original_serve_prefix/tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "original_serve_prefix/clock_tests.rs"]
+mod clock_tests;
+
 #[path = "original_serve_prefix/impl_prefixconfig.rs"]
 mod impl_prefixconfig;
 #[allow(unused_imports)]
 use impl_prefixconfig::admission_reading;
-#[allow(unused_imports)]
-use impl_prefixconfig::wall_ms;
 #[allow(unused_imports)]
 use impl_prefixconfig::lcp;
 #[path = "original_serve_prefix/impl_prefixserve.rs"]

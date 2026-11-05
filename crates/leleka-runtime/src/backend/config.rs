@@ -154,9 +154,3 @@ impl EvaluationExecution {
         }
     }
 }
-
-/// Validated sampling plan of a request: `None` keeps the ordinary greedy path
-/// (temperature 0 and no penalty), `Some` carries the Original `SamplerParams` for
-/// the host sampler. `entropy` seeds requests that carry no seed (Original `seed = 0`).
-/// The CUDA ordinal of the loaded device, for the telemetry sampler (NVML indexes the same physical order).
-pub(crate) static GPU_ORDINAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
