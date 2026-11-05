@@ -162,12 +162,12 @@ struct ControlVectorFile {
 #[cfg(test)]
 mod tests;
 
-mod impl_controlvector;
+mod control_vector;
 #[allow(unused_imports)]
-pub use impl_controlvector::*;
-mod impl_config;
+pub use control_vector::*;
+mod methods;
 #[allow(unused_imports)]
-pub use impl_config::*;
+pub use methods::*;
 mod optional_env;
 #[allow(unused_imports)]
 pub use optional_env::*;

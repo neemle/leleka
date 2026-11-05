@@ -68,7 +68,7 @@ pub(super) fn reasoning_plan(
     }
     let budget = leleka_serving_policy::reasoning::parse_budget(
         request.reasoning_budget_tokens.as_ref(),
-        state.settings.reasoning_budget_default(),
+        state.services.settings.reasoning_budget_default(),
     )
     .ok()??;
     let wrap_up = tokenizer

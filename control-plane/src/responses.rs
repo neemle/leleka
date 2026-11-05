@@ -19,13 +19,13 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
     task::{Context, Poll},
-    time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{RwLock, mpsc, oneshot};
 
 use crate::{
     app::AppState,
     codec::{Family, TextCodec, decode_all},
+    ports::{SharedClock, SharedResponseStore, response_store::InputItemsQuery},
     prompt::{self, Effort, Message, Part, Role},
     response_tools::Catalog,
     tokenizer::{LiteralMarks, Tokenizer},
@@ -60,14 +60,6 @@ struct StoredResponse {
     input_len: usize,
     response: Value,
     bytes: usize,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct InputItemsQuery {
-    after: Option<String>,
-    limit: Option<usize>,
-    order: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -178,7 +170,10 @@ struct Owned {
     parts: Option<Vec<Part>>,
 }
 
+mod history_adapter;
+pub use history_adapter::HistoryResponseStore;
 mod stream;
+pub(crate) use stream::StreamEnv;
 use stream::*;
 
 #[derive(Clone, Deserialize)]
@@ -225,8 +220,6 @@ mod set_tool_call_recovery_fn;
 use set_tool_call_recovery_fn::resource_not_found;
 #[allow(unused_imports)]
 pub use set_tool_call_recovery_fn::set_tool_call_recovery;
-#[allow(unused_imports)]
-use set_tool_call_recovery_fn::store_response;
 #[allow(unused_imports)]
 use set_tool_call_recovery_fn::tool_options;
 mod resource_query_error_fn;

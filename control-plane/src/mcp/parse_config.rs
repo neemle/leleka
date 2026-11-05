@@ -1,9 +1,9 @@
-//! Moved out of the parent module by STRA-338: fn check_server, fn servers_from, fn settings_from.
+//! Moved out of the parent module by STRA-338: fn parse_config, fn servers_from, fn settings_from.
 
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn check_server(
+pub(super) fn parse_config(
     name: &str,
     config: &Value,
     location: &str,
@@ -73,7 +73,7 @@ pub fn servers_from(
                 if config.get("disabled") == Some(&json!(true)) {
                     continue;
                 }
-                out.insert(name.clone(), check_server(name, config, location)?);
+                out.insert(name.clone(), parse_config(name, config, location)?);
             }
         }
         _ => {

@@ -2,7 +2,6 @@
 //! experimental until real-model quality and Linux GPU loading are verified.
 
 use std::{
-    error::Error,
     fs, io,
     path::{Component, Path},
 };
@@ -19,7 +18,7 @@ pub async fn ensure_sharded_preview(
     source_dir: &Path,
     archive: &Path,
     levels: u8,
-) -> Result<PreviewOutcome, Box<dyn Error>> {
+) -> Result<PreviewOutcome, crate::BoxError> {
     if !(1..=8).contains(&levels) {
         return Err("sharded preview requires 1..=8 KAR levels".into());
     }
@@ -64,7 +63,7 @@ pub async fn ensure_sharded_streamed(
     source_dir: &Path,
     archive: &Path,
     levels: u8,
-) -> Result<PreviewOutcome, Box<dyn Error>> {
+) -> Result<PreviewOutcome, crate::BoxError> {
     ensure_sharded_streamed_with_policy(manifest, source_dir, archive, levels, None).await
 }
 
@@ -74,7 +73,7 @@ pub async fn ensure_sharded_streamed_ple(
     archive: &Path,
     levels: u8,
     ple_part_elements: u64,
-) -> Result<PreviewOutcome, Box<dyn Error>> {
+) -> Result<PreviewOutcome, crate::BoxError> {
     ensure_sharded_streamed_with_policy(
         manifest,
         source_dir,
@@ -91,7 +90,7 @@ async fn ensure_sharded_streamed_with_policy(
     archive: &Path,
     levels: u8,
     ple_part_elements: Option<u64>,
-) -> Result<PreviewOutcome, Box<dyn Error>> {
+) -> Result<PreviewOutcome, crate::BoxError> {
     if !(1..=8).contains(&levels) {
         return Err("streamed sharded preparation requires 1..=8 KAR levels".into());
     }
@@ -144,7 +143,7 @@ fn preflight_existing_shards(
     source_dir: &Path,
     archive: &Path,
     levels: u8,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<(), crate::BoxError> {
     match fs::symlink_metadata(archive) {
         Ok(_) => return Ok(()), // Reusing an archive needs no new payload space.
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}

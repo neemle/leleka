@@ -1,6 +1,5 @@
 //! Immutable, manifest-pinned assets acquired before native serving starts.
 use std::{
-    error::Error,
     fs::{self, File, OpenOptions},
     io,
     path::{Component, Path, PathBuf},
@@ -10,7 +9,7 @@ use serde::Deserialize;
 
 use crate::model;
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, crate::BoxError>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

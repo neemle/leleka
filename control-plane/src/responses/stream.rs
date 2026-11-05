@@ -11,6 +11,30 @@ pub(super) use buffered::stream_live_buffered;
 pub(super) use text::stream_live_text;
 pub(super) use tools::stream_live_tools;
 
+/// What a stream needs from outside once per response: where to store the finished response (`None`: nowhere) and
+/// the clock its timestamps and id come from. Both are called at the start and the end of a stream, never per event.
+#[derive(Clone)]
+pub(crate) struct StreamEnv {
+    pub store: Option<SharedResponseStore>,
+    pub clock: SharedClock,
+}
+
+impl StreamEnv {
+    /// No store, system clock.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self {
+            store: None,
+            clock: crate::adapters::SystemClock::shared(),
+        }
+    }
+
+    /// Seconds since the epoch and the same moment with nanoseconds, the form response ids use.
+    fn now(&self) -> std::time::Duration {
+        self.clock.unix_time()
+    }
+}
+
 pub(super) struct ResponseEventStream {
     receiver: mpsc::Receiver<Value>,
 }

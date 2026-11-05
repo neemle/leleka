@@ -15,7 +15,6 @@
 //! SHA-256 table below.
 use std::{
     collections::{BTreeMap, BTreeSet},
-    error::Error,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -30,7 +29,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, crate::BoxError>;
 
 /// A fixed commit of the checkpoint (its `sha` on 2026-09-30), so every install reads the same tensors;
 /// `STRATA_MTP_REVISION` overrides it (e.g. `main`).

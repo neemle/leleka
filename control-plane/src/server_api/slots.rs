@@ -5,7 +5,7 @@ use super::*;
 
 /// `GET /slots`: one slot while the engine is loaded, none otherwise.
 pub async fn slots(State(state): State<AppState>) -> Response {
-    let worker = *state.worker.read().await;
+    let worker = *state.engine.worker.read().await;
     if !is_loaded(&worker) {
         return reply(StatusCode::OK, json!([]));
     }
@@ -37,6 +37,7 @@ pub async fn v1_prefix_match(State(state): State<AppState>, body: Bytes) -> Resp
         );
     };
     match state
+        .model
         .prefix_cache
         .prefix_match(request["namespace"].as_str(), &hashes)
     {
@@ -54,7 +55,7 @@ pub async fn v1_status(State(state): State<AppState>) -> Response {
 }
 
 pub(super) async fn status_value(state: &AppState) -> Value {
-    let worker = *state.worker.read().await;
+    let worker = *state.engine.worker.read().await;
     let lifecycle = state.lifecycle.snapshot();
     let busy = worker.metrics.active_since.is_some();
     let queued = lifecycle.generation_jobs.saturating_sub(usize::from(busy));
@@ -63,6 +64,7 @@ pub(super) async fn status_value(state: &AppState) -> Value {
         .last_activity
         .map(|at| now_s().saturating_sub(at.elapsed().as_secs()));
     let started = state
+        .services
         .started_at
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -83,26 +85,26 @@ pub(super) async fn status_value(state: &AppState) -> Value {
         value
     });
     let mut body = json!({
-        "service": "strata", "model": state.model,
-        "loaded": is_loaded(&worker), "auto_load": state.control.is_some(),
+        "service": "strata", "model": state.model.name,
+        "loaded": is_loaded(&worker), "auto_load": state.engine.control.is_some(),
         "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
                               "constrained_decoding": false, "stream_buffered": true},
         "engine": env!("CARGO_PKG_VERSION"),
         "started": started,
-        "uptime_s": state.started_at.elapsed().map_or(0, |d| d.as_secs()),
+        "uptime_s": crate::app::uptime_s(state),
         "cache_max_tokens": context,
         "context": {"native": context, "max_positions": context},
         "concurrency": {"serving": 1, "requested": 1},
         "dialects": ["/v1/chat/completions", "/v1/messages", "/v1/responses"],
-        "vision": {"enabled": state.vision.is_some(), "available": state.vision.is_some(), "error": null},
+        "vision": {"enabled": state.model.vision.is_some(), "available": state.model.vision.is_some(), "error": null},
         "activity": {"requests": worker.metrics.started, "in_flight": usize::from(busy) + queued,
                      "last_request_at": last_at},
         "last_timings": timings,
-        "machine": machine_view(&state.memory),
-        "memory": state.memory.status(),
+        "machine": machine_view(&state.model.memory),
+        "memory": state.model.memory.status(),
     });
     // Present only when a prefix cache exists: the Python server's status has no such key (golden http_surface).
-    let prefix = json!(state.prefix_cache.status());
+    let prefix = json!(state.model.prefix_cache.status());
     if !prefix.is_null() {
         body["prefix_cache"] = prefix;
     }
@@ -111,7 +113,7 @@ pub(super) async fn status_value(state: &AppState) -> Value {
 
 /// `GET /settings`.
 pub async fn settings_get(State(state): State<AppState>) -> Response {
-    let shared = state.settings.shared();
+    let shared = state.services.settings.shared();
     reply(
         StatusCode::OK,
         json!({"shared": !shared.is_empty(), "defaults": shared.to_json()}),
@@ -128,7 +130,7 @@ pub(super) fn own_page_check(
         header_str(headers, "content-type"),
         header_str(headers, "origin"),
         header_str(headers, "host"),
-        &state.trusted_origins,
+        &state.http.trusted_origins,
     )
     .map_err(|e| {
         Box::new(reply(
@@ -162,7 +164,7 @@ pub async fn settings_post(
         }
     };
     let defaults = value.get("defaults").cloned().unwrap_or(Value::Null);
-    match state.settings.set_shared(&defaults) {
+    match state.services.settings.set_shared(&defaults) {
         Ok(shared) => {
             if shared.is_empty() {
                 crate::elog!("other apps use their own settings again");
@@ -196,8 +198,8 @@ pub async fn unload_post(State(state): State<AppState>) -> Response {
 
 /// `POST /load`: load now, e.g. ahead of a request.
 pub async fn load_post(State(state): State<AppState>) -> Response {
-    state.worker.write().await.last_activity = Some(tokio::time::Instant::now());
-    if state.worker.read().await.state == WorkerState::Ready {
+    state.engine.worker.write().await.last_activity = Some(state.services.clock.now());
+    if state.engine.worker.read().await.state == WorkerState::Ready {
         return reply(StatusCode::OK, json!({"status": "loaded"}));
     }
     match load(&state).await {
@@ -232,7 +234,7 @@ pub(super) fn model_control_prelude(
     own_page_check(state, headers, "the model can be loaded or unloaded")?;
     match object.get("model") {
         None | Some(Value::Null) => {}
-        Some(Value::String(name)) if state.model.as_deref() == Some(name.as_str()) => {}
+        Some(Value::String(name)) if state.model.name.as_deref() == Some(name.as_str()) => {}
         Some(_) => {
             return Err(Box::new(reply(
                 StatusCode::NOT_FOUND,

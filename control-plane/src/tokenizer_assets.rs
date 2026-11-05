@@ -2,7 +2,6 @@
 
 use std::{
     collections::BTreeMap,
-    error::Error,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
@@ -12,7 +11,7 @@ use serde_json::json;
 
 use crate::gguf;
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, crate::BoxError>;
 
 pub(crate) use leleka_tokenizer::QWEN35_PATTERN;
 

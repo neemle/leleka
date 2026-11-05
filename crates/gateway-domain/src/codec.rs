@@ -41,7 +41,7 @@ pub trait TextCodec: Send + Sync {
     }
     /// The Qwen tokenizer behind this codec, for what only that family has (control-token marks, pictures, the
     /// reasoning budget, the runtime backend); `None` for the other families.
-    fn qwen(&self) -> Option<&Arc<crate::tokenizer::Tokenizer>> {
+    fn qwen(&self) -> Option<&Arc<leleka_tokenizer::Tokenizer>> {
         None
     }
 }
@@ -58,7 +58,7 @@ pub fn decode_all(codec: &dyn TextCodec, ids: &[u32]) -> Result<Vec<u8>, String>
 }
 
 /// Qwen3.5 decodes token by token with no state.
-struct QwenDecoder(Arc<crate::tokenizer::Tokenizer>);
+struct QwenDecoder(Arc<leleka_tokenizer::Tokenizer>);
 
 impl TokenDecoder for QwenDecoder {
     fn push(&mut self, id: u32) -> Result<Vec<u8>, String> {
@@ -71,16 +71,16 @@ impl TokenDecoder for QwenDecoder {
 }
 
 /// The Qwen tokenizer as a codec; hold it in an `Arc` and call [`qwen_codec`].
-pub struct QwenCodec(Arc<crate::tokenizer::Tokenizer>);
+pub struct QwenCodec(Arc<leleka_tokenizer::Tokenizer>);
 
-pub fn qwen_codec(tokenizer: crate::tokenizer::Tokenizer) -> QwenCodec {
+pub fn qwen_codec(tokenizer: leleka_tokenizer::Tokenizer) -> QwenCodec {
     QwenCodec(Arc::new(tokenizer))
 }
 
 /// The codec is the tokenizer plus the family's grammar; the Qwen-only code (control-token marks, pictures) reaches the
 /// tokenizer through it.
 impl std::ops::Deref for QwenCodec {
-    type Target = crate::tokenizer::Tokenizer;
+    type Target = leleka_tokenizer::Tokenizer;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -88,7 +88,7 @@ impl std::ops::Deref for QwenCodec {
 }
 
 /// The codec over a tokenizer that is shared with other code (the runtime backend counts with the same one).
-pub fn qwen_codec_shared(tokenizer: Arc<crate::tokenizer::Tokenizer>) -> QwenCodec {
+pub fn qwen_codec_shared(tokenizer: Arc<leleka_tokenizer::Tokenizer>) -> QwenCodec {
     QwenCodec(tokenizer)
 }
 
@@ -115,12 +115,12 @@ impl TextCodec for QwenCodec {
     }
 
     /// Control-token text inside the messages is marked by the renderer and encoded as ordinary text
-    /// ([`crate::tokenizer::Tokenizer::encode_marked`]).
+    /// ([`leleka_tokenizer::Tokenizer::encode_marked`]).
     fn encode_prompt(&self, prompt: &str) -> Result<Vec<u32>, String> {
         self.0.encode_marked(prompt).map_err(|e| e.to_string())
     }
 
-    fn qwen(&self) -> Option<&Arc<crate::tokenizer::Tokenizer>> {
+    fn qwen(&self) -> Option<&Arc<leleka_tokenizer::Tokenizer>> {
         Some(&self.0)
     }
 

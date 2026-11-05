@@ -34,6 +34,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use strata_control::app::{EngineLink, ModelView};
 
 use leleka_backend_api::{
     Backend, BackendCapabilities, BackendError, BackendIdentity, FinishReason, GenerationEvent,
@@ -277,13 +278,19 @@ where
         control_rx,
     ));
     let state = AppState {
-        model: Some("fixture".into()),
-        worker: status.clone(),
-        tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-            tokenizer.clone(),
-        ))),
-        generation: Some(requests),
-        control: Some(control),
+        engine: EngineLink {
+            worker: status.clone(),
+            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            control: Some(control),
+            ..Default::default()
+        },
+        model: ModelView {
+            name: Some("fixture".into()),
+            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                tokenizer.clone(),
+            ))),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

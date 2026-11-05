@@ -409,7 +409,7 @@ fn config_accepts_both_spellings_and_checks_every_entry() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn get_mcp_reports_the_hub_or_an_empty_list() {
     use std::sync::Arc;
-    use strata_control::app::{AppState, router};
+    use strata_control::app::{AppState, Services, router};
 
     async fn get(state: AppState) -> Value {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -433,7 +433,10 @@ async fn get_mcp_reports_the_hub_or_an_empty_list() {
     ));
     hub.start().await;
     let state = AppState {
-        mcp: Some(hub.clone()),
+        services: Services {
+            mcp: Some(hub.clone()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let answer = get(state).await;

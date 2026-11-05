@@ -44,8 +44,8 @@ pub(super) fn context_of(worker: &WorkerStatus) -> usize {
 /// request's own start. `Err` is a ready-made error response.
 pub async fn ensure_loaded(state: &AppState) -> Result<(), Box<Response>> {
     let unloaded = {
-        let mut worker = state.worker.write().await;
-        worker.last_activity = Some(tokio::time::Instant::now());
+        let mut worker = state.engine.worker.write().await;
+        worker.last_activity = Some(state.services.clock.now());
         worker.state == WorkerState::Unloaded
     };
     if !unloaded {
@@ -59,7 +59,7 @@ pub async fn ensure_loaded(state: &AppState) -> Result<(), Box<Response>> {
 
 /// Ask the supervisor to load and wait until it is ready.
 pub async fn load(state: &AppState) -> Result<(), LoadError> {
-    let Some(control) = &state.control else {
+    let Some(control) = &state.engine.control else {
         return Err(LoadError::Failed(
             "the engine cannot be loaded on demand".into(),
         ));
@@ -76,11 +76,11 @@ pub async fn load(state: &AppState) -> Result<(), LoadError> {
 
 /// `POST /unload`'s core (also the idle thread): the outcome string of the Original.
 pub async fn unload(state: &AppState, idle_for: Option<Duration>) -> Outcome {
-    let Some(control) = &state.control else {
+    let Some(control) = &state.engine.control else {
         return Outcome::Unsupported;
     };
     {
-        let worker = state.worker.read().await;
+        let worker = state.engine.worker.read().await;
         if is_loaded(&worker) && is_busy(state, &worker) {
             return Outcome::Busy;
         }
@@ -118,7 +118,12 @@ pub(super) fn api_server_error(message: &str) -> Response {
 pub async fn idle_unload_loop(state: AppState, idle: Duration, poll: Duration) {
     loop {
         tokio::time::sleep(poll).await;
-        if state.control.as_ref().is_none_or(mpsc::Sender::is_closed) {
+        if state
+            .engine
+            .control
+            .as_ref()
+            .is_none_or(mpsc::Sender::is_closed)
+        {
             return;
         }
         let outcome = unload(&state, Some(idle)).await;
@@ -135,11 +140,11 @@ pub async fn idle_unload_loop(state: AppState, idle: Duration, poll: Duration) {
 
 /// `GET /api/health` (the Python server's `/health`): who answers and whether the engine is loaded.
 pub async fn api_health(State(state): State<AppState>) -> Response {
-    let worker = *state.worker.read().await;
+    let worker = *state.engine.worker.read().await;
     reply(
         StatusCode::OK,
-        json!({"status": "ok", "max_context": context_of(&worker), "model": state.model,
-               "images": state.vision.is_some(), "api_key": state.api_key.is_some(),
+        json!({"status": "ok", "max_context": context_of(&worker), "model": state.model.name,
+               "images": state.model.vision.is_some(), "api_key": state.http.api_key.is_some(),
                "loaded": is_loaded(&worker), "service": "strata"}),
     )
 }
@@ -147,9 +152,10 @@ pub async fn api_health(State(state): State<AppState>) -> Response {
 pub(super) fn model_names(state: &AppState) -> Vec<String> {
     state
         .model
+        .name
         .iter()
         .cloned()
-        .chain(state.aliases.iter().cloned())
+        .chain(state.model.aliases.iter().cloned())
         .collect()
 }
 
@@ -191,20 +197,20 @@ pub(super) fn percent_decode(text: &str) -> String {
 /// what this server can do.
 pub async fn props(State(state): State<AppState>, request: Request) -> Response {
     let asked = query_param(request.uri().query(), "model")
-        .or_else(|| state.model.clone())
+        .or_else(|| state.model.name.clone())
         .unwrap_or_default();
     if !model_names(&state).contains(&asked) {
         return reply(StatusCode::NOT_FOUND, error_body(None, "model not found"));
     }
-    let worker = *state.worker.read().await;
+    let worker = *state.engine.worker.read().await;
     if !is_loaded(&worker) && worker.state != WorkerState::Unloaded {
         return reply(
             StatusCode::SERVICE_UNAVAILABLE,
             error_body(None, "the engine is not running"),
         );
     }
-    let merged = state.settings.merged();
-    let shared = state.settings.shared();
+    let merged = state.services.settings.merged();
+    let shared = state.services.settings.shared();
     reply(
         StatusCode::OK,
         json!({
@@ -213,10 +219,10 @@ pub async fn props(State(state): State<AppState>, request: Request) -> Response 
                 "params": merged.props_params(&shared),
             },
             "total_slots": 1,
-            "model_alias": state.model,
-            "chat_template": state.chat_template.as_deref().unwrap_or(DEFAULT_CHAT_TEMPLATE),
-            "modalities": {"vision": state.vision.is_some()},
-            "models_autoload": state.control.is_some(),
+            "model_alias": state.model.name,
+            "chat_template": state.model.chat_template.as_deref().unwrap_or(DEFAULT_CHAT_TEMPLATE),
+            "modalities": {"vision": state.model.vision.is_some()},
+            "models_autoload": state.engine.control.is_some(),
             "is_sleeping": !is_loaded(&worker),
             "build_info": format!("Strata Next {}", env!("CARGO_PKG_VERSION")),
         }),
