@@ -65,14 +65,7 @@ pub(super) async fn expand_images(
         .map_err(|e| internal(e.to_string()))?;
     // Encode only while the engine is idle: the engine and the image encoder are separate processes that must
     // not run on the GPU at the same time.
-    let encoded = {
-        let _turn = vision.gate.lock().await;
-        let mut encoded = Vec::with_capacity(images.len());
-        for source in images {
-            encoded.push(vision.encode(source).await.map_err(vision_error)?);
-        }
-        encoded
-    };
+    let encoded = vision.encode_all(images).await.map_err(vision_error)?;
     let counts: Vec<usize> = encoded.iter().map(|image| image.tokens).collect();
     let token_ids =
         leleka_serving_policy::vision::expand_image_pads(&ids, pad, start, &literal, &counts)
@@ -103,8 +96,7 @@ pub(super) async fn prepare_input_tokens(
     encode_images: bool,
 ) -> Result<Prepared, Box<Response>> {
     if let Some(previous) = &request.previous_response_id {
-        let history = state.response_history.read().await;
-        let Some(saved) = history.get(previous, &request.model) else {
+        let Some(saved) = state.responses.transcript(previous, &request.model).await else {
             return Err(Box::new(api_error(
                 StatusCode::NOT_FOUND,
                 "invalid_request_error",
@@ -113,7 +105,7 @@ pub(super) async fn prepare_input_tokens(
                 "the previous response is unavailable or belongs to a different model",
             )));
         };
-        let mut transcript = saved.to_vec();
+        let mut transcript = saved;
         append_input(&mut transcript, &request.input);
         request.input = Value::Array(transcript);
     }

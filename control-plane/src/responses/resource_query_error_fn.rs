@@ -23,13 +23,10 @@ pub async fn retrieve(
     if let Some(error) = resource_query_error(query) {
         return error;
     }
-    let history = state.response_history.read().await;
-    let Some(entry) = history.entries.get(&id) else {
-        return resource_not_found();
-    };
-    let response = entry.response.clone();
-    drop(history);
-    Json(response).into_response()
+    match state.responses.response(&id).await {
+        Some(response) => Json(response).into_response(),
+        None => resource_not_found(),
+    }
 }
 
 impl InputItemsQuery {
@@ -152,15 +149,10 @@ pub async fn input_items(
         Ok(options) => options,
         Err(message) => return invalid(message),
     };
-    let history = state.response_history.read().await;
-    let Some(entry) = history.entries.get(&id) else {
-        return resource_not_found();
-    };
-    let page = entry.input_page(&id, &options);
-    drop(history);
-    match page {
-        Ok(page) => Json(page).into_response(),
-        Err(message) => invalid(message),
+    match state.responses.input_page(&id, &options).await {
+        None => resource_not_found(),
+        Some(Ok(page)) => Json(page).into_response(),
+        Some(Err(message)) => invalid(message),
     }
 }
 
@@ -172,13 +164,10 @@ pub async fn delete(
     if let Some(error) = resource_query_error(query) {
         return error;
     }
-    let mut guard = state.response_history.clone().write_owned().await;
-    let target = id.clone();
-    let result = tokio::task::spawn_blocking(move || guard.delete_committed(&target)).await;
-    match result {
-        Ok(Ok(true)) => (),
-        Ok(Ok(false)) => return resource_not_found(),
-        _ => {
+    match state.responses.delete(&id).await {
+        Ok(true) => (),
+        Ok(false) => return resource_not_found(),
+        Err(_) => {
             return api_error(
                 StatusCode::INSUFFICIENT_STORAGE,
                 "server_error",

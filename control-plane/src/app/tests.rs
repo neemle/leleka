@@ -1,6 +1,7 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
 use super::*;
+use crate::{adapters::ChannelEngine, worker::GenerationCommand};
 
 #[tokio::test]
 async fn conditional_admission_rejects_stale_or_ambiguous_pid_before_mutation() {
@@ -116,7 +117,7 @@ async fn drain_rejects_new_requests_before_json_parsing_and_resume_is_idempotent
 async fn metrics_expose_activity_without_changing_discovery() {
     let (sender, mut receiver) = mpsc::channel(2);
     let state = AppState {
-        generation: Some(sender.clone()),
+        engine: Some(ChannelEngine::shared(sender.clone())),
         ..Default::default()
     };
     let initial_status = serde_json::to_value(status(State(state.clone())).await.0).unwrap();

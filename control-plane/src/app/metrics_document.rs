@@ -10,11 +10,8 @@ pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_jso
     let worker = *state.worker.read().await;
     let generation = worker.metrics;
     let lifecycle = state.lifecycle.snapshot();
-    let queue_capacity = state.generation.as_ref().map(mpsc::Sender::max_capacity);
-    let queue_used = state
-        .generation
-        .as_ref()
-        .map(|sender| sender.max_capacity() - sender.capacity());
+    let queue_capacity = state.engine.as_ref().map(|engine| engine.queue_capacity());
+    let queue_used = state.engine.as_ref().map(|engine| engine.queue_used());
     let memory = state.memory.status();
     let (hardware, hardware_static, telemetry, history) = state.memory.hardware();
     let busy = generation.active_since.is_some();
@@ -82,14 +79,21 @@ pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_jso
         "requests": requests,
         "requests_kept": requests_kept,
         "totals": totals,
-        "api_uptime_s": state.started_at.elapsed().map_or(0, |d| d.as_secs()),
+        "api_uptime_s": uptime_s(state),
         "supervisor": supervisor_block(),
         "hardware": hardware,
         "hardware_static": hardware_static,
         "history": history,
         "telemetry": telemetry,
-        "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()),
+        "time": state.clock.unix_time().as_secs_f64(),
     })
+}
+
+/// Seconds since the API started, on the state's clock.
+pub(crate) fn uptime_s(state: &AppState) -> u64 {
+    let now = state.clock.system_time();
+    now.duration_since(state.started_at)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// The supervisor's own account (`LELEKA_STATUS_FILE`, set by `leleka run`): restarts and uptime of the service. `null` when this
@@ -120,7 +124,7 @@ pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<St
     let inference_ready = worker.state == WorkerState::Ready
         && pool_ready(&state).await
         && state.tokenizer.is_some()
-        && state.generation.is_some()
+        && state.engine.is_some()
         && !state.lifecycle.snapshot().draining;
     let code = if inference_ready {
         StatusCode::OK
@@ -138,7 +142,7 @@ pub(super) async fn status(State(state): State<AppState>) -> Json<StatusResponse
     let inference_ready = worker.state == WorkerState::Ready
         && pool_ready(&state).await
         && state.tokenizer.is_some()
-        && state.generation.is_some()
+        && state.engine.is_some()
         && !state.lifecycle.snapshot().draining;
     Json(status_body(worker, inference_ready, state.model))
 }

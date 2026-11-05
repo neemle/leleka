@@ -28,7 +28,7 @@ pub async fn create(
     if let Some(closed) = state.memory.closed() {
         return crate::memory_view::refusal_response(closed.retry_after_secs, &closed.reason);
     }
-    let (Some(tokenizer), Some(generation)) = (&state.tokenizer, &state.generation) else {
+    let (Some(tokenizer), Some(engine)) = (&state.tokenizer, &state.engine) else {
         return api_error(
             StatusCode::NOT_IMPLEMENTED,
             "server_error",
@@ -191,17 +191,17 @@ pub async fn create(
     if request.stream {
         let (events, received) = mpsc::channel(16);
         let enqueue_span = crate::stage_trace::span("enqueue");
-        let enqueued = crate::queue::enqueue(
-            generation,
-            GenerationCommand {
-                queue: None,
-                activity: Some(state.lifecycle.generation()),
-                request: generate,
-                result: GenerationResult::Streaming(events),
-            },
-            state.queue_timeout,
-        )
-        .await;
+        let enqueued = engine
+            .submit(
+                GenerationCommand {
+                    queue: None,
+                    activity: Some(state.lifecycle.generation()),
+                    request: generate,
+                    result: GenerationResult::Streaming(events),
+                },
+                state.queue_timeout,
+            )
+            .await;
         drop(enqueue_span);
         if let Err(error) = enqueued {
             return queue_error(error);
@@ -210,7 +210,10 @@ pub async fn create(
             request,
             tokenizer.clone(),
             received,
-            Some(state.response_history.clone()),
+            StreamEnv {
+                store: Some(state.responses.clone()),
+                clock: state.clock.clone(),
+            },
         );
     }
     let (result, received) = oneshot::channel();
@@ -220,7 +223,7 @@ pub async fn create(
         request: generate,
         result: GenerationResult::Buffered(result),
     };
-    if let Err(error) = crate::queue::enqueue(generation, command, state.queue_timeout).await {
+    if let Err(error) = engine.submit(command, state.queue_timeout).await {
         return queue_error(error);
     }
     let events = match received.await {
@@ -314,9 +317,7 @@ pub async fn create(
             );
         }
     };
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+    let now = state.clock.unix_time();
     let id = format!(
         "resp_{:x}_{:x}",
         now.as_nanos(),
@@ -365,14 +366,10 @@ pub async fn create(
     ) {
         Ok(trace) => {
             if request.store != Some(false)
-                && let Err(message) = store_response(
-                    &state.response_history,
-                    &id,
-                    &request.model,
-                    &request.input,
-                    &trace.response,
-                )
-                .await
+                && let Err(message) = state
+                    .responses
+                    .insert(&id, &request.model, &request.input, &trace.response)
+                    .await
             {
                 return api_error(
                     StatusCode::INSUFFICIENT_STORAGE,

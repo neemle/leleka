@@ -126,11 +126,9 @@ pub(in crate::responses) fn stream_live_tools(
     request: CreateRequest,
     tokenizer: Arc<dyn TextCodec>,
     mut source: mpsc::Receiver<Result<Event, String>>,
-    history: Option<Arc<RwLock<ResponseHistory>>>,
+    env: StreamEnv,
 ) -> Response {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+    let now = env.now();
     let id = format!(
         "resp_{:x}_{:x}",
         now.as_nanos(),
@@ -259,10 +257,7 @@ pub(in crate::responses) fn stream_live_tools(
                         }
                     }
                     if failure.is_none() {
-                        let completed_at = SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs();
+                        let completed_at = env.now().as_secs();
                         let usage = Usage {
                             input_tokens: value.prompt_tokens,
                             output_tokens: value.generated,
@@ -280,15 +275,15 @@ pub(in crate::responses) fn stream_live_tools(
                         ) {
                             Ok(trace) => {
                                 if request.store != Some(false)
-                                    && let Some(history) = &history
-                                    && let Err(error) = store_response(
-                                        history,
-                                        &id,
-                                        &request.model,
-                                        &request.input,
-                                        &trace.response,
-                                    )
-                                    .await
+                                    && let Some(history) = &env.store
+                                    && let Err(error) = history
+                                        .insert(
+                                            &id,
+                                            &request.model,
+                                            &request.input,
+                                            &trace.response,
+                                        )
+                                        .await
                                 {
                                     failure = Some(error.to_owned());
                                 }

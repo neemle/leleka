@@ -208,7 +208,7 @@ impl Stack {
             tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
                 tokenizer.clone(),
             ))),
-            generation: Some(requests),
+            engine: Some(strata_control::adapters::ChannelEngine::shared(requests)),
             control: Some(control),
             prefix_cache: prefix_view,
             ..Default::default()

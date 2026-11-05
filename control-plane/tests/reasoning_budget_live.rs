@@ -292,7 +292,7 @@ mod mod_common {
         let state = AppState {
             model: Some("strata-test".into()),
             worker: status.clone(),
-            generation: Some(requests),
+            engine: Some(strata_control::adapters::ChannelEngine::shared(requests)),
             tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
                 tokenizer.clone(),
             ))),

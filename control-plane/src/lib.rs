@@ -22,6 +22,10 @@ macro_rules! wlog {
     }};
 }
 
+/// The boxed error the command-line and offline-tool functions return.
+pub type BoxError = Box<dyn std::error::Error>;
+
+pub mod adapters;
 pub mod app;
 pub mod asset_bundle;
 pub mod auth;
@@ -66,6 +70,7 @@ pub mod mtp_pack;
 pub mod native_model;
 pub mod native_pack;
 pub mod pool;
+pub mod ports;
 pub mod prefix_view;
 pub mod preflight;
 pub mod prepare_preview;

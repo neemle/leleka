@@ -6,17 +6,15 @@ pub(in crate::responses) fn stream_live_text(
     request: CreateRequest,
     tokenizer: Arc<dyn TextCodec>,
     mut source: mpsc::Receiver<Result<Event, String>>,
-    history: Option<Arc<RwLock<ResponseHistory>>>,
+    env: StreamEnv,
 ) -> Response {
     if is_structured(&request) || reasoning_enabled(&request, tokenizer.family()) {
-        return stream_live_buffered(request, tokenizer, source, history);
+        return stream_live_buffered(request, tokenizer, source, env);
     }
     if !request.tools.is_empty() {
-        return stream_live_tools(request, tokenizer, source, history);
+        return stream_live_tools(request, tokenizer, source, env);
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+    let now = env.now();
     let id = format!(
         "resp_{:x}_{:x}",
         now.as_nanos(),
@@ -99,10 +97,7 @@ pub(in crate::responses) fn stream_live_text(
                 output.push_str(&delta);
                 if !send_stream_event(&sender, &mut sequence, "response.output_text.delta", json!({"response_id": id, "item_id": item_id, "output_index": 0, "content_index": 0, "delta": delta, "logprobs": []})).await { return; }
             }
-            let completed_at = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
+            let completed_at = env.now().as_secs();
             let usage = Usage {
                 input_tokens: value.prompt_tokens,
                 output_tokens: value.generated,
@@ -122,15 +117,10 @@ pub(in crate::responses) fn stream_live_text(
             ) {
                 Ok(trace) => {
                     if request.store != Some(false)
-                        && let Some(history) = &history
-                        && let Err(error) = store_response(
-                            history,
-                            &id,
-                            &request.model,
-                            &request.input,
-                            &trace.response,
-                        )
-                        .await
+                        && let Some(history) = &env.store
+                        && let Err(error) = history
+                            .insert(&id, &request.model, &request.input, &trace.response)
+                            .await
                     {
                         failure = Some(error.to_owned());
                     }

@@ -1,8 +1,8 @@
 //! Explicit loader probe for an operator-trusted engine with a side-effect-free --help.
-use std::{error::Error, ffi::OsStr, process::Stdio, time::Duration};
+use std::{ffi::OsStr, process::Stdio, time::Duration};
 use tokio::{process::Command, time::timeout};
 
-pub async fn check(executable: &OsStr) -> Result<(), Box<dyn Error>> {
+pub async fn check(executable: &OsStr) -> Result<(), crate::BoxError> {
     // Keep the memfd alive until the help process has exited. Serving may have
     // already resolved the payload and keeps its own lifetime guard.
     let embedded = crate::embedded_engine::resolve(executable)?;

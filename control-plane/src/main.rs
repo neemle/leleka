@@ -917,7 +917,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     let mut state = app::AppState {
         queue_timeout: config.queue_timeout,
         lifecycle: strata_control::lifecycle::Lifecycle::new(config.max_in_flight_requests)?,
-        response_history: Arc::new(tokio::sync::RwLock::new(response_history)),
+        responses: strata_control::responses::HistoryResponseStore::shared(response_history),
         api_key: config.api_key.clone(),
         model: config.model.clone(),
         settings: Arc::new(settings),
@@ -960,9 +960,12 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     }
     // The image encoder starts before the engine: a GPU encoder takes its VRAM first, and the engine sizes its
     // cache from what is left.
+    let mut vision_process = None;
     if let Some(vision) = config.vision.take() {
         strata_control::elog!("loading the vision encoder ...");
-        state.vision = Some(strata_control::vision::Vision::start(vision).await?);
+        let process = strata_control::vision::Vision::start(vision).await?;
+        state.vision = Some(process.clone());
+        vision_process = Some(process);
     }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     if config.prompt_date != strata_control::responses::PromptDate::Utc {
@@ -987,9 +990,8 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
                 .and_then(|codec| codec.qwen())
                 .cloned()
                 .ok_or("runtime requires the tokenizer assets (runtime.tokenizer_dir)")?;
-            let (sender, receiver) = mpsc::channel(16);
+            let receiver = state.attach_engine(16);
             let (control_sender, control_receiver) = mpsc::channel(16);
-            state.generation = Some(sender);
             state.control = Some(control_sender);
             state.worker.write().await.known_max_context = Some(runtime.max_context);
             let backend = leleka_runtime_client::backend::GrpcBackend::new(
@@ -1029,10 +1031,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     let worker_tasks: Vec<_> = match config.worker {
         None => Vec::new(),
         Some(mut main) if extra_workers.is_empty() => {
-            main.vision = state.vision.clone();
-            let (sender, receiver) = mpsc::channel(16);
+            main.vision = vision_process.clone();
+            let receiver = state.attach_engine(16);
             let (control_sender, control_receiver) = mpsc::channel(16);
-            state.generation = Some(sender);
             state.control = Some(control_sender);
             vec![tokio::spawn(worker::run_supervised(
                 main,
@@ -1046,8 +1047,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             // several workers behind one channel (experimental): the first reports the service status and metrics.
             // The pool has no administrative channel (no load/unload/control vector) and no vision: config rejects
             // those combinations.
-            let (sender, receiver) = mpsc::channel(16);
-            state.generation = Some(sender);
+            let receiver = state.attach_engine(16);
             let mut members = Vec::new();
             let mut tasks = Vec::new();
             for (index, config) in std::iter::once(main).chain(extra_workers).enumerate() {
@@ -1090,7 +1090,6 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     strata_control::elog!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
     let state_mcp = state.mcp.clone();
-    let state_vision = state.vision.clone();
     let lifecycle = state.lifecycle.clone();
     let shutdown_grace = config.shutdown_grace;
     // TCP_NODELAY: SSE events and small responses must not wait for the peer's delayed ACK (Nagle's algorithm).
@@ -1112,7 +1111,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     if let Some(hub) = &state_mcp {
         hub.close().await;
     }
-    if let Some(vision) = &state_vision {
+    if let Some(vision) = &vision_process {
         vision.close().await;
     }
     for task in worker_tasks {

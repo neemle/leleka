@@ -95,7 +95,7 @@ impl Harness {
         let state = AppState {
             model: Some(setup["model"].as_str().unwrap_or("strata-test").to_owned()),
             worker: status,
-            generation: Some(requests),
+            engine: Some(strata_control::adapters::ChannelEngine::shared(requests)),
             control: Some(control),
             settings: Arc::new(settings),
             aliases: Arc::new(strings("aliases")),

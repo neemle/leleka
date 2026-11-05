@@ -5,6 +5,7 @@ use super::*;
 
 impl Default for AppState {
     fn default() -> Self {
+        let clock = crate::adapters::SystemClock::shared();
         Self {
             queue_timeout: None,
             lifecycle: Default::default(),
@@ -13,14 +14,17 @@ impl Default for AppState {
             worker: Arc::new(RwLock::new(WorkerStatus::default())),
             pool: Vec::new(),
             tokenizer: None,
-            generation: None,
-            response_history: Arc::new(RwLock::new(responses::ResponseHistory::default())),
+            engine: None,
+            responses: responses::HistoryResponseStore::shared(
+                responses::ResponseHistory::default(),
+            ),
+            clock: clock.clone(),
             settings: Arc::new(crate::settings::Settings::default()),
             aliases: Arc::new(Vec::new()),
             cors: Arc::new(Default::default()),
             trusted_origins: Arc::new(Vec::new()),
             control: None,
-            started_at: std::time::SystemTime::now(),
+            started_at: clock.system_time(),
             chat_template: None,
             mcp: None,
             vision: None,

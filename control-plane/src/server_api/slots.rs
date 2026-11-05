@@ -89,7 +89,7 @@ pub(super) async fn status_value(state: &AppState) -> Value {
                               "constrained_decoding": false, "stream_buffered": true},
         "engine": env!("CARGO_PKG_VERSION"),
         "started": started,
-        "uptime_s": state.started_at.elapsed().map_or(0, |d| d.as_secs()),
+        "uptime_s": crate::app::uptime_s(state),
         "cache_max_tokens": context,
         "context": {"native": context, "max_positions": context},
         "concurrency": {"serving": 1, "requested": 1},

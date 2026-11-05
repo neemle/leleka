@@ -11,7 +11,12 @@ use axum::{
 use serde::Serialize;
 use tokio::sync::{RwLock, mpsc};
 
+use crate::ports::{
+    SharedClock, SharedEngine, SharedResponseStore, SharedToolHub, SharedVisionEncoder,
+};
+
 use crate::{
+    adapters::ChannelEngine,
     codec::TextCodec,
     responses,
     worker::{GenerationCommand, WorkerState, WorkerStatus},
@@ -27,8 +32,12 @@ pub struct AppState {
     /// With a worker pool, the status of every member (the first is `worker`); empty otherwise.
     pub pool: Vec<Arc<RwLock<WorkerStatus>>>,
     pub tokenizer: Option<Arc<dyn TextCodec>>,
-    pub generation: Option<mpsc::Sender<GenerationCommand>>,
-    pub response_history: Arc<RwLock<responses::ResponseHistory>>,
+    /// The engine the generation routes submit to; `None` until a worker is configured.
+    pub engine: Option<SharedEngine>,
+    /// Stored Responses (`store`, `previous_response_id`, `GET/DELETE /v1/responses/{id}`).
+    pub responses: SharedResponseStore,
+    /// Wall and monotonic time: queue deadlines, uptime, response timestamps.
+    pub clock: SharedClock,
     pub settings: Arc<crate::settings::Settings>,
     /// Other names of the model (`aliases` in the config), answered like the model's own.
     pub aliases: Arc<Vec<String>>,
@@ -42,15 +51,24 @@ pub struct AppState {
     /// Source of the model's chat template, served by `/props`.
     pub chat_template: Option<Arc<str>>,
     /// The MCP servers configured for the operator (`GET /mcp`).
-    pub mcp: Option<Arc<crate::mcp::Hub>>,
+    pub mcp: Option<SharedToolHub>,
     /// The resident image encoder (`vision` in the config); `None`: this server cannot read images.
-    pub vision: Option<Arc<crate::vision::Vision>>,
+    pub vision: Option<SharedVisionEncoder>,
     /// The engine's prefix-cache summary for a pool router (`GET /v1/status`, `POST /v1/prefix_match`).
     pub prefix_cache: Arc<crate::prefix_view::PrefixView>,
     /// The engine's memory-governor report: the pressure gate and the numbers behind `GET /v1/status` `memory` (`docs/memory-safety.md`).
     pub memory: Arc<crate::memory_view::MemoryView>,
     /// The API request monitor (`api_monitor` in the config; off by default): `GET /api/requests`.
     pub monitor: Arc<crate::request_monitor::RequestMonitor>,
+}
+
+impl AppState {
+    /// Give the state a command channel of `capacity` places as its engine; the worker side reads the receiver.
+    pub fn attach_engine(&mut self, capacity: usize) -> mpsc::Receiver<GenerationCommand> {
+        let (engine, receiver) = ChannelEngine::channel(capacity, self.clock.clone());
+        self.engine = Some(engine);
+        receiver
+    }
 }
 
 #[derive(Serialize)]

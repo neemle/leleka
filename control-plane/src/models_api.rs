@@ -96,13 +96,14 @@ pub async fn retrieve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::ChannelEngine;
 
     #[tokio::test]
     async fn discovery_during_worker_outage_and_drain_never_schedules_generation() {
         let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
         let state = AppState {
             model: Some("org/model : v1".into()),
-            generation: Some(sender),
+            engine: Some(ChannelEngine::shared(sender)),
             ..Default::default()
         };
         state.lifecycle.set_draining(true);

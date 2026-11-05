@@ -7,13 +7,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    error::Error,
     fs::{self, File, OpenOptions},
     io::Read,
     path::{Path, PathBuf},
 };
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, crate::BoxError>;
 const FILES: &[&str] = &[
     "dense.bin",
     "index.txt",

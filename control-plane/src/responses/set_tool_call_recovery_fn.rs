@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: fn set_tool_call_recovery, fn tool_options, impl ResponseHistory, fn store_response, fn resource_not_found.
+//! Moved out of the parent module by STRA-338: fn set_tool_call_recovery, fn tool_options, impl ResponseHistory, fn resource_not_found.
 
 #[allow(unused_imports)]
 use super::*;
@@ -208,28 +208,6 @@ impl ResponseHistory {
         self.order.retain(|entry| entry != id);
         true
     }
-}
-
-pub(super) async fn store_response(
-    history: &Arc<RwLock<ResponseHistory>>,
-    id: &str,
-    model: &str,
-    input: &Value,
-    response: &Value,
-) -> Result<(), &'static str> {
-    let mut guard = history.clone().write_owned().await;
-    if guard.store.is_none() {
-        return guard.insert(id, model, input, response);
-    }
-    let (id, model, input, response) = (
-        id.to_owned(),
-        model.to_owned(),
-        input.clone(),
-        response.clone(),
-    );
-    tokio::task::spawn_blocking(move || guard.insert(&id, &model, &input, &response))
-        .await
-        .map_err(|_| "history storage task failed")?
 }
 
 pub(super) fn resource_not_found() -> Response {
