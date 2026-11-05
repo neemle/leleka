@@ -22,7 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "delta"))
 import index  # noqa: E402
 
-NAMES = {"LEL": "Leleka (release package, KAR, shipped)", "VAN": "vanilla Strata 0.2.6 (shipped defaults)", "VANL": "vanilla Strata 0.2.6 (lossy defaults off)"}
+NAMES = {"LEL": "Leleka (release package, KAR, shipped)", "VAN": "vanilla Strata 0.2.6 (shipped defaults)", "VANL": "vanilla Strata 0.2.6 (lossy defaults off)",
+         "LELK": "Leleka, KAR PLE (rtx5090-32g, standalone stack; KAR on / off study)", "LELG": "Leleka, GGUF PLE (rtx5090-32g-gguf-ple, standalone stack; KAR on / off study)"}
 
 
 def acceptance(d):
@@ -79,7 +80,7 @@ def main():
             w.writeheader()
             w.writerows(rows)
     tasks = sorted(set(r["task"] for r in rows if not r["task"].startswith("smoke")))
-    variants = [v for v in ("LEL", "VAN", "VANL") if any(r["variant"] == v for r in rows)]
+    variants = [v for v in ("LEL", "VAN", "VANL", "LELK", "LELG") if any(r["variant"] == v for r in rows)]
     md = ["# Codex comparison: %s" % ", ".join("%s = %s" % (v, NAMES[v]) for v in variants), "",
           "Temperature 0 is injected for every arm; same Codex CLI, same prompts, same limits; no AGENTS.md pad. Greedy sessions are not reproducible run to run, so read the repetitions, not one cell.", ""]
     for t in tasks:
@@ -95,7 +96,8 @@ def main():
                 md.append("| %s | %d | %d/%d | %s | %s | %s | %s | %s |" % (v, len(rs_), sum(1 for x in rs_ if x["accepted"] == "yes"), len(rs_), mean_sd([x["rounds"] for x in rs_]), mean_sd([x["tool_calls"] for x in rs_]),
                                                                           mean_sd([x["wall_s"] for x in rs_]), mean_sd([x["decode_tok_s"] for x in rs_]), mean_sd([x["s_per_request"] for x in rs_])))
         # the reference is VANL (vanilla with both lossy defaults off = the Original of the quality studies); VAN is what a vanilla user gets by default
-        for x, y, why in (("LEL", "VANL", "Leleka minus the reference"), ("VAN", "VANL", "vanilla shipped minus the reference (the cost of vanilla's lossy defaults)"), ("LEL", "VAN", "Leleka minus vanilla shipped")):
+        for x, y, why in (("LEL", "VANL", "Leleka minus the reference"), ("VAN", "VANL", "vanilla shipped minus the reference (the cost of vanilla's lossy defaults)"), ("LEL", "VAN", "Leleka minus vanilla shipped"),
+                       ("LELG", "LELK", "GGUF PLE minus KAR PLE (same runtime, KAR on / off study)")):
             if x not in variants or y not in variants:
                 continue
             pairs = []
