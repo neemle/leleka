@@ -14,6 +14,8 @@ name=kar-off-$KIND
 case $KIND in
   smoke)   payload=kar_off_speed_job.sh; env_words="KO_ORDER=\"gguf kar\" KO_MAX=2 KO_OUT=$K/runs/smoke";;
   smoke2)  payload=kar_off_speed_job.sh; env_words="KO_ORDER=\"gguf kar\" KO_MAX=2 KO_OUT=$K/runs/smoke2";;
+  smoke3)  payload=kar_off_speed_job.sh; env_words="KO_ORDER=\"gguf\" KO_MAX=2 KO_OUT=$K/runs/smoke3";;
+  smoke4)  payload=kar_off_speed_job.sh; env_words="KO_ORDER=\"gguf\" KO_MAX=2 KO_OUT=$K/runs/smoke4";;
   speed)   payload=kar_off_speed_job.sh; env_words="KO_OUT=$K/runs/speed";;
   codex)   payload=kar_off_codex_job.sh; env_words="KO_OUT=$K/runs/codex";;
   quality) payload=kar_off_quality_job.sh; env_words="";;

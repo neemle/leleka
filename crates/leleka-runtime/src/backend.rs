@@ -1151,6 +1151,24 @@ fn serve_load(
                         && config.kar_ple_source.is_none()
                         && config.kar_ple_inherited.is_none())))
     {
+        // booleans only (no model or request data): which of the gate's conditions refused the load
+        {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-load detail: observer={} optimized={} kar_expert={} experimental={} gguf_env={} kar_source={} mode={}",
+                observer.is_some(),
+                optimized.is_some(),
+                config.kar_expert_source.is_some(),
+                experimental_plan.is_some(),
+                std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1"),
+                config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some(),
+                match &requested.inference_mode {
+                    InferenceMode::ExperimentalMtp { profile_id } => profile_id.as_str(),
+                    _ => "other",
+                }
+            );
+        }
         return Err(load_failure(
             LoadPhase::Selection,
             invalid("Original serve requires explicit KAR PLE MTP Load without observer, optimized owners, a KAR expert source or an experimental mode"),
