@@ -47,3 +47,8 @@ pub(super) fn positive_gib(env: &impl EnvSource, key: &str) -> Option<f64> {
 pub(crate) fn text_is_one_of(value: Option<&str>, wants: &[&str]) -> bool {
     value.is_some_and(|v| wants.contains(&v))
 }
+
+/// [`text_is_one_of`] after trimming the value.
+pub(crate) fn trimmed_text_is_one_of(value: Option<&str>, wants: &[&str]) -> bool {
+    text_is_one_of(value.map(str::trim), wants)
+}

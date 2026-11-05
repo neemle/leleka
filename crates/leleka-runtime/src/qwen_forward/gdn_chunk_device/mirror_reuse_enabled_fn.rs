@@ -5,8 +5,7 @@ use super::*;
 
 
 pub(super) fn mirror_reuse_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_MIRROR").map_or(true, |v| v != "0"))
+    crate::settings::process().kv.prefill_gdn_mirror
 }
 impl ChunkEdge {
     pub(in crate::qwen_forward) fn into_parts(self) -> (GdnChunkRow, Option<Rc<super::super::verification::VerifiedRow>>) { (self.row, self.verified) }

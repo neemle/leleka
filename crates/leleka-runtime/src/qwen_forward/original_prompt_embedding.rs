@@ -30,7 +30,7 @@ impl<'ctx> OriginalPromptEmbedding<'ctx>{
     /// host copy the native embedding already holds, instead of a second 324 MiB copy in VRAM (and a second 322 MiB read at load).
     /// Prefill gathers 8192 rows of 1,360 B per chunk (11 MB over PCIe); the MTP drafter's per-round row is one more.
     pub(in crate::qwen_forward) fn alias_enabled()->bool{
-        alias_requested(std::env::var("LELEKA_PROMPT_EMBED_ALIAS").ok().as_deref())
+        crate::settings::process().kv.prompt_embed_alias
     }
     /// The same table, aliased onto `native` (its mapped host copy or device fallback). Identity is checked against the binding's own
     /// layout so a different tensor can never be aliased. `native` must outlive every use: close this owner first.
@@ -63,7 +63,10 @@ impl<'ctx> OriginalPromptEmbedding<'ctx>{
 impl Drop for OriginalPromptEmbedding<'_>{fn drop(&mut self){let _=self.close_inner();}}
 
 /// The switch's reading: only an explicit yes turns the alias on.
-fn alias_requested(value:Option<&str>)->bool{matches!(value,Some("1"|"on"|"yes"))}
+#[cfg(test)]
+fn alias_requested(value:Option<&str>)->bool{
+    crate::settings::text_is_one_of(value,&crate::settings::PROMPT_EMBED_ALIAS_ON)
+}
 #[cfg(test)]
 mod tests{
     use super::alias_requested;
