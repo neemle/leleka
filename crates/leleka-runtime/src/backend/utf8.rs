@@ -59,16 +59,43 @@ impl Utf8Pending {
 pub(super) fn emit_terminal(
     sink: &GenerationSink,
     terminal: GenerationTerminal,
+    clock: &impl Clock,
 ) -> Result<(), ContractError> {
-    let start = Instant::now();
+    let start = clock.now();
     loop {
         match sink.try_emit(GenerationEvent::Terminal(terminal.clone())) {
             Err(ContractError::GenerationBackpressure)
-                if start.elapsed() < BACKPRESSURE_TIMEOUT =>
+                if clock.since(start) < BACKPRESSURE_TIMEOUT =>
             {
                 thread::sleep(Duration::from_millis(5))
             }
             result => return result,
+        }
+    }
+}
+
+/// Publish one event: wait for room in the stream for at most the backpressure limit, give up at once when `cancelled`
+/// says so or the reader is gone.
+pub(super) fn emit_event(
+    sink: &GenerationSink,
+    cancelled: &dyn Fn() -> bool,
+    clock: &impl Clock,
+    event: GenerationEvent,
+) -> Result<(), GenerationFailure> {
+    let start = clock.now();
+    loop {
+        if cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        match sink.try_emit(event.clone()) {
+            Ok(()) => return Ok(()),
+            Err(ContractError::GenerationBackpressure)
+                if clock.since(start) < BACKPRESSURE_TIMEOUT =>
+            {
+                thread::sleep(Duration::from_millis(5))
+            }
+            Err(ContractError::GenerationClosed) => return Err(GenerationFailure::Cancelled),
+            _ => return Err(exhausted("generation output backpressure deadline exceeded").into()),
         }
     }
 }

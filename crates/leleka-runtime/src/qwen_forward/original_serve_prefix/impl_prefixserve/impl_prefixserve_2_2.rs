@@ -34,9 +34,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let (est_state, est_block) = device.estimate(g);
         let est_state = self.seen_state_bytes.unwrap_or(est_state);
         let est_block = self.seen_block_bytes.unwrap_or(est_block);
-        let considering = Instant::now();
+        let considering = self.clock.now();
         let verdict = self.store.consider(&prompt[..end], frontier, est_state, est_block);
-        self.consider_ms_request += considering.elapsed().as_secs_f64() * 1e3;
+        self.consider_ms_request += self.clock.since(considering).as_secs_f64() * 1e3;
         let candidate = match verdict {
             Consider::Exists => return Ok(ChunkOutcome::Exists),
             Consider::Rejected(why) => {
@@ -57,7 +57,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             ));
             return Ok(ChunkOutcome::LowMemory);
         }
-        let started = Instant::now();
+        let started = self.clock.now();
         let state = device.park_state()?;
         if device.position()? != end as u64 {
             return Err(Error::IdentityMismatch);
@@ -72,7 +72,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         }
         let new_blocks = blocks.len();
         let bytes = state.byte_size() + blocks.iter().map(|(_, b)| b.byte_size()).sum::<usize>();
-        let park_ms = started.elapsed().as_secs_f64() * 1e3;
+        let park_ms = self.clock.since(started).as_secs_f64() * 1e3;
         self.store.commit(candidate, &prompt[..end], state, blocks).map_err(|_| Error::IdentityMismatch)?;
         self.park_ms_request += park_ms;
         self.admitted_request += 1;
@@ -126,9 +126,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let (est_state, est_block) = device.estimate(g);
         let est_state = self.seen_state_bytes.unwrap_or(est_state);
         let est_block = self.seen_block_bytes.unwrap_or(est_block);
-        let considering = Instant::now();
+        let considering = self.clock.now();
         let verdict = self.store.consider_tail(tokens, true, est_state, est_block);
-        self.consider_ms_request += considering.elapsed().as_secs_f64() * 1e3;
+        self.consider_ms_request += self.clock.since(considering).as_secs_f64() * 1e3;
         let candidate = match verdict {
             Consider::Exists => {
                 self.note = Some(format!("a checkpoint at {} tokens exists already", tokens.len()));
@@ -157,7 +157,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             ));
             return Ok(ChunkOutcome::LowMemory);
         }
-        let started = Instant::now();
+        let started = self.clock.now();
         let state = device.park_state()?;
         if device.position()? != tokens.len() as u64 {
             return Err(Error::IdentityMismatch);
@@ -171,7 +171,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.seen_state_bytes = Some(state.byte_size());
         let new_blocks = blocks.len();
         let bytes = state.byte_size() + tail.byte_size() + blocks.iter().map(|(_, b)| b.byte_size()).sum::<usize>();
-        let park_ms = started.elapsed().as_secs_f64() * 1e3;
+        let park_ms = self.clock.since(started).as_secs_f64() * 1e3;
         self.store.commit_tail_keeping(candidate, tokens, state, blocks, tail, keep_end).map_err(|_| Error::IdentityMismatch)?;
         self.park_ms_request += park_ms;
         self.admitted_request += 1;
@@ -195,7 +195,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     /// The metrics line.
     /// Drop the sessions nobody used for the retention time (called from the idle loop); returns how many nodes went.
     pub(in super::super::super) fn expire_idle(&mut self) -> usize {
-        self.store.set_now(wall_ms());
+        self.store.set_now(self.wall_ms());
         self.store.expire()
     }
 

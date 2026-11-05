@@ -20,7 +20,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, ServeError> {
         self.apply_memory_directive();
-        self.marks = TtftMarks::start();
+        self.marks = TtftMarks::start(&self.config.clock);
         let max_context = self.config.max_context;
         let result = run_request(self, request, max_context, emit, cancel);
         self.note_memory();

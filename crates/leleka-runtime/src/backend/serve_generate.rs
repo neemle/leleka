@@ -50,9 +50,10 @@ impl<'c> Exchange<'c> {
     ) -> Self {
         let before = Counters::of(sv.weights);
         let measured = sv.env.observer.map(|_| {
-            RefCell::new(measurement::Recorder::new(
+            RefCell::new(measurement::Recorder::with_clock(
                 &admitted.prompt,
                 job.request.max_output_tokens,
+                sv.env.clock,
             ))
         });
         Self {
@@ -194,7 +195,7 @@ fn conclude(
     let shared = sv.env.shared;
     // Terminal publication is bounded too; after transport loss,
     // closing without a terminal is reported as MissingTerminal.
-    let published = emit_terminal(&admitted.sink, terminal_of(outcome)).is_ok();
+    let published = emit_terminal(&admitted.sink, terminal_of(outcome), &sv.env.clock).is_ok();
     let continuation = terminal_admit(
         x.pending_prefix.take(),
         verdict.stopped,

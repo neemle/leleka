@@ -17,6 +17,8 @@ pub(super) struct LoadEnv<'a> {
     pub(super) optimized: Option<&'a OptimizedBackendConfig>,
     pub(super) original: Option<&'a original_serve::OriginalServeOptions>,
     pub(super) settings: &'a crate::settings::Settings,
+    /// The time of this load and of every request it serves; the composition root picks the type.
+    pub(super) clock: SystemClock,
 }
 
 pub(super) fn serve_load(

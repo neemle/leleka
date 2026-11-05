@@ -1,4 +1,5 @@
 //! Explicit public-evaluation owner only. No logging, RPC, or normal-serving observer.
+use leleka_obs::time::{Clock, SystemClock};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -52,10 +53,11 @@ pub struct EvaluationMeasurement {
     pub stopped: bool,
     pub terminal_published: bool,
 }
-pub(super) struct Recorder {
+pub(super) struct Recorder<C: Clock = SystemClock> {
     input: Vec<u32>,
     output: Vec<u32>,
     windows: Vec<WindowWitness>,
+    clock: C,
     start: Instant,
     prefill: Option<Duration>,
     decode: Option<Duration>,
@@ -64,12 +66,20 @@ pub(super) struct Recorder {
     failed: Option<MeasurementFailure>,
 }
 impl Recorder {
+    #[cfg(test)]
     pub(super) fn new(input: &[u32], max: u32) -> Self {
+        Self::with_clock(input, max, SystemClock)
+    }
+}
+impl<C: Clock> Recorder<C> {
+    /// A recorder whose prefill and decode durations are measured on `clock`.
+    pub(super) fn with_clock(input: &[u32], max: u32, clock: C) -> Self {
         let mut this = Self {
             input: Vec::new(),
             output: Vec::new(),
             windows: Vec::new(),
-            start: Instant::now(),
+            start: clock.now(),
+            clock,
             prefill: None,
             decode: None,
             retained: 0,
@@ -102,7 +112,7 @@ impl Recorder {
         }
     }
     pub(super) fn prefilled(&mut self) {
-        if self.prefill.replace(self.start.elapsed()).is_some() {
+        if self.prefill.replace(self.clock.since(self.start)).is_some() {
             self.failed = Some(MeasurementFailure::Incomplete)
         }
     }
@@ -143,7 +153,7 @@ impl Recorder {
     pub(super) fn decoded(&mut self) {
         self.decode = self
             .prefill
-            .and_then(|p| self.start.elapsed().checked_sub(p));
+            .and_then(|p| self.clock.since(self.start).checked_sub(p));
     }
     pub(super) fn finish(
         self,

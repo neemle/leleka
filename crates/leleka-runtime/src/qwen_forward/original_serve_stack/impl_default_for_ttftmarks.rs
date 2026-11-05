@@ -9,11 +9,11 @@ impl Default for TtftMarks {
     }
 }
 impl TtftMarks {
-    pub(super) fn start() -> Self {
-        Self { started: Some(Instant::now()), ..Self::default() }
+    pub(super) fn start(clock: &impl Clock) -> Self {
+        Self { started: Some(clock.now()), ..Self::default() }
     }
-    pub(super) fn since(&self) -> f64 {
-        self.started.map_or(f64::NAN, |at| at.elapsed().as_secs_f64() * 1e3)
+    pub(super) fn since(&self, clock: &impl Clock) -> f64 {
+        self.started.map_or(f64::NAN, |at| clock.since(at).as_secs_f64() * 1e3)
     }
     pub(super) fn as_array(&self) -> [f64; 4] {
         [self.resumed, self.prefilled, self.assembled, self.first_round]
@@ -38,6 +38,7 @@ impl StackConfig {
             kv_resident: leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS,
             conversation: Some(ConversationConfig::original()),
             prefix: None,
+            clock: AnyClock::System,
             expert_tier: ExpertTierConfig::off(),
             loan_tiers: serve.prefill_loan_tiers,
         }

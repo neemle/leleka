@@ -125,7 +125,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             },
         );
         drop(p);
-        marks.assembled = marks.since();
+        marks.assembled = marks.since(&config.clock);
         // the lent slots' refill copies (queued at the end of the prompt phase) have run behind the assembly: wait for them
         // before a window or the tier's own bookkeeping touches the cache
         if std::mem::take(refill_pending) {
@@ -240,7 +240,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     }
                     Ok(mut engine) => {
                         crate::bringup_trace!("DBG[{:.0}s] decode: engine ready, serving", dbg_el());
-                        let started = Instant::now();
+                        let started = config.clock.now();
                         let serve_span = profile::span("decode.serve");
                         let result = engine.set_min_p(request.spec_min_p).map_err(SpecError::Forward).and_then(|()| {
                             serve_request(
@@ -252,12 +252,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                                 &request.eos,
                                 |tokens| {
                                     if marks.first_round.is_nan() {
-                                        marks.first_round = marks.since();
+                                        marks.first_round = marks.since(&config.clock);
                                     }
                                     emit(tokens)
                                 },
                                 &mut *cancel,
-                                || started.elapsed().as_secs_f64() * 1e3,
+                                || config.clock.since(started).as_secs_f64() * 1e3,
                             )
                         });
                         drop(serve_span);

@@ -62,12 +62,6 @@ pub(super) fn admission_reading(reading: Option<u64>, additional: u64, floor: u6
     }
 }
 
-/// Milliseconds since the first call, on the monotonic clock (the store's wall-time scale for session retention).
-pub(super) fn wall_ms() -> u64 {
-    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
-}
-
 pub(super) fn lcp(a: &[i32], b: &[i32]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }

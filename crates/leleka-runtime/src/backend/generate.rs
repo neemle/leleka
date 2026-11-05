@@ -1,7 +1,7 @@
 //! The single-token generation step loop.
 use super::*;
 
-pub(super) struct Generation<'a, 'context, 'driver> {
+pub(super) struct Generation<'a, 'context, 'driver, C: Clock = SystemClock> {
     pub(super) execution: EvaluationExecution,
     pub(super) measurement: Option<&'a std::cell::RefCell<measurement::Recorder>>,
     pub(super) binding: &'a ModelBinding,
@@ -19,6 +19,8 @@ pub(super) struct Generation<'a, 'context, 'driver> {
     pub(super) context_tokens: u32,
     pub(super) eos: u32,
     pub(super) mtp: bool,
+    /// Read once per request or tile, never per kernel; the deadline checks compare against that reading.
+    pub(super) clock: C,
 }
 pub(super) enum GenerationFailure {
     Cancelled,
@@ -29,7 +31,7 @@ impl From<BackendError> for GenerationFailure {
         Self::Backend(error)
     }
 }
-impl Generation<'_, '_, '_> {
+impl<C: Clock> Generation<'_, '_, '_, C> {
     pub(super) fn observe(&self, f: impl FnOnce(&mut measurement::Recorder)) {
         if let Some(recorder) = self.measurement {
             f(&mut recorder.borrow_mut());
@@ -168,7 +170,7 @@ impl Generation<'_, '_, '_> {
         if self.cancelled() {
             return Err(GenerationFailure::Cancelled);
         }
-        if started.elapsed() > GENERATION_TIMEOUT {
+        if self.clock.since(started) > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
         if tokens.is_empty() || tokens.len() > self.prefill_tile_cap() {
@@ -193,11 +195,12 @@ impl Generation<'_, '_, '_> {
         let cancel = self.cancel;
         let shared = self.shared;
         let sink = self.sink;
+        let clock = &self.clock;
         let stopped = || {
             cancel.load(Ordering::Acquire)
                 || shared.shutdown.load(Ordering::Acquire)
                 || sink.is_closed()
-                || started.elapsed() > GENERATION_TIMEOUT
+                || clock.since(started) > GENERATION_TIMEOUT
         };
         // This is an incremental transaction cap, not an unbounded host pool.
         // Verified model and already committed KV/cache owners stay outside it.
@@ -235,7 +238,7 @@ impl Generation<'_, '_, '_> {
             Err(crate::qwen_forward::contract::Error::Unsupported(
                 crate::qwen_forward::contract::Stage::Executor,
             )) if stopped() => {
-                if started.elapsed() > GENERATION_TIMEOUT {
+                if self.clock.since(started) > GENERATION_TIMEOUT {
                     return Err(unavailable("generation deadline exceeded").into());
                 }
                 return Err(GenerationFailure::Cancelled);
@@ -248,40 +251,21 @@ impl Generation<'_, '_, '_> {
         Ok(product)
     }
     pub(super) fn emit(&self, event: GenerationEvent) -> Result<(), GenerationFailure> {
-        let start = Instant::now();
-        loop {
-            if self.cancelled() {
-                return Err(GenerationFailure::Cancelled);
-            }
-            match self.sink.try_emit(event.clone()) {
-                Ok(()) => return Ok(()),
-                Err(ContractError::GenerationBackpressure)
-                    if start.elapsed() < BACKPRESSURE_TIMEOUT =>
-                {
-                    thread::sleep(Duration::from_millis(5))
-                }
-                Err(ContractError::GenerationClosed) => return Err(GenerationFailure::Cancelled),
-                _ => {
-                    return Err(
-                        exhausted("generation output backpressure deadline exceeded").into(),
-                    );
-                }
-            }
-        }
+        emit_event(self.sink, &|| self.cancelled(), &self.clock, event)
     }
 }
-pub(super) fn generate(
-    mut run: Generation<'_, '_, '_>,
+pub(super) fn generate<C: Clock>(
+    mut run: Generation<'_, '_, '_, C>,
     prompt: &[u32],
     max: u32,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
     if run.mtp {
         return generate_mtp(run, prompt, max);
     }
-    let start = Instant::now();
+    let start = run.clock.now();
     let mut next = 0;
     for (position, &token) in prompt.iter().enumerate() {
-        if start.elapsed() > GENERATION_TIMEOUT {
+        if run.clock.since(start) > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
         next = run.step(token, position)?;
@@ -290,7 +274,7 @@ pub(super) fn generate(
     let mut utf8 = Utf8Pending::default();
     let mut count = 0;
     for index in 0..max {
-        if start.elapsed() > GENERATION_TIMEOUT {
+        if run.clock.since(start) > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
         if run.cancelled() {

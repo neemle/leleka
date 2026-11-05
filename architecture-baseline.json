@@ -78,7 +78,7 @@
   "crates/igpu/src/lib.rs": 1386,
   "crates/igpu/src/shaders.rs": 440,
   "crates/leleka-memory/src/lock.rs": 432,
-  "crates/leleka-runtime/src/backend_original_serve.rs": 1130,
+  "crates/leleka-runtime/src/backend_original_serve.rs": 1113,
   "crates/leleka-runtime/src/conversation/cache/tests.rs": 407,
   "crates/leleka-runtime/src/conversation/manager_tests.rs": 1129,
   "crates/leleka-runtime/src/conversation/snapshot_tests.rs": 1596,
@@ -178,7 +178,7 @@
   "instant-now:leleka-native-cpu-expert": 30,
   "instant-now:leleka-npu-service": 5,
   "instant-now:leleka-obs": 3,
-  "instant-now:leleka-runtime": 42,
+  "instant-now:leleka-runtime": 17,
   "instant-now:strata-control": 31,
   "instant-now:strata-desktop-core": 15,
   "path-include:leleka-cuda-driver": 115,
@@ -194,7 +194,7 @@
   "process-global:leleka-model-format": 8,
   "process-global:leleka-native-cpu-expert": 32,
   "process-global:leleka-obs": 7,
-  "process-global:leleka-runtime": 61,
+  "process-global:leleka-runtime": 59,
   "process-global:leleka-tokenizer": 4,
   "process-global:strata-control": 14
  }

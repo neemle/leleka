@@ -121,15 +121,15 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         resume
     }
     fn prefill(&mut self, request: &ServeRequest, resume: usize, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<(), SpecError> {
-        let started = Instant::now();
+        let started = self.config.clock.now();
         self.timing = (0.0, 0.0);
-        self.marks.resumed = self.marks.since();
+        self.marks.resumed = self.marks.since(&self.config.clock);
         let result = self.prefill_phase(request, resume, cancel);
         if matches!(result, Err(SpecError::Cancelled)) {
             self.keep_conversation_after_cancelled_prefill(request);
         }
-        self.marks.prefilled = self.marks.since();
-        self.timing.0 = started.elapsed().as_secs_f64() * 1e3;
+        self.marks.prefilled = self.marks.since(&self.config.clock);
+        self.timing.0 = self.config.clock.since(started).as_secs_f64() * 1e3;
         result
     }
     fn decode(
@@ -138,7 +138,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         emit: &mut dyn FnMut(&[i32]) -> Result<()>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, SpecError> {
-        let started = Instant::now();
+        let started = self.config.clock.now();
         let tier0 = self.residency.stats;
         let result = self.decode_phase(request, emit, cancel);
         match (result.is_ok(), self.tail_consumed.take()) {
@@ -160,7 +160,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
                 }
             }
         }
-        self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
+        self.timing.1 = self.config.clock.since(started).as_secs_f64() * 1e3;
         profile::add("decode.phase", self.timing.1);
         if profile::enabled() {
             let t1 = self.residency.stats;

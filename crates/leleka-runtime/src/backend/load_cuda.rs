@@ -106,6 +106,7 @@ pub(super) fn launch_original<'d>(
         reply: env.reply,
         options,
         model_files: vec![env.config.shard0.clone(), env.config.shard1.clone()],
+        clock: env.clock,
     })
 }
 #[cfg(not(all(

@@ -20,12 +20,12 @@ pub(super) type InputResultKar =
 pub(super) fn verify_sources_parallel(
     config: &NativeBackendConfig,
     want_kar: bool,
+    clock: &(impl Clock + Sync),
 ) -> VerifiedSources {
-    use std::time::Instant;
-    let begun = Instant::now();
+    let begun = clock.now();
     let result = std::thread::scope(|scope| {
         let shard1 = scope.spawn(|| {
-            let started = Instant::now();
+            let started = clock.now();
             let result = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|e| e.to_string());
             crate::load_clock::span("shard1_sha256_and_index", started);
             result
@@ -36,7 +36,7 @@ pub(super) fn verify_sources_parallel(
             .filter(|_| want_kar)
             .map(|archive| {
                 scope.spawn(move || {
-                    let started = Instant::now();
+                    let started = clock.now();
                     let result =
                         crate::model_binding::qwen4exp_kar_ple::load_pinned_inherited_archive(
                             archive,
@@ -45,7 +45,7 @@ pub(super) fn verify_sources_parallel(
                     result
                 })
             });
-        let started = Instant::now();
+        let started = clock.now();
         let shard0 = VerifiedGgufFile::open(&config.shard0, SHARD0).map_err(|e| e.to_string());
         crate::load_clock::span("shard0_sha256_and_index", started);
         VerifiedSources {
@@ -65,7 +65,7 @@ pub(super) fn verify_sources_parallel(
 /// It uses exactly the functions of `serve_load`, so what it measures is what a start spends.
 pub fn verify_sources_only(config: NativeBackendConfig) -> Result<(), BackendError> {
     crate::load_clock::begin();
-    let sources = verify_sources_parallel(&config, true);
+    let sources = verify_sources_parallel(&config, true, &SystemClock);
     sources
         .shard0
         .map_err(|_| invalid("pinned shard 0 verification failed"))?;
