@@ -68,11 +68,18 @@ def main(argv):
                 moved.append((key, new_same[0]))
                 only_before.remove(key)
                 only_after.remove(new_same[0])
+        # A test that moved to another crate keeps its full module path: pair those when unique too.
+        for key in list(only_before):
+            same = [k for k in only_after if k[1] == key[1]]
+            if len([k for k in only_before if k[1] == key[1]]) == 1 and len(same) == 1:
+                moved.append((key, same[0]))
+                only_before.remove(key)
+                only_after.remove(same[0])
         for old_key, new_key in moved:
             if before[old_key] != after[new_key]:
                 changed.append((old_key, before[old_key], after[new_key]))
             else:
-                print(f"MOVED   {old_key[0]} :: {old_key[1]} -> {new_key[1]} ({after[new_key]})")
+                print(f"MOVED   {old_key[0]} :: {old_key[1]} -> {new_key[0]} :: {new_key[1]} ({after[new_key]})")
         for key, was, now in changed:
             print(f"CHANGED {key[0]} :: {key[1]}: {was} -> {now}")
         for key in only_before:

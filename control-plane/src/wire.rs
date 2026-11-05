@@ -2,13 +2,7 @@
 
 use leleka_sampler_ref::RequestSampling;
 
-/// Per-request engine tuning (`strata_tune` in the Python server): the PCIe share of
-/// missed experts and the draft-probability floor, both in `0..=1`.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct EngineTune {
-    pub pcie_frac: Option<f64>,
-    pub spec_min_p: Option<f64>,
-}
+pub use leleka_gateway_domain::EngineTune;
 
 /// Reasoning-budget wrap-up (`reasoning_budget_tokens`, issue #123 of the Original): once the model
 /// has thought for `budget` tokens, at a clean point the worker stops the pass, appends `wrap_up`
