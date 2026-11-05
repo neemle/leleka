@@ -41,7 +41,7 @@ for src in ${KQ_ARMS:-kar gguf}; do
     LELEKA_ORIGINAL_SERVE_REPLAY=yes LELEKA_REPLAY_DIR=$Q/inputs/data/cap-both LELEKA_REPLAY_FORCE=1 "LELEKA_REPLAY_ARMS=$ARMS" LELEKA_REPLAY_PREFIX_MIB=6144
   )
   [ -z "${KQ_MAX_NEW:-}" ] || DEFAULTS+=(LELEKA_REPLAY_MAX_NEW=$KQ_MAX_NEW)
-  [ "$src" = gguf ] && DEFAULTS+=(LELEKA_REPLAY_GGUF_PLE=1)
+  [ "$src" = gguf ] && DEFAULTS+=(LELEKA_REPLAY_GGUF_PLE=1 LELEKA_ORIGINAL_SERVE_GGUF_PLE=1)
   got=0
   for _ in $(seq 1 4320); do
     if mkdir $LOCK 2>/dev/null; then echo "kar-off-quality $src $(date -u +%FT%TZ)" >$LOCK/owner; got=1; break; fi

@@ -13,12 +13,14 @@ name=kar-off-$KIND
 [ -e "$J/$name.sh" ] && { echo "$J/$name.sh exists"; exit 1; }
 case $KIND in
   smoke)   payload=kar_off_speed_job.sh; env_words="KO_ORDER=\"gguf kar\" KO_MAX=2 KO_OUT=$K/runs/smoke";;
+  smoke2)  payload=kar_off_speed_job.sh; env_words="KO_ORDER=\"gguf kar\" KO_MAX=2 KO_OUT=$K/runs/smoke2";;
   speed)   payload=kar_off_speed_job.sh; env_words="KO_OUT=$K/runs/speed";;
   codex)   payload=kar_off_codex_job.sh; env_words="KO_OUT=$K/runs/codex";;
   quality) payload=kar_off_quality_job.sh; env_words="";;
+  quality2) payload=kar_off_quality_job.sh; env_words="KQ_ARMS=gguf KQ_OUT=$K/runs/quality2";;
   *) echo "unknown kind"; exit 2;;
 esac
-if [ "$KIND" = quality ]; then
+if [ "${KIND%2}" = quality ]; then
   cat > "$J/$name.sh" <<EOF
 #!/usr/bin/env bash
 # kar-off-ab: teacher-forced KAR vs GGUF PLE logit comparison (holder job)
