@@ -79,9 +79,9 @@ pub struct Run {
 #[cfg(test)]
 mod tests;
 
-mod reasoning_budget;
+mod budget_fn;
 #[allow(unused_imports)]
-pub use reasoning_budget::*;
+pub use budget_fn::*;
 mod run;
 #[allow(unused_imports)]
 pub use run::*;
