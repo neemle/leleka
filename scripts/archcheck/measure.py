@@ -61,7 +61,7 @@ def production_lines(text):
 
 
 def count_patterns(packages, patterns):
-    """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only."""
+    """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only (test files and modules declared under a test cfg are skipped)."""
     compiled = [(p["id"], re.compile(p["regex"])) for p in patterns]
     counts = {}
     for pkg in packages:
@@ -70,12 +70,76 @@ def count_patterns(packages, patterns):
     return counts
 
 
+_MOD_LINE = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
+_PATH_ATTR = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
+
+
+def test_only_modules(src):
+    """Files compiled only for tests: a `mod x;` declared under a `#[cfg(...test...)]` attribute (with or without a
+    `#[path]`). `_under_test_module` extends this to the files below such a module."""
+    found = set()
+    for path in rust_files(src):
+        for name, explicit in _test_declarations(_text(path)):
+            target = _module_file(path, name, explicit)
+            if target is not None:
+                found.add(target)
+    return found
+
+
+def _test_declarations(text):
+    """[(module name, #[path] value or None)] of the `mod x;` lines whose attribute block is a test cfg."""
+    out = []
+    attrs = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#[") or (attrs and _unbalanced(" ".join(attrs))):
+            attrs.append(stripped)
+            continue
+        decl = _MOD_LINE.match(stripped)
+        if decl and _is_test_cfg(" ".join(attrs)):
+            explicit = _PATH_ATTR.search(" ".join(attrs))
+            out.append((decl.group(1), explicit.group(1) if explicit else None))
+        attrs = []
+    return out
+
+
+def _unbalanced(text):
+    return text.count("[") > text.count("]") or text.count("(") > text.count(")")
+
+
+def _is_test_cfg(block):
+    return "cfg(" in block and re.search(r"\btest\b", block) is not None and "not(test" not in block
+
+
+def _module_file(declaring, name, explicit):
+    here = declaring.parent
+    if explicit:
+        target = (here / explicit).resolve()
+        return target if target.is_file() else None
+    base = here if declaring.name in ("lib.rs", "main.rs", "mod.rs") else here / declaring.stem
+    for candidate in (base / f"{name}.rs", base / name / "mod.rs"):
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def _under_test_module(path, test_files):
+    """The file itself or a file in the directory a test-only module owns (`x.rs` owns `x/`, `mod.rs` its folder)."""
+    resolved = path.resolve()
+    for owner in test_files:
+        folder = owner.parent if owner.name == "mod.rs" else owner.with_suffix("")
+        if resolved == owner or resolved.is_relative_to(folder):
+            return True
+    return False
+
+
 def _package_counts(src, compiled):
     totals = {}
     if not src.is_dir():
         return totals
+    test_files = test_only_modules(src)
     for path in rust_files(src):
-        if is_test_file(path, src):
+        if is_test_file(path, src) or _under_test_module(path, test_files):
             continue
         rows = production_lines(_text(path))
         for pid, rx in compiled:

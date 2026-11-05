@@ -148,6 +148,23 @@ class Measurement(unittest.TestCase):
             counts = measure.count_patterns([package], [{"id": "e", "regex": r"env::var\("}])
             self.assertEqual(counts, {"e:p": 1})
 
+    def test_modules_declared_under_a_test_cfg_are_not_production(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            (src / "a" / "proofs").mkdir(parents=True)
+            (src / "lib.rs").write_text('mod a;\nmod b;\nlet a = env::var("A");\n')
+            (src / "b.rs").write_text('let b = env::var("B");\n')
+            (src / "a.rs").write_text(
+                'let c = env::var("C");\n#[cfg(not(test))]\nmod live;\n'
+                '#[cfg(all(\n    test,\n    target_os = "linux"\n))]\n#[path = "a/proofs/x.rs"]\nmod proof;\n'
+                '#[cfg(test)]\nmod helper;\n')
+            (src / "a" / "proofs" / "x.rs").write_text('let d = env::var("D");\n')
+            (src / "a" / "helper.rs").write_text('let e = env::var("E");\n')
+            (src / "a" / "live.rs").write_text('let f = env::var("F");\n')
+            package = dict(pkg("p"), dir=pathlib.Path(tmp))
+            counts = measure.count_patterns([package], [{"id": "e", "regex": r"env::var\("}])
+            self.assertEqual(counts, {"e:p": 4})
+
 
 if __name__ == "__main__":
     unittest.main()
