@@ -185,9 +185,9 @@ mod tests;
 mod endpoint_index;
 #[allow(unused_imports)]
 pub use endpoint_index::*;
-mod impl_obshandle;
+mod obs_handle;
 #[allow(unused_imports)]
-pub use impl_obshandle::*;
-mod note_engine_attached;
+pub use obs_handle::*;
+mod engine_counters;
 #[allow(unused_imports)]
-pub use note_engine_attached::*;
+pub use engine_counters::*;

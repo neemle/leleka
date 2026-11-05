@@ -1,7 +1,11 @@
 //! Unit tests of the Responses API handlers (moved out of responses.rs, STRA-338 S6).
 
 use super::*;
-use crate::{tokenizer::Tokenizer, tokenizer_assets::QWEN35_PATTERN, wire::Done};
+use crate::app::ModelView;
+use crate::{
+    adapters::ChannelEngine, responses::StreamEnv as Env, tokenizer::Tokenizer,
+    tokenizer_assets::QWEN35_PATTERN, wire::Done,
+};
 use axum::{body::to_bytes, extract::State};
 use http_body_util::BodyExt;
 use std::{fs, sync::Arc};
@@ -268,7 +272,7 @@ async fn console_envelope_namespaced_calls_preserve_identity_and_replay() {
     assert!(replayed.contains("42\nverified"));
     let (tokenizer, root) = test_tokenizer();
     let (sender, source) = mpsc::channel(4096);
-    let mut body = stream_live_text(request, tokenizer.clone(), source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();
     for id in tokenizer.encode(&markup, false).unwrap() {
         sender.send(Ok(Event::Token(id))).await.unwrap();
     }
@@ -394,7 +398,7 @@ async fn custom_live_stream_emits_plain_input_before_done_and_preserves_terminal
     );
     let ids = tokenizer.encode(&markup, false).unwrap();
     let generated = ids.len() as u64;
-    let mut body = stream_live_text(request, tokenizer, source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer, source, Env::none()).into_body();
     for id in ids {
         sender.send(Ok(Event::Token(id))).await.unwrap();
     }
@@ -825,7 +829,10 @@ async fn input_count_requires_tokenizer_but_not_worker_or_generation_channel() {
     assert_eq!(missing.status(), StatusCode::NOT_IMPLEMENTED);
     let (tokenizer, root) = test_tokenizer();
     let state = AppState {
-        tokenizer: Some(tokenizer),
+        model: ModelView {
+            tokenizer: Some(tokenizer),
+            ..state.model
+        },
         ..state
     };
     let response = count_input_tokens(State(state.clone()), Ok(Json(body))).await;
@@ -834,7 +841,7 @@ async fn input_count_requires_tokenizer_but_not_worker_or_generation_channel() {
         serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(value["object"], "response.input_tokens");
     assert!(value["input_tokens"].as_u64().unwrap() > 0);
-    assert!(state.response_history.read().await.entries.is_empty());
+    assert!(state.services.responses.count().await == 0);
     assert_eq!(state.lifecycle.snapshot().generation_jobs, 0);
     fs::remove_dir_all(root).unwrap();
 }
@@ -1065,9 +1072,9 @@ async fn endpoint_accepts_stateless_function_result_replay() {
     let (tokenizer, root) = test_tokenizer();
     let (commands, mut received) = mpsc::channel(1);
     let mut state = AppState::default();
-    state.worker.write().await.state = WorkerState::Ready;
-    state.tokenizer = Some(tokenizer.clone());
-    state.generation = Some(commands);
+    state.engine.worker.write().await.state = WorkerState::Ready;
+    state.model.tokenizer = Some(tokenizer.clone());
+    state.engine.client = Some(ChannelEngine::shared(commands));
     let worker = tokio::spawn(async move {
         let command = received.recv().await.unwrap();
         let prompt = tokenizer.decode(&command.request.token_ids).unwrap();
@@ -1122,9 +1129,9 @@ async fn stored_response_id_replays_function_and_custom_calls_into_next_prompt()
         let (tokenizer, root) = test_tokenizer();
         let (commands, mut received) = mpsc::channel(1);
         let mut state = AppState::default();
-        state.worker.write().await.state = WorkerState::Ready;
-        state.tokenizer = Some(tokenizer.clone());
-        state.generation = Some(commands);
+        state.engine.worker.write().await.state = WorkerState::Ready;
+        state.model.tokenizer = Some(tokenizer.clone());
+        state.engine.client = Some(ChannelEngine::shared(commands));
         let worker = tokio::spawn(async move {
             for turn in 0..2 {
                 let command = received.recv().await.unwrap();
@@ -1241,7 +1248,7 @@ async fn endpoint_reports_unavailable_and_missing_adapter_truthfully() {
         "worker_not_ready"
     );
 
-    state.worker.write().await.state = WorkerState::Ready;
+    state.engine.worker.write().await.state = WorkerState::Ready;
     let response = create(State(state.clone()), Ok(Json(payload))).await;
     assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
@@ -1263,9 +1270,9 @@ async fn text_preview_encodes_prompt_and_returns_live_worker_tokens() {
     let (tokenizer, root) = test_tokenizer();
     let (sender, mut receiver) = mpsc::channel(1);
     let mut state = AppState::default();
-    state.worker.write().await.state = WorkerState::Ready;
-    state.tokenizer = Some(tokenizer);
-    state.generation = Some(sender);
+    state.engine.worker.write().await.state = WorkerState::Ready;
+    state.model.tokenizer = Some(tokenizer);
+    state.engine.client = Some(ChannelEngine::shared(sender));
     let expected_prompt = prompt::render(
         &[Message {
             role: Role::User,
@@ -1277,6 +1284,7 @@ async fn text_preview_encodes_prompt_and_returns_live_worker_tokens() {
     )
     .unwrap();
     let expected_ids = state
+        .model
         .tokenizer
         .as_ref()
         .unwrap()
@@ -1324,10 +1332,10 @@ async fn text_preview_encodes_prompt_and_returns_live_worker_tokens() {
     assert_eq!(response["usage"]["output_tokens"], 3);
     assert!(
         state
-            .response_history
-            .read()
+            .services
+            .responses
+            .transcript(response["id"].as_str().unwrap(), "strata-local")
             .await
-            .get(response["id"].as_str().unwrap(), "strata-local")
             .is_some()
     );
     worker.await.unwrap();
@@ -1347,10 +1355,10 @@ where
     let (tokenizer, root) = test_tokenizer();
     let (sender, mut receiver) = mpsc::channel(1);
     let mut state = AppState::default();
-    state.worker.write().await.state = WorkerState::Ready;
-    state.tokenizer = Some(tokenizer);
-    state.generation = Some(sender);
-    state.settings = Arc::new(settings);
+    state.engine.worker.write().await.state = WorkerState::Ready;
+    state.model.tokenizer = Some(tokenizer);
+    state.engine.client = Some(ChannelEngine::shared(sender));
+    state.services.settings = Arc::new(settings);
     let worker = tokio::spawn(async move {
         let command: GenerationCommand = receiver.recv().await?;
         let request = command.request.clone();
@@ -1594,9 +1602,9 @@ async fn nonstreaming_tool_call_keeps_typed_arguments() {
     let output_ids = tokenizer.encode(output, false).unwrap();
     let (commands, mut received) = mpsc::channel(1);
     let mut state = AppState::default();
-    state.worker.write().await.state = WorkerState::Ready;
-    state.tokenizer = Some(tokenizer.clone());
-    state.generation = Some(commands);
+    state.engine.worker.write().await.state = WorkerState::Ready;
+    state.model.tokenizer = Some(tokenizer.clone());
+    state.engine.client = Some(ChannelEngine::shared(commands));
     let worker = tokio::spawn(async move {
         let command = received.recv().await.unwrap();
         let prompt = tokenizer.decode(&command.request.token_ids).unwrap();
@@ -1648,9 +1656,9 @@ async fn nullable_tool_arguments_agree_across_json_and_live_sse() {
                 let (tokenizer, root) = test_tokenizer();
                 let (commands, mut received) = mpsc::channel::<GenerationCommand>(1);
                 let mut state = AppState::default();
-                state.worker.write().await.state = WorkerState::Ready;
-                state.tokenizer = Some(tokenizer.clone());
-                state.generation = Some(commands);
+                state.engine.worker.write().await.state = WorkerState::Ready;
+                state.model.tokenizer = Some(tokenizer.clone());
+                state.engine.client = Some(ChannelEngine::shared(commands));
                 let output = format!(
                     "{}<tool_call><function=lookup><parameter=id>123</parameter><parameter=empty>null</parameter><parameter=quoted>\"123\"</parameter><parameter=days>2</parameter></function></tool_call>",
                     if thinking { "Think.</think>\n\n" } else { "" }
@@ -1784,9 +1792,9 @@ async fn streaming_endpoint_sends_text_before_done_and_finishes_in_order() {
     let (tokenizer, root) = test_tokenizer();
     let (commands, mut received) = mpsc::channel(1);
     let mut state = AppState::default();
-    state.worker.write().await.state = WorkerState::Ready;
-    state.tokenizer = Some(tokenizer);
-    state.generation = Some(commands);
+    state.engine.worker.write().await.state = WorkerState::Ready;
+    state.model.tokenizer = Some(tokenizer);
+    state.engine.client = Some(ChannelEngine::shared(commands));
     let response = create(
         State(state.clone()),
         Ok(Json(json!({
@@ -1852,13 +1860,13 @@ async fn streaming_endpoint_sends_text_before_done_and_finishes_in_order() {
     );
     assert!(
         state
-            .response_history
-            .read()
-            .await
-            .get(
+            .services
+            .responses
+            .transcript(
                 final_event["response"]["id"].as_str().unwrap(),
                 "strata-local"
             )
+            .await
             .is_some()
     );
     fs::remove_dir_all(root).unwrap();
@@ -2059,9 +2067,9 @@ async fn live_reasoning_routes_separate_content_usage_tools_and_structured_outpu
             let ids = tokenizer.encode(answer, false).unwrap();
             let (commands, mut received) = mpsc::channel::<GenerationCommand>(1);
             let mut state = AppState::default();
-            state.worker.write().await.state = WorkerState::Ready;
-            state.tokenizer = Some(tokenizer.clone());
-            state.generation = Some(commands);
+            state.engine.worker.write().await.state = WorkerState::Ready;
+            state.model.tokenizer = Some(tokenizer.clone());
+            state.engine.client = Some(ChannelEngine::shared(commands));
             let worker = tokio::spawn(async move {
                 let command = received.recv().await.unwrap();
                 assert!(
@@ -2184,7 +2192,7 @@ async fn live_reasoning_routes_separate_content_usage_tools_and_structured_outpu
                     );
                 }
             } else {
-                assert!(state.response_history.read().await.entries.is_empty());
+                assert!(state.services.responses.count().await == 0);
             }
             worker.await.unwrap();
             fs::remove_dir_all(root).unwrap();
@@ -2197,7 +2205,7 @@ async fn reasoning_stream_publishes_thought_before_done_and_keeps_final_separate
     let (tokenizer, root) = test_tokenizer();
     let (sender, source) = mpsc::channel(128);
     let request = make_request(json!({"reasoning":{"effort":"low"}}));
-    let mut body = stream_live_text(request, tokenizer.clone(), source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();
     for _ in 0..4 {
         body.frame().await.unwrap().unwrap();
     }
@@ -2303,9 +2311,9 @@ async fn structured_live_routes_validate_text_and_preserve_tools_and_length() {
             let (tokenizer, root) = test_tokenizer();
             let (commands, mut received) = mpsc::channel::<GenerationCommand>(1);
             let mut state = AppState::default();
-            state.worker.write().await.state = WorkerState::Ready;
-            state.tokenizer = Some(tokenizer.clone());
-            state.generation = Some(commands);
+            state.engine.worker.write().await.state = WorkerState::Ready;
+            state.model.tokenizer = Some(tokenizer.clone());
+            state.engine.client = Some(ChannelEngine::shared(commands));
             let worker = tokio::spawn(async move {
                 let command = received.recv().await.unwrap();
                 let prompt = tokenizer.decode(&command.request.token_ids).unwrap();
@@ -2397,14 +2405,14 @@ async fn structured_live_routes_validate_text_and_preserve_tools_and_length() {
                 }
                 assert!(
                     state
-                        .response_history
-                        .read()
+                        .services
+                        .responses
+                        .transcript(final_response["id"].as_str().unwrap(), "strata-local")
                         .await
-                        .get(final_response["id"].as_str().unwrap(), "strata-local")
                         .is_some()
                 );
             } else {
-                assert!(state.response_history.read().await.entries.is_empty());
+                assert!(state.services.responses.count().await == 0);
             }
             worker.await.unwrap();
             fs::remove_dir_all(root).unwrap();
@@ -2424,7 +2432,7 @@ async fn structured_stream_waits_for_done_before_publishing_json() {
             .unwrap()
             .contains("exactly one JSON object")
     );
-    let mut body = stream_live_text(request, tokenizer.clone(), source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();
     for _ in 0..2 {
         body.frame().await.unwrap().unwrap();
     }
@@ -2476,7 +2484,7 @@ async fn worker_error_terminates_stream_as_failed() {
     let (tokenizer, root) = test_tokenizer();
     let (engine_events, source) = mpsc::channel(2);
     let request = make_request(json!({"reasoning": {"effort": "none"}}));
-    let mut body = stream_live_text(request, tokenizer, source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer, source, Env::none()).into_body();
     engine_events
         .send(Err("mock worker failure".to_owned()))
         .await
@@ -2515,7 +2523,7 @@ async fn disconnected_sse_cancels_idle_text_and_tool_sources() {
             value["reasoning"] = json!({"effort":"low"});
         }
         let request = make_request(value);
-        let mut body = stream_live_text(request, tokenizer, source, None).into_body();
+        let mut body = stream_live_text(request, tokenizer, source, Env::none()).into_body();
         // Read the initial events so the relay reaches its idle source read.
         for _ in 0..if mode == 1 || mode == 2 { 2 } else { 4 } {
             tokio::time::timeout(std::time::Duration::from_secs(1), body.frame())
@@ -2538,7 +2546,7 @@ async fn token_budget_terminates_live_stream_as_incomplete() {
     let (tokenizer, root) = test_tokenizer();
     let (engine_events, source) = mpsc::channel(2);
     let request = make_request(json!({"reasoning": {"effort": "none"}}));
-    let mut body = stream_live_text(request, tokenizer, source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer, source, Env::none()).into_body();
     engine_events.send(Ok(Event::Token(79))).await.unwrap();
     engine_events
         .send(Ok(Event::Done(Done {
@@ -2581,7 +2589,7 @@ async fn live_tool_stream_emits_validated_call_before_done() {
             "required":["city"],"additionalProperties":false
         }}]
     }));
-    let mut body = stream_live_text(request, tokenizer.clone(), source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();
     let first = "Checking.\n<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n</tool_call>";
     let ids = tokenizer.encode(first, false).unwrap();
     for id in &ids {
@@ -2653,7 +2661,7 @@ async fn unfinished_live_tool_call_fails_without_publishing_arguments() {
         "reasoning": {"effort": "none"},
         "tools": [{"type":"function","name":"lookup"}]
     }));
-    let mut body = stream_live_text(request, tokenizer.clone(), source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();
     let ids = tokenizer
         .encode("<tool_call><function=lookup><parameter=city>Os", false)
         .unwrap();
@@ -2697,7 +2705,7 @@ async fn live_tool_stream_rejects_schema_violation_before_call_events() {
         }}]
     }));
     assert!(validate_live_subset(&request).is_ok());
-    let mut body = stream_live_text(request, tokenizer.clone(), source, None).into_body();
+    let mut body = stream_live_text(request, tokenizer.clone(), source, Env::none()).into_body();
     let text =
         "<tool_call><function=lookup><parameter=days>wrong</parameter></function></tool_call>";
     let ids = tokenizer.encode(text, false).unwrap();
@@ -2930,7 +2938,10 @@ async fn the_token_count_and_the_generation_prompt_use_the_same_encoding() {
     let request: CreateRequest = serde_json::from_value(body.clone()).unwrap();
     let (_, expected) = tokens_of(&tokenizer, &request);
     let state = AppState {
-        tokenizer: Some(tokenizer.clone()),
+        model: ModelView {
+            tokenizer: Some(tokenizer.clone()),
+            ..AppState::default().model
+        },
         ..AppState::default()
     };
     let response = count_input_tokens(State(state.clone()), Ok(Json(body))).await;

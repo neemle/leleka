@@ -173,7 +173,10 @@ mod tests {
     #[tokio::test]
     async fn protected_routes_fail_before_body_parsing_and_health_stays_public() {
         let state = crate::app::AppState {
-            api_key: Some(Arc::new(ApiKey::from_token(KEY).unwrap())),
+            http: crate::app::HttpPolicy {
+                api_key: Some(Arc::new(ApiKey::from_token(KEY).unwrap())),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

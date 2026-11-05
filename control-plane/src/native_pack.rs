@@ -2,7 +2,6 @@
 //! shards; float conversions are exact unless `--compat-bf16` is given. No runtime Python.
 use std::{
     collections::{BTreeMap, HashSet},
-    error::Error,
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -13,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{gguf, gguf_f32_stream, kar_codec, model, tokenizer, tokenizer_assets};
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, crate::BoxError>;
 
 struct Shard {
     path: PathBuf,

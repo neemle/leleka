@@ -1,10 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl Request, fn usage, fn call, fn finish, fn identity.
+//! `Request::into_responses`: the checks of the supported Chat subset and the native request it becomes.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Request {
-    pub(super) fn into_responses(self) -> Result<(Value, bool, bool), Invalid> {
+    pub fn into_responses(self) -> Result<(Value, bool, bool), Invalid> {
         if self.n.is_some_and(|n| n != 1) {
             return Err(invalid("n", "only n=1 is supported"));
         }
@@ -198,30 +197,4 @@ impl Request {
         }
         Ok((request, self.stream, include_usage))
     }
-}
-
-pub(super) fn usage(response: &Value) -> Value {
-    let u = &response["usage"];
-    json!({"prompt_tokens":u["input_tokens"],"completion_tokens":u["output_tokens"],"total_tokens":u["total_tokens"],
-        "prompt_tokens_details":{"cached_tokens":u["input_tokens_details"]["cached_tokens"]},
-        "completion_tokens_details":{"reasoning_tokens":u["output_tokens_details"]["reasoning_tokens"]}})
-}
-pub(super) fn call(item: &Value) -> Value {
-    json!({"id":item["call_id"],"type":"function","function":{"name":item["name"],"arguments":item["arguments"]}})
-}
-pub(super) fn finish(response: &Value) -> &'static str {
-    if response["status"] == "incomplete" {
-        "length"
-    } else if response["output"]
-        .as_array()
-        .is_some_and(|items| items.iter().any(|i| i["type"] == "function_call"))
-    {
-        "tool_calls"
-    } else {
-        "stop"
-    }
-}
-pub(super) fn identity(response: &Value, object: &str) -> Value {
-    json!({"id":format!("chatcmpl-{}",response["id"].as_str().unwrap_or("unknown")),"object":object,
-        "created":response["created_at"],"model":response["model"]})
 }

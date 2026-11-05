@@ -217,11 +217,9 @@ pub(super) fn parse_request(
             message,
         )));
     }
-    if state
-        .model
-        .as_ref()
-        .is_some_and(|model| model != &request.model && !state.aliases.contains(&request.model))
-    {
+    if state.model.name.as_ref().is_some_and(|model| {
+        model != &request.model && !state.model.aliases.contains(&request.model)
+    }) {
         return Err(Box::new(api_error(
             StatusCode::NOT_FOUND,
             "invalid_request_error",

@@ -1,5 +1,5 @@
 //! Optional queue deadline. Claim and expiration have one atomic winner.
-use crate::worker::GenerationCommand;
+use crate::{adapters::SystemClock, ports::SharedClock, worker::GenerationCommand};
 use std::sync::{
     Arc,
     atomic::{AtomicU8, Ordering},
@@ -16,6 +16,7 @@ const EXPIRED: u8 = 2;
 
 pub struct Ticket {
     deadline: Instant,
+    clock: SharedClock,
     state: Arc<AtomicU8>,
     started: oneshot::Sender<()>,
 }
@@ -31,7 +32,7 @@ impl Ticket {
         // Check after the CAS: a thread may have been preempted across the
         // deadline before claiming. The requester waits for acknowledgment
         // after losing its expiry CAS, so a late claimant can still refuse.
-        if Instant::now() >= self.deadline {
+        if self.clock.now() >= self.deadline {
             self.state.store(EXPIRED, Ordering::Release);
             return false;
         }
@@ -46,19 +47,31 @@ pub enum Error {
     Closed,
 }
 
+/// [`enqueue_with`] on the system clock.
 pub async fn enqueue(
+    sender: &mpsc::Sender<GenerationCommand>,
+    command: GenerationCommand,
+    budget: Option<Duration>,
+) -> Result<(), Error> {
+    enqueue_with(sender, command, budget, SystemClock::shared()).await
+}
+
+/// Queue a command; with a `budget` it must be claimed by the worker before `clock.now() + budget`.
+pub async fn enqueue_with(
     sender: &mpsc::Sender<GenerationCommand>,
     mut command: GenerationCommand,
     budget: Option<Duration>,
+    clock: SharedClock,
 ) -> Result<(), Error> {
     let Some(budget) = budget else {
         return sender.send(command).await.map_err(|_| Error::Closed);
     };
-    let deadline = Instant::now() + budget;
+    let deadline = clock.now() + budget;
     let state = Arc::new(AtomicU8::new(QUEUED));
     let (started, mut received) = oneshot::channel();
     command.queue = Some(Ticket {
         deadline,
+        clock,
         state: state.clone(),
         started,
     });
@@ -170,11 +183,31 @@ mod tests {
             assert!(
                 !Ticket {
                     deadline,
+                    clock: SystemClock::shared(),
                     state,
                     started
                 }
                 .claim()
             );
         }
+    }
+
+    #[tokio::test]
+    async fn queue_deadline_follows_the_injected_clock() {
+        let clock = crate::ports::fakes::ManualClock::new(0);
+        let (sender, mut pending) = mpsc::channel(1);
+        let (job, _result) = command();
+        let submit_clock = clock.clone();
+        let submit = tokio::spawn(async move {
+            enqueue_with(&sender, job, Some(Duration::from_secs(30)), submit_clock).await
+        });
+        let ticket = pending.recv().await.unwrap().queue.unwrap();
+        // 31 s pass on the injected clock only; no real time does.
+        clock.advance(Duration::from_secs(31));
+        assert!(
+            !ticket.claim(),
+            "a claim after the deadline of the injected clock must be refused"
+        );
+        assert_eq!(submit.await.unwrap(), Err(Error::Expired));
     }
 }

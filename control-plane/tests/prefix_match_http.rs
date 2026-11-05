@@ -2,6 +2,7 @@
 //! `POST /v1/prefix_match` answers from it (`docs/prefix-cache.md`, "Pool protocol").
 
 use std::sync::Arc;
+use strata_control::app::ModelView;
 
 use serde_json::{Value, json};
 use strata_control::{
@@ -38,7 +39,10 @@ async fn post_json(client: &reqwest::Client, url: &str, body: Value) -> Value {
 
 async fn serve(view: Arc<PrefixView>) -> String {
     let state = AppState {
-        prefix_cache: view,
+        model: ModelView {
+            prefix_cache: view,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

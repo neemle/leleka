@@ -28,13 +28,13 @@ pub async fn v1_load(State(state): State<AppState>, headers: HeaderMap, body: By
         return *response;
     }
     {
-        let worker = state.worker.read().await;
+        let worker = state.engine.worker.read().await;
         if is_busy(&state, &worker) {
             return model_busy();
         }
     }
-    state.worker.write().await.last_activity = Some(tokio::time::Instant::now());
-    if state.worker.read().await.state != WorkerState::Ready
+    state.engine.worker.write().await.last_activity = Some(state.services.clock.now());
+    if state.engine.worker.read().await.state != WorkerState::Ready
         && let Err(error) = load(&state).await
     {
         return load_error_response(&error);
@@ -77,7 +77,7 @@ pub async fn v1_reconfigure(
             ),
         );
     }
-    let Some(control) = &state.control else {
+    let Some(control) = &state.engine.control else {
         return reply(
             StatusCode::NOT_IMPLEMENTED,
             error_body(None, "this server has no engine to reconfigure"),
@@ -119,7 +119,7 @@ pub async fn v1_reconfigure(
 /// `GET /api/requests`: the request monitor (`api_monitor` in the config; 404 while it is off, as in the Original). Without
 /// `id` the retained requests, newest first, without prompts and answers; with `?id=` one whole record, or 404 once evicted.
 pub async fn api_requests(State(state): State<AppState>, RawQuery(query): RawQuery) -> Response {
-    if !state.monitor.enabled() {
+    if !state.services.monitor.enabled() {
         return not_found().await;
     }
     let id = query.as_deref().and_then(|query| {
@@ -128,7 +128,7 @@ pub async fn api_requests(State(state): State<AppState>, RawQuery(query): RawQue
             .find_map(|pair| pair.strip_prefix("id=").map(|id| id.to_owned()))
     });
     if let Some(id) = id {
-        return match state.monitor.detail(&id) {
+        return match state.services.monitor.detail(&id) {
             Some(record) => reply(StatusCode::OK, record),
             None => reply(
                 StatusCode::NOT_FOUND,
@@ -136,11 +136,11 @@ pub async fn api_requests(State(state): State<AppState>, RawQuery(query): RawQue
             ),
         };
     }
-    let worker = *state.worker.read().await;
+    let worker = *state.engine.worker.read().await;
     reply(
         StatusCode::OK,
-        json!({"requests": state.monitor.summaries(), "retention": crate::request_monitor::RETENTION, "persistent": false,
-               "loaded": is_loaded(&worker), "auto_load": state.control.is_some()}),
+        json!({"requests": state.services.monitor.summaries(), "retention": crate::request_monitor::RETENTION, "persistent": false,
+               "loaded": is_loaded(&worker), "auto_load": state.engine.control.is_some()}),
     )
 }
 
@@ -185,7 +185,7 @@ pub async fn cors_layer(State(cors): State<Arc<Cors>>, request: Request, next: N
 
 /// `GET /mcp`: the configured MCP servers, their state and tools (empty when there are none).
 pub async fn mcp_status(State(state): State<AppState>) -> Response {
-    let body = match &state.mcp {
+    let body = match &state.services.mcp {
         Some(hub) => hub.status().await,
         None => json!({"servers": [], "tools": 0}),
     };

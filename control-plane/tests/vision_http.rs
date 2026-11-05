@@ -15,7 +15,7 @@ use std::{
 use leleka_serving_policy::vision as policy;
 use serde_json::{Value, json};
 use strata_control::{
-    app::{AppState, router},
+    app::{AppState, EngineLink, ModelView, router},
     vision::{Vision, VisionConfig},
     worker::{WorkerConfig, WorkerState, WorkerStatus, run_supervised},
 };
@@ -75,7 +75,7 @@ fn fake_encoder(dir: &Path, mode: &str) -> VisionConfig {
 struct Harness {
     base: String,
     dir: PathBuf,
-    state: AppState,
+    vision: Option<Arc<Vision>>, // concrete; the state holds it as a port
     stop: watch::Sender<bool>,
     worker: tokio::task::JoinHandle<()>,
     server: tokio::task::JoinHandle<()>,
@@ -114,14 +114,20 @@ impl Harness {
             control_rx,
         ));
         let state = AppState {
-            model: Some("strata-test".into()),
-            worker: status,
-            generation: Some(requests),
-            control: Some(control),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                tokenizer.clone(),
-            ))),
-            vision,
+            engine: EngineLink {
+                worker: status,
+                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+                control: Some(control),
+                ..Default::default()
+            },
+            model: ModelView {
+                name: Some("strata-test".into()),
+                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                    tokenizer.clone(),
+                ))),
+                vision: vision.clone().map(|v| v as _),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -131,7 +137,7 @@ impl Harness {
             let _ = axum::serve(listener, app).await;
         });
         tokio::time::timeout(Duration::from_secs(10), async {
-            while state.worker.read().await.state != WorkerState::Ready {
+            while state.engine.worker.read().await.state != WorkerState::Ready {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
@@ -140,7 +146,7 @@ impl Harness {
         Self {
             base,
             dir,
-            state,
+            vision,
             stop,
             worker,
             server,
@@ -197,7 +203,7 @@ impl Harness {
         self.server.abort();
         self.stop.send(true).unwrap();
         let _ = tokio::time::timeout(Duration::from_secs(25), self.worker).await;
-        if let Some(vision) = &self.state.vision {
+        if let Some(vision) = &self.vision {
             vision.close().await;
         }
         let _ = fs::remove_dir_all(self.dir);
@@ -337,7 +343,7 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
     // the encoder ran for three distinct pictures only (picture 1 was sent twice)
     assert_eq!(h.lines("enc.log").len(), 3);
     // the per-request files go with their requests
-    let vision_dir = h.state.vision.as_ref().unwrap().dir().to_path_buf();
+    let vision_dir = h.vision.as_ref().unwrap().dir().to_path_buf();
     wait_for("req files removed", || {
         fs::read_dir(&vision_dir)
             .unwrap()
@@ -483,7 +489,7 @@ async fn unload_stops_the_encoder_and_the_next_request_starts_it_before_the_engi
         h.get("/v1/models").await["data"][0]["architecture"]["input_modalities"],
         json!(["text", "image"])
     );
-    let vision = h.state.vision.clone().unwrap();
+    let vision = h.vision.clone().unwrap();
     let body = json!({"model": "strata-test", "max_tokens": 5, "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": data_url(1)}}]}]});
     assert_eq!(h.post("/v1/chat/completions", body.clone()).await.0, 200);
     assert!(vision.alive().await);

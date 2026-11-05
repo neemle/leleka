@@ -1,21 +1,20 @@
-//! Moved out of the parent module by STRA-338: fn invalid, impl Content, fn image_part, fn content.
+//! Message content and picture parts of a chat request.
 
-#[allow(unused_imports)]
 use super::*;
 
-pub(super) fn invalid(param: &'static str, message: &'static str) -> Invalid {
+pub(crate) fn invalid(param: &'static str, message: &'static str) -> Invalid {
     (param, message)
 }
 
 impl Content {
-    pub(super) fn text(self) -> Option<String> {
+    pub(crate) fn text(self) -> Option<String> {
         match self {
             Self::Text(text) => Some(text),
             Self::Parts(_) => None,
         }
     }
 
-    pub(super) fn into_value(self) -> Value {
+    pub(crate) fn into_value(self) -> Value {
         match self {
             Self::Text(text) => Value::String(text),
             Self::Parts(parts) => Value::Array(parts),
@@ -25,7 +24,7 @@ impl Content {
 
 /// An `image_url` part (`serve/frontend.py` `_image_source`): `"image_url": {"url": ..., "detail": ...}` or the bare
 /// string. The source itself is checked when it is read, so an empty one fails there with the Python server's words.
-pub(super) fn image_part(part: &serde_json::Map<String, Value>) -> Result<Value, Invalid> {
+pub(crate) fn image_part(part: &serde_json::Map<String, Value>) -> Result<Value, Invalid> {
     let bad = || {
         invalid(
             "messages",
@@ -59,7 +58,7 @@ pub(super) fn image_part(part: &serde_json::Map<String, Value>) -> Result<Value,
     Ok(json!({"type": "input_image", "image_url": url}))
 }
 
-pub(super) fn content(value: Option<Value>, role: &str) -> Result<Option<Content>, Invalid> {
+pub(crate) fn content(value: Option<Value>, role: &str) -> Result<Option<Content>, Invalid> {
     match value {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(Content::Text(s))),

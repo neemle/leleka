@@ -12,7 +12,13 @@ use leleka_sampler_ref::RequestSampling;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::wire::EngineTune;
+/// Per-request engine tuning (`strata_tune` in the Python server): the PCIe share of
+/// missed experts and the draft-probability floor, both in `0..=1`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EngineTune {
+    pub pcie_frac: Option<f64>,
+    pub spec_min_p: Option<f64>,
+}
 
 /// Top-level body keys that the Chat and Messages adapters pass through to the native request
 /// unchanged. Removed before their own `deny_unknown_fields` parse.

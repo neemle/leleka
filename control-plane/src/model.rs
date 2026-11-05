@@ -21,7 +21,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
 };
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, crate::BoxError>;
 const FETCH_ATTEMPTS: usize = 4;
 
 #[derive(Deserialize)]

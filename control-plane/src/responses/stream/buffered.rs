@@ -6,11 +6,9 @@ pub(in crate::responses) fn stream_live_buffered(
     request: CreateRequest,
     tokenizer: Arc<dyn TextCodec>,
     mut source: mpsc::Receiver<Result<Event, String>>,
-    history: Option<Arc<RwLock<ResponseHistory>>>,
+    env: StreamEnv,
 ) -> Response {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+    let now = env.now();
     let id = format!(
         "resp_{:x}_{:x}",
         now.as_nanos(),
@@ -137,10 +135,7 @@ pub(in crate::responses) fn stream_live_buffered(
                         },
                         &id,
                         created_at,
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs(),
+                        env.now().as_secs(),
                         done.finish == Finish::Length,
                     )
                 });
@@ -149,15 +144,10 @@ pub(in crate::responses) fn stream_live_buffered(
                 Ok(trace) => {
                     let _post_store = crate::stage_trace::span("post_store");
                     if request.store != Some(false)
-                        && let Some(history) = &history
-                        && let Err(error) = store_response(
-                            history,
-                            &id,
-                            &request.model,
-                            &request.input,
-                            &trace.response,
-                        )
-                        .await
+                        && let Some(history) = &env.store
+                        && let Err(error) = history
+                            .insert(&id, &request.model, &request.input, &trace.response)
+                            .await
                     {
                         failure = Some(error.to_owned());
                     }

@@ -142,30 +142,30 @@ pub struct Hub {
 #[cfg(test)]
 mod tests;
 
-mod impl_default_for_settings;
+mod settings_default;
 #[allow(unused_imports)]
-pub use impl_default_for_settings::*;
-mod impl_stdiotransport;
+pub use settings_default::*;
+mod stdio_transport;
 #[allow(unused_imports)]
-pub use impl_stdiotransport::*;
+pub use stdio_transport::*;
 mod dispatch;
 #[allow(unused_imports)]
 pub use dispatch::*;
-mod impl_http;
+mod http_transport;
 #[allow(unused_imports)]
-pub use impl_http::*;
-mod impl_transport;
+pub use http_transport::*;
+mod transport;
 #[allow(unused_imports)]
-pub use impl_transport::*;
-mod impl_server;
+pub use transport::*;
+mod server;
 #[allow(unused_imports)]
-pub use impl_server::*;
+pub use server::*;
 mod result_text;
 #[allow(unused_imports)]
 pub use result_text::*;
-mod impl_hub;
+mod hub;
 #[allow(unused_imports)]
-pub use impl_hub::*;
-mod check_server;
+pub use hub::*;
+mod parse_config;
 #[allow(unused_imports)]
-pub use check_server::*;
+pub use parse_config::*;

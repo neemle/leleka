@@ -8,6 +8,7 @@
 //! the engine dies. Fixtures are the repository's sanitized ones (`benchmarks/fixtures/responses`).
 
 use std::{sync::Arc, time::Duration};
+use strata_control::app::{EngineLink, ModelView, Services};
 
 use leleka_backend_api::{
     ErrorCode, FinishReason, InferenceMode, RuntimeConfig, Usage,
@@ -155,16 +156,25 @@ impl Stack {
             control_rx,
         ));
         let state = AppState {
-            model: Some("fixture".into()),
-            worker: status.clone(),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                tokenizer.clone(),
-            ))),
-            generation: Some(requests),
-            control: Some(control),
-            monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(
-                monitor,
-            )),
+            engine: EngineLink {
+                worker: status.clone(),
+                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+                control: Some(control),
+                ..Default::default()
+            },
+            model: ModelView {
+                name: Some("fixture".into()),
+                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                    tokenizer.clone(),
+                ))),
+                ..Default::default()
+            },
+            services: Services {
+                monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(
+                    monitor,
+                )),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1715,7 +1725,7 @@ async fn the_request_monitor_is_off_by_default_and_keeps_nothing() {
     let (status, text) = stack.get("/api/requests").await;
     assert_eq!(status, 404, "{text}");
     assert_eq!(stack.get("/api/requests?id=anything").await.0, 404);
-    assert!(stack.state.monitor.summaries().is_empty());
+    assert!(stack.state.services.monitor.summaries().is_empty());
     let metrics: Value = serde_json::from_str(&stack.get("/metrics").await.1).unwrap();
     assert_eq!(metrics["engine"]["api_monitor"], false);
     // an engine that publishes no telemetry (yet): empty hardware blocks, no raw document, the rest of the document intact
@@ -1729,7 +1739,11 @@ async fn the_request_monitor_is_off_by_default_and_keeps_nothing() {
 #[tokio::test]
 async fn metrics_carry_the_python_monitor_members_and_a_prometheus_view() {
     let stack = Stack::start("bw-metrics-monitor").await;
-    stack.state.memory.set_telemetry(Some(engine_telemetry()));
+    stack
+        .state
+        .model
+        .memory
+        .set_telemetry(Some(engine_telemetry()));
     stack
         .engine
         .push(Script::stop_with(&["a", "b"], usage(10, 2, 4)));

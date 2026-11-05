@@ -1,6 +1,6 @@
 //! Read-only Linux driver-version checks for the explicit CUDA 13.0 GA profile.
 use serde::{Deserialize, Serialize};
-use std::{error::Error, fs, process::Stdio, time::Duration};
+use std::{fs, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 
 const MIN_DRIVER: DriverVersion = DriverVersion(580, 65, 6);
@@ -15,7 +15,7 @@ pub enum GpuRequirement {
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct DriverVersion(u32, u32, u32);
 
-pub async fn report() -> Result<(), Box<dyn Error>> {
+pub async fn report() -> Result<(), crate::BoxError> {
     println!(
         "platform: {} {}",
         std::env::consts::OS,
@@ -29,7 +29,7 @@ pub async fn report() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-pub async fn check(_requirement: GpuRequirement) -> Result<String, Box<dyn Error>> {
+pub async fn check(_requirement: GpuRequirement) -> Result<String, crate::BoxError> {
     if !cfg!(target_os = "linux") {
         return Err("cuda-13.0-linux requires Linux; select a compatible host/profile".into());
     }
@@ -46,7 +46,7 @@ pub async fn check(_requirement: GpuRequirement) -> Result<String, Box<dyn Error
     Ok(format!("{}.{}.{}", version.0, version.1, version.2))
 }
 
-async fn probe() -> Result<DriverVersion, Box<dyn Error>> {
+async fn probe() -> Result<DriverVersion, crate::BoxError> {
     let mut child = Command::new("nvidia-smi")
         .args(["--query-gpu=driver_version", "--format=csv,noheader"])
         .stdin(Stdio::null())

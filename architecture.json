@@ -1,8 +1,8 @@
 {
- "_comment": "Policy read by scripts/check-architecture.py (STRA-338 ADR). Layers are ordered low to high; a normal dependency must point to the same or a lower layer. L2 (core) is reserved: it is empty until the engine/gateway domain crates are extracted (steps S19, S21). Every workspace package appears in exactly one layer.",
+ "_comment": "Policy read by scripts/check-architecture.py (STRA-338 ADR). Layers are ordered low to high; a normal dependency must point to the same or a lower layer. L2 (core) holds the extracted domain crates: leleka-gateway-domain (S21); the engine domain crates follow (S19). Every workspace package appears in exactly one layer.",
  "max_lines": 400,
  "adapter_layer": "L3",
- "pure_layers": ["L0", "L1"],
+ "pure_layers": ["L0", "L1", "L2"],
  "forbidden_in_pure": ["tokio", "axum", "tonic", "tonic-prost", "reqwest", "hyper", "libc", "rustix", "windows-sys", "sysinfo", "wgpu"],
  "layers": {
   "L0": ["leleka-backend-api", "leleka-worker-protocol"],
@@ -11,7 +11,7 @@
    "leleka-tokenizer", "leleka-gguf", "leleka-kar-codec", "leleka-experimental-ref", "leleka-cpu-sys", "leleka-cpu-kernels",
    "leleka-shm", "leleka-openvino", "leleka-memory", "leleka-gateway-text"
   ],
-  "L2": [],
+  "L2": ["leleka-gateway-domain"],
   "L3": [
    "leleka-libc-shim", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
    "leleka-gptoss-igpu", "leleka-gptoss-npu", "leleka-npu-service", "leleka-cpu-worker", "leleka-igpu-worker", "leleka-npu-worker",
