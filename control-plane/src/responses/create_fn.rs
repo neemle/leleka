@@ -59,7 +59,10 @@ pub async fn create(
             );
         }
     }
-    request.apply_defaults(&state.services.settings);
+    request.apply_defaults(
+        &state.services.settings.merged(),
+        &state.services.settings.shared(),
+    );
     if tokenizer.family() == Family::GptOss {
         request.top_k = None;
         request.min_p = None;

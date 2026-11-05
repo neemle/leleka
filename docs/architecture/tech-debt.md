@@ -249,3 +249,40 @@ fail on both sides); `cargo check --all-targets -p leleka-runtime -p leleka-depl
 starting with `warning`); clippy on `leleka-runtime --all-targets` gives the same warning set as the S14 tip and none in
 the new files; the architecture gate reports 0 errors and no ratchet moved (`dyn-trait` stays at 68: `ServeDevice::serve`
 is generic over the closures). Functions touched and already over the limits, not made worse: `generate` (about 140 lines).
+
+## leleka-gateway-domain `responses/` (STRA-338 S21, wider scope)
+
+The pure Responses protocol moved from `strata-control` to `crates/gateway-domain/src/responses/` with the code text
+unchanged; only what the compiler or the gate forced was edited. The functions below keep the shape they had and miss the
+limits (function 30 lines, complexity 10, nesting 4, 120 columns). A line count is the function as measured by
+`scripts/dev` style counting (signature to closing brace).
+
+| File | Function | Lines | Complexity | Removes it |
+|---|---|---|---|---|
+| `responses/render.rs` | `render_request_with` | 385 | 58 | one function per input item kind (`message`, `reasoning`, `function_call`, `*_output`) and a small state struct for `calls`, `outputs`, `custom_calls`, `reasoning`; the file is also over 400 lines (baseline entry 405) |
+| `responses/trace.rs` | `ResponseTrace::build_with_terminal` | 246 | 40 | split the checks, the item loop (one function per `OutputItem` variant) and the usage block |
+| `responses/validate.rs` | `CreateRequest::validate` | 159 | 46 | one function per field group (`text.format`, tools, tool_choice, limits) |
+| `responses/tool_calls.rs` | `decode_generation_noted` | 72 | 8 | the two token-count loops into one helper; nesting 5 |
+| `responses/tool_calls.rs` | `parse_output_items_with` | 35 | 3 | segment to item mapping into a function |
+| `responses/effort.rs` | `reasoning_effort` | 39 | 5 | field checks and the effort table as two functions |
+
+Lines wider than 120 columns remain in the `json!` bodies of `trace.rs`, in `render.rs` (string literals and a `json!`),
+and in the doc comment of `tool_schema_accepted`; they are moved text.
+
+What changed in the move, apart from `pub(super)` becoming `pub`:
+
+* `render_request` -> `render_request_with(request, marks, template_span)`: the `render_template` stage span is created
+  by the closure the caller passes (`strata-control` keeps `render_request` with the old signature and passes
+  `stage_trace::span`), so the domain does not read the stage trace global.
+* `parse_output_items_after` -> `parse_output_items_with(.., options) -> (items, notes)` and `decode_generation_with` ->
+  `decode_generation_noted(.., natural_options, on_call_in_reasoning)`: the recovery flag is the caller's
+  (`TOOL_CALL_RECOVERY` stays in `strata-control`) and so are the log lines (`elog!`). `strata-control` keeps both old
+  names as wrappers. The log line for a call written inside the reasoning is now emitted by a closure at the same point.
+* `CreateRequest::apply_defaults(&Settings)` -> `apply_defaults(&MergedDefaults, &SharedDefaults)`; the one caller passes
+  `settings.merged()` and `settings.shared()` in that order, as the method did.
+* `codec::decode_all` is generic over `C: TextCodec + ?Sized` (it took `&dyn TextCodec`), so the `dyn-trait` count of the
+  domain crate did not rise.
+* `tool_schema_accepted` keeps its process-wide memo (a coding agent sends the same tool schemas on every request and the
+  schema is validated three times per request). It moved with the function, so `process-global:leleka-gateway-domain` is
+  3 and `process-global:strata-control` fell from 14 to 11 (`--allow-increase` was used for the new key only; the sum is
+  unchanged). Removing it needs the memo owned by the gateway state and passed to `validate`, which changes every caller.

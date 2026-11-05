@@ -4,6 +4,7 @@
 //! * `reasoning_budget`: the thinking budget driver (generic over the engine and the tokenizer).
 //! * `codec`: the model family (`TextCodec`, `Family`, `TokenDecoder`) as the Responses code sees it.
 //! * `chat_completions`: a Chat Completions request as a Responses request, and the chat reply fields.
+//! * `responses`: the Responses request and its validation, the rendered prompt, output items, the response trace.
 //! * `json_order`: tool results and schemas in the order the client wrote them, or sorted where wanted.
 //!
 //! Nothing here starts a thread, opens a socket or reads the environment, so the gateway rules can be tested without
@@ -13,6 +14,7 @@ pub mod chat_completions;
 pub mod codec;
 pub mod json_order;
 pub mod reasoning_budget;
+pub mod responses;
 pub mod sampling;
 
 pub use sampling::EngineTune;

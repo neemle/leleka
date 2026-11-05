@@ -1,7 +1,7 @@
 //! Golden test of the pure Responses protocol: request validation, prompt rendering, the response trace and the
-//! tool-call text parser. The expected values in `tests/fixtures/golden/responses_pure.json` were generated from the code
-//! as it was before it moved from this crate to `leleka-gateway-domain` (STRA-338 S21), and are compared as text, so the
-//! JSON key order and the SSE framing are part of what is checked.
+//! tool-call text parser. The expected values in `tests/fixtures/golden/responses_pure.json` were generated from
+//! the code as it was before it moved from this crate to `leleka-gateway-domain` (STRA-338 S21), and are compared
+//! as text, so the JSON key order and the SSE framing are part of what is checked.
 
 use super::*;
 use std::{fs, path::PathBuf};

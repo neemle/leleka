@@ -1,7 +1,77 @@
-//! Moved out of the parent module by STRA-338: impl CreateRequest.
+//! The Responses request as the gateway reads it: the wire type, the sampling view of it, the tool-choice rules and
+//! the server defaults that fill what the client left out.
 
-#[allow(unused_imports)]
-use super::*;
+use leleka_serving_policy::shared::{MergedDefaults, SharedDefaults};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateRequest {
+    pub model: String,
+    pub input: Value,
+    #[serde(default)]
+    pub stream: bool,
+    pub instructions: Option<String>,
+    pub max_output_tokens: Option<u32>,
+    pub previous_response_id: Option<String>,
+    pub parallel_tool_calls: Option<bool>,
+    pub reasoning: Option<Value>,
+    pub text: Option<TextOptions>,
+    #[serde(default)]
+    pub tools: Vec<Value>,
+    pub tool_choice: Option<Value>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    /// Original-server sampling extensions (top level, like `serve/server.py`): see `sampling`.
+    pub top_k: Option<i64>,
+    pub min_p: Option<f64>,
+    pub repetition_penalty: Option<f64>,
+    pub frequency_penalty: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub penalty_last_n: Option<i64>,
+    pub seed: Option<u64>,
+    pub strata_tune: Option<crate::sampling::Tune>,
+    pub experimental_speed_projection: Option<bool>,
+    pub reasoning_budget_tokens: Option<Value>,
+    pub truncation: Option<String>,
+    pub metadata: Option<Map<String, Value>>,
+    pub store: Option<bool>,
+    #[serde(default)]
+    pub include: Vec<String>,
+    pub prompt_cache_key: Option<String>,
+    pub client_metadata: Option<HashMap<String, String>>,
+    /// Hosted-service routing hints Codex may send. They select nothing on a local single-model
+    /// server: validated, accepted, and not forwarded to the model.
+    pub service_tier: Option<String>,
+    pub user: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextOptions {
+    /// Absent means plain text (Codex sends `text: {"verbosity": ...}` with no format).
+    #[serde(default)]
+    pub format: TextFormat,
+    /// A GPT-5 style hint (`low`, `medium`, `high`); the Qwen template has no such control, so it is
+    /// accepted and has no effect.
+    #[serde(default, skip_serializing)]
+    pub verbosity: Option<String>,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TextFormat {
+    #[default]
+    Text,
+    JsonObject,
+    JsonSchema {
+        name: String,
+        schema: Value,
+        strict: Option<bool>,
+    },
+}
 
 impl CreateRequest {
     /// The request's sampling fields as the Original's serving layer reads them.
@@ -22,9 +92,7 @@ impl CreateRequest {
     /// Fill what the request left out from the server defaults: the config's `sampling` block,
     /// then the shared Chat settings (`{**config, **shared}`, request fields win, an explicit
     /// `temperature: 0` stays greedy), the shared `max_tokens`, and the shared reasoning effort.
-    pub fn apply_defaults(&mut self, settings: &crate::settings::Settings) {
-        let merged = settings.merged();
-        let shared = settings.shared();
+    pub fn apply_defaults(&mut self, merged: &MergedDefaults, shared: &SharedDefaults) {
         let effective =
             leleka_sampler_ref::RequestSampling::overlay(&merged.sampling, &self.sampling());
         self.temperature = effective.temperature;
@@ -51,7 +119,7 @@ impl CreateRequest {
         }
     }
 
-    pub(super) fn forced_tool(&self) -> Option<&str> {
+    pub fn forced_tool(&self) -> Option<&str> {
         self.tool_choice
             .as_ref()
             .filter(|choice| choice["type"] == "function" || choice["type"] == "custom")?
@@ -59,7 +127,7 @@ impl CreateRequest {
             .as_str()
     }
 
-    pub(super) fn allowed_tools(&self) -> Option<&Vec<Value>> {
+    pub fn allowed_tools(&self) -> Option<&Vec<Value>> {
         self.tool_choice
             .as_ref()
             .filter(|choice| choice["type"] == "allowed_tools")?
@@ -67,7 +135,7 @@ impl CreateRequest {
             .as_array()
     }
 
-    pub(super) fn declared_selector(&self, choice: &Value) -> bool {
+    pub fn declared_selector(&self, choice: &Value) -> bool {
         choice.as_object().is_some_and(|fields| fields.len() == 2)
             && (choice["type"] == "function" || choice["type"] == "custom")
             && choice["name"].is_string()
@@ -77,7 +145,7 @@ impl CreateRequest {
                 .any(|tool| tool["type"] == choice["type"] && tool["name"] == choice["name"])
     }
 
-    pub(super) fn validate_tool_name(&self, name: &str) -> Result<(), String> {
+    pub fn validate_tool_name(&self, name: &str) -> Result<(), String> {
         if self.forced_tool().is_some_and(|forced| forced != name) {
             return Err("generated tool does not match forced tool choice".into());
         }
@@ -90,20 +158,20 @@ impl CreateRequest {
         Ok(())
     }
 
-    pub(super) fn tools_required(&self) -> bool {
+    pub fn tools_required(&self) -> bool {
         self.tool_choice.as_ref().is_some_and(|choice| {
             choice == "required"
                 || (choice["type"] == "allowed_tools" && choice["mode"] == "required")
         }) || self.forced_tool().is_some()
     }
 
-    pub(super) fn tools_disabled(&self) -> bool {
+    pub fn tools_disabled(&self) -> bool {
         self.tool_choice
             .as_ref()
             .is_some_and(|choice| choice == "none")
     }
 
-    pub(super) fn validate_tool_count(&self, count: usize) -> Result<(), String> {
+    pub fn validate_tool_count(&self, count: usize) -> Result<(), String> {
         if self.tools_disabled() && count > 0 {
             return Err("tool_choice none forbids tool calls".into());
         }
