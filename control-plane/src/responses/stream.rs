@@ -9,7 +9,7 @@ mod tools;
 
 pub(super) use buffered::stream_live_buffered;
 pub(super) use text::stream_live_text;
-pub(super) use tools::{ToolStream, stream_live_tools};
+pub(super) use tools::stream_live_tools;
 
 pub(super) struct ResponseEventStream {
     receiver: mpsc::Receiver<Value>,

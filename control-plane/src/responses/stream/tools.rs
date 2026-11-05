@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(in crate::responses) struct ToolStream {
+struct ToolStream {
     sender: mpsc::Sender<Value>,
     sequence: usize,
     response_id: String,
