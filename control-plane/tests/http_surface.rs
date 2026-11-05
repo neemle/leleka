@@ -14,7 +14,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use leleka_serving_policy::{cors::Cors, shared::sampling_defaults_from_config};
 use serde_json::{Value, json};
 use strata_control::{
-    app::{AppState, router},
+    app::{AppState, EngineLink, HttpPolicy, ModelView, Services, router},
     lifecycle::Guard,
     settings::Settings,
     worker::{WorkerConfig, WorkerState, WorkerStatus, run_supervised},
@@ -93,15 +93,26 @@ impl Harness {
                 Arc::new(strata_control::auth::ApiKey::from_file(&path).unwrap())
             });
         let state = AppState {
-            model: Some(setup["model"].as_str().unwrap_or("strata-test").to_owned()),
-            worker: status,
-            engine: Some(strata_control::adapters::ChannelEngine::shared(requests)),
-            control: Some(control),
-            settings: Arc::new(settings),
-            aliases: Arc::new(strings("aliases")),
-            cors: Arc::new(Cors::new(strings("cors_origins"))),
-            trusted_origins: Arc::new(strings("trusted_origins")),
-            api_key,
+            engine: EngineLink {
+                worker: status,
+                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+                control: Some(control),
+                ..Default::default()
+            },
+            http: HttpPolicy {
+                cors: Arc::new(Cors::new(strings("cors_origins"))),
+                trusted_origins: Arc::new(strings("trusted_origins")),
+                api_key,
+            },
+            model: ModelView {
+                name: Some(setup["model"].as_str().unwrap_or("strata-test").to_owned()),
+                aliases: Arc::new(strings("aliases")),
+                ..Default::default()
+            },
+            services: Services {
+                settings: Arc::new(settings),
+                ..Default::default()
+            },
             ..Default::default()
         };
         // The Python scenarios mark a request as running/queued through its status dict.
@@ -110,7 +121,7 @@ impl Harness {
             let busy = status_setup["busy"].as_bool().unwrap_or(false);
             let queued = status_setup["queued"].as_u64().unwrap_or(0);
             if busy {
-                state.worker.write().await.metrics.start();
+                state.engine.worker.write().await.metrics.start();
             }
             for _ in 0..(queued + u64::from(busy)) {
                 guards.push(state.lifecycle.generation());
@@ -128,7 +139,7 @@ impl Harness {
             WorkerState::Unloaded
         };
         tokio::time::timeout(Duration::from_secs(10), async {
-            while state.worker.read().await.state != wanted {
+            while state.engine.worker.read().await.state != wanted {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
@@ -315,14 +326,14 @@ async fn the_rust_surface_answers_like_the_python_server() {
                 let got_body = normalized(want_path, got_body);
                 assert_eq!(got_body, want_body, "{context}");
             }
-            let loaded = harness.state.worker.read().await.state == WorkerState::Ready;
+            let loaded = harness.state.engine.worker.read().await.state == WorkerState::Ready;
             assert_eq!(
                 loaded,
                 step["state"]["loaded"].as_bool().unwrap(),
                 "{context}: loaded"
             );
             assert_eq!(
-                harness.state.settings.shared().to_json(),
+                harness.state.services.settings.shared().to_json(),
                 step["state"]["shared"],
                 "{context}: shared settings"
             );

@@ -18,6 +18,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::Duration,
 };
+use strata_control::app::{EngineLink, ModelView};
 
 mod common;
 
@@ -290,12 +291,18 @@ mod mod_common {
             requests_rx,
         ));
         let state = AppState {
-            model: Some("strata-test".into()),
-            worker: status.clone(),
-            engine: Some(strata_control::adapters::ChannelEngine::shared(requests)),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                tokenizer.clone(),
-            ))),
+            engine: EngineLink {
+                worker: status.clone(),
+                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+                ..Default::default()
+            },
+            model: ModelView {
+                name: Some("strata-test".into()),
+                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                    tokenizer.clone(),
+                ))),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

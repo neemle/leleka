@@ -22,7 +22,7 @@ use leleka_runtime_client::{
 };
 use serde_json::{Value, json};
 use strata_control::{
-    app::{AppState, router},
+    app::{AppState, EngineLink, ModelView, router},
     backend_worker::{BackendWorkerConfig, run_backend_worker},
     tokenizer::Tokenizer,
     worker::{WorkerState, WorkerStatus},
@@ -203,14 +203,20 @@ impl Stack {
             control_rx,
         ));
         let state = AppState {
-            model: Some("fixture".into()),
-            worker: status.clone(),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                tokenizer.clone(),
-            ))),
-            engine: Some(strata_control::adapters::ChannelEngine::shared(requests)),
-            control: Some(control),
-            prefix_cache: prefix_view,
+            engine: EngineLink {
+                worker: status.clone(),
+                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+                control: Some(control),
+                ..Default::default()
+            },
+            model: ModelView {
+                name: Some("fixture".into()),
+                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                    tokenizer.clone(),
+                ))),
+                prefix_cache: prefix_view,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

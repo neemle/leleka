@@ -2,6 +2,7 @@
 //! real clock and no MCP server. Each test names the port it covers.
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use strata_control::app::Services;
 
 use axum::{
     Json,
@@ -34,8 +35,8 @@ async fn state_with_tokenizer(name: &str) -> AppState {
     let dir = common::scratch(name);
     let tokenizer = common::tokenizer(&dir);
     let mut state = AppState::default();
-    state.worker.write().await.state = WorkerState::Ready;
-    state.tokenizer = Some(Arc::new(strata_control::codec::qwen_codec_shared(
+    state.engine.worker.write().await.state = WorkerState::Ready;
+    state.model.tokenizer = Some(Arc::new(strata_control::codec::qwen_codec_shared(
         tokenizer,
     )));
     state
@@ -67,8 +68,8 @@ fn code(body: &Value) -> Option<&str> {
 async fn engine_port_answers_a_buffered_create_and_sees_the_prompt() {
     let engine = ScriptedEngine::new(vec![Script::tokens(&[79, 75])]);
     let mut state = state_with_tokenizer("engine-buffered").await;
-    state.engine = Some(engine.clone());
-    state.queue_timeout = Some(Duration::from_secs(7));
+    state.engine.client = Some(engine.clone());
+    state.engine.queue_timeout = Some(Duration::from_secs(7));
     let (status, body) = post(&state, hello()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["output"][0]["content"][0]["text"], "OK");
@@ -82,7 +83,7 @@ async fn engine_port_answers_a_buffered_create_and_sees_the_prompt() {
 async fn engine_port_streams_events_to_the_sse_body() {
     let engine = ScriptedEngine::new(vec![Script::tokens(&[79, 75])]);
     let mut state = state_with_tokenizer("engine-stream").await;
-    state.engine = Some(engine);
+    state.engine.client = Some(engine);
     let mut request = hello();
     request["stream"] = json!(true);
     let response = create(State(state), Ok(Json(request))).await;
@@ -101,7 +102,7 @@ async fn engine_port_refusals_and_failures_keep_their_http_mapping() {
         Script::Fail("boom".into()),
     ]);
     let mut state = state_with_tokenizer("engine-errors").await;
-    state.engine = Some(engine);
+    state.engine.client = Some(engine);
     let (status, body) = post(&state, hello()).await;
     assert_eq!(status, StatusCode::GATEWAY_TIMEOUT);
     assert_eq!(code(&body), Some("queue_timeout"));
@@ -128,8 +129,8 @@ async fn store_port_keeps_a_response_and_feeds_the_follow_up_prompt() {
     let engine = ScriptedEngine::new(vec![Script::tokens(&[79, 75]), Script::tokens(&[79, 75])]);
     let store = Arc::new(MemoryResponseStore::default());
     let mut state = state_with_tokenizer("store-follow-up").await;
-    state.engine = Some(engine.clone());
-    state.responses = store.clone();
+    state.engine.client = Some(engine.clone());
+    state.services.responses = store.clone();
     let (_, first) = post(&state, hello()).await;
     let id = first["id"].as_str().unwrap().to_owned();
     assert_eq!(store.inserted(), vec![id.clone()]);
@@ -139,14 +140,14 @@ async fn store_port_keeps_a_response_and_feeds_the_follow_up_prompt() {
     follow_up["previous_response_id"] = json!(id);
     let (status, _) = post(&state, follow_up).await;
     assert_eq!(status, StatusCode::OK);
-    let codec = state.tokenizer.clone().unwrap();
+    let codec = state.model.tokenizer.clone().unwrap();
     let ids = &engine.requests()[1].token_ids;
     let prompt = codec.qwen().unwrap().decode(ids).unwrap();
     assert!(
         prompt.contains("Hello") && prompt.contains("Again"),
         "{prompt}"
     );
-    assert_eq!(state.responses.count().await, 2);
+    assert_eq!(state.services.responses.count().await, 2);
 }
 
 #[tokio::test]
@@ -154,8 +155,8 @@ async fn store_port_serves_retrieve_and_delete_and_honours_store_false() {
     let engine = ScriptedEngine::new(vec![Script::tokens(&[79, 75]), Script::tokens(&[79, 75])]);
     let store = Arc::new(MemoryResponseStore::default());
     let mut state = state_with_tokenizer("store-routes").await;
-    state.engine = Some(engine);
-    state.responses = store.clone();
+    state.engine.client = Some(engine);
+    state.services.responses = store.clone();
     let (_, kept) = post(&state, hello()).await;
     let id = kept["id"].as_str().unwrap().to_owned();
     let mut unstored = hello();
@@ -183,8 +184,8 @@ async fn store_port_failure_is_a_507_not_a_lost_response() {
     let store = Arc::new(MemoryResponseStore::default());
     store.fail_inserts();
     let mut state = state_with_tokenizer("store-failure").await;
-    state.engine = Some(engine);
-    state.responses = store;
+    state.engine.client = Some(engine);
+    state.services.responses = store;
     let (status, body) = post(&state, hello()).await;
     assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
     assert_eq!(code(&body), Some("response_storage_failed"));
@@ -197,9 +198,9 @@ async fn clock_port_stamps_the_response_and_the_uptime() {
     let clock = ManualClock::new(1_700_000_000);
     let engine = ScriptedEngine::new(vec![Script::tokens(&[79, 75])]);
     let mut state = state_with_tokenizer("clock").await;
-    state.engine = Some(engine);
-    state.clock = clock.clone();
-    state.started_at = clock.system_time();
+    state.engine.client = Some(engine);
+    state.services.clock = clock.clone();
+    state.services.started_at = clock.system_time();
     let (_, body) = post(&state, hello()).await;
     assert_eq!(body["created_at"], 1_700_000_000);
     let prefix = format!("resp_{:x}_", 1_700_000_000u128 * 1_000_000_000);
@@ -217,7 +218,10 @@ async fn clock_port_stamps_the_response_and_the_uptime() {
 async fn tool_hub_port_backs_the_mcp_status_route() {
     let hub = Arc::new(FakeToolHub::new(&["search", "fetch"]));
     let state = AppState {
-        mcp: Some(hub.clone()),
+        services: Services {
+            mcp: Some(hub.clone()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let (status, body) = json_body(mcp_status(State(state)).await).await;
@@ -259,8 +263,8 @@ async fn vision_port_expands_the_pictures_into_the_prompt() {
     let engine = ScriptedEngine::new(vec![Script::tokens(&[79, 75])]);
     let vision = Arc::new(FakeVisionEncoder::new(3));
     let mut state = state_with_tokenizer("vision").await;
-    state.engine = Some(engine.clone());
-    state.vision = Some(vision.clone());
+    state.engine.client = Some(engine.clone());
+    state.model.vision = Some(vision.clone());
     let (status, body) = post(&state, picture_request()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(vision.encoded(), vec![PICTURE.to_owned()]);
@@ -279,7 +283,7 @@ async fn vision_port_expands_the_pictures_into_the_prompt() {
 #[tokio::test]
 async fn without_a_vision_port_a_picture_is_refused() {
     let mut state = state_with_tokenizer("vision-missing").await;
-    state.engine = Some(ScriptedEngine::new(vec![]));
+    state.engine.client = Some(ScriptedEngine::new(vec![]));
     let (status, body) = post(&state, picture_request()).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(code(&body), Some("images_unsupported"));

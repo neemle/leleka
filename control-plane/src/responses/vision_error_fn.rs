@@ -30,7 +30,7 @@ pub(super) async fn expand_images(
     ids: Vec<u32>,
     images: &[String],
 ) -> Result<Prepared, Box<Response>> {
-    let Some(vision) = &state.vision else {
+    let Some(vision) = &state.model.vision else {
         return Err(Box::new(api_error(
             StatusCode::BAD_REQUEST,
             "invalid_request_error",
@@ -96,7 +96,12 @@ pub(super) async fn prepare_input_tokens(
     encode_images: bool,
 ) -> Result<Prepared, Box<Response>> {
     if let Some(previous) = &request.previous_response_id {
-        let Some(saved) = state.responses.transcript(previous, &request.model).await else {
+        let Some(saved) = state
+            .services
+            .responses
+            .transcript(previous, &request.model)
+            .await
+        else {
             return Err(Box::new(api_error(
                 StatusCode::NOT_FOUND,
                 "invalid_request_error",
@@ -201,7 +206,7 @@ pub async fn count_input_tokens(
             message,
         );
     }
-    let Some(tokenizer) = &state.tokenizer else {
+    let Some(tokenizer) = &state.model.tokenizer else {
         return api_error(
             StatusCode::NOT_IMPLEMENTED,
             "server_error",

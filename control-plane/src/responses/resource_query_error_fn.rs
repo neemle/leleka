@@ -23,7 +23,7 @@ pub async fn retrieve(
     if let Some(error) = resource_query_error(query) {
         return error;
     }
-    match state.responses.response(&id).await {
+    match state.services.responses.response(&id).await {
         Some(response) => Json(response).into_response(),
         None => resource_not_found(),
     }
@@ -149,7 +149,7 @@ pub async fn input_items(
         Ok(options) => options,
         Err(message) => return invalid(message),
     };
-    match state.responses.input_page(&id, &options).await {
+    match state.services.responses.input_page(&id, &options).await {
         None => resource_not_found(),
         Some(Ok(page)) => Json(page).into_response(),
         Some(Err(message)) => invalid(message),
@@ -164,7 +164,7 @@ pub async fn delete(
     if let Some(error) = resource_query_error(query) {
         return error;
     }
-    match state.responses.delete(&id).await {
+    match state.services.responses.delete(&id).await {
         Ok(true) => (),
         Ok(false) => return resource_not_found(),
         Err(_) => {

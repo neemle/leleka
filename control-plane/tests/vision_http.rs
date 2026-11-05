@@ -15,7 +15,7 @@ use std::{
 use leleka_serving_policy::vision as policy;
 use serde_json::{Value, json};
 use strata_control::{
-    app::{AppState, router},
+    app::{AppState, EngineLink, ModelView, router},
     vision::{Vision, VisionConfig},
     worker::{WorkerConfig, WorkerState, WorkerStatus, run_supervised},
 };
@@ -114,14 +114,20 @@ impl Harness {
             control_rx,
         ));
         let state = AppState {
-            model: Some("strata-test".into()),
-            worker: status,
-            engine: Some(strata_control::adapters::ChannelEngine::shared(requests)),
-            control: Some(control),
-            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                tokenizer.clone(),
-            ))),
-            vision: vision.clone().map(|v| v as _),
+            engine: EngineLink {
+                worker: status,
+                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+                control: Some(control),
+                ..Default::default()
+            },
+            model: ModelView {
+                name: Some("strata-test".into()),
+                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                    tokenizer.clone(),
+                ))),
+                vision: vision.clone().map(|v| v as _),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -131,7 +137,7 @@ impl Harness {
             let _ = axum::serve(listener, app).await;
         });
         tokio::time::timeout(Duration::from_secs(10), async {
-            while state.worker.read().await.state != WorkerState::Ready {
+            while state.engine.worker.read().await.state != WorkerState::Ready {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })

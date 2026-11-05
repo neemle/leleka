@@ -14,7 +14,7 @@ pub async fn create(
     if let Err(response) = crate::server_api::ensure_loaded(&state).await {
         return *response;
     }
-    if state.worker.read().await.state != WorkerState::Ready {
+    if state.engine.worker.read().await.state != WorkerState::Ready {
         return api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "server_error",
@@ -25,10 +25,10 @@ pub async fn create(
     }
     // The engine's memory governor says the host is at its hard floor: refuse now, with Retry-After, instead of queueing
     // work that would push it into swap or the OOM killer (`docs/memory-safety.md`).
-    if let Some(closed) = state.memory.closed() {
+    if let Some(closed) = state.model.memory.closed() {
         return crate::memory_view::refusal_response(closed.retry_after_secs, &closed.reason);
     }
-    let (Some(tokenizer), Some(engine)) = (&state.tokenizer, &state.engine) else {
+    let (Some(tokenizer), Some(engine)) = (&state.model.tokenizer, &state.engine.client) else {
         return api_error(
             StatusCode::NOT_IMPLEMENTED,
             "server_error",
@@ -59,7 +59,7 @@ pub async fn create(
             );
         }
     }
-    request.apply_defaults(&state.settings);
+    request.apply_defaults(&state.services.settings);
     if tokenizer.family() == Family::GptOss {
         request.top_k = None;
         request.min_p = None;
@@ -78,7 +78,7 @@ pub async fn create(
         Err(error) => return *error,
     };
     let (max_context, output_cap, text_level_engine) = {
-        let worker = state.worker.read().await;
+        let worker = state.engine.worker.read().await;
         (
             worker.max_context,
             worker.output_cap.unwrap_or(u32::MAX),
@@ -199,7 +199,7 @@ pub async fn create(
                     request: generate,
                     result: GenerationResult::Streaming(events),
                 },
-                state.queue_timeout,
+                state.engine.queue_timeout,
             )
             .await;
         drop(enqueue_span);
@@ -211,8 +211,8 @@ pub async fn create(
             tokenizer.clone(),
             received,
             StreamEnv {
-                store: Some(state.responses.clone()),
-                clock: state.clock.clone(),
+                store: Some(state.services.responses.clone()),
+                clock: state.services.clock.clone(),
             },
         );
     }
@@ -223,7 +223,7 @@ pub async fn create(
         request: generate,
         result: GenerationResult::Buffered(result),
     };
-    if let Err(error) = engine.submit(command, state.queue_timeout).await {
+    if let Err(error) = engine.submit(command, state.engine.queue_timeout).await {
         return queue_error(error);
     }
     let events = match received.await {
@@ -317,7 +317,7 @@ pub async fn create(
             );
         }
     };
-    let now = state.clock.unix_time();
+    let now = state.services.clock.unix_time();
     let id = format!(
         "resp_{:x}_{:x}",
         now.as_nanos(),
@@ -367,6 +367,7 @@ pub async fn create(
         Ok(trace) => {
             if request.store != Some(false)
                 && let Err(message) = state
+                    .services
                     .responses
                     .insert(&id, &request.model, &request.input, &trace.response)
                     .await

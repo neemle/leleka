@@ -24,22 +24,22 @@ fn record(id: &str, images: bool) -> Value {
 /// The model and each configured alias (`alias_of` names the model), like the Original; an engine
 /// that is unloaded on purpose says so (`status`) and still lists: it loads on use.
 async fn records(state: &AppState) -> Vec<Value> {
-    let unloaded = state.worker.read().await.state == crate::worker::WorkerState::Unloaded;
+    let unloaded = state.engine.worker.read().await.state == crate::worker::WorkerState::Unloaded;
     let mark = |mut value: Value| {
         if unloaded {
             value["status"] = json!({"value": "unloaded"});
         }
         value
     };
-    let Some(model) = state.model.as_deref() else {
+    let Some(model) = state.model.name.as_deref() else {
         return Vec::new();
     };
-    let images = state.vision.is_some();
+    let images = state.model.vision.is_some();
     let mut out = vec![mark(record(model, images))];
-    if !state.aliases.is_empty() {
-        out[0]["aliases"] = json!(*state.aliases);
+    if !state.model.aliases.is_empty() {
+        out[0]["aliases"] = json!(*state.model.aliases);
     }
-    for alias in state.aliases.iter() {
+    for alias in state.model.aliases.iter() {
         let mut value = mark(record(alias, images));
         value["alias_of"] = json!(model);
         out.push(value);
@@ -97,17 +97,24 @@ pub async fn retrieve(
 mod tests {
     use super::*;
     use crate::adapters::ChannelEngine;
+    use crate::app::{EngineLink, ModelView};
 
     #[tokio::test]
     async fn discovery_during_worker_outage_and_drain_never_schedules_generation() {
         let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
         let state = AppState {
-            model: Some("org/model : v1".into()),
-            engine: Some(ChannelEngine::shared(sender)),
+            engine: EngineLink {
+                client: Some(ChannelEngine::shared(sender)),
+                ..Default::default()
+            },
+            model: ModelView {
+                name: Some("org/model : v1".into()),
+                ..Default::default()
+            },
             ..Default::default()
         };
         state.lifecycle.set_draining(true);
-        state.worker.write().await.state = crate::worker::WorkerState::Restarting;
+        state.engine.worker.write().await.state = crate::worker::WorkerState::Restarting;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let router = crate::app::router(state.clone());
@@ -140,7 +147,7 @@ mod tests {
         assert_eq!(state.lifecycle.snapshot().requests_in_flight, 0);
         assert_eq!(state.lifecycle.snapshot().generation_jobs, 0);
         assert_eq!(
-            state.worker.read().await.state,
+            state.engine.worker.read().await.state,
             crate::worker::WorkerState::Restarting
         );
         server.abort();
