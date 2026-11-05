@@ -256,6 +256,10 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
     };
     let (config, report) = match &mut profile {
         Ok(p) => {
+            // `kar_source: none` never needs the archive (and never builds it)
+            if p.kar_source == KarSource::None {
+                needs.kar_bytes_missing = 0;
+            }
             needs.expert_profile = if opts.no_expert_tier && p.expert_profile.is_some() {
                 Some(ExpertProfileState::OptedOut)
             } else {
@@ -526,7 +530,15 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
     ));
 
     let trusted = opts.trust_archive && fs.kar_present;
-    let kar_state = if windows {
+    let kar_unused = ctx
+        .profile
+        .as_ref()
+        .is_ok_and(|p| p.kar_source == KarSource::None);
+    let kar_state = if kar_unused {
+        StepState::Skip(
+            "kar_source none (experimental): no archive is used, the PLE rows are read from the GGUF shard".into(),
+        )
+    } else if windows {
         if fs.kar_present {
             StepState::Done(format!(
                 "{} bytes with its provenance file (the engine checks SHA-256 and CRCs at each load)",
@@ -876,6 +888,7 @@ pub fn render_plan(ctx: &Context, steps: &[Step]) -> String {
         let kar = match config.profile.kar_source {
             KarSource::Memfd => KarArg::Fd,
             KarSource::File => KarArg::File,
+            KarSource::None => KarArg::None,
         };
         out.push_str(&format!(
             "engine command the service runs:\n  {} {}\n",

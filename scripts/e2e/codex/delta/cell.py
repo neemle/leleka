@@ -44,6 +44,25 @@ def copy_tree(src, dst):
             shutil.copyfile(os.path.join(root, n), os.path.join(dst, rel, n) if rel != "." else os.path.join(dst, n))
 
 
+def link_tree(src, dst):
+    """Hard-link a (read-only, shared) tree into the workspace: no data is written, only directory entries; symlinks are recreated. Used for node_modules."""
+    for root, dirs, files in os.walk(src):
+        rel = os.path.relpath(root, src)
+        out = dst if rel == "." else os.path.join(dst, rel)
+        os.makedirs(out, exist_ok=True)
+        for n in files:
+            s, d = os.path.join(root, n), os.path.join(out, n)
+            if os.path.islink(s):
+                os.symlink(os.readlink(s), d)
+            else:
+                os.link(s, d)
+        for n in list(dirs):
+            s = os.path.join(root, n)
+            if os.path.islink(s):
+                os.symlink(os.readlink(s), os.path.join(out, n))
+                dirs.remove(n)
+
+
 def run_acceptance(tdir, ws, cell, scratch):
     """Run the task's accept.py from a WRITABLE copy of the task directory (the installed task files are read-only, and the acceptance scripts copy
     hidden files over each other). The copy has the same bytes as the frozen files (checked against the manifest before the run). -> exit code"""
@@ -92,6 +111,9 @@ def main():
     ap.add_argument("--engine-log", default="")
     ap.add_argument("--stack-meta", default="")
     ap.add_argument("--fix-date", default="2026-10-30", help="the <current_date> Codex puts into the prompt is rewritten to this date by the proxy for every variant")
+    ap.add_argument("--agents-md", default="", help="a file copied to $CODEX_HOME/AGENTS.md: Codex puts it into the first request as a user message (the long-context pad of the 245k study; no 32 KiB cap for this location)")
+    ap.add_argument("--config-extra", default="", help="text appended to config.toml (e.g. model_auto_compact_token_limit)")
+    ap.add_argument("--link-tree", action="append", default=[], metavar="DST=SRC", help="after the seed digest check, hard-link the tree SRC to workspace/DST (node_modules of the Node tasks); repeatable")
     ap.add_argument("--active-dir", default="", help="directory in which the workspace lives while Codex runs (moved into the cell afterwards)")
     a = ap.parse_args()
 
@@ -134,6 +156,15 @@ def main():
         shutil.rmtree(ws, ignore_errors=True)
         return 3
     seed_digest = have
+    links = []
+    for spec in a.link_tree:
+        dst_rel, _, src = spec.partition("=")
+        if not dst_rel or not os.path.isdir(src):
+            print("refusing: --link-tree %r: source directory missing" % spec, file=sys.stderr)
+            shutil.rmtree(ws, ignore_errors=True)
+            return 3
+        link_tree(src, os.path.join(ws, dst_rel))
+        links.append({"dst": dst_rel, "src": src})
     with open(os.path.join(cell, "prompt.txt"), "w", encoding="utf-8", newline="") as f:
         f.write(prompt)
 
@@ -145,7 +176,13 @@ def main():
     os.makedirs(chome, mode=0o700)
     tmpl = open(os.path.join(HERE, "..", "config.toml.tmpl"), encoding="utf-8").read()
     cfg = tmpl.replace("@MODEL@", "qwen-local").replace("@BASE_URL@", "http://127.0.0.1:%d" % port).replace("@EFFORT@", a.effort)
+    if a.config_extra:
+        nl = chr(10)
+        marker = nl + "[sandbox_workspace_write]"
+        cfg = cfg.replace(marker, nl + a.config_extra.replace("|", nl) + nl + marker, 1)
     open(os.path.join(chome, "config.toml"), "w", encoding="utf-8").write(cfg)
+    if a.agents_md:
+        shutil.copyfile(a.agents_md, os.path.join(chome, "AGENTS.md"))
 
     # --- logging proxy
     pdir = os.path.join(cell, "proxy")
@@ -265,7 +302,8 @@ def main():
             "prompt_sha256": taskfile.sha256_text(prompt), "seed_digest": seed_digest, "codex_bin": a.codex_bin, "codex_sha256": a.codex_sha256,
             "upstream": a.upstream, "upstream_model": a.upstream_model, "engine_log_start_offset": elog_start, "active_workspace": os.path.join(active, "ws") if a.active_dir else final_ws,
             "tasks_manifest_sha256": taskfile.sha256_file(os.path.join(a.tasks_root, "MANIFEST.sha256")),
-            "final_message_tail": final_msg["text"][-800:], "stack": stack}
+            "agents_md": {"path": a.agents_md, "sha256": taskfile.sha256_file(a.agents_md), "bytes": os.path.getsize(a.agents_md)} if a.agents_md else None, "config_extra": a.config_extra,
+            "link_trees": links, "final_message_tail": final_msg["text"][-800:], "stack": stack}
     tmp = os.path.join(cell, "cell.json.part")
     json.dump(info, open(tmp, "w"), indent=1)
     os.replace(tmp, os.path.join(cell, "cell.json"))

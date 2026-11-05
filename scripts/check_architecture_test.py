@@ -138,6 +138,13 @@ class Measurement(unittest.TestCase):
         text = '#[cfg(test)]\nfn only_tests() {}\nlet a = env::var("A");\n'
         self.assertEqual(len(measure.production_lines(text)), 3)
 
+    def test_an_inline_module_under_another_test_cfg_is_skipped_but_the_code_after_it_counts(self):
+        text = ('let a = env::var("A");\n#[cfg(all(test, unix))]\nmod proof {\n    let b = env::var("B");\n}\n'
+                '#[cfg(not(test))]\nmod live {\n    let c = env::var("C");\n}\nlet d = env::var("D");\n')
+        rows = measure.production_lines(text)
+        self.assertEqual([r for r in rows if "env::var" in r], [
+            'let a = env::var("A");', '    let c = env::var("C");', 'let d = env::var("D");'])
+
     def test_counts_are_per_crate_and_skip_test_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = pathlib.Path(tmp) / "src"
@@ -147,6 +154,23 @@ class Measurement(unittest.TestCase):
             package = dict(pkg("p"), dir=pathlib.Path(tmp))
             counts = measure.count_patterns([package], [{"id": "e", "regex": r"env::var\("}])
             self.assertEqual(counts, {"e:p": 1})
+
+    def test_modules_declared_under_a_test_cfg_are_not_production(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            (src / "a" / "proofs").mkdir(parents=True)
+            (src / "lib.rs").write_text('mod a;\nmod b;\nlet a = env::var("A");\n')
+            (src / "b.rs").write_text('let b = env::var("B");\n')
+            (src / "a.rs").write_text(
+                'let c = env::var("C");\n#[cfg(not(test))]\nmod live;\n'
+                '#[cfg(all(\n    test,\n    target_os = "linux"\n))]\n#[path = "a/proofs/x.rs"]\nmod proof;\n'
+                '#[cfg(test)]\nmod helper;\n')
+            (src / "a" / "proofs" / "x.rs").write_text('let d = env::var("D");\n')
+            (src / "a" / "helper.rs").write_text('let e = env::var("E");\n')
+            (src / "a" / "live.rs").write_text('let f = env::var("F");\n')
+            package = dict(pkg("p"), dir=pathlib.Path(tmp))
+            counts = measure.count_patterns([package], [{"id": "e", "regex": r"env::var\("}])
+            self.assertEqual(counts, {"e:p": 4})
 
 
 if __name__ == "__main__":

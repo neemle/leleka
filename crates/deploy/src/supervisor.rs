@@ -9,7 +9,7 @@ use crate::{
     config::{GATEWAY_TOKEN_ENV, KarArg, RUNTIME_TOKEN_ENV, RunConfig},
     facts::parse_env_file,
     http,
-    layout::{MTP_PROFILE, Paths},
+    layout::Paths,
     logs,
     profile::{ARCHIVE_BYTES, KarSource, MemfdExtents, PinSource, archive_sha256, extents_sha256},
     reconfigure, sealed, watchdog,
@@ -743,6 +743,19 @@ impl Supervisor {
     async fn drive(&mut self, kar_fd: Option<u32>) -> Result<(), Flow> {
         // 1. the archive
         self.archive = match (kar_fd, self.config.profile.kar_source) {
+            (Some(fd), KarSource::None) => {
+                return fail(
+                    2,
+                    format!(
+                        "descriptor {fd} was inherited but profile {} has kar_source none (no archive is used)",
+                        self.config.profile.name
+                    ),
+                );
+            }
+            (None, KarSource::None) => {
+                self.log.line("kar_source none: no KAR archive; the PLE rows are read from the GGUF shard (qwen4exp-native-mtp-v1)");
+                None
+            }
             (Some(fd), _) => {
                 self.log.line(&format!(
                     "using the sealed archive descriptor {fd} inherited from the parent"
@@ -1085,6 +1098,7 @@ impl Supervisor {
                     })
                 })?),
             ),
+            None if self.config.profile.kar_source == KarSource::None => (KarArg::None, None),
             None => (KarArg::File, None),
         };
         let mut engine_args = self.config.engine_args(kar_arg);
@@ -1242,7 +1256,7 @@ impl Supervisor {
         );
         self.log.line("loading the model: leleka-cli load-mtp (the engine verifies SHA-256 of shards and archive; this takes minutes)");
         let operation: Option<(String, String)> =
-            match self.cli(&["load-mtp", &id, MTP_PROFILE]).await {
+            match self.cli(&["load-mtp", &id, self.config.mtp_profile()]).await {
                 Ok((true, text)) => parse_operation(&text),
                 // The CLI never retries an uncertain command; neither do we.
                 Ok((false, text)) => {
