@@ -201,6 +201,17 @@ fn kar_trust_maps_one_to_one() {
     );
 }
 
+const OWNERS: [&str; 8] = [
+    "to_vec(",
+    "to_owned(",
+    "into_boxed_slice",
+    "Vec<u8>",
+    "Box<[u8]>",
+    "Arc<[u8]>",
+    "Rc<[u8]>",
+    "Cow<",
+];
+
 /// The production files of the port never name an owner of model bytes: a copy has to be written next to the port,
 /// where review sees it, instead of being one method call away.
 #[test]
@@ -210,27 +221,18 @@ fn the_production_port_has_no_owning_copy_method() {
         ("digest.rs", include_str!("digest.rs")),
         ("file.rs", include_str!("file.rs")),
         ("resident.rs", include_str!("resident.rs")),
+        ("range.rs", include_str!("range.rs")),
         (
             "gguf/impl_verifiedgguffile/port.rs",
             include_str!("../gguf/impl_verifiedgguffile/port.rs"),
         ),
-    ];
-    let owners = [
-        "to_vec(",
-        "to_owned(",
-        "into_boxed_slice",
-        "Vec<u8>",
-        "Box<[u8]>",
-        "Arc<[u8]>",
-        "Rc<[u8]>",
-        "Cow<",
     ];
     for (name, text) in production {
         let code: String = text
             .lines()
             .filter(|l| !l.trim_start().starts_with("//"))
             .collect();
-        for owner in owners {
+        for owner in OWNERS {
             assert!(!code.contains(owner), "{name} names {owner}");
         }
     }

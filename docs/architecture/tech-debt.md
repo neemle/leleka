@@ -21,7 +21,7 @@ limits except the one line named first. What was moved verbatim in S5a and is st
 | `generate.rs` `prefill_chunk`, `generate`, `step`, `target_step` | 90, 60, 55, 34 lines; complexity 14 and 10 | same step as above |
 | `spawn.rs` `spawn_backend_configured` | 100 lines; recomputes the policy flags that `PolicyFlags::of` now owns | use `PolicyFlags::of`, split the owner hand-over |
 | `spawn_optimized.rs` | seven factories of 32 to 39 lines repeating one precondition block | one `OptimizedSelection` check shared by the factories |
-| `sources.rs` `verify_sources_parallel`, `read_ranked_expert_profile` | 42 and 51 lines | splitting the scoped verification and the profile read |
+| `sources.rs` `verify_sources_parallel` | 42 lines | splitting the scoped verification (the profile read moved to the WeightSource port in S18 and is within the limits) |
 | `proxy.rs` `start_generation`, `validate.rs` `validate_handle` | 44 lines; 46 lines and complexity 14 | splitting the checks into predicates |
 | `config.rs` | the `*_EXECUTION` identity strings are single lines of 120 to 200 columns | string continuation, with the golden digest test as the guard |
 
@@ -249,3 +249,77 @@ fail on both sides); `cargo check --all-targets -p leleka-runtime -p leleka-depl
 starting with `warning`); clippy on `leleka-runtime --all-targets` gives the same warning set as the S14 tip and none in
 the new files; the architecture gate reports 0 errors and no ratchet moved (`dyn-trait` stays at 68: `ServeDevice::serve`
 is generic over the closures). Functions touched and already over the limits, not made worse: `generate` (about 140 lines).
+
+## WeightSource (STRA-338 S18)
+
+**The port** (`leleka_model_format::weight_source`, layer L3 next to the code that owns the files; no new crate edge):
+
+```rust
+pub trait WeightSource {
+    fn identity(&self) -> WeightIdentity;                      // sha256, bytes, Verification, BackingKind
+    fn region(&self, range: Range<u64>) -> Result<Region<'_>, WeightError>;
+    fn len(&self) -> u64;  fn live_len(&self) -> Result<u64, WeightError>;   // live_len: did the store grow or shrink?
+}
+pub enum Region<'a> {
+    Resident(&'a [u8]),                                        // addressable store: the slice, the same address every call
+    Positional { file: &'a File, offset: u64, len: u64 },      // file / sealed memfd: read_at(..) fills the CALLER's buffer
+}
+pub fn sha256_of<S: WeightSource + ?Sized>(source: &S, scratch: &mut [u8]) -> Result<[u8; 32], WeightError>;
+```
+
+`BackingKind` is `Memory | HugePages | MappedFile | File | SealedMemfd`; `Verification` is `Unverified | FullPass | Stamp |
+AttestedMemfd | SparseExtents` (`From<KarTrust>`). The trait has no `Send`/`Sync` bound (a mapped tensor owns a raw
+mapping). It is generic, not `dyn`: callers write `S: WeightSource + ?Sized`, so `&dyn WeightSource` also works, and the
+`dyn-trait` ratchet did not move. A source is opened once per load and read at load time; nothing is on the decode path.
+
+**No second copy by accident.** A source lends borrowed views of its single backing store and has no method that returns
+an owner of the bytes. The only owned buffers are the caller's: the scratch of `sha256_of` / `for_each_chunk`, the
+staging packet of `stage_window`, the profile buffer of `read_ranked_expert_profile`, each created and sized by the
+caller. Tests: `memory_source_...`, `mapped_tensor_source_...` and `retained_tensor_source_returns_the_same_address_for_every_call`
+(the same pointer on every call, and sub-ranges are offsets into the first), `positional_sources_expose_no_address_...`
+(a file or memfd region has no slice, only `read_at` into the caller's buffer), `every_adapter_reports_the_same_digest_for_the_same_bytes`
+(mem double, file, verified shard, all against `Sha256::digest`, with scratch sizes 1, 7, 33 and 4096), and
+`the_production_port_has_no_owning_copy_method`, which scans the production files of the port for `to_vec`, `to_owned`,
+`into_boxed_slice`, `Vec<u8>`, `Box<[u8]>`, `Arc<[u8]>`, `Rc<[u8]>` and `Cow<` (only the double in `mem.rs` owns bytes).
+
+**Adapters (all wrap existing code; none changes what a load maps, copies or reads):**
+
+| Adapter | Over | Backing, verification |
+| --- | --- | --- |
+| `FileWeightSource<F: Borrow<File>>` | any open file or sealed memfd, owned or borrowed (`&File`) | `File` or `SealedMemfd`; the identity the caller gives, `unverified(..)` or `hashed(..)` |
+| `impl WeightSource for VerifiedGgufFile` (`gguf/impl_verifiedgguffile/port.rs`) | the retained verified descriptor of a shard, positional | `File`, `FullPass` (matched at open, by hash or by a current stamp: the stamp case is not recorded, see below) |
+| `ResidentWeightSource` (`VerifiedGgufFile::{mapped,retained}_tensor_source`) | the `ResidentTensor` the bank already owns | `MappedFile`, `Memory` or `HugePages`; digest of the artifact, `bytes` of the tensor |
+| `impl WeightSource for KarInspection` | the archive descriptor of the KAR reader | `File`, `Unverified` with a zero digest (inspection checks structure and CRCs, the pin lives with the verifier) |
+| `InheritedKarArchive::weight_source()` (runtime) | the admitted sealed memfd or read-only file, borrowed | `SealedMemfd` or `File`, `Unverified`, the pinned archive digest (the digest of the extents when sparse) |
+| `MemWeightSource` | an owned `Vec` or `&'static [u8]` | `Memory`, `FullPass`; the test double |
+| `WeightRange<'a, S>` | any source as a `kar_levels::RangeSource` | the refusals of `KarInspection::read_exact_at` (range, overflow, changed length) |
+
+**Migrated:** `read_ranked_expert_profile` (load phase `read_profile`, once per load) opens the pinned profile through
+`FileWeightSource` and reads it with `read_pinned_profile<S: WeightSource + ?Sized>`; same refusal texts in the same
+order (`unrecognized`, `unavailable`, `extent mismatch`, `exhausted`, `read failed`, `digest mismatch`, `domain mismatch`),
+same buffer (`try_reserve_exact(len + 1)`, one `Vec` of `len`), same digest; a file that ended early or grew after the
+length check is the digest refusal, as when the profile was read to its end (`live_len`). Tests in `backend/profile_tests.rs`.
+`stage_window` (the KAR expert staging) accepts any source through `WeightRange`; `KarExpertSource` still passes its two
+`KarInspection`s, which keep their own `RangeSource` impl, so its behaviour did not move.
+
+**Deferred, and why (each is a step with its own gates; none is half-done):**
+
+1. Shard open and bind. `VerifiedGgufFile::open(path, digest)` hashes and indexes by path, and `Qwen4ExpArtifact::bind`
+   takes the concrete files; `stream_tensor` / `read_tensor_into` read through the retained descriptor with a seek
+   and a 16 MiB stream buffer. Moving them onto `Region::read_at` changes syscalls (seek+read to pread) and on Windows the
+   shared file cursor (`seek_read` moves it; `read_exact_at` of the port documents that), and `bind` reads the metadata
+   with the cursor. Plan: (a) give `VerifiedGgufFile` a `StreamSource` seam in the same file that the port impl uses, keep
+   the stream buffer; (b) switch `stream_tensor` to the port with an strace/read-count comparison on the laptop file;
+   (c) let `ExpertFileOwner` and the bank keep a `ResidentWeightSource` instead of a `ResidentTensor` (same value, the type
+   rename); (d) record stamp-vs-hash in `VerifiedGgufFile` so `identity().verification` can say `Stamp`.
+2. KAR verification and row reads. `load_pinned_inherited_archive` re-opens the admitted descriptor into an owned `File`
+   that `KarInspection::inspect` consumes, and `verify*` hashes with `bulk_read` (O_DIRECT, many threads: it needs the
+   `File`, not slices); `KarPleRowReader` duplicates 16 handles. Plan: `Region::file()` for the bulk strategy, `verify*`
+   taking `&impl WeightSource`, the row reader taking the port; the 55 GB hash time and the `leleka-kar-startup` line are
+   the A/B guard. `sparse` archives need an `extents()` accessor on the identity (a hole reads as zeros through the port).
+3. CPU expert tier (`leleka-native-cpu-expert`, `ExpertFileOwner`): the bank is C++-owned memory filled from the GGUF by
+   native code, so the port would have to lend raw pointers across FFI. Needs its own review of lifetimes; left alone.
+4. The memory governor's mappings (`archive_handle()`, `guard_archive*`) still take the `File`; they map, they do not read.
+
+Checked for S18 (WSL, no GPU): see the commit messages for the numbers; the architecture gate reports 0 errors and no ratchet
+moved; no `unsafe` was added (the only mapping owner stays `FileSpan`).

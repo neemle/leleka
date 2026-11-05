@@ -161,6 +161,10 @@ pub struct ScratchBudget {
 #[path = "../tests/kar_levels/mod.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "weight_source/kar_levels_tests.rs"]
+mod weight_source_tests;
+
 // -------------------------------------------------- expert map and staging
 
 pub const EXPERT_ROLES: [&str; 3] = ["ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"];

@@ -12,13 +12,15 @@
 //! A source is opened once per model load and read at load time (verification, binding, staging). Nothing here is on
 //! the decode path. Adapters: [`FileWeightSource`] (a file or sealed memfd, positional), the verified GGUF shard
 //! (`impl WeightSource for VerifiedGgufFile`), [`ResidentWeightSource`] (a retained or mapped GGUF tensor) and
-//! [`MemWeightSource`] (the test double). [`sha256_of`] computes a digest through any of them.
+//! [`MemWeightSource`] (the test double) and `KarInspection` (a KAR archive). [`WeightRange`] lends any source to the
+//! KAR level staging (`stage_window`). [`sha256_of`] computes a digest through any of them.
 use crate::kar::KarTrust;
 use std::{fmt, fs::File, io, ops::Range};
 
 mod digest;
 mod file;
 mod mem;
+mod range;
 mod resident;
 #[cfg(test)]
 mod tests;
@@ -26,6 +28,7 @@ mod tests;
 pub use digest::sha256_of;
 pub use file::FileWeightSource;
 pub use mem::MemWeightSource;
+pub use range::WeightRange;
 pub use resident::ResidentWeightSource;
 
 /// What holds the bytes.
