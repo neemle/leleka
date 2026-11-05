@@ -12,6 +12,7 @@ F=node-$V-linux-x64.tar.xz
 curl -fsS -o SHASUMS256.txt "https://nodejs.org/dist/$V/SHASUMS256.txt"
 grep " $F\$" SHASUMS256.txt | sha256sum -c -
 if [ ! -x "$T/node-$V-linux-x64/bin/node" ]; then nice -n 19 ionice -c3 tar -xJf "$F" -C "$T"; chmod -R a-w "$T/node-$V-linux-x64"; fi
-"$T/node-$V-linux-x64/bin/node" --version
-"$T/node-$V-linux-x64/bin/npm" --version
+export PATH="$T/node-$V-linux-x64/bin:$PATH"   # npm's shebang is `env node`
+node --version
+npm --version
 note "codex-compare toolchain: node $V installed in $T ($(grep " $F\$" SHASUMS256.txt | cut -c1-16)...)"
