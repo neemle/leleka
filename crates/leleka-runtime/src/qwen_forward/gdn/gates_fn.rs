@@ -1,0 +1,232 @@
+//! Moved out of the parent module by STRA-338: fn gates, fn recur, fn out_norm, fn allocate, fn upload, fn pool_enabled ....
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn gates(
+    context: &Context<'_>,
+    alpha: &[f32],
+    beta: &[f32],
+    dt: &[f32],
+    a: &[f32],
+    resident: Option<[&DeviceBuffer<'_>; 2]>,
+) -> Result<CandidatePair> {
+    for values in [alpha, beta, dt, a] {
+        validate_values(values, 48)?;
+    }
+    let alpha = upload(context, alpha)?;
+    let beta = upload(context, beta)?;
+    let dt_owned = if resident.is_none() {
+        Some(upload(context, dt)?)
+    } else {
+        None
+    };
+    let a_owned = if resident.is_none() {
+        Some(upload(context, a)?)
+    } else {
+        None
+    };
+    let dt = resident
+        .map(|v| v[0])
+        .or(dt_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let a = resident
+        .map(|v| v[1])
+        .or(a_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let mut gate = allocate(context, 48)?;
+    let mut sigmoid = allocate(context, 48)?;
+    context
+        .gdn_beta_sigmoid_f32(&beta, &mut sigmoid)
+        .map_err(driver_error)?;
+    let sigmoid_values = download(&sigmoid, 48)?;
+    context
+        .gdn_gate_softplus_f32(&alpha, dt, a, &mut gate)
+        .map_err(driver_error)?;
+    let gate_values = download(&gate, 48)?;
+    release([alpha, beta, gate, sigmoid])?;
+    if let Some(v) = dt_owned {
+        v.release().map_err(driver_error)?;
+    }
+    if let Some(v) = a_owned {
+        v.release().map_err(driver_error)?;
+    }
+    Ok((gate_values, sigmoid_values))
+}
+#[allow(clippy::too_many_arguments)] // Source-defined immutable state and six operands.
+pub(super) fn recur(
+    context: &Context<'_>,
+    state: &[f32],
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    gate: &[f32],
+    beta: &[f32],
+) -> Result<CandidatePair> {
+    for (values, count) in [
+        (state, STATE_ELEMENTS),
+        (q, 2048),
+        (k, 2048),
+        (v, VALUES),
+        (gate, 48),
+        (beta, 48),
+    ] {
+        validate_values(values, count)?;
+    }
+    let state = upload(context, state)?;
+    let q = upload(context, q)?;
+    let k = upload(context, k)?;
+    let v = upload(context, v)?;
+    let gate = upload(context, gate)?;
+    let beta = upload(context, beta)?;
+    let mut next = allocate(context, STATE_ELEMENTS)?;
+    let mut output = allocate(context, VALUES)?;
+    context
+        .gdn_step_f32(&state, &q, &k, &v, &gate, &beta, &mut next, &mut output)
+        .map_err(driver_error)?;
+    let next_values = download(&next, STATE_ELEMENTS)?;
+    let output_values = download(&output, VALUES)?;
+    release([state, q, k, v, gate, beta, next, output])?;
+    Ok((next_values, output_values))
+}
+pub(super) fn out_norm(
+    context: &Context<'_>,
+    input: &[f32],
+    z: &[f32],
+    gamma: &[f32],
+    epsilon: f32,
+    resident: Option<&DeviceBuffer<'_>>,
+) -> Result<Box<[f32]>> {
+    validate_values(input, VALUES)?;
+    validate_values(z, VALUES)?;
+    validate_values(gamma, 128)?;
+    let input = upload(context, input)?;
+    let z = upload(context, z)?;
+    let owned = if resident.is_none() {
+        Some(upload(context, gamma)?)
+    } else {
+        None
+    };
+    let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let mut output = allocate(context, VALUES)?;
+    context
+        .gdn_out_norm_f32(&input, &z, gamma, &mut output, epsilon)
+        .map_err(driver_error)?;
+    let values = download(&output, VALUES)?;
+    release([input, z, output])?;
+    if let Some(v) = owned {
+        v.release().map_err(driver_error)?;
+    }
+    Ok(values)
+}
+pub(super) fn allocate<'a>(context: &'a Context<'_>, count: usize) -> Result<DeviceBuffer<'a>> {
+    context
+        .allocate(count.checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(driver_error)
+}
+pub(super) fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'a>> {
+    validate_values(values, values.len())?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    bytes.resize(values.len() * 4, 0);
+    for (word, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+        *word = value.to_le_bytes();
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    buffer.copy_from_owned(bytes).map_err(driver_error)?;
+    Ok(buffer)
+}
+/// `LELEKA_PREFILL_GDN_POOL` (on by default, `0` restores the allocation per layer): pooled 3.1 MB state buffers across GDN layers and chunks instead of an
+/// allocation and a free per layer, and one finite scan of the downloaded state instead of two. Same values, same refusals.
+pub(in super::super) fn pool_enabled() -> bool {
+    match POOL_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_POOL").map_or(true, |v| v != "0"))
+}
+/// Per-arm override of the pool switch for the replay harness: 1 on, 0 off, -1 follow the environment.
+pub(crate) fn set_pool_override(value: i8) {
+    POOL_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+pub(super) fn download_unchecked(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
+    let size = count.checked_mul(4).ok_or(Error::Overflow)?;
+    let bytes = buffer.copy_to_owned(size).map_err(driver_error)?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    values.extend(bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
+    if values.len() != count {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(values.into_boxed_slice())
+}
+pub(super) fn download(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
+    let size = count.checked_mul(4).ok_or(Error::Overflow)?;
+    let bytes = buffer.copy_to_owned(size).map_err(driver_error)?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::InputAllocation)?;
+    values.extend(
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| f32::from_le_bytes(*word)),
+    );
+    validate_values(&values, count)?;
+    Ok(values.into_boxed_slice())
+}
+pub(super) fn release<const N: usize>(buffers: [DeviceBuffer<'_>; N]) -> Result<()> {
+    let mut failure = None;
+    for buffer in buffers {
+        if let Err(error) = buffer.release() {
+            failure.get_or_insert(driver_error(error));
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+pub(super) fn zeros(count: usize) -> Result<Box<[f32]>> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::InputAllocation)?;
+    values.resize(count, 0.0);
+    Ok(values.into_boxed_slice())
+}
+pub(super) fn validate_values(values: &[f32], count: usize) -> Result<()> {
+    if values.len() != count {
+        return Err(Error::InvalidDimension);
+    }
+    if !all_finite(values) {
+        return Err(Error::NonFinite);
+    }
+    Ok(())
+}
+/// `values.iter().all(|v| v.is_finite())`, branch-free inside a block so the loop vectorises (the short-circuiting
+/// form scanned the 786,432-float recurrent state of every layer at about one float per cycle).
+pub(super) fn all_finite(values: &[f32]) -> bool {
+    for block in values.chunks(8192) {
+        let mut bad = 0u32;
+        for v in block {
+            bad |= u32::from((v.to_bits() & 0x7f80_0000) == 0x7f80_0000);
+        }
+        if bad != 0 {
+            return false;
+        }
+    }
+    true
+}
+pub(super) fn binding_error(error: InputBindingError) -> Error {
+    match error {
+        InputBindingError::Allocation => Error::InputAllocation,
+        InputBindingError::Read | InputBindingError::Busy => Error::InputRead,
+        InputBindingError::NonFinite => Error::NonFinite,
+        InputBindingError::UnsupportedKind => Error::Unsupported(Stage::Gdn),
+        _ => Error::InvalidDimension,
+    }
+}

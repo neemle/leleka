@@ -71,30 +71,12 @@ pub struct PoolPresence {
     pub v_q4: bool,
     pub page_table: bool,
 }
-impl PoolPresence {
-    pub const fn int8() -> Self {
-        Self { k_pool: false, v_pool: false, k_q: true, v_q: true, k_scale: true, v_scale: true, k_q4: false, v_q4: false, page_table: true }
-    }
-    pub const fn fp16() -> Self {
-        Self { k_pool: true, v_pool: true, k_q: false, v_q: false, k_scale: false, v_scale: false, k_q4: false, v_q4: false, page_table: true }
-    }
-    pub const fn hybrid_k8v4() -> Self {
-        Self { k_pool: false, v_pool: false, k_q: true, v_q: false, k_scale: true, v_scale: false, k_q4: false, v_q4: true, page_table: true }
-    }
-    pub const fn q4() -> Self {
-        Self { k_pool: false, v_pool: false, k_q: false, v_q: false, k_scale: false, v_scale: false, k_q4: true, v_q4: true, page_table: true }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shapes {
     pub n_head: usize,
     pub n_head_kv: usize,
     pub head_dim: usize,
-}
-impl Shapes {
-    /// The only geometry the kernels support (24 / 2 / 256).
-    pub const QWEN: Self = Self { n_head: 24, n_head_kv: 2, head_dim: 256 };
 }
 
 /// The current device: compute capability with its minor and the opt-in shared-memory limit
@@ -113,21 +95,6 @@ pub struct SelectSwitches {
     pub qsa_warp_arm: bool,
     pub prompt_attn_v1: bool,
 }
-impl SelectSwitches {
-    /// Literal `getenv` reading: `STRATA_QSA_WARP` equal to "1" or "attn"; `STRATA_PROMPT_ATTN_V1` merely present.
-    pub fn from_values(qsa_warp: Option<&str>, prompt_attn_v1: Option<&str>) -> Self {
-        Self {
-            qsa_warp_arm: matches!(qsa_warp, Some("1") | Some("attn")),
-            prompt_attn_v1: prompt_attn_v1.is_some(),
-        }
-    }
-    pub fn from_environment() -> Self {
-        Self::from_values(
-            std::env::var("STRATA_QSA_WARP").ok().as_deref(),
-            std::env::var("STRATA_PROMPT_ATTN_V1").ok().as_deref(),
-        )
-    }
-}
 
 /// The Original's selected kernel. `None` from [`select`] means "not applicable here": the caller runs
 /// `qsa_decode_attn_batch` (32 queries at a time).
@@ -142,138 +109,6 @@ pub enum PromptAttnKernel {
     /// `prompt_attn_kernel<3>`: INT8 K, q4_0 V dequantized to fp16 at gather.
     HybridK8V4,
 }
-impl PromptAttnKernel {
-    pub const fn kv_mode(self) -> Option<u32> {
-        match self {
-            Self::Int8V2 => None,
-            Self::Int8V1 => Some(1),
-            Self::Fp16 => Some(0),
-            Self::HybridK8V4 => Some(3),
-        }
-    }
-    pub fn entry(self) -> &'static CStr {
-        match self {
-            Self::Int8V2 => ENTRY_V2_INT8,
-            Self::Int8V1 => ENTRY_V1_INT8,
-            Self::Fp16 => ENTRY_FP16,
-            Self::HybridK8V4 => ENTRY_K8V4,
-        }
-    }
-    /// Index of the entry in [`VARIANT_ENTRIES`]; `None` for the v2 kernel (its own module).
-    pub fn variant_index(self) -> Option<usize> {
-        match self {
-            Self::Int8V2 => None,
-            Self::Int8V1 => Some(1),
-            Self::Fp16 => Some(2),
-            Self::HybridK8V4 => Some(3),
-        }
-    }
-    /// `sizeof(Smem<KV_MODE>)` / `sizeof(Smem2)` as the compiler lays them out.
-    pub const fn smem_bytes(self) -> u32 {
-        match self {
-            Self::Int8V2 => smem2_bytes(),
-            Self::Int8V1 => smem_bytes(1),
-            Self::Fp16 => smem_bytes(0),
-            Self::HybridK8V4 => smem_bytes(3),
-        }
-    }
-}
-
-const fn align_up(value: usize, alignment: usize) -> usize {
-    value.div_ceil(alignment) * alignment
-}
-
-/// `sizeof(Smem<KV_MODE>)`: members in declaration order with natural alignment; the struct's alignment is that of
-/// `long long row[CH]` (8). Golden values (54288 / 37904 / 46096) were produced by compiling the struct from
-/// `qsa_prompt_attention_variants.cu` with clang (crates/cuda-driver/oracle).
-pub const fn smem_bytes(kv_mode: u32) -> u32 {
-    let k_elem = if kv_mode == 0 { 2 } else { 1 };
-    let v_elem = if kv_mode == 1 { 1 } else { 2 };
-    let k_row = if kv_mode == 0 { HD + 8 } else { HD + 16 };
-    let v_row = if kv_mode == 1 { HD + 16 } else { HD + 8 };
-    let mut at = 0usize;
-    at += 16 * QS * 2; // __half qh[16][QS]
-    at += 16 * QS * 2; // __half ql[16][QS]
-    at = align_up(at, k_elem) + CH * k_row * k_elem; // k[CH][KROW]
-    at = align_up(at, v_elem) + CH * v_row * v_elem; // v[CH][VROW]
-    at = align_up(at, 4) + CH * 4 * 4; // float ks[CH][4]
-    at += CH * 4 * 4; // float vs[CH][4]
-    at += 16 * (CH + 1) * 4; // float s[16][CH + 1]
-    at += (THREADS as usize / 32) * 4; // float qmax[THREADS / 32]
-    at += 16 * 4; // alpha
-    at += 16 * 4; // lsum
-    at += 16 * 4; // mrow
-    at = align_up(at, 8) + CH * 8; // long long row[CH]
-    align_up(at, 8) as u32
-}
-
-/// `sizeof(Smem2)`: kv[2][4][2][CH2][64] i8, sc[2][4][2][CH2] f32, part[4][16][CH2+1], p[16][CH2+1], qmax[4],
-/// alpha[16], lsum[16], mrow[16]. This equals the 45584 the sibling module already hard-codes.
-pub const fn smem2_bytes() -> u32 {
-    let kv = 2 * 4 * 2 * CH2 * 64;
-    let sc = 2 * 4 * 2 * CH2 * 4;
-    let part = 4 * 16 * (CH2 + 1) * 4;
-    let p = 16 * (CH2 + 1) * 4;
-    let rest = 4 * 4 + 16 * 4 * 3;
-    (kv + sc + part + p + rest) as u32
-}
-
-/// Literal port of `qsa_prompt_attn_batch`'s decision tree for CUDA. `cap` is the selection stride
-/// (`ids [n_q, cap]`), `have_ids_and_steps` the null test of the two selection arrays.
-pub fn select(
-    pools: PoolPresence,
-    shapes: Shapes,
-    cap: i64,
-    have_ids_and_steps: bool,
-    device: DeviceCaps,
-    switches: SelectSwitches,
-) -> Option<PromptAttnKernel> {
-    let cc = if switches.qsa_warp_arm { 75 } else { 10 * device.cc_major + device.cc_minor };
-    if cc < 75 {
-        return None;
-    }
-    let turing = cc < 80;
-    if pools.k_q4
-        || shapes.head_dim != HD
-        || shapes.n_head != G * shapes.n_head_kv
-        || cap <= 0
-        || !have_ids_and_steps
-        || !pools.page_table
-    {
-        return None;
-    }
-    let kernel = if pools.k_q && pools.v_q4 {
-        if !pools.k_scale {
-            return None;
-        }
-        PromptAttnKernel::HybridK8V4
-    } else if pools.k_q {
-        if !pools.v_q || !pools.k_scale || !pools.v_scale {
-            return None;
-        }
-        if switches.prompt_attn_v1 || turing { PromptAttnKernel::Int8V1 } else { PromptAttnKernel::Int8V2 }
-    } else {
-        if !pools.k_pool || !pools.v_pool {
-            return None;
-        }
-        PromptAttnKernel::Fp16
-    };
-    // cudaFuncSetAttribute(MaxDynamicSharedMemorySize) refused -> the Original returns false
-    if kernel.smem_bytes() > DEFAULT_SHARED_LIMIT && kernel.smem_bytes() > device.max_shared_optin {
-        return None;
-    }
-    Some(kernel)
-}
-
-/// The Original refuses the AMD matrix-core arm on CUDA.
-pub const fn hip_wmma_usable() -> bool {
-    false
-}
-
-/// `scale_log2 = 1.4426950408889634f / sqrtf((float) HD)`: log2(e) in binary32 over 16.
-pub fn scale_log2() -> f32 {
-    1.442_695_040_888_963_4_f32 / (HD as f32).sqrt()
-}
 
 /// One kernel launch of the 65535-query slicing loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,163 +122,41 @@ pub struct LaunchSlice {
     pub threads: u32,
     pub dynamic_shared: u32,
 }
-/// `for (q0 = 0; q0 < n_q; q0 += 65535) launch(nb = min(65535, n_q - q0))`.
-pub fn launch_slices(kernel: PromptAttnKernel, n_q: usize, n_head_kv: usize) -> Vec<LaunchSlice> {
-    let mut slices = Vec::new();
-    let mut q0 = 0;
-    while q0 < n_q {
-        let nb = (n_q - q0).min(MAX_GRID_X);
-        slices.push(LaunchSlice {
-            q0,
-            blocks_x: nb as u32,
-            blocks_y: n_head_kv as u32,
-            threads: THREADS,
-            dynamic_shared: kernel.smem_bytes(),
-        });
-        q0 += MAX_GRID_X;
-    }
-    slices
-}
-
-/// Element offsets of slice `q0` into the per-query arrays (`q + q0 * n_head * HD`, `ids + q0 * cap`,
-/// `steps + q0 * kStepCount`, `attn + q0 * n_head * HD`).
-pub fn slice_offsets(q0: usize, n_head: usize, cap: usize) -> (usize, usize, usize, usize) {
-    (q0 * n_head * HD, q0 * cap, q0 * STEP_COUNT, q0 * n_head * HD)
-}
-
-/// Byte offset of cell `cell`'s row in a pool: `((page_table[cell / page_size] * n_kv_heads + kvh) * page_size
-/// + cell % page_size)` rows of `HD` elements (the kernels' `r`). `None` when the page is not resident (< 0): the
-/// v1/f16 kernels do not test this, the wmma kernel does; the host model reports it.
-pub fn pool_row(page_table: &[i32], cell: usize, page_size: usize, n_kv_heads: usize, kvh: usize) -> Option<i64> {
-    let page = i64::from(*page_table.get(cell / page_size)?);
-    if page < 0 {
-        return None;
-    }
-    Some((page * n_kv_heads as i64 + kvh as i64) * page_size as i64 + (cell % page_size) as i64)
-}
-
-// ------------------------------------------------------------------ CPU specification
-
-/// FP64 specification of one (query, kv head) block: the 12 query heads of the KV head attend over the selected
-/// cells. `q` is `[12][256]` (already one KV head's slice), `k`/`v` are `[cells][256]`, `scale` the logit scale
-/// (`1/16`). Returns `[12][256]`. A zero-cell selection yields zeros (`l > 0 ? 1/l : 0` in the kernel).
-pub fn reference_attention_f64(q: &[f32], k: &[Vec<f32>], v: &[Vec<f32>], scale: f64) -> Vec<f32> {
-    assert_eq!(q.len(), G * HD);
-    assert_eq!(k.len(), v.len());
-    let mut out = vec![0f32; G * HD];
-    if k.is_empty() {
-        return out;
-    }
-    for h in 0..G {
-        let logits: Vec<f64> = k
-            .iter()
-            .map(|row| {
-                (0..HD).map(|d| f64::from(q[h * HD + d]) * f64::from(row[d])).sum::<f64>() * scale
-            })
-            .collect();
-        let m = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let weights: Vec<f64> = logits.iter().map(|x| (x - m).exp()).collect();
-        let l: f64 = weights.iter().sum();
-        for d in 0..HD {
-            let acc: f64 = weights.iter().zip(v).map(|(w, row)| w * f64::from(row[d])).sum();
-            out[h * HD + d] = (acc / l) as f32;
-        }
-    }
-    out
-}
-
-/// The q pre-scale the kernels apply before the hi/lo FP16 split (exact, power of two): returns `(qe, qup,
-/// qdown)` where `qm < 2^qe`, `qup = 2^(14-qe)`, `qdown = scale_log2 * 2^(qe-14)`; an all-zero q gives `qe = 0`.
-pub fn q_prescale(qm: f32, scale_log2: f32) -> (i32, f32, f32) {
-    let mut qe = 0i32;
-    if qm > 0.0 {
-        // frexpf: qm = m * 2^qe with m in [0.5, 1)
-        let bits = qm.to_bits();
-        let exp = ((bits >> 23) & 0xff) as i32;
-        if exp == 0 {
-            // subnormal: normalise through f64
-            let mut e = 0i32;
-            let mut x = f64::from(qm);
-            while x < 0.5 {
-                x *= 2.0;
-                e -= 1;
-            }
-            qe = e;
-        } else {
-            qe = exp - 126;
-        }
-    }
-    let qup = pow2f(14 - qe);
-    let qdown = scale_log2 * pow2f(qe - 14);
-    (qe, qup, qdown)
-}
-fn pow2f(e: i32) -> f32 {
-    (e as f64).exp2() as f32
-}
-
-/// Split of a float into the FP16 `hi` (round to nearest even) and the FP16 `lo = x - hi`, both returned as f32
-/// values of their FP16 roundings: the kernels' two-MMA `q` / `p` decomposition.
-pub fn f16_hi_lo(x: f32) -> (f32, f32) {
-    let hi = f16_round(x);
-    (hi, f16_round(x - hi))
-}
-/// Round-to-nearest-even binary16 rounding of a finite f32, returned as f32 (no overflow handling beyond
-/// saturation to infinity, as `__float2half_rn`).
-pub fn f16_round(x: f32) -> f32 {
-    f16_to_f32(f32_to_f16(x))
-}
-pub fn f32_to_f16(x: f32) -> u16 {
-    let bits = x.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32;
-    let mant = bits & 0x007f_ffff;
-    if exp == 0xff {
-        return sign | 0x7c00 | if mant != 0 { 0x0200 } else { 0 };
-    }
-    let e = exp - 127 + 15;
-    if e >= 0x1f {
-        return sign | 0x7c00;
-    }
-    if e <= 0 {
-        if e < -10 {
-            return sign;
-        }
-        let m = mant | 0x0080_0000;
-        let shift = (14 - e) as u32;
-        let half = m >> shift;
-        let rem = m & ((1 << shift) - 1);
-        let halfway = 1 << (shift - 1);
-        let rounded = if rem > halfway || (rem == halfway && (half & 1) == 1) { half + 1 } else { half };
-        return sign | rounded as u16;
-    }
-    let half = ((e as u32) << 10) | (mant >> 13);
-    let rem = mant & 0x1fff;
-    let rounded = if rem > 0x1000 || (rem == 0x1000 && (half & 1) == 1) { half + 1 } else { half };
-    sign | rounded as u16
-}
-pub fn f16_to_f32(h: u16) -> f32 {
-    let sign = u32::from(h & 0x8000) << 16;
-    let exp = u32::from((h >> 10) & 0x1f);
-    let mant = u32::from(h & 0x03ff);
-    let bits = if exp == 0 {
-        if mant == 0 {
-            sign
-        } else {
-            let mut e = 113u32;
-            let mut m = mant;
-            while m & 0x400 == 0 {
-                m <<= 1;
-                e -= 1;
-            }
-            sign | (e << 23) | ((m & 0x3ff) << 13)
-        }
-    } else if exp == 0x1f {
-        sign | 0x7f80_0000 | (mant << 13)
-    } else {
-        sign | ((exp + 112) << 23) | (mant << 13)
-    };
-    f32::from_bits(bits)
-}
 
 #[cfg(test)]
 mod tests;
+
+mod impl_poolpresence;
+#[allow(unused_imports)]
+use impl_poolpresence::align_up;
+#[allow(unused_imports)]
+pub use impl_poolpresence::smem_bytes;
+#[allow(unused_imports)]
+pub use impl_poolpresence::smem2_bytes;
+#[allow(unused_imports)]
+pub use impl_poolpresence::select;
+#[allow(unused_imports)]
+pub use impl_poolpresence::hip_wmma_usable;
+#[allow(unused_imports)]
+pub use impl_poolpresence::scale_log2;
+#[allow(unused_imports)]
+pub use impl_poolpresence::launch_slices;
+#[allow(unused_imports)]
+pub use impl_poolpresence::slice_offsets;
+#[allow(unused_imports)]
+pub use impl_poolpresence::pool_row;
+#[allow(unused_imports)]
+pub use impl_poolpresence::reference_attention_f64;
+mod q_prescale_fn;
+#[allow(unused_imports)]
+pub use q_prescale_fn::q_prescale;
+#[allow(unused_imports)]
+use q_prescale_fn::pow2f;
+#[allow(unused_imports)]
+pub use q_prescale_fn::f16_hi_lo;
+#[allow(unused_imports)]
+pub use q_prescale_fn::f16_round;
+#[allow(unused_imports)]
+pub use q_prescale_fn::f32_to_f16;
+#[allow(unused_imports)]
+pub use q_prescale_fn::f16_to_f32;

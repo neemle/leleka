@@ -119,7 +119,13 @@ class Planning(unittest.TestCase):
         self.assertEqual(sum(len(re.findall(r"fn \w+[(<]", text)) for text in children.values()), 5)
         self.assertTrue(all("use super::*;" in text for text in children.values()))
         for name in children:
-            self.assertIn(f"mod {name};\n#[allow(unused_imports)]\npub use {name}::*;", parent)
+            self.assertIn(f"mod {name};", parent)
+        self.assertIn("use helper_fn::helper;", parent)
+        self.assertIn("pub(crate) use shared_fn::shared;", parent)
+
+    def test_cfg_attributes_follow_the_fn_to_its_use(self):
+        parent, _ = plan_split('#[cfg(unix)]\npub fn a() {}\n', 100)
+        self.assertIn('#[cfg(unix)]\n#[allow(unused_imports)]\npub use a_fn::a;', parent)
 
     def test_nothing_to_move_gives_none(self):
         self.assertIsNone(plan_split("use a::b;\nconst X: u8 = 1;\n", 100))
@@ -131,7 +137,7 @@ class Planning(unittest.TestCase):
 
     def test_explicit_paths_are_written_for_path_loaded_files(self):
         parent, _ = plan_split("fn a() {}\n", 100, explicit_dir="foo")
-        self.assertIn('#[path = "foo/a.rs"]', parent)
+        self.assertIn('#[path = "foo/a_fn.rs"]', parent)
 
 
 if __name__ == "__main__":

@@ -147,3 +147,23 @@ def parse_items(text):
                           text[sig[k].start:sig[attrs_end].start], kind == "impl" and _is_inherent(sig, at, last)))
         previous_end, k = sig[last].end, last + 1
     return items
+
+
+def cfg_attributes(attrs):
+    """The `#[cfg(...)]` attributes among the outer attributes text, each as written."""
+    sig = significant(tokenize(attrs))
+    found, k = [], 0
+    while k + 1 < len(sig):
+        end = _skip_bracket(sig, k + 1) if sig[k].text == "#" and sig[k + 1].text == "[" else k + 1
+        if sig[k].text == "#" and k + 2 < len(sig) and sig[k + 2].text == "cfg":
+            found.append(attrs[sig[k].start:sig[end - 1].end])
+        k = max(end, k + 1)
+    return found
+
+
+def visibility_text(chunk):
+    """The visibility of the item that `chunk` holds, as written: '', 'pub', 'pub(crate)', 'pub(in a::b)' ..."""
+    sig = significant(tokenize(chunk))
+    first = _skip_attrs(sig, 0)
+    after = _skip_visibility(sig, first)
+    return chunk[sig[first].start:sig[after].start].strip() if after > first else ""

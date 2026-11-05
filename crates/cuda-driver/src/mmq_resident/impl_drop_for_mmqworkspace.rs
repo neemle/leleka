@@ -1,0 +1,235 @@
+//! Moved out of the parent module by STRA-338: impl Drop_for_MmqWorkspace, impl MmqChunkActivation, impl MmqGroupActivation, impl MmqHidden, impl FiniteMmqOutput.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl Drop for MmqWorkspace<'_> {
+    fn drop(&mut self) {
+        let _ = self.close_inner();
+    }
+}
+impl<'ctx> MmqChunkActivation<'_, 'ctx> {
+    pub fn gather_gate_up<'lease>(
+        &'lease mut self,
+        indices: &[u32],
+    ) -> Result<MmqGroupActivation<'lease, 'ctx>> {
+        self.workspace.check()?;
+        if indices.is_empty()
+            || indices.len() > 64
+            || indices.iter().any(|i| *i >= self.tokens)
+            || indices.windows(2).any(|w| w[0] >= w[1])
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let t = indices.len() as u32;
+        let l = MmqFormat::Iq3XxsGateUp.layout(t)?;
+        let w = &mut *self.workspace;
+        let r = (|| {
+            let mut ids = [0u8; 256];
+            for (i, x) in indices.iter().enumerate() {
+                ids[i * 4..i * 4 + 4].copy_from_slice(&x.to_le_bytes());
+            }
+            w.buffers[IDS]
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .copy_from(&ids)?;
+            let source = w.handle(
+                CHUNK,
+                MmqFormat::Iq3XxsGateUp.layout(self.tokens)?.packed,
+                16,
+            )?;
+            let out = w.handle(GROUP, l.packed, 16)?;
+            let ids = w.handle(IDS, 256, 4)?;
+            for (a, an, b, bn) in [
+                (source, w.buffer(CHUNK)?.bytes, out, w.buffer(GROUP)?.bytes),
+                (ids, 256, out, w.buffer(GROUP)?.bytes),
+            ] {
+                if a.overlaps(an, b, bn) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+            let mut commands = commands()?;
+            commands.push(w.zero_command(GROUP, l.packed)?);
+            commands.push(QueuedCommand::Helper(
+                w.kernel(2)?,
+                (l.payload / 4) as u32,
+                ffi::MmqResidentArguments::gather(
+                    source,
+                    ids,
+                    out,
+                    self.tokens,
+                    t,
+                    l.padded_columns / 128,
+                ),
+            ));
+            w.finish_finite(commands, GROUP, l.payload / 144, true)
+        })();
+        w.fail(r)?;
+        Ok(MmqGroupActivation {
+            workspace: w,
+            tokens: t,
+            original: self.original,
+        })
+    }
+}
+impl<'lease, 'ctx> MmqGroupActivation<'lease, 'ctx> {
+    pub fn gate_up(
+        self,
+        gate: &MmqWeights<'_>,
+        up: &MmqWeights<'_>,
+    ) -> Result<MmqHidden<'lease, 'ctx>> {
+        let admitted = |format| {
+            matches!(format, MmqFormat::Iq3XxsGateUp | MmqFormat::Iq2SGateUp)
+                || (self.original
+                    && matches!(
+                        format,
+                        MmqFormat::Iq3SGateUp | MmqFormat::Iq4XsGateUp | MmqFormat::Iq4NlGateUp
+                    ))
+        };
+        if !admitted(gate.format) || !admitted(up.format) {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let w = self.workspace;
+        let t = self.tokens;
+        if !self.original
+            && w.native_integer.is_some()
+            && (gate.format != MmqFormat::Iq3XxsGateUp || up.format != MmqFormat::Iq3XxsGateUp)
+        {
+            return Err(Error::UnsupportedProjection);
+        }
+        let r = (|| {
+            if self.original {
+                w.project_with_operator(gate, GROUP, GATE, t, true)?;
+                w.project_with_operator(up, GROUP, UP, t, true)?;
+            } else {
+                w.project(gate, GROUP, GATE, t)?;
+                w.project(up, GROUP, UP, t)?;
+            }
+            let a = w.handle(GATE, t as usize * 2560, 4)?;
+            let b = w.handle(UP, t as usize * 2560, 4)?;
+            let c = w.handle(HIDDEN, t as usize * 2560, 4)?;
+            if c.overlaps(w.buffer(HIDDEN)?.bytes, a, w.buffer(GATE)?.bytes)
+                || c.overlaps(w.buffer(HIDDEN)?.bytes, b, w.buffer(UP)?.bytes)
+            {
+                return Err(Error::OutputAliasesInput);
+            }
+            let guard = w.context.enter()?;
+            let k = combine(
+                w.context.fixed_kernel(FixedOperation::GroupedSwiglu),
+                guard.finish(),
+            )?;
+            let mut commands = commands()?;
+            commands.push(QueuedCommand::Swiglu(
+                k.function,
+                t,
+                ffi::ProjectionArguments::new(a, b, c, 640, 640),
+            ));
+            w.finish_finite(commands, HIDDEN, t as usize * 640, false)
+        })();
+        w.fail(r)?;
+        Ok(MmqHidden {
+            workspace: w,
+            tokens: t,
+            original: self.original,
+        })
+    }
+}
+impl<'lease, 'ctx> MmqHidden<'lease, 'ctx> {
+    pub fn down(self, weights: &MmqWeights<'_>) -> Result<FiniteMmqOutput<'lease, 'ctx>> {
+        if !matches!(weights.format, MmqFormat::Iq4NlDown | MmqFormat::Q2Down) {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let w = self.workspace;
+        let t = self.tokens;
+        let r = (|| {
+            let l = weights.format.layout(t)?;
+            if self.original {
+                w.quantize_with_operator(HIDDEN, DOWN_Q8, l, true)?;
+                w.project_with_operator(weights, DOWN_Q8, DOWN, t, true)
+            } else {
+                w.quantize(HIDDEN, DOWN_Q8, l)?;
+                if w.native_integer.is_some() {
+                    w.project_native_down(weights, t)
+                } else {
+                    w.project(weights, DOWN_Q8, DOWN, t)
+                }
+            }
+        })();
+        w.fail(r)?;
+        Ok(FiniteMmqOutput {
+            workspace: w,
+            tokens: t,
+        })
+    }
+}
+impl FiniteMmqOutput<'_, '_> {
+    pub fn tokens(&self) -> u32 {
+        self.tokens
+    }
+    pub fn copy_down_column_to_slot(
+        &self,
+        column: u32,
+        destination: &mut DeviceBuffer<'_>,
+        slot: u32,
+    ) -> Result<()> {
+        self.copy_down_columns_to_slots(&mut [(column, destination, slot)])
+    }
+    /// Copy a bounded group of actual finite Down columns into disjoint whole
+    /// ten-slot packets. All copies finish before return; the caller publishes
+    /// its route/coverage proofs only after this method succeeds.
+    pub fn copy_down_columns_to_slots(
+        &self,
+        copies: &mut [(u32, &mut DeviceBuffer<'_>, u32)],
+    ) -> Result<()> {
+        let w = &*self.workspace;
+        w.check()?;
+        if copies.is_empty()
+            || copies.len() > 64
+            || copies.windows(2).any(|pair| pair[0].0 >= pair[1].0)
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let source = w.handle(DOWN, self.tokens as usize * 10240, 4)?;
+        let mut handles = Vec::new();
+        handles
+            .try_reserve_exact(copies.len())
+            .map_err(|_| Error::HostAllocation)?;
+        // No device operation occurs until every owner/span is admitted.
+        for (column, destination, slot) in copies.iter() {
+            if *column >= self.tokens || *slot >= 10 || destination.bytes != 102400 {
+                return Err(Error::InvalidProjectionShape);
+            }
+            if !std::ptr::eq(w.context, destination.context) {
+                return Err(Error::ContextMismatch);
+            }
+            let target = destination.handle.ok_or(Error::ContextPoisoned)?;
+            target.validate_projection_extent(102400, 4)?;
+            if source.overlaps(w.buffer(DOWN)?.bytes, target, 102400)
+                || handles
+                    .iter()
+                    .any(|(whole, _, _): &DownCopyHandles| whole.overlaps(102400, target, 102400))
+            {
+                return Err(Error::OutputAliasesInput);
+            }
+            let part =
+                source.checked_subspan(w.buffer(DOWN)?.bytes, *column as usize * 10240, 10240)?;
+            handles.push((target, target.moe_down_slot(*slot)?, part));
+        }
+        let guard = w.context.enter()?;
+        let mut copy = Ok(());
+        for (_, target, source) in &handles {
+            copy = w.context.driver.api.copy_moe_down(*target, *source);
+            if copy.is_err() {
+                break;
+            }
+        }
+        let sync = w.context.driver.api.synchronize();
+        let pop = guard.finish();
+        if copy.is_err() || sync.is_err() || pop.is_err() {
+            w.context.poisoned.set(true);
+        }
+        // These are value-only handles; actual allocations stay borrowed and
+        // context poisoning prevents uncertain release/reuse after any failure.
+        combine(combine(copy, sync), pop)
+    }
+}

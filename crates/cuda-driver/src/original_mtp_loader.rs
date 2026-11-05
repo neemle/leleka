@@ -39,32 +39,7 @@ pub enum LoaderError {
     /// The retained ring's actual mode contradicts the Original KV plan.
     RingMode,
 }
-impl LoaderError {
-    pub fn message(self) -> String {
-        match self {
-            Self::MaxTOutOfRange => "mtp: max_t out of range".into(),
-            Self::Geometry => "mtp: invalid geometry".into(),
-            Self::Overflow => "mtp: resource size overflow".into(),
-            Self::ClosedProfile(what) => format!("mtp: unsupported {what} for the retained Original owners"),
-            Self::RingMode => "mtp: the draft K/V ring does not match the planned KV mode".into(),
-        }
-    }
-}
 type PlanResult<T> = std::result::Result<T, LoaderError>;
-
-fn add(a: u64, b: u64) -> PlanResult<u64> {
-    a.checked_add(b).ok_or(LoaderError::Overflow)
-}
-fn mul(a: u64, b: u64) -> PlanResult<u64> {
-    a.checked_mul(b).ok_or(LoaderError::Overflow)
-}
-fn ceil(n: u64, d: u64) -> PlanResult<u64> {
-    if d == 0 { return Err(LoaderError::Geometry); }
-    Ok(add(n, d - 1)? / d)
-}
-fn aligned(n: u64, alignment: u64) -> PlanResult<u64> {
-    mul(ceil(n, alignment)?, alignment)
-}
 
 /// The Original `load`/`bind` actions in source order. Performed by:
 /// 1-3 `Context::original_mtp_rt_bank`; 4 its final nine-name check; 5-8 the
@@ -106,34 +81,9 @@ pub struct WeightBankPlan {
     pub dense_host_peak: u64,
     pub expert_host_peak: u64,
 }
-impl WeightBankPlan {
-    pub fn new(dense_file_bytes: u64, actual_experts: u64) -> PlanResult<Self> {
-        let expert_device_bytes = mul(actual_experts, EXPERT_BLOB_BYTES)?;
-        Ok(Self {
-            dense_file_bytes, expert_device_bytes,
-            device_bytes: add(dense_file_bytes, expert_device_bytes)?,
-            dense_host_peak: dense_file_bytes,
-            // Original creates the full chunk even when the last read is short.
-            expert_host_peak: EXPERT_READ_BYTES,
-        })
-    }
-    pub fn expert_reads(&self) -> ExpertReads {
-        ExpertReads { offset: 0, end: self.expert_device_bytes }
-    }
-}
 #[derive(Debug, Clone, Copy)]
 pub struct ReadRange { pub offset: u64, pub bytes: u64 }
 pub struct ExpertReads { offset: u64, end: u64 }
-impl Iterator for ExpertReads {
-    type Item = ReadRange;
-    fn next(&mut self) -> Option<ReadRange> {
-        if self.offset == self.end { return None; }
-        let bytes = EXPERT_READ_BYTES.min(self.end - self.offset);
-        let range = ReadRange { offset: self.offset, bytes };
-        self.offset += bytes;
-        Some(range)
-    }
-}
 pub(crate) const REQUIRED_Q8_NAMES: &[&str] = &[
     "fc_embedding.weight", "fc_hidden.weight", "self_attn.q_proj.weight",
     "self_attn.k_proj.weight", "self_attn.v_proj.weight", "self_attn.o_proj.weight",
@@ -164,90 +114,6 @@ pub struct KvPlan {
     pub authoritative_host_allocation: u64,
     pub state_mapped_step_bytes: u64, pub state_mapped_position_bytes: u64,
 }
-impl KvInputs {
-    pub fn plan(self) -> PlanResult<KvPlan> { self.plan_mode(false) }
-    /// Only an ACTUAL failed mapped state-init, with nonzero original kv_mode,
-    /// authorizes the caller to free/reset the state and use this retry plan.
-    /// This method itself does not observe such failure or select the fallback.
-    pub fn fully_resident_retry(self) -> PlanResult<KvPlan> { self.plan_mode(true) }
-    fn plan_mode(self, force_resident: bool) -> PlanResult<KvPlan> {
-        if self.max_cells == 0 || !(1..=8).contains(&self.max_t)
-            || self.heads == 0 || self.kv_heads == 0 || self.index_dim == 0
-            || self.head_dim != 256 || self.heads != mul(self.kv_heads, 12)? {
-            return Err(LoaderError::Geometry);
-        }
-        let pages = ceil(self.max_cells, 4)?;
-        let window = if self.requested_window > 0
-            && (self.requested_window as u64) < self.max_cells {
-            self.requested_window as u64
-        } else { 0 };
-        let mut mode = KvMode::Resident;
-        let mut slots = pages;
-        let mut pooled_rows = add(self.max_cells / 4, 2)?;
-        if !force_resident && self.resident_cells > 0 {
-            if window > 0 && !self.ring_off {
-                let ring = add(add(window, mul(4, self.max_t)?)?, 64)?;
-                let requested_slots = ceil(ring, 4)?;
-                if requested_slots < pages {
-                    mode = KvMode::WindowRing;
-                    slots = requested_slots;
-                    pooled_rows = 2;
-                }
-            } else if window == 0 && !self.main_off {
-                let requested_slots = ceil(self.resident_cells.max(20480), 4)?;
-                if requested_slots < pages {
-                    mode = KvMode::Streamed;
-                    slots = requested_slots;
-                }
-            }
-        }
-        // mtp.cpp disables keyless and hybrid for its state. Hybrid input sets
-        // INT8 on, but layer.cpp still gives a selected whole Q4 format priority.
-        let format = if self.q4 { KvFormat::Q4 }
-            else if self.int8 || self.hybrid { KvFormat::Int8 { rotated: self.int8_rotated } }
-            else { KvFormat::F16 };
-        let bytes_per_cell = match format {
-            KvFormat::F16 => mul(mul(self.kv_heads, self.head_dim)?, 4)?,
-            KvFormat::Int8 { .. } => add(mul(mul(self.kv_heads, self.head_dim)?, 2)?,
-                mul(mul(self.kv_heads, self.head_dim / 64)?, 4)?)?,
-            KvFormat::Q4 => mul(mul(self.kv_heads, self.head_dim / 32)?, 36)?,
-        };
-        let pool = mul(mul(slots, 4)?, bytes_per_cell)?;
-        let pool = if format == KvFormat::F16 { pool } else { add(pool, 64)? };
-        // Exact qsa_state_bytes(...with_rope=false) upper allocation, not the
-        // cursor's smaller actual-used figure. RoPE tables belong to primary.
-        let mut device = add(pool, 4 * 16)?;
-        device = add(device, mul(pages, 4)?)?;
-        if mode == KvMode::Streamed {
-            device = add(device, add(add(mul(slots, 20)?, 64)?, 6 * 16)?)?;
-        }
-        device = add(device, mul(3, mul(self.index_dim, 4)?)?)?;
-        device = add(device, mul(self.index_dim, 4)?)?;
-        device = add(device, mul(pooled_rows, mul(self.index_dim, 4)?)?)?;
-        device = add(device, 16)?;
-        device = add(device, 16 + 16)?; // four step ints + attention status/alignment
-        device = add(device, mul(self.heads, 4)?)?;
-        device = add(aligned(device, 16)?, 256)?;
-        let host = if mode == KvMode::Resident { 0 }
-            else { add(mul(mul(pages, 4)?, bytes_per_cell)?, 4 * 256)? };
-        let cap = aligned(if window > 0 { window } else { self.max_cells }, 64)?;
-        let scratch = add(mul(mul(ceil(cap, 64)?, self.heads)?, 258)?, 64)?;
-        Ok(KvPlan { mode, format, pages, slots, pooled_rows,
-            effective_window: window, attention_capacity: cap,
-            attention_scratch_floats: scratch,
-            state_device_allocation: device, authoritative_host_allocation: host,
-            state_mapped_step_bytes: 20, state_mapped_position_bytes: mul(self.heads, 4)?,
-        })
-    }
-}
-
-/// Six separate Original mapped allocations; no concatenated replacement.
-pub(crate) fn mapped_staging(max_t: u64, heads: u64) -> PlanResult<[u64; 6]> {
-    if !(1..=8).contains(&max_t) || heads == 0 { return Err(LoaderError::Geometry); }
-    Ok([add(mul(max_t, 4)?, 64)?, add(mul(max_t, 32)?, 64)?,
-        add(mul(mul(max_t, heads)?, 8)?, 64)?, 64,
-        add(mul(max_t, 4)?, 64)?, add(mul(max_t, 4)?, 64)?])
-}
 
 #[derive(Debug, Clone, Copy)]
 pub enum CoupledPlan {
@@ -256,22 +122,6 @@ pub enum CoupledPlan {
     ArgmaxVocabularyTooWide,
     Allocate { params: u64, ring: u64, scratch: u64, inverse_map: u64,
         mapped_params: u64, mapped_history: u64, device_total: u64 },
-}
-pub(crate) fn coupled_plan(enabled: bool, max_t: u64, vocabulary: u64,
-    subset_vocabulary: Option<u64>) -> PlanResult<CoupledPlan> {
-    if !(1..=8).contains(&max_t) { return Err(LoaderError::Geometry); }
-    if !enabled { return Ok(CoupledPlan::Off); }
-    let sampled = subset_vocabulary.unwrap_or(vocabulary);
-    if sampled == 0 || ceil(sampled, 4096)? > 64 {
-        return Ok(CoupledPlan::ArgmaxVocabularyTooWide);
-    }
-    let ring = mul(add(COUPLED_HISTORY, max_t)?, 4)?;
-    let scratch = mul(ceil(sampled, 4096)?, 64 * 8)?;
-    let inverse_map = if subset_vocabulary.is_some() { mul(vocabulary, 4)? } else { 0 };
-    Ok(CoupledPlan::Allocate { params: 64, ring, scratch, inverse_map,
-        mapped_params: 64, mapped_history: COUPLED_HISTORY * 4,
-        device_total: add(add(add(64, ring)?, scratch)?, inverse_map)?,
-    })
 }
 
 /// Original bind_bytes is an upper estimate, deliberately distinct from actual
@@ -283,22 +133,6 @@ pub(crate) struct BindInputs {
     pub logits_already_owned: bool, pub subset_already_owned: bool,
     pub observed_subset_file_bytes: Option<u64>, pub coupled_enabled: bool,
     pub coupled_params_already_owned: bool,
-}
-pub(crate) fn bind_bytes(input: BindInputs) -> PlanResult<u64> {
-    let BindInputs { max_t, vocabulary, head_row_bytes, logits_already_owned,
-        subset_already_owned, observed_subset_file_bytes, coupled_enabled,
-        coupled_params_already_owned } = input;
-    if !(1..=8).contains(&max_t) { return Err(LoaderError::Geometry); }
-    let mut bytes = if logits_already_owned { 0 } else { mul(mul(max_t, vocabulary)?, 4)? };
-    if !subset_already_owned && let Some(size) = observed_subset_file_bytes
-        && size >= 4 && size % 4 == 0 {
-        bytes = add(bytes, add(mul(size / 4, head_row_bytes)?, size)?)?;
-    }
-    if coupled_enabled && !coupled_params_already_owned {
-        bytes = add(bytes, add(add(mul(vocabulary, 4)?,
-            mul(add(COUPLED_HISTORY, max_t)?, 4)?)?, 64 * 64 * 8 + 4096)?)?;
-    }
-    Ok(bytes)
 }
 
 /// The shipped profile every retained owner is closed to. The first six equal
@@ -327,23 +161,6 @@ pub struct OriginalMtpKvStartup {
     pub int8_rotated: bool,
 }
 
-impl OriginalMtpKvStartup {
-    /// The shipped retained configuration: INT8 draft K/V (no hybrid, no Q4),
-    /// window ring and main streaming enabled, `resident_cells` of resident
-    /// budget (`qsa_set_kv_resident`; `qsa_kv_resident_min()` is 20480).
-    pub fn ring_int8(resident_cells: u64) -> Self {
-        Self {
-            resident_cells,
-            ring_off: false,
-            main_off: false,
-            int8: true,
-            hybrid: false,
-            q4: false,
-            int8_rotated: false,
-        }
-    }
-}
-
 /// Everything `MtpDrafter::load`/`bind` capture from `ModelGeometry`,
 /// `SessionState`, the current device and the call arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,31 +182,6 @@ pub struct OriginalMtpCapture {
     pub coupled_requested: bool,
 }
 
-/// `MtpDrafter::bind_bytes` for the startup reserve (generate.cpp:2781), before
-/// any bank exists. `observed_subset_file_bytes` is the `draft_vocab.bin` size
-/// from `original_mtp_draft_vocab_bytes`; `head_row_bytes` the native head's
-/// bytes per vocabulary row. Only the captured `max_t`, vocabulary and coupled
-/// preference matter here; the rest of the capture is checked by `load`.
-pub fn original_mtp_bind_reserve(
-    capture: &OriginalMtpCapture,
-    observed_subset_file_bytes: Option<u64>,
-    head_row_bytes: u64,
-) -> PlanResult<u64> {
-    if capture.vocabulary == 0 || capture.vocabulary > VOCABULARY_LIMIT {
-        return Err(LoaderError::ClosedProfile("vocabulary"));
-    }
-    bind_bytes(BindInputs {
-        max_t: capture.max_t,
-        vocabulary: capture.vocabulary,
-        head_row_bytes,
-        logits_already_owned: false,
-        subset_already_owned: false,
-        observed_subset_file_bytes,
-        coupled_enabled: capture.coupled_requested,
-        coupled_params_already_owned: false,
-    })
-}
-
 /// The planned resources of one load. Immutable; admission against the actual
 /// ring and the reserve for `bind` are methods so no caller recomputes them.
 #[derive(Debug, Clone, Copy)]
@@ -400,105 +192,25 @@ pub struct OriginalMtpLoadPlan {
     kv: KvPlan,
     staging: [u64; 6],
 }
-impl OriginalMtpLoadPlan {
-    pub fn new(capture: OriginalMtpCapture, dense_file_bytes: u64) -> PlanResult<Self> {
-        if capture.max_t < 1 || capture.max_t > 8 {
-            return Err(LoaderError::MaxTOutOfRange);
-        }
-        if capture.device < 0 {
-            return Err(LoaderError::ClosedProfile("device ordinal"));
-        }
-        if capture.n_expert != PROFILE_N_EXPERT {
-            return Err(LoaderError::ClosedProfile("expert count"));
-        }
-        if capture.top_k != PROFILE_TOP_K {
-            return Err(LoaderError::ClosedProfile("routed expert count"));
-        }
-        if capture.max_cells != CLOSED_MAX_CELLS {
-            return Err(LoaderError::ClosedProfile("session cell capacity"));
-        }
-        if capture.window != CLOSED_WINDOW {
-            return Err(LoaderError::ClosedProfile("draft attention window"));
-        }
-        if capture.vocabulary == 0 || capture.vocabulary > VOCABULARY_LIMIT {
-            return Err(LoaderError::ClosedProfile("vocabulary"));
-        }
-        let kv = capture.kv;
-        // The retained draft state is the INT8 owner; whole-Q4 or F16 draft
-        // KV have no retained representation.
-        if kv.q4 || !(kv.int8 || kv.hybrid) {
-            return Err(LoaderError::ClosedProfile("draft K/V format"));
-        }
-        let kv_inputs = KvInputs {
-            max_cells: capture.max_cells,
-            max_t: capture.max_t,
-            requested_window: capture.window,
-            resident_cells: kv.resident_cells,
-            ring_off: kv.ring_off,
-            main_off: kv.main_off,
-            heads: PROFILE_HEADS,
-            kv_heads: PROFILE_KV_HEADS,
-            head_dim: PROFILE_HEAD_DIM,
-            index_dim: PROFILE_INDEX_DIM,
-            int8: kv.int8,
-            hybrid: kv.hybrid,
-            q4: kv.q4,
-            int8_rotated: kv.int8_rotated,
-        };
-        let plan = kv_inputs.plan()?;
-        // The retained owner first attempts the window ring over pinned host
-        // pages and only then (pin failure) the fully resident state. A plan
-        // that starts resident or streamed has no retained counterpart.
-        if plan.mode != KvMode::WindowRing {
-            return Err(LoaderError::ClosedProfile("draft K/V mode"));
-        }
-        Ok(Self {
-            capture,
-            kv_inputs,
-            bank: WeightBankPlan::new(dense_file_bytes, capture.n_expert)?,
-            kv: plan,
-            staging: mapped_staging(capture.max_t, PROFILE_HEADS)?,
-        })
-    }
-    pub fn capture(&self) -> &OriginalMtpCapture {
-        &self.capture
-    }
-    pub fn weight_bank(&self) -> &WeightBankPlan {
-        &self.bank
-    }
-    pub fn kv(&self) -> &KvPlan {
-        &self.kv
-    }
-    pub fn staging(&self) -> &[u64; 6] {
-        &self.staging
-    }
-    /// The effective window `first_needed()` uses (`window_` of mtp.cpp:222).
-    pub fn effective_window(&self) -> i64 {
-        self.kv.effective_window as i64
-    }
-    /// `bind_bytes` with the capture's `max_t`/vocabulary/coupled preference.
-    /// Neither the logits nor a subset are owned before bind, so this is the
-    /// literal upper estimate the startup reserve subtracts.
-    pub fn bind_reserve(&self, observed_subset_file_bytes: Option<u64>, head_row_bytes: u64) -> PlanResult<u64> {
-        original_mtp_bind_reserve(&self.capture, observed_subset_file_bytes, head_row_bytes)
-    }
-    /// Whether the retained full-forward layout must be built with the coupled
-    /// resources: `setup_coupled` reaches device allocation for this subset
-    /// width (a too-wide vocabulary is the argmax fallback, not coupled).
-    pub fn coupled_layout(&self, subset_vocabulary: Option<u64>) -> PlanResult<bool> {
-        Ok(matches!(self.coupled(subset_vocabulary)?, CoupledPlan::Allocate { .. }))
-    }
-    /// `setup_coupled` plan for the real subset width (None = whole vocabulary).
-    pub fn coupled(&self, subset_vocabulary: Option<u64>) -> PlanResult<CoupledPlan> {
-        coupled_plan(self.capture.coupled_requested, self.capture.max_t, self.capture.vocabulary, subset_vocabulary)
-    }
-    /// Admit the retained ring's ACTUAL mode: the window ring is the planned
-    /// path; a fully resident ring is the Original retry (`ring = -1`) after a
-    /// mapped-host failure, and its plan is returned instead.
-    pub fn admit_ring(&self, fully_resident: bool) -> PlanResult<KvPlan> {
-        if fully_resident { self.kv_inputs.fully_resident_retry() } else { Ok(self.kv) }
-    }
-}
 
 #[cfg(test)]
 mod tests;
+
+mod impl_loadererror;
+#[allow(unused_imports)]
+use impl_loadererror::add;
+#[allow(unused_imports)]
+use impl_loadererror::mul;
+#[allow(unused_imports)]
+use impl_loadererror::ceil;
+#[allow(unused_imports)]
+use impl_loadererror::aligned;
+#[allow(unused_imports)]
+pub(crate) use impl_loadererror::mapped_staging;
+#[allow(unused_imports)]
+pub(crate) use impl_loadererror::coupled_plan;
+#[allow(unused_imports)]
+pub(crate) use impl_loadererror::bind_bytes;
+#[allow(unused_imports)]
+pub use impl_loadererror::original_mtp_bind_reserve;
+mod impl_originalmtploadplan;

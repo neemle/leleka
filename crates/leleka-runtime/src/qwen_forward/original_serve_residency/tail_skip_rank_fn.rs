@@ -1,0 +1,217 @@
+//! Moved out of the parent module by STRA-338: fn tail_skip_rank, fn set_tail_skip_arm, fn effective_tail_rank, impl PcieMode, impl ExpertTierConfig, fn split_group ....
+
+#[allow(unused_imports)]
+use super::*;
+
+/// The tail-skip rank in force (0 = off): the environment, read once, unless a replay arm set it.
+pub(crate) fn tail_skip_rank() -> u32 {
+    let rank = TAIL_SKIP_RANK.load(Ordering::Relaxed);
+    if rank != TAIL_UNRESOLVED {
+        return rank;
+    }
+    let rank = std::env::var("LELEKA_ROUTE_TAIL_SKIP").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|r| (1..TOP_K as u32).contains(r)).unwrap_or(0);
+    TAIL_SKIP_RANK.store(rank, Ordering::Relaxed);
+    rank
+}
+/// Set the rank of an A/B arm of the replay harness (`adaptive@0+tail7`; 0 or out of range = off); `None` goes back to the environment.
+pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
+    TAIL_SKIP_RANK.store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..TOP_K as u32).contains(&r) { r } else { 0 }), Ordering::Relaxed);
+}
+/// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all experts.
+pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
+    let rank = tail_skip_rank();
+    if rank == 0 {
+        return 0;
+    }
+    let cached: usize = (0..LAYERS).map(|l| (0..EXPERTS).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
+    let percent = 100.0 * cached as f64 / (LAYERS * EXPERTS) as f64;
+    let limit = std::env::var("LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(90.0);
+    let effective = if percent >= limit { 0 } else { rank };
+    static ANNOUNCED: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
+    if ANNOUNCED.swap(effective, Ordering::Relaxed) != effective {
+        if effective == 0 {
+            eprintln!("leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM (limit {limit:.0}%)");
+        } else {
+            eprintln!("leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is skipped; the OUTPUT CHANGES");
+        }
+    }
+    effective
+}
+impl PcieMode {
+    /// The `Verifier::set_pcie_mode` value the window graphs are recorded with (0 DMA, 2 copy kernel). `None` when
+    /// the copy kernel was asked for and the source cannot feed it.
+    pub(crate) fn graph_mode(self, pageable_source: bool, spans_tile: bool) -> Option<u8> {
+        let kernel_ok = !pageable_source && spans_tile;
+        match self {
+            PcieMode::Dma => Some(0),
+            PcieMode::Kernel => kernel_ok.then_some(2),
+            PcieMode::Auto => Some(0),
+        }
+    }
+}
+impl ExpertTierConfig {
+    /// Free VRAM the reserves leave at the start of a decode phase, worst case (the cache's quota rounding only adds to it): the
+    /// reserves less the verifier assembly. Negative when the verifier cannot fit.
+    pub(crate) fn decode_headroom_mib(&self) -> isize {
+        (self.reserve_mib + self.decode_reserve_mib) as isize - VERIFIER_ASSEMBLY_MIB as isize
+    }
+    pub(crate) fn off() -> Self {
+        Self {
+            slots: 0,
+            per_layer: false,
+            profile: None,
+            reserve_mib: 700,
+            // measured (jobs 989/990/988): the per-request verifier needs ~450 MiB, so 1024 left ~550 MiB idle (180k smoke
+            // included); 300 gives the auto-sized cache ~+330 slots. 5090, 5 x 245k session (speedtrain-ab): with 300 the card
+            // never had less than 563 MiB free (vanilla runs down to 315), so 130 would be safe on the card (E: +87 slots),
+            // but the first slots-footprint A/B showed the Context BUDGET is a second ceiling the planner now respects
+            // (`usable_room`); 130 stays an opt-in (`LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130`) until its own arm measures it.
+            decode_reserve_mib: 300,
+            // the PCIe share that equalises the legs when the CPU pool and the DMA share the host's memory ceiling
+            // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at the auto-sized cache, equal at 2048 slots)
+            pcie_frac: 0.45,
+            pcie_frac_set: false,
+            pcie_mode: PcieMode::Auto,
+            adapt_every: 4,
+            adapt_swaps: 96,
+            prefill_borrow: true,
+            resident_budget_gib: 0.0,
+            seed_swaps: 0,
+            seed_keep: 0.0,
+            seed_usage: 0.0,
+            seed_decay: 1.0,
+            seed_max_rows: 0,
+        }
+    }
+    /// The tier is on with a slot count or a profile.
+    pub(crate) fn enabled(&self) -> bool {
+        self.slots != 0 || self.profile.is_some()
+    }
+    /// generate.cpp: a profile with `--expert-cache 0` takes the auto count.
+    pub(crate) fn effective_slots(&self) -> i32 {
+        if self.slots == 0 && self.profile.is_some() { -1 } else { self.slots }
+    }
+    pub(crate) fn validate(&self) -> Result<()> {
+        if self.slots < -1 || !self.pcie_frac.is_finite() || !(0.0..=1.0).contains(&self.pcie_frac) || self.adapt_swaps > 4096
+            || !self.resident_budget_gib.is_finite() || self.resident_budget_gib < 0.0
+            || !self.seed_keep.is_finite() || self.seed_keep < 0.0 || !self.seed_usage.is_finite() || self.seed_usage < 0.0
+            || !(0.0..=1.0).contains(&self.seed_decay) || self.seed_swaps > LAYERS * EXPERTS
+        {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(())
+    }
+    /// `pcie_num = clamp(round(pcie_frac * 256), 0, 256)`.
+    pub(crate) fn pcie_num(&self) -> u32 {
+        (self.pcie_frac * 256.0 + 0.5).clamp(0.0, 256.0) as u32
+    }
+    /// `pcie_num` for the bank the tier reads: the default 0.55 needs a registered (pinned, aliased) source; a
+    /// pageable mapped bank takes 0 unless the operator set a share.
+    pub(crate) fn pcie_num_for(&self, pageable_source: bool) -> u32 {
+        if pageable_source && !self.pcie_frac_set { 0 } else { self.pcie_num() }
+    }
+    pub(crate) fn adaptive(&self) -> bool {
+        self.adapt_every > 0 && self.adapt_swaps > 0
+    }
+    /// The serve stack's environment switches (also the smoke's): `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS`
+    /// (`auto` | N), `_EXPERT_PROFILE` (path), `_EXPERT_PER_LAYER` (`yes`), `_VRAM_RESERVE_MIB`,
+    /// `_DECODE_RESERVE_MIB`, `_PCIE_FRAC`, `_ADAPT_EVERY`, `_ADAPT_SWAPS`, `_PREFILL_BORROW` (`no`).
+    /// A value that does not parse is refused, never ignored.
+    pub(crate) fn from_environment() -> Result<Self> {
+        let var = |name: &str| std::env::var(format!("LELEKA_ORIGINAL_SERVE_{name}")).ok();
+        let mut config = Self::off();
+        if let Some(v) = var("EXPERT_SLOTS") {
+            config.slots = if v == "auto" { -1 } else { v.parse().map_err(|_| Error::InvalidDimension)? };
+        }
+        config.profile = std::env::var_os("LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE").map(PathBuf::from);
+        if let Some(v) = var("EXPERT_PER_LAYER") {
+            config.per_layer = matches!(v.as_str(), "yes" | "1" | "on");
+        }
+        let number = |name: &str, into: &mut usize| -> Result<()> {
+            if let Some(v) = var(name) {
+                *into = v.parse().map_err(|_| Error::InvalidDimension)?;
+            }
+            Ok(())
+        };
+        number("VRAM_RESERVE_MIB", &mut config.reserve_mib)?;
+        number("DECODE_RESERVE_MIB", &mut config.decode_reserve_mib)?;
+        if let Some(v) = var("PCIE_FRAC") {
+            config.pcie_frac = v.parse().map_err(|_| Error::InvalidDimension)?;
+            config.pcie_frac_set = true;
+        }
+        if let Some(v) = var("PCIE_MODE") {
+            config.pcie_mode = match v.as_str() {
+                "auto" => PcieMode::Auto,
+                "dma" => PcieMode::Dma,
+                "kernel" => PcieMode::Kernel,
+                _ => return Err(Error::InvalidDimension),
+            };
+        }
+        if let Some(v) = var("ADAPT_EVERY") {
+            config.adapt_every = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("ADAPT_SWAPS") {
+            config.adapt_swaps = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("PREFILL_BORROW") {
+            config.prefill_borrow = !matches!(v.as_str(), "no" | "0" | "off");
+        }
+        if let Some(v) = var("RESIDENT_BUDGET_GIB") {
+            config.resident_budget_gib = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        // Default ON (operator decision: long-running agent sessions; a fresh process starts from the prompt's own
+        // routing). `LELEKA_ORIGINAL_SERVE_SEED=off` restores the plain profile start.
+        config.seed_swaps = super::super::original_serve_seed::DEFAULT_SEED_SWAPS;
+        if let Some(v) = var("SEED") {
+            config.seed_swaps = match v.as_str() {
+                "off" | "no" | "0" => 0,
+                "on" | "yes" => super::super::original_serve_seed::DEFAULT_SEED_SWAPS,
+                n => n.parse().map_err(|_| Error::InvalidDimension)?,
+            };
+        }
+        if let Some(v) = var("SEED_KEEP") {
+            config.seed_keep = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED_USAGE") {
+            config.seed_usage = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED_DECAY") {
+            config.seed_decay = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED_MAX_ROWS") {
+            config.seed_max_rows = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        config.validate()?;
+        Ok(config)
+    }
+}
+
+/// expert_source.cpp `expert_pool_dispatch_multi`, the GPU share: `ids` are the group's `rows * k` routed
+/// ids, `resident(e)` the VRAM slot of expert `e` of this layer, `pcie_num` the PCIe share in 256ths (0: no
+/// PCIe), `staging` the group's staging blobs. `cap` is the window's plan capacity (`max_t * k`).
+#[cfg(test)]
+pub(in crate::qwen_forward) fn split_group(
+    ids: &[i32],
+    k: usize,
+    cap: usize,
+    resident: impl Fn(u32) -> Option<usize>,
+    pcie_num: u32,
+    staging: usize,
+) -> Result<GroupSplit> {
+    split_group_tail(ids, k, cap, resident, pcie_num, staging, 0)
+}
+
+/// `split_group` with the route tail skip: `tail_rank > 0` (1..k) leaves out every missed expert whose best rank over the
+/// entries that route it is at least `tail_rank` (expert_source.cpp `STRATA_ROUTE_TAIL_SKIP`); its entries are kind -2: not
+/// in the plan, not staged, not computed. They are taken out of the miss count before the PCIe share is rounded.
+pub(in crate::qwen_forward) fn split_group_tail(
+    ids: &[i32],
+    k: usize,
+    cap: usize,
+    resident: impl Fn(u32) -> Option<usize>,
+    pcie_num: u32,
+    staging: usize,
+    tail_rank: u32,
+) -> Result<GroupSplit> {
+    split_group_pcie(ids, k, cap, resident, pcie_num, staging, tail_rank, |_| true)
+}

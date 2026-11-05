@@ -1,0 +1,167 @@
+//! Moved out of the parent module by STRA-338: fn upload, fn read, fn weights, fn activation, fn view, fn finite ....
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn upload<'a>(context: &'a Context<'_>, bytes: &[u8]) -> Result<DeviceBuffer<'a>> {
+    let mut buffer = context.allocate(bytes.len())?;
+    match buffer.copy_from(bytes) {
+        Ok(()) => Ok(buffer),
+        Err(e) => combine(Err(e), buffer.release()),
+    }
+}
+pub(super) fn read(buffer: &DeviceBuffer<'_>) -> Result<Vec<u8>> {
+    let mut out = vec![0; buffer.len()];
+    buffer.copy_to(&mut out)?;
+    Ok(out)
+}
+pub(super) fn weights(format: RoutedFormat) -> Vec<u8> {
+    let (rows, blocks, width) = match format {
+        RoutedFormat::IQ3_XXS => (640, 10, 98),
+        RoutedFormat::IQ2_S => (640, 10, 82),
+        RoutedFormat::IQ3_S => (640, 10, 110),
+        RoutedFormat::IQ4_XS => (640, 10, 136),
+        RoutedFormat::IQ4_NL => (2560, 20, 18),
+        RoutedFormat::Q2_0 => (2560, 10, 18),
+    };
+    let mut raw = vec![0; rows * blocks * width];
+    for (row, bytes) in raw.chunks_exact_mut(blocks * width).enumerate() {
+        for (block, bytes) in bytes.chunks_exact_mut(width).enumerate() {
+            for (i, byte) in bytes.iter_mut().enumerate() {
+                *byte = ((row * 17 + block * 29 + i * 37 + 11) & 255) as u8;
+            }
+            // Keep ordinary composed SwiGLU sums representable by native Q8_1
+            // HALF headers. Large finite/NaN refusal cases overwrite this below.
+            let scale = if matches!(format, RoutedFormat::IQ4_NL | RoutedFormat::Q2_0) {
+                0x1400u16
+            } else {
+                0x0010u16
+            };
+            bytes[..2].copy_from_slice(&scale.to_le_bytes());
+        }
+    }
+    raw
+}
+pub(super) fn activation(column: usize, changed: bool) -> Vec<u8> {
+    (0usize..2560)
+        .flat_map(|i| {
+            let x = if column.is_multiple_of(7) {
+                f32::from_bits(if i.is_multiple_of(2) { 0x8000_0000 } else { 0 })
+            } else {
+                ((i * 13 + column * 7 + usize::from(changed) * 19) % 43) as f32 / 16.0 - 1.25
+            };
+            x.to_le_bytes()
+        })
+        .collect()
+}
+pub(super) fn view<'a, 'ctx>(
+    matrices: &'a [DeviceBuffer<'ctx>; 3],
+    gu: RoutedFormat,
+    d: RoutedFormat,
+) -> RoutedResidentWeights<'a, 'ctx> {
+    RoutedResidentWeights {
+        gate: &matrices[0],
+        up: &matrices[1],
+        down: &matrices[2],
+        gu_formats: [gu; 2],
+        down_format: d,
+    }
+}
+pub(super) fn finite(bytes: &[u8]) -> bool {
+    bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|v| f32::from_le_bytes(*v).is_finite())
+}
+pub(super) fn original(
+    context: &Context<'_>,
+    weights: RoutedResidentWeights<'_, '_>,
+    columns: &[&RoutedGateUpQ8<'_>],
+    buffers: &mut [DeviceBuffer<'_>; 4],
+) -> Result<(Option<RoutedResidentRefusal>, Vec<Vec<u8>>)> {
+    let [gate, up, hidden, down] = &mut *buffers;
+    let mut products = Vec::new();
+    context.project_routed_gate_up_columns(weights.gate, columns, gate, weights.gu_formats[0])?;
+    products.push(read(gate)?);
+    if !finite(&products[0]) {
+        return Ok((Some(RoutedResidentRefusal::Gate), products));
+    }
+    context.project_routed_gate_up_columns(weights.up, columns, up, weights.gu_formats[1])?;
+    products.push(read(up)?);
+    if !finite(&products[1]) {
+        return Ok((Some(RoutedResidentRefusal::Up), products));
+    }
+    context.moe_swiglu_columns(gate, up, hidden, columns.len())?;
+    products.push(read(hidden)?);
+    if !finite(&products[2]) {
+        return Ok((Some(RoutedResidentRefusal::Hidden), products));
+    }
+    match context.project_routed_down_columns(
+        weights.down,
+        hidden,
+        down,
+        columns.len(),
+        weights.down_format,
+    ) {
+        Ok(()) => {}
+        Err(Error::InvalidQ8Activation) => {
+            return Ok((Some(RoutedResidentRefusal::DownQuant), products));
+        }
+        Err(e) => return Err(e),
+    }
+    products.push(read(down)?);
+    Ok((
+        (!finite(&products[3])).then_some(RoutedResidentRefusal::Down),
+        products,
+    ))
+}
+pub(super) fn compare(original: &[u8], actual: &[u8], report: &mut Report) {
+    report.products += 1;
+    report.errors += usize::from(original.len() != actual.len());
+    for (a, b) in original
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(actual.as_chunks::<4>().0)
+    {
+        report.words += 1;
+        report.differences += usize::from(a != b);
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pair(
+    context: &Context<'_>,
+    queue: &mut RoutedResidentQueue<'_>,
+    matrices: &[DeviceBuffer<'_>; 3],
+    gu: RoutedFormat,
+    d: RoutedFormat,
+    columns: &[&RoutedGateUpQ8<'_>],
+    buffers: &mut [DeviceBuffer<'_>; 4],
+    report: &mut Report,
+) -> Result<Option<RoutedResidentRefusal>> {
+    // Baseline FIRST; no expected tensors generated by the queue.
+    let (expected, products) = original(context, view(matrices, gu, d), columns, buffers)?;
+    let [gate, up, hidden, down] = &mut *buffers;
+    let completion = queue.compose(view(matrices, gu, d), columns, gate, up, hidden, down)?;
+    let actual = completion.numerical_refusal();
+    if expected.is_some() || actual != expected {
+        eprintln!("routed queue gu={gu:?} down={d:?} T={} original={expected:?} queued={actual:?}", columns.len());
+    }
+    report.errors += usize::from(actual != expected);
+    report.errors += usize::from(completion.completed_down().is_some() != expected.is_none());
+    report.errors += usize::from(
+        completion.completed_hidden().is_some()
+            != matches!(
+                expected,
+                None | Some(RoutedResidentRefusal::DownQuant | RoutedResidentRefusal::Down)
+            ),
+    );
+    // Original finite-prefix products are meaningful even on refusal; later
+    // speculative products are neither expected nor published.
+    drop(completion);
+    for (product, actual) in products.iter().zip(buffers.iter()) {
+        compare(product, &read(actual)?, report);
+    }
+    Ok(actual)
+}

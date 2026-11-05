@@ -1,0 +1,219 @@
+//! Moved out of the parent module by STRA-338: impl DirectTier, impl CpuExpertPool, impl OriginalServePool_for_CpuExpertPool.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+impl DirectTier {
+    /// Admit every routed expert of every layer now (stack open), through the same `open_group` admission the decode runs at an
+    /// expert's first CPU or PCIe use (source scope, descriptor checks, the full FP16-scale scan of `mapped_span`): the checks are
+    /// unchanged, they only stop costing the decode its first use of each expert (~50 us each on the 5090 host, 1.3 ms per round
+    /// in the first request of a fresh process). Returns how many were admitted. `LELEKA_CPU_ADMIT_EAGER=off`: first use, as before.
+    pub(super) fn admit_all(&mut self, binding: &ModelBinding) -> Result<usize> {
+        let all: Vec<u32> = (0..EXPERTS as u32).collect();
+        let mut admitted = 0usize;
+        for layer in 0..48u32 {
+            for chunk in all.chunks(64) {
+                admitted += self.open_group(binding, layer, chunk, |_, _| Ok(()))?.iter().filter(|(_, _, ready)| !*ready).count();
+            }
+        }
+        Ok(admitted)
+    }
+
+    pub(super) fn start_lookahead(&mut self, binding: &ModelBinding) -> Result<RouterLookahead> {
+        let mut routers: Vec<Box<[u16]>> = Vec::new();
+        let mut layouts: Vec<LayerLayout> = Vec::new();
+        for layer in 0..48u32 {
+            let weights = binding.moe_route_weights(layer).map_err(binding_error)?;
+            let block = binding.moe_route_matrix_block(&weights, 0, EXPERTS as usize).map_err(binding_error)?;
+            routers.push(block.bytes().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect());
+            let at = Self::index(layer, 0)?;
+            if self.routes[at].is_none() {
+                let selected = std::array::from_fn(|i| i as u32);
+                self.routes[at] = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+            }
+            let members = [(self.routes[at].as_ref().ok_or(Error::IdentityMismatch)?, 0)];
+            let layout = binding.with_moe_routed_source(&members, binding_error, |source| {
+                let spans = [
+                    source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error),
+                    source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error),
+                    source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error),
+                ];
+                let finish = source.finish().map_err(binding_error);
+                let mut layout: LayerLayout = [(0, 0); 3];
+                for (slot, span) in layout.iter_mut().zip(spans) {
+                    let span = span?;
+                    *slot = ((span.bytes().as_ptr() as usize).wrapping_sub(span.offset()), span.bytes().len());
+                }
+                finish.map(|()| layout)
+            })?;
+            layouts.push(layout);
+        }
+        RouterLookahead::start(routers, layouts).ok_or(Error::InputAllocation)
+    }
+
+    pub(super) fn index(layer: u32, expert: u32) -> Result<usize> {
+        if layer >= 48 || expert >= EXPERTS as u32 {
+            return Err(Error::InvalidExpert);
+        }
+        Ok(layer as usize * EXPERTS as usize + expert as usize)
+    }
+
+    /// Open every expert of one layer group (under one source fence, or one per job), let `between`
+    /// see the opened spans (the mapped source's prefetch), then admit the first-use experts. The
+    /// result keeps the order of `experts`.
+    pub(super) fn open_group(
+        &mut self,
+        binding: &ModelBinding,
+        layer: u32,
+        experts: &[u32],
+        between: impl FnOnce(&mut DirectCpuPool, &[Opened]) -> Result<()>,
+    ) -> Result<Vec<Opened>> {
+        if self.open_cache_on && !experts.is_empty() {
+            let mut all = true;
+            for &expert in experts {
+                all &= self.opened_cache[Self::index(layer, expert)?].is_some();
+            }
+            if all {
+                let mut opened: Vec<Opened> = Vec::new();
+                opened.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+                for &expert in experts {
+                    let (spans, format) = self.opened_cache[Self::index(layer, expert)?].as_ref().ok_or(Error::IdentityMismatch)?;
+                    opened.push((spans.clone(), *format, true));
+                }
+                between(&mut self.pool, &opened)?;
+                return Ok(opened);
+            }
+        }
+        for &expert in experts {
+            let at = Self::index(layer, expert)?;
+            if self.routes[at].is_none() {
+                // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
+                let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
+                self.routes[at] = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+            }
+        }
+        let DirectTier { pool, held, routes, group_fence, .. } = self;
+        let mut members: Vec<[(&MoeExpertWeights, usize); 1]> = Vec::new();
+        members.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+        for &expert in experts {
+            members.push([(routes[Self::index(layer, expert)?].as_ref().ok_or(Error::IdentityMismatch)?, 0)]);
+        }
+        let mut opened: Vec<Opened> = Vec::new();
+        opened.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+        if members.is_empty() {
+            return Ok(opened);
+        }
+        if *group_fence {
+            binding.with_moe_routed_group_source(&members, binding_error, |source| {
+                for (i, &expert) in experts.iter().enumerate() {
+                    if i > 0 {
+                        source.retarget(&members[i][..]).map_err(binding_error)?;
+                    }
+                    opened.push(open_job(source, binding, layer, expert, &held[Self::index(layer, expert)?])?);
+                }
+                between(pool, &opened)?;
+                for (i, &expert) in experts.iter().enumerate() {
+                    if !opened[i].2 {
+                        let _admit = super::super::original_serve_profile::span("cpu.admit");
+                        source.retarget(&members[i][..]).map_err(binding_error)?;
+                        admit_job(source, &mut held[Self::index(layer, expert)?], &opened[i].0)?;
+                    }
+                }
+                source.finish().map_err(binding_error)
+            })?;
+        } else {
+            for (i, &expert) in experts.iter().enumerate() {
+                let at = Self::index(layer, expert)?;
+                let job = binding.with_moe_routed_source(&members[i], binding_error, |source| {
+                    let job = open_job(source, binding, layer, expert, &held[at]);
+                    let finish = source.finish().map_err(binding_error);
+                    job.and_then(|job| finish.map(|()| job))
+                })?;
+                opened.push(job);
+            }
+            between(pool, &opened)?;
+            for (i, &expert) in experts.iter().enumerate() {
+                if !opened[i].2 {
+                    let _admit = super::super::original_serve_profile::span("cpu.admit");
+                    let at = Self::index(layer, expert)?;
+                    binding.with_moe_routed_source(&members[i], binding_error, |source| {
+                        let admitted = admit_job(source, &mut held[at], &opened[i].0);
+                        let finish = source.finish().map_err(binding_error);
+                        admitted.and_then(|()| finish)
+                    })?;
+                }
+            }
+        }
+        if self.open_cache_on {
+            for (i, &expert) in experts.iter().enumerate() {
+                let at = Self::index(layer, expert)?;
+                // admitted now (first use) or before: both leave `held` equal to the opened spans
+                if self.held[at].as_ref().is_some_and(|h| same_spans(h, &opened[i].0)) && self.opened_cache[at].is_none() {
+                    self.opened_cache[at] = Some((opened[i].0.clone(), opened[i].1));
+                }
+            }
+        }
+        Ok(opened)
+    }
+}
+impl<'a> CpuExpertPool<'a> {
+    pub(in crate::qwen_forward) fn new(binding: &'a ModelBinding, workers: i32) -> Result<Self> {
+        Self::with_path(binding, workers, PoolPath::from_env())
+    }
+    pub(in crate::qwen_forward) fn with_path(binding: &'a ModelBinding, workers: i32, path: PoolPath) -> Result<Self> {
+        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != TOP_K as u32 {
+            return Err(Error::IdentityMismatch);
+        }
+        let direct = match path {
+            PoolPath::Legacy => None,
+            PoolPath::Direct | PoolPath::Crosscheck => {
+                let pool = DirectCpuPool::new(workers).map_err(|e| runtime_error(native_cpu_error(e)))?;
+                let table = 48 * EXPERTS as usize;
+                let mut held = Vec::new();
+                held.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
+                held.resize_with(table, || None);
+                let mut routes = Vec::new();
+                routes.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
+                routes.resize_with(table, || None);
+                let group_fence = std::env::var("LELEKA_CPU_POOL_FENCE").as_deref() != Ok("job");
+                if !group_fence {
+                    eprintln!("leleka-serve cpu expert pool: one source fence per job (LELEKA_CPU_POOL_FENCE=job)");
+                }
+                // Opt-in, like the Original's: on the 8-core laptop with a warm page cache it measured no gain, and
+                // its router GEMVs (~0.7 ms per layer) compete with the workers for the cores.
+                let lookahead_enabled = std::env::var("LELEKA_CPU_POOL_LOOKAHEAD").as_deref() == Ok("on");
+                let mut opened_cache = Vec::new();
+                opened_cache.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
+                opened_cache.resize_with(table, || None);
+                let open_cache_on = std::env::var("LELEKA_OPEN_CACHE").as_deref() == Ok("on");
+                let mut tier = DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on,
+                    prefetch: super::super::prefetch_policy::PrefetchPolicy::new(super::super::prefetch_policy::Mode::from_value(std::env::var("LELEKA_CPU_PREFETCH").ok().as_deref(), cfg!(windows))) };
+                if admit_eager() {
+                    let started = std::time::Instant::now();
+                    let n = tier.admit_all(binding)?;
+                    eprintln!("leleka-serve cpu expert pool: {n} routed experts admitted at open in {:.2} s (LELEKA_CPU_ADMIT_EAGER=off admits at first use)", started.elapsed().as_secs_f64());
+                }
+                Some(tier)
+            }
+        };
+        let legacy = match path {
+            PoolPath::Direct => None,
+            PoolPath::Legacy | PoolPath::Crosscheck => Some(CpuMissWorkspace::new(binding, workers).map_err(runtime_error)?),
+        };
+        if path != PoolPath::Direct {
+            eprintln!("leleka-serve cpu expert pool: {path:?} path (LELEKA_CPU_POOL)");
+        }
+        Ok(Self { binding, direct, legacy, crosscheck: CrosscheckCounts::default() })
+    }
+}
+impl<'ctx> OriginalServePool<'ctx> for CpuExpertPool<'_> {
+    fn run_group(
+        &mut self,
+        rows: OriginalVerifyCpuRows<'_>,
+        sink: &mut OriginalVerifyCpuSink<'_, 'ctx>,
+        _copy: &mut OriginalGpuStream<'ctx>,
+    ) -> Result<()> {
+        self.run_entries(rows, sink, None)
+    }
+}

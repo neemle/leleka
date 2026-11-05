@@ -1,0 +1,224 @@
+//! Moved out of the parent module by STRA-338: fn plan_hc_read, fn write_row, fn plan_final_write, fn plan_head_mix.
+
+#[allow(unused_imports)]
+use super::*;
+
+
+/// `gr_read_group(half, apply, inj_prev, inj_out)` of `pre(l, group)` for the window rows
+/// `[tb, te)`: `fused_gr_read_multi(fa, n, xn_ + tb * HC * N, ...)`.
+///
+/// Per row `t`: `R = R_out = R_ + t*HC*N` (in place), `bo_prev = bo_ + t*N`, `lo = lo_ + t*hc_lr`,
+/// `rs = rs_ + t*HC`, `mixed = mixed_ + t*N`; the attention half reads `inj2_` and writes `inj_`, the
+/// FFN half the reverse.
+pub(crate) fn plan_hc_read(
+    arena: &dyn ArenaMap,
+    geo: &OriginalVerifyGeometry,
+    w: &HcAddrs,
+    cfg: &GrConfig,
+    half: HcHalf,
+    apply: bool,
+    rows: Rows,
+) -> Result<HcReadPlan> {
+    check_rows(geo, rows)?;
+    let (inj_prev_name, inj_out_name) = match half {
+        HcHalf::Attention => ("inj2", "inj"),
+        HcHalf::Ffn => ("inj", "inj2"),
+    };
+    let n = rows.len();
+    let mut per_row = Vec::with_capacity(n);
+    for t in rows.begin..rows.end {
+        per_row.push(RowArgs {
+            r: row_span(arena, "R", t, D * 4)?,
+            bo_prev: row_span(arena, "bo", t, N * 4)?,
+            inj_prev: row_span(arena, inj_prev_name, t, HC * 4)?,
+            lo: row_span(arena, "lo", t, LR * 4)?,
+            rs: row_span(arena, "rs", t, HC * 4)?,
+            inject_out: row_span(arena, inj_out_name, t, HC * 4)?,
+            mixed: row_span(arena, "mixed", t, N * 4)?,
+        });
+    }
+    let xn = arena.span("xn", rows.begin * D * 4, n * D * 4)?;
+    let full = multi_words(&per_row, w, apply, xn);
+
+    // norm: variant >= split is [n, 4] blocks, the plain read [n] blocks
+    let chain_gr = super::super::chain::flags().gr && cfg.variant == GrVariant::Staged;
+    let norm = if chain_gr {
+        Launch::new(&super::super::chain::CHAIN, super::super::chain::E_GR_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
+    } else if cfg.variant == GrVariant::Plain {
+        Launch::new(&GR_FUSED, E_NORM, [n as u32, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
+    } else {
+        Launch::new(&GR_FUSED, E_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
+    };
+
+    // down: launches of as many tokens as the shared memory allows
+    let staged = cfg.variant == GrVariant::Staged;
+    let per_token = if staged { 2 * STAGED_TILE * 4 } else { cfg.tile * 4 };
+    let chunk_tok = if staged { cfg.chunk_staged } else { cfg.chunk_plain };
+    if chunk_tok == 0 {
+        return Err(Error::InvalidQwenShape);
+    }
+    let mut down = Vec::new();
+    let mut c0 = 0;
+    while c0 < n {
+        let ct = (n - c0).min(chunk_tok);
+        let shared = ct as u32 * per_token;
+        if shared > cfg.usable_shared {
+            // the card cannot launch it (Original would fail the launch)
+            return Err(Error::InvalidProjectionShape);
+        }
+        if chain_gr && staged && super::super::chain::down_tiled() {
+            // same arithmetic as the staged kernel; blocks of 8 rows x 2 tokens (grid.y = ceil(ct / 2)) spread the work over the SMs, the whole weight row
+            // in registers, four tile buffers of two tokens in flight
+            let (grid, shared) = tiled_down_geometry(ct);
+            if shared > cfg.usable_shared {
+                return Err(Error::InvalidProjectionShape);
+            }
+            down.push(Launch::new(
+                &super::super::chain::CHAIN,
+                super::super::chain::E_GR_DOWN_T2W8,
+                grid,
+                [THREADS, 1, 1],
+                shared,
+                vec![A::Words(chunk_words(&full, n, c0, ct))],
+            )?);
+            c0 += ct;
+            continue;
+        }
+        if chain_gr && staged {
+            // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens) tile buffers in flight
+            let (entry, buffers) = if ct <= 6 { (super::super::chain::E_GR_DOWN_NB3, 3) } else { (super::super::chain::E_GR_DOWN_NB2, 2) };
+            let shared = buffers * ct as u32 * (STAGED_TILE * 4);
+            if shared > cfg.usable_shared {
+                return Err(Error::InvalidProjectionShape);
+            }
+            down.push(Launch::new(
+                &super::super::chain::CHAIN,
+                entry,
+                [DOWN_BLOCKS, 1, 1],
+                [THREADS, 1, 1],
+                shared,
+                vec![A::Words(chunk_words(&full, n, c0, ct))],
+            )?);
+            c0 += ct;
+            continue;
+        }
+        down.push(Launch::new(
+            &GR_FUSED,
+            cfg.down_entry(),
+            [DOWN_BLOCKS, 1, 1],
+            [THREADS, 1, 1],
+            shared,
+            vec![A::Words(chunk_words(&full, n, c0, ct))],
+        )?);
+        c0 += ct;
+    }
+
+    let up = if chain_gr {
+        // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks) is the alternative shape
+        let (entry, blocks) = if super::super::chain::up8() { (super::super::chain::E_GR_UP8, UP_BLOCKS * 2) } else { (super::super::chain::E_GR_UP16, UP_BLOCKS) };
+        Launch::new(&super::super::chain::CHAIN, entry, [blocks, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
+    } else {
+        Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
+    };
+    Ok(HcReadPlan { norm, down, up })
+}
+
+// ------------------------------------------------------------------------------------------------
+// gr_write: the last layer's final residual write, and the PLE pending write
+// ------------------------------------------------------------------------------------------------
+
+/// `gr_write(Rt(t), bo_ + t*N, inj2_ + t*HC, gs, Rt(t), cs)` for one window row: `native_gr_post`.
+pub(super) fn write_row(arena: &dyn ArenaMap, cfg: &GrConfig, row: usize, producer: &'static str) -> Result<Launch> {
+    if !cfg.native_mmvf {
+        return Err(refuse(producer));
+    }
+    let r = row_span(arena, "R", row, D * 4)?;
+    let bo = row_span(arena, "bo", row, N * 4)?;
+    let inject = row_span(arena, "inj2", row, HC * 4)?;
+    Launch::new(
+        &GR_POST,
+        "mtp_full_native_write",
+        [(D as u32).div_ceil(THREADS), 1, 1],
+        [THREADS, 1, 1],
+        0,
+        vec![A::P(r), A::P(bo), A::P(inject), A::P(r), A::I32(N as i32), A::I32(HC as i32), A::F32(QUARTER)],
+    )
+}
+
+/// `for t in [tb, te): gr_write(Rt(t), bo_+t*N, inj2_+t*HC, gs, Rt(t), cs)` of the last layer.
+pub(crate) fn plan_final_write(
+    arena: &dyn ArenaMap,
+    geo: &OriginalVerifyGeometry,
+    cfg: &GrConfig,
+    rows: Rows,
+) -> Result<Vec<Launch>> {
+    check_rows(geo, rows)?;
+    (rows.begin..rows.end).map(|t| write_row(arena, cfg, t, "final_write")).collect()
+}
+
+// ------------------------------------------------------------------------------------------------
+// head: lm_head_mix per token
+// ------------------------------------------------------------------------------------------------
+
+/// The per-token `lm_head_mix(wt, g, bb, cs, err)` of the head section: the native
+/// `gr_read(R, output_hc_norm, output_hc_down, output_hc_up, nullptr, ...)` writing the mixed row
+/// `t` at `mixed_out_base + t*N*4` (the head rows' `mixed`, which the `head_->loaded()` path
+/// quantizes and projects next).
+///
+/// Per row, in order: `native_gr_rms_norm_weighted(R_t -> xn)`, `bf16_gemv_fp32_mmvf(xn, down -> lo)`,
+/// `native_gr_down_silu(lo)`, `bf16_gemv_fp32_mmvf(lo, up -> gated)`, `native_gr_pre_gated<false>(xn,
+/// gated -> mixed)` (no injection: the final mixer). The Original's per-session `bb.gr` workspace
+/// (xn, gated, lo) is carved from arena spans that are dead after the layers: `xn` slot `t`, `lo`
+/// slot `t` and the first `HC*N` floats of `parts` slot `t`.
+pub(crate) fn plan_head_mix(
+    arena: &dyn ArenaMap,
+    geo: &OriginalVerifyGeometry,
+    w: &HeadAddrs,
+    cfg: &GrConfig,
+    mixed_out_base: u64,
+    rows: usize,
+) -> Result<Vec<Launch>> {
+    check_geometry(geo)?;
+    if !(1..=geo.max_t).contains(&rows) {
+        return Err(Error::InvalidQwenShape);
+    }
+    if !cfg.native_mmvf {
+        return Err(refuse("head"));
+    }
+    let mut out = Vec::with_capacity(rows * 5);
+    for t in 0..rows {
+        let r = row_span(arena, "R", t, D * 4)?;
+        let xn = row_span(arena, "xn", t, D * 4)?;
+        let lo = row_span(arena, "lo", t, LR * 4)?;
+        let gated = arena.span("parts", t * geo.k * N * 4, D * 4)?;
+        let mixed = mixed_out_base + (t * N * 4) as u64;
+        // native_gr_rms_norm_weighted(R, w_norm, xn, n_embd, hc, eps): n_cols >= 1024 -> <1024>, hc blocks
+        out.push(Launch::new(
+            &GR_NORM,
+            "mtp_full_gr_norm",
+            [HC as u32, 1, 1],
+            [1024, 1, 1],
+            0,
+            vec![A::P(r), A::P(w.norm), A::P(xn), A::I32(N as i32), A::F32(EPS)],
+        )?);
+        out.push(plan_bf16_gemv(xn, D, w.down, lo, LR, D, LR, 1)?);
+        out.push(Launch::new(
+            &GR_POST,
+            "mtp_full_down_silu",
+            [(LR as u32).div_ceil(THREADS), 1, 1],
+            [THREADS, 1, 1],
+            0,
+            vec![A::P(lo), A::I32(LR as i32), A::F32(QUARTER)],
+        )?);
+        out.push(plan_bf16_gemv(lo, LR, w.up, gated, D, LR, D, 1)?);
+        out.push(Launch::new(
+            &GR_POST,
+            "mtp_full_pre_final",
+            [(N as u32).div_ceil(THREADS), 1, 1],
+            [THREADS, 1, 1],
+            0,
+            vec![A::P(xn), A::P(gated), A::P(mixed), A::I32(N as i32), A::I32(HC as i32), A::F32(QUARTER)],
+        )?);
+    }
+    Ok(out)
+}

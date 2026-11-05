@@ -1,0 +1,218 @@
+//! Moved out of the parent module by STRA-338: impl NativeAttended, impl NativePromptAttentionBatch.
+
+#[allow(unused_imports)]
+use super::*;
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+impl NativeAttended<'_, '_> {
+    pub(in super::super) fn identity(&self) -> TokenLayer {
+        self.identity
+    }
+    pub(in super::super) fn values(&self) -> &[f32] {
+        &self.values
+    }
+    pub(in super::super) fn gate(&self) -> &[f32] {
+        &self.gate
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(in super::super) fn validate(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        layer: LayerId,
+        local: usize,
+        context: &Context<'_>,
+        proof: &super::super::session::chunk::PreparedLayerRow,
+    ) -> Result<()> {
+        self.origin
+            .validate_projection_branch(chunk.original_session()?)?;
+        chunk.validate_prepared_attention_input(proof, self.source)?;
+        cache.retained_context(binding, context)?;
+        let (token, pos) = chunk.row_ids(chunk.micro_row_index(local)?)?;
+        self.identity.validate(token, pos, layer)?;
+        let entry = cache.qsa(binding, layer.get())?;
+        if !self.binding.matches(&binding.identity())
+            || !std::ptr::eq(self.context, context)
+            || !Rc::ptr_eq(&self.provider, &entry.weights)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        self.source.validate_origin(
+            &binding.identity(),
+            crate::model_binding::qwen4exp_input::GrRole::Attention(layer.get()),
+        )?;
+        validate_values(&self.values, Q)?;
+        validate_values(&self.gate, Q)
+    }
+    pub(in super::super) fn validate_for_txn(
+        &self,
+        binding: &ModelBinding,
+        txn: &QwenStepTxn<'_, '_>,
+        layer: LayerId,
+    ) -> Result<()> {
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_projection_branch(&self.origin)?;
+        self.identity.validate(txn.token(), txn.position(), layer)?;
+        if !self.binding.matches(&binding.identity())
+            || !std::ptr::eq(self.context, txn.cuda_context()?)
+            || self.source.identity() != self.identity
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        self.source.validate_origin(
+            &binding.identity(),
+            crate::model_binding::qwen4exp_input::GrRole::Attention(layer.get()),
+        )?;
+        validate_values(&self.values, Q)?;
+        validate_values(&self.gate, Q)
+    }
+    pub(in super::super) fn ready(
+        &self,
+        binding: &ModelBinding,
+        output: super::super::qsa_prefill_batch::NativeOutRow<'_>,
+    ) -> Result<QsaReady> {
+        if !self.binding.matches(&binding.identity()) {
+            return Err(Error::IdentityMismatch);
+        }
+        let output = output.take(&binding.identity(), self.identity, self.context)?;
+        Ok(QsaReady {
+            identity: self.identity,
+            binding: binding.identity(),
+            output,
+        })
+    }
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
+    #[allow(clippy::too_many_arguments)]
+    pub(in super::super) fn complete(
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        layer: LayerId,
+        index: super::super::qsa_prompt_index::PromptIndexBatch<'source, 'lease, 'ctx>,
+        prior: &super::super::qsa_index::QsaPrior,
+        kv: &mut leleka_cuda_driver::QsaPromptKv<'ctx>,
+        stage: &mut leleka_cuda_driver::QsaPromptStage<'ctx>,
+        attention: &mut leleka_cuda_driver::QsaPromptAttention<'ctx>,
+        workspace: &mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>,
+    ) -> Result<Self> {
+        let context = cache.retained_context(binding, chunk.context()?)?;
+        let origin = chunk.original_session()?.target_origin()?;
+        chunk.validate_prompt_qsa_prior(layer, prior)?;
+        let snapshot = prior.native_snapshot(kv)?.clone();
+        let t = index.rows();
+        let append =
+            index.with_completed_before_causal(binding, cache, chunk, |k, v, _, _, _| {
+                let inputs = leleka_cuda_driver::QsaKvInputs::new(k, v, t)
+                    .map_err(attention_driver_error)?;
+                if t>64 {kv.append_for_prompt(workspace, stage, &snapshot, &inputs)}else{kv.append(workspace, stage, &snapshot, &inputs)}
+                    .map_err(attention_driver_error)
+            })?;
+        if append.rows() != t {
+            return Err(Error::IdentityMismatch);
+        }
+        let values =
+            index.with_completed_before_causal(binding, cache, chunk, |_, _, q, ids, steps| {
+                let inputs = leleka_cuda_driver::QsaAttentionInputs::new(q, ids, steps, t)
+                    .map_err(attention_driver_error)?;
+                let completed = attention
+                    .attend(workspace, stage, kv, append.final_snapshot(), &inputs)
+                    .map_err(attention_driver_error)?;
+                if completed.rows() != t {
+                    return Err(Error::IdentityMismatch);
+                }
+                completed.into_values().map_err(attention_driver_error)
+            })?;
+        validate_values(&values, t * Q)?;
+        chunk.validate_prompt_qsa_prior(layer, prior)?;
+        let provider = cache.qsa(binding, layer.get())?.weights.clone();
+        Ok(Self {
+            index,
+            append,
+            values,
+            binding: binding.identity(),
+            layer,
+            context,
+            origin,
+            provider,
+        })
+    }
+    /// This is the genuine causal row callback, never a batch-final relabel.
+    pub(in super::super) fn publish_row(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &mut QwenStepTxn<'_, '_>,
+        layer: LayerId,
+        input: &super::super::gr::ResidualReady,
+        kv: &leleka_cuda_driver::QsaPromptKv<'ctx>,
+    ) -> Result<NativeAttended<'source, 'ctx>> {
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_projection_branch(&self.origin)?;
+        let context = cache.retained_context(binding, txn.cuda_context()?)?;
+        let local = usize::try_from(
+            txn.position()
+                .get()
+                .checked_sub(self.index.source(0)?.identity().position().get())
+                .ok_or(Error::InvalidPosition)?,
+        )
+        .map_err(|_| Error::Overflow)?;
+        if !self.binding.matches(&binding.identity())
+            || layer != self.layer
+            || !std::ptr::eq(context, self.context)
+            || !std::ptr::eq(input, self.index.source(local)?)
+            || !Rc::ptr_eq(&self.provider, &cache.qsa(binding, layer.get())?.weights)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        input
+            .identity()
+            .validate(txn.token(), txn.position(), layer)?;
+        let prior = txn.qsa_prior(layer)?;
+        let prefix = self
+            .index
+            .prefix_for_txn(binding, cache, txn, layer, input, &prior)?;
+        let snapshot = self
+            .append
+            .snapshot_after(local)
+            .map_err(attention_driver_error)?;
+        let pending = super::super::qsa_index::QsaPending::from_prompt_completion(
+            &prior,
+            input.identity(),
+            snapshot,
+            prefix,
+            kv,
+        )?;
+        let mut values = Vec::new();
+        let mut gate = Vec::new();
+        values
+            .try_reserve_exact(Q)
+            .map_err(|_| Error::InputAllocation)?;
+        gate.try_reserve_exact(Q)
+            .map_err(|_| Error::InputAllocation)?;
+        values.extend_from_slice(
+            self.values
+                .get(local * Q..(local + 1) * Q)
+                .ok_or(Error::InvalidPosition)?,
+        );
+        gate.extend_from_slice(self.index.gate(local)?);
+        validate_values(&values, Q)?;
+        validate_values(&gate, Q)?;
+        txn.stage_qsa(&prior, pending)?;
+        Ok(NativeAttended {
+            identity: input.identity(),
+            binding: self.binding.clone(),
+            provider: self.provider.clone(),
+            source: self.index.source(local)?,
+            context: self.context,
+            origin: self.origin.clone(),
+            values: values.into_boxed_slice(),
+            gate: gate.into_boxed_slice(),
+        })
+    }
+    pub(in super::super) fn close(self) -> Result<()> {
+        self.index.close()
+    }
+}

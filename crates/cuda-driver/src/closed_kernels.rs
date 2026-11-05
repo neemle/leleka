@@ -29,46 +29,6 @@ pub enum Program {
     DevicePoison = 2,
 }
 
-impl Program {
-    pub const ALL: [Program; 3] = [
-        Program::NativeFlashAttn,
-        Program::SGemvLegacy,
-        Program::DevicePoison,
-    ];
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::NativeFlashAttn => "native_flash_attn",
-            Self::SGemvLegacy => "s_gemv_legacy",
-            Self::DevicePoison => "device_poison",
-        }
-    }
-    pub fn ptx(self) -> &'static [u8] {
-        match self {
-            Self::NativeFlashAttn => NATIVE_FLASH_ATTN_PTX,
-            Self::SGemvLegacy => S_GEMV_LEGACY_PTX,
-            Self::DevicePoison => DEVICE_POISON_PTX,
-        }
-    }
-    pub const fn pin(self) -> &'static PtxPin {
-        &PINS[self as usize]
-    }
-    /// The checked-in CUDA C++ source (a literal port of the named Original files).
-    pub const fn source(self) -> &'static str {
-        match self {
-            Self::NativeFlashAttn => include_str!("native_flash_attn.cu"),
-            Self::SGemvLegacy => include_str!("s_gemv_legacy.cu"),
-            Self::DevicePoison => include_str!("device_poison.cu"),
-        }
-    }
-    pub fn entries(self) -> &'static [Entry] {
-        match self {
-            Self::NativeFlashAttn => &FLASH_ENTRIES,
-            Self::SGemvLegacy => &S_GEMV_ENTRIES,
-            Self::DevicePoison => &POISON_ENTRIES,
-        }
-    }
-}
-
 macro_rules! ptx_asset {
     ($name:ident, $file:literal) => {
         /// Frozen-asset bytes plus the single ABI NUL, like every other fixed asset.
@@ -112,30 +72,6 @@ pub const PINS: [PtxPin; 3] = [
         ],
     },
 ];
-
-/// Fail closed: zero pins, malformed bytes or a digest mismatch all refuse.
-pub fn admit_ptx(program: Program, ptx: &'static [u8], pin: &PtxPin) -> Result<()> {
-    let refuse = ExperimentalError::Unpinned(program.name());
-    if pin.source_sha256 == [0; 32] || pin.ptx_sha256 == [0; 32] {
-        return Err(refuse);
-    }
-    if ptx.len() < 2
-        || ptx.last() != Some(&0)
-        || ptx[..ptx.len() - 1].contains(&0)
-        || !ptx.is_ascii()
-    {
-        return Err(refuse);
-    }
-    if qwen_ffi::sha256(&ptx[..ptx.len() - 1]) != pin.ptx_sha256 {
-        return Err(refuse);
-    }
-    Ok(())
-}
-
-/// The gate: no driver call happens before it passes.
-pub fn admit(program: Program) -> Result<()> {
-    admit_ptx(program, program.ptx(), program.pin())
-}
 
 // ------------------------------------------------------------------------------------- entry signatures
 
@@ -244,14 +180,6 @@ pub static POISON_ENTRIES: [Entry; 1] = [Entry {
     args: &[P, L],
 }];
 
-/// Index of a planned kernel's entry in [`S_GEMV_ENTRIES`].
-pub fn s_gemv_entry_index(kernel: Kernel) -> usize {
-    Kernel::ALL_ENTRIES
-        .iter()
-        .position(|name| *name == kernel.entry())
-        .expect("every planned kernel is an exported entry")
-}
-
 // --------------------------------------------------------------------------------------- argument slots
 
 /// Which operand a pointer slot takes.
@@ -282,52 +210,6 @@ pub enum Slot {
     F32(f32),
 }
 
-impl Slot {
-    pub fn kind(self) -> Arg {
-        match self {
-            Self::Ptr(_) => Arg::Ptr,
-            Self::Null => Arg::PtrOpt,
-            Self::I32(_) => Arg::I32,
-            Self::I64(_) => Arg::I64,
-            Self::F32(_) => Arg::F32,
-        }
-    }
-}
-
-/// The slots agree with the entry's fixed signature (an optional pointer may be given or null).
-pub fn conforms(entry: &Entry, slots: &[Slot]) -> bool {
-    slots.len() <= MAX_ENTRY_ARGUMENTS
-        && entry.args.len() == slots.len()
-        && entry
-            .args
-            .iter()
-            .zip(slots)
-            .all(|(want, slot)| match (want, slot.kind()) {
-                (Arg::PtrOpt, Arg::Ptr | Arg::PtrOpt) => true,
-                (a, b) => *a == b,
-            })
-}
-
-/// `leleka_native_flash_attn_short(q, k, v, step, max_context, padded_length, scale, out, status, mask)`.
-pub fn flash_slots(max_context: i32, with_mask: bool) -> Vec<Slot> {
-    vec![
-        Slot::Ptr(Role::Q),
-        Slot::Ptr(Role::K),
-        Slot::Ptr(Role::V),
-        Slot::Ptr(Role::Step),
-        Slot::I32(max_context),
-        Slot::I32(flash::PADDED_LENGTH),
-        Slot::F32(flash::SCALE),
-        Slot::Ptr(Role::Out),
-        Slot::Ptr(Role::Status),
-        if with_mask {
-            Slot::Ptr(Role::Mask)
-        } else {
-            Slot::Null
-        },
-    ]
-}
-
 /// Bytes each buffer of a short FlashAttention launch must hold.
 pub struct FlashBytes {
     pub q: u64,
@@ -336,27 +218,6 @@ pub struct FlashBytes {
     pub out: u64,
     pub status: u64,
     pub mask: u64,
-}
-pub fn flash_bytes(capacity: i64) -> Result<FlashBytes> {
-    if capacity < flash::MIN_CAPACITY || capacity as u64 > (usize::MAX / 1024) as u64 {
-        return invalid("native FlashAttention needs capacity >= 256 cells");
-    }
-    Ok(FlashBytes {
-        q: (flash::HEADS * flash::HEAD_DIM * 4) as u64,
-        kv: capacity as u64 * 1024,
-        step: (flash::STEP_COUNT * 4) as u64,
-        out: (flash::HEADS * flash::HEAD_DIM * 4) as u64,
-        status: 4,
-        mask: (flash::MAX_CONTEXT as u64) * 2,
-    })
-}
-
-/// `leleka_poison_f32(p, n_floats)` for one slice of the constructor's loop.
-pub fn poison_slots(n_floats: u64) -> Result<Vec<Slot>> {
-    Ok(vec![
-        Slot::Ptr(Role::Poison),
-        Slot::I64(i64::try_from(n_floats).or_else(|_| invalid("poison slice exceeds i64"))?),
-    ])
 }
 
 /// The operand byte counts of an S-form GEMV launch.
@@ -369,125 +230,28 @@ pub struct SBytes {
     pub y: u64,
 }
 
-fn s_activation_bytes(kernel: Kernel, n_in: u64) -> u64 {
-    use crate::s_gemv_legacy::{
-        Q8_0_BLOCK_BYTES, Q8_0_BLOCK_ELEMS, Q8K_BLOCK_BYTES, Q8K_BLOCK_ELEMS,
-    };
-    match kernel {
-        Kernel::SGemvQ8k(_) | Kernel::SGemvQ8kSplit(_) => {
-            n_in / Q8K_BLOCK_ELEMS as u64 * Q8K_BLOCK_BYTES as u64
-        }
-        Kernel::SGemvQ80Split(_) | Kernel::S2GemvQ8 => {
-            n_in / Q8_0_BLOCK_ELEMS as u64 * Q8_0_BLOCK_BYTES as u64
-        }
-        _ => n_in * 2,
-    }
-}
-
-/// Bytes the operands must hold: fp16 / `block_q8_K` / `block_q8_0` activation, `n_in / (8 / bits)` code bytes and
-/// `n_in / group` scales (and offsets) per row, `n_out` floats out. The S2 kernels are the 2-bit, group-64 form
-/// without offsets.
-pub fn s_operand_bytes(kernel: Kernel, form: &SForm, n_in: i64, n_out: i64) -> Result<SBytes> {
-    if n_in <= 0 || n_out <= 0 {
-        return invalid("S-form GEMV needs positive n_in and n_out");
-    }
-    let (n_in, n_out) = (n_in as u64, n_out as u64);
-    let s2 = matches!(
-        kernel,
-        Kernel::S2Gemv
-            | Kernel::S2GemvQuads
-            | Kernel::S2GemvQ8
-            | Kernel::S2GemvFastStaged
-            | Kernel::S2GemvFastUnstaged
-    );
-    let (bits, group, offset) = if s2 {
-        (2u64, crate::s_gemv_legacy::S2_QK as u64, false)
-    } else {
-        (
-            form.code_bits as u64,
-            form.group_elems as u64,
-            form.has_offset,
-        )
-    };
-    if bits == 0 || group == 0 || n_in % group != 0 || n_in * bits % 8 != 0 {
-        return invalid("S-form GEMV rows must hold whole groups and whole code bytes");
-    }
-    let scales = n_out * (n_in / group) * 4;
-    Ok(SBytes {
-        x: s_activation_bytes(kernel, n_in),
-        codes: n_out * (n_in * bits / 8),
-        scales,
-        offset: offset.then_some(scales),
-        y: n_out * 4,
-    })
-}
-
-/// The kernel arguments of a planned S-form GEMV, in the entry's order. `offset_present` is `offset != nullptr`.
-pub fn s_gemv_slots(
-    plan: &Plan,
-    form: &SForm,
-    n_in: i64,
-    n_out: i64,
-    offset_present: bool,
-) -> Vec<Slot> {
-    let offset = if offset_present {
-        Slot::Ptr(Role::Offset)
-    } else {
-        Slot::Null
-    };
-    let tpr = Slot::I32(plan.launch.block[0] as i32);
-    let head = |with_offset: bool| -> Vec<Slot> {
-        let mut v = vec![
-            Slot::Ptr(Role::X),
-            Slot::Ptr(Role::Codes),
-            Slot::Ptr(Role::Scales),
-        ];
-        if with_offset {
-            v.push(offset);
-        }
-        v.push(Slot::Ptr(Role::Y));
-        v.extend([Slot::I64(n_in), Slot::I64(n_out)]);
-        v
-    };
-    let (bias, codebook, has_offset) = (
-        Slot::I32(form.code_bias),
-        Slot::I32(form.codebook as i32),
-        Slot::I32(i32::from(form.has_offset)),
-    );
-    match plan.kernel {
-        Kernel::SGemv(_) | Kernel::SGemvQ8k(_) => {
-            let mut v = head(true);
-            v.extend([bias, codebook, Slot::I32(form.group_elems), has_offset]);
-            v
-        }
-        Kernel::SGemvSplit(_) => {
-            let mut v = head(true);
-            v.extend([
-                bias,
-                codebook,
-                Slot::I32(form.group_elems),
-                Slot::I32(plan.group_shift),
-                has_offset,
-                tpr,
-            ]);
-            v
-        }
-        Kernel::SGemvQ8kSplit(_) | Kernel::SGemvQ80Split(_) => {
-            let mut v = head(true);
-            v.extend([bias, codebook, Slot::I32(plan.group_shift), has_offset]);
-            v
-        }
-        Kernel::S2Gemv => head(false),
-        Kernel::S2GemvQuads
-        | Kernel::S2GemvQ8
-        | Kernel::S2GemvFastStaged
-        | Kernel::S2GemvFastUnstaged => {
-            let mut v = head(false);
-            v.push(tpr);
-            v
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;
+
+mod impl_program;
+#[allow(unused_imports)]
+pub use impl_program::admit_ptx;
+#[allow(unused_imports)]
+pub use impl_program::admit;
+#[allow(unused_imports)]
+pub use impl_program::s_gemv_entry_index;
+#[allow(unused_imports)]
+pub use impl_program::conforms;
+#[allow(unused_imports)]
+pub use impl_program::flash_slots;
+#[allow(unused_imports)]
+pub use impl_program::flash_bytes;
+#[allow(unused_imports)]
+pub use impl_program::poison_slots;
+#[allow(unused_imports)]
+use impl_program::s_activation_bytes;
+#[allow(unused_imports)]
+pub use impl_program::s_operand_bytes;
+mod s_gemv_slots_fn;
+#[allow(unused_imports)]
+pub use s_gemv_slots_fn::s_gemv_slots;

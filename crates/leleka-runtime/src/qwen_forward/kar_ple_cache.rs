@@ -16,10 +16,6 @@ const OUTPUT_BYTES: usize = 16 * 160 * 4;
 const UPDATE_RECORD_BYTES: usize = 56;
 /// A token has sixteen rows, so at most sixteen of them miss.
 const MAX_MISSES: usize = 16;
-/// Bytes of the staging buffers for 1..=16 misses.
-fn scratch_bytes() -> usize {
-    (1..=MAX_MISSES).map(|k| k * UPDATE_RECORD_BYTES).sum()
-}
 #[derive(Clone, Copy)]
 struct Entry {
     slot: u32,
@@ -28,22 +24,6 @@ struct Entry {
 /// Row numbers are dense small integers: SipHash costs more than the rest of a chunk's lookups together.
 #[derive(Default)]
 struct RowHasher(u64);
-impl Hasher for RowHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100000001b3);
-        }
-    }
-    fn write_u64(&mut self, value: u64) {
-        let mut x = value.wrapping_add(0x9e3779b97f4a7c15);
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
-        self.0 = x ^ (x >> 31);
-    }
-}
 type RowMap<V> = HashMap<u64, V, BuildHasherDefault<RowHasher>>;
 /// The rows the device cache holds, with a recency queue so the least recently used rows are found without scanning the map.
 /// `order` holds `(age, row)` items in non-decreasing age (every age change pushes the new item at the back; ages only grow).
@@ -58,97 +38,6 @@ struct Residents {
     #[cfg(test)]
     examined: std::sync::atomic::AtomicUsize,
 }
-impl Residents {
-    fn len(&self) -> usize {
-        self.map.len()
-    }
-    fn get(&self, row: &u64) -> Option<&Entry> {
-        self.map.get(row)
-    }
-    fn contains_key(&self, row: &u64) -> bool {
-        self.map.contains_key(row)
-    }
-    fn try_reserve(&mut self, additional: usize) -> std::result::Result<(), std::collections::TryReserveError> {
-        self.map.try_reserve(additional)?;
-        self.order.try_reserve(additional)
-    }
-    /// Set the age of a held row (a no-op when it already has that age); returns its slot.
-    fn touch(&mut self, row: &u64, age: u64) -> Option<u32> {
-        let entry = self.map.get_mut(row)?;
-        let slot = entry.slot;
-        if entry.age != age {
-            entry.age = age;
-            self.order.push_back((age, *row));
-            self.compact_if_loose();
-        }
-        Some(slot)
-    }
-    fn insert(&mut self, row: u64, slot: u32, age: u64) {
-        self.map.insert(row, Entry { slot, age });
-        self.order.push_back((age, row));
-        self.compact_if_loose();
-    }
-    fn remove(&mut self, row: &u64) {
-        self.map.remove(row);
-        while let Some(&(age, front)) = self.order.front() {
-            if self.map.get(&front).is_some_and(|e| e.age == age) {
-                break;
-            }
-            self.order.pop_front();
-        }
-    }
-    fn compact_if_loose(&mut self) {
-        if self.order.len() > 2 * self.map.len() + 4096 {
-            let map = &self.map;
-            self.order.retain(|(age, row)| map.get(row).is_some_and(|e| e.age == *age));
-        }
-    }
-    /// The `need` least recently used rows with age below `below` that `skip` does not name, oldest first, as `(row, slot)`
-    /// (rows of equal age in queue order); fewer when the cache holds fewer. Also returns how many items were examined: the cost,
-    /// which a test bounds. The queue answers; the full scan runs only when the queue gave fewer rows than asked.
-    fn oldest(&self, need: usize, below: u64, skip: impl Fn(u64) -> bool) -> Result<(Vec<(u64, u32)>, usize)> {
-        let mut out = Vec::<(u64, u32)>::new();
-        out.try_reserve_exact(need.min(self.map.len()))
-            .map_err(|_| Error::InputAllocation)?;
-        let mut examined = 0usize;
-        for &(age, row) in &self.order {
-            if out.len() == need || age >= below {
-                break;
-            }
-            examined += 1;
-            if let Some(e) = self.map.get(&row) {
-                if e.age == age && !skip(row) {
-                    out.push((row, e.slot));
-                }
-            }
-        }
-        if out.len() < need {
-            let mut all: Vec<(u64, u64, u32)> = Vec::new();
-            all.try_reserve_exact(self.map.len())
-                .map_err(|_| Error::InputAllocation)?;
-            all.extend(
-                self.map
-                    .iter()
-                    .filter(|(r, e)| e.age < below && !skip(**r))
-                    .map(|(r, e)| (e.age, *r, e.slot)),
-            );
-            examined += self.map.len();
-            if all.len() > out.len() {
-                let take = need.min(all.len());
-                if take < all.len() {
-                    all.select_nth_unstable_by_key(take - 1, |c| (c.0, c.1));
-                    all.truncate(take);
-                }
-                all.sort_unstable_by_key(|c| (c.0, c.1));
-                out.clear();
-                out.extend(all.into_iter().map(|(_, r, s)| (r, s)));
-            }
-        }
-        #[cfg(test)]
-        self.examined.fetch_add(examined, std::sync::atomic::Ordering::Relaxed);
-        Ok((out, examined))
-    }
-}
 /// A chunk's PLE rows resolved to cache slots (`KarPleCache::stage_batch`): the update records the device must
 /// scatter and the slot of every row, plus the mapping changes `commit` publishes once the device has accepted them.
 pub(super) struct KarPleStaged {
@@ -158,89 +47,12 @@ pub(super) struct KarPleStaged {
     next_slot: u32,
     stamp: u64,
 }
-impl KarPleStaged {
-    pub(super) fn updates(&self) -> &[u8] {
-        &self.updates
-    }
-    pub(super) fn slots(&self) -> &[u32] {
-        &self.slots
-    }
-}
 /// Rows of a chunk against the cache map: the slot of every row the cache holds (its age refreshed to `stamp`), and
 /// the distinct rows it lacks with, per position, which of them the position names (`u32::MAX` placeholder in `slots`).
 struct Lookup {
     slots: Vec<u32>,
     miss_rows: Vec<u64>,
     pending: Vec<(u32, u32)>,
-}
-fn lookup_rows(entries: &mut Residents, rows: &[[u64; 16]], stamp: u64) -> Result<Lookup> {
-    let total = rows.len().checked_mul(16).ok_or(Error::Overflow)?;
-    let mut slots = Vec::new();
-    slots
-        .try_reserve_exact(total)
-        .map_err(|_| Error::InputAllocation)?;
-    let mut miss_rows = Vec::<u64>::new();
-    let mut miss_of = RowMap::<u32>::default();
-    let mut pending = Vec::<(u32, u32)>::new();
-    for (at, row) in rows.iter().flatten().enumerate() {
-        if let Some(slot) = entries.touch(row, stamp) {
-            slots.push(slot);
-            continue;
-        }
-        let miss = match miss_of.get(row) {
-            Some(&m) => m,
-            None => {
-                let m = u32::try_from(miss_rows.len()).map_err(|_| Error::Overflow)?;
-                miss_rows.push(*row);
-                miss_of.insert(*row, m);
-                m
-            }
-        };
-        slots.push(u32::MAX);
-        pending.push((at as u32, miss));
-    }
-    Ok(Lookup {
-        slots,
-        miss_rows,
-        pending,
-    })
-}
-/// A slot for each missing row: free slots first (`next_slot..capacity`), then the least recently used rows the chunk
-/// did not touch (age below `stamp`). Returns the slot and the evicted row (if any) per miss, and the new `next_slot`.
-#[allow(clippy::type_complexity)]
-fn assign_slots(
-    entries: &Residents,
-    next_slot: u32,
-    capacity: u32,
-    stamp: u64,
-    misses: usize,
-) -> Result<(Vec<u32>, Vec<Option<u64>>, u32)> {
-    let free = (capacity - next_slot) as usize;
-    let from_free = free.min(misses);
-    let mut miss_slot = Vec::<u32>::new();
-    miss_slot
-        .try_reserve_exact(misses)
-        .map_err(|_| Error::InputAllocation)?;
-    let mut victims = Vec::<Option<u64>>::new();
-    victims
-        .try_reserve_exact(misses)
-        .map_err(|_| Error::InputAllocation)?;
-    for i in 0..from_free {
-        miss_slot.push(next_slot + i as u32);
-        victims.push(None);
-    }
-    let need = misses - from_free;
-    if need > 0 {
-        let (oldest, _) = entries.oldest(need, stamp, |_| false)?;
-        if oldest.len() < need {
-            return Err(Error::InvalidDimension);
-        }
-        for (row, slot) in oldest {
-            miss_slot.push(slot);
-            victims.push(Some(row));
-        }
-    }
-    Ok((miss_slot, victims, next_slot + from_free as u32))
 }
 /// One row of a gather the cache lacks: its position in the 16 rows, the slot it gets and the row evicted from that slot.
 struct PlannedMiss {
@@ -254,79 +66,12 @@ struct GatherPlan {
     selected: [u32; 16],
     next_slot: u32,
 }
-/// The slot of each of the sixteen rows of one token: held rows keep theirs, each distinct missing row gets a free slot
-/// (`next_slot..capacity`) or the slot of the least recently used row that is neither one of the sixteen nor already a victim.
-/// Nothing is mutated.
-fn plan_gather(entries: &Residents, mut next_slot: u32, capacity: u32, rows: &[u64; 16]) -> Result<GatherPlan> {
-    let mut misses = Vec::<PlannedMiss>::new();
-    misses.try_reserve_exact(16).map_err(|_| Error::InputAllocation)?;
-    let mut selected = [0u32; 16];
-    for (i, row) in rows.iter().enumerate() {
-        if let Some(entry) = entries.get(row) {
-            selected[i] = entry.slot;
-            continue;
-        }
-        if let Some(miss) = misses.iter().find(|m| m.row == *row) {
-            selected[i] = miss.slot;
-            continue;
-        }
-        let (slot, victim) = if next_slot < capacity {
-            let slot = next_slot;
-            next_slot += 1;
-            (slot, None)
-        } else {
-            let (oldest, _) = entries.oldest(1, u64::MAX, |r| {
-                rows.contains(&r) || misses.iter().any(|m| m.victim == Some(r))
-            })?;
-            let &(victim, slot) = oldest.first().ok_or(Error::InvalidDimension)?;
-            (slot, Some(victim))
-        };
-        selected[i] = slot;
-        misses.push(PlannedMiss {
-            at: i,
-            row: *row,
-            slot,
-            victim,
-        });
-    }
-    Ok(GatherPlan {
-        misses,
-        selected,
-        next_slot,
-    })
-}
-/// Publish a gather the device accepted: evict the victims, map the new rows, and age the sixteen rows `age_base + 1..=16`
-/// in order (a row named twice keeps the later age), as the scan-based code did.
-fn publish_gather(entries: &mut Residents, misses: &[PlannedMiss], rows: &[u64; 16], age_base: u64) {
-    for m in misses {
-        if let Some(victim) = m.victim {
-            entries.remove(&victim);
-        }
-        entries.insert(m.row, m.slot, age_base + 1);
-    }
-    for (i, row) in rows.iter().enumerate() {
-        entries
-            .touch(row, age_base + i as u64 + 1)
-            .expect("completed batch mapping");
-    }
-}
 struct Miss {
     row: u64,
     slot: u32,
     victim: Option<u64>,
     payload: [u8; 50],
     part: u16,
-}
-/// `LELEKA_PLE_AHEAD=on|off` (read once) turns the read-ahead of the next chunk's PLE packets on or off. Unset: on for Windows, where the
-/// archive is a file the rows are read from at 20-45 k random reads a second (5 to 12 s of every 6144-token chunk); off elsewhere, where
-/// the server profile keeps the archive in a memfd and its rows are a memory read (not measured, so not changed).
-fn ahead_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| match std::env::var("LELEKA_PLE_AHEAD").ok().as_deref() {
-        Some("on" | "1" | "yes") => true,
-        Some("off" | "0" | "no") => false,
-        _ => cfg!(windows),
-    })
 }
 /// Threads of the read-ahead: the positional reads are latency-bound (three random pages per row), not CPU-bound.
 const AHEAD_THREADS: usize = 24;
@@ -341,16 +86,6 @@ struct Ahead {
     reader_failed: bool,
     pending: Option<JoinHandle<Vec<(u64, KarRowPacket)>>>,
     ready: RowMap<KarRowPacket>,
-}
-impl Ahead {
-    /// Wait for the outstanding read-ahead and keep what it read.
-    fn collect(&mut self) {
-        if let Some(handle) = self.pending.take() {
-            if let Ok(rows) = handle.join() {
-                self.ready.extend(rows);
-            }
-        }
-    }
 }
 pub(crate) struct KarPleCache<'ctx> {
     ahead: Ahead,
@@ -370,368 +105,6 @@ pub(crate) struct KarPleCache<'ctx> {
     next_slot: u32,
     age: u64,
     failed: bool,
-}
-impl<'ctx> KarPleCache<'ctx> {
-    pub(crate) fn new(context: &'ctx Context<'ctx>, binding: &KarPleBinding) -> Result<Self> {
-        let book_bytes = binding
-            .books()
-            .len()
-            .checked_mul(8)
-            .ok_or(Error::Overflow)?;
-        let needed = CACHE_BYTES
-            .checked_add(book_bytes)
-            .and_then(|n| n.checked_add(64 + OUTPUT_BYTES + scratch_bytes()))
-            .ok_or(Error::Overflow)?;
-        if context
-            .allocated_bytes()
-            .checked_add(needed)
-            .is_none_or(|n| n > context.budget_bytes())
-        {
-            return Err(Error::InputAllocation);
-        }
-        let mut data = Vec::new();
-        data.try_reserve_exact(book_bytes)
-            .map_err(|_| Error::InputAllocation)?;
-        for book in binding.books() {
-            for value in book {
-                data.extend_from_slice(&value.to_le_bytes());
-            }
-        }
-        let cache = context
-            .allocate(CACHE_BYTES)
-            .map_err(|_| Error::CudaExecution)?;
-        let mut books = context
-            .allocate(book_bytes)
-            .map_err(|_| Error::CudaExecution)?;
-        books.copy_from(&data).map_err(|_| Error::CudaExecution)?;
-        let slots = context.allocate(64).map_err(|_| Error::CudaExecution)?;
-        let output = context
-            .allocate(OUTPUT_BYTES)
-            .map_err(|_| Error::CudaExecution)?;
-        let mut scratch = Vec::new();
-        scratch
-            .try_reserve_exact(MAX_MISSES)
-            .map_err(|_| Error::InputAllocation)?;
-        for misses in 1..=MAX_MISSES {
-            scratch.push(
-                context
-                    .allocate(misses * UPDATE_RECORD_BYTES)
-                    .map_err(|_| Error::CudaExecution)?,
-            );
-        }
-        Ok(Self {
-            ahead: Ahead::default(),
-            context,
-            cache,
-            books,
-            slots,
-            output,
-            scratch,
-            binding: binding.identity(),
-            archive: *binding.archive_digest(),
-            profile: *binding.profile_digest(),
-            entries: Residents::default(),
-            next_slot: 0,
-            age: 0,
-            failed: false,
-        })
-    }
-    pub(super) fn context_matches(&self, context: &Context<'_>) -> bool {
-        std::ptr::eq(self.context, context)
-    }
-    /// The device cache and the partition books, for `OriginalPromptDevice::initialize_staged`.
-    pub(super) fn device_parts(&mut self) -> (&mut DeviceBuffer<'ctx>, &DeviceBuffer<'ctx>) {
-        (&mut self.cache, &self.books)
-    }
-    /// A device failure after `stage_batch` may have scattered into the cache: no mapping is trusted again.
-    pub(super) fn invalidate(&mut self) {
-        self.failed = true;
-    }
-    /// `gather` for every PLE row of a chunk at once, on the device. Nothing is gathered here: this resolves each of
-    /// the `rows.len() * 16` rows to a cache slot (reading the archive packets of the rows the cache lacks, in
-    /// parallel), assigns slots to the misses (free slots first, then the least recently used rows the chunk does
-    /// not use) and returns the update records and slot table the driver scatters and decodes with. The decoded
-    /// value of a row depends only on its packet, so the placement never changes a value. The mapping changes
-    /// (`commit`) happen only after the device accepted the chunk.
-    pub(super) fn stage_batch(
-        &mut self,
-        binding: &KarPleBinding,
-        rows: &[[u64; 16]],
-    ) -> Result<KarPleStaged> {
-        if self.failed {
-            return Err(Error::CudaExecution);
-        }
-        if !binding.matches(&self.binding)
-            || &self.archive != binding.archive_digest()
-            || &self.profile != binding.profile_digest()
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        if rows.is_empty() || rows.iter().flatten().any(|r| *r >= PLE_ROWS) {
-            return Err(Error::InvalidDimension);
-        }
-        let stamp = self.age.checked_add(1).ok_or(Error::Overflow)?;
-        let Lookup {
-            mut slots,
-            miss_rows,
-            pending,
-        } = lookup_rows(&mut self.entries, rows, stamp)?;
-        let packets = if miss_rows.is_empty() {
-            Vec::new()
-        } else {
-            self.ahead.collect();
-            // the rows the read-ahead already holds come from it; the others are read now, as before
-            let mut packets = Vec::<Option<KarRowPacket>>::new();
-            packets
-                .try_reserve_exact(miss_rows.len())
-                .map_err(|_| Error::InputAllocation)?;
-            let mut rest_at = Vec::<usize>::new();
-            let mut rest_rows = Vec::<u64>::new();
-            let mut from_ahead = Vec::<(usize, u64)>::new();
-            for (at, row) in miss_rows.iter().enumerate() {
-                match self.ahead.ready.remove(row) {
-                    Some(packet) => {
-                        from_ahead.push((at, *row));
-                        packets.push(Some(packet));
-                    }
-                    None => {
-                        packets.push(None);
-                        rest_at.push(at);
-                        rest_rows.push(*row);
-                    }
-                }
-            }
-            if !rest_rows.is_empty() {
-                let read = binding
-                    .read_rows_batch(&rest_rows)
-                    .map_err(super::input::binding_error)?;
-                if read.len() != rest_rows.len() {
-                    return Err(Error::InvalidDimension);
-                }
-                for (at, packet) in rest_at.into_iter().zip(read) {
-                    packets[at] = Some(packet);
-                }
-            }
-            // LELEKA_PLE_AHEAD_VERIFY=1: every packet taken from the read-ahead is compared with a direct read of its row
-            if !from_ahead.is_empty() && std::env::var("LELEKA_PLE_AHEAD_VERIFY").is_ok_and(|v| v == "1") {
-                let rows: Vec<u64> = from_ahead.iter().map(|(_, row)| *row).collect();
-                let direct = binding
-                    .read_rows_batch(&rows)
-                    .map_err(super::input::binding_error)?;
-                for ((at, row), direct) in from_ahead.iter().zip(&direct) {
-                    let held = packets[*at].as_ref().ok_or(Error::InvalidDimension)?;
-                    if held.payload() != direct.payload() || held.partition() != direct.partition() {
-                        eprintln!("leleka-ple-ahead: MISMATCH row {row}");
-                        return Err(Error::IdentityMismatch);
-                    }
-                }
-                eprintln!("leleka-ple-ahead: {} of {} missed rows came from the read-ahead, all equal to a direct read", from_ahead.len(), miss_rows.len());
-            }
-            packets
-                .into_iter()
-                .collect::<Option<Vec<_>>>()
-                .ok_or(Error::InvalidDimension)?
-        };
-        let misses = miss_rows.len();
-        let (miss_slot, victims, next_slot) =
-            assign_slots(&self.entries, self.next_slot, SLOTS, stamp, misses)?;
-        for (at, miss) in pending {
-            slots[at as usize] = miss_slot[miss as usize];
-        }
-        let mut updates = Vec::new();
-        updates
-            .try_reserve_exact(misses * 56)
-            .map_err(|_| Error::InputAllocation)?;
-        let mut inserts = Vec::new();
-        inserts
-            .try_reserve_exact(misses)
-            .map_err(|_| Error::InputAllocation)?;
-        for (i, packet) in packets.iter().enumerate() {
-            updates.extend_from_slice(&miss_slot[i].to_le_bytes());
-            updates.extend_from_slice(packet.payload());
-            updates.extend_from_slice(&packet.partition().to_le_bytes());
-            inserts.push((miss_rows[i], miss_slot[i], victims[i]));
-        }
-        Ok(KarPleStaged {
-            updates,
-            slots,
-            inserts,
-            next_slot,
-            stamp,
-        })
-    }
-    /// Start reading, on a thread of its own, the packets of the PLE `rows` (the sixteen rows of each token of the
-    /// chunk after the one being computed) that neither the device cache nor an earlier read-ahead holds. Call it
-    /// after `commit` of the current chunk. The result is used by the next `stage_batch`; nothing here can fail a request.
-    pub(super) fn read_ahead(&mut self, binding: &KarPleBinding, rows: &[u64]) {
-        if self.failed || rows.is_empty() || !ahead_enabled() {
-            return;
-        }
-        self.ahead.collect();
-        if self.ahead.ready.len() > AHEAD_KEEP {
-            self.ahead.ready.clear();
-        }
-        if self.ahead.reader.is_none() && !self.ahead.reader_failed {
-            match binding.row_reader() {
-                Ok(reader) => self.ahead.reader = Some(Arc::new(reader)),
-                Err(_) => self.ahead.reader_failed = true,
-            }
-        }
-        let Some(reader) = self.ahead.reader.clone() else { return };
-        let mut seen = RowMap::<()>::default();
-        let mut wanted = Vec::<u64>::new();
-        for &row in rows {
-            if row >= PLE_ROWS || self.entries.contains_key(&row) || self.ahead.ready.contains_key(&row) {
-                continue;
-            }
-            if seen.insert(row, ()).is_none() {
-                wanted.push(row);
-            }
-        }
-        if wanted.is_empty() {
-            return;
-        }
-        let spawned = std::thread::Builder::new().name("ple-ahead".into()).spawn(move || {
-            match reader.read_rows(&wanted, AHEAD_THREADS) {
-                Ok(packets) if packets.len() == wanted.len() => wanted.into_iter().zip(packets).collect(),
-                _ => Vec::new(),
-            }
-        });
-        if let Ok(handle) = spawned {
-            self.ahead.pending = Some(handle);
-        }
-    }
-    /// Publish the mapping of a chunk the device decoded and found finite.
-    pub(super) fn commit(&mut self, staged: KarPleStaged) {
-        for (_, _, victim) in &staged.inserts {
-            if let Some(victim) = victim {
-                self.entries.remove(victim);
-            }
-        }
-        for (row, slot, _) in staged.inserts {
-            self.entries.insert(row, slot, staged.stamp);
-        }
-        self.next_slot = staged.next_slot;
-        self.age = staged.stamp;
-    }
-    pub(super) fn gather(
-        &mut self,
-        binding: &KarPleBinding,
-        rows: &[u64; 16],
-    ) -> Result<Box<[f32]>> {
-        if self.failed {
-            return Err(Error::CudaExecution);
-        }
-        if !binding.matches(&self.binding)
-            || &self.archive != binding.archive_digest()
-            || &self.profile != binding.profile_digest()
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let final_age = self.age.checked_add(16).ok_or(Error::Overflow)?;
-        // Read/validate every packet before any cache/device mutation. The FD stays in model_binding.
-        if rows.iter().any(|r| *r >= PLE_ROWS) {
-            return Err(Error::InvalidDimension);
-        }
-        let packets = if rows.iter().any(|r| !self.entries.contains_key(r)) {
-            let _p = super::original_serve_profile::span("ple.read_rows");
-            Some(
-                binding
-                    .read_rows(rows)
-                    .map_err(super::input::binding_error)?,
-            )
-        } else {
-            None
-        };
-        let GatherPlan {
-            misses: planned,
-            selected,
-            next_slot,
-        } = plan_gather(&self.entries, self.next_slot, SLOTS, rows)?;
-        let mut misses = Vec::<Miss>::new();
-        misses
-            .try_reserve_exact(planned.len())
-            .map_err(|_| Error::InputAllocation)?;
-        for p in &planned {
-            let packet = &packets.as_ref().expect("missing rows require packets")[p.at];
-            misses.push(Miss {
-                row: p.row,
-                slot: p.slot,
-                victim: p.victim,
-                payload: *packet.payload(),
-                part: packet.partition(),
-            });
-        }
-        let growth = misses.iter().filter(|m| m.victim.is_none()).count();
-        self.entries
-            .try_reserve(growth)
-            .map_err(|_| Error::InputAllocation)?;
-        let mut updates = Vec::new();
-        updates
-            .try_reserve_exact(misses.len() * 56)
-            .map_err(|_| Error::InputAllocation)?;
-        for m in &misses {
-            updates.extend_from_slice(&m.slot.to_le_bytes());
-            updates.extend_from_slice(&m.payload);
-            updates.extend_from_slice(&m.part.to_le_bytes());
-        }
-        let mut slot_bytes = [0u8; 64];
-        for (i, slot) in selected.iter().enumerate() {
-            slot_bytes[i * 4..i * 4 + 4].copy_from_slice(&slot.to_le_bytes());
-        }
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(OUTPUT_BYTES)
-            .map_err(|_| Error::InputAllocation)?;
-        output.resize(OUTPUT_BYTES, 0);
-        let mut values = Vec::new();
-        values
-            .try_reserve_exact(2560)
-            .map_err(|_| Error::InputAllocation)?;
-        // From the first mutating operation onward, any failure permanently invalidates
-        // this cache, including a partial scatter; no stale success mapping is reusable.
-        let _device_span = super::original_serve_profile::span("ple.device");
-        let completed = (|| {
-            if !updates.is_empty() {
-                let device = self
-                    .scratch
-                    .get_mut(misses.len() - 1)
-                    .filter(|b| b.len() == updates.len())
-                    .ok_or(Error::CudaExecution)?;
-                device
-                    .copy_from(&updates)
-                    .map_err(|_| Error::CudaExecution)?;
-                self.context
-                    .kar_ple_scatter(&mut self.cache, device, misses.len() as u32)
-                    .map_err(|_| Error::CudaExecution)?;
-            }
-            self.slots
-                .copy_from(&slot_bytes)
-                .map_err(|_| Error::CudaExecution)?;
-            self.context
-                .kar_ple_decode(&self.cache, &self.slots, &self.books, &mut self.output)
-                .map_err(|_| Error::CudaExecution)?;
-            self.output
-                .copy_to(&mut output)
-                .map_err(|_| Error::CudaExecution)?;
-            for word in output.as_chunks::<4>().0 {
-                let v = f32::from_le_bytes(*word);
-                if !v.is_finite() {
-                    return Err(Error::NonFinite);
-                }
-                values.push(v);
-            }
-            Ok(())
-        })();
-        if let Err(error) = completed {
-            self.failed = true;
-            return Err(error);
-        }
-        publish_gather(&mut self.entries, &planned, rows, self.age);
-        self.next_slot = next_slot;
-        self.age = final_age;
-        Ok(values.into_boxed_slice())
-    }
 }
 
 /// Row-level parity probe against the Original's `strata_next_kar_ple_probe`
@@ -841,7 +214,6 @@ mod row_parity_probe {
         println!("batch read equals the 16-row reads for {} rows", rows.len());
     }
 }
-
 
 #[cfg(test)]
 mod slot_tests {
@@ -1340,3 +712,19 @@ mod lru_tests {
         println!("per missed row: old scan {scan:?}, recency queue {queue:?} (full cache of {capacity} rows)");
     }
 }
+
+mod scratch_bytes_fn;
+#[allow(unused_imports)]
+use scratch_bytes_fn::scratch_bytes;
+#[allow(unused_imports)]
+use scratch_bytes_fn::lookup_rows;
+#[allow(unused_imports)]
+use scratch_bytes_fn::assign_slots;
+#[allow(unused_imports)]
+use scratch_bytes_fn::plan_gather;
+mod publish_gather_fn;
+#[allow(unused_imports)]
+use publish_gather_fn::publish_gather;
+#[allow(unused_imports)]
+use publish_gather_fn::ahead_enabled;
+mod impl_karplecache;
