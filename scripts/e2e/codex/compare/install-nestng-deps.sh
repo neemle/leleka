@@ -23,7 +23,12 @@ chmod -R a-w "$NM/backend" "$NM/frontend"
 # ---- the Codex sandbox on the bare seed: the same policy as the cells (workspace-write, no network), the same environment
 S=$CMP/_active/sbx-$(date -u +%Y%m%dT%H%M%S); mkdir -p "$S/ws" "$S/home"
 cp -r "$SEED/backend" "$SEED/frontend" "$S/ws/"
-cp -al "$NM/backend/node_modules" "$S/ws/backend/node_modules"; cp -al "$NM/frontend/node_modules" "$S/ws/frontend/node_modules"
+# hard-link farm exactly as the runner does it (cp -al would copy the read-only directory modes and then fail to fill them)
+python3 -I -c "
+import sys; sys.path.insert(0, '$CMP/delta')
+import cell
+for d in ('backend', 'frontend'):
+    cell.link_tree('$NM/' + d + '/node_modules', '$S/ws/' + d + '/node_modules')"
 sed 's|@MODEL@|qwen-local|;s|@BASE_URL@|http://127.0.0.1:1|;s|@EFFORT@|medium|' "$CMP/config.toml.tmpl" > "$S/home/config.toml"
 cd "$S/ws"
 rc=0
