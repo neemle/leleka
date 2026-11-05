@@ -5,7 +5,7 @@
 #   CMP_ARM=ours     HOLDER JOB (inherits the sealed KAR memfd): the release package, `leleka up --foreground --kar-fd`, shipped configuration (KAR PLE, prefix cache auto / tail reply).
 #   CMP_ARM=vanilla  holder-free window payload (started by cmp_window.sh): vanilla Strata 0.2.6 launcher, shipped defaults (route tail skip and CPU prefill share ON).
 #                    CMP_VANILLA_LOSSY=0 turns both lossy defaults off (variant VANL instead of VAN).
-#   CMP_TASKS ("ttt nestng-crm")  CMP_REPS ("1")  CMP_WALL (cell wall limit s, default 3000)  CMP_ROUNDS (round cap, default 150)  CMP_RUN (default $CMP/runs/main)
+#   CMP_TASKS ("ttt nestng-crm")  CMP_OPTIONAL (tasks dropped, with a note, when not ready)  CMP_REPS ("1")  CMP_WALL (cell wall limit s, default 3000)  CMP_ROUNDS (round cap, default 150)  CMP_RUN (default $CMP/runs/main)
 #   CMP_TARBALL (ours; default the final release package)
 # Cells: cell.py of the codex-lossy-delta study (logging proxy, temperature 0 injected for BOTH arms, real Codex CLI, task acceptance); no AGENTS.md pad: the sessions are what a
 # user gets. Output: $RUN/<VARIANT>/<task>-r<rep>/ (cell.json, proxy/, acceptance.log ...), $RUN/<VARIANT>/stack-r<rep>/. Variants: LEL = Leleka, VAN = vanilla shipped, VANL = vanilla lossless.
@@ -35,10 +35,21 @@ note() { echo "[$(date -u +%FT%TZ)] [DEV codex-compare] $*" >>/data/leleka-e2e/d
 # ---- guards ---------------------------------------------------------------------------------------------------------------------------------
 ( cd "$CMP" && sha256sum --quiet -c INSTALL.sha256 ) || { echo "installed tools differ from INSTALL.sha256"; exit 3; }
 python3 -I "$CMP/delta/taskfile.py" check "$TASKS_ROOT" >"$RUN/tasks-check-$VAR-r$BLK.txt" 2>&1 || { echo "task files differ from their manifest"; cat "$RUN/tasks-check-$VAR-r$BLK.txt"; exit 3; }
-for t in $TASKS smoke-mini; do [ -f "$TASKS_ROOT/$t/task.md" ] || { echo "task $t is not installed in $TASKS_ROOT"; exit 3; }; done
+# a task listed in CMP_OPTIONAL that is not ready (not installed, or the Node toolchain not proven in the Codex sandbox) is DROPPED with a loud note instead of refusing the block
+nestng_ready() { [ -f "$TASKS_ROOT/nestng-crm/task.md" ] && [ -f "$CMP/toolchain/NESTNG_OK" ] && [ -d "$NM/backend/node_modules" ] && [ -d "$NM/frontend/node_modules" ]; }
+KEEP=""
+for t in $TASKS; do
+  if [ "$t" = nestng-crm ] && ! nestng_ready; then
+    case " ${CMP_OPTIONAL:-} " in *" $t "*) log "TASK DROPPED: $t is not ready (toolchain/NESTNG_OK missing)"; note "codex-compare block $VAR reps [$REPS]: task $t DROPPED (not ready); queue it again later"; continue;; esac
+    echo "task $t is not ready (toolchain/NESTNG_OK, shared node_modules)"; exit 3
+  fi
+  [ -f "$TASKS_ROOT/$t/task.md" ] || { echo "task $t is not installed in $TASKS_ROOT"; exit 3; }
+  KEEP="$KEEP $t"
+done
+TASKS=${KEEP# }
+[ -f "$TASKS_ROOT/smoke-mini/task.md" ] || { echo "task smoke-mini is not installed"; exit 3; }
 [ -x "$CODEX" ] || { echo "no codex binary"; exit 3; }
 [ -n "$NODE_BIN" ] && [ -x "$NODE_BIN/node" ] || { echo "no node toolchain under $CMP/toolchain"; exit 3; }
-case " $TASKS " in *" nestng-crm "*) for d in backend frontend; do [ -d "$NM/$d" ] || { echo "no shared node_modules $NM/$d"; exit 3; }; done;; esac
 STANDALONE=0; FD=${LELEKA_STRA169_KAR_FD:-}
 if [ "$ARM" = ours ]; then
   readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "ours needs the holder's sealed memfd"; exit 3; }
@@ -87,7 +98,7 @@ run_cells() {  # $1 upstream url, $2 upstream model, $3 engine log, $4 api key (
     for task in $list; do
       CELL=$RUN/$VAR/$task-r$rep; [ "$task" = smoke-mini ] && CELL=$RUN/$VAR/smoke-mini-r$((100 + rep))
       [ -f "$CELL/cell.json" ] && { log "cell $CELL already done: skipped"; continue; }
-      link=""; [ "$task" = nestng-crm ] && link="--link-tree backend/node_modules=$NM/backend --link-tree frontend/node_modules=$NM/frontend"
+      link=""; [ "$task" = nestng-crm ] && link="--link-tree backend/node_modules=$NM/backend/node_modules --link-tree frontend/node_modules=$NM/frontend/node_modules"
       t1=$(date +%s)
       E2E_API_KEY=${key:-none} CLD_CODEX=$CODEX timeout $((WALL + 900)) python3 -I "$CELLPY" --cell-dir "$CELL" --variant "$VAR" --task "$task" --rep "$([ "$task" = smoke-mini ] && echo $((100 + rep)) || echo $rep)" \
         --tasks-root "$TASKS_ROOT" --upstream "$url" --upstream-model "$model" --codex-bin "$CODEX" --wall-limit "$WALL" --max-rounds "$ROUNDS" \
