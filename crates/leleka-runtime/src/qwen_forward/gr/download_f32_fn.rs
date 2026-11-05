@@ -25,7 +25,8 @@ pub(super) fn download_f32(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Bo
     validate_values(&values, count)?;
     Ok(values.into_boxed_slice())
 }
-pub(super) fn driver_error(error: DriverError) -> Error {if crate::bringup_trace_enabled()||std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
+pub(super) fn driver_error(error: DriverError) -> Error {
+    if crate::driver_errors_traced(){eprintln!("driver error: {error:?}");}
     #[cfg(test)]
     eprintln!("PUBLIC CUDA raw adapter=gr error={error:?}");
     match error {

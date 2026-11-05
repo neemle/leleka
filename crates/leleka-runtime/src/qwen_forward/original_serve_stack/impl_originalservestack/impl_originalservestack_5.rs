@@ -74,7 +74,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         if max_rows > 0 {
             let rows = original_serve_seed::summarize(counts, &[]).rows;
             if rows > max_rows as u64 {
-                if std::env::var_os("LELEKA_SEED_TRACE").is_some() {
+                if crate::settings::process().diagnostics.seed_trace {
                     eprintln!("DBG seed: skipped, the prompt routed {rows} rows (cap {max_rows})");
                 }
                 return Ok(());
@@ -87,14 +87,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         report.plan_ms = planned.as_secs_f64() * 1e3;
         report.queue_ms = (started.elapsed() - planned).as_secs_f64() * 1e3;
         self.residency.add_usage(counts, usage);
-        if std::env::var_os("LELEKA_SEED_TRACE").is_some() {
+        if crate::settings::process().diagnostics.seed_trace {
             eprintln!(
                 "DBG seed: prompt rows {} routed -> {} swaps (gain {:.0}, most in one layer {}), plan {:.2} ms, queue {:.2} ms",
                 report.rows, report.planned, report.gain, report.max_layer_swaps, report.plan_ms, report.queue_ms
             );
         }
         self.seed_report = Some(report);
-        if std::env::var_os("LELEKA_SEED_TRACE").is_some() {
+        if crate::settings::process().diagnostics.seed_trace {
             self.seed_counts = Some(counts.to_vec());
         }
         Ok(())

@@ -6,6 +6,7 @@
 //! read the captured namespace through [`Settings::env`] where they always did. Every field keeps the default, the
 //! spelling and the fallback of the call site it replaced; the tests of each topic pin them with a `MapEnv`.
 mod decode;
+mod diagnostics;
 mod kv;
 mod memory;
 mod parse;
@@ -17,6 +18,8 @@ mod capture_tests;
 #[cfg(test)]
 mod decode_tests;
 #[cfg(test)]
+mod diagnostics_tests;
+#[cfg(test)]
 mod kv_tests;
 #[cfg(test)]
 mod memory_tests;
@@ -26,6 +29,7 @@ mod serve_tests;
 #[cfg(test)]
 pub(crate) use decode::DRAFT_AFTER_COMMIT_ON;
 pub(crate) use decode::DecodeSettings;
+pub(crate) use diagnostics::DiagnosticsSettings;
 pub(crate) use kv::KvSettings;
 #[cfg(test)]
 pub(crate) use kv::{FOOTPRINT_LEGACY_ON, PROMPT_EMBED_ALIAS_ON};
@@ -46,6 +50,7 @@ pub(crate) struct Settings {
     pub(crate) decode: DecodeSettings,
     pub(crate) memory: MemorySettings,
     pub(crate) kv: KvSettings,
+    pub(crate) diagnostics: DiagnosticsSettings,
 }
 
 impl Settings {
@@ -57,6 +62,7 @@ impl Settings {
             decode: DecodeSettings::from_source(&env),
             memory: MemorySettings::from_source(&env),
             kv: KvSettings::from_source(&env),
+            diagnostics: DiagnosticsSettings::from_source(&env),
             env,
         }
     }

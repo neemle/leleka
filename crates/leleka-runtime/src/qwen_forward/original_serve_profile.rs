@@ -8,8 +8,7 @@ use std::time::Instant;
 
 /// `LELEKA_SERVE_PROFILE` set to anything but `0`, read once.
 pub(crate) fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_SERVE_PROFILE").is_ok_and(|v| !v.is_empty() && v != "0"))
+    crate::settings::process().diagnostics.serve_profile
 }
 
 thread_local! {
