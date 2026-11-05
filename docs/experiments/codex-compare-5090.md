@@ -50,3 +50,5 @@ lossy-delta study measured the run-to-run CV of rounds; see `codex-lossy-delta.m
 Test tooling only, never in serving. Server work folder `/data/leleka-e2e/codex-compare/` (tasks, delta, tools read-only with `INSTALL.sha256`; `toolchain/` Node.js with the tarball sha256 in the notes; `nm/` shared dependencies; `runs/main/`).
 Every run is a GPU-queue stub; jobs append to `decode/notes.md`. Nothing is claimed as a performance improvement from this study: it compares products on two workloads, and a faster or slower arm
 is reported with its quality and its iteration count beside it (AGENTS.md rule on A/B claims).
+
+Results: [codex-compare-5090-results.md](codex-compare-5090-results.md).
