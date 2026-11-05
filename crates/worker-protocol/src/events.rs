@@ -30,6 +30,13 @@ pub enum Finish {
 }
 
 impl Finish {
+    /// The finish named by a `DONE` line word; the inverse of [`Finish::word`].
+    pub fn from_word(word: &str) -> Option<Self> {
+        [Self::Stop, Self::Length, Self::Cancel]
+            .into_iter()
+            .find(|finish| finish.word() == word)
+    }
+
     /// The word the `DONE` line carries.
     pub fn word(self) -> &'static str {
         match self {
@@ -101,12 +108,8 @@ fn parse_done(rest: &str) -> Result<Done, String> {
             Ok(None)
         }
     };
-    let finish = match fields[4] {
-        "stop" => Finish::Stop,
-        "length" => Finish::Length,
-        "cancel" => Finish::Cancel,
-        other => return Err(format!("unknown DONE finish: {other}")),
-    };
+    let finish = Finish::from_word(fields[4])
+        .ok_or_else(|| format!("unknown DONE finish: {}", fields[4]))?;
     let done = Done {
         generated: count(0)?,
         prompt_tokens: count(1)?,
@@ -135,6 +138,15 @@ fn parse_done(rest: &str) -> Result<Done, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_finish_word_round_trips_and_an_unknown_one_is_refused() {
+        for finish in [Finish::Stop, Finish::Length, Finish::Cancel] {
+            assert_eq!(Finish::from_word(finish.word()), Some(finish));
+        }
+        assert_eq!(Finish::from_word("stopped"), None);
+        assert!(parse_line("DONE 1 2 1.0 3.0 stopped").is_err());
+    }
 
     #[test]
     fn parses_current_and_older_done_lines() {
