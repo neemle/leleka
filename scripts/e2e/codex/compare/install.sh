@@ -27,7 +27,7 @@ REMOTE
 STAGE=$R/_stage
 tar -C "$CODEX_DIR" --exclude=__pycache__ --exclude='reference' --exclude='selftest.py' -cf - tasks | ssh rnr5090 "tar -xf - -C $STAGE/tasks --strip-components=1"
 tar -C "$CODEX_DIR" --exclude=__pycache__ -cf - delta | ssh rnr5090 "tar -xf - -C $STAGE/delta --strip-components=1"
-tar -C "$HERE" --exclude=__pycache__ -cf - cmp_codex_job.sh cmp_window.sh cmp_report.py install-node.sh install-nestng-deps.sh | ssh rnr5090 "tar -xf - -C $STAGE/tools"
+tar -C "$HERE" --exclude=__pycache__ -cf - cmp_codex_job.sh cmp_window.sh cmp_report.py install-node.sh install-nestng-deps.sh gen_stubs.sh | ssh rnr5090 "tar -xf - -C $STAGE/tools"
 scp -q "$CODEX_DIR/config.toml.tmpl" "rnr5090:$STAGE/config.toml.tmpl"
 ssh rnr5090 bash -s "$R" <<'REMOTE'
 set -euo pipefail
