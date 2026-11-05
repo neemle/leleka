@@ -1138,18 +1138,20 @@ fn serve_load(
     let experimental_plan = experimental_modes::plan(&config.experimental)
         .and_then(|plan| experimental_modes::ensure_consumed(&plan).map(|()| plan))
         .map_err(|e| load_failure(LoadPhase::Config, experimental_error(e)))?;
+    // EXPERIMENTAL (LELEKA_ORIGINAL_SERVE_GGUF_PLE=1, profile rtx5090-32g-gguf-ple): the native-PLE MTP load is a valid Original-serve load, only with no KAR source configured
+    let gguf_ple_load = matches!(&requested.inference_mode,
+            InferenceMode::ExperimentalMtp { profile_id } if profile_id == NATIVE_MTP_PROFILE)
+        && std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1")
+        && config.kar_ple_source.is_none()
+        && config.kar_ple_inherited.is_none();
     if original.is_some()
         && (observer.is_some()
             || optimized.is_some()
             || config.kar_expert_source.is_some()
             || experimental_plan.is_some()
-            || !matches!(&requested.inference_mode,
-                InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE
-                    // EXPERIMENTAL (LELEKA_ORIGINAL_SERVE_GGUF_PLE=1, profile rtx5090-32g-gguf-ple): the native-PLE MTP load, only with no KAR source configured
-                    || (profile_id == NATIVE_MTP_PROFILE
-                        && std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1")
-                        && config.kar_ple_source.is_none()
-                        && config.kar_ple_inherited.is_none())))
+            || !(gguf_ple_load
+                || matches!(&requested.inference_mode,
+                    InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE)))
     {
         // booleans only (no model or request data): which of the gate's conditions refused the load
         {
@@ -1189,6 +1191,7 @@ fn serve_load(
         ));
     }
     if execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
+        && !gguf_ple_load
         && !matches!(&requested.inference_mode,
             InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE)
     {
