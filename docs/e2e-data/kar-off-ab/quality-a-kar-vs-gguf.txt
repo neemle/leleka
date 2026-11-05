@@ -1,0 +1,79 @@
+arms: {'kar.ship': 3000, 'kar.shipb': 3000, 'gguf.ship': 3000, 'gguf.shipb': 3000}
+
+FREE GREEDY REPLIES at each depth (the port's recorded reply of the capture against the Original's own free reply to the same prompt)
+  prompt 1 (45766 tokens): port reply 300 tokens, Original reply 300 tokens, first different token: 42
+  prompt 2 (95706 tokens): port reply 300 tokens, Original reply 300 tokens, first different token: 0
+  prompt 3 (151643 tokens): port reply 300 tokens, Original reply 300 tokens, first different token: 23
+  prompt 4 (197915 tokens): port reply 300 tokens, Original reply 300 tokens, first different token: 27
+  prompt 5 (242849 tokens): port reply 300 tokens, Original reply 300 tokens, first different token: 35
+
+kar.ship:kar.shipb
+  pooled  n  3000  d_top1 p50 0.0007 p99 0.146 max 0.297  dmax16 p99 1.69 max 3.81  flips 45 (1.50%, max margin 0.35, decisive>=0.25: 3)  top5 0.968 top16 0.968  dNLL -0.0002+-0.0006 (|.| 0.0151) ppl ratio 1.0002
+    orig1    n   300  d_top1 p50 0.0039 p99 0.116 max 0.190  dmax16 p99 1.43 max 2.26  flips 7 (2.33%, max margin 0.16, decisive>=0.25: 0)  top5 0.965 top16 0.965  dNLL -0.0002+-0.0018 (|.| 0.0162) ppl ratio 1.0002
+    orig2    n   300  d_top1 p50 0.0000 p99 0.083 max 0.115  dmax16 p99 0.87 max 2.04  flips 1 (0.33%, max margin 0.07, decisive>=0.25: 0)  top5 0.984 top16 0.983  dNLL +0.0015+-0.0010 (|.| 0.0072) ppl ratio 0.9985
+    orig3    n   300  d_top1 p50 0.0006 p99 0.150 max 0.254  dmax16 p99 1.63 max 2.88  flips 4 (1.33%, max margin 0.13, decisive>=0.25: 0)  top5 0.963 top16 0.963  dNLL -0.0012+-0.0026 (|.| 0.0183) ppl ratio 1.0012
+    orig4    n   300  d_top1 p50 0.0039 p99 0.160 max 0.297  dmax16 p99 2.09 max 3.15  flips 8 (2.67%, max margin 0.32, decisive>=0.25: 1)  top5 0.959 top16 0.967  dNLL +0.0020+-0.0025 (|.| 0.0204) ppl ratio 0.9980
+    orig5    n   300  d_top1 p50 0.0044 p99 0.130 max 0.206  dmax16 p99 0.81 max 2.17  flips 4 (1.33%, max margin 0.11, decisive>=0.25: 0)  top5 0.971 top16 0.970  dNLL -0.0024+-0.0020 (|.| 0.0189) ppl ratio 1.0024
+    port1    n   300  d_top1 p50 0.0000 p99 0.000 max 0.000  dmax16 p99 0.00 max 0.00  flips 0 (0.00%, max margin 0.00, decisive>=0.25: 0)  top5 1.000 top16 1.000  dNLL +0.0000+-0.0000 (|.| 0.0000) ppl ratio 1.0000
+    port2    n   300  d_top1 p50 0.0044 p99 0.121 max 0.178  dmax16 p99 1.25 max 2.48  flips 4 (1.33%, max margin 0.15, decisive>=0.25: 0)  top5 0.973 top16 0.969  dNLL -0.0009+-0.0019 (|.| 0.0171) ppl ratio 1.0009
+    port3    n   300  d_top1 p50 0.0019 p99 0.189 max 0.251  dmax16 p99 1.42 max 2.71  flips 5 (1.67%, max margin 0.35, decisive>=0.25: 1)  top5 0.965 top16 0.961  dNLL -0.0032+-0.0026 (|.| 0.0199) ppl ratio 1.0033
+    port4    n   300  d_top1 p50 0.0001 p99 0.117 max 0.180  dmax16 p99 2.73 max 3.81  flips 5 (1.67%, max margin 0.28, decisive>=0.25: 1)  top5 0.928 top16 0.932  dNLL +0.0005+-0.0015 (|.| 0.0090) ppl ratio 0.9995
+    port5    n   300  d_top1 p50 0.0092 p99 0.159 max 0.217  dmax16 p99 1.02 max 2.02  flips 7 (2.33%, max margin 0.23, decisive>=0.25: 0)  top5 0.971 top16 0.966  dNLL +0.0014+-0.0027 (|.| 0.0242) ppl ratio 0.9986
+
+gguf.ship:gguf.shipb
+  pooled  n  3000  d_top1 p50 0.0023 p99 0.162 max 0.346  dmax16 p99 1.67 max 5.43  flips 56 (1.87%, max margin 0.45, decisive>=0.25: 5)  top5 0.967 top16 0.964  dNLL -0.0001+-0.0007 (|.| 0.0178) ppl ratio 1.0001
+    orig1    n   300  d_top1 p50 0.0058 p99 0.110 max 0.198  dmax16 p99 0.92 max 1.20  flips 8 (2.67%, max margin 0.18, decisive>=0.25: 0)  top5 0.971 top16 0.969  dNLL -0.0045+-0.0018 (|.| 0.0176) ppl ratio 1.0045
+    orig2    n   300  d_top1 p50 0.0000 p99 0.093 max 0.152  dmax16 p99 0.89 max 1.46  flips 3 (1.00%, max margin 0.12, decisive>=0.25: 0)  top5 0.981 top16 0.984  dNLL +0.0015+-0.0013 (|.| 0.0091) ppl ratio 0.9985
+    orig3    n   300  d_top1 p50 0.0005 p99 0.137 max 0.298  dmax16 p99 1.35 max 2.51  flips 6 (2.00%, max margin 0.21, decisive>=0.25: 0)  top5 0.971 top16 0.969  dNLL +0.0012+-0.0021 (|.| 0.0151) ppl ratio 0.9988
+    orig4    n   300  d_top1 p50 0.0074 p99 0.153 max 0.279  dmax16 p99 1.92 max 2.28  flips 4 (1.33%, max margin 0.18, decisive>=0.25: 0)  top5 0.962 top16 0.960  dNLL +0.0032+-0.0025 (|.| 0.0230) ppl ratio 0.9968
+    orig5    n   300  d_top1 p50 0.0042 p99 0.141 max 0.180  dmax16 p99 1.23 max 5.43  flips 2 (0.67%, max margin 0.19, decisive>=0.25: 0)  top5 0.977 top16 0.965  dNLL -0.0023+-0.0018 (|.| 0.0163) ppl ratio 1.0023
+    port1    n   300  d_top1 p50 0.0080 p99 0.109 max 0.173  dmax16 p99 0.69 max 1.60  flips 5 (1.67%, max margin 0.18, decisive>=0.25: 0)  top5 0.975 top16 0.974  dNLL +0.0001+-0.0017 (|.| 0.0174) ppl ratio 0.9999
+    port2    n   300  d_top1 p50 0.0028 p99 0.162 max 0.223  dmax16 p99 1.52 max 3.03  flips 8 (2.67%, max margin 0.31, decisive>=0.25: 1)  top5 0.973 top16 0.962  dNLL -0.0025+-0.0023 (|.| 0.0197) ppl ratio 1.0025
+    port3    n   300  d_top1 p50 0.0026 p99 0.262 max 0.346  dmax16 p99 1.78 max 2.33  flips 10 (3.33%, max margin 0.45, decisive>=0.25: 4)  top5 0.955 top16 0.957  dNLL +0.0038+-0.0040 (|.| 0.0279) ppl ratio 0.9962
+    port4    n   300  d_top1 p50 0.0001 p99 0.162 max 0.289  dmax16 p99 3.05 max 4.16  flips 5 (1.67%, max margin 0.07, decisive>=0.25: 0)  top5 0.936 top16 0.930  dNLL +0.0013+-0.0019 (|.| 0.0103) ppl ratio 0.9987
+    port5    n   300  d_top1 p50 0.0061 p99 0.149 max 0.315  dmax16 p99 0.98 max 1.54  flips 5 (1.67%, max margin 0.25, decisive>=0.25: 0)  top5 0.971 top16 0.970  dNLL -0.0026+-0.0024 (|.| 0.0218) ppl ratio 1.0026
+
+kar.ship:gguf.ship
+  pooled  n  3000  d_top1 p50 0.0097 p99 0.468 max 0.850  dmax16 p99 3.12 max 5.89  flips 128 (4.27%, max margin 1.29, decisive>=0.25: 44)  top5 0.919 top16 0.921  dNLL -0.0040+-0.0019 (|.| 0.0501) ppl ratio 1.0040
+    orig1    n   300  d_top1 p50 0.0103 p99 0.272 max 0.587  dmax16 p99 1.97 max 2.81  flips 13 (4.33%, max margin 0.54, decisive>=0.25: 2)  top5 0.941 top16 0.946  dNLL -0.0048+-0.0043 (|.| 0.0359) ppl ratio 1.0048
+    orig2    n   300  d_top1 p50 0.0095 p99 0.432 max 0.511  dmax16 p99 1.93 max 3.59  flips 17 (5.67%, max margin 0.79, decisive>=0.25: 5)  top5 0.935 top16 0.934  dNLL -0.0097+-0.0054 (|.| 0.0456) ppl ratio 1.0098
+    orig3    n   300  d_top1 p50 0.0033 p99 0.494 max 0.815  dmax16 p99 3.45 max 4.58  flips 17 (5.67%, max margin 1.29, decisive>=0.25: 10)  top5 0.917 top16 0.915  dNLL -0.0094+-0.0064 (|.| 0.0500) ppl ratio 1.0094
+    orig4    n   300  d_top1 p50 0.0169 p99 0.369 max 0.529  dmax16 p99 3.32 max 3.79  flips 9 (3.00%, max margin 0.41, decisive>=0.25: 3)  top5 0.914 top16 0.918  dNLL -0.0077+-0.0055 (|.| 0.0537) ppl ratio 1.0077
+    orig5    n   300  d_top1 p50 0.0182 p99 0.417 max 0.850  dmax16 p99 3.65 max 4.19  flips 10 (3.33%, max margin 0.57, decisive>=0.25: 3)  top5 0.915 top16 0.910  dNLL -0.0270+-0.0059 (|.| 0.0570) ppl ratio 1.0273
+    port1    n   300  d_top1 p50 0.0174 p99 0.246 max 0.620  dmax16 p99 1.76 max 2.36  flips 10 (3.33%, max margin 0.54, decisive>=0.25: 3)  top5 0.943 top16 0.940  dNLL +0.0134+-0.0048 (|.| 0.0426) ppl ratio 0.9867
+    port2    n   300  d_top1 p50 0.0092 p99 0.352 max 0.468  dmax16 p99 2.38 max 2.59  flips 9 (3.00%, max margin 0.34, decisive>=0.25: 2)  top5 0.941 top16 0.940  dNLL +0.0071+-0.0048 (|.| 0.0404) ppl ratio 0.9930
+    port3    n   300  d_top1 p50 0.0087 p99 0.481 max 0.662  dmax16 p99 3.16 max 4.64  flips 16 (5.33%, max margin 1.00, decisive>=0.25: 5)  top5 0.899 top16 0.906  dNLL +0.0133+-0.0082 (|.| 0.0634) ppl ratio 0.9868
+    port4    n   300  d_top1 p50 0.0001 p99 0.521 max 0.753  dmax16 p99 3.28 max 5.89  flips 10 (3.33%, max margin 0.51, decisive>=0.25: 4)  top5 0.881 top16 0.885  dNLL -0.0050+-0.0056 (|.| 0.0359) ppl ratio 1.0050
+    port5    n   300  d_top1 p50 0.0285 p99 0.538 max 0.703  dmax16 p99 3.11 max 4.19  flips 17 (5.67%, max margin 0.77, decisive>=0.25: 7)  top5 0.907 top16 0.912  dNLL -0.0099+-0.0082 (|.| 0.0764) ppl ratio 1.0100
+
+kar.ship:gguf.shipb
+  pooled  n  3000  d_top1 p50 0.0100 p99 0.481 max 0.992  dmax16 p99 3.13 max 5.19  flips 141 (4.70%, max margin 1.29, decisive>=0.25: 52)  top5 0.920 top16 0.920  dNLL -0.0041+-0.0019 (|.| 0.0502) ppl ratio 1.0041
+    orig1    n   300  d_top1 p50 0.0099 p99 0.267 max 0.599  dmax16 p99 2.22 max 2.59  flips 13 (4.33%, max margin 0.54, decisive>=0.25: 1)  top5 0.948 top16 0.946  dNLL -0.0093+-0.0042 (|.| 0.0339) ppl ratio 1.0093
+    orig2    n   300  d_top1 p50 0.0094 p99 0.415 max 0.511  dmax16 p99 2.10 max 3.59  flips 18 (6.00%, max margin 0.79, decisive>=0.25: 7)  top5 0.933 top16 0.935  dNLL -0.0082+-0.0055 (|.| 0.0462) ppl ratio 1.0083
+    orig3    n   300  d_top1 p50 0.0035 p99 0.376 max 0.726  dmax16 p99 3.43 max 4.60  flips 15 (5.00%, max margin 1.29, decisive>=0.25: 8)  top5 0.916 top16 0.914  dNLL -0.0082+-0.0060 (|.| 0.0467) ppl ratio 1.0082
+    orig4    n   300  d_top1 p50 0.0183 p99 0.359 max 0.529  dmax16 p99 3.20 max 3.77  flips 11 (3.67%, max margin 0.48, decisive>=0.25: 6)  top5 0.912 top16 0.916  dNLL -0.0045+-0.0056 (|.| 0.0550) ppl ratio 1.0045
+    orig5    n   300  d_top1 p50 0.0229 p99 0.490 max 0.851  dmax16 p99 3.73 max 5.19  flips 10 (3.33%, max margin 0.57, decisive>=0.25: 3)  top5 0.912 top16 0.909  dNLL -0.0293+-0.0060 (|.| 0.0590) ppl ratio 1.0297
+    port1    n   300  d_top1 p50 0.0187 p99 0.276 max 0.579  dmax16 p99 1.61 max 2.36  flips 12 (4.00%, max margin 0.54, decisive>=0.25: 4)  top5 0.950 top16 0.940  dNLL +0.0135+-0.0048 (|.| 0.0432) ppl ratio 0.9866
+    port2    n   300  d_top1 p50 0.0058 p99 0.335 max 0.505  dmax16 p99 2.16 max 3.15  flips 13 (4.33%, max margin 0.38, decisive>=0.25: 5)  top5 0.941 top16 0.940  dNLL +0.0045+-0.0048 (|.| 0.0389) ppl ratio 0.9955
+    port3    n   300  d_top1 p50 0.0081 p99 0.627 max 0.992  dmax16 p99 3.26 max 4.29  flips 20 (6.67%, max margin 1.00, decisive>=0.25: 7)  top5 0.899 top16 0.905  dNLL +0.0171+-0.0088 (|.| 0.0656) ppl ratio 0.9830
+    port4    n   300  d_top1 p50 0.0001 p99 0.529 max 0.560  dmax16 p99 2.98 max 3.96  flips 11 (3.67%, max margin 0.63, decisive>=0.25: 4)  top5 0.886 top16 0.888  dNLL -0.0038+-0.0056 (|.| 0.0350) ppl ratio 1.0038
+    port5    n   300  d_top1 p50 0.0317 p99 0.542 max 0.660  dmax16 p99 3.28 max 4.19  flips 18 (6.00%, max margin 0.77, decisive>=0.25: 7)  top5 0.902 top16 0.910  dNLL -0.0125+-0.0082 (|.| 0.0788) ppl ratio 1.0126
+
+kar.shipb:gguf.ship
+  pooled  n  3000  d_top1 p50 0.0090 p99 0.455 max 1.660  dmax16 p99 3.04 max 5.29  flips 126 (4.20%, max margin 1.29, decisive>=0.25: 40)  top5 0.919 top16 0.920  dNLL -0.0037+-0.0019 (|.| 0.0497) ppl ratio 1.0037
+    orig1    n   300  d_top1 p50 0.0106 p99 0.311 max 0.586  dmax16 p99 1.76 max 2.36  flips 12 (4.00%, max margin 0.54, decisive>=0.25: 3)  top5 0.939 top16 0.948  dNLL -0.0046+-0.0043 (|.| 0.0355) ppl ratio 1.0046
+    orig2    n   300  d_top1 p50 0.0121 p99 0.433 max 0.511  dmax16 p99 1.98 max 3.59  flips 18 (6.00%, max margin 0.79, decisive>=0.25: 5)  top5 0.935 top16 0.933  dNLL -0.0112+-0.0053 (|.| 0.0451) ppl ratio 1.0113
+    orig3    n   300  d_top1 p50 0.0033 p99 0.460 max 0.710  dmax16 p99 3.45 max 5.29  flips 16 (5.33%, max margin 1.29, decisive>=0.25: 4)  top5 0.919 top16 0.915  dNLL -0.0082+-0.0057 (|.| 0.0465) ppl ratio 1.0082
+    orig4    n   300  d_top1 p50 0.0162 p99 0.293 max 0.529  dmax16 p99 2.28 max 3.58  flips 13 (4.33%, max margin 0.38, decisive>=0.25: 3)  top5 0.913 top16 0.921  dNLL -0.0097+-0.0054 (|.| 0.0549) ppl ratio 1.0098
+    orig5    n   300  d_top1 p50 0.0190 p99 0.360 max 0.836  dmax16 p99 3.49 max 4.24  flips 9 (3.00%, max margin 0.65, decisive>=0.25: 3)  top5 0.915 top16 0.911  dNLL -0.0246+-0.0059 (|.| 0.0579) ppl ratio 1.0249
+    port1    n   300  d_top1 p50 0.0174 p99 0.246 max 0.620  dmax16 p99 1.76 max 2.36  flips 10 (3.33%, max margin 0.54, decisive>=0.25: 3)  top5 0.943 top16 0.940  dNLL +0.0134+-0.0048 (|.| 0.0426) ppl ratio 0.9867
+    port2    n   300  d_top1 p50 0.0064 p99 0.335 max 0.505  dmax16 p99 2.32 max 2.59  flips 9 (3.00%, max margin 0.33, decisive>=0.25: 4)  top5 0.943 top16 0.941  dNLL +0.0080+-0.0051 (|.| 0.0406) ppl ratio 0.9921
+    port3    n   300  d_top1 p50 0.0061 p99 0.592 max 0.680  dmax16 p99 3.20 max 4.41  flips 15 (5.00%, max margin 1.18, decisive>=0.25: 6)  top5 0.897 top16 0.905  dNLL +0.0165+-0.0078 (|.| 0.0612) ppl ratio 0.9836
+    port4    n   300  d_top1 p50 0.0001 p99 0.440 max 0.637  dmax16 p99 3.55 max 4.26  flips 7 (2.33%, max margin 0.57, decisive>=0.25: 2)  top5 0.875 top16 0.879  dNLL -0.0055+-0.0053 (|.| 0.0341) ppl ratio 1.0055
+    port5    n   300  d_top1 p50 0.0269 p99 0.512 max 1.660  dmax16 p99 3.13 max 4.19  flips 17 (5.67%, max margin 0.80, decisive>=0.25: 7)  top5 0.915 top16 0.910  dNLL -0.0114+-0.0087 (|.| 0.0784) ppl ratio 1.0114
+
+TOLERANCE (the Original's own envelope, largest over kar.ship:kar.shipb, gguf.ship:gguf.shipb):
+  {"d_top1_p99": 0.1616, "d_top1_max": 0.3459, "dmax16_p99": 1.6917, "flip_rate": 0.0187, "flip_margin_max": 0.4505, "dnll_abs_mean": 0.0178, "dnll_mean_abs": 0.0002, "top5_min": 0.9671, "top16_min": 0.9639}
+JUDGE kar.ship:gguf.ship: FAIL(d_top1_p99,d_top1_max,flip_rate,mean|dNLL|,top5_miss)   ratio to the Original's envelope (d_top1_max against 1.6x): d_top1_p99 2.90  d_top1_max 1.54  flip_rate 2.29  mean|dNLL| 2.81  top5_miss 2.45  mean_dNLL 1.04
+JUDGE kar.ship:gguf.shipb: FAIL(d_top1_p99,d_top1_max,flip_rate,mean|dNLL|,top5_miss)   ratio to the Original's envelope (d_top1_max against 1.6x): d_top1_p99 2.98  d_top1_max 1.79  flip_rate 2.52  mean|dNLL| 2.82  top5_miss 2.43  mean_dNLL 1.05
+JUDGE kar.shipb:gguf.ship: FAIL(d_top1_p99,d_top1_max,flip_rate,mean|dNLL|,top5_miss)   ratio to the Original's envelope (d_top1_max against 1.6x): d_top1_p99 2.81  d_top1_max 3.00  flip_rate 2.25  mean|dNLL| 2.79  top5_miss 2.45  mean_dNLL 0.98

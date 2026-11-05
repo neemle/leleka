@@ -1144,7 +1144,12 @@ fn serve_load(
             || config.kar_expert_source.is_some()
             || experimental_plan.is_some()
             || !matches!(&requested.inference_mode,
-                InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE))
+                InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE
+                    // EXPERIMENTAL (LELEKA_ORIGINAL_SERVE_GGUF_PLE=1, profile rtx5090-32g-gguf-ple): the native-PLE MTP load, only with no KAR source configured
+                    || (profile_id == NATIVE_MTP_PROFILE
+                        && std::env::var("LELEKA_ORIGINAL_SERVE_GGUF_PLE").is_ok_and(|v| v == "1")
+                        && config.kar_ple_source.is_none()
+                        && config.kar_ple_inherited.is_none())))
     {
         return Err(load_failure(
             LoadPhase::Selection,
