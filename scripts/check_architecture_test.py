@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Negative and positive proofs for scripts/check-architecture.py: each rule must fail on a synthetic violation.
+"""Negative and positive proofs for the architecture gate: each rule must fail on a synthetic violation.
 
 Usage: python3 scripts/check_architecture_test.py      (no cargo, no network)
 """
-import importlib.util
 import pathlib
+import sys
+import tempfile
 import unittest
 
-HERE = pathlib.Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("check_architecture", HERE / "check-architecture.py")
-ca = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ca)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from archcheck import baseline as bl  # noqa: E402
+from archcheck import measure, rules  # noqa: E402
 
 CONFIG = {
     "max_lines": 400,
@@ -19,8 +20,8 @@ CONFIG = {
     "forbidden_in_pure": ["tokio"],
     "layers": {"L0": ["api"], "L1": ["lib"], "L2": ["core"], "L3": ["adapter-a", "adapter-b"], "L4": ["host"]},
     "adapter_edges": [["adapter-b", "adapter-a"]],
-    "source_patterns": [],
 }
+EMPTY = {"violations": [], "oversize": {}, "source": {}}
 
 
 def pkg(name, normal=(), external=()):
@@ -38,118 +39,110 @@ def packages(**overrides):
 
 
 def run(pkgs, baseline=None, sizes=None, counts=None):
-    baseline = baseline or {"violations": [], "oversize": {}, "source": {}}
-    return ca.evaluate(pkgs, CONFIG, baseline, sizes or {}, counts or {})
+    return rules.evaluate(pkgs, CONFIG, baseline or EMPTY, sizes or {}, counts or {})
 
 
-class Rules(unittest.TestCase):
+def base(violations=(), oversize=None, source=None):
+    return {"violations": list(violations), "oversize": oversize or {}, "source": source or {}}
+
+
+class GraphRules(unittest.TestCase):
     def test_clean_graph_passes(self):
-        errors, debt, stale, _ = run(packages())
-        self.assertEqual((errors, debt, stale), ([], [], []))
+        found = run(packages())
+        self.assertEqual((found.errors, found.debt, found.stale), ([], [], []))
 
     def test_upward_edge_fails(self):
-        errors, _, _, v = run(packages(**{"core": pkg("core", ["host"])}))
-        self.assertIn("layer-up core -> host", v)
-        self.assertEqual(len(errors), 1)
+        found = run(packages(core=pkg("core", ["host"])))
+        self.assertIn("layer-up core -> host", found.violations)
+        self.assertEqual(len(found.errors), 1)
 
     def test_core_may_not_depend_on_an_adapter(self):
-        errors, _, _, _ = run(packages(**{"core": pkg("core", ["adapter-a"])}))
-        self.assertTrue(any("core (L2) depends on adapter-a (L3)" in e for e in errors))
+        found = run(packages(core=pkg("core", ["adapter-a"])))
+        self.assertTrue(any("core (L2) depends on adapter-a (L3)" in e for e in found.errors))
 
     def test_sideways_adapter_edge_fails_unless_listed(self):
-        errors, _, _, v = run(packages(**{"adapter-a": pkg("adapter-a", ["adapter-b"])}))
-        self.assertIn("adapter-sideways adapter-a -> adapter-b", v)
-        self.assertEqual(len(errors), 1)
-
-    def test_listed_sideways_edge_passes(self):
-        self.assertEqual(run(packages())[0], [])
+        found = run(packages(**{"adapter-a": pkg("adapter-a", ["adapter-b"])}))
+        self.assertIn("adapter-sideways adapter-a -> adapter-b", found.violations)
+        self.assertEqual(run(packages()).errors, [])
 
     def test_unassigned_package_fails(self):
-        errors, _, _, _ = run(packages(extra=pkg("extra")))
-        self.assertTrue(any("extra has no layer" in e for e in errors))
+        found = run(packages(extra=pkg("extra")))
+        self.assertTrue(any("extra has no layer" in e for e in found.errors))
 
-    def test_pure_crate_with_forbidden_dependency_fails(self):
-        errors, _, _, v = run(packages(lib=pkg("lib", ["api"], ["tokio"])))
-        self.assertIn("forbidden-dep lib tokio", v)
-        self.assertEqual(len(errors), 1)
+    def test_pure_crate_with_forbidden_dependency_fails_but_an_adapter_may_use_it(self):
+        found = run(packages(lib=pkg("lib", ["api"], ["tokio"])))
+        self.assertIn("forbidden-dep lib tokio", found.violations)
+        self.assertEqual(run(packages(**{"adapter-a": pkg("adapter-a", ["core"], ["tokio"])})).errors, [])
 
-    def test_adapter_may_use_forbidden_dependency(self):
-        errors, _, _, _ = run(packages(**{"adapter-a": pkg("adapter-a", ["core"], ["tokio"])}))
-        self.assertEqual(errors, [])
+    def test_baselined_violation_is_debt_and_a_fixed_one_is_stale(self):
+        known = base(violations=["layer-up core -> host"])
+        found = run(packages(core=pkg("core", ["host"])), known)
+        self.assertEqual((found.errors, found.debt), ([], ["layer-up core -> host"]))
+        self.assertEqual(len(run(packages(), known).stale), 1)
 
-    def test_baselined_violation_is_debt_not_error(self):
-        baseline = {"violations": ["layer-up core -> host"], "oversize": {}, "source": {}}
-        errors, debt, _, _ = run(packages(**{"core": pkg("core", ["host"])}), baseline)
-        self.assertEqual(errors, [])
-        self.assertEqual(debt, ["layer-up core -> host"])
 
-    def test_fixed_violation_is_reported_stale(self):
-        baseline = {"violations": ["layer-up core -> host"], "oversize": {}, "source": {}}
-        errors, _, stale, _ = run(packages(), baseline)
-        self.assertEqual(errors, [])
-        self.assertEqual(len(stale), 1)
+class SizeAndRatchetRules(unittest.TestCase):
+    def test_new_large_file_fails_and_a_file_at_the_limit_passes(self):
+        self.assertEqual(len(run(packages(), sizes={"big.rs": 401}).errors), 1)
+        self.assertEqual(run(packages(), sizes={"ok.rs": 400}).errors, [])
 
-    def test_new_large_file_fails(self):
-        errors, _, _, _ = run(packages(), sizes={"crates/x/src/big.rs": 401})
-        self.assertEqual(len(errors), 1)
-
-    def test_file_at_the_limit_passes(self):
-        self.assertEqual(run(packages(), sizes={"a.rs": 400})[0], [])
-
-    def test_baselined_large_file_may_not_grow(self):
-        baseline = {"violations": [], "oversize": {"big.rs": 900}, "source": {}}
-        self.assertEqual(run(packages(), baseline, {"big.rs": 900})[0], [])
-        self.assertEqual(len(run(packages(), baseline, {"big.rs": 901})[0]), 1)
-
-    def test_shrunk_large_file_is_stale(self):
-        baseline = {"violations": [], "oversize": {"big.rs": 900}, "source": {}}
-        errors, _, stale, _ = run(packages(), baseline, {"big.rs": 700})
-        self.assertEqual(errors, [])
-        self.assertEqual(len(stale), 1)
+    def test_baselined_large_file_may_not_grow_and_shrinking_is_stale(self):
+        known = base(oversize={"big.rs": 900})
+        self.assertEqual(run(packages(), known, {"big.rs": 900}).errors, [])
+        self.assertEqual(len(run(packages(), known, {"big.rs": 901}).errors), 1)
+        self.assertEqual(len(run(packages(), known, {"big.rs": 700}).stale), 1)
 
     def test_ratchet_may_only_fall(self):
-        baseline = {"violations": [], "oversize": {}, "source": {"env-read:host": 10}}
-        self.assertEqual(run(packages(), baseline, counts={"env-read:host": 10})[0], [])
-        self.assertEqual(len(run(packages(), baseline, counts={"env-read:host": 11})[0]), 1)
-        self.assertEqual(len(run(packages(), baseline, counts={"env-read:host": 9})[2]), 1)
+        known = base(source={"env-read:host": 10})
+        self.assertEqual(run(packages(), known, counts={"env-read:host": 10}).errors, [])
+        self.assertEqual(len(run(packages(), known, counts={"env-read:host": 11}).errors), 1)
+        self.assertEqual(len(run(packages(), known, counts={"env-read:host": 9}).stale), 1)
 
     def test_new_ratchet_key_starts_at_zero(self):
-        self.assertEqual(len(run(packages(), counts={"env-read:host": 1})[0]), 1)
+        self.assertEqual(len(run(packages(), counts={"env-read:host": 1}).errors), 1)
 
-    def test_baseline_update_refuses_increase(self):
-        old = {"violations": [], "oversize": {"a.rs": 500}, "source": {"env-read:host": 3}}
-        higher = {"violations": ["layer-up a -> b"], "oversize": {"a.rs": 501}, "source": {"env-read:host": 4}}
-        self.assertEqual(len(ca.raised(old, higher)), 3)
-        moved = {"violations": [], "oversize": {"a.rs": 500}, "source": {"env-read:other": 3}}
-        self.assertEqual(ca.raised(old, moved), [])  # same total, different crate: the code moved
-        lower = {"violations": [], "oversize": {"a.rs": 450}, "source": {"env-read:host": 2}}
-        self.assertEqual(ca.raised(old, lower), [])
 
-    def test_baseline_update_accepts_a_moved_file_but_not_a_new_large_one(self):
-        old = {"violations": [], "oversize": {"src/a.rs": 500}, "source": {}}
-        moved = {"violations": [], "oversize": {"src/sub/a.rs": 500}, "source": {}}
-        self.assertEqual(ca.raised(old, moved), [])
-        grown = {"violations": [], "oversize": {"src/sub/a.rs": 501}, "source": {}}
-        self.assertEqual(len(ca.raised(old, grown)), 1)
-        fresh = {"violations": [], "oversize": {"src/a.rs": 500, "src/b.rs": 450}, "source": {}}
-        self.assertEqual(len(ca.raised(old, fresh)), 1)
+class BaselineRewrite(unittest.TestCase):
+    def test_refuses_increase_and_accepts_decrease(self):
+        old = base(oversize={"a.rs": 500}, source={"env-read:host": 3})
+        higher = base(["layer-up a -> b"], {"a.rs": 501}, {"env-read:host": 4})
+        self.assertEqual(len(bl.raised(old, higher)), 3)
+        self.assertEqual(bl.raised(old, base(oversize={"a.rs": 450}, source={"env-read:host": 2})), [])
 
-    def test_baseline_update_accepts_a_split_into_a_same_stem_directory(self):
-        old = {"violations": [], "oversize": {"src/big.rs": 1000}, "source": {}}
-        split = {"violations": [], "oversize": {"src/big.rs": 500, "src/big/part.rs": 480}, "source": {}}
-        self.assertEqual(ca.raised(old, split), [])
-        bloated = {"violations": [], "oversize": {"src/big.rs": 600, "src/big/part.rs": 480}, "source": {}}
-        self.assertEqual(len(ca.raised(old, bloated)), 1)
+    def test_code_that_moved_between_crates_keeps_its_total(self):
+        old = base(source={"env-read:host": 3})
+        self.assertEqual(bl.raised(old, base(source={"env-read:other": 3})), [])
 
-    def test_pattern_counter_stops_at_cfg_test_and_skips_comments(self):
-        import tempfile
+    def test_a_moved_file_is_accepted_but_a_new_large_one_is_not(self):
+        old = base(oversize={"src/a.rs": 500})
+        self.assertEqual(bl.raised(old, base(oversize={"src/sub/a.rs": 500})), [])
+        self.assertEqual(len(bl.raised(old, base(oversize={"src/sub/a.rs": 501}))), 1)
+        self.assertEqual(len(bl.raised(old, base(oversize={"src/a.rs": 500, "src/b.rs": 450}))), 1)
+
+    def test_a_split_into_a_same_stem_directory_may_not_gain_lines(self):
+        old = base(oversize={"src/big.rs": 1000})
+        self.assertEqual(bl.raised(old, base(oversize={"src/big.rs": 500, "src/big/part.rs": 480})), [])
+        self.assertEqual(len(bl.raised(old, base(oversize={"src/big.rs": 600, "src/big/part.rs": 480}))), 1)
+
+
+class Measurement(unittest.TestCase):
+    def test_counter_stops_at_a_test_module_and_skips_comments(self):
+        text = 'let a = std::env::var("A");\n// env::var("B")\n#[cfg(test)]\nmod t {}\nlet c = env::var("C");\n'
+        self.assertEqual(measure.production_lines(text), ['let a = std::env::var("A");'])
+
+    def test_a_single_cfg_test_function_does_not_hide_the_code_after_it(self):
+        text = '#[cfg(test)]\nfn only_tests() {}\nlet a = env::var("A");\n'
+        self.assertEqual(len(measure.production_lines(text)), 3)
+
+    def test_counts_are_per_crate_and_skip_test_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = pathlib.Path(tmp) / "src"
             src.mkdir()
-            (src / "lib.rs").write_text("let a = std::env::var(\"A\");\n// env::var(\"B\")\n#[cfg(test)]\nmod t { fn f() { env::var(\"C\"); } }\n")
-            counts = ca.count_patterns(pathlib.Path(tmp), [{"name": "p", "dir": pathlib.Path(tmp)}],
-                                       [{"id": "env-read", "regex": r"\benv::var(_os)?\("}])
-            self.assertEqual(counts, {"env-read:p": 1})
+            (src / "lib.rs").write_text('let a = env::var("A");\n')
+            (src / "tests.rs").write_text('let b = env::var("B");\n')
+            package = dict(pkg("p"), dir=pathlib.Path(tmp))
+            counts = measure.count_patterns([package], [{"id": "e", "regex": r"env::var\("}])
+            self.assertEqual(counts, {"e:p": 1})
 
 
 if __name__ == "__main__":
