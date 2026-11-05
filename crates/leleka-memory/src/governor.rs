@@ -14,6 +14,8 @@ use crate::lock::{LockDecision, LockMode, LockOutcome};
 use crate::lock::{plan_lock, residency_from_smaps};
 use crate::plan::{GIB, MIB, Plan, Policy, Refusal, gib};
 use crate::pressure::{Level, Monitor, Sample, Transition};
+use crate::pressure_port::{MemoryPressure, ProcPressure};
+use leleka_obs::time::{AnyClock, Clock};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::VecDeque;
@@ -127,7 +129,8 @@ struct Guarded {
 
 struct Inner {
     cfg: GovernorConfig,
-    src: Arc<dyn ProcSource + Send + Sync>,
+    src: Arc<dyn MemoryPressure>,
+    clock: AnyClock,
     epoch: Instant,
     plan: Mutex<Option<Plan>>,
     monitor: Mutex<Monitor>,
@@ -171,6 +174,8 @@ pub struct SamplerGuard {
     handles: Vec<std::thread::JoinHandle<()>>,
 }
 
+#[cfg(test)]
+mod pressure_tests;
 #[cfg(test)]
 mod tests;
 

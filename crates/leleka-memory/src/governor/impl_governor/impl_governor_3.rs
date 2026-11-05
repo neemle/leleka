@@ -13,7 +13,7 @@ impl Governor {
     /// size, and the report says so. `None` is the whole archive.
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     pub fn guard_archive_extents(&self, fd: std::os::fd::BorrowedFd<'_>, len: u64, extents: Option<&[crate::lock::Span]>) -> Result<LockReport, Refusal> {
-        let started = Instant::now();
+        let started = self.inner.clock.now();
         let facts = self.probe();
         let mode = self.inner.cfg.lock_mode;
         if let Some(spans) = extents
@@ -50,7 +50,7 @@ impl Governor {
                     extent_bytes,
                     memlock_soft: facts.memlock.map(|m| m.0),
                     memlock_hard: facts.memlock.map(|m| m.1),
-                    millis: started.elapsed().as_secs_f64() * 1e3,
+                    millis: self.inner.clock.since(started).as_secs_f64() * 1e3,
                 };
                 self.log(&format!("WARNING: cannot map the sealed KAR memfd for the residency guard: {e}"));
                 if mode == LockMode::Require {
@@ -82,7 +82,8 @@ impl Governor {
                 let allow = |n: u64| {
                     // a swapped-out chunk is read back into RAM: keep the hard floor + reserve
                     let need = if swapped > 0 { n } else { 0 };
-                    HostFacts::probe(&*src).effective_available().is_none_or(|a| a.saturating_sub(need) >= policy.hard_floor + policy.reserve)
+                    let floor = policy.hard_floor + policy.reserve;
+                    src.facts().effective_available().is_none_or(|a| a.saturating_sub(need) >= floor)
                 };
                 let outcome = match extents {
                     Some(spans) => mapping.lock_ranges(spans, GIB, allow),
@@ -104,7 +105,7 @@ impl Governor {
             extent_bytes,
             memlock_soft: facts.memlock.map(|m| m.0),
             memlock_hard: facts.memlock.map(|m| m.1),
-            millis: started.elapsed().as_secs_f64() * 1e3,
+            millis: self.inner.clock.since(started).as_secs_f64() * 1e3,
         };
         if mode == LockMode::Require && !matches!(outcome, LockOutcome::Locked { .. }) {
             let (numbers, advice) = match &decision {
@@ -133,12 +134,12 @@ impl Governor {
         let policy = self.policy();
         let mut slot = lock(&self.inner.guarded);
         let Some(g) = slot.as_mut() else { return 0 };
-        let started = Instant::now();
+        let started = self.inner.clock.now();
         let Some(text) = self.inner.src.read("/proc/self/smaps").ok() else { return 0 };
         let Some(r) = residency_from_smaps(&text, g.mapping.start(), g.mapping.len()) else { return 0 };
-        let read_ms = started.elapsed().as_secs_f64() * 1e3;
+        let read_ms = self.inner.clock.since(started).as_secs_f64() * 1e3;
         g.last = Some(r);
-        g.last_check = Some(Instant::now());
+        g.last_check = Some(self.inner.clock.now());
         g.last_swapped = r.swapped_bytes;
         if r.swapped_bytes >= 64 * MIB && r.swapped_bytes.abs_diff(g.warned_swapped) >= 64 * MIB {
             g.warned_swapped = r.swapped_bytes;
@@ -155,7 +156,7 @@ impl Governor {
         }
         if self.inner.cfg.heal && r.swapped_bytes >= 16 * MIB && self.level() == Level::Normal {
             let budget = self.inner.cfg.heal_bytes_per_tick.min(r.swapped_bytes.max(GIB));
-            let ok = HostFacts::probe(&*self.inner.src)
+            let ok = self.inner.src.facts()
                 .effective_available()
                 .is_some_and(|a| a.saturating_sub(budget.min(r.swapped_bytes)) >= policy.soft_floor + policy.reserve);
             if ok {

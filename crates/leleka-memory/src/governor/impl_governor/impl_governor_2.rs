@@ -7,13 +7,25 @@ use super::*;
 
 impl Governor {
     pub fn new(cfg: GovernorConfig, src: Arc<dyn ProcSource + Send + Sync>) -> Self {
+        Self::with_parts(cfg, ProcPressure(src), AnyClock::System)
+    }
+
+    /// A governor over any [`MemoryPressure`] on the system clock.
+    pub fn with_pressure(cfg: GovernorConfig, pressure: impl MemoryPressure + 'static) -> Self {
+        Self::with_parts(cfg, pressure, AnyClock::System)
+    }
+
+    /// A governor over any [`MemoryPressure`] and any clock: the composition root, and the way a test scripts both.
+    pub fn with_parts(cfg: GovernorConfig, pressure: impl MemoryPressure + 'static, clock: AnyClock) -> Self {
         let policy0 = cfg.policy;
         let monitor = Monitor::new(policy0);
         Self {
             inner: Arc::new(Inner {
                 cfg,
-                src,
-                epoch: Instant::now(),
+                src: Arc::new(pressure),
+                epoch: clock.now(),
+                ledger: Ledger::with_clock(clock.clone()),
+                clock,
                 plan: Mutex::new(None),
                 monitor: Mutex::new(monitor),
                 policy: Mutex::new(policy0),
@@ -31,7 +43,6 @@ impl Governor {
                 since_ms: AtomicU64::new(0),
                 transitions: Mutex::new(VecDeque::new()),
                 counters: Counters::default(),
-                ledger: Ledger::new(),
                 vram: Mutex::new(None),
                 post_load: Mutex::new(None),
                 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
@@ -85,13 +96,13 @@ impl Governor {
         &*self.inner.src
     }
     pub fn probe(&self) -> HostFacts {
-        HostFacts::probe(&*self.inner.src)
+        self.inner.src.facts()
     }
     pub fn census(&self) -> Census {
         Census::take(&*self.inner.src)
     }
     pub(in super::super) fn now_ms(&self) -> u64 {
-        self.inner.epoch.elapsed().as_millis() as u64
+        self.inner.clock.since(self.inner.epoch).as_millis() as u64
     }
     pub fn log(&self, text: &str) {
         if self.inner.cfg.log {

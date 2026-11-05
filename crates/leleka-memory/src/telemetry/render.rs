@@ -15,7 +15,7 @@ pub(super) fn render(state: &State, measured: &Measured) -> String {
     });
     let live_rate = match (state.phase, state.first_token) {
         (Phase::Decode, Some(first)) if state.produced_now > 1 => {
-            let secs = first.elapsed().as_secs_f64();
+            let secs = measured.at.saturating_duration_since(first).as_secs_f64();
             (secs > 0.05).then(|| round1(state.produced_now as f64 / secs))
         }
         _ => None,
@@ -28,7 +28,7 @@ pub(super) fn render(state: &State, measured: &Measured) -> String {
         request: state.started.filter(|_| state.phase != Phase::Idle).map(|started| LiveRequest {
             prompt_tokens: state.prompt_now,
             generated_tokens: state.produced_now,
-            elapsed_s: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+            elapsed_s: (measured.at.saturating_duration_since(started).as_secs_f64() * 10.0).round() / 10.0,
         }),
         gpu: measured.gpu.clone(),
         ram,
@@ -100,39 +100,48 @@ impl Drop for Sampler {
 
 /// Start the once-a-second sampler over the real `/proc`. `gpu_probe` reads the device (NVML); `None` reports no GPU block.
 pub fn start(gpu_probe: Option<GpuProbe>, period: Duration) -> Sampler {
+    start_with_clock(gpu_probe, period, SystemClock)
+}
+
+/// [`start`] with the monotonic readings of every tick taken from `clock`.
+pub fn start_with_clock(gpu_probe: Option<GpuProbe>, period: Duration, clock: impl Clock + Send + 'static) -> Sampler {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    let spawned = std::thread::Builder::new().name("leleka-telemetry".into()).spawn(move || {
-        let src = RealProc;
-        let began = Instant::now();
-        let cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
-        let mut previous = read_cpu(&src).map(|reading| (reading, Instant::now()));
-        while !flag.load(Ordering::Acquire) {
-            std::thread::sleep(period);
-            let now = Instant::now();
-            let reading = read_cpu(&src);
-            let cpu = match (&previous, &reading) {
-                (Some((before, at)), Some(after)) => Some(cpu_usage(before, after, now.duration_since(*at))),
-                _ => None,
-            };
-            if let Some(reading) = reading {
-                previous = Some((reading, now));
-            }
-            let measured = Measured {
-                now_ms: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
-                uptime_s: began.elapsed().as_secs(),
-                gpu: gpu_probe.as_ref().and_then(|probe| probe()),
-                meminfo: procfs::parse_meminfo(&src.read("/proc/meminfo").unwrap_or_default()),
-                status: procfs::parse_status(&src.read("/proc/self/status").unwrap_or_default()),
-                cores,
-                cpu,
-            };
-            let text = render_now(&measured);
-            *lock(&PUBLISHED) = Some(text);
-        }
-    });
+    let spawned = std::thread::Builder::new()
+        .name("leleka-telemetry".into())
+        .spawn(move || sample_until_stopped(&flag, gpu_probe, period, &clock));
     if spawned.is_err() {
         stop.store(true, Ordering::Release);
     }
     Sampler { stop }
+}
+
+fn sample_until_stopped(flag: &AtomicBool, gpu_probe: Option<GpuProbe>, period: Duration, clock: &impl Clock) {
+    let src = RealProc;
+    let began = clock.now();
+    let cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
+    let mut previous = read_cpu(&src).map(|reading| (reading, clock.now()));
+    while !flag.load(Ordering::Acquire) {
+        std::thread::sleep(period);
+        let now = clock.now();
+        let reading = read_cpu(&src);
+        let cpu = match (&previous, &reading) {
+            (Some((before, at)), Some(after)) => Some(cpu_usage(before, after, now.duration_since(*at))),
+            _ => None,
+        };
+        if let Some(reading) = reading {
+            previous = Some((reading, now));
+        }
+        let measured = Measured {
+            at: now,
+            now_ms: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
+            uptime_s: now.saturating_duration_since(began).as_secs(),
+            gpu: gpu_probe.as_ref().and_then(|probe| probe()),
+            meminfo: procfs::parse_meminfo(&src.read("/proc/meminfo").unwrap_or_default()),
+            status: procfs::parse_status(&src.read("/proc/self/status").unwrap_or_default()),
+            cores,
+            cpu,
+        };
+        *lock(&PUBLISHED) = Some(render_now(&measured));
+    }
 }

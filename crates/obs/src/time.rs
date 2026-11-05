@@ -1,5 +1,8 @@
-//! UTC timestamps without a date library (days-from-civil, Howard Hinnant).
+//! UTC timestamps without a date library (days-from-civil, Howard Hinnant), and the monotonic [`Clock`] port.
 use std::time::{SystemTime, UNIX_EPOCH};
+
+mod clock;
+pub use clock::{AnyClock, Clock, ManualClock, SystemClock};
 
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> u64 {
