@@ -1,0 +1,5 @@
+after ready:
+MemTotal:       127091644 kB
+MemAvailable:   52487136 kB
+Cached:         22692544 kB
+Shmem:          19750088 kB
