@@ -115,6 +115,39 @@ impl From<ManualClock> for AnyClock {
     }
 }
 
+/// A clock and the reading it had when it was started: a scale of time since then, and still a [`Clock`] itself.
+#[derive(Clone, Debug)]
+pub struct Stopwatch<C: Clock> {
+    clock: C,
+    epoch: Instant,
+}
+
+impl<C: Clock> Stopwatch<C> {
+    /// Start counting now.
+    pub fn start(clock: C) -> Self {
+        Self {
+            epoch: clock.now(),
+            clock,
+        }
+    }
+
+    /// Time since [`Self::start`].
+    pub fn elapsed(&self) -> Duration {
+        self.clock.since(self.epoch)
+    }
+
+    /// Whole milliseconds since [`Self::start`].
+    pub fn elapsed_ms(&self) -> u64 {
+        u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+impl<C: Clock> Clock for Stopwatch<C> {
+    fn now(&self) -> Instant {
+        self.clock.now()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +203,26 @@ mod tests {
         manual.advance_ms(40);
         assert_eq!(any.since(start), Duration::from_millis(40));
         assert!(AnyClock::default().since(Instant::now()) < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_stopwatch_counts_from_its_start_on_the_clock_it_was_given() {
+        let clock = ManualClock::new();
+        clock.advance_ms(900);
+        let watch = Stopwatch::start(AnyClock::from(clock.clone()));
+        assert_eq!(watch.elapsed_ms(), 0);
+        clock.advance_ms(1999);
+        assert_eq!(
+            (watch.elapsed_ms(), watch.elapsed()),
+            (1999, Duration::from_millis(1999))
+        );
+        let mark = watch.now();
+        clock.advance_ms(1);
+        assert_eq!(
+            watch.since(mark),
+            Duration::from_millis(1),
+            "it is a clock too"
+        );
     }
 
     #[test]

@@ -143,7 +143,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 } else {
                     let identity = format!("qwen4exp:{PINNED_MODEL}:kv={:?}:resident={}", config.kv_format, config.kv_resident);
                     let clock = config.clock.clone();
-                    let serve = PrefixServe::with_clock(prefix_config.clone(), config.capacity, bytes, &identity, clock);
+                    let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity).with_clock(clock);
                     operator_note(&format!(
                         "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, host memory available {:?} MiB, namespace {}",
                         serve.block_tokens(),

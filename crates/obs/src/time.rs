@@ -2,7 +2,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod clock;
-pub use clock::{AnyClock, Clock, ManualClock, SystemClock};
+pub use clock::{AnyClock, Clock, ManualClock, Stopwatch, SystemClock};
 
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> u64 {

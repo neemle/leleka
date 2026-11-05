@@ -8,19 +8,7 @@ use super::*;
 impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     /// `identity`: whatever makes two runtimes' caches interchangeable (model digest, KV format...), hashed with the
     /// block size into the summary's namespace.
-    #[cfg(test)]
     pub(in super::super::super) fn new(cfg: PrefixConfig, capacity: usize, budget_bytes: u64, identity: &str) -> Self {
-        Self::with_clock(cfg, capacity, budget_bytes, identity, AnyClock::System)
-    }
-
-    /// [`Self::new`] with the clock of the retention scale and the phase timers.
-    pub(in super::super::super) fn with_clock(
-        cfg: PrefixConfig,
-        capacity: usize,
-        budget_bytes: u64,
-        identity: &str,
-        clock: AnyClock,
-    ) -> Self {
         let block_tokens = cfg.resolved_block(capacity);
         let namespace = fingerprint(&format!("{identity}|block={block_tokens}|chain={}", crate::prefix_cache::CHAIN_VERSION));
         let store = PrefixStore::new(StoreConfig {
@@ -47,14 +35,19 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             configured_budget: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
             shed: false,
             note: None,
-            epoch: clock.now(),
-            clock,
+            clock: Stopwatch::start(AnyClock::System),
         }
+    }
+
+    /// The same cache on another clock: the retention scale and the phase timers follow it from now on.
+    pub(in super::super::super) fn with_clock(mut self, clock: AnyClock) -> Self {
+        self.clock = Stopwatch::start(clock);
+        self
     }
 
     /// Milliseconds since this cache was built, on its clock (the store's wall-time scale for session retention).
     pub(in super::super::super) fn wall_ms(&self) -> u64 {
-        self.clock.since(self.epoch).as_millis() as u64
+        self.clock.elapsed_ms()
     }
 
     /// Apply the memory governor's shed directive (`Governor::directive`): `Some(bytes)` evicts down to that budget (lowest

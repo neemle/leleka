@@ -9,7 +9,7 @@ use leleka_obs::time::ManualClock;
 fn idle_checkpoints_expire_when_the_clock_passes_the_retention_and_not_before() {
     let clock = ManualClock::new();
     let mut s =
-        PrefixServe::with_clock(cfg(), 1024, 1 << 30, "test", AnyClock::from(clock.clone()));
+        PrefixServe::new(cfg(), 1024, 1 << 30, "test").with_clock(AnyClock::from(clock.clone()));
     let retention = cfg().policy.retention_ms;
     assert!(
         retention > 0,
@@ -40,7 +40,7 @@ fn idle_checkpoints_expire_when_the_clock_passes_the_retention_and_not_before() 
 fn a_request_renews_the_retention_of_the_checkpoints_it_used() {
     let clock = ManualClock::new();
     let mut s =
-        PrefixServe::with_clock(cfg(), 1024, 1 << 30, "test", AnyClock::from(clock.clone()));
+        PrefixServe::new(cfg(), 1024, 1 << 30, "test").with_clock(AnyClock::from(clock.clone()));
     let retention = cfg().policy.retention_ms;
     let mut d = Fake::new();
     let prompt: Vec<i32> = (0..(3 * G + 10) as i32).collect();

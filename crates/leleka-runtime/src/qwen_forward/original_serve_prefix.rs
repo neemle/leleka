@@ -21,8 +21,7 @@ use super::super::contract::Error;
 use crate::prefix_cache::{
     budget, fingerprint, ByteSize, Consider, PolicyParams, PrefixMatch, PrefixStore, PrefixSummary, Reject, Stats, StoreConfig,
 };
-use leleka_obs::time::{AnyClock, Clock};
-use std::time::Instant;
+use leleka_obs::time::{AnyClock, Clock, Stopwatch};
 
 /// What the operator asked for (`--prefix-cache-mib`, `--prefix-cache-block`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,9 +151,8 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     shed: bool,
     /// Why the last checkpoint attempt was not taken, with the numbers (read once by the stack for its log line).
     note: Option<String>,
-    /// The retention clock of the store (milliseconds since `epoch`) and the timers of the request phases.
-    clock: AnyClock,
-    epoch: Instant,
+    /// The retention clock of the store (milliseconds since the cache was built) and the timers of the request phases.
+    clock: Stopwatch<AnyClock>,
 }
 
 #[cfg(test)]
