@@ -3769,6 +3769,9 @@ mod native_down_public_pair;
 mod native_down_candidate_only;
 
 #[cfg(test)]
+mod digests_golden;
+
+#[cfg(test)]
 mod streamed_spill_policy_tests {
     use super::*;
     #[test]
