@@ -12,7 +12,7 @@ chmod u+w "$K"/tools/* "$K"/pkg/bin/leleka "$K"/*.sha256 2>/dev/null || true
 for f in "$SRC"/*.sh "$SRC"/*.py; do [ -f "$f" ] && install -m 0555 "$f" "$K/tools/$(basename "$f")"; done
 install -m 0555 /data/leleka-e2e/spd-gap/tools/replay_fwd.py "$K/tools/replay_fwd.py"
 OURS=$CMP/ours-pkg
-for b in leleka-cli leleka-daemon leleka-inference leleka-seal-exec strata-next; do ln -f "$OURS/bin/$b" "$K/pkg/bin/$b" 2>/dev/null || cp -p "$OURS/bin/$b" "$K/pkg/bin/$b"; done
+for b in leleka-cli leleka-daemon leleka-inference leleka-seal-exec strata-next; do [ "$b" = leleka-inference ] && [ -z "$ENG" ] && [ -e "$K/pkg/bin/$b" ] && continue; ln -f "$OURS/bin/$b" "$K/pkg/bin/$b" 2>/dev/null || cp -p "$OURS/bin/$b" "$K/pkg/bin/$b"; done
 install -m 0555 "$BIN" "$K/pkg/bin/leleka"
 [ -n "$ENG" ] && install -m 0555 "$ENG" "$K/pkg/bin/leleka-inference"
 python3 -I - "$OURS/MANIFEST.json" "$K/pkg/MANIFEST.json" "$K/pkg/bin" <<'PY'
