@@ -11,7 +11,6 @@ pub(super) fn open_context<'d>(
     config: &NativeBackendConfig,
     driver: &'d Driver,
 ) -> Result<Rc<Context<'d>>, BackendError> {
-    GPU_ORDINAL.store(config.gpu_device_ordinal, Ordering::Relaxed);
     let device = driver
         .device(config.gpu_device_ordinal as i32)
         .map_err(|_| load_failure(LoadPhase::Device, unavailable("CUDA device unavailable")))?;
@@ -107,6 +106,7 @@ pub(super) fn launch_original<'d>(
         options,
         model_files: vec![env.config.shard0.clone(), env.config.shard1.clone()],
         clock: env.clock,
+        gpu_ordinal: env.config.gpu_device_ordinal,
     })
 }
 #[cfg(not(all(

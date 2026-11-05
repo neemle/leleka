@@ -300,7 +300,6 @@ mod runner {
         Tokenizer, Usage, Utf8Pending, GENERATION_TIMEOUT, QUEUE,
     };
     use super::{context_fits, OriginalServeOptions, PrefixTail, PREFIX_SUMMARY};
-    use crate::idle_sweep::IdleSweep;
 
     type GpuProbe = Box<dyn Fn() -> Option<leleka_memory::telemetry::GpuSample> + Send + Sync>;
 
@@ -336,7 +335,7 @@ mod runner {
         original_serve_verifier::ServeFailure,
     };
     use leleka_backend_api::GenerationRequest;
-    use leleka_obs::time::{Clock, SystemClock};
+    use {crate::idle_sweep::IdleSweep, leleka_obs::time::{Clock, SystemClock}};
     use std::{
         path::PathBuf,
         rc::Rc,
@@ -363,6 +362,7 @@ mod runner {
         /// The model files, for the start-up report only (size and mtime are read; the content never is).
         pub(in super::super) model_files: Vec<PathBuf>,
         pub(in super::super) clock: SystemClock,
+        pub(in super::super) gpu_ordinal: u32, // for the telemetry sampler (NVML indexes the same physical order)
     }
 
     /// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells), rings and pools.
@@ -727,7 +727,7 @@ mod runner {
     /// Open the stack, answer the load, then serve commands until unload/shutdown. Returns the unload reply
     /// target, as `serve_load` does after its loop.
     pub(in super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
-        let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files, clock } = args;
+        let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files, clock, gpu_ordinal } = args;
         // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
         let mut options = options.clone();
         let mut context_tokens = context_tokens;
@@ -773,7 +773,7 @@ mod runner {
         leleka_memory::telemetry::set_settings(crate::serve_tuning::describe(&options, context_tokens, workers, None));
         // operator telemetry: GPU/RAM/CPU once a second, throughput and cache hits recorded per request
         leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
-        let _telemetry = leleka_memory::telemetry::start(gpu_probe(crate::backend::GPU_ORDINAL.load(Ordering::Relaxed)), Duration::from_secs(1));
+        let _telemetry = leleka_memory::telemetry::start(gpu_probe(gpu_ordinal), Duration::from_secs(1));
         let mut stack = Some(stack);
         if shared.shutdown.load(Ordering::Acquire) {
             if let Some(stack) = stack.take() {
