@@ -184,10 +184,20 @@ def raised(old, new):
     for v in new["violations"]:
         if v not in old["violations"]:
             problems.append(f"new violation {v}")
-    for section in ("oversize", "source"):
-        for key, n in new[section].items():
-            if n > old[section].get(key, 0):
-                problems.append(f"{section} {key}: {old[section].get(key, 0)} -> {n}")
+    # a file that moved (same base name, no more lines than the entry that disappeared) is not an increase
+    gone = {}
+    for path, n in old["oversize"].items():
+        if path not in new["oversize"]:
+            gone.setdefault(path.rsplit("/", 1)[-1], []).append(n)
+    for path, n in new["oversize"].items():
+        if path in old["oversize"]:
+            if n > old["oversize"][path]:
+                problems.append(f"oversize {path}: {old['oversize'][path]} -> {n}")
+        elif not any(n <= before for before in gone.get(path.rsplit("/", 1)[-1], [])):
+            problems.append(f"oversize {path}: new file with {n} lines")
+    for key, n in new["source"].items():
+        if n > old["source"].get(key, 0):
+            problems.append(f"source {key}: {old['source'].get(key, 0)} -> {n}")
     return problems
 
 

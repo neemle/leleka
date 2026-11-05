@@ -123,6 +123,15 @@ class Rules(unittest.TestCase):
         lower = {"violations": [], "oversize": {"a.rs": 450}, "source": {"env-read:host": 2}}
         self.assertEqual(ca.raised(old, lower), [])
 
+    def test_baseline_update_accepts_a_moved_file_but_not_a_new_large_one(self):
+        old = {"violations": [], "oversize": {"src/a.rs": 500}, "source": {}}
+        moved = {"violations": [], "oversize": {"src/sub/a.rs": 500}, "source": {}}
+        self.assertEqual(ca.raised(old, moved), [])
+        grown = {"violations": [], "oversize": {"src/sub/a.rs": 501}, "source": {}}
+        self.assertEqual(len(ca.raised(old, grown)), 1)
+        fresh = {"violations": [], "oversize": {"src/a.rs": 500, "src/b.rs": 450}, "source": {}}
+        self.assertEqual(len(ca.raised(old, fresh)), 1)
+
     def test_pattern_counter_stops_at_cfg_test_and_skips_comments(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

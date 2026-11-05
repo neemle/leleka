@@ -9,7 +9,7 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::Path,
 };
-#[path = "../../../../control-plane/src/prompt.rs"]
+#[path = "../../../../../control-plane/src/prompt.rs"]
 #[allow(dead_code)]
 mod public_renderer;
 const BYTE_CAP: usize = 1024 * 1024;
@@ -184,7 +184,7 @@ pub(crate) fn produce_on_bound_tokenizer(
             bytes: binary,
         });
     }
-    let frame = json!({"schema":"public-long-preflight-v1","model_digest":bound_model_digest,"renderer_source_sha256":digest(include_bytes!("../../../../control-plane/src/prompt.rs")),"tokenizer_implementation_source_sha256":"e675d8cbcccc071ff1ae69574e6042dc33b6b71e26bb756f7c65ae527dfcd38b","tokenizer_provenance":"caller must supply the actual already-bound pinned model tokenizer","parse_special":true,"effort":"none","public_fixture":true,"frames":frames,"aggregate_cap_bytes":ARTIFACT_CAP,"request_cap_bytes":BYTE_CAP,"prompt_cap_bytes":BYTE_CAP,"inference_executed":false,"KV_artifacts":false,"MTP_exercised":false,"quality_or_speed_claim":false});
+    let frame = json!({"schema":"public-long-preflight-v1","model_digest":bound_model_digest,"renderer_source_sha256":digest(include_bytes!("../../../../../control-plane/src/prompt.rs")),"tokenizer_implementation_source_sha256":"e675d8cbcccc071ff1ae69574e6042dc33b6b71e26bb756f7c65ae527dfcd38b","tokenizer_provenance":"caller must supply the actual already-bound pinned model tokenizer","parse_special":true,"effort":"none","public_fixture":true,"frames":frames,"aggregate_cap_bytes":ARTIFACT_CAP,"request_cap_bytes":BYTE_CAP,"prompt_cap_bytes":BYTE_CAP,"inference_executed":false,"KV_artifacts":false,"MTP_exercised":false,"quality_or_speed_claim":false});
     let frame_bytes = json_bytes(&frame)?;
     if frame_bytes.len() > 65536 {
         return Err(refused("shared frame summary cap"));

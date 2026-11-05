@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn text_prompt_matches_upstream_golden_bytes() {
         let golden: Vec<Value> =
-            serde_json::from_str(include_str!("../../engine/strata/serve/chat_golden.json"))
+            serde_json::from_str(include_str!("../../../engine/strata/serve/chat_golden.json"))
                 .unwrap();
         for name in [
             "single user",
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn representative_tool_prompt_matches_upstream_golden_bytes() {
         let golden: Vec<Value> =
-            serde_json::from_str(include_str!("../../engine/strata/serve/chat_golden.json"))
+            serde_json::from_str(include_str!("../../../engine/strata/serve/chat_golden.json"))
                 .unwrap();
         let case = golden
             .iter()

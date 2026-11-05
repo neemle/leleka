@@ -87,7 +87,7 @@ fn admit(tokenizer: &Tokenizer, manifest: &Value) -> Vec<Case> {
     assert_eq!(number(manifest, "case_count"), CASE_COUNT as u64);
     assert_eq!(text(manifest, "baseline_frame_sha256"), BASE_FRAME_SHA);
     assert_eq!(text(manifest, "model_digest"), MODEL_DIGEST);
-    let renderer = sha(include_bytes!("../../../control-plane/src/prompt.rs"));
+    let renderer = sha(include_bytes!("../../../../control-plane/src/prompt.rs"));
     assert_eq!(text(manifest, "renderer_source_sha256"), renderer);
     let entries = manifest["cases"].as_array().expect("five public cases required");
     assert_eq!(entries.len(), CASE_COUNT);
