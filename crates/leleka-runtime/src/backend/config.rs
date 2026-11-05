@@ -75,6 +75,37 @@ pub(super) struct OptimizedBackendConfig {
     pub(super) ranked_profile: Option<RankedExpertProfileSource>,
     pub(super) policy: OptimizedOwnerPolicy,
 }
+/// What each optimized owner policy switches on; every flag is false without an optimized selection.
+#[derive(Clone, Copy)]
+pub(super) struct PolicyFlags {
+    pub(super) queued_owners: bool,
+    pub(super) streamed_spill: bool,
+    pub(super) retained_scratch: bool,
+    pub(super) resident_owners: bool,
+    pub(super) adaptive_slots: bool,
+}
+impl PolicyFlags {
+    pub(super) fn of(optimized: Option<&OptimizedBackendConfig>) -> Self {
+        use OptimizedOwnerPolicy::{
+            AdaptiveSlots, Original, ResidentOwners, RetainedScratch, StreamedSpill,
+        };
+        let policy = optimized.map(|options| options.policy);
+        let one_of =
+            |set: &[OptimizedOwnerPolicy]| policy.is_some_and(|policy| set.contains(&policy));
+        Self {
+            queued_owners: policy.is_some_and(|policy| policy != Original),
+            streamed_spill: one_of(&[
+                StreamedSpill,
+                RetainedScratch,
+                ResidentOwners,
+                AdaptiveSlots,
+            ]),
+            retained_scratch: one_of(&[RetainedScratch, ResidentOwners, AdaptiveSlots]),
+            resident_owners: one_of(&[ResidentOwners, AdaptiveSlots]),
+            adaptive_slots: one_of(&[AdaptiveSlots]),
+        }
+    }
+}
 pub(super) struct OwnerExecution {
     pub(super) kind: EvaluationExecution,
     pub(super) optimized: Option<OptimizedBackendConfig>,

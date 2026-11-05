@@ -70,6 +70,34 @@ mod owner;
 use owner::*;
 mod load;
 use load::*;
+mod load_admit;
+use load_admit::*;
+mod load_sources;
+use load_sources::*;
+mod load_identity;
+use load_identity::*;
+mod load_bind;
+use load_bind::*;
+mod load_cuda;
+use load_cuda::*;
+mod load_weights;
+use load_weights::*;
+mod load_moe;
+use load_moe::*;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod load_moe_gates;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use load_moe_gates::*;
+mod serve_loop;
+use serve_loop::*;
+mod serve_generate;
+use serve_generate::*;
+mod serve_report;
+use serve_report::*;
+mod serve_run;
+use serve_run::*;
+mod serve_close;
+use serve_close::*;
 mod validate;
 use validate::*;
 mod digests;
@@ -209,6 +237,8 @@ mod native_down_candidate_only;
 
 #[cfg(test)]
 mod digests_golden;
+#[cfg(test)]
+mod load_tests;
 
 #[cfg(test)]
 mod streamed_spill_policy_tests {
