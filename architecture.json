@@ -5,7 +5,7 @@
  "pure_layers": ["L0", "L1"],
  "forbidden_in_pure": ["tokio", "axum", "tonic", "tonic-prost", "reqwest", "hyper", "libc", "rustix", "windows-sys", "sysinfo", "wgpu"],
  "layers": {
-  "L0": ["leleka-backend-api"],
+  "L0": ["leleka-backend-api", "leleka-worker-protocol"],
   "L1": [
    "leleka-obs", "leleka-context", "leleka-sampler-ref", "leleka-quant-core", "leleka-serving-policy", "leleka-harmony",
    "leleka-tokenizer", "leleka-gguf", "leleka-kar-codec", "leleka-experimental-ref", "leleka-cpu-sys", "leleka-cpu-kernels",

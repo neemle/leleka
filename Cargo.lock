@@ -1281,6 +1281,7 @@ dependencies = [
  "leleka-gguf",
  "leleka-gptoss",
  "leleka-tokenizer",
+ "leleka-worker-protocol",
 ]
 
 [[package]]
@@ -1582,6 +1583,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "leleka-worker-protocol"
+version = "0.1.0"
 
 [[package]]
 name = "libc"
@@ -2801,6 +2806,7 @@ dependencies = [
  "leleka-sampler-ref",
  "leleka-serving-policy",
  "leleka-tokenizer",
+ "leleka-worker-protocol",
  "libc",
  "minijinja",
  "minijinja-contrib",

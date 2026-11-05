@@ -36,7 +36,6 @@
   "control-plane/src/service_switch.rs": 792,
   "control-plane/src/vision.rs": 779,
   "control-plane/src/wait_ready.rs": 444,
-  "control-plane/src/wire.rs": 446,
   "control-plane/src/worker.rs": 2170,
   "control-plane/tests/backend_worker_http.rs": 1832,
   "control-plane/tests/mcp_hub.rs": 444,

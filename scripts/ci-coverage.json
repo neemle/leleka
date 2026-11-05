@@ -14,6 +14,7 @@
   "leleka-memory",
   "leleka-runtime-client",
   "leleka-gateway-text",
+  "leleka-worker-protocol",
   "strata-control",
   "strata-desktop-core",
   "leleka-cuda-driver",
