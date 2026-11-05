@@ -671,6 +671,7 @@ mod tests {
         // the engine switches are the server's plus the page-cache form of the PLE reader
         let mut expected = server.engine_env.clone();
         expected.insert("LELEKA_PLE_DIRECT".into(), "0".into());
+        expected.insert("LELEKA_ORIGINAL_SERVE_GGUF_PLE".into(), "1".into());
         assert_eq!(ggufp.engine_env, expected);
         // experimental: never auto-selected
         assert!(!ggufp.matches(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)));

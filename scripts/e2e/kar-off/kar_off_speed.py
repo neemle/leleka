@@ -71,6 +71,8 @@ def main():
     ap.add_argument("--md")
     ap.add_argument("--json")
     a = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     runs = {}
     for d in sorted(glob.glob(os.path.join(a.run_dir, "*-p[0-9]*"))):
         m = re.match(r"(kar|gguf)-p(\d+)$", os.path.basename(d))
@@ -104,7 +106,7 @@ def main():
     text = "\n".join(lines) + "\n"
     print(text)
     if a.md:
-        open(a.md, "w").write(text)
+        open(a.md, "w", encoding="utf-8").write(text)
     if a.json:
         json.dump({"runs": {f"{k[0]}-p{k[1]}": v for k, v in runs.items()}, "summary": summary}, open(a.json, "w"), indent=1)
     return 0

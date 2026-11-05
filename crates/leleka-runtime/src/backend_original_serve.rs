@@ -207,6 +207,9 @@ pub(super) struct ConfigFacts {
     pub(super) kar_staged: bool,
     pub(super) mtp: bool,
     pub(super) kar_expert: bool,
+    /// EXPERIMENTAL (`LELEKA_ORIGINAL_SERVE_GGUF_PLE=1`, profile `rtx5090-32g-gguf-ple`): the Original path may run without any KAR archive, the PLE rows
+    /// coming from the GGUF shard (`qwen4exp-native-mtp-v1`). Off by default; a KAR load without an archive is still refused at Load.
+    pub(super) gguf_ple: bool,
     /// Any experimental mode (`NativeBackendConfig::experimental`) is enabled.
     pub(super) experimental: bool,
     pub(super) context_tokens: u32,
@@ -222,7 +225,7 @@ fn ineligible(facts: &ConfigFacts) -> Option<&'static str> {
     if facts.experimental {
         return Some("an experimental mode is configured and the Original path does not consume it");
     }
-    if !facts.kar_inherited || facts.kar_staged {
+    if facts.kar_staged || (!facts.kar_inherited && !facts.gguf_ple) {
         return Some("the Original path needs the inherited sealed KAR archive (no staged KAR source)");
     }
     if !facts.mtp {
@@ -1027,7 +1030,7 @@ mod tests {
     use super::*;
 
     fn facts() -> ConfigFacts {
-        ConfigFacts { kar_inherited: true, kar_staged: false, mtp: true, kar_expert: false, experimental: false, context_tokens: 32768 }
+        ConfigFacts { kar_inherited: true, kar_staged: false, mtp: true, kar_expert: false, gguf_ple: false, experimental: false, context_tokens: 32768 }
     }
 
     #[test]
@@ -1046,6 +1049,18 @@ mod tests {
             panic!("an unsealed build must stay on the preview path");
         };
         assert!(reason.contains("router") && reason.contains("head"), "{reason}");
+        // the experimental GGUF-PLE opt-in lets the Original path start without an archive, and only that
+        let gguf = ConfigFacts { kar_inherited: false, gguf_ple: true, ..facts() };
+        assert_eq!(choose(OriginalServeMode::Auto, &gguf, &[]).unwrap(), OriginalServeChoice::Original);
+        assert_eq!(choose(OriginalServeMode::Original, &gguf, &[]).unwrap(), OriginalServeChoice::Original);
+        assert!(matches!(
+            choose(OriginalServeMode::Auto, &ConfigFacts { kar_staged: true, ..gguf }, &[]).unwrap(),
+            OriginalServeChoice::Preview { .. }
+        ));
+        assert!(matches!(
+            choose(OriginalServeMode::Auto, &ConfigFacts { mtp: false, ..gguf }, &[]).unwrap(),
+            OriginalServeChoice::Preview { .. }
+        ));
         for broken in [
             ConfigFacts { kar_inherited: false, ..facts() },
             ConfigFacts { kar_staged: true, ..facts() },
