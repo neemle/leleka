@@ -52,12 +52,32 @@ def is_test_file(path, src):
 
 
 def production_lines(text):
-    """Lines before the first `#[cfg(test)]` module (column 0, followed by `mod`); comment lines are dropped."""
+    """Lines before the first `#[cfg(test)]` module (column 0, followed by `mod`); comment lines are dropped.
+    An inline module under another test cfg (`#[cfg(all(test, ...))]` then `mod x {`) is skipped up to its closing
+    `}` at column 0; the code after it still counts."""
     lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if line.startswith("#[cfg(test)]") and index + 1 < len(lines) and lines[index + 1].startswith("mod "):
-            return [row for row in lines[:index] if not row.lstrip().startswith("//")]
-    return [row for row in lines if not row.lstrip().startswith("//")]
+    kept = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        following = lines[index + 1] if index + 1 < len(lines) else ""
+        if line.startswith("#[cfg(test)]") and following.startswith("mod "):
+            break
+        if _is_test_cfg(line) and line.startswith("#[cfg(") and following.startswith("mod ") and following.rstrip().endswith("{"):
+            index = _after_block(lines, index + 1)
+            continue
+        if not line.lstrip().startswith("//"):
+            kept.append(line)
+        index += 1
+    return kept
+
+
+def _after_block(lines, start):
+    """Index of the line after the column-0 `}` that closes the block opened at `start`."""
+    for index in range(start + 1, len(lines)):
+        if lines[index].startswith("}"):
+            return index + 1
+    return len(lines)
 
 
 def count_patterns(packages, patterns):
