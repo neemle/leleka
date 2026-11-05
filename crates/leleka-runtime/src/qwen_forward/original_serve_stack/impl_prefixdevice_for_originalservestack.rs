@@ -196,3 +196,28 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         }
     }
 }
+
+/// The request layer's view of the stack: the inherent methods, called once per request.
+impl<'a, 'ctx> ServeDevice for OriginalServeStack<'a, 'ctx> {
+    fn serve<E, C>(
+        &mut self,
+        request: &ServeRequest,
+        emit: &mut E,
+        cancel: &mut C,
+    ) -> std::result::Result<ServeOutcome, ServeError>
+    where
+        E: FnMut(&[i32]) -> Result<()>,
+        C: FnMut() -> bool,
+    {
+        OriginalServeStack::serve(self, request, emit, cancel)
+    }
+    fn reused_tokens(&self) -> usize {
+        OriginalServeStack::reused_tokens(self)
+    }
+    fn last_timing(&self) -> (f64, f64) {
+        OriginalServeStack::last_timing(self)
+    }
+    fn expert_tier_stats(&self) -> Option<original_serve_residency::ResidencyStats> {
+        OriginalServeStack::expert_tier_stats(self)
+    }
+}

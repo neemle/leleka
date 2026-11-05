@@ -292,7 +292,7 @@ pub(super) fn current_unsealed() -> Vec<&'static str> {
 pub(super) use runner::{run, Run};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-mod runner {
+pub(super) mod runner {
     use super::super::{
         emit_event, emit_terminal, exhausted, invalid, load_failure, prepare_prompt, request_sampler, clock_seed, unavailable,
         ActiveGuard, BackendError, Command, ErrorCode, FinishReason, GenerationEvent,
@@ -330,7 +330,7 @@ mod runner {
     use crate::qwen_forward::{
         contract::Error as ForwardError,
         original_serve_engine::ServeStop,
-        original_serve_request::{Admission, ServeError, ServeRequest},
+        original_serve_request::{Admission, ServeDevice, ServeError, ServeRequest},
         original_serve_stack::{OriginalServeStack, StackConfig},
         original_serve_verifier::ServeFailure,
     };
@@ -579,8 +579,8 @@ mod runner {
 
     /// One request over the stack; the caller owns the stream/terminal bookkeeping.
     #[allow(clippy::too_many_arguments)]
-    fn generate(
-        stack: &mut OriginalServeStack<'_, '_>,
+    pub(in super::super) fn generate(
+        stack: &mut impl ServeDevice,
         tokenizer: &Tokenizer,
         sink: &GenerationSink,
         cancel: &AtomicBool,
