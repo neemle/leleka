@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_TtftMarks, impl TtftMarks, impl StackConfig, fn prefill_bytes, fn tier_for, fn loan_tiers_enabled ....
+//! Moved out of the parent module by STRA-338: impl Default_for_TtftMarks, impl TtftMarks, impl StackConfig, fn prefill_bytes, fn tier_for ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -21,16 +21,17 @@ impl TtftMarks {
 }
 impl StackConfig {
     pub(crate) fn new(max_context: i64) -> Self {
+        let serve = &crate::settings::process().serve;
         Self {
             capacity: DEFAULT_CAPACITY,
             max_context,
             rt_directory: None,
-            coupled: OriginalServeSettings::coupled_from_environment(),
+            coupled: crate::settings::process().decode.coupled,
             // LELEKA_ORIGINAL_SERVE_CPU_WORKERS: experiment knob (the Original's default on this host is 15)
             // LELEKA_CPU_POOL_PLAN=on: when the count is not set, the plan of `native-cpu-expert::pool_plan` (physical cores but the host's, hybrid and quota aware;
             // docs/upstream-port-plan.md row 2.3) instead of the constant 15 (opt-in: the same 15 on the server's 16-core CPU, not measured on any other)
-            cpu_workers: std::env::var("LELEKA_ORIGINAL_SERVE_CPU_WORKERS").ok().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).unwrap_or_else(|| {
-                if std::env::var("LELEKA_CPU_POOL_PLAN").is_ok_and(|v| v == "on") { leleka_native_cpu_expert::pool_plan::default_workers() } else { CPU_WORKERS }
+            cpu_workers: serve.cpu_workers.unwrap_or_else(|| {
+                if serve.cpu_pool_plan { leleka_native_cpu_expert::pool_plan::default_workers() } else { CPU_WORKERS }
             }),
             settle_state: false,
             kv_format: KvFormat::Int8,
@@ -38,7 +39,7 @@ impl StackConfig {
             conversation: Some(ConversationConfig::original()),
             prefix: None,
             expert_tier: ExpertTierConfig::off(),
-            loan_tiers: loan_tiers_enabled(),
+            loan_tiers: serve.prefill_loan_tiers,
         }
     }
     /// The streamed KV of this configuration (`None` when the window is not servable).
@@ -79,11 +80,6 @@ pub(super) fn tier_for(tiers: &[LoanTier], count: usize) -> Option<&LoanTier> {
     tiers.iter().find(|t| count <= t.rows)
 }
 
-/// `LELEKA_PREFILL_LOAN_TIERS=1` turns the ladder on. It is OFF by default until the real-model identity gate (job p34: the final residual R of
-/// every chunk equal with and without the ladder) and the paired A/B (job p35) have run (docs/prefill-throughput.md).
-pub(super) fn loan_tiers_enabled() -> bool {
-    std::env::var("LELEKA_PREFILL_LOAN_TIERS").is_ok_and(|v| v == "1" || v == "on")
-}
 impl ByteSize for StackState {
     fn byte_size(&self) -> usize {
         self.session.host_bytes() + self.draft.host_bytes()

@@ -264,8 +264,6 @@ use impl_default_for_ttftmarks::prefill_bytes;
 #[allow(unused_imports)]
 use impl_default_for_ttftmarks::tier_for;
 #[allow(unused_imports)]
-use impl_default_for_ttftmarks::loan_tiers_enabled;
-#[allow(unused_imports)]
 use impl_default_for_ttftmarks::plan_error;
 #[allow(unused_imports)]
 use impl_default_for_ttftmarks::failure;

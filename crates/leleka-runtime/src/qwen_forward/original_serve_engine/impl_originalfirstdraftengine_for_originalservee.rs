@@ -45,20 +45,20 @@ impl OriginalServeSettings {
     /// `LELEKA_SPEC_MTP_MAX_T` (`--mtp-max-t`, 0 = spec), `LELEKA_SPEC_SUFFIX` (`--suffix-draft`, 0 = off), and
     /// `LELEKA_SPEC_ADAPTIVE=on` (adaptive window; widest window `LELEKA_SPEC_ADAPTIVE_MAX_T`, default 8 rows, MTP chain up
     /// to `max_t - 1` drafts). Unset = mode17 exactly.
-    pub(crate) fn from_environment(max_context:i64,vocabulary:u32,coupled:bool)->Self {
-        let num=|name:&str|std::env::var(name).ok().and_then(|v|v.trim().parse::<usize>().ok());
+    pub(crate) fn from_environment(max_context:i64,vocabulary:u32,coupled:bool,env:&impl EnvSource)->Self {
+        let num=|name:&str|env.get(name).and_then(|v|v.trim().parse::<usize>().ok());
         let mut s=Self::mode17(max_context,vocabulary,coupled);
-        s.nan_guard=NanGuard::from_environment();
+        s.nan_guard=NanGuard::from_environment(env);
         if let Some(spec)=num("LELEKA_SPEC") {
             let spec=spec.clamp(2,MAX_T);s.max_t=(spec+2).min(MAX_T);s.mtp_max_t=spec;
         }
         if let Some(m)=num("LELEKA_SPEC_MTP_MAX_T") {s.mtp_max_t=if m==0 {s.max_t.min(s.mtp_max_t)} else {m.min(s.max_t)};}
         if let Some(n)=num("LELEKA_SPEC_SUFFIX") {s.suffix_min_match=n;}
-        let explicit=std::env::var("LELEKA_SPEC_ADAPTIVE").ok();
-        if Self::adaptive_wanted(explicit.as_deref(),std::env::var_os("LELEKA_SPEC").is_some()) {
+        let explicit=env.get("LELEKA_SPEC_ADAPTIVE");
+        if Self::adaptive_wanted(explicit.as_deref(),env.is_set("LELEKA_SPEC")) {
             let max_t=num("LELEKA_SPEC_ADAPTIVE_MAX_T").unwrap_or(MAX_T).clamp(2,MAX_T);
             s.max_t=max_t;s.mtp_max_t=max_t;
-            s.adaptive=Some(AdaptiveConfig::new(max_t,max_t-1).from_environment());
+            s.adaptive=Some(AdaptiveConfig::new(max_t,max_t-1).from_environment(env));
         }
         s
     }
@@ -71,16 +71,12 @@ impl OriginalServeSettings {
             _=>!fixed_spec_set&&ADAPTIVE_DEFAULT,
         }
     }
-    /// `STRATA_SPEC_COUPLED`: set, non-empty and not "0" (read once by the operator, not per request).
-    pub(crate) fn coupled_from_environment()->bool {
-        std::env::var("STRATA_SPEC_COUPLED").is_ok_and(|v|!v.is_empty()&&v!="0")
-    }
     /// `LELEKA_SPEC_ARMS=fixed3,fixed4,fixed6,adaptive`: named window policies one process can switch between per request (an
     /// A/B inside one model load, same tier and caches). `fixedN` is the Original's `--spec N` (suffix 3), `adaptive` the
     /// adaptive window; the verifier is built for the widest arm. Empty when unset.
-    pub(crate) fn arms_from_environment(max_context:i64,vocabulary:u32,coupled:bool)->Vec<(String,Self)> {
-        let Ok(list)=std::env::var("LELEKA_SPEC_ARMS") else {return Vec::new()};
-        let base=Self::from_environment(max_context,vocabulary,coupled);
+    pub(crate) fn arms_from_environment(max_context:i64,vocabulary:u32,coupled:bool,env:&impl EnvSource)->Vec<(String,Self)> {
+        let Some(list)=env.get("LELEKA_SPEC_ARMS") else {return Vec::new()};
+        let base=Self::from_environment(max_context,vocabulary,coupled,env);
         let mut arms=Vec::new();
         for entry in list.split(',').map(str::trim).filter(|l|!l.is_empty()) {
             // `name@MIN_P` pins the arm's request floor; `+flag` suffixes (`adaptive@0+tail7`) are the replay harness's, the label keeps them
@@ -98,7 +94,7 @@ impl OriginalServeSettings {
                 let n=n.clamp(2,MAX_T);s.max_t=(n+2).min(MAX_T);s.mtp_max_t=n;s.suffix_min_match=3;
             } else if label=="adaptive" {
                 s.max_t=MAX_T;s.mtp_max_t=MAX_T;s.suffix_min_match=3;
-                let mut cfg=AdaptiveConfig::new(MAX_T,MAX_T-1).from_environment();
+                let mut cfg=AdaptiveConfig::new(MAX_T,MAX_T-1).from_environment(env);
                 if !options.all(|o|o.split_once('=').is_some_and(|(k,v)|cfg.set_option(k,v))) {continue;}
                 s.adaptive=Some(cfg);
             } else {continue;}

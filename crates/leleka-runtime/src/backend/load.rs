@@ -16,6 +16,7 @@ pub(super) struct LoadEnv<'a> {
     pub(super) execution: EvaluationExecution,
     pub(super) optimized: Option<&'a OptimizedBackendConfig>,
     pub(super) original: Option<&'a original_serve::OriginalServeOptions>,
+    pub(super) settings: &'a crate::settings::Settings,
 }
 
 pub(super) fn serve_load(

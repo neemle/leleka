@@ -11,6 +11,7 @@ use super::{
     GlobalRole, InputBindingError, InputResult, ModelBinding, PLE_ROW_VALUES, PLE_ROWS, TensorRole,
     decode,
 };
+use crate::settings::EnvSource;
 use leleka_model_format::ple_reader::{PleReader, PleReaderConfig, Ticket};
 use std::time::Duration;
 
@@ -86,7 +87,7 @@ impl PlePolicy {
     }
 
     fn from_environment() -> InputResult<Self> {
-        Self::from_values(|key| std::env::var(key).ok())
+        Self::from_values(|key| crate::settings::process().env().get(key))
     }
 }
 

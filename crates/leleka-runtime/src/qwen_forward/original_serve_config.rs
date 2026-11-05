@@ -2,6 +2,7 @@
 //! context. Everything here is configuration, never a certificate: each value names the line of the
 //! Original it mirrors, so a hardware run can diff them against the CLI it is compared with.
 use super::contract::{Error, Result};
+use crate::settings::EnvSource;
 use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
 use leleka_cuda_driver::{
     DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalVerifyExpertLayout,
@@ -230,7 +231,7 @@ pub(in crate::qwen_forward) fn sampler_path(lookup: impl Fn(&str) -> Option<Stri
     }
 }
 pub(in crate::qwen_forward) fn sampler_path_from_environment() -> SamplerPath {
-    sampler_path(|name| std::env::var(name).ok())
+    sampler_path(|name| crate::settings::process().env().get(name))
 }
 
 /// The CPU reference `SamplerParams` of a request as the driver sampler takes them (field for field;

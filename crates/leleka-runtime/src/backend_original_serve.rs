@@ -692,8 +692,8 @@ mod runner {
                 return Err(unavailable("Original serve stack lost a physical owner").into());
             }
         };
-        if let Some(directory) = std::env::var_os("LELEKA_CAPTURE_DIR") {
-            capture_request(std::path::Path::new(&directory), prompt, &generated_ids, request, outcome.rounds as u64, stack.reused_tokens() as u64);
+        if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
+            capture_request(std::path::Path::new(directory), prompt, &generated_ids, request, outcome.rounds as u64, stack.reused_tokens() as u64);
         }
         let reason = match outcome.stop {
             ServeStop::Eos => FinishReason::Stop,
@@ -754,7 +754,7 @@ mod runner {
         // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only; reads nothing the stack uses)
         crate::serve_meta::emit(&crate::serve_meta::startup_lines(
             &crate::serve_meta::BuildInfo::current(),
-            &crate::serve_meta::ProfileInfo::from_environment(),
+            &crate::serve_meta::ProfileInfo::from_settings(crate::settings::process()),
             &crate::serve_meta::ModelInfo::recorded(&loaded.descriptor.artifact_digest, &model_files),
             &meta_facts(&config, &options, context_tokens),
         ));

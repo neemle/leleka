@@ -81,8 +81,8 @@ impl ProfileInfo {
             sha256: sha256.map(|v| v.trim().to_ascii_lowercase()).filter(|v| is_sha256_hex(v)),
         }
     }
-    pub(crate) fn from_environment() -> Self {
-        Self::from_values(std::env::var("LELEKA_PROFILE").ok().as_deref(), std::env::var("LELEKA_PROFILE_SHA256").ok().as_deref())
+    pub(crate) fn from_settings(settings: &crate::settings::Settings) -> Self {
+        Self::from_values(settings.serve.profile.as_deref(), settings.serve.profile_sha256.as_deref())
     }
 }
 

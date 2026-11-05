@@ -223,7 +223,7 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
     ranked_profile: RankedExpertProfileSource,
     observer: EvaluationObserver,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if std::env::var("LELEKA_PUBLIC_EVALUATION").as_deref() != Ok("yes") {
+    if !crate::settings::process().serve.public_evaluation {
         return Err(invalid("explicit public evaluation required"));
     }
     if !cfg!(all(

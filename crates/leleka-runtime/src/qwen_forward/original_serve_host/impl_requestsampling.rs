@@ -17,8 +17,7 @@ impl RequestSampling {
 
 /// `LELEKA_SERVE_PUBLISH=serial`: the per-layer checkpoint publication (A/B control of the batched one).
 pub(super) fn serial_publish() -> bool {
-    static SERIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SERIAL.get_or_init(|| std::env::var("LELEKA_SERVE_PUBLISH").is_ok_and(|v| v == "serial"))
+    crate::settings::process().decode.publish_serial
 }
 
 pub(super) fn operator_line(what: &str, failure: &ServeFailure) {
@@ -145,8 +144,7 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
 
 /// `LELEKA_SERVE_ADAPT_DEFER=off`: plan and queue the adaptive swaps before the commit (the earlier order; the A/B control).
 pub(super) fn adapt_defer() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LELEKA_SERVE_ADAPT_DEFER").is_ok_and(|v| v == "off" || v == "0"))
+    crate::settings::process().decode.adapt_defer
 }
 
 impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {

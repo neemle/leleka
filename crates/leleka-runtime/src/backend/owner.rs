@@ -121,6 +121,7 @@ impl<'a> OwnerCtx<'a> {
             execution: self.selection.kind,
             optimized: self.selection.optimized.as_ref(),
             original: self.selection.original.as_ref(),
+            settings: crate::settings::process(),
         };
         if let Err(error) = serve_load(&env, model, requested) {
             let _ = reply.send(Err(error));

@@ -24,19 +24,19 @@ impl AdaptiveConfig {
     }
     /// `LELEKA_SPEC_EXPLORE` (period), `_MARGIN`, `_MIN_P_LO`, `_DRAFT_STEP_MS`, `_COST_ALPHA`, `_DECAY`, `_BIAS_RATE`, `_FLOOR_CEILING`; `LELEKA_SPEC_POLICY=legacy`
     /// first restores the constants the policy shipped with before the draft-round change (see [`Self::with_policy`]).
-    pub(crate) fn from_environment(mut self) -> Self {
-        fn num<T: std::str::FromStr>(name: &str) -> Option<T> {
-            std::env::var(name).ok().and_then(|v| v.trim().parse().ok())
+    pub(crate) fn from_environment(mut self, env: &impl crate::settings::EnvSource) -> Self {
+        fn num<T: std::str::FromStr>(env: &impl crate::settings::EnvSource, name: &str) -> Option<T> {
+            env.get(name).and_then(|v| v.trim().parse().ok())
         }
-        self = self.with_policy(std::env::var("LELEKA_SPEC_POLICY").ok().as_deref());
-        if let Some(v) = num("LELEKA_SPEC_FLOOR_CEILING") { self.min_p_hi = v; }
-        if let Some(v) = num("LELEKA_SPEC_EXPLORE") { self.explore_period = v; }
-        if let Some(v) = num("LELEKA_SPEC_MARGIN") { self.margin = v; }
-        if let Some(v) = num("LELEKA_SPEC_MIN_P_LO") { self.min_p_lo = v; }
-        if let Some(v) = num("LELEKA_SPEC_DRAFT_STEP_MS") { self.draft_step_ms = v; }
-        if let Some(v) = num("LELEKA_SPEC_COST_ALPHA") { self.cost_alpha = v; }
-        if let Some(v) = num("LELEKA_SPEC_DECAY") { self.decay = v; }
-        if let Some(v) = num("LELEKA_SPEC_BIAS_RATE") { self.bias_rate = v; }
+        self = self.with_policy(env.get("LELEKA_SPEC_POLICY").as_deref());
+        if let Some(v) = num(env, "LELEKA_SPEC_FLOOR_CEILING") { self.min_p_hi = v; }
+        if let Some(v) = num(env, "LELEKA_SPEC_EXPLORE") { self.explore_period = v; }
+        if let Some(v) = num(env, "LELEKA_SPEC_MARGIN") { self.margin = v; }
+        if let Some(v) = num(env, "LELEKA_SPEC_MIN_P_LO") { self.min_p_lo = v; }
+        if let Some(v) = num(env, "LELEKA_SPEC_DRAFT_STEP_MS") { self.draft_step_ms = v; }
+        if let Some(v) = num(env, "LELEKA_SPEC_COST_ALPHA") { self.cost_alpha = v; }
+        if let Some(v) = num(env, "LELEKA_SPEC_DECAY") { self.decay = v; }
+        if let Some(v) = num(env, "LELEKA_SPEC_BIAS_RATE") { self.bias_rate = v; }
         self
     }
     /// `LELEKA_SPEC_POLICY`: unset / `current` = the defaults of [`Self::new`]; `legacy` (also `v1`) = the constants of the earlier policy (the draft-floor ceiling 0.9).

@@ -6,13 +6,11 @@ use super::*;
 
 /// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's expectation).
 pub(crate) fn trace_enabled()->bool {
-    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    *ON.get_or_init(||std::env::var("LELEKA_SPEC_TRACE").is_ok_and(|v|!v.is_empty()&&v!="0"))
+    crate::settings::process().decode.spec_trace
 }
 /// `LELEKA_SPEC_STATS`: one `DBG spec-stats` line per request (rounds, tokens per round, T and accepted histograms, ms per T).
 pub(crate) fn stats_enabled()->bool {
-    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    *ON.get_or_init(||std::env::var("LELEKA_SPEC_STATS").is_ok_and(|v|!v.is_empty()&&v!="0"))
+    crate::settings::process().decode.spec_stats
 }
 impl From<Error> for SpecError {fn from(e:Error)->Self {Self::Forward(e)}}
 impl NanGuard {
@@ -44,9 +42,9 @@ impl NanGuard {
         }
         Ok(guard)
     }
-    /// Read once per stack from the process environment; a malformed value is reported and the guard stays at its default.
-    pub(crate) fn from_environment()->Self {
-        let get=|k:&str|std::env::var(k).ok();
+    /// Read once per stack from the captured environment; a malformed value is reported and the guard stays at its default.
+    pub(crate) fn from_environment(env:&impl crate::settings::EnvSource)->Self {
+        let get=|k:&str|env.get(k);
         Self::parse(get("LELEKA_ORIGINAL_SERVE_NAN_GUARD").as_deref(),get("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES").as_deref(),get("LELEKA_ORIGINAL_SERVE_NAN_INJECT").as_deref())
             .unwrap_or_else(|why|{eprintln!("leleka-serve nan-guard: {why}; the guard keeps its default");if Self::DEFAULT_ON {Self::with_retries(Self::DEFAULT_RETRIES)} else {Self::off()}})
     }

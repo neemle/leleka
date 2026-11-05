@@ -17,6 +17,7 @@ macro_rules! bringup_trace {
 pub(crate) use bringup_trace;
 
 pub(crate) mod load_clock;
+pub(crate) mod settings;
 pub mod backend;
 pub use leleka_context::{context_policy, memory_plan, rope_scaling};
 pub mod conversation;
