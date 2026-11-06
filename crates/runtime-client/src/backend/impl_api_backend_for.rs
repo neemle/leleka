@@ -79,7 +79,7 @@ impl api::Backend for GrpcBackend {
         request: api::GenerationRequest,
     ) -> Result<api::GenerationStream, api::BackendError> {
         let attached = self.attached_to(model)?;
-        self.check_still_attached(&attached)?;
+        self.verify_still_attached(&attached)?;
         let mut wire = proto::GenerateRequest {
             request_id: request.request_id.clone(),
             expected_epoch: attached.epoch.clone(),

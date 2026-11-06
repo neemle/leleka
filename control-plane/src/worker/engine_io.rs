@@ -17,6 +17,24 @@ pub(super) async fn refuse_if_shutting_down(
     Ok(())
 }
 
+/// Recheck the selected GPU and pin the engine to it; `Err` when the GPU no longer admits the engine.
+async fn admit_gpu(
+    config: &WorkerConfig,
+    status: &RwLock<WorkerStatus>,
+    command: &mut Command,
+) -> Result<(), SessionExit> {
+    let Some(selection) = &config.cuda_memory else {
+        return Ok(());
+    };
+    if let Err(error) = selection.recheck().await {
+        crate::elog!("GPU admission failed before worker spawn: {error}");
+        update(status, WorkerState::Failed, None).await;
+        return Err(SessionExit::StartupFailed);
+    }
+    command.env("CUDA_VISIBLE_DEVICES", &selection.uuid);
+    Ok(())
+}
+
 /// Spawn the engine process (GPU admission first); `Err` is the exit the session ends with.
 pub(super) async fn spawn_engine(
     config: &WorkerConfig,
@@ -26,14 +44,7 @@ pub(super) async fn spawn_engine(
     refuse_if_shutting_down(status, shutdown).await?;
     update(status, WorkerState::Starting, None).await;
     let mut command = Command::new(&config.executable);
-    if let Some(selection) = &config.cuda_memory {
-        if let Err(error) = selection.recheck().await {
-            crate::elog!("GPU admission failed before worker spawn: {error}");
-            update(status, WorkerState::Failed, None).await;
-            return Err(SessionExit::StartupFailed);
-        }
-        command.env("CUDA_VISIBLE_DEVICES", &selection.uuid);
-    }
+    admit_gpu(config, status, &mut command).await?;
     refuse_if_shutting_down(status, shutdown).await?;
     let spawned = command
         .arg("--serve")

@@ -115,7 +115,7 @@ impl WorkerLimits {
 }
 
 /// The tokens left for the answer in the context, or 32768 without a known context.
-fn remaining_tokens(max_context: Option<usize>, prompt_tokens: usize) -> u32 {
+pub(super) fn remaining_tokens(max_context: Option<usize>, prompt_tokens: usize) -> u32 {
     max_context
         .map(|context| {
             context
@@ -147,12 +147,11 @@ fn context_exceeded(request: &CreateRequest, prompt_tokens: usize, context: usiz
 
 /// The worker refuses `prompt + max_new + 8 > context` and an output budget above the runtime's cap, but only after the
 /// request was queued, as a 502. These are client errors: answer them here, as 400, before anything is queued.
-/// Returns the tokens that remain for the answer.
 pub(super) fn check_context_budget(
     request: &CreateRequest,
     prompt_tokens: usize,
     limits: &WorkerLimits,
-) -> Result<u32, Response> {
+) -> Result<(), Response> {
     let remaining = remaining_tokens(limits.max_context, prompt_tokens);
     if let Some(context) = limits.max_context
         && (remaining == 0
@@ -162,8 +161,7 @@ pub(super) fn check_context_budget(
     {
         return Err(context_exceeded(request, prompt_tokens, context));
     }
-    check_output_cap(request, limits.output_cap)?;
-    Ok(remaining)
+    check_output_cap(request, limits.output_cap)
 }
 
 /// An output budget above the runtime's cap is a client error.
