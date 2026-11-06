@@ -93,37 +93,31 @@ impl Stream<'_> {
             return Err(Error::ContextPoisoned);
         }
         // Ending a capture is mandatory even when its typed body failed.
-        let mut graph = None;
-        let op = call(self.context, &self.api, |a| {
-            let ended = if self.capture.replace(false) {
-                match a.end(h) {
-                    Ok(g) => {
-                        graph = Some(g);
-                        Ok(())
-                    }
-                    Err(e) => Err(e),
-                }
-            } else {
-                Ok(())
-            };
-            let sync = a.stream_sync(h);
-            let destroy = if sync.is_ok() {
-                if h == 0 { Ok(()) } else { a.stream_destroy(h) }
-            } else {
-                Err(Error::ContextPoisoned)
-            };
-            let destroy_graph = if sync.is_ok() {
-                graph.take().map_or(Ok(()), |g| a.graph_destroy(g))
-            } else {
-                Err(Error::ContextPoisoned)
-            };
-            combine(combine(combine(ended, sync), destroy), destroy_graph)
-        });
+        let op = call(self.context, &self.api, |a| self.end_sync_destroy(a, h));
         if op.is_err() {
             self.failed.set(true);
             std::mem::forget(self.api.clone());
         }
         op
+    }
+    fn end_sync_destroy(&self, a: &abi::Api, h: usize) -> Result<()> {
+        let mut graph = None;
+        let ended = if self.capture.replace(false) {
+            a.end(h).map(|g| {
+                graph = Some(g);
+            })
+        } else {
+            Ok(())
+        };
+        let sync = a.stream_sync(h);
+        let destroy =
+            if sync.is_ok() { if h == 0 { Ok(()) } else { a.stream_destroy(h) } } else { Err(Error::ContextPoisoned) };
+        let destroy_graph = if sync.is_ok() {
+            graph.take().map_or(Ok(()), |g| a.graph_destroy(g))
+        } else {
+            Err(Error::ContextPoisoned)
+        };
+        combine(combine(combine(ended, sync), destroy), destroy_graph)
     }
 }
 impl Drop for Stream<'_> {

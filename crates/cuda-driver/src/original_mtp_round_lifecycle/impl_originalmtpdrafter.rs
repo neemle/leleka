@@ -41,6 +41,33 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         settings: &DraftSettings,
         sync: OriginalMtpPrefillSync,
     ) -> Result<OriginalMtpPrefillPlan<'source, 'arena, 'loan, 'ctx>> {
+        self.check_prefill_inputs(residual, ring, prior, tokens, cell0)?;
+        // Loaded existing owner is the literal fixed-window branch. A future
+        // custom-window SessionState must expose its own authenticated geometry,
+        // not pass a guessed cutoff to this method.
+        let first_needed = settings.first_needed(MTP_ORIGINAL_WINDOW as i64).map_err(|_| Error::InvalidSize)?;
+        let mut plan = OriginalMtpPrefillPlan {
+            residual,
+            tokens,
+            records: Vec::new(),
+            cell0,
+            first_needed,
+            max_t: self.max_t,
+            sync,
+        };
+        if sync == OriginalMtpPrefillSync::Once && !tokens.is_empty() {
+            fill_public_records(&mut plan.records, tokens, cell0)?;
+        }
+        Ok(plan)
+    }
+    fn check_prefill_inputs(
+        &self,
+        residual: Option<&OriginalDeviceResidual<'_, '_, 'ctx>>,
+        ring: &MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        tokens: &[i32],
+        cell0: usize,
+    ) -> Result<()> {
         self.validate_context(self.context)?;
         ring.validate_context(self.context)?;
         ring.validate_snapshot(prior)?;
@@ -56,38 +83,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             Some(r) if !r.context_matches(self.context) => return Err(Error::ContextMismatch),
             _ => return Err(Error::InvalidProjectionShape),
         }
-        // Loaded existing owner is the literal fixed-window branch. A future
-        // custom-window SessionState must expose its own authenticated geometry,
-        // not pass a guessed cutoff to this method.
-        let first_needed = settings.first_needed(MTP_ORIGINAL_WINDOW as i64).map_err(|_| Error::InvalidSize)?;
-        let mut plan = OriginalMtpPrefillPlan {
-            residual,
-            tokens,
-            records: Vec::new(),
-            cell0,
-            first_needed,
-            max_t: self.max_t,
-            sync,
-        };
-        if sync == OriginalMtpPrefillSync::Once && !tokens.is_empty() {
-            let n = tokens.len();
-            let bytes = n.checked_mul(PUBLIC_RECORD_WORDS * 4).ok_or(Error::InvalidSize)?;
-            plan.records.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
-            plan.records.resize(bytes, 0);
-            for (i, token) in tokens.iter().enumerate() {
-                plan.records[i * 4..i * 4 + 4].copy_from_slice(&token.to_ne_bytes());
-                let step = public_step(cell0 + i)?;
-                for (j, value) in step.into_iter().enumerate() {
-                    let offset = (n + i * 4 + j) * 4;
-                    plan.records[offset..offset + 4].copy_from_slice(&value.to_ne_bytes());
-                }
-                for h in 0..PUBLIC_HEADS {
-                    let offset = (5 * n + i * PUBLIC_HEADS + h) * 4;
-                    plan.records[offset..offset + 4].copy_from_slice(&step[0].to_ne_bytes());
-                }
-            }
-        }
-        Ok(plan)
+        Ok(())
     }
 
     /// Literal kv_restore wrapping-run copies from actual mapped host pools to
@@ -101,46 +97,48 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         prior: &MtpInt8Snapshot,
         upto: i64,
     ) -> Result<()> {
+        let Some(plan) = self.check_resume(ring, prior, upto)? else {
+            return Ok(());
+        };
+        let physical = ring.retain_physical_resources()?;
+        let module = Rc::clone(
+            self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.modules.first().ok_or(Error::ContextPoisoned)?,
+        );
+        let (copies, count) = resume_copies(ring, &plan)?;
+        self.drain_resume(ring, physical, module, &copies[..count])
+    }
+    fn check_resume(
+        &self,
+        ring: &MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        upto: i64,
+    ) -> Result<Option<OriginalMtpResumePlan>> {
         self.validate_context(self.context)?;
         ring.validate_context(self.context)?;
         if ring.max_t != self.max_t {
             return Err(Error::InvalidQwenShape);
         }
         let Some(plan) = OriginalMtpResumePlan::from_ring(ring, upto)? else {
-            return Ok(());
+            return Ok(None);
         };
         ring.validate_snapshot(prior)?;
         if prior.0.end < upto as usize || ring.current.as_ref().is_none_or(|current| !Rc::ptr_eq(&current.0, &prior.0))
         {
             return Err(Error::InvalidQwenShape);
         }
-        let physical = ring.retain_physical_resources()?;
-        let module = Rc::clone(
-            self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.modules.first().ok_or(Error::ContextPoisoned)?,
-        );
-        // At most two wrapping runs * four actual INT8 runs. ALL bounds and
-        // source/whole-owner loans are established before the first command.
-        let mut copies = [(0u64, 0u64, 0usize); 8];
-        let mut count = 0;
-        let mut block = plan.begin;
-        while block < plan.end {
-            let slot = block % plan.slots;
-            let run = (plan.end - block).min(plan.slots - slot);
-            for (i, page_bytes) in PAGE_BYTES.into_iter().enumerate() {
-                let bytes = run.checked_mul(page_bytes).ok_or(Error::InvalidSize)?;
-                copies[count] = (
-                    ring.sub(i, slot * page_bytes, bytes)?,
-                    ring.mapped()?.address(HOST_OFFSETS[i] + block * page_bytes, bytes)?,
-                    bytes,
-                );
-                count += 1;
-            }
-            block += run;
-        }
+        Ok(Some(plan))
+    }
+    fn drain_resume(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        physical: MtpOriginalRingResources<'ctx>,
+        module: Rc<FM>,
+        copies: &[(u64, u64, usize)],
+    ) -> Result<()> {
         let previous = ring.current.take();
         let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
         let copied = stream.with_enqueue(|handle| {
-            for (dst, src, bytes) in copies.iter().take(count).copied() {
+            for (dst, src, bytes) in copies.iter().copied() {
                 module.copy(dst, src, bytes, handle)?;
             }
             Ok(())
@@ -149,17 +147,26 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         // preserve the first copy error, retain actual sources on uncertainty.
         let drained = stream.synchronize();
         if copied.is_err() || drained.is_err() {
-            self.failed = true;
-            ring.failed = true;
-            self.context.poison();
-            self.context.retain_driver();
-            std::mem::forget(physical);
-            std::mem::forget(module);
+            self.abandon_resume(ring, physical, module);
             return combine(copied, drained);
         }
         ring.current = previous;
         physical.validate_context(self.context)?;
         Ok(())
+    }
+    /// Uncertain completion: poison, and retain the actual sources instead of releasing them.
+    fn abandon_resume(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        physical: MtpOriginalRingResources<'ctx>,
+        module: Rc<FM>,
+    ) {
+        self.failed = true;
+        ring.failed = true;
+        self.context.poison();
+        self.context.retain_driver();
+        std::mem::forget(physical);
+        std::mem::forget(module);
     }
 
     /// Public-array adapter over the genuine existing graph executor. It NEVER
@@ -192,9 +199,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             policy,
             coupled,
         )?;
-        completion.validate_current(ring)?;
-        self.copy_public_draft_output(&completion, drafts, probabilities)?;
-        Ok(completion)
+        self.complete_public(completion, ring, drafts, probabilities)
     }
 
     /// Existing direct first-round executor makes T real synchronous D2D copies
@@ -215,10 +220,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         drafts: &mut [i32],
         probabilities: Option<&mut [f32]>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.validate_public_output_extent(drafts, probabilities.as_deref())?;
-        if rows == 0 || rows > self.max_t {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.validate_first_public(drafts, probabilities.as_deref(), rows)?;
         let completion = self.draft_first_from_verifier(
             ring,
             prior,
@@ -230,6 +232,22 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             policy,
             coupled,
         )?;
+        self.complete_public(completion, ring, drafts, probabilities)
+    }
+    fn validate_first_public(&self, drafts: &[i32], probabilities: Option<&[f32]>, rows: usize) -> Result<()> {
+        self.validate_public_output_extent(drafts, probabilities)?;
+        if rows == 0 || rows > self.max_t {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    fn complete_public(
+        &self,
+        completion: CompletedOriginalMtpDraft<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        drafts: &mut [i32],
+        probabilities: Option<&mut [f32]>,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         completion.validate_current(ring)?;
         self.copy_public_draft_output(&completion, drafts, probabilities)?;
         Ok(completion)
@@ -244,4 +262,48 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         }
         Ok(())
     }
+}
+
+/// At most two wrapping runs * four actual INT8 runs. ALL bounds and
+/// source/whole-owner loans are established before the first command.
+fn resume_copies(ring: &MtpOriginalInt8<'_>, plan: &OriginalMtpResumePlan) -> Result<([(u64, u64, usize); 8], usize)> {
+    let mut copies = [(0u64, 0u64, 0usize); 8];
+    let mut count = 0;
+    let mut block = plan.begin;
+    while block < plan.end {
+        let slot = block % plan.slots;
+        let run = (plan.end - block).min(plan.slots - slot);
+        for (i, page_bytes) in PAGE_BYTES.into_iter().enumerate() {
+            let bytes = run.checked_mul(page_bytes).ok_or(Error::InvalidSize)?;
+            copies[count] = (
+                ring.sub(i, slot * page_bytes, bytes)?,
+                ring.mapped()?.address(HOST_OFFSETS[i] + block * page_bytes, bytes)?,
+                bytes,
+            );
+            count += 1;
+        }
+        block += run;
+    }
+    Ok((copies, count))
+}
+
+/// The public prefill records (token, step words and head words per row) of a once-synchronised plan.
+fn fill_public_records(records: &mut Vec<u8>, tokens: &[i32], cell0: usize) -> Result<()> {
+    let n = tokens.len();
+    let bytes = n.checked_mul(PUBLIC_RECORD_WORDS * 4).ok_or(Error::InvalidSize)?;
+    records.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
+    records.resize(bytes, 0);
+    for (i, token) in tokens.iter().enumerate() {
+        records[i * 4..i * 4 + 4].copy_from_slice(&token.to_ne_bytes());
+        let step = public_step(cell0 + i)?;
+        for (j, value) in step.into_iter().enumerate() {
+            let offset = (n + i * 4 + j) * 4;
+            records[offset..offset + 4].copy_from_slice(&value.to_ne_bytes());
+        }
+        for h in 0..PUBLIC_HEADS {
+            let offset = (5 * n + i * PUBLIC_HEADS + h) * 4;
+            records[offset..offset + 4].copy_from_slice(&step[0].to_ne_bytes());
+        }
+    }
+    Ok(())
 }

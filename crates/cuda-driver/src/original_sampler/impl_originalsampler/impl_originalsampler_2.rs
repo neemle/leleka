@@ -15,14 +15,15 @@ impl<'ctx> OriginalSampler<'ctx> {
         }
         let ptx = asset().ok_or(Error::UnsupportedQwenOperation)?;
         let sizes = [0, rows * history.max(1) * 4, rows * 4, 64, (HIST + DRAFTS) * 4, 4, 4, vocab * 4, vocab * 4];
-        let charge = sizes.iter().try_fold(0usize, |a, b| a.checked_add(*b)).ok_or(Error::InvalidSize)?;
-        let required = charge.checked_add(RESERVE).ok_or(Error::InvalidSize)?;
-        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
-            || context.memory_info()?.0 < required
-        {
-            return Err(Error::BudgetExceeded);
+        Self::check_budget(context, &sizes)?;
+        let mut owner = Self::unloaded(context, rows, vocab, history);
+        if let Err(primary) = owner.allocate_and_load(ptx, sizes) {
+            return combine(Err(primary), owner.close());
         }
-        let mut owner = Self {
+        Ok(owner)
+    }
+    fn unloaded(context: &'ctx Context<'ctx>, rows: usize, vocab: usize, history: usize) -> Self {
+        Self {
             context,
             module: None,
             mapped: None,
@@ -36,33 +37,40 @@ impl<'ctx> OriginalSampler<'ctx> {
             scratch_entries: 0,
             scratch_failed: 0,
             retired: Vec::new(),
-        };
-        let operation = (|| {
-            for (slot, bytes) in owner.buffers.iter_mut().zip(sizes) {
-                if bytes > 0 {
-                    *slot = Some(context.allocate(bytes)?);
-                }
+        }
+    }
+    fn check_budget(context: &Context<'_>, sizes: &[usize; 9]) -> Result<()> {
+        let charge = sizes.iter().try_fold(0usize, |a, b| a.checked_add(*b)).ok_or(Error::InvalidSize)?;
+        let required = charge.checked_add(RESERVE).ok_or(Error::InvalidSize)?;
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
+            || context.memory_info()?.0 < required
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn allocate_and_load(&mut self, ptx: &'static [u8], sizes: [usize; 9]) -> Result<()> {
+        let context = self.context;
+        for (slot, bytes) in self.buffers.iter_mut().zip(sizes) {
+            if bytes > 0 {
+                *slot = Some(context.allocate(bytes)?);
             }
-            let guard = context.enter()?;
-            let load: Result<()> = (|| {
-                owner.module = Some(KernelModule::load(ptx, ENTRIES)?);
-                owner.mapped = Some(MappedAllocation::new()?);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if load.is_err() || pop.is_err() {
-                context.poisoned.set(true);
-            }
-            combine(load, pop)?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
+        }
+        let guard = context.enter()?;
+        let load: Result<()> = (|| {
+            self.module = Some(KernelModule::load(ptx, ENTRIES)?);
+            self.mapped = Some(MappedAllocation::new()?);
             Ok(())
         })();
-        if let Err(primary) = operation {
-            return combine(Err(primary), owner.close());
+        let pop = guard.finish();
+        if load.is_err() || pop.is_err() {
+            context.poisoned.set(true);
         }
-        Ok(owner)
+        combine(load, pop)?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
     }
     pub fn allocated_bytes(&self) -> usize {
         self.buffers.iter().flatten().chain(self.retired.iter()).map(DeviceBuffer::len).sum()
@@ -123,30 +131,36 @@ impl<'ctx> OriginalSampler<'ctx> {
         self.retired.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         let want = (self.scratch_entries * 2).min(CAP).max(entries);
         for n in [want, entries] {
-            let bytes = n * 8;
-            let required = bytes + RESERVE;
-            if self.context.allocated_bytes().checked_add(required).is_none_or(|v| v > self.context.budget)
-                || self.context.memory_info()?.0 < required
-            {
-                continue;
-            }
-            match self.context.allocate(bytes) {
-                Ok(buffer) => {
-                    if let Some(old) = self.buffers[0].replace(buffer) {
-                        self.retired.push(old);
-                    }
-                    self.scratch_entries = n;
-                    return Ok(true);
-                }
-                Err(Error::BudgetExceeded) | Err(Error::Driver { operation: "cuMemAlloc_v2", code: 2 }) => {}
-                Err(error) => {
-                    self.failed = true;
-                    return Err(error);
-                }
+            if self.grow_scratch(n)? {
+                return Ok(true);
             }
         }
         self.scratch_failed = entries;
         Ok(false)
+    }
+    /// Installs a scratch buffer of `n` entries; `false` when it does not fit or the device refuses it.
+    fn grow_scratch(&mut self, n: usize) -> Result<bool> {
+        let bytes = n * 8;
+        let required = bytes + RESERVE;
+        if self.context.allocated_bytes().checked_add(required).is_none_or(|v| v > self.context.budget)
+            || self.context.memory_info()?.0 < required
+        {
+            return Ok(false);
+        }
+        match self.context.allocate(bytes) {
+            Ok(buffer) => {
+                if let Some(old) = self.buffers[0].replace(buffer) {
+                    self.retired.push(old);
+                }
+                self.scratch_entries = n;
+                Ok(true)
+            }
+            Err(Error::BudgetExceeded) | Err(Error::Driver { operation: "cuMemAlloc_v2", code: 2 }) => Ok(false),
+            Err(error) => {
+                self.failed = true;
+                Err(error)
+            }
+        }
     }
     pub(in super::super) fn upload(&mut self, i: usize, bytes: &[u8]) -> Result<()> {
         let r = self.buffers[i].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(bytes);

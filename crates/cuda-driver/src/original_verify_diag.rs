@@ -166,19 +166,31 @@ pub fn original_verify_live_count() -> usize {
 /// true when no window remained in flight. Needs no driver call, so it is safe
 /// from the serve watchdog thread while the owner thread is blocked in a sync.
 pub fn original_verify_release_live(timeout: Duration, note: Option<&mut dyn Write>) -> bool {
-    let live: Vec<Arc<Shared>> = {
-        let guard = registry();
-        for s in guard.iter() {
-            s.released.store(true, Ordering::SeqCst);
-            for a in [s.words.served, s.words.plan, s.words.copies] {
-                raise_to_max(a);
-            }
-        }
-        guard.iter().cloned().collect()
-    };
+    let live = raise_all_released();
     let start = Instant::now();
+    let drained = wait_drained(&live, start, timeout);
+    if let Some(f) = note {
+        note_released(f, drained, start, timeout);
+    }
+    drained
+}
+
+/// Marks every live verifier released and raises the flags its spin kernels wait on; returns them.
+fn raise_all_released() -> Vec<Arc<Shared>> {
+    let guard = registry();
+    for s in guard.iter() {
+        s.released.store(true, Ordering::SeqCst);
+        for a in [s.words.served, s.words.plan, s.words.copies] {
+            raise_to_max(a);
+        }
+    }
+    guard.iter().cloned().collect()
+}
+
+/// Waits up to `timeout` for every window to leave the GPU; whether none remained in flight.
+fn wait_drained(live: &[Arc<Shared>], start: Instant, timeout: Duration) -> bool {
     let mut drained = true;
-    for s in &live {
+    for s in live {
         while s.active.load(Ordering::SeqCst) {
             if start.elapsed() > timeout {
                 drained = false;
@@ -187,23 +199,24 @@ pub fn original_verify_release_live(timeout: Duration, note: Option<&mut dyn Wri
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    if let Some(f) = note {
-        let _ = if drained {
-            writeln!(
-                f,
-                "strata: released the verify window's GPU waits (#267): the GPU finished in {} ms",
-                start.elapsed().as_millis()
-            )
-        } else {
-            writeln!(
-                f,
-                "strata: released the verify window's GPU waits (#267): the GPU did not finish within {} s",
-                timeout.as_secs()
-            )
-        };
-        let _ = f.flush();
-    }
     drained
+}
+
+fn note_released(f: &mut dyn Write, drained: bool, start: Instant, timeout: Duration) {
+    let _ = if drained {
+        writeln!(
+            f,
+            "strata: released the verify window's GPU waits (#267): the GPU finished in {} ms",
+            start.elapsed().as_millis()
+        )
+    } else {
+        writeln!(
+            f,
+            "strata: released the verify window's GPU waits (#267): the GPU did not finish within {} s",
+            timeout.as_secs()
+        )
+    };
+    let _ = f.flush();
 }
 
 #[cfg(test)]

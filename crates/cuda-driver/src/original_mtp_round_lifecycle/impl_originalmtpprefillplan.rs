@@ -57,37 +57,8 @@ impl Iterator for OriginalMtpPrefillActions<'_, '_, '_, '_, '_> {
             self.initial += 1;
             return Some(action);
         }
-        while self.row < n {
-            let row = self.row;
-            let t = p.max_t.min(n - row);
-            if self.stage == 0 && (p.cell0 + row + t) as i64 <= p.first_needed {
-                self.row += t;
-                return Some(A::SkippedGroup { row, rows: t });
-            }
-            let action = if bulk {
-                match self.stage {
-                    0 => A::Capture { rows: t, device_inputs: true },
-                    1 => A::CopyTokens { source_word: row, words: t },
-                    2 => A::CopySteps { source_word: n + 4 * row, words: 4 * t },
-                    3 => A::CopyPositions { source_word: 5 * n + PUBLIC_HEADS * row, words: PUBLIC_HEADS * t },
-                    4 => A::CopyResidual { source_byte: row * PUBLIC_RESIDUAL_BYTES, bytes: t * PUBLIC_RESIDUAL_BYTES },
-                    _ => A::Launch { rows: t, device_inputs: true },
-                }
-            } else {
-                match self.stage {
-                    0 => A::Capture { rows: t, device_inputs: false },
-                    1 => A::WriteMappedRecords { row, rows: t },
-                    2 => A::CopyResidual { source_byte: row * PUBLIC_RESIDUAL_BYTES, bytes: t * PUBLIC_RESIDUAL_BYTES },
-                    3 => A::Launch { rows: t, device_inputs: false },
-                    _ => A::Synchronize,
-                }
-            };
-            self.stage += 1;
-            if self.stage == if bulk { 6 } else { 5 } {
-                self.stage = 0;
-                self.row += t;
-            }
-            return Some(action);
+        if self.row < n {
+            return Some(self.group_action(n, bulk));
         }
         // Bulk n>0 synchronizes once even when EVERY group was skipped. n==0
         // follows the old mapped branch and performs no synchronization.
@@ -98,6 +69,48 @@ impl Iterator for OriginalMtpPrefillActions<'_, '_, '_, '_, '_> {
         None
     }
 }
+impl OriginalMtpPrefillActions<'_, '_, '_, '_, '_> {
+    /// The next action of the group that starts at `self.row` (a skipped group, or one stage of a live one).
+    fn group_action(&mut self, n: usize, bulk: bool) -> OriginalMtpPrefillAction {
+        use OriginalMtpPrefillAction as A;
+        let p = self.plan;
+        let row = self.row;
+        let t = p.max_t.min(n - row);
+        if self.stage == 0 && (p.cell0 + row + t) as i64 <= p.first_needed {
+            self.row += t;
+            return A::SkippedGroup { row, rows: t };
+        }
+        let action = if bulk { self.bulk_action(n, row, t) } else { self.mapped_action(row, t) };
+        self.stage += 1;
+        if self.stage == if bulk { 6 } else { 5 } {
+            self.stage = 0;
+            self.row += t;
+        }
+        action
+    }
+    fn bulk_action(&self, n: usize, row: usize, t: usize) -> OriginalMtpPrefillAction {
+        use OriginalMtpPrefillAction as A;
+        match self.stage {
+            0 => A::Capture { rows: t, device_inputs: true },
+            1 => A::CopyTokens { source_word: row, words: t },
+            2 => A::CopySteps { source_word: n + 4 * row, words: 4 * t },
+            3 => A::CopyPositions { source_word: 5 * n + PUBLIC_HEADS * row, words: PUBLIC_HEADS * t },
+            4 => A::CopyResidual { source_byte: row * PUBLIC_RESIDUAL_BYTES, bytes: t * PUBLIC_RESIDUAL_BYTES },
+            _ => A::Launch { rows: t, device_inputs: true },
+        }
+    }
+    fn mapped_action(&self, row: usize, t: usize) -> OriginalMtpPrefillAction {
+        use OriginalMtpPrefillAction as A;
+        match self.stage {
+            0 => A::Capture { rows: t, device_inputs: false },
+            1 => A::WriteMappedRecords { row, rows: t },
+            2 => A::CopyResidual { source_byte: row * PUBLIC_RESIDUAL_BYTES, bytes: t * PUBLIC_RESIDUAL_BYTES },
+            3 => A::Launch { rows: t, device_inputs: false },
+            _ => A::Synchronize,
+        }
+    }
+}
+
 impl OriginalMtpResumePlan {
     pub(super) fn from_ring(ring: &MtpOriginalInt8<'_>, upto: i64) -> Result<Option<Self>> {
         ring.validate()?;

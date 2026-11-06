@@ -15,7 +15,7 @@
 //! Run one case per process (a fault poisons the context; `PCIE_COPY_ROUNDS=N` sets the rounds, default 200):
 //!   cargo test --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib -- --ignored --nocapture pcie_copy_gpu_<case>
 use super::dma_options;
-use crate::{Driver, OriginalStreamKind, api::MappedApi};
+use crate::{Context, DeviceBuffer, Driver, OriginalGpuStream, OriginalStreamKind, api::MappedApi};
 
 struct Rng(u64);
 impl Rng {
@@ -46,6 +46,24 @@ fn rounds() -> usize {
     std::env::var("PCIE_COPY_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(200)
 }
 
+impl Memory {
+    fn name(self) -> &'static str {
+        match self {
+            Memory::Pageable => "pageable",
+            Memory::PageLocked => "page-locked",
+            Memory::Mixed => "mixed",
+        }
+    }
+    /// End of the page-locked prefix of the source window that starts at `base`.
+    fn locked_end(self, base: usize) -> usize {
+        match self {
+            Memory::Pageable => base,
+            Memory::PageLocked => base + SOURCE,
+            Memory::Mixed => base + SOURCE / 2,
+        }
+    }
+}
+
 fn run(batch: bool, memory: Memory) {
     let driver = Driver::load().unwrap();
     let ctx = driver.device(0).unwrap().create_context(64 << 20).unwrap();
@@ -56,82 +74,125 @@ fn run(batch: bool, memory: Memory) {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     // a page-aligned window inside a heap allocation: pageable unless registered below
     let mut heap = vec![0u8; SOURCE + 2 * PAGE];
+    let skew = fill_source(&mut heap, &mut rng);
+    let source = &heap[skew..skew + SOURCE];
+    let base = source.as_ptr() as usize;
+    let locked_end = memory.locked_end(base);
+    let api = register_locked(&ctx, base, locked_end);
+
+    let checked = run_rounds(&mut rng, source, (base, locked_end), destination, (&mut stream, &mut dest), batch);
+    println!(
+        "pcie copy smoke: batch={batch} memory={} rounds={} pieces={checked}: all bytes exact",
+        memory.name(),
+        rounds()
+    );
+    if let Some(api) = &api {
+        unregister_staging(&ctx, api, base);
+    }
+    drop(stream);
+    drop(dest);
+    ctx.close().unwrap();
+}
+
+/// Copies `rounds()` random groups and checks every destination byte each time; returns the number of pieces copied.
+fn run_rounds(
+    rng: &mut Rng,
+    source: &[u8],
+    bounds: (usize, usize),
+    destination: u64,
+    (stream, dest): (&mut OriginalGpuStream<'_>, &mut DeviceBuffer<'_>),
+    batch: bool,
+) -> usize {
+    let mut expected = vec![0xA5u8; DEST];
+    dest.copy_from(&expected).unwrap();
+    let mut checked = 0usize;
+    for round in 0..rounds() {
+        let pieces = build_group(rng, source, bounds, destination, &mut expected);
+        check_round(round, stream, dest, &pieces, batch, &expected);
+        checked += pieces.len();
+    }
+    checked
+}
+
+fn unregister_staging(ctx: &Context<'_>, api: &MappedApi, base: usize) {
+    let guard = ctx.enter().unwrap();
+    api.unregister_at(base).unwrap();
+    guard.finish().unwrap();
+}
+
+/// Fills the page-aligned window of `heap` with a pseudo-random pattern; returns its offset.
+fn fill_source(heap: &mut [u8], rng: &mut Rng) -> usize {
     let skew = heap.as_ptr().align_offset(PAGE);
     for (i, b) in heap[skew..skew + SOURCE].iter_mut().enumerate() {
         *b = (rng.next() >> 11) as u8 ^ (i as u8);
     }
-    let source = &heap[skew..skew + SOURCE];
-    let base = source.as_ptr() as usize;
-    let locked_end = match memory {
-        Memory::Pageable => base,
-        Memory::PageLocked => base + SOURCE,
-        Memory::Mixed => base + SOURCE / 2,
-    };
-    let api = (locked_end > base).then(|| {
+    skew
+}
+
+/// Registers `[base, locked_end)` as page-locked staging; `None` when nothing is to be locked.
+fn register_locked(ctx: &Context<'_>, base: usize, locked_end: usize) -> Option<MappedApi> {
+    (locked_end > base).then(|| {
         // the bank copy module loads into the current context
         let guard = ctx.enter().unwrap();
         let api = MappedApi::load().unwrap();
         api.register_staging(base, locked_end - base).unwrap();
         guard.finish().unwrap();
         api
-    });
+    })
+}
 
-    let mut expected = vec![0xA5u8; DEST];
-    dest.copy_from(&expected).unwrap();
-    let mut checked = 0usize;
-    for round in 0..rounds() {
-        // one group: 3..24 pieces (three spans per expert in the real copy), contiguous in staging, cut at the register boundary
-        let experts = 1 + rng.below(8) as usize;
-        let mut pieces: Vec<(u64, &[u8])> = Vec::new();
-        let mut cursor = 0usize;
-        for _ in 0..experts * 3 {
-            let len = 16 * (1 + rng.below(40_000) as usize);
-            if cursor + len > DEST {
-                break;
-            }
-            let at = 16 * rng.below(((SOURCE - len) / 16) as u64) as usize;
-            let (lo, hi) = (base + at, base + at + len);
-            let cuts: Vec<(usize, usize)> = if lo < locked_end && hi > locked_end {
-                vec![(lo, locked_end), (locked_end, hi)]
-            } else {
-                vec![(lo, hi)]
-            };
-            for (a, b) in cuts {
-                let piece = &source[a - base..b - base];
-                expected[cursor..cursor + piece.len()].copy_from_slice(piece);
-                pieces.push((destination + cursor as u64, piece));
-                cursor += piece.len();
-            }
-            cursor = cursor.next_multiple_of(PAGE);
+/// A piece `[lo, hi)` that crosses the register boundary is cut in two.
+fn register_cuts(lo: usize, hi: usize, locked_end: usize) -> Vec<(usize, usize)> {
+    if lo < locked_end && hi > locked_end { vec![(lo, locked_end), (locked_end, hi)] } else { vec![(lo, hi)] }
+}
+
+/// One group: 3..24 pieces (three spans per expert in the real copy), contiguous in staging, cut at the register boundary.
+/// `bounds` is `(base, locked_end)`; the expected destination bytes are written to `expected`.
+fn build_group<'s>(
+    rng: &mut Rng,
+    source: &'s [u8],
+    bounds: (usize, usize),
+    destination: u64,
+    expected: &mut [u8],
+) -> Vec<(u64, &'s [u8])> {
+    let (base, locked_end) = bounds;
+    let experts = 1 + rng.below(8) as usize;
+    let mut pieces: Vec<(u64, &[u8])> = Vec::new();
+    let mut cursor = 0usize;
+    for _ in 0..experts * 3 {
+        let len = 16 * (1 + rng.below(40_000) as usize);
+        if cursor + len > DEST {
+            break;
         }
-        stream.enqueue_copy_h2d_many(&pieces, batch).unwrap_or_else(|e| panic!("round {round}: enqueue failed: {e:?}"));
-        stream
-            .synchronize()
-            .unwrap_or_else(|e| panic!("round {round}: stream failed after {} pieces: {e:?}", pieces.len()));
-        let mut got = vec![0u8; DEST];
-        dest.copy_to(&mut got).unwrap_or_else(|e| panic!("round {round}: readback failed: {e:?}"));
-        if let Some(i) = (0..DEST).find(|&i| got[i] != expected[i]) {
-            panic!("round {round}: byte {i} is {:#x}, want {:#x} ({} pieces)", got[i], expected[i], pieces.len());
+        let at = 16 * rng.below(((SOURCE - len) / 16) as u64) as usize;
+        for (a, b) in register_cuts(base + at, base + at + len, locked_end) {
+            let piece = &source[a - base..b - base];
+            expected[cursor..cursor + piece.len()].copy_from_slice(piece);
+            pieces.push((destination + cursor as u64, piece));
+            cursor += piece.len();
         }
-        checked += pieces.len();
+        cursor = cursor.next_multiple_of(PAGE);
     }
-    println!(
-        "pcie copy smoke: batch={batch} memory={} rounds={} pieces={checked}: all bytes exact",
-        match memory {
-            Memory::Pageable => "pageable",
-            Memory::PageLocked => "page-locked",
-            Memory::Mixed => "mixed",
-        },
-        rounds()
-    );
-    if let Some(api) = &api {
-        let guard = ctx.enter().unwrap();
-        api.unregister_at(base).unwrap();
-        guard.finish().unwrap();
+    pieces
+}
+
+fn check_round(
+    round: usize,
+    stream: &mut OriginalGpuStream<'_>,
+    dest: &DeviceBuffer<'_>,
+    pieces: &[(u64, &[u8])],
+    batch: bool,
+    expected: &[u8],
+) {
+    stream.enqueue_copy_h2d_many(pieces, batch).unwrap_or_else(|e| panic!("round {round}: enqueue failed: {e:?}"));
+    stream
+        .synchronize()
+        .unwrap_or_else(|e| panic!("round {round}: stream failed after {} pieces: {e:?}", pieces.len()));
+    let mut got = vec![0u8; DEST];
+    dest.copy_to(&mut got).unwrap_or_else(|e| panic!("round {round}: readback failed: {e:?}"));
+    if let Some(i) = (0..DEST).find(|&i| got[i] != expected[i]) {
+        panic!("round {round}: byte {i} is {:#x}, want {:#x} ({} pieces)", got[i], expected[i], pieces.len());
     }
-    drop(stream);
-    drop(dest);
-    ctx.close().unwrap();
 }
 
 /// The form `publish_gpu_plan` uses on this platform.
@@ -206,36 +267,43 @@ fn pcie_copy_gpu_bandwidth() {
             guard.finish().unwrap();
         }
         for piece in [640usize << 10, 32 << 20] {
-            let copies = size / piece;
-            for pass in 0..3 {
-                let started = std::time::Instant::now();
-                let mut in_calls = std::time::Duration::ZERO;
-                for i in 0..copies {
-                    let t = std::time::Instant::now();
-                    stream.enqueue_copy_h2d(destination, &source[i * piece..(i + 1) * piece]).unwrap();
-                    in_calls += t.elapsed();
-                }
-                stream.synchronize().unwrap();
-                let total = started.elapsed().as_secs_f64();
-                if pass > 0 {
-                    println!(
-                        "pcie copy bandwidth: {} source, {:>5} KiB pieces: {:.2} GB/s; the calls took {:.0}% of the time on the calling thread ({:.0} us per call)",
-                        if locked { "page-locked" } else { "pageable   " },
-                        piece >> 10,
-                        size as f64 / total / 1e9,
-                        100.0 * in_calls.as_secs_f64() / total,
-                        in_calls.as_secs_f64() * 1e6 / copies as f64
-                    );
-                }
-            }
+            bandwidth_case(&mut stream, destination, source, piece, locked);
         }
     }
-    {
-        let guard = ctx.enter().unwrap();
-        api.unregister_at(base).unwrap();
-        guard.finish().unwrap();
-    }
+    unregister_staging(&ctx, &api, base);
     drop(stream);
     drop(dest);
     ctx.close().unwrap();
+}
+
+/// Three passes of `source` in `piece`-sized copies; the last two print the throughput.
+fn bandwidth_case(stream: &mut OriginalGpuStream<'_>, destination: u64, source: &[u8], piece: usize, locked: bool) {
+    let size = source.len();
+    let copies = size / piece;
+    for pass in 0..3 {
+        let started = std::time::Instant::now();
+        let mut in_calls = std::time::Duration::ZERO;
+        for i in 0..copies {
+            let t = std::time::Instant::now();
+            stream.enqueue_copy_h2d(destination, &source[i * piece..(i + 1) * piece]).unwrap();
+            in_calls += t.elapsed();
+        }
+        stream.synchronize().unwrap();
+        let total = started.elapsed().as_secs_f64();
+        if pass > 0 {
+            report_bandwidth(locked, piece, (size, copies), total, in_calls);
+        }
+    }
+}
+
+fn report_bandwidth(locked: bool, piece: usize, extent: (usize, usize), total: f64, in_calls: std::time::Duration) {
+    let (size, copies) = extent;
+    println!(
+        "pcie copy bandwidth: {} source, {:>5} KiB pieces: {:.2} GB/s; the calls took {:.0}% of the time on the calling thread ({:.0} us per call)",
+        if locked { "page-locked" } else { "pageable   " },
+        piece >> 10,
+        size as f64 / total / 1e9,
+        100.0 * in_calls.as_secs_f64() / total,
+        in_calls.as_secs_f64() * 1e6 / copies as f64
+    );
 }

@@ -48,21 +48,19 @@ pub struct RowLogprob {
     pub target_without_extra: f64,
 }
 
-/// Analyse one logit row exactly like `Verifier::window_logprobs`.
-/// `None` when the target is outside the vocabulary (the row is skipped).
-pub fn analyse_row(row: &[f32], position: i64, target: i32, extra_id: i32) -> Option<RowLogprob> {
-    let n = row.len();
-    if target < 0 || target as usize >= n {
-        return None;
-    }
+/// The first index of the row's maximum.
+fn argmax_first(row: &[f32]) -> usize {
     let mut top = 0usize;
-    for v in 1..n {
+    for v in 1..row.len() {
         if row[v] > row[top] {
             top = v;
         }
     }
-    let maxv = f64::from(row[top]);
-    let has_extra = extra_id >= 0 && (extra_id as usize) < n;
+    top
+}
+
+/// `(sum, sum_without)` of `exp(x - maxv)` over the row, the second without the `extra_id` entry.
+fn exp_sums(row: &[f32], maxv: f64, extra_id: i32) -> (f64, f64) {
     let (mut sum, mut sum_without) = (0.0f64, 0.0f64);
     for (v, &x) in row.iter().enumerate() {
         let e = (f64::from(x) - maxv).exp();
@@ -71,6 +69,20 @@ pub fn analyse_row(row: &[f32], position: i64, target: i32, extra_id: i32) -> Op
             sum_without += e;
         }
     }
+    (sum, sum_without)
+}
+
+/// Analyse one logit row exactly like `Verifier::window_logprobs`.
+/// `None` when the target is outside the vocabulary (the row is skipped).
+pub fn analyse_row(row: &[f32], position: i64, target: i32, extra_id: i32) -> Option<RowLogprob> {
+    let n = row.len();
+    if target < 0 || target as usize >= n {
+        return None;
+    }
+    let top = argmax_first(row);
+    let maxv = f64::from(row[top]);
+    let has_extra = extra_id >= 0 && (extra_id as usize) < n;
+    let (sum, sum_without) = exp_sums(row, maxv, extra_id);
     let lse = maxv + sum.ln();
     let extra = if has_extra { f64::from(row[extra_id as usize]) - lse } else { f64::NAN };
     let without = if has_extra && target != extra_id && sum_without > 0.0 {

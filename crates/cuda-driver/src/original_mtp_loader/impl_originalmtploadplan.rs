@@ -5,6 +5,44 @@ use super::*;
 
 impl OriginalMtpLoadPlan {
     pub fn new(capture: OriginalMtpCapture, dense_file_bytes: u64) -> PlanResult<Self> {
+        Self::check_profile(&capture)?;
+        Self::check_session(&capture)?;
+        let kv_inputs = Self::kv_inputs(&capture);
+        let plan = kv_inputs.plan()?;
+        // The retained owner first attempts the window ring over pinned host
+        // pages and only then (pin failure) the fully resident state. A plan
+        // that starts resident or streamed has no retained counterpart.
+        if plan.mode != KvMode::WindowRing {
+            return Err(LoaderError::ClosedProfile("draft K/V mode"));
+        }
+        Ok(Self {
+            capture,
+            kv_inputs,
+            bank: WeightBankPlan::new(dense_file_bytes, capture.n_expert)?,
+            kv: plan,
+            staging: mapped_staging(capture.max_t, PROFILE_HEADS)?,
+        })
+    }
+    fn kv_inputs(capture: &OriginalMtpCapture) -> KvInputs {
+        let kv = capture.kv;
+        KvInputs {
+            max_cells: capture.max_cells,
+            max_t: capture.max_t,
+            requested_window: capture.window,
+            resident_cells: kv.resident_cells,
+            ring_off: kv.ring_off,
+            main_off: kv.main_off,
+            heads: PROFILE_HEADS,
+            kv_heads: PROFILE_KV_HEADS,
+            head_dim: PROFILE_HEAD_DIM,
+            index_dim: PROFILE_INDEX_DIM,
+            int8: kv.int8,
+            hybrid: kv.hybrid,
+            q4: kv.q4,
+            int8_rotated: kv.int8_rotated,
+        }
+    }
+    fn check_profile(capture: &OriginalMtpCapture) -> PlanResult<()> {
         if capture.max_t < 1 || capture.max_t > 8 {
             return Err(LoaderError::MaxTOutOfRange);
         }
@@ -17,6 +55,9 @@ impl OriginalMtpLoadPlan {
         if capture.top_k != PROFILE_TOP_K {
             return Err(LoaderError::ClosedProfile("routed expert count"));
         }
+        Ok(())
+    }
+    fn check_session(capture: &OriginalMtpCapture) -> PlanResult<()> {
         if capture.max_cells != CLOSED_MAX_CELLS {
             return Err(LoaderError::ClosedProfile("session cell capacity"));
         }
@@ -32,36 +73,7 @@ impl OriginalMtpLoadPlan {
         if kv.q4 || !(kv.int8 || kv.hybrid) {
             return Err(LoaderError::ClosedProfile("draft K/V format"));
         }
-        let kv_inputs = KvInputs {
-            max_cells: capture.max_cells,
-            max_t: capture.max_t,
-            requested_window: capture.window,
-            resident_cells: kv.resident_cells,
-            ring_off: kv.ring_off,
-            main_off: kv.main_off,
-            heads: PROFILE_HEADS,
-            kv_heads: PROFILE_KV_HEADS,
-            head_dim: PROFILE_HEAD_DIM,
-            index_dim: PROFILE_INDEX_DIM,
-            int8: kv.int8,
-            hybrid: kv.hybrid,
-            q4: kv.q4,
-            int8_rotated: kv.int8_rotated,
-        };
-        let plan = kv_inputs.plan()?;
-        // The retained owner first attempts the window ring over pinned host
-        // pages and only then (pin failure) the fully resident state. A plan
-        // that starts resident or streamed has no retained counterpart.
-        if plan.mode != KvMode::WindowRing {
-            return Err(LoaderError::ClosedProfile("draft K/V mode"));
-        }
-        Ok(Self {
-            capture,
-            kv_inputs,
-            bank: WeightBankPlan::new(dense_file_bytes, capture.n_expert)?,
-            kv: plan,
-            staging: mapped_staging(capture.max_t, PROFILE_HEADS)?,
-        })
+        Ok(())
     }
     pub fn capture(&self) -> &OriginalMtpCapture {
         &self.capture

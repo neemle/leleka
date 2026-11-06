@@ -69,6 +69,31 @@ impl KvInputs {
         self.plan_mode(true)
     }
     pub(super) fn plan_mode(self, force_resident: bool) -> PlanResult<KvPlan> {
+        self.check_geometry()?;
+        let pages = ceil(self.max_cells, 4)?;
+        let window = self.effective_window();
+        let place = self.place(pages, window, force_resident)?;
+        let format = self.format();
+        let (bytes_per_cell, pool) = self.pool_bytes(place.slots, format)?;
+        let device = self.state_device_bytes(&place, pages, pool)?;
+        let host = place.host_bytes(pages, bytes_per_cell)?;
+        let (cap, scratch) = self.attention_extent(window)?;
+        Ok(KvPlan {
+            mode: place.mode,
+            format,
+            pages,
+            slots: place.slots,
+            pooled_rows: place.pooled_rows,
+            effective_window: window,
+            attention_capacity: cap,
+            attention_scratch_floats: scratch,
+            state_device_allocation: device,
+            authoritative_host_allocation: host,
+            state_mapped_step_bytes: 20,
+            state_mapped_position_bytes: mul(self.heads, 4)?,
+        })
+    }
+    fn check_geometry(&self) -> PlanResult<()> {
         if self.max_cells == 0
             || !(1..=8).contains(&self.max_t)
             || self.heads == 0
@@ -79,81 +104,99 @@ impl KvInputs {
         {
             return Err(LoaderError::Geometry);
         }
-        let pages = ceil(self.max_cells, 4)?;
-        let window = if self.requested_window > 0 && (self.requested_window as u64) < self.max_cells {
+        Ok(())
+    }
+    fn effective_window(&self) -> u64 {
+        if self.requested_window > 0 && (self.requested_window as u64) < self.max_cells {
             self.requested_window as u64
         } else {
             0
-        };
-        let mut mode = KvMode::Resident;
-        let mut slots = pages;
-        let mut pooled_rows = add(self.max_cells / 4, 2)?;
-        if !force_resident && self.resident_cells > 0 {
-            if window > 0 && !self.ring_off {
-                let ring = add(add(window, mul(4, self.max_t)?)?, 64)?;
-                let requested_slots = ceil(ring, 4)?;
-                if requested_slots < pages {
-                    mode = KvMode::WindowRing;
-                    slots = requested_slots;
-                    pooled_rows = 2;
-                }
-            } else if window == 0 && !self.main_off {
-                let requested_slots = ceil(self.resident_cells.max(20480), 4)?;
-                if requested_slots < pages {
-                    mode = KvMode::Streamed;
-                    slots = requested_slots;
-                }
-            }
         }
-        // mtp.cpp disables keyless and hybrid for its state. Hybrid input sets
-        // INT8 on, but layer.cpp still gives a selected whole Q4 format priority.
-        let format = if self.q4 {
+    }
+    /// Resident unless the window ring or the streamed main cache needs fewer slots than the pages.
+    fn place(&self, pages: u64, window: u64, force_resident: bool) -> PlanResult<Placement> {
+        let resident = Placement { mode: KvMode::Resident, slots: pages, pooled_rows: add(self.max_cells / 4, 2)? };
+        if !force_resident && self.resident_cells > 0 {
+            return Ok(self.reduced_placement(resident, window)?.unwrap_or(resident));
+        }
+        Ok(resident)
+    }
+    fn reduced_placement(&self, base: Placement, window: u64) -> PlanResult<Option<Placement>> {
+        if window > 0 && !self.ring_off {
+            let ring = add(add(window, mul(4, self.max_t)?)?, 64)?;
+            let slots = ceil(ring, 4)?;
+            return Ok((slots < base.slots).then_some(Placement { mode: KvMode::WindowRing, slots, pooled_rows: 2 }));
+        }
+        if window == 0 && !self.main_off {
+            let slots = ceil(self.resident_cells.max(20480), 4)?;
+            return Ok((slots < base.slots).then_some(Placement { mode: KvMode::Streamed, slots, ..base }));
+        }
+        Ok(None)
+    }
+    // mtp.cpp disables keyless and hybrid for its state. Hybrid input sets
+    // INT8 on, but layer.cpp still gives a selected whole Q4 format priority.
+    fn format(&self) -> KvFormat {
+        if self.q4 {
             KvFormat::Q4
         } else if self.int8 || self.hybrid {
             KvFormat::Int8 { rotated: self.int8_rotated }
         } else {
             KvFormat::F16
-        };
-        let bytes_per_cell = match format {
-            KvFormat::F16 => mul(mul(self.kv_heads, self.head_dim)?, 4)?,
+        }
+    }
+    fn cell_bytes(&self, format: KvFormat) -> PlanResult<u64> {
+        match format {
+            KvFormat::F16 => mul(mul(self.kv_heads, self.head_dim)?, 4),
             KvFormat::Int8 { .. } => {
-                add(mul(mul(self.kv_heads, self.head_dim)?, 2)?, mul(mul(self.kv_heads, self.head_dim / 64)?, 4)?)?
+                add(mul(mul(self.kv_heads, self.head_dim)?, 2)?, mul(mul(self.kv_heads, self.head_dim / 64)?, 4)?)
             }
-            KvFormat::Q4 => mul(mul(self.kv_heads, self.head_dim / 32)?, 36)?,
-        };
+            KvFormat::Q4 => mul(mul(self.kv_heads, self.head_dim / 32)?, 36),
+        }
+    }
+    /// `(bytes per cell, pool bytes)` of the main K/V pool.
+    fn pool_bytes(&self, slots: u64, format: KvFormat) -> PlanResult<(u64, u64)> {
+        let bytes_per_cell = self.cell_bytes(format)?;
         let pool = mul(mul(slots, 4)?, bytes_per_cell)?;
-        let pool = if format == KvFormat::F16 { pool } else { add(pool, 64)? };
-        // Exact qsa_state_bytes(...with_rope=false) upper allocation, not the
-        // cursor's smaller actual-used figure. RoPE tables belong to primary.
+        Ok((bytes_per_cell, if format == KvFormat::F16 { pool } else { add(pool, 64)? }))
+    }
+    /// Exact qsa_state_bytes(...with_rope=false) upper allocation, not the
+    /// cursor's smaller actual-used figure. RoPE tables belong to primary.
+    fn state_device_bytes(&self, place: &Placement, pages: u64, pool: u64) -> PlanResult<u64> {
         let mut device = add(pool, 4 * 16)?;
         device = add(device, mul(pages, 4)?)?;
-        if mode == KvMode::Streamed {
-            device = add(device, add(add(mul(slots, 20)?, 64)?, 6 * 16)?)?;
+        if place.mode == KvMode::Streamed {
+            device = add(device, add(add(mul(place.slots, 20)?, 64)?, 6 * 16)?)?;
         }
-        device = add(device, mul(3, mul(self.index_dim, 4)?)?)?;
-        device = add(device, mul(self.index_dim, 4)?)?;
-        device = add(device, mul(pooled_rows, mul(self.index_dim, 4)?)?)?;
+        device = self.add_index_tables(device, place.pooled_rows)?;
         device = add(device, 16)?;
         device = add(device, 16 + 16)?; // four step ints + attention status/alignment
         device = add(device, mul(self.heads, 4)?)?;
-        device = add(aligned(device, 16)?, 256)?;
-        let host = if mode == KvMode::Resident { 0 } else { add(mul(mul(pages, 4)?, bytes_per_cell)?, 4 * 256)? };
+        add(aligned(device, 16)?, 256)
+    }
+    fn add_index_tables(&self, device: u64, pooled_rows: u64) -> PlanResult<u64> {
+        let mut device = add(device, mul(3, mul(self.index_dim, 4)?)?)?;
+        device = add(device, mul(self.index_dim, 4)?)?;
+        add(device, mul(pooled_rows, mul(self.index_dim, 4)?)?)
+    }
+    /// `(attention capacity, attention scratch floats)`.
+    fn attention_extent(&self, window: u64) -> PlanResult<(u64, u64)> {
         let cap = aligned(if window > 0 { window } else { self.max_cells }, 64)?;
         let scratch = add(mul(mul(ceil(cap, 64)?, self.heads)?, 258)?, 64)?;
-        Ok(KvPlan {
-            mode,
-            format,
-            pages,
-            slots,
-            pooled_rows,
-            effective_window: window,
-            attention_capacity: cap,
-            attention_scratch_floats: scratch,
-            state_device_allocation: device,
-            authoritative_host_allocation: host,
-            state_mapped_step_bytes: 20,
-            state_mapped_position_bytes: mul(self.heads, 4)?,
-        })
+        Ok((cap, scratch))
+    }
+}
+
+/// Where the main K/V cache lives and how many slots and pooled index rows it takes.
+#[derive(Clone, Copy)]
+struct Placement {
+    mode: KvMode,
+    slots: u64,
+    pooled_rows: u64,
+}
+
+impl Placement {
+    fn host_bytes(&self, pages: u64, bytes_per_cell: u64) -> PlanResult<u64> {
+        if self.mode == KvMode::Resident { Ok(0) } else { add(mul(mul(pages, 4)?, bytes_per_cell)?, 4 * 256) }
     }
 }
 

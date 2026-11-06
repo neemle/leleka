@@ -52,7 +52,17 @@ mod enabled {
     #[cfg(test)]
     #[test]
     fn all_finite_is_the_is_finite_predicate() {
-        let specials = [
+        for len in [0usize, 1, 7, 255, 256, 257, 1000] {
+            for at in [0usize, len / 2, len.saturating_sub(1)] {
+                for s in finite_specials() {
+                    check_all_finite(len, at, s);
+                }
+            }
+        }
+    }
+    #[cfg(test)]
+    fn finite_specials() -> [f32; 13] {
+        [
             0.0f32,
             -0.0,
             1.0,
@@ -66,23 +76,15 @@ mod enabled {
             -f32::NAN,
             f32::from_bits(0x7f80_0001),
             f32::from_bits(0xffc0_0000),
-        ];
-        for len in [0usize, 1, 7, 255, 256, 257, 1000] {
-            for at in [0usize, len / 2, len.saturating_sub(1)] {
-                for &s in &specials {
-                    let mut v = vec![0.5f32; len];
-                    if len > 0 {
-                        v[at] = s;
-                    }
-                    assert_eq!(
-                        all_finite(&v),
-                        !v.iter().any(|x| !x.is_finite()),
-                        "len {len} at {at} value {:#x}",
-                        s.to_bits()
-                    );
-                }
-            }
+        ]
+    }
+    #[cfg(test)]
+    fn check_all_finite(len: usize, at: usize, s: f32) {
+        let mut v = vec![0.5f32; len];
+        if len > 0 {
+            v[at] = s;
         }
+        assert_eq!(all_finite(&v), !v.iter().any(|x| !x.is_finite()), "len {len} at {at} value {:#x}", s.to_bits());
     }
     pub(crate) struct MappedAllocation {
         library: Option<Library>,
@@ -187,18 +189,9 @@ mod enabled {
             k: usize,
             consume: impl FnOnce(&[f32], &[i32], &[f32]) -> Result<R>,
         ) -> Result<R> {
-            let x = activation.range(
-                first.checked_mul(n).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
-                rows.checked_mul(n).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
-            )?;
-            let i = ids.range(
-                first.checked_mul(k).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
-                rows.checked_mul(k).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
-            )?;
-            let w = weights.range(
-                first.checked_mul(k).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
-                rows.checked_mul(k).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
-            )?;
+            let x = activation.rows_range(first, rows, n)?;
+            let i = ids.rows_range(first, rows, k)?;
+            let w = weights.rows_range(first, rows, k)?;
             if x % 4 != 0 || i % 4 != 0 || w % 4 != 0 {
                 return Err(Error::InvalidSize);
             }
@@ -209,6 +202,13 @@ mod enabled {
                 unsafe { std::slice::from_raw_parts(x as *const f32, rows * n) },
                 unsafe { std::slice::from_raw_parts(i as *const i32, rows * k) },
                 unsafe { std::slice::from_raw_parts(w as *const f32, rows * k) },
+            )
+        }
+        /// The address of `rows` rows of `width` f32 words starting at row `first`, bounds checked.
+        fn rows_range(&self, first: usize, rows: usize, width: usize) -> Result<usize> {
+            self.range(
+                first.checked_mul(width).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
+                rows.checked_mul(width).and_then(|x| x.checked_mul(4)).ok_or(Error::InvalidSize)?,
             )
         }
         pub(crate) fn with_cpu_output<R>(

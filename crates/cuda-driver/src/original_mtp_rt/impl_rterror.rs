@@ -80,36 +80,8 @@ impl DenseIndex {
             if line.is_empty() {
                 continue;
             }
-            let malformed = || RtError::MalformedLine(line.chars().take(200).collect());
-            let mut fields = line.split_ascii_whitespace();
-            let (name, kind, rows, columns, offset, bytes) = (
-                fields.next().ok_or_else(malformed)?,
-                fields.next().ok_or_else(malformed)?,
-                fields.next().ok_or_else(malformed)?,
-                fields.next().ok_or_else(malformed)?,
-                fields.next().ok_or_else(malformed)?,
-                fields.next().ok_or_else(malformed)?,
-            );
-            // Original ignores trailing tokens; a fixed six-field format
-            // leaves no legitimate producer for them.
-            if fields.next().is_some() {
-                return Err(malformed());
-            }
-            let numbers = [rows, columns, offset, bytes].map(digits);
-            let [Some(rows), Some(columns), Some(offset), Some(bytes)] = numbers else {
-                return Err(malformed());
-            };
-            if tensors.len() >= MAX_TENSORS {
-                return Err(RtError::TooManyTensors);
-            }
-            if name.len() > 180 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b)) {
-                return Err(RtError::InvalidName(name.chars().take(64).collect()));
-            }
-            if tensors.iter().any(|t| t.name == name) {
-                return Err(RtError::DuplicateTensor(name.to_owned()));
-            }
-            let kind = OriginalMtpTensorKind::parse(kind).ok_or_else(|| RtError::UnknownKind(name.to_owned()))?;
-            tensors.push(TensorEntry { name: name.to_owned(), kind, rows, columns, offset, bytes });
+            let entry = parse_line(line, &tensors)?;
+            tensors.push(entry);
         }
         Ok(Self { tensors })
     }
@@ -212,4 +184,44 @@ pub(super) fn zeroed(bytes: usize) -> RtResult<Vec<u8>> {
     v.try_reserve_exact(bytes).map_err(|_| RtError::Host)?;
     v.resize(bytes, 0);
     Ok(v)
+}
+
+fn split_fields(line: &str) -> RtResult<[&str; 6]> {
+    let malformed = || RtError::MalformedLine(line.chars().take(200).collect());
+    let mut fields = line.split_ascii_whitespace();
+    let parsed = [
+        fields.next().ok_or_else(malformed)?,
+        fields.next().ok_or_else(malformed)?,
+        fields.next().ok_or_else(malformed)?,
+        fields.next().ok_or_else(malformed)?,
+        fields.next().ok_or_else(malformed)?,
+        fields.next().ok_or_else(malformed)?,
+    ];
+    // Original ignores trailing tokens; a fixed six-field format
+    // leaves no legitimate producer for them.
+    if fields.next().is_some() {
+        return Err(malformed());
+    }
+    Ok(parsed)
+}
+
+/// One non-empty `dense.txt` line (`name kind rows cols off bytes`) after the `existing` entries.
+fn parse_line(line: &str, existing: &[TensorEntry]) -> RtResult<TensorEntry> {
+    let malformed = || RtError::MalformedLine(line.chars().take(200).collect());
+    let [name, kind, rows, columns, offset, bytes] = split_fields(line)?;
+    let numbers = [rows, columns, offset, bytes].map(digits);
+    let [Some(rows), Some(columns), Some(offset), Some(bytes)] = numbers else {
+        return Err(malformed());
+    };
+    if existing.len() >= MAX_TENSORS {
+        return Err(RtError::TooManyTensors);
+    }
+    if name.len() > 180 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b)) {
+        return Err(RtError::InvalidName(name.chars().take(64).collect()));
+    }
+    if existing.iter().any(|t| t.name == name) {
+        return Err(RtError::DuplicateTensor(name.to_owned()));
+    }
+    let kind = OriginalMtpTensorKind::parse(kind).ok_or_else(|| RtError::UnknownKind(name.to_owned()))?;
+    Ok(TensorEntry { name: name.to_owned(), kind, rows, columns, offset, bytes })
 }

@@ -89,37 +89,11 @@ impl<'ctx> Context<'ctx> {
         histories: [&[f32]; 36],
     ) -> Result<OriginalVerifyCanonicalGdn<'ctx>> {
         let _span_canonical = crate::host_profile::span("drv.canonical_gdn");
-        for i in 0..36 {
-            if states[i].len() != STATE_WORDS || histories[i].len() != HISTORY_WORDS {
-                return Err(Error::InvalidQwenShape);
-            }
-        }
+        check_canonical_lengths(&states, &histories)?;
         admission(self, CANONICAL_BYTES)?;
         let mut owner =
             Canonical { context: self, buffer: Some(self.allocate(CANONICAL_BYTES)?), failed: Cell::new(false) };
-        // One pass per layer converts to little-endian bytes and checks every word finite (two plain slice loops, not a chained
-        // iterator: they compile to wide copies); a non-finite word refuses the intake before the layer is uploaded.
-        let operation = (|| {
-            let mut bytes = zero(LAYER_BYTES)?;
-            for i in 0..36 {
-                let (head, tail) = bytes.split_at_mut(STATE_WORDS * 4);
-                let mut finite = true;
-                for (x, b) in states[i].iter().zip(head.chunks_exact_mut(4)) {
-                    finite &= x.is_finite();
-                    b.copy_from_slice(&x.to_le_bytes())
-                }
-                for (x, b) in histories[i].iter().zip(tail.chunks_exact_mut(4)) {
-                    finite &= x.is_finite();
-                    b.copy_from_slice(&x.to_le_bytes())
-                }
-                if !finite {
-                    return Err(Error::NonFiniteMmqOutput("Original canonical GDN intake"));
-                }
-                owner.buffer.as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(i * LAYER_BYTES, &bytes)?;
-            }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
+        if let Err(primary) = owner.upload_layers(&states, &histories) {
             return combine(Err(primary), owner.close_inner());
         }
         Ok(OriginalVerifyCanonicalGdn { inner: Rc::new(owner) })
@@ -128,7 +102,44 @@ impl<'ctx> Context<'ctx> {
         OriginalVerifyBank::new(self, geometry)
     }
 }
+fn check_canonical_lengths(states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
+    for i in 0..36 {
+        if states[i].len() != STATE_WORDS || histories[i].len() != HISTORY_WORDS {
+            return Err(Error::InvalidQwenShape);
+        }
+    }
+    Ok(())
+}
+
+/// Little-endian bytes of one layer's state then history; whether every word is finite. Two plain slice loops, not a
+/// chained iterator: they compile to wide copies.
+fn encode_layer(bytes: &mut [u8], state: &[f32], history: &[f32]) -> bool {
+    let (head, tail) = bytes.split_at_mut(STATE_WORDS * 4);
+    let mut finite = true;
+    for (x, b) in state.iter().zip(head.chunks_exact_mut(4)) {
+        finite &= x.is_finite();
+        b.copy_from_slice(&x.to_le_bytes())
+    }
+    for (x, b) in history.iter().zip(tail.chunks_exact_mut(4)) {
+        finite &= x.is_finite();
+        b.copy_from_slice(&x.to_le_bytes())
+    }
+    finite
+}
+
 impl Canonical<'_> {
+    /// One pass per layer converts to little-endian bytes and checks every word finite; a non-finite word refuses the
+    /// intake before the layer is uploaded.
+    fn upload_layers(&mut self, states: &[&[f32]; 36], histories: &[&[f32]; 36]) -> Result<()> {
+        let mut bytes = zero(LAYER_BYTES)?;
+        for i in 0..36 {
+            if !encode_layer(&mut bytes, states[i], histories[i]) {
+                return Err(Error::NonFiniteMmqOutput("Original canonical GDN intake"));
+            }
+            self.buffer.as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(i * LAYER_BYTES, &bytes)?;
+        }
+        Ok(())
+    }
     pub fn allocated_bytes(&self) -> usize {
         self.buffer.as_ref().map_or(0, DeviceBuffer::len)
     }

@@ -118,6 +118,44 @@ fn yarn_ramp(low: f32, high: f32, pair: usize) -> f32 {
     1.0 - (((pair as f32 - low) / denom).clamp(0.0, 1.0))
 }
 
+/// `build_rope_table(int,double,...)`, statement order preserved. `shape` is `(n_rot, max_positions)`.
+fn fill_plain(cos: &mut [f32], sin: &mut [f32], shape: (usize, usize), scaling: &OriginalRopeScaling) {
+    let (n_rot, max_positions) = shape;
+    let half = n_rot / 2;
+    for p in 0..max_positions {
+        for i in 0..half {
+            let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
+            let ang = p as f64 * inv;
+            cos[p * half + i] = ang.cos() as f32;
+            sin[p * half + i] = ang.sin() as f32;
+        }
+    }
+}
+
+/// The scaled (YaRN) form of the table.
+fn fill_scaled(cos: &mut [f32], sin: &mut [f32], shape: (usize, usize), scaling: &OriginalRopeScaling) {
+    let (n_rot, max_positions) = shape;
+    let half = n_rot / 2;
+    let fs = scaling.freq_scale();
+    let ms = scaling.mscale();
+    let (low, high) = scaling.corr_dims(n_rot);
+    let correct = scaling.ext_factor != 0.0;
+    for p in 0..max_positions {
+        for i in 0..half {
+            let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
+            let extrap = p as f64 * inv;
+            let interp = fs * extrap;
+            let mut ang = interp;
+            if correct {
+                let ramp = yarn_ramp(low as f32, high as f32, i) as f64 * scaling.ext_factor;
+                ang = interp * (1.0 - ramp) + extrap * ramp;
+            }
+            cos[p * half + i] = (ang.cos() * ms) as f32;
+            sin[p * half + i] = (ang.sin() * ms) as f32;
+        }
+    }
+}
+
 /// The two independently-owned host tables that source creates before H2D.
 pub(crate) struct OriginalRopeTable {
     pub(crate) n_rot: usize,
@@ -143,34 +181,9 @@ impl OriginalRopeTable {
         sin.resize(len, 0.0);
 
         if scaling.kind == OriginalRopeScalingType::None {
-            // `build_rope_table(int,double,...)`, statement order preserved.
-            for p in 0..max_positions {
-                for i in 0..half {
-                    let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
-                    let ang = p as f64 * inv;
-                    cos[p * half + i] = ang.cos() as f32;
-                    sin[p * half + i] = ang.sin() as f32;
-                }
-            }
+            fill_plain(&mut cos, &mut sin, (n_rot, max_positions), &scaling);
         } else {
-            let fs = scaling.freq_scale();
-            let ms = scaling.mscale();
-            let (low, high) = scaling.corr_dims(n_rot);
-            let correct = scaling.ext_factor != 0.0;
-            for p in 0..max_positions {
-                for i in 0..half {
-                    let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
-                    let extrap = p as f64 * inv;
-                    let interp = fs * extrap;
-                    let mut ang = interp;
-                    if correct {
-                        let ramp = yarn_ramp(low as f32, high as f32, i) as f64 * scaling.ext_factor;
-                        ang = interp * (1.0 - ramp) + extrap * ramp;
-                    }
-                    cos[p * half + i] = (ang.cos() * ms) as f32;
-                    sin[p * half + i] = (ang.sin() * ms) as f32;
-                }
-            }
+            fill_scaled(&mut cos, &mut sin, (n_rot, max_positions), &scaling);
         }
         Ok(Self { n_rot, max_positions, scaling, cos, sin })
     }
