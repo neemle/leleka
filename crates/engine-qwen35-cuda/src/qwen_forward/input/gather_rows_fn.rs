@@ -162,6 +162,27 @@ impl PleMicroBatchReady<'_> {
         prior: &PlePrior,
         txn: &QwenStepTxn<'_, '_>,
     ) -> Result<PleReady> {
+        self.admit_ready(binding, residual, prior, txn)?;
+        let identity = self.check_ready_source(binding, residual, txn)?;
+        let row = self.rows.get_mut(self.next).and_then(Option::take).ok_or(Error::IdentityMismatch)?;
+        ple_values(&row.streams, PLE_HC)?;
+        let pending = PlePending::new(prior, identity, row.history)?;
+        // This is the genuine completed causal history, not a final history
+        // relabelled for an earlier position. Session admits it separately.
+        self.prior = pending.next.clone();
+        self.next += 1;
+        Ok(PleReady { binding: self.binding.clone(), identity, streams: row.streams, pending: Some(pending) })
+    }
+    pub(in super::super) fn is_consumed(&self) -> bool {
+        self.next == self.rows.len() && self.rows.iter().all(Option::is_none)
+    }
+    fn admit_ready(
+        &self,
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        prior: &PlePrior,
+        txn: &QwenStepTxn<'_, '_>,
+    ) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !self.prior.same_state(prior)
             || !std::ptr::eq(self.context, txn.cuda_context()?)
@@ -172,7 +193,15 @@ impl PleMicroBatchReady<'_> {
         txn.validate_ple_prior(prior)?;
         residual.validate_origin(&self.binding, GrRole::Ffn(0))?;
         let layer0 = LayerId::new(0, Dimension::new(u64::from(binding.layer_count()))?)?;
-        residual.identity().validate(txn.token(), txn.position(), layer0)?;
+        residual.identity().validate(txn.token(), txn.position(), layer0)
+    }
+    // The next source row is bound to the actual input values of this current transaction; returns its identity.
+    fn check_ready_source(
+        &self,
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        txn: &QwenStepTxn<'_, '_>,
+    ) -> Result<TokenLayer> {
         let source = self.sources.get(self.next).ok_or(Error::IdentityMismatch)?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         source.identity.validate(txn.token(), txn.position(), layer1)?;
@@ -187,22 +216,7 @@ impl PleMicroBatchReady<'_> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let row = self.rows.get_mut(self.next).and_then(Option::take).ok_or(Error::IdentityMismatch)?;
-        ple_values(&row.streams, PLE_HC)?;
-        let pending = PlePending::new(prior, source.identity, row.history)?;
-        // This is the genuine completed causal history, not a final history
-        // relabelled for an earlier position. Session admits it separately.
-        self.prior = pending.next.clone();
-        self.next += 1;
-        Ok(PleReady {
-            binding: self.binding.clone(),
-            identity: source.identity,
-            streams: row.streams,
-            pending: Some(pending),
-        })
-    }
-    pub(in super::super) fn is_consumed(&self) -> bool {
-        self.next == self.rows.len() && self.rows.iter().all(Option::is_none)
+        Ok(source.identity)
     }
 }
 impl PleReady {

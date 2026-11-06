@@ -16,50 +16,150 @@ pub(super) fn ple_cuda(
     let key_values = ple_project(context, binding, weights, PleMatrixRole::Key, &emb, resident)?;
     let value_values = ple_project(context, binding, weights, PleMatrixRole::Value, &emb, resident)?;
     emb.release().map_err(ple_driver_error)?;
-    let raw_key = ple_upload_f32(context, &key_values)?;
-    let value = ple_upload_f32(context, &value_values)?;
-    let residual = ple_upload_f32(context, streams)?;
-    let prior = ple_upload_f32(context, history)?;
+    let uploads = PleUploads::upload(context, (&key_values, &value_values), streams, history)?;
     let aux = resident.map(|(c, r)| c.ple_aux(r)).transpose()?;
-    let norm_key_owned = if aux.is_none() { Some(ple_upload_f32(context, weights.norm_key())?) } else { None };
-    let norm_query_owned = if aux.is_none() { Some(ple_upload_f32(context, weights.norm_query())?) } else { None };
-    let norm_conv_owned = if aux.is_none() { Some(ple_upload_f32(context, weights.norm_conv())?) } else { None };
-    let conv_owned = if aux.is_none() { Some(ple_upload_u16(context, weights.conv())?) } else { None };
-    let norm_key = aux.map(|v| v[0]).or(norm_key_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let norm_query = aux.map(|v| v[1]).or(norm_query_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let norm_conv = aux.map(|v| v[2]).or(norm_conv_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let conv_weights = aux.map(|v| v[3]).or(conv_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let mut key = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
-    let mut query = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
-    let mut gate = context.allocate(16).map_err(ple_driver_error)?;
-    let mut gated = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
-    let mut normalized = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
-    let mut conv = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
-    let mut result = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
-    let mut next = context.allocate(PLE_HISTORY * 4).map_err(ple_driver_error)?;
-    context.ple_grouped_norm_f32(&raw_key, norm_key, &mut key).map_err(ple_driver_error)?;
-    let _ = ple_download(&key, PLE_HC)?;
-    context.ple_grouped_norm_f32(&residual, norm_query, &mut query).map_err(ple_driver_error)?;
-    let _ = ple_download(&query, PLE_HC)?;
-    context.ple_signed_gate_f32(&key, &query, &mut gate).map_err(ple_driver_error)?;
-    let _ = ple_download(&gate, 4)?;
-    context.ple_broadcast_f32(&value, &gate, &mut gated).map_err(ple_driver_error)?;
-    let _ = ple_download(&gated, PLE_HC)?;
-    context.ple_grouped_norm_f32(&gated, norm_conv, &mut normalized).map_err(ple_driver_error)?;
-    let _ = ple_download(&normalized, PLE_HC)?;
-    context.ple_conv_history_f32(&prior, &normalized, conv_weights, &mut conv, &mut next).map_err(ple_driver_error)?;
-    let _ = ple_download(&conv, PLE_HC)?;
-    let next_values = ple_download(&next, PLE_HISTORY)?;
-    context.ple_residual_f32(&residual, &gated, &conv, &mut result).map_err(ple_driver_error)?;
-    let result_values = ple_download(&result, PLE_HC)?;
+    let owned = OwnedPleAux::upload(context, weights, aux.is_none())?;
+    let norms = owned.select(aux)?;
+    let mut work = PleWork::allocate(context)?;
+    let (result_values, next_values) = work.run(context, &uploads, norms)?;
     // No candidate can escape until fallible owned resource release succeeds.
-    for buffer in [next, result, conv, normalized, gated, gate, query, key, prior, residual, value, raw_key] {
-        buffer.release().map_err(ple_driver_error)?;
-    }
-    for buffer in [conv_owned, norm_conv_owned, norm_query_owned, norm_key_owned].into_iter().flatten() {
-        buffer.release().map_err(ple_driver_error)?;
-    }
+    work.release(uploads)?;
+    owned.release()?;
     Ok(PleCandidate { streams: result_values, history: next_values })
+}
+
+// The device copies of the projected key/value and the residual streams and history of one PLE step.
+struct PleUploads<'c> {
+    raw_key: DeviceBuffer<'c>,
+    value: DeviceBuffer<'c>,
+    residual: DeviceBuffer<'c>,
+    prior: DeviceBuffer<'c>,
+}
+impl<'c> PleUploads<'c> {
+    fn upload(
+        context: &'c Context<'_>,
+        (key_values, value_values): (&[f32], &[f32]),
+        streams: &[f32],
+        history: &[f32],
+    ) -> Result<Self> {
+        let raw_key = ple_upload_f32(context, key_values)?;
+        let value = ple_upload_f32(context, value_values)?;
+        let residual = ple_upload_f32(context, streams)?;
+        let prior = ple_upload_f32(context, history)?;
+        Ok(Self { raw_key, value, residual, prior })
+    }
+}
+// The norm and convolution weights uploaded for this step when no resident copy exists.
+struct OwnedPleAux<'c> {
+    norm_key: Option<DeviceBuffer<'c>>,
+    norm_query: Option<DeviceBuffer<'c>>,
+    norm_conv: Option<DeviceBuffer<'c>>,
+    conv: Option<DeviceBuffer<'c>>,
+}
+impl<'c> OwnedPleAux<'c> {
+    fn upload(context: &'c Context<'_>, weights: &PleWeights, upload: bool) -> Result<Self> {
+        let norm_key = if upload { Some(ple_upload_f32(context, weights.norm_key())?) } else { None };
+        let norm_query = if upload { Some(ple_upload_f32(context, weights.norm_query())?) } else { None };
+        let norm_conv = if upload { Some(ple_upload_f32(context, weights.norm_conv())?) } else { None };
+        let conv = if upload { Some(ple_upload_u16(context, weights.conv())?) } else { None };
+        Ok(Self { norm_key, norm_query, norm_conv, conv })
+    }
+    // The resident matrix when there is one, else the uploaded copy.
+    fn select<'a>(&'a self, aux: Option<[&'a DeviceBuffer<'a>; 4]>) -> Result<[&'a DeviceBuffer<'a>; 4]> {
+        let norm_key = aux.map(|v| v[0]).or(self.norm_key.as_ref()).ok_or(Error::IdentityMismatch)?;
+        let norm_query = aux.map(|v| v[1]).or(self.norm_query.as_ref()).ok_or(Error::IdentityMismatch)?;
+        let norm_conv = aux.map(|v| v[2]).or(self.norm_conv.as_ref()).ok_or(Error::IdentityMismatch)?;
+        let conv_weights = aux.map(|v| v[3]).or(self.conv.as_ref()).ok_or(Error::IdentityMismatch)?;
+        Ok([norm_key, norm_query, norm_conv, conv_weights])
+    }
+    fn release(self) -> Result<()> {
+        for buffer in [self.conv, self.norm_conv, self.norm_query, self.norm_key].into_iter().flatten() {
+            buffer.release().map_err(ple_driver_error)?;
+        }
+        Ok(())
+    }
+}
+// The eight device outputs of the PLE step.
+struct PleWork<'c> {
+    key: DeviceBuffer<'c>,
+    query: DeviceBuffer<'c>,
+    gate: DeviceBuffer<'c>,
+    gated: DeviceBuffer<'c>,
+    normalized: DeviceBuffer<'c>,
+    conv: DeviceBuffer<'c>,
+    result: DeviceBuffer<'c>,
+    next: DeviceBuffer<'c>,
+}
+impl<'c> PleWork<'c> {
+    fn allocate(context: &'c Context<'_>) -> Result<Self> {
+        let key = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+        let query = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+        let gate = context.allocate(16).map_err(ple_driver_error)?;
+        let gated = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+        let normalized = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+        let conv = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+        let result = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+        let next = context.allocate(PLE_HISTORY * 4).map_err(ple_driver_error)?;
+        Ok(Self { key, query, gate, gated, normalized, conv, result, next })
+    }
+    // Returns the finite host copies of the updated streams and history.
+    fn run(
+        &mut self,
+        context: &Context<'_>,
+        uploads: &PleUploads<'_>,
+        [norm_key, norm_query, norm_conv, conv_weights]: [&DeviceBuffer<'_>; 4],
+    ) -> Result<(Box<[f32]>, Box<[f32]>)> {
+        self.run_gate(context, uploads, (norm_key, norm_query))?;
+        context.ple_grouped_norm_f32(&self.gated, norm_conv, &mut self.normalized).map_err(ple_driver_error)?;
+        let _ = ple_download(&self.normalized, PLE_HC)?;
+        context
+            .ple_conv_history_f32(&uploads.prior, &self.normalized, conv_weights, &mut self.conv, &mut self.next)
+            .map_err(ple_driver_error)?;
+        let _ = ple_download(&self.conv, PLE_HC)?;
+        let next_values = ple_download(&self.next, PLE_HISTORY)?;
+        context
+            .ple_residual_f32(&uploads.residual, &self.gated, &self.conv, &mut self.result)
+            .map_err(ple_driver_error)?;
+        let result_values = ple_download(&self.result, PLE_HC)?;
+        Ok((result_values, next_values))
+    }
+    // The key/query norms, the signed gate and the broadcast, each read back and finite-checked in order.
+    fn run_gate(
+        &mut self,
+        context: &Context<'_>,
+        uploads: &PleUploads<'_>,
+        (norm_key, norm_query): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    ) -> Result<()> {
+        context.ple_grouped_norm_f32(&uploads.raw_key, norm_key, &mut self.key).map_err(ple_driver_error)?;
+        let _ = ple_download(&self.key, PLE_HC)?;
+        context.ple_grouped_norm_f32(&uploads.residual, norm_query, &mut self.query).map_err(ple_driver_error)?;
+        let _ = ple_download(&self.query, PLE_HC)?;
+        context.ple_signed_gate_f32(&self.key, &self.query, &mut self.gate).map_err(ple_driver_error)?;
+        let _ = ple_download(&self.gate, 4)?;
+        context.ple_broadcast_f32(&uploads.value, &self.gate, &mut self.gated).map_err(ple_driver_error)?;
+        let _ = ple_download(&self.gated, PLE_HC)?;
+        Ok(())
+    }
+    fn release(self, uploads: PleUploads<'c>) -> Result<()> {
+        let buffers = [
+            self.next,
+            self.result,
+            self.conv,
+            self.normalized,
+            self.gated,
+            self.gate,
+            self.query,
+            self.key,
+            uploads.prior,
+            uploads.residual,
+            uploads.value,
+            uploads.raw_key,
+        ];
+        for buffer in buffers {
+            buffer.release().map_err(ple_driver_error)?;
+        }
+        Ok(())
+    }
 }
 pub(super) fn ple_project(
     context: &Context<'_>,
@@ -72,22 +172,7 @@ pub(super) fn ple_project(
     if role == PleMatrixRole::Key
         && let Some((cache, entry)) = resident
     {
-        // Same fixed columns select the original per-row reduction. The full
-        // readback must be finite before any downstream PLE state is built.
-        let matrix = cache.ple_key(entry)?;
-        let mut output = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
-        let result = (|| {
-            context
-                .bf16_f32(matrix, embedding, &mut output, Bf16ProjectionShape { rows: PLE_HC, columns: 2560 })
-                .map_err(ple_driver_error)?;
-            ple_download(&output, PLE_HC)
-        })();
-        // Attempt release even after projection/readback refusal, preserving
-        // the primary error and withholding success if cleanup fails.
-        let close = output.release().map_err(ple_driver_error);
-        let values = result?;
-        close?;
-        return Ok(values);
+        return project_resident_key(context, cache.ple_key(entry)?, embedding);
     }
     let rows = if role == PleMatrixRole::Key { PLE_HC } else { 2560 };
     let mut values = Vec::new();
@@ -96,29 +181,60 @@ pub(super) fn ple_project(
     // per projection instead of allocating and freeing it for every tile.
     let mut output = context.allocate(64 * 4).map_err(ple_driver_error)?;
     for first in (0..rows).step_by(64) {
-        let owned;
-        let matrix = if let Some((cache, entry)) = resident {
-            owned = None;
-            cache.ple_value_tile(entry, first)?
-        } else {
-            let block = binding.ple_matrix_block(weights, role, first, 64).map_err(binding_error)?;
-            if block.rows() != 64 || block.bytes().len() != 64 * 2560 * 2 {
-                return Err(Error::InvalidDimension);
-            }
-            owned = Some(ple_upload(context, block.bytes())?);
-            owned.as_ref().ok_or(Error::IdentityMismatch)?
-        };
-        context
-            .bf16_f32(matrix, embedding, &mut output, Bf16ProjectionShape { rows: 64, columns: 2560 })
-            .map_err(ple_driver_error)?;
-        let decoded = ple_download(&output, 64)?;
-        values.extend_from_slice(&decoded);
-        if let Some(matrix) = owned {
-            matrix.release().map_err(ple_driver_error)?;
-        }
+        project_tile(context, (binding, weights, role), (embedding, resident), first, (&mut output, &mut values))?;
     }
     output.release().map_err(ple_driver_error)?;
     Ok(values.into_boxed_slice())
+}
+// Same fixed columns select the original per-row reduction. The full
+// readback must be finite before any downstream PLE state is built.
+fn project_resident_key(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    embedding: &DeviceBuffer<'_>,
+) -> Result<Box<[f32]>> {
+    let mut output = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+    let result = (|| {
+        context
+            .bf16_f32(matrix, embedding, &mut output, Bf16ProjectionShape { rows: PLE_HC, columns: 2560 })
+            .map_err(ple_driver_error)?;
+        ple_download(&output, PLE_HC)
+    })();
+    // Attempt release even after projection/readback refusal, preserving
+    // the primary error and withholding success if cleanup fails.
+    let close = output.release().map_err(ple_driver_error);
+    let values = result?;
+    close?;
+    Ok(values)
+}
+fn project_tile(
+    context: &Context<'_>,
+    (binding, weights, role): (&ModelBinding, &PleWeights, PleMatrixRole),
+    (embedding, resident): (&DeviceBuffer<'_>, Option<(&DenseWeightCache<'_>, &PleResident)>),
+    first: usize,
+    (output, values): (&mut DeviceBuffer<'_>, &mut Vec<f32>),
+) -> Result<()> {
+    let owned;
+    let matrix = if let Some((cache, entry)) = resident {
+        owned = None;
+        cache.ple_value_tile(entry, first)?
+    } else {
+        let block = binding.ple_matrix_block(weights, role, first, 64).map_err(binding_error)?;
+        if block.rows() != 64 || block.bytes().len() != 64 * 2560 * 2 {
+            return Err(Error::InvalidDimension);
+        }
+        owned = Some(ple_upload(context, block.bytes())?);
+        owned.as_ref().ok_or(Error::IdentityMismatch)?
+    };
+    context
+        .bf16_f32(matrix, embedding, output, Bf16ProjectionShape { rows: 64, columns: 2560 })
+        .map_err(ple_driver_error)?;
+    let decoded = ple_download(output, 64)?;
+    values.extend_from_slice(&decoded);
+    if let Some(matrix) = owned {
+        matrix.release().map_err(ple_driver_error)?;
+    }
+    Ok(())
 }
 pub(super) fn ple_budget(context: &Context<'_>) -> Result<()> {
     if context.allocated_bytes().checked_add(PLE_DEVICE_PEAK).is_none_or(|n| n > context.budget_bytes()) {
