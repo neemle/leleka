@@ -167,7 +167,7 @@ product_path() {
   local host_tests=(dry_run_prints_the_plan_and_changes_nothing a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it)
   PATH="${smi_path}" gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-deploy --features test-fakes --     --skip "${host_tests[0]}" --skip "${host_tests[1]}"
   PATH="${smi_path}" gate debt cargo test "${manifest[@]}" -p leleka-deploy --features test-fakes --test e2e -- "${host_tests[@]}"
-  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-runtime-client -p leleka-gateway-text -p leleka-worker-protocol -p strata-control -p strata-desktop-core
+  gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-memory -p leleka-runtime-client -p leleka-gateway-text -p leleka-gateway-domain -p leleka-worker-protocol -p strata-control -p strata-desktop-core
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-cuda-driver --features cuda-driver
   gate cargo test "${manifest[@]}" --no-fail-fast -p leleka-runtime -p leleka-native-cpu-expert
   # the remaining default-members (CPU, iGPU and NPU runtime, formats); the strict crates and experimental-ref run in the fast path
