@@ -79,6 +79,20 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         if !bank.cache_context_matches(self.workspace.context) || !bank.eligible(spans) {
             return Err(Error::ContextMismatch);
         }
+        Self::check_retained_spans(formats, spans)?;
+        let handles = [
+            bank.retained_span_handle(&spans[0])?,
+            bank.retained_span_handle(&spans[1])?,
+            bank.retained_span_handle(&spans[2])?,
+        ];
+        // stage_raw performs an actual full gather drain before releasing this bank borrow.
+        self.stage_raw(formats, handles)
+    }
+    /// Each span has the kind and exact raw weight length of its format (gate and up share the gate-up layout).
+    fn check_retained_spans(
+        formats: [MmqFormat; 3],
+        spans: &[leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3],
+    ) -> Result<()> {
         let gu = formats[0].layout(1)?;
         let down = formats[2].layout(1)?;
         for (i, span) in spans.iter().enumerate() {
@@ -88,13 +102,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
                 return Err(Error::InvalidProjectionShape);
             }
         }
-        let handles = [
-            bank.retained_span_handle(&spans[0])?,
-            bank.retained_span_handle(&spans[1])?,
-            bank.retained_span_handle(&spans[2])?,
-        ];
-        // stage_raw performs an actual full gather drain before releasing this bank borrow.
-        self.stage_raw(formats, handles)
+        Ok(())
     }
     /// Only a completed real cache prefix inside this affine prompt arena is
     /// eligible. Lent/scratch bytes remain misses; the cache owner cannot refill

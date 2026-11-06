@@ -41,13 +41,18 @@ impl<'ctx> OriginalGpuGraph<'ctx, OriginalMtpDraftProgram<'ctx>> {
         }
         let h = stream.inner.validate()?;
         self.resources.as_mut().ok_or(Error::ContextPoisoned)?.stage_round(window, selection, a, h)?;
+        self.drain_unless_direct(stream)?;
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.stage_completed()
+    }
+    /// A staged window that is not read in place waits for the actual stream drain first.
+    fn drain_unless_direct(&self, stream: &mut OriginalGpuStream<'ctx>) -> Result<()> {
         if !self.resources.as_ref().ok_or(Error::ContextPoisoned)?.uses_direct_verifier_window() {
             let done = stream.synchronize_with_receipt()?;
             if !Rc::ptr_eq(&done.stream, &stream.inner) {
                 return Err(Error::ContextMismatch);
             }
         }
-        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.stage_completed()
+        Ok(())
     }
     pub(crate) fn mtp_stage_first_after_capture(&mut self) -> Result<()> {
         self.validate()?;

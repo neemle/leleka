@@ -3,6 +3,22 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The bank slot (`layer * 3 + role`) of an expert tensor role.
+fn bank_index(role: TensorRole) -> Result<usize> {
+    match role {
+        TensorRole::Layer { layer, role } if layer < 48 => Ok(usize::from(layer) * 3 + expert_role_offset(role)?),
+        _ => Err(Error::InvalidSize),
+    }
+}
+fn expert_role_offset(role: LayerRole) -> Result<usize> {
+    match role {
+        LayerRole::FfnGateExperts => Ok(0),
+        LayerRole::FfnUpExperts => Ok(1),
+        LayerRole::FfnDownExperts => Ok(2),
+        _ => Err(Error::InvalidSize),
+    }
+}
+
 impl<'ctx> MappedExpertBank<'ctx> {
     pub(in super::super) fn page_locked(&self, bytes: &[u8]) -> bool {
         let start = bytes.as_ptr() as usize;
@@ -50,29 +66,20 @@ impl<'ctx> MappedExpertBank<'ctx> {
         if self.closed || self.context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let n = match span.role() {
-            TensorRole::Layer { layer, role } if layer < 48 => {
-                usize::from(layer) * 3
-                    + match role {
-                        LayerRole::FfnGateExperts => 0,
-                        LayerRole::FfnUpExperts => 1,
-                        LayerRole::FfnDownExperts => 2,
-                        _ => return Err(Error::InvalidSize),
-                    }
-            }
-            _ => return Err(Error::InvalidSize),
-        };
-        let bank = &self.banks[n];
-        if (!bank.registered && !self.pageable)
+        let n = bank_index(span.role())?;
+        if self.rejects(&self.banks[n], span) {
+            return Err(Error::InvalidSize);
+        }
+        Ok(n)
+    }
+    /// The span is unregistered in a non-pageable bank, foreign to the bank, empty, out of range or not 16-byte aligned.
+    fn rejects(&self, bank: &RegisteredBank, span: &ResidentExpertBankSpan) -> bool {
+        (!bank.registered && !self.pageable)
             || !span.belongs_to(&bank.member)
             || span.bytes().is_empty()
             || span.offset().checked_add(span.bytes().len()).is_none_or(|n| n > bank.member.bytes().len())
             || !span.offset().is_multiple_of(16)
             || !span.bytes().len().is_multiple_of(16)
-        {
-            return Err(Error::InvalidSize);
-        }
-        Ok(n)
     }
     pub fn eligible(&self, spans: &[ResidentExpertBankSpan; 3]) -> bool {
         let layer = match spans[0].role() {

@@ -254,7 +254,8 @@ impl ChunkStream {
         let calls = core.calls.load(Ordering::Relaxed);
         let bytes = core.bytes.load(Ordering::Relaxed);
         crate::bringup_trace!(
-            "PREFILL-COPY mode={} entries={issued} calls={calls} bytes={bytes} avg_call={} dma_gbps={gbps:.1} sampled={n} issue_ms={:.1} stream_ms={stream_ms:.1} avg_gbps_over_stream={:.1} blocking: {}",
+            "PREFILL-COPY mode={} entries={issued} calls={calls} bytes={bytes} avg_call={} dma_gbps={gbps:.1} \
+             sampled={n} issue_ms={:.1} stream_ms={stream_ms:.1} avg_gbps_over_stream={:.1} blocking: {}",
             if core.depth > 0 { "thread" } else { "inline" },
             bytes.checked_div(calls).unwrap_or(0),
             core.issue_ns.load(Ordering::Relaxed) as f64 / 1e6,

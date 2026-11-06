@@ -67,7 +67,8 @@ mod enabled {
     impl Drop for Library {
         fn drop(&mut self) {
             if !self.0.is_null() {
-                // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once, here.
+                // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once,
+                // here.
                 unsafe {
                     libc::dlclose(self.0);
                 }
@@ -79,13 +80,15 @@ mod enabled {
     }
     macro_rules! sym {
         ($l:ident,$n:literal,$t:ty) => {{
-            // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is rejected right below.
+            // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is
+            // rejected right below.
             let p = unsafe { libc::dlsym($l.0, $n.as_ptr()) };
             if p.is_null() {
                 return Err(Error::MissingSymbol($n.to_str().expect("static ABI")));
             }
-            // SAFETY: p is the non-null address of the named libcuda export and the target type is that export's C signature
-            // (a plain pointer-sized fn pointer on 64-bit Linux, the only target this module is compiled for).
+            // SAFETY: p is the non-null address of the named libcuda export and the target type is that export's C
+            // signature (a plain pointer-sized fn pointer on 64-bit Linux, the only target this module is compiled
+            // for).
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }
@@ -279,9 +282,10 @@ mod enabled {
             if n == 0 || stream == 0 || dst == 0 || src == 0 {
                 return Err(Error::InvalidSize);
             }
-            // SAFETY: dst/src are device or mapped-host (UVA) addresses the producer derived from whole owners with checked extents
-            // (checked_subspan / MappedOwner::address); n > 0 and the stream is non-zero. The copy is asynchronous: both owners
-            // must outlive the stream drain (graph resources / Context::synchronize on every close path).
+            // SAFETY: dst/src are device or mapped-host (UVA) addresses the producer derived from whole owners with
+            // checked extents (checked_subspan / MappedOwner::address); n > 0 and the stream is non-zero. The copy is
+            // asynchronous: both owners must outlive the stream drain (graph resources / Context::synchronize on every
+            // close path).
             check("cuMemcpyAsync", unsafe { (self.copy)(dst, src, n, stream as *mut c_void) })
         }
         pub(crate) fn close(mut self) -> Result<()> {
@@ -289,8 +293,9 @@ mod enabled {
         }
         fn close_inner(&mut self) -> Result<()> {
             if let Some(m) = self.module.take() {
-                // SAFETY: the handle was loaded by this owner and is taken (Option::take) so it is unloaded at most once; on failure the
-                // library is forgotten so the stored fn pointers stay valid. Callers drain the stream first; unload is not a fence.
+                // SAFETY: the handle was loaded by this owner and is taken (Option::take) so it is unloaded at most
+                // once; on failure the library is forgotten so the stored fn pointers stay valid. Callers drain the
+                // stream first; unload is not a fence.
                 let r = check("cuModuleUnload", unsafe { (self.unload)(m as *mut c_void) });
                 if r.is_err()
                     && let Some(l) = self.library.take()

@@ -97,7 +97,8 @@ impl<'ctx> FullOwned<'ctx> {
             self.modules.push(Rc::new(FM::load(p, e)?));
         }
         if daily_mtp() {
-            // sm120_attn_daily.ptx: the draft step's attention (opt-in, LELEKA_SM120_ATTN_DAILY_MTP=1); slot 22 follows the chain slot
+            // sm120_attn_daily.ptx: the draft step's attention (opt-in, LELEKA_SM120_ATTN_DAILY_MTP=1); slot 22 follows
+            // the chain slot
             crate::original_verify::sm120::ATTN_DAILY.sealed()?;
             let (p, e) = &symbols::ASSETS[symbols::DAILY_ASSET];
             self.modules.push(Rc::new(FM::load(p, e)?));

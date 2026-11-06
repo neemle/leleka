@@ -131,18 +131,29 @@ impl<'ctx> GrNativeBatch<'ctx> {
         for (i, b) in self.buffers.iter().enumerate() {
             let b = b.as_ref().ok_or(Error::ContextPoisoned)?;
             let h = self.handle(i)?;
-            for prior in self.buffers[..i].iter().flatten() {
-                if h.overlaps(b.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
+            self.check_aliases(i, b, h, weights)?;
+        }
+        Ok(())
+    }
+    /// Buffer `i` overlaps no earlier buffer and no weight, and every weight belongs to this context.
+    fn check_aliases(
+        &self,
+        i: usize,
+        b: &DeviceBuffer<'_>,
+        h: ffi::BufferHandle,
+        weights: &[&DeviceBuffer<'_>],
+    ) -> Result<()> {
+        for prior in self.buffers[..i].iter().flatten() {
+            if h.overlaps(b.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
+                return Err(Error::OutputAliasesInput);
             }
-            for w in weights {
-                if !std::ptr::eq(self.context, w.context) {
-                    return Err(Error::ContextMismatch);
-                }
-                if h.overlaps(b.bytes, w.handle.ok_or(Error::ContextPoisoned)?, w.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
+        }
+        for w in weights {
+            if !std::ptr::eq(self.context, w.context) {
+                return Err(Error::ContextMismatch);
+            }
+            if h.overlaps(b.bytes, w.handle.ok_or(Error::ContextPoisoned)?, w.bytes) {
+                return Err(Error::OutputAliasesInput);
             }
         }
         Ok(())

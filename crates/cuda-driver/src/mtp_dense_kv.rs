@@ -78,20 +78,22 @@ impl MtpDenseKvRing<'_> {
         finite(keys, width * ROW)?;
         finite(values, width * ROW)?;
         let first = width.min(WINDOW - start) * ROW;
-        let result = (|| {
-            for (buffer, bytes) in [(self.keys.as_mut(), keys), (self.values.as_mut(), values)] {
-                let buffer = buffer.ok_or(Error::ContextPoisoned)?;
-                for mirror in [0, WINDOW * ROW] {
-                    buffer.copy_from_range(mirror + start * ROW, &bytes[..first])?;
-                    if first < bytes.len() {
-                        buffer.copy_from_range(mirror, &bytes[first..])?;
-                    }
-                }
-            }
-            Ok(())
-        })();
+        let result = self.write_window(start, first, [keys, values]);
         self.transport(result)?;
         self.next_position = Some(position + 1);
+        Ok(())
+    }
+    /// Both mirrors of the keys then the values: `first` bytes at `start`, the rest wrapped to the front.
+    fn write_window(&mut self, start: usize, first: usize, sources: [&[u8]; 2]) -> Result<()> {
+        for (buffer, bytes) in [(self.keys.as_mut(), sources[0]), (self.values.as_mut(), sources[1])] {
+            let buffer = buffer.ok_or(Error::ContextPoisoned)?;
+            for mirror in [0, WINDOW * ROW] {
+                buffer.copy_from_range(mirror + start * ROW, &bytes[..first])?;
+                if first < bytes.len() {
+                    buffer.copy_from_range(mirror, &bytes[first..])?;
+                }
+            }
+        }
         Ok(())
     }
     /// Only an immediate successor appends, duplicating the two canonical cells.
@@ -104,16 +106,18 @@ impl MtpDenseKvRing<'_> {
         finite(key, ROW)?;
         finite(value, ROW)?;
         let offset = position as usize % WINDOW * ROW;
-        let result = (|| {
-            for (buffer, bytes) in [(self.keys.as_mut(), key), (self.values.as_mut(), value)] {
-                let buffer = buffer.ok_or(Error::ContextPoisoned)?;
-                buffer.copy_from_range(offset, bytes)?;
-                buffer.copy_from_range(offset + WINDOW * ROW, bytes)?;
-            }
-            Ok(())
-        })();
+        let result = self.write_cells(offset, [key, value]);
         self.transport(result)?;
         self.next_position = Some(position + 1);
+        Ok(())
+    }
+    /// The key and value cell at `offset` in both mirrors.
+    fn write_cells(&mut self, offset: usize, sources: [&[u8]; 2]) -> Result<()> {
+        for (buffer, bytes) in [(self.keys.as_mut(), sources[0]), (self.values.as_mut(), sources[1])] {
+            let buffer = buffer.ok_or(Error::ContextPoisoned)?;
+            buffer.copy_from_range(offset, bytes)?;
+            buffer.copy_from_range(offset + WINDOW * ROW, bytes)?;
+        }
         Ok(())
     }
     /// Opaque ownership selects the active span; no DeviceBuffer is fabricated.

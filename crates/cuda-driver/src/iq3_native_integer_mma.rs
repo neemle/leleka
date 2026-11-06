@@ -34,24 +34,25 @@ impl<'ctx> NativeInteger<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { context, dots: None, module: None, functions: None };
-        let result = (|| {
-            owner.dots = Some(context.allocate(CHARGE)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                let m = context.driver.api.load_iq3_native_integer()?;
-                owner.module = Some(m);
-                owner.functions = Some([
-                    context.driver.api.iq3_native_integer_function(m, false)?,
-                    context.driver.api.iq3_native_integer_function(m, true)?,
-                ]);
-                Ok(())
-            })();
-            combine(load, guard.finish())
-        })();
+        let result = owner.initialize();
         if let Err(e) = result {
             return combine(Err(e), owner.close());
         }
         Ok(owner)
+    }
+    fn initialize(&mut self) -> Result<()> {
+        let context = self.context;
+        self.dots = Some(context.allocate(CHARGE)?);
+        let guard = context.enter()?;
+        let load = self.load_functions();
+        combine(load, guard.finish())
+    }
+    fn load_functions(&mut self) -> Result<()> {
+        let api = &self.context.driver.api;
+        let m = api.load_iq3_native_integer()?;
+        self.module = Some(m);
+        self.functions = Some([api.iq3_native_integer_function(m, false)?, api.iq3_native_integer_function(m, true)?]);
+        Ok(())
     }
     pub(super) fn check(&self) -> Result<()> {
         if self.context.is_poisoned()

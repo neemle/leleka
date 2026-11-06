@@ -126,7 +126,8 @@ impl OriginalMtpFullForward<'_> {
     fn plan_attention(&self, v: &mut Vec<FullCommand>, p: &ForwardPrefix<'_, '_>, b: &PlanBufs) -> Result<()> {
         let (pa, pm, pl, ident) = self.inner.attention(p.ring)?;
         let chain_mtp = crate::original_verify::chain::flags().mtp;
-        // the Original's chunk kernel in both modes (the load-hoisted variant measured no faster); only the merge changes
+        // the Original's chunk kernel in both modes (the load-hoisted variant measured no faster); only the merge
+        // changes
         let daily = daily_mtp();
         self.push_chunk(v, p, (b.qcur, [pa, pm, pl, ident], daily))?;
         Self::push_merge(v, p.step, b.attn, [pa, pm, pl], (daily, chain_mtp))?;

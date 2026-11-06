@@ -112,14 +112,23 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     /// refusal remains stage/group ordered; later transport failure is primary.
     pub(in super::super::super) fn finish_statuses(&mut self) -> Result<&[u8]> {
         if self.streamed {
-            // release the layer's unrouted stream entries (in order) and hand the stream to the next layer
-            let layer = self.layer;
-            let schedule = &mut *self.schedule;
-            let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-            schedule.compute.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(|s| stream.finish_layer(layer, s))?;
-            self.streamed = false;
+            self.finish_stream_layer()?;
         }
         self.drain()?;
+        self.copy_statuses()?;
+        Ok(&self.flags)
+    }
+    /// Release the layer's unrouted stream entries (in order) and hand the stream to the next layer.
+    fn finish_stream_layer(&mut self) -> Result<()> {
+        let layer = self.layer;
+        let schedule = &mut *self.schedule;
+        let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        schedule.compute.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(|s| stream.finish_layer(layer, s))?;
+        self.streamed = false;
+        Ok(())
+    }
+    /// The status words copied to the host under one context entry and one synchronization.
+    fn copy_statuses(&mut self) -> Result<()> {
         let status = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_to(status.handle.ok_or(Error::ContextPoisoned)?, &mut self.flags);
@@ -129,8 +138,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             self.context.poison();
             self.context.retain_driver();
         }
-        combine(combine(copy, sync), pop)?;
-        Ok(&self.flags)
+        combine(combine(copy, sync), pop)
     }
     pub(in super::super) fn drain(&mut self) -> Result<()> {
         if self.drained {

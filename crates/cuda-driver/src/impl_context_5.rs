@@ -14,10 +14,7 @@ impl Context<'_> {
         if self.poisoned.get() || self.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        if !std::ptr::eq(self, matrix.context)
-            || !std::ptr::eq(self, vector.context)
-            || !std::ptr::eq(self, output.context)
-        {
+        if !self.owns_all(buffers) {
             return Err(Error::ContextMismatch);
         }
         let shape = matvec_shape(rows, columns)?;
@@ -40,11 +37,24 @@ impl Context<'_> {
             FixedOperation::GroupedIq2 => &self.grouped_iq2,
             FixedOperation::GroupedIq3S => &self.grouped_iq3_s,
             FixedOperation::GroupedIq4Xs => &self.grouped_iq4_xs,
+            _ => self.kernel_slot_rest(operation),
+        }
+    }
+    fn kernel_slot_rest(&self, operation: FixedOperation) -> &Cell<Option<FixedKernel>> {
+        match operation {
             FixedOperation::GroupedIq3SNc4 => &self.grouped_iq3_s_nc4,
             FixedOperation::GroupedIq4XsNc4 => &self.grouped_iq4_xs_nc4,
             FixedOperation::GroupedSwiglu => &self.grouped_swiglu,
             FixedOperation::GroupedDownIq4 => &self.grouped_down_iq4,
             FixedOperation::GroupedDownQ2 => &self.grouped_down_q2,
+            FixedOperation::VectorAdd
+            | FixedOperation::GrReadFinite
+            | FixedOperation::Matvec
+            | FixedOperation::CommonQuantize
+            | FixedOperation::GroupedIq3
+            | FixedOperation::GroupedIq2
+            | FixedOperation::GroupedIq3S
+            | FixedOperation::GroupedIq4Xs => unreachable!("kernel_slot answers this operation"),
             FixedOperation::Projection(_) => {
                 unreachable!("format modules publish all required entries atomically")
             }

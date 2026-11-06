@@ -83,8 +83,9 @@ mod platform {
                 return Err(Error::InvalidProjectionShape);
             }
             destination.validate_projection_extent(source.len(), 16)?;
-            // SAFETY: destination extent validated (16-byte aligned) and `source` is a registered immutable bank slice the ring keeps retained
-            // (`Ring.bank` Rc) until `Ring::drain`/close synchronized this non-default `stream`.
+            // SAFETY: destination extent validated (16-byte aligned) and `source` is a registered immutable bank slice
+            // the ring keeps retained (`Ring.bank` Rc) until `Ring::drain`/close synchronized this non-default
+            // `stream`.
             check("cuMemcpyHtoDAsync_v2", unsafe {
                 (self.copy)(destination.0, source.as_ptr().cast(), source.len(), stream as Handle)
             })

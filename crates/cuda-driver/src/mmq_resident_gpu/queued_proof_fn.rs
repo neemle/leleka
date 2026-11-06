@@ -39,13 +39,13 @@ pub(super) fn check_sms(w: &MmqWorkspace<'_>, receipt: &Receipt) {
 pub(super) fn owner_bytes(owner: &MmqWeights<'_>) -> Vec<u8> {
     download(owner.native_buffer().unwrap(), owner.allocated_bytes())
 }
+/// Actual qualified nonresident baseline FIRST, with real original refs.
 pub(super) fn queued_baseline<'c>(
     receipt: &Receipt,
     c: &'c Context<'c>,
     (gu, down): (&MmqWeights<'_>, &MmqWeights<'_>),
     data: &[u8],
 ) -> Baseline {
-    // Actual qualified nonresident baseline FIRST, with real original refs.
     let old = c.mmq_experiment().unwrap();
     let input = upload(c, data);
     let mut gate = c.allocate(GU_BYTES).unwrap();

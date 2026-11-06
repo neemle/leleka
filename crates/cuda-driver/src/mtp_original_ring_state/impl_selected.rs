@@ -76,6 +76,14 @@ impl<'ctx> Selected<'ctx> {
         let state = self.state.as_ref().ok_or(Error::ContextPoisoned)?;
         checked(c, state, self.layout.bytes)?;
         checked(c, &self.main, self.main_bytes)?;
+        self.check_layout(state)?;
+        if self.pinned.iter().any(Option::is_none) {
+            return Err(Error::ContextPoisoned);
+        }
+        Ok(())
+    }
+    /// The state does not overlap the main buffer, and the main spans are in range and pairwise disjoint.
+    fn check_layout(&self, state: &DeviceBuffer<'_>) -> Result<()> {
         if state.handle.ok_or(Error::ContextPoisoned)?.overlaps(
             state.bytes,
             self.main.handle.ok_or(Error::ContextPoisoned)?,
@@ -90,9 +98,6 @@ impl<'ctx> Selected<'ctx> {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-        }
-        if self.pinned.iter().any(Option::is_none) {
-            return Err(Error::ContextPoisoned);
         }
         Ok(())
     }
