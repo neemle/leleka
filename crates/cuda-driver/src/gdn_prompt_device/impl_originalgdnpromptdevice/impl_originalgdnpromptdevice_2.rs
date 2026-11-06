@@ -15,15 +15,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         capacity: usize,
         profile: crate::GrNativeProfile,
     ) -> Result<Self> {
-        let required = Self::device_bytes(capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if context.is_poisoned() {
-            return Err(Error::ContextPoisoned);
-        }
-        if context.allocated_bytes().checked_add(required).is_none_or(|x| x > context.budget_bytes())
-            || context.memory_info()?.0 < required
-        {
-            return Err(Error::BudgetExceeded);
-        }
+        Self::admit_budget(context, capacity)?;
         let mut owner = Self {
             context,
             capacity,
@@ -34,22 +26,38 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             stage: None,
             failed: false,
         };
-        let operation = (|| -> Result<()> {
-            owner.batch = Some(context.gdn_prefill_batch_for_prompt(capacity)?);
-            owner.scratch = Some(context.allocate(SCRATCH)?);
-            for slot in &mut owner.history {
-                *slot = Some(context.allocate(HISTORY)?)
-            }
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
+        let operation = owner.open();
         if let Err(e) = operation {
             let _ = owner.close();
             return Err(e);
         }
         Ok(owner)
+    }
+    /// The device budget and the free memory must cover the owner plus its reserve.
+    fn admit_budget(context: &'ctx Context<'ctx>, capacity: usize) -> Result<()> {
+        let required = Self::device_bytes(capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        if context.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        if context.allocated_bytes().checked_add(required).is_none_or(|x| x > context.budget_bytes())
+            || context.memory_info()?.0 < required
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    /// Creates the batch owner, the scratch and the two history buffers.
+    fn open(&mut self) -> Result<()> {
+        let context = self.context;
+        self.batch = Some(context.gdn_prefill_batch_for_prompt(self.capacity)?);
+        self.scratch = Some(context.allocate(SCRATCH)?);
+        for slot in &mut self.history {
+            *slot = Some(context.allocate(HISTORY)?)
+        }
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned() || self.batch.as_ref().is_none_or(GdnPrefillBatch::is_failed)

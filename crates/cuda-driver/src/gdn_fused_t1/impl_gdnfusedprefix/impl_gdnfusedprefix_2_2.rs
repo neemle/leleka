@@ -101,9 +101,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
             let fetched = (&mut fetched_state[..], &mut fetched_history[..]);
             let fenced = self.fenced(status, &mut statuses, fetched, write_fetch)?;
             if fenced.uncertain {
-                // Completion is uncertain: retain every actual argument/staging owner. The borrowed buffers are
-                // kept alive by the poisoned context (it refuses to enter, so their frees leak instead of racing
-                // the device).
+                // Completion is uncertain: retain every actual argument/staging owner (see `Fenced`).
                 std::mem::forget((self.commands, self.held, statuses, fetched_state, fetched_history));
                 return fenced.outcome.map(|()| unreachable!("uncertain fused GDN T1 drain"));
             }
@@ -117,11 +115,9 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
                 return Err(error);
             }
         };
-        let fetched = if write_fetch && refusal.is_none() {
-            Some(candidate_words(&fetched_state, &fetched_history)?)
-        } else {
-            None
-        };
+        let fetched = (write_fetch && refusal.is_none())
+            .then(|| candidate_words(&fetched_state, &fetched_history))
+            .transpose()?;
         Ok(Drained { refusal, deferred: self.refusal, fetched })
     }
     /// Runs the commands on the default stream under one context entry, reads the status words (and the candidate
@@ -194,7 +190,9 @@ fn candidate_words(state: &[u8], history: &[u8]) -> Result<(Box<[f32]>, Box<[f32
     Ok((words::<f32>(state, f32::from_le_bytes)?, words::<f32>(history, f32::from_le_bytes)?))
 }
 
-/// The result of one fenced drain: the combined outcome and whether completion is uncertain.
+/// The result of one fenced drain: the combined outcome and whether completion is uncertain. When it is, the caller
+/// retains every actual argument/staging owner; the borrowed buffers are kept alive by the poisoned context (it
+/// refuses to enter, so their frees leak instead of racing the device).
 struct Fenced {
     outcome: Result<()>,
     uncertain: bool,

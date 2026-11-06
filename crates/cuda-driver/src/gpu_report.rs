@@ -52,71 +52,97 @@ mod imp {
         }
     }
 
+    /// The driver entry points the report calls.
+    struct Api {
+        init: Init,
+        count: Count,
+        get: Get,
+        name: Name,
+        total: TotalMem,
+        attr: Attr,
+        version: Version,
+    }
+
     pub(super) fn report() -> Vec<String> {
         // SAFETY: fixed library name; the handle is closed below.
         let handle = unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW) };
         if handle.is_null() {
             return Vec::new();
         }
-        let lines = (|| {
-            // SAFETY: fixed driver symbol names, paired with their documented signatures.
-            let (init, count, get, name, total, attr, version) = unsafe {
-                (
-                    symbol::<Init>(handle, c"cuInit")?,
-                    symbol::<Count>(handle, c"cuDeviceGetCount")?,
-                    symbol::<Get>(handle, c"cuDeviceGet")?,
-                    symbol::<Name>(handle, c"cuDeviceGetName")?,
-                    symbol::<TotalMem>(handle, c"cuDeviceTotalMem_v2")?,
-                    symbol::<Attr>(handle, c"cuDeviceGetAttribute")?,
-                    symbol::<Version>(handle, c"cuDriverGetVersion")?,
-                )
-            };
-            let sm86_build = cfg!(feature = "sm86");
-            let mut lines = Vec::new();
-            let (mut n, mut v) = (0, 0);
-            // SAFETY: valid writable outputs for every driver call below; devices are queried by ordinals the driver just counted.
-            unsafe {
-                if init(0) != 0 || count(&mut n) != 0 {
-                    return None;
-                }
-                let _ = version(&mut v);
-                lines.push(format!(
-                    "gpu: CUDA driver {}.{}, {n} device(s), sm_86 companions in this build: {}, chain kernels: {}",
-                    v / 1000,
-                    v % 1000 / 10,
-                    if sm86_build { "yes" } else { "no" },
-                    std::env::var("LELEKA_CHAIN").unwrap_or_else(|_| "default".to_owned())
-                ));
-                for ordinal in 0..n {
-                    let mut dev = 0;
-                    if get(&mut dev, ordinal) != 0 {
-                        continue;
-                    }
-                    let mut label = [0 as c_char; 128];
-                    let label = if name(label.as_mut_ptr(), 128, dev) == 0 {
-                        CStr::from_ptr(label.as_ptr()).to_string_lossy().into_owned()
-                    } else {
-                        "unknown model".to_owned()
-                    };
-                    let (mut major, mut minor, mut sms, mut bytes) = (0, 0, 0, 0usize);
-                    let _ = attr(&mut major, 75, dev);
-                    let _ = attr(&mut minor, 76, dev);
-                    let _ = attr(&mut sms, 16, dev);
-                    let _ = total(&mut bytes, dev);
-                    let (set, mmq) = kernel_set(major, minor, sm86_build);
-                    lines.push(format!(
-                        "gpu {ordinal}: {label}, cc {major}.{minor}, {sms} SMs, {:.1} GiB; kernels: {set}; MMQ launch: {mmq}",
-                        bytes as f64 / f64::from(1u32 << 30)
-                    ));
-                }
-            }
-            Some(lines)
-        })();
+        let lines = load_api(handle).and_then(|api| device_lines(&api));
         // SAFETY: the handle returned above, closed exactly once.
         unsafe {
             libc::dlclose(handle);
         }
         lines.unwrap_or_default()
+    }
+
+    fn load_api(handle: *mut c_void) -> Option<Api> {
+        // SAFETY: fixed driver symbol names, paired with their documented signatures.
+        unsafe {
+            Some(Api {
+                init: symbol::<Init>(handle, c"cuInit")?,
+                count: symbol::<Count>(handle, c"cuDeviceGetCount")?,
+                get: symbol::<Get>(handle, c"cuDeviceGet")?,
+                name: symbol::<Name>(handle, c"cuDeviceGetName")?,
+                total: symbol::<TotalMem>(handle, c"cuDeviceTotalMem_v2")?,
+                attr: symbol::<Attr>(handle, c"cuDeviceGetAttribute")?,
+                version: symbol::<Version>(handle, c"cuDriverGetVersion")?,
+            })
+        }
+    }
+
+    fn device_lines(api: &Api) -> Option<Vec<String>> {
+        let sm86_build = cfg!(feature = "sm86");
+        let mut lines = Vec::new();
+        let (mut n, mut v) = (0, 0);
+        // SAFETY: valid writable outputs for every driver call below; devices are queried by ordinals the driver
+        // just counted.
+        unsafe {
+            if (api.init)(0) != 0 || (api.count)(&mut n) != 0 {
+                return None;
+            }
+            let _ = (api.version)(&mut v);
+            lines.push(format!(
+                "gpu: CUDA driver {}.{}, {n} device(s), sm_86 companions in this build: {}, chain kernels: {}",
+                v / 1000,
+                v % 1000 / 10,
+                if sm86_build { "yes" } else { "no" },
+                std::env::var("LELEKA_CHAIN").unwrap_or_else(|_| "default".to_owned())
+            ));
+            for ordinal in 0..n {
+                let mut dev = 0;
+                if (api.get)(&mut dev, ordinal) != 0 {
+                    continue;
+                }
+                lines.push(device_line(api, ordinal, dev, sm86_build));
+            }
+        }
+        Some(lines)
+    }
+
+    /// The `gpu <ordinal>` line of one device: name, compute capability, SM count, memory and the kernel set.
+    fn device_line(api: &Api, ordinal: c_int, dev: c_int, sm86_build: bool) -> String {
+        // SAFETY: valid writable outputs for every driver call below; `dev` was just returned by the driver.
+        unsafe {
+            let mut label = [0 as c_char; 128];
+            let label = if (api.name)(label.as_mut_ptr(), 128, dev) == 0 {
+                CStr::from_ptr(label.as_ptr()).to_string_lossy().into_owned()
+            } else {
+                "unknown model".to_owned()
+            };
+            let (mut major, mut minor, mut sms, mut bytes) = (0, 0, 0, 0usize);
+            let _ = (api.attr)(&mut major, 75, dev);
+            let _ = (api.attr)(&mut minor, 76, dev);
+            let _ = (api.attr)(&mut sms, 16, dev);
+            let _ = (api.total)(&mut bytes, dev);
+            let (set, mmq) = kernel_set(major, minor, sm86_build);
+            format!(
+                "gpu {ordinal}: {label}, cc {major}.{minor}, {sms} SMs, {:.1} GiB; \
+                 kernels: {set}; MMQ launch: {mmq}",
+                bytes as f64 / f64::from(1u32 << 30)
+            )
+        }
     }
 }
 
