@@ -120,12 +120,6 @@
     "fn_lines": 2,
     "complexity": 2
    },
-   "leleka-memory": {
-    "fn_lines": 24,
-    "width": 97,
-    "complexity": 11,
-    "nesting": 1
-   },
    "leleka-model-format": {
     "fn_lines": 69,
     "complexity": 63,
@@ -308,7 +302,7 @@
     "fn_lines": 5,
     "complexity": 1,
     "nesting": 1,
-    "width": 21
+    "width": 13
    },
    "leleka-model-format": {
     "fn_lines": 71,

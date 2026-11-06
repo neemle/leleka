@@ -28,8 +28,8 @@ pub struct Policy {
     pub soft_floor: u64,
     /// Below this new requests are refused with 503 `memory_pressure`.
     pub hard_floor: u64,
-    /// Slack kept on top of `soft_floor` after the fixed footprint for the transients of one request
-    /// (a conversation checkpoint is ~118 MB, a prefix node state ~127 MB, import staging) and for lazy growth the plan does not model.
+    /// Slack kept on top of `soft_floor` after the fixed footprint for the transients of one request (a conversation
+    /// checkpoint is ~118 MB, a prefix node state ~127 MB, import staging) and for lazy growth the plan does not model.
     /// It is also the margin above the soft floor at which the caches stop admitting (see `Policy::admit_floor`).
     pub reserve: u64,
     /// Leaving a level needs this much margin above its threshold.
@@ -40,8 +40,9 @@ pub struct Policy {
     pub prefix_cap: u64,
     /// An `auto` cache smaller than this is off.
     pub min_useful_cache: u64,
-    /// PSI is system wide and is raised by any reader streaming a file through the page cache (job 910: a `dd` of the KAR file drove `full` to
-    /// 5.2% with 68 GiB available), so it only counts while available memory is below this; above it the stalls are not about us.
+    /// PSI is system wide and is raised by any reader streaming a file through the page cache (job 910: a `dd` of the
+    /// KAR file drove `full` to 5.2% with 68 GiB available), so it only counts while available memory is below this;
+    /// above it the stalls are not about us.
     pub psi_guard_available: u64,
     /// PSI `some avg10` (percent of time stalled) that starts shedding.
     pub psi_some_shed: f64,

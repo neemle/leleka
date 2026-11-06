@@ -27,7 +27,8 @@ pub const RUN_LIMIT: Duration = Duration::from_secs(5);
 const EXTRA_LOCATIONS: [&str; 3] =
     ["/usr/lib/wsl/lib/nvidia-smi", "/usr/bin/nvidia-smi", "/usr/local/nvidia/bin/nvidia-smi"];
 
-/// A field that is a number, or `None` for the placeholders `[N/A]`, `[Not Supported]`, `N/A`, `[Unknown Error]` and anything else.
+/// A field that is a number, or `None` for the placeholders `[N/A]`, `[Not Supported]`, `N/A`, `[Unknown Error]` and
+/// anything else.
 fn number(field: &str) -> Option<f64> {
     let field = field.trim();
     if field.is_empty() || field.starts_with('[') || field.eq_ignore_ascii_case("n/a") {
@@ -77,10 +78,9 @@ pub fn find_binary() -> Option<std::path::PathBuf> {
     from_path.or_else(|| EXTRA_LOCATIONS.iter().map(std::path::PathBuf::from).find(|candidate| candidate.is_file()))
 }
 
-/// Run `nvidia-smi` for [`QUERY`] on device `index` and parse the answer. `None`: the binary is missing, failed, timed out or
-/// printed something unusable.
-pub fn query(binary: &std::path::Path, index: u32) -> Option<GpuSample> {
-    let mut child = Command::new(binary)
+/// Start `nvidia-smi` for [`QUERY`] on device `index`, its standard output piped.
+fn spawn_query(binary: &std::path::Path, index: u32) -> Option<std::process::Child> {
+    Command::new(binary)
         .arg(format!("--query-gpu={QUERY}"))
         .arg("--format=csv,noheader,nounits")
         .arg("-i")
@@ -89,7 +89,13 @@ pub fn query(binary: &std::path::Path, index: u32) -> Option<GpuSample> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
+        .ok()
+}
+
+/// Run `nvidia-smi` for [`QUERY`] on device `index` and parse the answer. `None`: the binary is missing, failed, timed
+/// out or printed something unusable.
+pub fn query(binary: &std::path::Path, index: u32) -> Option<GpuSample> {
+    let mut child = spawn_query(binary, index)?;
     let mut stdout = child.stdout.take()?;
     let started = Instant::now();
     loop {
@@ -159,7 +165,8 @@ mod tests {
 
     #[test]
     fn output_captured_from_real_drivers_parses() {
-        // `nvidia-smi --query-gpu=<QUERY> --format=csv,noheader,nounits` on the RTX 5090 server (driver 595.99.02, Linux)
+        // `nvidia-smi --query-gpu=<QUERY> --format=csv,noheader,nounits` on the RTX 5090 server (driver 595.99.02,
+        // Linux)
         let server = parse_csv("0, 94, 21, 31606, 32607, 271.40, 2887, 58, NVIDIA GeForce RTX 5090\n", 0).unwrap();
         assert_eq!((server.util_pct, server.vram_used_mib, server.vram_total_mib), (94, 31606, 32607));
         assert_eq!((server.power_w, server.sm_clock_mhz, server.temp_c), (Some(271.4), Some(2887), Some(58)));

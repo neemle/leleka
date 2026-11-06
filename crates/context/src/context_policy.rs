@@ -155,7 +155,7 @@ pub struct EffectiveContext {
     pub notes: Vec<String>,
 }
 
-//// Refuse a request that cannot be served before any arithmetic runs.
+/// Refuse a request that cannot be served before any arithmetic runs.
 fn check_request(req: &ContextRequest) -> Result<(), PolicyError> {
     if req.slots == 0 {
         return Err(PolicyError::ZeroSlots);
@@ -287,7 +287,7 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
     })
 }
 
-// The two mandatory charter profiles plus the local one: `(slots, ctx_per_slot)`.
+/// The two mandatory charter profiles plus the local one: `(slots, ctx_per_slot)`.
 pub const CHARTER_PROFILES: [(u64, u64); 3] = [(1, 524_288), (2, 262_144), (1, 262_144)];
 
 #[cfg(test)]

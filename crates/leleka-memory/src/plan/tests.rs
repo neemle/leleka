@@ -170,8 +170,9 @@ fn auto_budget_at_open_follows_the_same_rule_and_fails_closed() {
     let b = auto_prefix_budget(Some(g(22)), &p, 0);
     assert!(b >= g(12) && b < g(13), "{b}"); // (22 - 4 - 2) x 75%
     assert!(auto_prefix_budget(Some(g(22)), &p, g(8)) < b);
-    // the real Codex CRM session (e2e job 945): 14,064 MiB available at open. The old rule granted 7,476 MiB and the host sat at 7.4 GiB
-    // available once the cache was full; the governor keeps soft floor + reserve (6 GiB) out and takes 75% of the rest
+    // the real Codex CRM session (e2e job 945): 14,064 MiB available at open. The old rule granted 7,476 MiB and the
+    // host sat at 7.4 GiB available once the cache was full; the governor keeps soft floor + reserve (6 GiB) out and
+    // takes 75% of the rest
     let crm = auto_prefix_budget(Some(14_064 * MIB), &p, 0);
     assert!(crm > 5 * GIB + 800 * MIB && crm < 6 * GIB + 100 * MIB, "{crm}");
     assert!(14_064 * MIB - crm > 7 * GIB + 900 * MIB, "at least ~8 GiB stays available with the cache full");
@@ -191,7 +192,8 @@ fn floors_scale_with_very_large_hosts_only() {
 fn an_explicit_cap_never_grows_when_ram_is_freed_but_auto_does() {
     let p = Policy::for_host(g(121), false);
     let cap = 6144 * MIB;
-    // the 5090 at turn 5 today (MemAvailable 8.6 GiB after the stack opened is the PLAN's view of the open-time figure ~14 GiB)
+    // the 5090 at turn 5 today (MemAvailable 8.6 GiB after the stack opened is the PLAN's view of the open-time figure
+    // ~14 GiB)
     let before = 14_064 * MIB;
     // the sparse memfd frees ~36.6 GiB of shmem: MemAvailable at open rises by that much
     let after = before + 36_600 * MIB;

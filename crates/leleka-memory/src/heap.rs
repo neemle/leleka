@@ -1,9 +1,9 @@
 //! Giving freed heap memory back to the kernel.
 //!
-//! glibc serves allocations below its (dynamic, up to 32 MiB) mmap threshold from the heap arenas and keeps freed pages there: evicting 4 GiB
-//! of 29 MB prefix-cache blocks would leave the process RSS, and so `MemAvailable`, unchanged, and the shed would not help the
-//! host at all. `trim` hands the free pages of every arena back (`malloc_trim(0)`), and is called after an eviction. On other
-//! allocators or platforms it does nothing.
+//! glibc serves allocations below its (dynamic, up to 32 MiB) mmap threshold from the heap arenas and keeps freed pages
+//! there: evicting 4 GiB of 29 MB prefix-cache blocks would leave the process RSS, and so `MemAvailable`, unchanged,
+//! and the shed would not help the host at all. `trim` hands the free pages of every arena back (`malloc_trim(0)`), and
+//! is called after an eviction. On other allocators or platforms it does nothing.
 
 /// `LELEKA_MEMORY_NO_TRIM=1` turns `trim` into a no-op (for the A/B of what the trim buys).
 fn trim_disabled() -> bool {
@@ -30,7 +30,8 @@ pub struct HeapStats {
 #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
 #[allow(unsafe_code)]
 pub fn stats() -> Option<HeapStats> {
-    // SAFETY: `mallinfo2` takes no arguments and returns a plain struct by value; it reads the allocator's counters under its locks.
+    // SAFETY: `mallinfo2` takes no arguments and returns a plain struct by value; it reads the allocator's counters
+    // under its locks.
     let m = unsafe { libc::mallinfo2() };
     Some(HeapStats {
         arena: m.arena as u64,
@@ -53,8 +54,8 @@ pub fn trim() -> bool {
     if trim_disabled() {
         return false;
     }
-    // SAFETY: `malloc_trim` takes no pointers; it walks the allocator's own free lists under the allocator's locks and releases whole
-    // free pages with madvise. It is safe to call from any thread at any time.
+    // SAFETY: `malloc_trim` takes no pointers; it walks the allocator's own free lists under the allocator's locks and
+    // releases whole free pages with madvise. It is safe to call from any thread at any time.
     unsafe {
         libc::malloc_trim(0);
     }

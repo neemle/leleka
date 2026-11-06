@@ -86,7 +86,8 @@ fn psi_stalls_shed_and_reject_independent_of_available_memory() {
             full: PsiLine { avg10: full, ..Default::default() },
         })
     };
-    // above the PSI guard (3 x the soft floor) stalls are not about us: a page-cache reader on a host with 30 GiB free changes nothing
+    // above the PSI guard (3 x the soft floor) stalls are not about us: a page-cache reader on a host with 30 GiB free
+    // changes nothing
     assert!(
         m.update(&Sample { at_ms: 0, available: Some(30 * GIB), psi: psi(60.0, 20.0), ..Sample::default() }).is_none()
     );

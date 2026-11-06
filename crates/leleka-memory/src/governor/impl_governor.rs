@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod archive_guard;
 mod impl_governor_2;
 mod impl_governor_2_2;
 mod impl_governor_3;

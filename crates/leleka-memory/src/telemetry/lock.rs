@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn lock, fn with_state, fn published_telemetry, fn set_settings, fn set_context_max, fn request_started ....
+//! Moved out of the parent module by STRA-338: fn lock, fn with_state, fn published_telemetry, fn set_settings, fn
+//! set_context_max, fn request_started ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -16,7 +17,8 @@ pub fn published_telemetry() -> Option<String> {
     lock(&PUBLISHED).clone()
 }
 
-/// The settings the engine runs with now (context, prefill chunk, caches, workers...): rendered as `settings` in the document.
+/// The settings the engine runs with now (context, prefill chunk, caches, workers...): rendered as `settings` in the
+/// document.
 pub fn set_settings(settings: serde_json::Value) {
     *lock(&SETTINGS) = Some(settings);
 }
@@ -26,7 +28,8 @@ pub fn set_context_max(tokens: u64) {
     with_state(|s| s.context_max = tokens);
 }
 
-/// A request entered the engine with `prompt_tokens` in its prompt (the cache hit is known when it finishes; the figures of the last finished request stay until then).
+/// A request entered the engine with `prompt_tokens` in its prompt (the cache hit is known when it finishes; the
+/// figures of the last finished request stay until then).
 pub fn request_started(prompt_tokens: u64) {
     request_started_at(prompt_tokens, SystemClock.now());
 }
@@ -60,8 +63,9 @@ pub fn tokens_delivered_at(count: u64, at: Instant) {
     });
 }
 
-/// The NaN guard retried a window whose logits or stage outputs were not finite from the round's checkpoint, and the retry was good.
-/// `what` names it for the operator (position, rows, attempt, the error class); the last one is kept in the document.
+/// The NaN guard retried a window whose logits or stage outputs were not finite from the round's checkpoint, and the
+/// retry was good. `what` names it for the operator (position, rows, attempt, the error class); the last one is kept in
+/// the document.
 pub fn nan_guard_healed(what: &str) {
     with_state(|s| {
         s.nan_healed += 1;
@@ -69,7 +73,8 @@ pub fn nan_guard_healed(what: &str) {
     });
 }
 
-/// The NaN guard gave up on a non-finite window (no retry left, or the checkpoint could not be restored): the request fails as before.
+/// The NaN guard gave up on a non-finite window (no retry left, or the checkpoint could not be restored): the request
+/// fails as before.
 pub fn nan_guard_unhealed(what: &str) {
     with_state(|s| {
         s.nan_unhealed += 1;
@@ -84,6 +89,30 @@ pub fn request_aborted() {
         s.started = None;
         s.first_token = None;
     });
+}
+
+impl State {
+    /// Fold the prompt tokens this request really prefilled (not the reused ones) into the prefill rates.
+    fn fold_prefill(&mut self, prefilled: u64, prompt_ms: f64) {
+        if prefilled > 0 && prompt_ms > 0.0 {
+            let rate = prefilled as f64 * 1e3 / prompt_ms;
+            self.prefill_tokens += prefilled;
+            self.prefill_ms += prompt_ms;
+            self.last_prefill_tok_s = Some(rate);
+            self.prefill_ema = Some(ema(self.prefill_ema, rate));
+        }
+    }
+
+    /// Fold the tokens this request decoded into the decode rates.
+    fn fold_decode(&mut self, produced: u64, decode_ms: f64) {
+        if produced > 0 && decode_ms > 0.0 {
+            let rate = produced as f64 * 1e3 / decode_ms;
+            self.decode_tokens += produced;
+            self.decode_ms += decode_ms;
+            self.last_decode_tok_s = Some(rate);
+            self.decode_ema = Some(ema(self.decode_ema, rate));
+        }
+    }
 }
 
 /// A request finished (any outcome that produced numbers): fold it into the lifetime figures.
@@ -105,21 +134,8 @@ pub fn request_finished(prompt_tokens: u64, reused_tokens: u64, produced: u64, p
         s.last_prefill_ms = prompt_ms;
         s.last_decode_ms = decode_ms;
         s.context_live = prompt_tokens + produced;
-        let prefilled = prompt_tokens.saturating_sub(reused_tokens);
-        if prefilled > 0 && prompt_ms > 0.0 {
-            let rate = prefilled as f64 * 1e3 / prompt_ms;
-            s.prefill_tokens += prefilled;
-            s.prefill_ms += prompt_ms;
-            s.last_prefill_tok_s = Some(rate);
-            s.prefill_ema = Some(ema(s.prefill_ema, rate));
-        }
-        if produced > 0 && decode_ms > 0.0 {
-            let rate = produced as f64 * 1e3 / decode_ms;
-            s.decode_tokens += produced;
-            s.decode_ms += decode_ms;
-            s.last_decode_tok_s = Some(rate);
-            s.decode_ema = Some(ema(s.decode_ema, rate));
-        }
+        s.fold_prefill(prompt_tokens.saturating_sub(reused_tokens), prompt_ms);
+        s.fold_decode(produced, decode_ms);
     });
 }
 
@@ -146,8 +162,9 @@ pub fn request_detail(request_id: &str, rounds: u64, tier: Option<TierCounters>)
     });
 }
 
-/// The share (percent, one decimal) of expert entries served from VRAM / over PCIe / by the CPU in one request: the counters are
-/// the stack's lifetime, so it is the difference to the previous request (or all of them after a reload, when they went back).
+/// The share (percent, one decimal) of expert entries served from VRAM / over PCIe / by the CPU in one request: the
+/// counters are the stack's lifetime, so it is the difference to the previous request (or all of them after a reload,
+/// when they went back).
 pub fn tier_shares(previous: Option<&TierCounters>, now: &TierCounters) -> (f64, f64, f64) {
     let base = previous.filter(|p| {
         now.vram_entries >= p.vram_entries && now.pcie_entries >= p.pcie_entries && now.cpu_entries >= p.cpu_entries
@@ -163,8 +180,8 @@ pub fn tier_shares(previous: Option<&TierCounters>, now: &TierCounters) -> (f64,
     (pct(v), pct(p), pct(c))
 }
 
-/// The fields of the engine's one structured line per request (`engine.log`), keyed by the id the API gave the request so that
-/// `leleka logs --request ID` joins it with the API's record. Pure, so its content and size are testable.
+/// The fields of the engine's one structured line per request (`engine.log`), keyed by the id the API gave the request
+/// so that `leleka logs --request ID` joins it with the API's record. Pure, so its content and size are testable.
 pub fn request_line_fields<'a>(r: &RequestLine<'a>) -> Vec<leleka_obs::Field<'a>> {
     use leleka_obs::V;
     let fresh = r.input_tokens.saturating_sub(r.reused_tokens);
