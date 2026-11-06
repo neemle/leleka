@@ -51,8 +51,6 @@
   "crates/engine-qwen35-cuda/src/gpu_proofs/backend_original_serve_smoke.rs": 1247,
   "crates/engine-qwen35-cuda/src/gpu_proofs/native_down_candidate_only.rs": 1528,
   "crates/engine-qwen35-cuda/src/gpu_proofs/native_down_public_pair.rs": 465,
-  "crates/engine-qwen35-cuda/src/qwen_forward/executor_original_prompt/impl_originalpromptexecutor/impl_originalpromptexecutor_2_2/impl_originalpromptexecutor.rs": 492,
-  "crates/engine-qwen35-cuda/src/qwen_forward/executor_prefill_chunk/impl_qwenforward/impl_qwenforward_3.rs": 857,
   "crates/experimental-ref/tests/emulated_kernels.rs": 467,
   "crates/gateway-domain/src/responses/render.rs": 405,
   "crates/gateway-text/src/tool_output/tests.rs": 654,
