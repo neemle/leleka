@@ -1,7 +1,16 @@
-//! Moved out of the parent module by STRA-338: fn render_request.
+//! The Responses input as a prompt: instructions, replayed messages, tool calls and outputs, pictures and the
+//! tool declarations, rendered through the model's chat template.
 
-#[allow(unused_imports)]
-use super::*;
+use crate::responses::effort::reasoning_effort;
+use crate::responses::message::{Owned, mark_json};
+use crate::responses::request::{CreateRequest, TextFormat};
+use leleka_gateway_text::{
+    prompt::{self, Message, Part, Role},
+    response_tools::{self, Catalog},
+};
+use leleka_tokenizer::LiteralMarks;
+use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// The rendered prompt and the sources of its pictures, in prompt order.
 ///
@@ -9,9 +18,10 @@ use super::*;
 /// tool-call arguments, tool outputs, tool descriptions and schemas) goes through [`LiteralMarks::mark`] before the template
 /// runs, and the tokenizer encodes the marks as ordinary text ([`Tokenizer::encode_marked`]). The markers this function and the
 /// template write themselves (`<tool_call>`, `<tool_response>`, the template's turn and `<think>` markers) stay literal.
-pub(super) fn render_request(
+pub fn render_request_with<S>(
     request: &CreateRequest,
     marks: &LiteralMarks,
+    template_span: impl FnOnce() -> S,
 ) -> Result<(String, Vec<String>), String> {
     let mark = |text: &str| marks.mark(text).into_owned();
     let mut owned = Vec::<Owned>::new();
@@ -220,7 +230,7 @@ pub(super) fn render_request(
                         Some(Value::String(value)) => Some(value.as_str()),
                         _ => return Err("function namespace must be a string".into()),
                     };
-                    let name = crate::response_tools::alias(name, namespace)?;
+                    let name = response_tools::alias(name, namespace)?;
                     if call_id.is_empty()
                         || name.is_empty()
                         || !name.bytes().all(|byte| {
@@ -386,7 +396,7 @@ pub(super) fn render_request(
             .map(|tool| mark_json(marks, tool))
             .collect()
     };
-    let _template = crate::stage_trace::span("render_template");
+    let _template = template_span();
     prompt::render_with_images(
         &messages,
         reasoning_effort(request).map_err(|(_, message)| message.to_owned())?,

@@ -1,19 +1,28 @@
-//! Moved out of the parent module by STRA-338: fn set_tool_call_recovery, fn tool_options, impl ResponseHistory, fn resource_not_found.
+//! The in-memory response history (64 entries, a byte limit) and its checksummed disk snapshot, and the paging of a
+//! stored response's input items.
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Turn the experimental recovery of drifted tool-call forms on or off for the rest of the process.
-pub fn set_tool_call_recovery(on: bool) {
-    TOOL_CALL_RECOVERY.store(on, Ordering::Relaxed);
+pub(super) const MAX_STORED_RESPONSES: usize = 64;
+pub(super) const MAX_HISTORY_BYTES: usize = 128 * 1024 * 1024;
+
+#[derive(Clone, Default)]
+pub struct ResponseHistory {
+    pub(super) entries: HashMap<String, Arc<StoredResponse>>,
+    pub(super) order: VecDeque<String>,
+    pub(super) bytes: usize,
+    pub(super) store: Option<Arc<crate::history_store::Store>>,
 }
 
-/// How tool calls are read: `natural_stop` as the generation ended, recovery as configured.
-pub(super) fn tool_options(natural_stop: bool) -> tool_output::Options {
-    tool_output::Options {
-        natural_stop,
-        recovery: TOOL_CALL_RECOVERY.load(Ordering::Relaxed),
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StoredResponse {
+    pub(super) model: String,
+    pub(super) transcript: Vec<Value>,
+    pub(super) input_len: usize,
+    pub(super) response: Value,
+    pub(super) bytes: usize,
 }
 
 impl ResponseHistory {
@@ -210,12 +219,112 @@ impl ResponseHistory {
     }
 }
 
-pub(super) fn resource_not_found() -> Response {
-    api_error(
-        StatusCode::NOT_FOUND,
-        "invalid_request_error",
-        "response_not_found",
-        Some("response_id"),
-        "the stored response is unavailable",
-    )
+impl StoredResponse {
+    pub(super) fn input_page(
+        &self,
+        id: &str,
+        options: &InputItemsQuery,
+    ) -> Result<Value, &'static str> {
+        let descending = options.order.as_deref().unwrap_or("desc") == "desc";
+        let prefix = format!("input_{id}_");
+        let start = match options.after.as_deref() {
+            None => 0,
+            Some(cursor) => {
+                let index = cursor
+                    .strip_prefix(&prefix)
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|i| *i < self.input_len && format!("{prefix}{i}") == cursor)
+                    .ok_or("after does not identify an input item of this response")?;
+                if descending {
+                    self.input_len - index
+                } else {
+                    index + 1
+                }
+            }
+        };
+        let limit = options.limit.unwrap_or(20);
+        let count = self.input_len.saturating_sub(start).min(limit);
+        let mut data = Vec::with_capacity(count);
+        for position in start..start + count {
+            let index = if descending {
+                self.input_len - 1 - position
+            } else {
+                position
+            };
+            // Project rather than mutate the transcript used for prompt replay.
+            // IDs identify occurrences in this response, so repeated client IDs
+            // cannot make a pagination cursor ambiguous. call_id stays intact.
+            let mut item = self.transcript[index].clone();
+            item.as_object_mut()
+                .ok_or("stored input item is not an object")?
+                .insert("id".into(), json!(format!("{prefix}{index}")));
+            if item.get("role").is_some()
+                && (item.get("type").is_none() || item["type"] == "message")
+            {
+                item["type"] = json!("message");
+                if let Some(text) = item["content"].as_str() {
+                    item["content"] = if item["role"] == "assistant" {
+                        json!([{"type":"output_text","text":text,"annotations":[]}])
+                    } else {
+                        json!([{"type":"input_text","text":text}])
+                    };
+                }
+                let assistant = item["role"] == "assistant";
+                if let Some(parts) = item["content"].as_array_mut() {
+                    for part in parts {
+                        if part["type"] == "input_text" || part["type"] == "output_text" {
+                            part["type"] = json!(if assistant {
+                                "output_text"
+                            } else {
+                                "input_text"
+                            });
+                            if assistant && part.get("annotations").is_none() {
+                                part["annotations"] = json!([]);
+                            }
+                        }
+                    }
+                }
+                if item.get("status").is_none() {
+                    item["status"] = json!("completed");
+                }
+            }
+            data.push(item);
+        }
+        Ok(
+            json!({"object":"list", "first_id":data.first().map(|item| &item["id"]),
+            "last_id":data.last().map(|item| &item["id"]),
+            "has_more":self.input_len.saturating_sub(start) > count,"data":data}),
+        )
+    }
+}
+
+impl InputItemsQuery {
+    pub(super) fn parse(query: Option<&str>) -> Result<Self, &'static str> {
+        let uri = format!("/?{}", query.unwrap_or(""))
+            .parse::<axum::http::Uri>()
+            .map_err(|_| "invalid input-items query")?;
+        let Query(options) = Query::<Self>::try_from_uri(&uri)
+            .map_err(|_| "only single after, limit and order query parameters are supported")?;
+        if options.limit.is_some_and(|n| !(1..=100).contains(&n))
+            || options
+                .order
+                .as_deref()
+                .is_some_and(|s| s != "asc" && s != "desc")
+            || options
+                .after
+                .as_ref()
+                .is_some_and(|s| s.is_empty() || s.len() > 256)
+        {
+            return Err("limit must be 1..100, order asc|desc and after a nonempty item ID");
+        }
+        Ok(options)
+    }
+}
+
+pub(super) fn append_input(transcript: &mut Vec<Value>, input: &Value) {
+    if let Some(items) = input.as_array() {
+        transcript.extend(items.iter().cloned());
+    } else if let Some(text) = input.as_str() {
+        transcript.push(json!({"role":"user","content":text}));
+    }
 }

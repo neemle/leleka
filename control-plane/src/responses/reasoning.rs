@@ -1,7 +1,13 @@
-//! Moved out of the parent module by STRA-338: impl ReasoningStream, fn unsupported_gptoss_sampling, fn reasoning_plan, fn is_structured, fn render_request_prompt, impl Owned ....
+//! The reasoning stream splitter (`</think>` across chunks) and the reasoning-budget plan of a request.
 
 #[allow(unused_imports)]
 use super::*;
+
+#[derive(Default)]
+pub(super) struct ReasoningStream {
+    pending: Vec<u8>,
+    pub(super) ended: bool,
+}
 
 impl ReasoningStream {
     pub(super) fn push(&mut self, bytes: &[u8]) -> String {
@@ -32,25 +38,6 @@ impl ReasoningStream {
 
     pub(super) fn finish(&mut self) -> String {
         drain_utf8(&mut self.pending, true)
-    }
-}
-
-/// The first sampler the request sets that the gpt-oss worker's `GEN` line cannot carry.
-pub(super) fn unsupported_gptoss_sampling(
-    sampling: &leleka_sampler_ref::RequestSampling,
-) -> Option<&'static str> {
-    if sampling.top_k.is_some() {
-        Some("top_k")
-    } else if sampling.min_p.is_some() {
-        Some("min_p")
-    } else if sampling.repetition_penalty.is_some_and(|v| v != 1.0) {
-        Some("repetition_penalty")
-    } else if sampling.frequency_penalty.is_some_and(|v| v != 0.0) {
-        Some("frequency_penalty")
-    } else if sampling.presence_penalty.is_some_and(|v| v != 0.0) {
-        Some("presence_penalty")
-    } else {
-        None
     }
 }
 
@@ -87,43 +74,8 @@ pub(super) fn reasoning_plan(
     })
 }
 
-pub(super) fn is_structured(request: &CreateRequest) -> bool {
-    request
-        .text
-        .as_ref()
-        .is_some_and(|text| !matches!(text.format, TextFormat::Text))
-}
-
 /// The prompt text, for tests and callers that do not read pictures.
 #[cfg(test)]
 pub(super) fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
     render_request(request, &tests::test_marks()).map(|(prompt, _)| prompt)
-}
-
-impl Owned {
-    pub(super) fn new(role: Role, content: String, reasoning: Option<String>) -> Self {
-        Self {
-            role,
-            content,
-            reasoning,
-            parts: None,
-        }
-    }
-}
-
-/// Every string of a JSON value (keys too) through [`LiteralMarks::mark`]: a tool's description and parameter schema.
-pub(super) fn mark_json(marks: &LiteralMarks, value: &Value) -> Value {
-    match value {
-        Value::String(text) => Value::String(marks.mark(text).into_owned()),
-        Value::Array(items) => {
-            Value::Array(items.iter().map(|item| mark_json(marks, item)).collect())
-        }
-        Value::Object(fields) => Value::Object(
-            fields
-                .iter()
-                .map(|(key, item)| (marks.mark(key).into_owned(), mark_json(marks, item)))
-                .collect(),
-        ),
-        other => other.clone(),
-    }
 }

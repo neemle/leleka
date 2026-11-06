@@ -1,7 +1,12 @@
-//! Moved out of the parent module by STRA-338: impl CreateRequest (2), impl axum_extract_FromRequest, fn parse_request.
+//! Request validation: the rules a Responses request must meet before it is rendered, and the checks of a finished
+//! response's text against `text.format`.
 
-#[allow(unused_imports)]
-use super::*;
+use crate::responses::effort::reasoning_effort;
+use crate::responses::request::{CreateRequest, TextFormat, TextOptions};
+use crate::responses::schema::{reject_remote_refs, tool_schema_accepted};
+use leleka_gateway_text::response_tools::Catalog;
+use serde_json::Value;
+use std::collections::HashSet;
 
 impl CreateRequest {
     pub fn validate(&self) -> Result<(), (&'static str, &'static str)> {
@@ -165,68 +170,52 @@ impl CreateRequest {
     }
 }
 
-impl<S: Send + Sync> axum::extract::FromRequest<S> for TracedJson {
-    type Rejection = JsonRejection;
-
-    async fn from_request(
-        request: axum::extract::Request,
-        state: &S,
-    ) -> Result<Self, Self::Rejection> {
-        let _span = crate::stage_trace::span("http_body_json");
-        Json::<Value>::from_request(request, state).await.map(Self)
+pub fn validate_live_subset(request: &CreateRequest) -> Result<(), (&'static str, &'static str)> {
+    if request.tool_choice.as_ref().is_some_and(|choice| {
+        choice != "auto"
+            && choice != "none"
+            && choice != "required"
+            && choice["type"] != "function"
+            && choice["type"] != "custom"
+            && choice["type"] != "allowed_tools"
+    }) {
+        return Err((
+            "tool_choice",
+            "only auto, none, required, allowed_tools and forced top-level function/custom choices are connected",
+        ));
     }
+    if request
+        .truncation
+        .as_deref()
+        .is_some_and(|value| value != "disabled")
+    {
+        return Err(("truncation", "automatic truncation is not connected yet"));
+    }
+    Ok(())
 }
 
-pub(super) fn parse_request(
-    state: &AppState,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Result<CreateRequest, Box<Response>> {
-    let Json(body) = match body {
-        Ok(body) => body,
-        Err(error) => {
-            return Err(Box::new(api_error(
-                error.status(),
-                "invalid_request_error",
-                "invalid_json",
-                None,
-                &error.to_string(),
-            )));
-        }
+pub fn validate_text_format(request: &CreateRequest, text: &str) -> Result<(), String> {
+    let Some(options) = &request.text else {
+        return Ok(());
     };
-    let decode = crate::stage_trace::span("request_decode");
-    let request: CreateRequest = match serde_json::from_value(body) {
-        Ok(request) => request,
-        Err(error) => {
-            return Err(Box::new(api_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_request_error",
-                "invalid_request",
-                None,
-                &error.to_string(),
-            )));
+    match &options.format {
+        TextFormat::Text => Ok(()),
+        TextFormat::JsonObject => {
+            if serde_json::from_str::<Value>(text).is_ok_and(|value| value.is_object()) {
+                Ok(())
+            } else {
+                Err("text.format requires a JSON object".to_owned())
+            }
         }
-    };
-    drop(decode);
-    let validated = crate::stage_trace::time("request_validate", || request.validate());
-    if let Err((param, message)) = validated {
-        return Err(Box::new(api_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_request_error",
-            "invalid_request",
-            Some(param),
-            message,
-        )));
+        TextFormat::JsonSchema { schema, .. } => {
+            reject_remote_refs(schema)?;
+            let validator = jsonschema::validator_for(schema)
+                .map_err(|error| format!("invalid text.format schema: {error}"))?;
+            let value: Value = serde_json::from_str(text)
+                .map_err(|error| format!("text.format output is not JSON: {error}"))?;
+            validator
+                .validate(&value)
+                .map_err(|error| format!("text.format output violates schema: {error}"))
+        }
     }
-    if state.model.name.as_ref().is_some_and(|model| {
-        model != &request.model && !state.model.aliases.contains(&request.model)
-    }) {
-        return Err(Box::new(api_error(
-            StatusCode::NOT_FOUND,
-            "invalid_request_error",
-            "model_not_found",
-            Some("model"),
-            "the requested model is not served by this runtime",
-        )));
-    }
-    Ok(request)
 }

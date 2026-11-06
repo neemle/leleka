@@ -18,7 +18,9 @@ fn done(line: &str) -> Done {
 }
 
 fn record_of(ctx: &ReqCtx) -> Record {
-    let record = ctx.with(|s| Record::from_state(s)).unwrap();
+    let record = ctx
+        .with(|s| Record::from_state(s, ctx.clock.now()))
+        .unwrap();
     ctx.with(|s| s.emitted = true); // do not publish from the test
     record
 }
@@ -42,7 +44,20 @@ fn ctx() -> ReqCtx {
         Some("s-0123456789".into()),
         Some("qwen-iq3".into()),
         None,
+        crate::adapters::SystemClock::shared(),
     )
+}
+
+#[test]
+fn the_record_stamps_come_from_the_injected_clock() {
+    let clock = crate::ports::fakes::ManualClock::new(1_700_000_000);
+    let c = ReqCtx::new("rid".into(), 0, None, None, None, clock.clone());
+    clock.advance(std::time::Duration::from_millis(40));
+    c.engine_start();
+    clock.advance(std::time::Duration::from_millis(60));
+    c.first_token();
+    let r = record_of(&c);
+    assert_eq!((r.queue_ms, r.ttft_ms), (Some(40), Some(100)));
 }
 
 #[test]
@@ -213,6 +228,7 @@ async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_
     let observe = Observe {
         model: Some("m".into()),
         memory: Arc::new(Default::default()),
+        clock: crate::adapters::SystemClock::shared(),
     };
     let app = axum::Router::new()
         .route(

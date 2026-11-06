@@ -166,3 +166,27 @@ the files added or modified by this track.
   apart from temporary Python helpers in the OS temp directory.
 * The C: drive was full at the start; the first host baseline run died on it and was rerun after the coordinator reported
   free space. All numbers above come from the reruns.
+
+## Continuation: S21 wider, S6 rest, S7 leftovers
+
+Same branch, after the engine track was merged into it. This section updates the "Not done" list above; the numbers of
+the first track are not changed.
+
+| Step | What |
+|---|---|
+| S21 golden | `control-plane/tests/fixtures/golden/responses_pure.json` (90 cases of request validation, prompt rendering, response trace with SSE frames, tool-call parsing) recorded from the old code before anything moved; `responses::golden` compares the output as text, so JSON key order is part of it |
+| S21 wider | `leleka-gateway-domain::responses` (request, validation, schema checks, effort, output items, response trace, prompt rendering, tool-call and reasoning reading), then the Harmony prompt (`harmony_*`, `PromptDate`, `civil_date`) and `messages` (the Anthropic request and reply fields) |
+| S6 rest | `control-plane/src/responses.rs` children named by responsibility; `responses.rs` is a module list and re-exports |
+| S7 leftovers | `serve()` as ordered phase functions (`serve/state.rs`, `engine.rs`, `http.rs`); the request record and the worker's per-request stamps read the `Clock` |
+| S10 | recorded as a decision in `docs/architecture/gateway-ports.md`: the offline commands stay in `strata-control` |
+
+What the code moves and what each wrapper keeps is in `docs/architecture/tech-debt.md` (S21 wider) and
+`docs/architecture/gateway-ports.md` (domain crate, composition root). Behaviour evidence: the golden fixture passes on
+the moved code, the Harmony prompt tests (byte-exact strings) pass unmoved, and the Linux test ids of `strata-control`,
+`strata-desktop-core`, `leleka-gateway-text` and `leleka-gateway-domain` are the same set as before the step plus the new
+tests (see the commit messages for the counts).
+
+Still open after this step: the long legacy functions listed in `tech-debt.md` (`create`, `render_request_with`,
+`build_with_terminal`, `validate`, `Request::into_responses`, `conversation`), the `Config::load_with_path` pipeline, the
+per-event `Instant::now()` calls inside the streaming loops (`instant-now` ratchet), the process-wide memo of
+`tool_schema_accepted` (now `process-global:leleka-gateway-domain` = 3), and the owner decision behind S10.

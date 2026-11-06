@@ -68,6 +68,7 @@ impl ReqCtx {
         sid: Option<String>,
         model: Option<String>,
         memory: Option<Arc<crate::memory_view::MemoryView>>,
+        clock: crate::ports::SharedClock,
     ) -> Self {
         Self {
             state: Mutex::new(Live {
@@ -79,7 +80,7 @@ impl ReqCtx {
                 profile: std::env::var("LELEKA_PROFILE")
                     .ok()
                     .filter(|p| !p.is_empty()),
-                admitted: Instant::now(),
+                admitted: clock.now(),
                 engine_start: None,
                 first_token: None,
                 done: None,
@@ -89,6 +90,7 @@ impl ReqCtx {
                 emitted: false,
                 memory,
             }),
+            clock,
         }
     }
 
@@ -111,13 +113,13 @@ impl ReqCtx {
     /// The worker handed the request to the engine: the queue wait ends.
     pub fn engine_start(&self) {
         self.with(|s| {
-            s.engine_start.get_or_insert_with(Instant::now);
+            s.engine_start.get_or_insert_with(|| self.clock.now());
         });
     }
 
     pub fn first_token(&self) {
         self.with(|s| {
-            s.first_token.get_or_insert_with(Instant::now);
+            s.first_token.get_or_insert_with(|| self.clock.now());
         });
     }
 
@@ -164,7 +166,7 @@ impl ReqCtx {
                 return None;
             }
             s.emitted = true;
-            Some(Record::from_state(s))
+            Some(Record::from_state(s, self.clock.now()))
         });
         if let Some(Some(record)) = record {
             record.publish();
@@ -177,7 +179,7 @@ impl Drop for ReqCtx {
         let record = match self.state.get_mut() {
             Ok(state) if !state.emitted => {
                 state.emitted = true;
-                Some(Record::from_state(state))
+                Some(Record::from_state(state, self.clock.now()))
             }
             _ => None,
         };

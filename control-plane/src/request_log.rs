@@ -19,8 +19,9 @@ use std::{
         Arc, LazyLock, Mutex,
         atomic::{AtomicU64, Ordering},
     },
-    time::Instant,
 };
+
+use tokio::time::Instant;
 
 use axum::{
     extract::{Request, State},
@@ -99,6 +100,7 @@ struct Live {
 /// One request's record while it is in flight. Shared by `Arc`; written once.
 pub struct ReqCtx {
     state: Mutex<Live>,
+    clock: crate::ports::SharedClock,
 }
 
 /// What the request middleware leaves for the handler and the worker.
@@ -114,6 +116,7 @@ tokio::task_local! {
 pub struct Observe {
     pub model: Option<String>,
     pub memory: Arc<crate::memory_view::MemoryView>,
+    pub clock: crate::ports::SharedClock,
 }
 
 /// Everything the line says, resolved.

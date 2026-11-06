@@ -98,7 +98,7 @@ pub(super) async fn generate(
     let mut first_pass = true;
 
     // The stall watchdog seen from outside: one poll a second over the engine's lines.
-    let started = tokio::time::Instant::now();
+    let started = command.request.obs.now();
     let mut lines_read: u64 = 0;
     let mut dog = stall_timeout.map(|limit| {
         leleka_serving_policy::watchdog::StallWatchdog::new(

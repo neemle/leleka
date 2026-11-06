@@ -67,6 +67,7 @@
   "crates/deploy/src/supervisor.rs": 1863,
   "crates/deploy/tests/e2e.rs": 2118,
   "crates/experimental-ref/tests/emulated_kernels.rs": 467,
+  "crates/gateway-domain/src/responses/render.rs": 405,
   "crates/gateway-text/src/prompt/tests.rs": 492,
   "crates/gateway-text/src/tool_output/tests.rs": 654,
   "crates/gguf/src/lib.rs": 560,
@@ -179,7 +180,7 @@
   "instant-now:leleka-npu-service": 5,
   "instant-now:leleka-obs": 3,
   "instant-now:leleka-runtime": 17,
-  "instant-now:strata-control": 31,
+  "instant-now:strata-control": 23,
   "instant-now:strata-desktop-core": 15,
   "path-include:leleka-cuda-driver": 115,
   "path-include:leleka-model-format": 12,
@@ -187,6 +188,7 @@
   "path-include:leleka-runtime": 101,
   "path-include:strata-desktop-core": 2,
   "process-global:leleka-cuda-driver": 110,
+  "process-global:leleka-gateway-domain": 3,
   "process-global:leleka-gateway-text": 5,
   "process-global:leleka-gptoss-npu": 3,
   "process-global:leleka-libc-shim": 13,
@@ -196,6 +198,6 @@
   "process-global:leleka-obs": 7,
   "process-global:leleka-runtime": 59,
   "process-global:leleka-tokenizer": 4,
-  "process-global:strata-control": 14
+  "process-global:strata-control": 11
  }
 }

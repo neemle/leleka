@@ -329,3 +329,59 @@ files under `/mnt/c` fail with "size changed after verification" on the S15 tip 
 clippy on both crates reports nothing in the new or changed files; the architecture gate reports 0 errors and no ratchet
 moved (`dyn-trait` unchanged: the port is generic); no `unsafe` was added (the only mapping owner stays `FileSpan`).
 Functions touched and already over the limits, not made worse: `verify_sources_parallel` (42 lines, not edited).
+
+## leleka-gateway-domain `responses/` (STRA-338 S21, wider scope)
+
+The pure Responses protocol moved from `strata-control` to `crates/gateway-domain/src/responses/` with the code text
+unchanged; only what the compiler or the gate forced was edited. The functions below keep the shape they had and miss the
+limits (function 30 lines, complexity 10, nesting 4, 120 columns). A line count is the function as measured by
+`scripts/dev` style counting (signature to closing brace).
+
+| File | Function | Lines | Complexity | Removes it |
+|---|---|---|---|---|
+| `responses/render.rs` | `render_request_with` | 385 | 58 | one function per input item kind (`message`, `reasoning`, `function_call`, `*_output`) and a small state struct for `calls`, `outputs`, `custom_calls`, `reasoning`; the file is also over 400 lines (baseline entry 405) |
+| `responses/trace.rs` | `ResponseTrace::build_with_terminal` | 246 | 40 | split the checks, the item loop (one function per `OutputItem` variant) and the usage block |
+| `responses/validate.rs` | `CreateRequest::validate` | 159 | 46 | one function per field group (`text.format`, tools, tool_choice, limits) |
+| `responses/tool_calls.rs` | `decode_generation_noted` | 72 | 8 | the two token-count loops into one helper; nesting 5 |
+| `responses/tool_calls.rs` | `parse_output_items_with` | 35 | 3 | segment to item mapping into a function |
+| `responses/effort.rs` | `reasoning_effort` | 39 | 5 | field checks and the effort table as two functions |
+| `messages/request.rs` | `Request::into_responses` | 156 | 28 | turn merging, block flushing, tool and choice mapping as separate functions; nesting 6 |
+| `messages/reply.rs` | `message` | 22 | 10 | content blocks of an output item as a function; nesting 6 |
+| `responses/harmony_conversation.rs` | `conversation` | 142 | 22 | one function per input item kind; nesting 7 |
+| `responses/harmony_render.rs` | `instruction_texts`, `render_dated` | 43, 51 | 13, 5 | the constraint sentences and the tool list as separate functions (the sentences repeat `render.rs`; keep the two in step) |
+
+Lines wider than 120 columns remain in the `json!` bodies of `trace.rs`, in `render.rs` (string literals and a `json!`),
+and in the doc comment of `tool_schema_accepted`; they are moved text.
+
+What changed in the move, apart from `pub(super)` becoming `pub`:
+
+* `render_request` -> `render_request_with(request, marks, template_span)`: the `render_template` stage span is created
+  by the closure the caller passes (`strata-control` keeps `render_request` with the old signature and passes
+  `stage_trace::span`), so the domain does not read the stage trace global.
+* `parse_output_items_after` -> `parse_output_items_with(.., options) -> (items, notes)` and `decode_generation_with` ->
+  `decode_generation_noted(.., natural_options, on_call_in_reasoning)`: the recovery flag is the caller's
+  (`TOOL_CALL_RECOVERY` stays in `strata-control`) and so are the log lines (`elog!`). `strata-control` keeps both old
+  names as wrappers. The log line for a call written inside the reasoning is now emitted by a closure at the same point.
+* `CreateRequest::apply_defaults(&Settings)` -> `apply_defaults(&MergedDefaults, &SharedDefaults)`; the one caller passes
+  `settings.merged()` and `settings.shared()` in that order, as the method did.
+* `codec::decode_all` is generic over `C: TextCodec + ?Sized` (it took `&dyn TextCodec`), so the `dyn-trait` count of the
+  domain crate did not rise.
+* `tool_schema_accepted` keeps its process-wide memo (a coding agent sends the same tool schemas on every request and the
+  schema is validated three times per request). It moved with the function, so `process-global:leleka-gateway-domain` is
+  3 and `process-global:strata-control` fell from 14 to 11 (`--allow-increase` was used for the new key only; the sum is
+  unchanged). Removing it needs the memo owned by the gateway state and passed to `validate`, which changes every caller.
+
+## strata-control `responses/` (STRA-338 S6, rest)
+
+`responses.rs` is 97 lines (module list and re-exports); its children are named for what they do: `route`, `create`,
+`intake`, `render`, `reasoning`, `tool_recovery`, `stream/`, `history`, `history_adapter`, `resources`, `errors`,
+`harmony_prompt`. The text of every function is unchanged (moved only); the fields and constants that siblings read
+became `pub(super)`. Functions that still miss the limits (30 lines, complexity 10, nesting 4):
+
+| File | Function | Lines | Complexity | Removes it |
+|---|---|---|---|---|
+| `responses/create.rs` | `create` | 391 | 29 | admission, history lookup, prompt preparation, command build, buffered answer and stream start as separate functions |
+| `responses/intake.rs` | `prepare_input_tokens` | 99 | 7 | text prompt, picture expansion and context check as three functions |
+| `responses/intake.rs` | `expand_images`, `parse_request`, `count_input_tokens` | 62, 53, 34 | 2..5 | one step per function |
+| `responses/history.rs` | `StoredResponse::input_page` | 76 | 18 | cursor parsing, order and limit as helpers (nesting 6) |
+| `responses/history.rs` | `ResponseHistory::open`, `insert_with_limit` | 63, 55 | 19, 9 | snapshot decode and entry check as functions |

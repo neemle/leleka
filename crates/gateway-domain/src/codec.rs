@@ -47,7 +47,7 @@ pub trait TextCodec: Send + Sync {
 }
 
 /// Decode a whole id sequence at once.
-pub fn decode_all(codec: &dyn TextCodec, ids: &[u32]) -> Result<Vec<u8>, String> {
+pub fn decode_all<C: TextCodec + ?Sized>(codec: &C, ids: &[u32]) -> Result<Vec<u8>, String> {
     let mut decoder = codec.decoder();
     let mut bytes = Vec::new();
     for id in ids {

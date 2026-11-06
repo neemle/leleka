@@ -180,7 +180,7 @@ pub(super) async fn run_session(
                         if command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim()) {
                             continue;
                         }
-                        status.write().await.last_activity = Some(tokio::time::Instant::now());
+                        status.write().await.last_activity = Some(command.request.obs.now());
                         // Retain the command activity until protocol cleanup,
                         // including STOP/QUIT and failed-process termination.
                         let _activity = command.activity.take();

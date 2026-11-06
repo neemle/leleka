@@ -1,10 +1,26 @@
-//! Moved out of the parent module by STRA-338: impl ResponseTrace (2).
+//! The Responses object and its event stream, built from a request, the output items and the usage.
 
-#[allow(unused_imports)]
-use super::*;
+use crate::responses::output::{OutputItem, Usage};
+use crate::responses::request::CreateRequest;
+use crate::responses::schema::reject_remote_refs;
+use crate::responses::validate::validate_text_format;
+use leleka_gateway_text::response_tools::{self, Catalog};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+#[derive(Debug)]
+pub struct ResponseTrace {
+    pub response: Value,
+    pub events: Vec<Value>,
+}
+
+#[derive(Default)]
+struct Emitter {
+    events: Vec<Value>,
+}
 
 impl ResponseTrace {
-    pub(super) fn build_with_terminal(
+    pub fn build_with_terminal(
         request: &CreateRequest,
         items: &[OutputItem],
         usage: Usage,
@@ -185,7 +201,7 @@ impl ResponseTrace {
                     let mut done = json!({"id": item_id, "type": "function_call", "status": "completed", "call_id": call_id, "name": name, "arguments": arguments});
                     catalog.restore(&mut done)?;
                     let field = if custom { "input" } else { "arguments" };
-                    let (delta_event, done_event) = crate::response_tools::input_events(custom);
+                    let (delta_event, done_event) = response_tools::input_events(custom);
                     let mut pending = done.clone();
                     pending["status"] = json!("in_progress");
                     pending[field] = json!("");
@@ -249,5 +265,49 @@ impl ResponseTrace {
             response,
             events: emitter.events,
         })
+    }
+}
+
+impl ResponseTrace {
+    pub fn sse_frames(&self) -> Vec<String> {
+        self.events
+            .iter()
+            .map(|event| {
+                format!(
+                    "event: {}\ndata: {}\n\n",
+                    event["type"].as_str().unwrap_or("error"),
+                    event
+                )
+            })
+            .collect()
+    }
+}
+
+impl ResponseTrace {
+    pub fn build(
+        request: &CreateRequest,
+        items: &[OutputItem],
+        usage: Usage,
+        id: &str,
+        created_at: u64,
+        completed_at: u64,
+    ) -> Result<Self, String> {
+        Self::build_with_terminal(request, items, usage, id, created_at, completed_at, false)
+    }
+}
+
+pub fn text_part(text: &str) -> Value {
+    json!({"type": "output_text", "text": text, "annotations": [], "logprobs": []})
+}
+
+impl Emitter {
+    fn push(&mut self, kind: &'static str, fields: Value) {
+        let mut fields = fields
+            .as_object()
+            .cloned()
+            .expect("event fields are an object");
+        fields.insert("type".to_owned(), json!(kind));
+        fields.insert("sequence_number".to_owned(), json!(self.events.len()));
+        self.events.push(Value::Object(fields));
     }
 }

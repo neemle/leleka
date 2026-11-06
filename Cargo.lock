@@ -1324,8 +1324,13 @@ dependencies = [
 name = "leleka-gateway-domain"
 version = "0.1.0"
 dependencies = [
+ "jsonschema",
+ "leleka-gateway-text",
+ "leleka-harmony",
  "leleka-sampler-ref",
+ "leleka-serving-policy",
  "leleka-tokenizer",
+ "leleka-worker-protocol",
  "serde",
  "serde_json",
 ]

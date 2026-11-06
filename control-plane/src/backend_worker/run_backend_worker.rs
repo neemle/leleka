@@ -166,13 +166,13 @@ pub async fn run_backend_worker(
                     {
                         continue;
                     }
-                    status.write().await.last_activity = Some(Instant::now());
+                    status.write().await.last_activity = Some(command.request.obs.now());
                     let _activity = command.activity.take();
                     match serve_one(&engine, &config, &status, &mut shutdown, &mut command, &loaded)
                         .await
                     {
                         Served::Done => {
-                            status.write().await.last_activity = Some(Instant::now());
+                            status.write().await.last_activity = Some(command.request.obs.now());
                             refresh_prefix_view(&engine, &config).await;
                         }
                         Served::Shutdown => {
