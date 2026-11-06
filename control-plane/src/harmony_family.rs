@@ -4,11 +4,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use leleka_gateway_domain::output::{HarmonyDecoder, OutputDecoder, ReadPlan};
+use leleka_gateway_domain::output::{AtEndDecoder, AtEndPlan, HarmonyDecoder};
 use leleka_harmony::SENTINELS;
 use leleka_tokenizer::gguf_bpe::GgufBpe;
 
-use crate::codec::{Family, TextCodec, TokenDecoder};
+use crate::codec::{Family, TextCodec};
+use crate::sampler_limit::{Sampler, SamplingLimit};
 
 /// Tokens that end the visible output of a generation.
 const TERMINAL_MARKERS: [&str; 3] = ["<|return|>", "<|call|>", "<|endoftext|>"];
@@ -88,16 +89,21 @@ impl TextCodec for GptOssCodec {
     }
 
     /// The worker's `GEN` line takes temperature, top_p and seed only.
-    fn sampling_limit(&self) -> Option<&'static str> {
-        Some("the gpt-oss family supports temperature, top_p and seed only")
+    fn sampling_limit(&self) -> Option<SamplingLimit> {
+        Some(SamplingLimit {
+            unsupported: &[
+                Sampler::TopK,
+                Sampler::MinP,
+                Sampler::RepetitionPenalty,
+                Sampler::FrequencyPenalty,
+                Sampler::PresencePenalty,
+            ],
+            message: "the gpt-oss family supports temperature, top_p and seed only",
+        })
     }
 
-    fn decoder(&self) -> Box<dyn TokenDecoder> {
-        Box::new(HarmonyDecoder::new(self.bpe.clone()))
-    }
-
-    fn output_decoder<'a>(&self, plan: ReadPlan<'a>) -> OutputDecoder<'a> {
-        OutputDecoder::harmony(HarmonyDecoder::new(self.bpe.clone()), plan)
+    fn at_end_decoder(&self, plan: AtEndPlan) -> AtEndDecoder {
+        AtEndDecoder::harmony(HarmonyDecoder::new(self.bpe.clone()), plan)
     }
 
     fn terminal_ids(&self) -> Vec<u32> {

@@ -29,6 +29,9 @@ impl From<Segment> for OutputEvent {
     }
 }
 
+/// What a decode error says when a generation is pushed to or finished after it ended.
+pub const GENERATION_ENDED: &str = "the generation has already ended";
+
 /// Why the output could not be read. The class decides the error the client gets.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OutputError {

@@ -3,7 +3,7 @@
 /// The complete UTF-8 text at the front of `pending`, removed from it. An invalid byte run becomes one U+FFFD;
 /// a character that is cut at the end stays in `pending` until more bytes arrive, or, when `finish` is set,
 /// becomes U+FFFD.
-pub fn drain_utf8(pending: &mut Vec<u8>, finish: bool) -> String {
+pub(super) fn drain_utf8(pending: &mut Vec<u8>, finish: bool) -> String {
     let mut output = String::new();
     while !pending.is_empty() {
         match std::str::from_utf8(pending) {

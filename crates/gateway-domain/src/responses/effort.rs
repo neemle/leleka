@@ -61,25 +61,6 @@ pub fn reasoning_enabled<C: TextCodec + ?Sized>(request: &CreateRequest, codec: 
     codec.always_reasons() || reasoning_effort(request).is_ok_and(|effort| effort != Effort::None)
 }
 
-/// The first sampler the request sets that the gpt-oss worker's `GEN` line cannot carry.
-pub fn unsupported_gptoss_sampling(
-    sampling: &leleka_sampler_ref::RequestSampling,
-) -> Option<&'static str> {
-    if sampling.top_k.is_some() {
-        Some("top_k")
-    } else if sampling.min_p.is_some() {
-        Some("min_p")
-    } else if sampling.repetition_penalty.is_some_and(|v| v != 1.0) {
-        Some("repetition_penalty")
-    } else if sampling.frequency_penalty.is_some_and(|v| v != 0.0) {
-        Some("frequency_penalty")
-    } else if sampling.presence_penalty.is_some_and(|v| v != 0.0) {
-        Some("presence_penalty")
-    } else {
-        None
-    }
-}
-
 pub fn is_structured(request: &CreateRequest) -> bool {
     request
         .text

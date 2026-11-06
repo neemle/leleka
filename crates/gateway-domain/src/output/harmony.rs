@@ -5,7 +5,6 @@
 //! `<think>` block, as for Qwen), then `</think>`, then the answer text and one `<tool_call>` block per function
 //! call. That keeps the validation of tool names and arguments, the history and the streaming events in one place.
 
-use crate::codec::TokenDecoder;
 use leleka_harmony::{Event, HarmonyParser, Piece, Special};
 use leleka_tokenizer::gguf_bpe::{GgufBpe, Utf8Stream};
 use serde_json::Value;
@@ -155,8 +154,9 @@ fn tool_markup(name: &str, arguments: &str) -> Result<String, String> {
     Ok(markup)
 }
 
-impl TokenDecoder for HarmonyDecoder {
-    fn push(&mut self, id: u32) -> Result<Vec<u8>, String> {
+impl HarmonyDecoder {
+    /// The markup bytes for one more generated token.
+    pub fn push(&mut self, id: u32) -> Result<Vec<u8>, String> {
         let mut out = String::new();
         if self.bpe.is_special(id) {
             let marker = Special::from_token_text(self.bpe.token_text(id).unwrap_or(""));
@@ -187,7 +187,7 @@ impl TokenDecoder for HarmonyDecoder {
 
     /// The generation ended: close the open tool call (its closing marker is a terminal token the caller
     /// never passes in) and, if the model only reasoned, the reasoning block.
-    fn finish(&mut self) -> Vec<u8> {
+    pub fn finish(&mut self) -> Vec<u8> {
         let mut out = String::new();
         let pending = self.utf8.finish();
         if !pending.is_empty() {

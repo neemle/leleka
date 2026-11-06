@@ -36,8 +36,19 @@ fn script(c: &GptOssCodec, parts: &[&str]) -> Vec<u32> {
     ids
 }
 
+/// The markup the Harmony decoder writes for the ids, or its first error.
+fn try_decode(c: &GptOssCodec, ids: &[u32]) -> Result<String, String> {
+    let mut decoder = HarmonyDecoder::new(c.bpe.clone());
+    let mut bytes = Vec::new();
+    for id in ids {
+        bytes.extend(decoder.push(*id)?);
+    }
+    bytes.extend(decoder.finish());
+    Ok(String::from_utf8(bytes).unwrap())
+}
+
 fn decode(c: &GptOssCodec, ids: &[u32]) -> String {
-    String::from_utf8(crate::codec::decode_all(c, ids).unwrap()).unwrap()
+    try_decode(c, ids).unwrap()
 }
 
 #[test]
@@ -182,7 +193,7 @@ fn invalid_tool_arguments_are_an_error_when_the_call_ends() {
     let c = codec();
     for tokens in INVALID_TOOL_CALLS {
         let ids = script(&c, tokens);
-        assert!(crate::codec::decode_all(&c, &ids).is_err());
+        assert!(try_decode(&c, &ids).is_err());
     }
 }
 
@@ -229,4 +240,22 @@ fn terminal_ids_cover_the_generation_end_markers() {
         assert!(ids.contains(&c.bpe.token_id(marker).unwrap()), "{marker}");
     }
     assert_eq!(c.family(), Family::GptOss);
+}
+
+#[test]
+fn gptoss_reasons_whatever_the_effort_and_has_no_live_reading() {
+    use leleka_gateway_domain::output::LivePlan;
+    use leleka_gateway_domain::responses::{CreateRequest, reasoning_enabled};
+    let c = codec();
+    let request: CreateRequest = serde_json::from_value(
+        serde_json::json!({"model": "m", "input": "x", "reasoning": {"effort": "none"}}),
+    )
+    .unwrap();
+    assert!(reasoning_enabled(&request, &c));
+    let plan = LivePlan {
+        tools: None,
+        recovery: false,
+        keep_raw: false,
+    };
+    assert!(c.live_decoder(plan).is_none());
 }

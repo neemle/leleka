@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::wire::Done;
-use leleka_gateway_domain::output::{OutputDecoder, OutputEvent, ReadPlan, output_items};
+use leleka_gateway_domain::output::{AtEndDecoder, GENERATION_ENDED, OutputEvent, output_items};
 
 /// What the stream is doing between the worker's events: the client connection, the numbering and the decoder.
 struct BufferedRun {
@@ -17,7 +17,8 @@ struct BufferedRun {
     created_at: u64,
     thinking: bool,
     pending: Value,
-    decoder: Option<OutputDecoder<'static>>,
+    initial: Vec<Value>,
+    decoder: Option<AtEndDecoder>,
 }
 
 pub(in crate::responses) fn stream_live_buffered(
@@ -26,8 +27,8 @@ pub(in crate::responses) fn stream_live_buffered(
     source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
 ) -> Response {
-    let (run, initial_events, receiver) = BufferedRun::start(request, tokenizer, source, env);
-    tokio::spawn(run.run(initial_events));
+    let (run, receiver) = BufferedRun::build(request, tokenizer, source, env);
+    tokio::spawn(run.run());
     sse_response(receiver)
 }
 
@@ -59,15 +60,6 @@ fn initial_trace(
     .expect("validated structured request has a valid initial envelope")
 }
 
-/// Whether the output starts inside a reasoning block, and the decoder that reads the generation at its end.
-fn reading(request: &CreateRequest, tokenizer: &SharedCodec) -> (bool, OutputDecoder<'static>) {
-    let plan = at_end_plan(request, tokenizer.as_ref());
-    (
-        plan.reasoning,
-        tokenizer.output_decoder(ReadPlan::AtEnd(plan)),
-    )
-}
-
 /// The usage of a finished generation; the reasoning tokens counted from the output never exceed what was generated.
 fn usage_with_reasoning(done: &Done, reasoning_tokens: u64) -> Usage {
     Usage {
@@ -77,22 +69,25 @@ fn usage_with_reasoning(done: &Done, reasoning_tokens: u64) -> Usage {
 }
 
 impl BufferedRun {
-    /// The run for a new response, the initial events to send first and the receiver the client reads by.
-    fn start(
+    /// The run for a new response and the receiver the client reads it by.
+    fn build(
         request: CreateRequest,
         tokenizer: SharedCodec,
         source: mpsc::Receiver<Result<Event, String>>,
         env: StreamEnv,
-    ) -> (Self, Vec<Value>, mpsc::Receiver<Value>) {
+    ) -> (Self, mpsc::Receiver<Value>) {
         let now = env.now();
         let id = response_id(now);
         let created_at = now.as_secs();
-        let (thinking, decoder) = reading(&request, &tokenizer);
+        let plan = at_end_plan(&request, tokenizer.as_ref(), true);
+        let thinking = plan.reasoning;
         let initial = initial_trace(&request, &id, created_at, thinking);
         let (sender, receiver) = mpsc::channel(16);
         let run = BufferedRun {
+            decoder: Some(tokenizer.at_end_decoder(plan)),
             reasoning_id: format!("rs_{}_0", &id[5..]),
             pending: initial.events[0]["response"].clone(),
+            initial: initial.events,
             request,
             tokenizer,
             source,
@@ -102,9 +97,8 @@ impl BufferedRun {
             id,
             created_at,
             thinking,
-            decoder: Some(decoder),
         };
-        (run, initial.events, receiver)
+        (run, receiver)
     }
 
     /// The number of events of the initial trace that are sent at once and not again at the end.
@@ -112,7 +106,8 @@ impl BufferedRun {
         if self.thinking { 4 } else { 2 }
     }
 
-    async fn run(mut self, initial_events: Vec<Value>) {
+    async fn run(mut self) {
+        let initial_events = std::mem::take(&mut self.initial);
         let Some(sent) = send_prelude(&self.sender, initial_events, self.prelude_len()).await
         else {
             return;
@@ -156,7 +151,7 @@ impl BufferedRun {
 
     /// Decode one token and stream the reasoning it completes. `Ok(false)`: the client is gone.
     async fn push_token(&mut self, token: u32) -> Result<bool, String> {
-        let decoder = self.decoder.as_mut().expect("the decoder is finished once");
+        let decoder = self.decoder.as_mut().ok_or(GENERATION_ENDED)?;
         let events = decoder.push(token).map_err(|error| error.to_string())?;
         Ok(self.send_previews(events).await.is_some())
     }
@@ -210,8 +205,8 @@ impl BufferedRun {
     /// End the generation and read the response out of it, off the async threads.
     async fn finish_events(&mut self, finish: Finish) -> Result<Vec<OutputEvent>, String> {
         let post_decode = crate::stage_trace::span("post_decode");
-        let mut decoder = self.decoder.take().expect("the decoder is finished once");
-        let events = tokio::task::spawn_blocking(move || finish_output(&mut decoder, finish))
+        let mut decoder = self.decoder.take().ok_or(GENERATION_ENDED)?;
+        let events = tokio::task::spawn_blocking(move || finish_generation(&mut decoder, finish))
             .await
             .map_err(|e| e.to_string())
             .and_then(|result| result.map_err(|error| error.to_string()));
@@ -268,3 +263,6 @@ impl BufferedRun {
         .await;
     }
 }
+
+#[cfg(test)]
+mod tests;
