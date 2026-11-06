@@ -79,36 +79,12 @@ impl Ledger {
 
     /// The sites whose live bytes grew since the previous report, biggest first, as text. Marks them reported.
     pub(crate) fn report(&mut self, label: &str) -> String {
-        let live: usize = self.live_bytes();
-        let driver: usize = self.driver_estimate();
-        let reported_live: usize = self.sites.iter().map(|s| s.reported_live).sum();
-        let reported_driver: usize = self.sites.iter().map(|s| s.reported_driver).sum();
         let mut grown: Vec<usize> =
             (0..self.sites.len()).filter(|&i| self.sites[i].live != self.sites[i].reported_live).collect();
         grown.sort_by_key(|&i| std::cmp::Reverse(self.sites[i].live.abs_diff(self.sites[i].reported_live)));
-        let mut text = format!(
-            "leleka-vram-ledger [{label}]: live {:.1} MiB requested / {:.1} MiB driver-estimated in {} allocations; since the last report {:+.1} MiB requested / {:+.1} MiB driver-estimated (granularity waste in the delta {:+.1} MiB), {} sites changed",
-            live as f64 / MIB,
-            driver as f64 / MIB,
-            self.live.len(),
-            (live as f64 - reported_live as f64) / MIB,
-            (driver as f64 - reported_driver as f64) / MIB,
-            ((driver as f64 - live as f64) - (reported_driver as f64 - reported_live as f64)) / MIB,
-            grown.len()
-        );
+        let mut text = self.report_header(label, grown.len());
         for &i in grown.iter().take(TOP_SITES) {
-            let s = &self.sites[i];
-            let d_live = s.live as f64 - s.reported_live as f64;
-            let d_driver = s.driver as f64 - s.reported_driver as f64;
-            let d_n = s.live_n as i64 - s.reported_n as i64;
-            text.push_str(&format!(
-                "\n  {:+9.1} MiB req {:+9.1} MiB drv  waste {:+7.1}  n {:+5}  {}",
-                d_live / MIB,
-                d_driver / MIB,
-                (d_driver - d_live) / MIB,
-                d_n,
-                s.key
-            ));
+            text.push_str(&site_line(&self.sites[i]));
         }
         if grown.len() > TOP_SITES {
             let rest: f64 = grown[TOP_SITES..]
@@ -124,6 +100,39 @@ impl Ledger {
         }
         text
     }
+    /// The first line of a report: the totals, the change since the last report and the number of changed sites.
+    fn report_header(&self, label: &str, changed: usize) -> String {
+        let live: usize = self.live_bytes();
+        let driver: usize = self.driver_estimate();
+        let reported_live: usize = self.sites.iter().map(|s| s.reported_live).sum();
+        let reported_driver: usize = self.sites.iter().map(|s| s.reported_driver).sum();
+        format!(
+            "leleka-vram-ledger [{label}]: live {:.1} MiB requested / {:.1} MiB driver-estimated in {} allocations; \
+             since the last report {:+.1} MiB requested / {:+.1} MiB driver-estimated (granularity waste in the delta \
+             {:+.1} MiB), {} sites changed",
+            live as f64 / MIB,
+            driver as f64 / MIB,
+            self.live.len(),
+            (live as f64 - reported_live as f64) / MIB,
+            (driver as f64 - reported_driver as f64) / MIB,
+            ((driver as f64 - live as f64) - (reported_driver as f64 - reported_live as f64)) / MIB,
+            changed
+        )
+    }
+}
+/// The report line of one changed site.
+fn site_line(s: &Site) -> String {
+    let d_live = s.live as f64 - s.reported_live as f64;
+    let d_driver = s.driver as f64 - s.reported_driver as f64;
+    let d_n = s.live_n as i64 - s.reported_n as i64;
+    format!(
+        "\n  {:+9.1} MiB req {:+9.1} MiB drv  waste {:+7.1}  n {:+5}  {}",
+        d_live / MIB,
+        d_driver / MIB,
+        (d_driver - d_live) / MIB,
+        d_n,
+        s.key
+    )
 }
 
 /// The call site of an allocation from `Backtrace` text: the innermost frames of this workspace's crates, past the
@@ -131,33 +140,40 @@ impl Ledger {
 pub(crate) fn site_key(trace: &str) -> String {
     let mut frames: Vec<String> = Vec::new();
     for line in trace.lines() {
-        let line = line.trim_start();
-        let Some((number, symbol)) = line.split_once(':') else { continue };
-        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let symbol = symbol.trim();
-        let symbol = match symbol.rfind("::h") {
-            Some(at) if symbol.len() - at == 19 && symbol[at + 3..].bytes().all(|b| b.is_ascii_hexdigit()) => {
-                &symbol[..at]
-            }
-            _ => symbol,
-        };
-        if !(symbol.starts_with("leleka_") || symbol.starts_with("<leleka_")) {
-            continue;
-        }
-        if symbol.contains("vram_ledger")
-            || symbol.ends_with("Context::allocate")
-            || symbol.ends_with("Context::allocate_inner")
-        {
-            continue;
-        }
+        let Some(symbol) = workspace_symbol(line) else { continue };
         frames.push(symbol.replace("leleka_runtime::qwen_forward::", "rt::").replace("leleka_cuda_driver::", "drv::"));
         if frames.len() == 4 {
             break;
         }
     }
     if frames.is_empty() { "unknown".to_owned() } else { frames.join(" < ") }
+}
+/// The symbol of a numbered `Backtrace` line, hash stripped, when it belongs to this workspace and is neither the
+/// ledger nor the allocator.
+fn workspace_symbol(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let (number, symbol) = line.split_once(':')?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let symbol = strip_hash(symbol.trim());
+    if !(symbol.starts_with("leleka_") || symbol.starts_with("<leleka_")) {
+        return None;
+    }
+    if symbol.contains("vram_ledger")
+        || symbol.ends_with("Context::allocate")
+        || symbol.ends_with("Context::allocate_inner")
+    {
+        return None;
+    }
+    Some(symbol)
+}
+/// The symbol without its `::h<16 hex digits>` hash suffix.
+fn strip_hash(symbol: &str) -> &str {
+    match symbol.rfind("::h") {
+        Some(at) if symbol.len() - at == 19 && symbol[at + 3..].bytes().all(|b| b.is_ascii_hexdigit()) => &symbol[..at],
+        _ => symbol,
+    }
 }
 
 fn state() -> &'static Mutex<Ledger> {
