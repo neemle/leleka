@@ -239,6 +239,7 @@ fn lifecycle(source: KarSource) {
     let fixture = Fixture::new(match source {
         KarSource::Memfd => "memfd",
         KarSource::File => "file",
+        KarSource::None => "none",
     });
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     let mut profile = Profile::builtin("rtx3080-16g").unwrap();
@@ -265,6 +266,7 @@ fn lifecycle(source: KarSource) {
     match source {
         KarSource::Memfd => assert!(engine_log.contains("kar fd "), "{engine_log}"),
         KarSource::File => assert!(engine_log.contains("listening"), "{engine_log}"),
+        KarSource::None => {}
     }
     // The status file is private and never holds a secret.
     let mode = fs::metadata(paths.status_file())
