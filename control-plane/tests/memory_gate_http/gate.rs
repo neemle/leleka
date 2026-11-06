@@ -133,14 +133,7 @@ async fn an_engine_side_refusal_is_the_same_503_with_the_engines_retry_after() {
 #[tokio::test]
 async fn reconfigure_reaches_the_engine_and_answers_with_the_effective_settings_or_the_refusal() {
     let stack = Stack::start("mg-reconf").await;
-    let post = |body: &str| {
-        stack
-            .client
-            .post(format!("{}/v1/reconfigure", stack.base))
-            .header("content-type", "application/json")
-            .body(body.to_owned())
-            .send()
-    };
+    let post = |body: &str| reconfigure_request(&stack, body).send();
     let ok = post(r#"{"context_tokens":65536}"#).await.unwrap();
     assert_eq!(ok.status(), 200);
     let body: Value = serde_json::from_str(&ok.text().await.unwrap()).unwrap();
@@ -176,4 +169,13 @@ async fn a_stale_or_garbage_report_never_blocks_traffic() {
     stack.engine.push(Script::stop_with(&["ok"], usage()));
     assert_eq!(stack.post(&request(false)).await.status(), 200);
     stack.finish().await;
+}
+
+/// A `POST /v1/reconfigure` with `body` as JSON.
+fn reconfigure_request(stack: &Stack, body: &str) -> reqwest::RequestBuilder {
+    stack
+        .client
+        .post(format!("{}/v1/reconfigure", stack.base))
+        .header("content-type", "application/json")
+        .body(body.to_owned())
 }

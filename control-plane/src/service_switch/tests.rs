@@ -82,14 +82,7 @@ fn durable_phases_lock_and_private_inputs_fail_closed() {
         fs,
         os::unix::fs::{PermissionsExt, symlink},
     };
-    let root = std::env::temp_dir().join(format!(
-        "strata-switch-test-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let root = unique_switch_root();
     let mut journal = storage::Journal::open(&root, json!({"schema_version":1})).unwrap();
     assert!(storage::Journal::open(&root, json!({"schema_version":1})).is_err());
     journal.phase("preparing").unwrap();
@@ -110,4 +103,16 @@ fn durable_phases_lock_and_private_inputs_fail_closed() {
     assert!(storage::read(&path, true, 65536).is_err());
     assert!(storage::read(&path, false, 65536).is_ok());
     fs::remove_dir_all(root).unwrap();
+}
+
+/// A directory name under the temp dir that no other test or process uses.
+fn unique_switch_root() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "strata-switch-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ))
 }

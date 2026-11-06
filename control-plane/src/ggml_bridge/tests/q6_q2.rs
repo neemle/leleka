@@ -5,35 +5,45 @@ use super::super::*;
 // The field generator does not call either Rust decoder or its unpack helper.
 fn synthetic_q6_q2_block(kind: u32, bits: u16, pattern: u32) -> Vec<u8> {
     if kind == 42 {
-        let mut block = vec![0u8; 18];
-        block[..2].copy_from_slice(&bits.to_le_bytes());
-        for (lane, byte) in block[2..].iter_mut().enumerate() {
-            for field in 0..4 {
-                *byte |= (((pattern as usize + lane + field) & 3) as u8) << (field * 2);
-            }
-        }
-        block
+        synthetic_q2_block(bits, pattern)
     } else {
         assert_eq!(kind, 14);
-        let mut block = vec![0u8; 210];
-        block[208..].copy_from_slice(&bits.to_le_bytes());
-        for scale in 0..16 {
-            block[192 + scale] = (pattern >> 6) as u8;
-            block[192 + scale] = block[192 + scale].wrapping_add((scale * 17) as u8);
+        synthetic_q6_block(bits, pattern)
+    }
+}
+
+/// A Q2_K block (18 bytes): the scale bits, then four 2-bit fields per byte.
+fn synthetic_q2_block(bits: u16, pattern: u32) -> Vec<u8> {
+    let mut block = vec![0u8; 18];
+    block[..2].copy_from_slice(&bits.to_le_bytes());
+    for (lane, byte) in block[2..].iter_mut().enumerate() {
+        for field in 0..4 {
+            *byte |= (((pattern as usize + lane + field) & 3) as u8) << (field * 2);
         }
-        for half in 0..2 {
-            for quadrant in 0..4 {
-                for lane in 0..32 {
-                    let position = half * 128 + quadrant * 32 + lane;
-                    let code = ((pattern as usize + position * 13) & 63) as u8;
-                    let low_index = half * 64 + (quadrant % 2) * 32 + lane;
-                    block[low_index] |= (code & 15) << ((quadrant / 2) * 4);
-                    block[128 + half * 32 + lane] |= (code >> 4) << (quadrant * 2);
-                }
+    }
+    block
+}
+
+/// A Q6_K block (210 bytes): low and high code planes, 16 scales and the scale bits.
+fn synthetic_q6_block(bits: u16, pattern: u32) -> Vec<u8> {
+    let mut block = vec![0u8; 210];
+    block[208..].copy_from_slice(&bits.to_le_bytes());
+    for scale in 0..16 {
+        block[192 + scale] = (pattern >> 6) as u8;
+        block[192 + scale] = block[192 + scale].wrapping_add((scale * 17) as u8);
+    }
+    for half in 0..2 {
+        for quadrant in 0..4 {
+            for lane in 0..32 {
+                let position = half * 128 + quadrant * 32 + lane;
+                let code = ((pattern as usize + position * 13) & 63) as u8;
+                let low_index = half * 64 + (quadrant % 2) * 32 + lane;
+                block[low_index] |= (code & 15) << ((quadrant / 2) * 4);
+                block[128 + half * 32 + lane] |= (code >> 4) << (quadrant * 2);
             }
         }
-        block
     }
+    block
 }
 
 fn rust_q6_q2_into(kind: u32, source: &[u8], output: &mut [f32]) -> Result<(), String> {

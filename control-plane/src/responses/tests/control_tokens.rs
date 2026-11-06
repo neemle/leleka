@@ -127,11 +127,7 @@ fn ordinary_messages_render_and_encode_exactly_as_before() {
         ),
         tool_conversation("question <tag>", "city", "result </tag>", "a tool"),
     ] {
-        let (marked, ids) = tokens_of(&tokenizer, &request);
-        let (plain, _) = render_request(&request, &LiteralMarks::none()).unwrap();
-        assert_eq!(marked, plain);
-        assert_eq!(ids, tokenizer.encode(&plain, true).unwrap());
-        assert_eq!(tokenizer.decode(&ids).unwrap(), plain);
+        assert_renders_as_plain_text(&tokenizer, &request);
     }
     // A private-use character the client sends is escaped, and read back as itself.
     let request = make_request(
@@ -190,4 +186,13 @@ async fn the_token_count_and_the_generation_prompt_use_the_same_encoding() {
         .unwrap();
     assert_ne!(unmarked.len(), expected.len());
     fs::remove_dir_all(root).unwrap();
+}
+
+/// The marked rendering of an ordinary request equals the plain one, and both encode and decode to it.
+fn assert_renders_as_plain_text(tokenizer: &Tokenizer, request: &CreateRequest) {
+    let (marked, ids) = tokens_of(tokenizer, request);
+    let (plain, _) = render_request(request, &LiteralMarks::none()).unwrap();
+    assert_eq!(marked, plain);
+    assert_eq!(ids, tokenizer.encode(&plain, true).unwrap());
+    assert_eq!(tokenizer.decode(&ids).unwrap(), plain);
 }

@@ -234,14 +234,24 @@ mod tests {
 
     #[test]
     fn concurrent_admission_reserves_capacity_and_releases_on_drop() {
-        use std::{sync::Barrier, thread};
         assert!(Lifecycle::new(0).is_err());
         assert!(Lifecycle::new(257).is_err());
         assert!(Lifecycle::new(256).is_ok());
         let lifecycle = Lifecycle::new(3).unwrap();
+        assert_eq!(admit_from_32_threads(&lifecycle), 3);
+        assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
+        let _request = lifecycle.admit().unwrap();
+        lifecycle.set_draining(true);
+        assert!(matches!(lifecycle.admit(), Err(AdmissionError::Draining)));
+    }
+
+    /// 32 threads admit at once; each holds its guard until every attempt is done and sees the full count.
+    /// Returns how many were admitted.
+    fn admit_from_32_threads(lifecycle: &Lifecycle) -> usize {
+        use std::{sync::Barrier, thread};
         let start = Arc::new(Barrier::new(32));
         let reserved = Arc::new(Barrier::new(32));
-        let results = thread::scope(|scope| {
+        thread::scope(|scope| {
             let handles: Vec<_> = (0..32)
                 .map(|_| {
                     let lifecycle = lifecycle.clone();
@@ -263,12 +273,7 @@ mod tests {
                 .map(|h| h.join().unwrap())
                 .filter(|ok| *ok)
                 .count()
-        });
-        assert_eq!(results, 3);
-        assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
-        let _request = lifecycle.admit().unwrap();
-        lifecycle.set_draining(true);
-        assert!(matches!(lifecycle.admit(), Err(AdmissionError::Draining)));
+        })
     }
     impl futures_core::Stream for Frames {
         type Item = Result<Frame<Bytes>, Infallible>;

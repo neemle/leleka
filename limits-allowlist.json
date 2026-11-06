@@ -210,16 +210,6 @@
    "owner": "STRA-338"
   },
   {
-   "path": "control-plane/src/ggml_bridge/tests/q6_q2.rs",
-   "name": "synthetic_q6_q2_block",
-   "fn_lines": 32,
-   "complexity": 8,
-   "nesting": 4,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
    "path": "control-plane/src/ggml_bridge/tests/q8_iq4xs.rs",
    "name": "pinned_ggml_iq4xs_matches_rust_bits_for_every_finite_scale_subscale_and_codepoint",
    "fn_lines": 53,
@@ -281,16 +271,6 @@
   },
   {
    "path": "control-plane/src/gguf_f32_stream/tests/iq3_iq4.rs",
-   "name": "iq3_stream_spans_chunks_with_bounded_buffers",
-   "fn_lines": 34,
-   "complexity": 1,
-   "nesting": 1,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "control-plane/src/gguf_f32_stream/tests/iq3_iq4.rs",
    "name": "iq4_stream_preserves_existing_nonfinite_classification_and_infinity_signs",
    "fn_lines": 36,
    "complexity": 5,
@@ -303,16 +283,6 @@
    "path": "control-plane/src/gguf_f32_stream/tests/iq3_iq4.rs",
    "name": "iq4_stream_spans_chunks_with_exact_c_parity_and_source_offsets",
    "fn_lines": 59,
-   "complexity": 3,
-   "nesting": 2,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "control-plane/src/gguf_f32_stream/tests/iq3_iq4.rs",
-   "name": "iq4_stream_truncation_never_delivers_an_incomplete_chunk",
-   "fn_lines": 31,
    "complexity": 3,
    "nesting": 2,
    "width": 0,
@@ -465,16 +435,6 @@
    "fn_lines": 31,
    "complexity": 2,
    "nesting": 1,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "control-plane/src/responses/tests/control_tokens.rs",
-   "name": "ordinary_messages_render_and_encode_exactly_as_before",
-   "fn_lines": 31,
-   "complexity": 2,
-   "nesting": 2,
    "width": 0,
    "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
    "owner": "STRA-338"
@@ -1019,36 +979,6 @@
   },
   {
    "path": "control-plane/tests/backend_worker_http/prompt_limits.rs",
-   "name": "a_prompt_that_cannot_fit_the_context_is_a_400_and_the_default_budget_keeps_the_margin",
-   "fn_lines": 33,
-   "complexity": 1,
-   "nesting": 1,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "control-plane/tests/backend_worker_http/prompt_limits.rs",
-   "name": "control_token_text_in_a_message_reaches_the_engine_marked_and_counts_the_same",
-   "fn_lines": 34,
-   "complexity": 1,
-   "nesting": 1,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "control-plane/tests/backend_worker_http/prompt_limits.rs",
-   "name": "every_sampling_control_reaches_the_engine_as_fixed_point",
-   "fn_lines": 34,
-   "complexity": 1,
-   "nesting": 1,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "control-plane/tests/backend_worker_http/prompt_limits.rs",
    "name": "the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_excess",
    "fn_lines": 31,
    "complexity": 2,
@@ -1224,16 +1154,6 @@
    "complexity": 1,
    "nesting": 0,
    "width": 1,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "control-plane/tests/memory_gate_http/gate.rs",
-   "name": "reconfigure_reaches_the_engine_and_answers_with_the_effective_settings_or_the_refusal",
-   "fn_lines": 36,
-   "complexity": 1,
-   "nesting": 1,
-   "width": 0,
    "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
    "owner": "STRA-338"
   },

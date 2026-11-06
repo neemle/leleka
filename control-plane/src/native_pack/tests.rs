@@ -3,6 +3,20 @@
 use super::*;
 
 /// One layer of expert tensors of `kind`, the way a GGUF index lists them (no file behind it).
+fn index_summary() -> gguf::Summary {
+    gguf::Summary {
+        tensors: 4,
+        metadata: 0,
+        architecture: None,
+        split_no: None,
+        split_count: None,
+        split_tensors_count: None,
+        data_start: 0,
+        file_size: 0,
+        types: Default::default(),
+    }
+}
+
 fn one_layer(kind: u32) -> Vec<Shard> {
     let tensor = |name: &str, dimensions: Vec<u64>, bytes: u64, kind: u32| gguf::TensorInfo {
         name: name.to_owned(),
@@ -14,17 +28,7 @@ fn one_layer(kind: u32) -> Vec<Shard> {
     vec![Shard {
         path: PathBuf::from("m.gguf"),
         index: gguf::TensorIndex {
-            summary: gguf::Summary {
-                tensors: 4,
-                metadata: 0,
-                architecture: None,
-                split_no: None,
-                split_count: None,
-                split_tensors_count: None,
-                data_start: 0,
-                file_size: 0,
-                types: Default::default(),
-            },
+            summary: index_summary(),
             tensors: vec![
                 tensor("blk.0.ffn_gate_inp.weight", vec![64, 4], 1024, 0),
                 tensor("blk.0.ffn_gate_exps.weight", vec![64, 64, 4], 4096, kind),

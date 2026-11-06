@@ -7,7 +7,7 @@ use std::io::Cursor;
 fn iq3_stream_spans_chunks_with_bounded_buffers() {
     let mut block = [0u8; iq3_s::BLOCK_BYTES];
     block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-    let mut source = block.repeat(257);
+    let source = block.repeat(257);
     let mut cursor = Cursor::new(&source);
     let mut chunks = Vec::new();
     let output_bytes = visit(&mut cursor, 0, 21, source.len() as u64, |raw, decoded| {
@@ -26,17 +26,7 @@ fn iq3_stream_spans_chunks_with_bounded_buffers() {
     .unwrap();
     assert_eq!(chunks, [(SOURCE_CHUNK_BYTES, 262_144), (110, 1024)]);
     assert_eq!(output_bytes, 257 * 256 * 4);
-    source.pop();
-    assert!(
-        visit(
-            &mut Cursor::new(source),
-            0,
-            21,
-            (257 * 110 - 1) as u64,
-            |_, _| Ok(())
-        )
-        .is_err()
-    );
+    assert_truncated_iq3_source_is_refused(source);
 }
 
 #[test]
@@ -124,29 +114,7 @@ fn iq4_stream_truncation_never_delivers_an_incomplete_chunk() {
         iq4_nl::BLOCK_BYTES - 1,
         chunk_bytes + iq4_nl::BLOCK_BYTES - 1,
     ] {
-        let requested = if available < chunk_bytes {
-            iq4_nl::BLOCK_BYTES
-        } else {
-            chunk_bytes + iq4_nl::BLOCK_BYTES
-        };
-        let mut calls = 0;
-        let result = visit(
-            &mut Cursor::new(vec![0u8; available]),
-            0,
-            20,
-            requested as u64,
-            |raw, derived| {
-                calls += 1;
-                assert_eq!(raw.len(), chunk_bytes);
-                assert_eq!(
-                    derived.len(),
-                    chunk_bytes / iq4_nl::BLOCK_BYTES * iq4_nl::BLOCK_ELEMENTS * 4
-                );
-                Ok(())
-            },
-        );
-        assert!(result.is_err());
-        assert_eq!(calls, usize::from(available >= chunk_bytes));
+        assert_truncated_iq4_is_refused(available, chunk_bytes);
     }
 }
 
@@ -208,4 +176,46 @@ fn iq4_stream_preserves_existing_nonfinite_classification_and_infinity_signs() {
         assert_eq!(calls, 1);
         assert_eq!(count, (iq4_nl::BLOCK_ELEMENTS * 4) as u64);
     }
+}
+
+/// A source one byte short of the 257 blocks it declares is refused.
+fn assert_truncated_iq3_source_is_refused(mut source: Vec<u8>) {
+    source.pop();
+    assert!(
+        visit(
+            &mut Cursor::new(source),
+            0,
+            21,
+            (257 * 110 - 1) as u64,
+            |_, _| Ok(())
+        )
+        .is_err()
+    );
+}
+
+/// Asking for one block more than `available` bytes holds fails; a full chunk is delivered only if it was complete.
+fn assert_truncated_iq4_is_refused(available: usize, chunk_bytes: usize) {
+    let requested = if available < chunk_bytes {
+        iq4_nl::BLOCK_BYTES
+    } else {
+        chunk_bytes + iq4_nl::BLOCK_BYTES
+    };
+    let mut calls = 0;
+    let result = visit(
+        &mut Cursor::new(vec![0u8; available]),
+        0,
+        20,
+        requested as u64,
+        |raw, derived| {
+            calls += 1;
+            assert_eq!(raw.len(), chunk_bytes);
+            assert_eq!(
+                derived.len(),
+                chunk_bytes / iq4_nl::BLOCK_BYTES * iq4_nl::BLOCK_ELEMENTS * 4
+            );
+            Ok(())
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(calls, usize::from(available >= chunk_bytes));
 }

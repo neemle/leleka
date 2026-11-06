@@ -185,6 +185,34 @@ mod tests {
         }
     }
 
+    /// The `Generate` that one case of the golden fixture describes.
+    fn generate_of_case(case: &serde_json::Value) -> Generate {
+        let sampling = &case["sampling"];
+        let tune = sampling.get("strata_tune").map(|t| EngineTune {
+            pcie_frac: t.get("pcie_frac").and_then(serde_json::Value::as_f64),
+            spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
+        });
+        Generate {
+            token_ids: case["token_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as u32)
+                .collect(),
+            max_new: case["max_new"].as_u64().unwrap() as u32,
+            sampling: sampling_of(sampling),
+            tune,
+            cvec: sampling
+                .get("experimental_speed_projection")
+                .and_then(serde_json::Value::as_bool),
+            embeddings: case["embeddings"].as_str().map(str::to_owned),
+            keep: Default::default(),
+            reasoning: None,
+            prompt_text: None,
+            obs: Default::default(),
+        }
+    }
+
     /// Every GEN/GENI line equals what the Original's `StrataEngine.generate` writes to the pipe
     /// (fixture from `tests/golden/gen_goldens.py`, which runs that real code with a fake pipe).
     #[test]
@@ -194,30 +222,7 @@ mod tests {
         let cases = fixture["cases"].as_array().unwrap();
         assert!(cases.len() >= 60);
         for case in cases {
-            let sampling = &case["sampling"];
-            let tune = sampling.get("strata_tune").map(|t| EngineTune {
-                pcie_frac: t.get("pcie_frac").and_then(serde_json::Value::as_f64),
-                spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
-            });
-            let request = Generate {
-                token_ids: case["token_ids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| v.as_u64().unwrap() as u32)
-                    .collect(),
-                max_new: case["max_new"].as_u64().unwrap() as u32,
-                sampling: sampling_of(sampling),
-                tune,
-                cvec: sampling
-                    .get("experimental_speed_projection")
-                    .and_then(serde_json::Value::as_bool),
-                embeddings: case["embeddings"].as_str().map(str::to_owned),
-                keep: Default::default(),
-                reasoning: None,
-                prompt_text: None,
-                obs: Default::default(),
-            };
+            let request = generate_of_case(case);
             assert_eq!(
                 request.line().unwrap(),
                 case["line"].as_str().unwrap(),
