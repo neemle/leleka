@@ -3,6 +3,19 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Every triplet of the window passes the policy's kind admission; the first refused one declines the whole chunk.
+fn admit_triplets(triplets: &[[MoeWeightDescriptor; 3]], rows: usize, original_prompt: bool) -> Result<bool> {
+    if triplets.len() != rows.checked_mul(10).ok_or(Error::Overflow)? {
+        return Err(Error::InvalidDimension);
+    }
+    for keys in triplets {
+        if !(if original_prompt { original_mmq_triplet(keys)? } else { integer_iq3_triplet(keys)? }) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 impl<'ctx> MoeWeightCache<'ctx> {
     #[cfg(test)]
     pub(in crate::qwen_forward) fn note_test_mmq_dispatch(&self, resident: bool, rows: usize) {
@@ -63,27 +76,24 @@ impl<'ctx> MoeWeightCache<'ctx> {
         original_prompt: bool,
     ) -> Result<Option<MmqChunkAdmission>> {
         self.validate(binding, context)?;
+        self.check_mmq_chunk_shape(rows, original_prompt)?;
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if self.adaptive.is_some() && !original_prompt {
+            return Ok(None);
+        }
+        if (original_prompt || self.requires_iq3_mmq_admission()) && !admit_triplets(triplets, rows, original_prompt)? {
+            return Ok(None);
+        }
+        Ok(Some(MmqChunkAdmission { owner: Rc::clone(&self.mmq_owner), policy: self.mmq_policy, original_prompt }))
+    }
+    fn check_mmq_chunk_shape(&self, rows: usize, original_prompt: bool) -> Result<()> {
         if !(if original_prompt { 1..=64 } else { 2..=64 }).contains(&rows)
             || self.mmq_workspace.is_none()
             || (original_prompt && !self.original_prompt_mmq)
         {
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if self.adaptive.is_some() && !original_prompt {
-            return Ok(None);
-        }
-        if original_prompt || self.requires_iq3_mmq_admission() {
-            if triplets.len() != rows.checked_mul(10).ok_or(Error::Overflow)? {
-                return Err(Error::InvalidDimension);
-            }
-            for keys in triplets {
-                if !(if original_prompt { original_mmq_triplet(keys)? } else { integer_iq3_triplet(keys)? }) {
-                    return Ok(None);
-                }
-            }
-        }
-        Ok(Some(MmqChunkAdmission { owner: Rc::clone(&self.mmq_owner), policy: self.mmq_policy, original_prompt }))
+        Ok(())
     }
     pub(in super::super::super) fn with_mmq_workspace<T>(
         &mut self,
@@ -124,6 +134,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if original_prompt || self.requires_iq3_mmq_admission() {
             return self.with_integer_mmq_triplet(binding, weights, selection, original_prompt, execute);
         }
+        self.with_native_mmq_triplet(binding, weights, selection, execute)
+    }
+    fn with_native_mmq_triplet<T>(
+        &mut self,
+        binding: &ModelBinding,
+        weights: &MoeExpertWeights,
+        selection: MoeExpertSelection,
+        execute: impl FnOnce(&MmqWeights<'ctx>, &MmqWeights<'ctx>, &MmqWeights<'ctx>) -> Result<T>,
+    ) -> Result<T> {
         self.validate(binding, self.context)?;
         let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
         let mut keys = Vec::new();

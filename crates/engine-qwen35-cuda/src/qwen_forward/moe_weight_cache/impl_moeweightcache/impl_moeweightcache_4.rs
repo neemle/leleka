@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl MoeWeightCache (4).
 
+use super::impl_moeweightcache_3::shared_keys_fn::{raw_shared_buffers, shared_descriptors};
 #[allow(unused_imports)]
 use super::*;
 
@@ -22,50 +23,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !weights.matches(&binding.identity(), identity.layer().get()) {
             return Err(Error::IdentityMismatch);
         }
-        let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
-        let keys = [
-            binding.moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[0]).map_err(binding_error)?,
-            binding.moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[1]).map_err(binding_error)?,
-            binding.moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[2]).map_err(binding_error)?,
-            binding.moe_shared_scalar_descriptor(weights).map_err(binding_error)?,
-        ];
-        super::super::super::shared_expert_workspace::validate_descriptors(&keys)?;
-        for (index, key) in keys.iter().enumerate() {
-            let _ = self.main_entry_protected(*key, &keys, || {
-                if index == 3 {
-                    binding.moe_shared_scalar(weights).map_err(binding_error)
-                } else {
-                    Ok(binding
-                        .moe_expert_block(weights, MoeExpertSelection::Shared, roles[index], 0, key.rows)
-                        .map_err(binding_error)?
-                        .into_bytes())
-                }
-            })?;
-        }
+        let keys = shared_descriptors(binding, weights)?;
+        self.fill_shared_weights(binding, weights, &keys)?;
         self.validate(binding, context)?;
-        let entries = &self.main;
-        let raw = |index: usize| -> Result<&DeviceBuffer<'ctx>> {
-            let entry = entries.get(&keys[index]).ok_or(Error::IdentityMismatch)?;
-            if entry.charged_bytes != keys[index].bytes {
-                return Err(Error::IdentityMismatch);
-            }
-            match &entry.weight {
-                EncodedWeight::Raw(buffer) => Ok(buffer),
-                EncodedWeight::Dual(_, _) => Err(Error::IdentityMismatch),
-            }
-        };
-        let buffers = [raw(0)?, raw(1)?, raw(2)?, raw(3)?];
-        let result = self.target_shared.as_mut().ok_or(Error::IdentityMismatch)?.compose(
-            binding,
-            &self.mmq_owner,
-            context,
-            identity,
-            &keys,
-            buffers,
-            activation,
-            packed,
-            route,
-        );
+        let result = self.compose_shared(binding, context, identity, &keys, (activation, packed, route));
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
@@ -74,6 +35,27 @@ impl<'ctx> MoeWeightCache<'ctx> {
             self.shared_tail_witness.set(self.shared_tail_witness.get().saturating_add(1));
         }
         result
+    }
+    fn compose_shared(
+        &mut self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        identity: super::super::super::contract::TokenLayer,
+        keys: &[MoeWeightDescriptor; 4],
+        (activation, packed, route): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &[f32; 10]),
+    ) -> Result<Box<[f32]>> {
+        let buffers = raw_shared_buffers(&self.main, keys)?;
+        self.target_shared.as_mut().ok_or(Error::IdentityMismatch)?.compose(
+            binding,
+            &self.mmq_owner,
+            context,
+            identity,
+            keys,
+            buffers,
+            activation,
+            packed,
+            route,
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(in super::super::super) fn compose_fixed_mtp_experts(
@@ -89,6 +71,23 @@ impl<'ctx> MoeWeightCache<'ctx> {
         weights: [f32; 10],
         failed: Rc<Cell<bool>>,
     ) -> Result<Box<[f32]>> {
+        self.admit_fixed_mtp(binding, context, frame, session, bank, shared)?;
+        let result =
+            self.compose_mtp_slot(binding, context, (frame, session), (bank, shared), (mixed, ids, weights), &failed);
+        if failed.get() || context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
+            self.failed.set(true);
+        }
+        result
+    }
+    fn admit_fixed_mtp(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        frame: &super::super::super::mtp::MtpFrame,
+        session: &super::super::super::session::QwenSession<'_>,
+        bank: &DeviceBuffer<'_>,
+        shared: [&DeviceBuffer<'_>; 4],
+    ) -> Result<()> {
         self.validate(binding, context)?;
         frame.validate(binding, session)?;
         if !self.requires_iq3_mmq_admission() {
@@ -107,8 +106,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 return Err(Error::IdentityMismatch);
             }
         }
+        Ok(())
+    }
+    fn compose_mtp_slot(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        (frame, session): (&super::super::super::mtp::MtpFrame, &super::super::super::session::QwenSession<'_>),
+        (bank, shared): (&DeviceBuffer<'_>, [&DeviceBuffer<'_>; 4]),
+        (mixed, ids, weights): (&[f32], [u32; 10], [f32; 10]),
+        failed: &Rc<Cell<bool>>,
+    ) -> Result<Box<[f32]>> {
         let mut slot = self.mtp_experts.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.compose(
+        slot.as_mut().ok_or(Error::IdentityMismatch)?.compose(
             binding,
             &self.mmq_owner,
             context,
@@ -119,12 +129,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             mixed,
             ids,
             weights,
-            Rc::clone(&failed),
-        );
-        if failed.get() || context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
-            self.failed.set(true);
-        }
-        result
+            Rc::clone(failed),
+        )
     }
     pub(in super::super::super) fn has_mtp_kv_ring(&self) -> Result<bool> {
         let slot = self.mtp_kv.try_borrow().map_err(|_| Error::IdentityMismatch)?;

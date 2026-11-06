@@ -3,6 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
+#[path = "impl_moeweightcache_3/shared_keys_fn.rs"]
+pub(super) mod shared_keys_fn;
+use shared_keys_fn::{raw_shared_buffers, shared_descriptors};
+
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn prepare_lru_updates(
         &self,
@@ -17,6 +21,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !(1..=3).contains(&updates.len()) {
             return Err(Error::InvalidDimension);
         }
+        let (spill, count) = self.spill_updates(index, updates)?;
+        if count == 0 {
+            return Ok(None);
+        }
+        index.prepare_updates(&spill[..count]).map(Some)
+    }
+    fn spill_updates(
+        &self,
+        index: &LruIndex,
+        updates: &[(MoeWeightDescriptor, u64)],
+    ) -> Result<([(MoeWeightDescriptor, u64); 3], usize)> {
         let mut spill = [(updates[0].0, 0u64); 3];
         let mut count = 0;
         for &(key, age) in updates {
@@ -32,10 +47,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 return Err(Error::IdentityMismatch);
             }
         }
-        if count == 0 {
-            return Ok(None);
-        }
-        index.prepare_updates(&spill[..count]).map(Some)
+        Ok((spill, count))
     }
     pub(in super::super) fn pinned_updates_allowed(&self) -> bool {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -62,31 +74,32 @@ impl<'ctx> MoeWeightCache<'ctx> {
             _ => Err(Error::IdentityMismatch),
         }
     }
-    pub(in super::super) fn eviction_key(&self, protected: &[MoeWeightDescriptor]) -> Result<MoeWeightDescriptor> {
-        let key = if let Some(index) = &self.lru {
-            if index.len() != self.spill_len()? {
-                return Err(Error::IdentityMismatch);
-            }
-            let key = index.oldest(protected)?.ok_or(Error::InputAllocation)?;
-            if self.is_pinned(key) || index.entry_age(key)? != self.main.get(&key).map(|entry| entry.age) {
-                return Err(Error::IdentityMismatch);
-            }
-            #[cfg(test)]
-            {
-                let (lookups, updates, removals) = self.lru_witness.get();
-                self.lru_witness.set((lookups.saturating_add(1), updates, removals));
-            }
-            key
-        } else {
-            oldest_weight(
-                self.main
-                    .iter()
-                    .filter(|(key, _)| !protected.contains(key) && !self.is_pinned(**key))
-                    .map(|(key, entry)| (*key, entry.age)),
-            )
-            .ok_or(Error::InputAllocation)?
-        };
+    fn lru_eviction_key(&self, index: &LruIndex, protected: &[MoeWeightDescriptor]) -> Result<MoeWeightDescriptor> {
+        if index.len() != self.spill_len()? {
+            return Err(Error::IdentityMismatch);
+        }
+        let key = index.oldest(protected)?.ok_or(Error::InputAllocation)?;
+        if self.is_pinned(key) || index.entry_age(key)? != self.main.get(&key).map(|entry| entry.age) {
+            return Err(Error::IdentityMismatch);
+        }
+        #[cfg(test)]
+        {
+            let (lookups, updates, removals) = self.lru_witness.get();
+            self.lru_witness.set((lookups.saturating_add(1), updates, removals));
+        }
         Ok(key)
+    }
+    pub(in super::super) fn eviction_key(&self, protected: &[MoeWeightDescriptor]) -> Result<MoeWeightDescriptor> {
+        if let Some(index) = &self.lru {
+            return self.lru_eviction_key(index, protected);
+        }
+        oldest_weight(
+            self.main
+                .iter()
+                .filter(|(key, _)| !protected.contains(key) && !self.is_pinned(**key))
+                .map(|(key, entry)| (*key, entry.age)),
+        )
+        .ok_or(Error::InputAllocation)
     }
     pub(in super::super) fn remove_lru_entry(&mut self, key: MoeWeightDescriptor) -> Result<()> {
         if self.is_pinned(key) {
@@ -122,6 +135,33 @@ impl<'ctx> MoeWeightCache<'ctx> {
         owner.validate_context(context)?;
         Ok(owner)
     }
+    /// Resolves the shared descriptors of `layer`, fills them without evicting one another and re-admits the real
+    /// transient peak while every lent owner stays protected.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn admit_native_shared(
+        &mut self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        layer: super::super::super::contract::LayerId,
+        transient: usize,
+    ) -> Result<[MoeWeightDescriptor; 4]> {
+        self.validate(binding, context)?;
+        let weights =
+            binding.moe_expert_weights(layer.get(), std::array::from_fn(|slot| slot as u32)).map_err(binding_error)?;
+        if !weights.matches(&binding.identity(), layer.get()) {
+            return Err(Error::IdentityMismatch);
+        }
+        let keys = shared_descriptors(binding, &weights)?;
+        if keys.iter().any(|key| key.layer != layer.get()) {
+            return Err(Error::IdentityMismatch);
+        }
+        self.fill_shared_weights(binding, &weights, &keys)?;
+        // Filling these four weights may consume an earlier physical snapshot.
+        // Re-admit the real transient peak while protecting every lent owner.
+        self.room_protected(transient, &keys)?;
+        self.validate(binding, context)?;
+        Ok(keys)
+    }
     /// Genuine binding-resolved whole immutable shared weights, held through
     /// the closed native producer. Descriptors never authenticate arbitrary bytes.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -137,50 +177,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             &mut super::super::super::moe_prefill_batch::MoePrefillResources<'ctx>,
         ) -> Result<T>,
     ) -> Result<T> {
-        self.validate(binding, context)?;
-        let weights =
-            binding.moe_expert_weights(layer.get(), std::array::from_fn(|slot| slot as u32)).map_err(binding_error)?;
-        if !weights.matches(&binding.identity(), layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
-        let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
-        let keys = [
-            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[0]).map_err(binding_error)?,
-            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[1]).map_err(binding_error)?,
-            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[2]).map_err(binding_error)?,
-            binding.moe_shared_scalar_descriptor(&weights).map_err(binding_error)?,
-        ];
-        super::super::super::shared_expert_workspace::validate_descriptors(&keys)?;
-        if keys.iter().any(|key| key.layer != layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
-        for (index, key) in keys.iter().enumerate() {
-            let _ = self.main_entry_protected(*key, &keys, || {
-                if index == 3 {
-                    binding.moe_shared_scalar(&weights).map_err(binding_error)
-                } else {
-                    Ok(binding
-                        .moe_expert_block(&weights, MoeExpertSelection::Shared, roles[index], 0, key.rows)
-                        .map_err(binding_error)?
-                        .into_bytes())
-                }
-            })?;
-        }
-        // Filling these four weights may consume an earlier physical snapshot.
-        // Re-admit the real transient peak while protecting every lent owner.
-        self.room_protected(transient, &keys)?;
-        self.validate(binding, context)?;
-        let raw = |index: usize| -> Result<&DeviceBuffer<'ctx>> {
-            let entry = self.main.get(&keys[index]).ok_or(Error::IdentityMismatch)?;
-            if entry.charged_bytes != keys[index].bytes {
-                return Err(Error::IdentityMismatch);
-            }
-            match &entry.weight {
-                EncodedWeight::Raw(buffer) => Ok(buffer),
-                EncodedWeight::Dual(_, _) => Err(Error::IdentityMismatch),
-            }
-        };
-        let buffers = [raw(0)?, raw(1)?, raw(2)?, raw(3)?];
+        let keys = self.admit_native_shared(binding, context, layer, transient)?;
+        let buffers = raw_shared_buffers(&self.main, &keys)?;
         let mut owner = self.native_prefill_resources(binding, context)?;
         let result = execute(
             self.context,

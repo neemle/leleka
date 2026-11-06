@@ -21,41 +21,38 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<Self> {
         let mut cache =
             Self::new_native_integer_iq3_mmq_retained_mtp_kv_with_prompt(binding, context, original_prompt)?;
-        let operation = (|| {
-            cache.reserve_mmq_transient(
-                binding,
-                context,
-                super::super::super::shared_expert_workspace::ALLOCATED_BYTES,
-            )?;
-            cache.reserve_mmq_transient(
-                binding,
-                context,
-                super::super::super::moe_prefill_batch::MOE_PREFILL_PERSISTENT_BYTES,
-            )?;
-            let native = super::super::super::moe_prefill_batch::MoePrefillResources::new(
-                context,
-                super::super::super::moe_prefill_batch::MoeBf16Profile::HighOnly,
-            )?;
-            if native.allocated_bytes() != super::super::super::moe_prefill_batch::MOE_PREFILL_PERSISTENT_BYTES {
-                let _ = native.close();
-                return Err(Error::InvalidDimension);
-            }
-            cache.native_prefill = Some(RefCell::new(native));
-            cache.target_shared = Some(super::super::super::shared_expert_workspace::TargetSharedWorkspace::new(
-                binding.identity(),
-                Rc::clone(&cache.mmq_owner),
-                context,
-            )?);
-            cache.validate(binding, context)
-        })();
+        let operation = cache.admit_shared_tail(binding, context);
         if let Err(primary) = operation {
             let _ = cache.close();
             return Err(primary);
         }
         Ok(cache)
     }
-    /// Only this private changed-model candidate creates bounded host index
-    /// metadata. Every prior constructor retains its original unindexed policy.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn admit_shared_tail(&mut self, binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<()> {
+        self.reserve_mmq_transient(binding, context, super::super::super::shared_expert_workspace::ALLOCATED_BYTES)?;
+        self.reserve_mmq_transient(
+            binding,
+            context,
+            super::super::super::moe_prefill_batch::MOE_PREFILL_PERSISTENT_BYTES,
+        )?;
+        let native = super::super::super::moe_prefill_batch::MoePrefillResources::new(
+            context,
+            super::super::super::moe_prefill_batch::MoeBf16Profile::HighOnly,
+        )?;
+        if native.allocated_bytes() != super::super::super::moe_prefill_batch::MOE_PREFILL_PERSISTENT_BYTES {
+            let _ = native.close();
+            return Err(Error::InvalidDimension);
+        }
+        self.native_prefill = Some(RefCell::new(native));
+        self.target_shared = Some(super::super::super::shared_expert_workspace::TargetSharedWorkspace::new(
+            binding.identity(),
+            Rc::clone(&self.mmq_owner),
+            context,
+        )?);
+        self.validate(binding, context)
+    }
+    /// Only this private changed-model candidate creates bounded host index    /// metadata. Every prior constructor retains its original unindexed policy.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(
         binding: &ModelBinding,
@@ -79,24 +76,26 @@ impl<'ctx> MoeWeightCache<'ctx> {
             let _ = cache.close();
             return Err(Error::IdentityMismatch);
         }
-        let operation = (|| {
-            // Fixed status and helper module precede indexed/pinned lazy weights.
-            // The existing physical and typed 128 MiB reserve remains separate.
-            cache.reserve_mmq_transient(binding, context, 4)?;
-            cache.routed_finite = Some(Rc::new(RoutedFiniteOwner::new(context)?));
-            // Actual table/DownQ8/status capacity is separate from the reserve.
-            // Construct and observe module residency while main weights are empty.
-            cache.reserve_mmq_transient(binding, context, 46_596)?;
-            cache.routed_workspace = Some(Rc::new(RoutedWorkspaceOwner::new(context)?));
-            cache.room(0)?;
-            cache.validate(binding, context)
-        })();
+        let operation = cache.admit_lru_owners(binding, context);
         if let Err(primary) = operation {
             let _ = cache.close();
             return Err(primary);
         }
         cache.lru = Some(index);
         Ok(cache)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn admit_lru_owners(&mut self, binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<()> {
+        // Fixed status and helper module precede indexed/pinned lazy weights.
+        // The existing physical and typed 128 MiB reserve remains separate.
+        self.reserve_mmq_transient(binding, context, 4)?;
+        self.routed_finite = Some(Rc::new(RoutedFiniteOwner::new(context)?));
+        // Actual table/DownQ8/status capacity is separate from the reserve.
+        // Construct and observe module residency while main weights are empty.
+        self.reserve_mmq_transient(binding, context, 46_596)?;
+        self.routed_workspace = Some(Rc::new(RoutedWorkspaceOwner::new(context)?));
+        self.room(0)?;
+        self.validate(binding, context)
     }
     #[cfg(test)]
     pub(crate) fn test_lru_witness(&self) -> (u64, u64, u64) {

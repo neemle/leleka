@@ -76,9 +76,7 @@ impl<'ctx> RetainedDown<'ctx> {
         scalar: &RetainedScalar<'_>,
     ) -> Result<ScaledDown<'ctx>> {
         self.validate(scope, DownSelection::Shared)?;
-        if !Rc::ptr_eq(&scalar.epoch, &scope.epoch) || !std::ptr::eq(scalar.context, scope.context) {
-            return Err(Error::IdentityMismatch);
-        }
+        scalar_in_scope(scalar, scope)?;
         let mut output = scope.allocate(N * 4)?;
         let result = scope
             .context
@@ -155,37 +153,62 @@ impl<'ctx> PackedDown<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if super::super::super::oracle_capture::enabled() {
-            super::super::super::oracle_capture::stage_current(
-                "routed_parts",
-                &download_f32(self.output.buffer()?, K * N)?,
-            )?;
-            super::super::super::oracle_capture::stage_current(
-                "shared_scaled",
-                &download_f32(scaled.output.buffer()?, N)?,
-            )?;
-        }
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if crate::qwen_forward::layer0_mmq_observation::enabled() {
-            crate::qwen_forward::layer0_mmq_observation::packed_shared(
-                &download_f32(self.output.buffer()?, K * N)?,
-                &download_f32(scaled.output.buffer()?, N)?,
-            )?;
-        }
-        let mut output = scope.allocate(N * 4)?;
-        let result = scope
-            .context
-            .moe_combine_f64(self.output.buffer()?, weights, scaled.output.buffer()?, output.buffer_mut()?)
-            .map_err(driver_error)
-            .and_then(|()| download_f32(output.buffer()?, N));
-        scope.record(&result);
-        let cleanup = output.close();
-        let values = result?;
-        cleanup?;
-        Ok(values)
+        combine_routed_shared(scope, &self.output, weights, scaled)
     }
     pub(in super::super) fn close(self) -> Result<()> {
         self.output.close()
     }
+}
+
+fn scalar_in_scope(scalar: &RetainedScalar<'_>, scope: &DownScope<'_>) -> Result<()> {
+    if !Rc::ptr_eq(&scalar.epoch, &scope.epoch) || !std::ptr::eq(scalar.context, scope.context) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn capture_oracle_parts(routed: &TransportBuffer<'_>, scaled: &ScaledDown<'_>) -> Result<()> {
+    if super::super::super::oracle_capture::enabled() {
+        super::super::super::oracle_capture::stage_current("routed_parts", &download_f32(routed.buffer()?, K * N)?)?;
+        super::super::super::oracle_capture::stage_current(
+            "shared_scaled",
+            &download_f32(scaled.output.buffer()?, N)?,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn capture_mmq_observation(routed: &TransportBuffer<'_>, scaled: &ScaledDown<'_>) -> Result<()> {
+    if crate::qwen_forward::layer0_mmq_observation::enabled() {
+        crate::qwen_forward::layer0_mmq_observation::packed_shared(
+            &download_f32(routed.buffer()?, K * N)?,
+            &download_f32(scaled.output.buffer()?, N)?,
+        )?;
+    }
+    Ok(())
+}
+
+/// Shared routed-plus-shared combine of the packed and resident Down owners: test captures, then one combine
+/// into a fresh output whose close error only surfaces after the primary result.
+pub(super) fn combine_routed_shared<'ctx>(
+    scope: &DownScope<'ctx>,
+    routed: &TransportBuffer<'ctx>,
+    weights: &DeviceBuffer<'_>,
+    scaled: &ScaledDown<'_>,
+) -> Result<Box<[f32]>> {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    capture_oracle_parts(routed, scaled)?;
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    capture_mmq_observation(routed, scaled)?;
+    let mut output = scope.allocate(N * 4)?;
+    let result = scope
+        .context
+        .moe_combine_f64(routed.buffer()?, weights, scaled.output.buffer()?, output.buffer_mut()?)
+        .map_err(driver_error)
+        .and_then(|()| download_f32(output.buffer()?, N));
+    scope.record(&result);
+    let cleanup = output.close();
+    result.and_then(|values| cleanup.map(|()| values))
 }

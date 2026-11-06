@@ -74,6 +74,40 @@ pub(in crate::qwen_forward) fn collecting() -> bool {
     COLLECTOR.with(|slot| slot.borrow().is_some())
 }
 
+/// The full finite head of one row: exactly VOCAB words, none non-finite.
+fn head_words(words: impl Iterator<Item = u32>) -> Result<Vec<u32>> {
+    let mut logits = Vec::new();
+    logits.try_reserve_exact(VOCAB).map_err(|_| Error::InputAllocation)?;
+    for word in words {
+        if logits.len() == VOCAB || !f32::from_bits(word).is_finite() {
+            return Err(Error::NonFinite);
+        }
+        logits.push(word);
+    }
+    if logits.len() != VOCAB {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(logits)
+}
+/// The row being completed is the one its head opened, still without a state, and its residual and state fit the cap.
+fn admit_row(
+    row: &RowObservation,
+    (token, position): (TokenId, Position),
+    residual: &[f32],
+    state: &ResetReplaySnapshot,
+) -> Result<()> {
+    if row.token != token
+        || row.position != position
+        || row.state.is_some()
+        || residual.len() != 10240
+        || residual.iter().any(|v| !v.is_finite())
+        || state.retained_bytes().ok_or(Error::InputAllocation)? > ROW_CAP
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+
 pub(in crate::qwen_forward) fn collect_head(
     token: TokenId,
     position: Position,
@@ -87,17 +121,7 @@ pub(in crate::qwen_forward) fn collect_head(
         if c.rows.len() >= c.count {
             return Err(Error::IdentityMismatch);
         }
-        let mut logits = Vec::new();
-        logits.try_reserve_exact(VOCAB).map_err(|_| Error::InputAllocation)?;
-        for word in words {
-            if logits.len() == VOCAB || !f32::from_bits(word).is_finite() {
-                return Err(Error::NonFinite);
-            }
-            logits.push(word);
-        }
-        if logits.len() != VOCAB {
-            return Err(Error::InvalidDimension);
-        }
+        let logits = head_words(words)?;
         c.rows.push(RowObservation {
             token,
             position,
@@ -122,15 +146,7 @@ pub(in crate::qwen_forward) fn collect_row(
             return Ok(());
         };
         let row = c.rows.last_mut().ok_or(Error::IdentityMismatch)?;
-        if row.token != token
-            || row.position != position
-            || row.state.is_some()
-            || residual.len() != 10240
-            || residual.iter().any(|v| !v.is_finite())
-            || state.retained_bytes().ok_or(Error::InputAllocation)? > ROW_CAP
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        admit_row(row, (token, position), residual, &state)?;
         let mut bits = Vec::new();
         bits.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
         bits.extend(residual.iter().map(|v| v.to_bits()));

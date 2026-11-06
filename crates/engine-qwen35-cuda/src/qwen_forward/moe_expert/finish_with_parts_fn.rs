@@ -1,22 +1,18 @@
 //! Moved out of the parent module by STRA-338: fn finish_with_parts, impl ActualSlotPacket, impl ActualDown, fn execute_cuda_cached.
 
 #[allow(unused_imports)]
+use super::moe_down::{RetainedScalar, ScaledDown};
+#[allow(unused_imports)]
 use super::*;
 
-/// Shared expert, router-weighted combine and readback over already computed
-/// routed expert outputs (`parts` is K*N values in router slot order).
-pub(super) fn finish_with_parts(
-    context: &Context<'_>,
+/// Shared scalar gate of the shared expert: the scalar buffer plus the uncached path's owned weight upload.
+fn shared_scalar_buffers<'ctx>(
+    context: &'ctx Context<'_>,
     binding: &ModelBinding,
     weights: &MoeExpertWeights,
     activation: &DeviceBuffer<'_>,
-    route: &RoutedExperts,
-    parts: &[f32],
-    mut cache: Option<&mut MoeWeightCache<'_>>,
-) -> Result<Box<[f32]>> {
-    let shared =
-        expert_mlp(context, binding, weights, MoeExpertSelection::Shared, activation, cache.as_deref_mut(), None)?;
-    let shared_input = upload_f32(context, &shared)?;
+    cache: Option<&mut MoeWeightCache<'_>>,
+) -> Result<(DeviceBuffer<'ctx>, Option<DeviceBuffer<'ctx>>)> {
     let owned_scalar;
     let scalar_weights = match cache {
         Some(cache) => {
@@ -35,15 +31,51 @@ pub(super) fn finish_with_parts(
     if !(0.0..=1.0).contains(&scalar_value[0]) {
         return Err(Error::NonFinite);
     }
-    let mut scaled = context.allocate(N * 4).map_err(driver_error)?;
-    context.moe_shared_scale_f32(&shared_input, &scalar, &mut scaled).map_err(driver_error)?;
-    download_f32(&scaled, N)?;
+    Ok((scalar, owned_scalar))
+}
+fn release_shared_inputs(
+    owned_scalar: Option<DeviceBuffer<'_>>,
+    scalar: DeviceBuffer<'_>,
+    shared_input: DeviceBuffer<'_>,
+) -> Result<()> {
     if let Some(buffer) = owned_scalar {
         buffer.release().map_err(driver_error)?;
     }
     for buffer in [scalar, shared_input] {
         buffer.release().map_err(driver_error)?;
     }
+    Ok(())
+}
+/// The shared expert output scaled by its scalar gate, read back and finite-checked.
+fn scaled_shared<'ctx>(
+    context: &'ctx Context<'_>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    activation: &DeviceBuffer<'_>,
+    mut cache: Option<&mut MoeWeightCache<'_>>,
+) -> Result<DeviceBuffer<'ctx>> {
+    let shared =
+        expert_mlp(context, binding, weights, MoeExpertSelection::Shared, activation, cache.as_deref_mut(), None)?;
+    let shared_input = upload_f32(context, &shared)?;
+    let (scalar, owned_scalar) = shared_scalar_buffers(context, binding, weights, activation, cache)?;
+    let mut scaled = context.allocate(N * 4).map_err(driver_error)?;
+    context.moe_shared_scale_f32(&shared_input, &scalar, &mut scaled).map_err(driver_error)?;
+    download_f32(&scaled, N)?;
+    release_shared_inputs(owned_scalar, scalar, shared_input)?;
+    Ok(scaled)
+}
+/// Shared expert, router-weighted combine and readback over already computed
+/// routed expert outputs (`parts` is K*N values in router slot order).
+pub(super) fn finish_with_parts(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    activation: &DeviceBuffer<'_>,
+    route: &RoutedExperts,
+    parts: &[f32],
+    cache: Option<&mut MoeWeightCache<'_>>,
+) -> Result<Box<[f32]>> {
+    let scaled = scaled_shared(context, binding, weights, activation, cache)?;
     let parts = upload_f32(context, &parts)?;
     let route_values: [f32; K] = std::array::from_fn(|i| route.weights()[i].get());
     let route_weights = upload_f32(context, &route_values)?;
@@ -86,6 +118,91 @@ impl<'ctx> ActualDown<'ctx> {
         Ok(self.output)
     }
 }
+/// Everything one cached execution reads: the validated inputs and its step-local scope.
+struct CachedRun<'a, 'ctx, 'b, 'q> {
+    context: &'ctx Context<'ctx>,
+    binding: &'a ModelBinding,
+    weights: &'a MoeExpertWeights,
+    activation: &'a DeviceBuffer<'b>,
+    route: &'a RoutedExperts,
+    prepared: Option<&'a RoutedGateUpQ8<'q>>,
+    scope: &'a DownScope<'ctx>,
+    origin: &'a Rc<DownOrigin>,
+}
+impl<'ctx> CachedRun<'_, 'ctx, '_, '_> {
+    fn down(
+        &self,
+        selection: MoeExpertSelection,
+        cache: &mut MoeWeightCache<'_>,
+        prepared: Option<&RoutedGateUpQ8<'_>>,
+    ) -> Result<ActualDown<'ctx>> {
+        let (context, binding, weights, activation) = (self.context, self.binding, self.weights, self.activation);
+        cached_mlp_down(context, binding, weights, selection, activation, cache, prepared, self.scope, self.origin)
+    }
+    fn take(&self, down: ActualDown<'ctx>, selection: MoeExpertSelection) -> Result<RetainedDown<'ctx>> {
+        down.take(self.origin, self.binding, self.route.identity(), selection)
+    }
+}
+/// Partial owners of one cached execution; every one is closed explicitly, whatever failed.
+#[derive(Default)]
+struct CachedOwners<'ctx> {
+    parts: Option<PackedDown<'ctx>>,
+    shared: Option<RetainedDown<'ctx>>,
+    scalar: Option<RetainedScalar<'ctx>>,
+    scaled: Option<ScaledDown<'ctx>>,
+    route_weights: Option<TransportBuffer<'ctx>>,
+}
+impl<'ctx> CachedOwners<'ctx> {
+    fn run(&mut self, run: &CachedRun<'_, 'ctx, '_, '_>, cache: &mut MoeWeightCache<'_>) -> Result<Box<[f32]>> {
+        self.pack_routed(run, cache)?;
+        self.scale_shared(run, cache)?;
+        self.combine(run)
+    }
+    fn pack_routed(&mut self, run: &CachedRun<'_, 'ctx, '_, '_>, cache: &mut MoeWeightCache<'_>) -> Result<()> {
+        // Charge the single destination before any cache miss/eviction, so
+        // the existing Context-aware room policy accounts for its lifetime.
+        self.parts = Some(PackedDown::new(run.scope)?);
+        for slot in 0..K {
+            let selection = MoeExpertSelection::Routed { slot };
+            let down = run.down(selection, cache, run.prepared)?;
+            self.parts.as_mut().ok_or(Error::IdentityMismatch)?.pack(run.scope, run.take(down, selection)?)?;
+        }
+        Ok(())
+    }
+    fn scale_shared(&mut self, run: &CachedRun<'_, 'ctx, '_, '_>, cache: &mut MoeWeightCache<'_>) -> Result<()> {
+        let selection = MoeExpertSelection::Shared;
+        self.shared = Some(run.take(run.down(selection, cache, None)?, selection)?);
+        let scalar_weights = cache.shared_scalar(run.binding, run.weights)?;
+        self.scalar = Some(run.scope.shared_scalar(run.activation, scalar_weights)?);
+        self.scaled = Some(
+            self.shared
+                .take()
+                .ok_or(Error::IdentityMismatch)?
+                .scale(run.scope, self.scalar.as_ref().ok_or(Error::IdentityMismatch)?)?,
+        );
+        self.scalar.take().ok_or(Error::IdentityMismatch)?.close()
+    }
+    fn combine(&mut self, run: &CachedRun<'_, 'ctx, '_, '_>) -> Result<Box<[f32]>> {
+        let route_values: [f32; K] = std::array::from_fn(|i| run.route.weights()[i].get());
+        self.route_weights = Some(run.scope.upload(&route_values)?);
+        self.parts.as_ref().ok_or(Error::IdentityMismatch)?.combine(
+            run.scope,
+            self.route_weights.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
+            self.scaled.as_ref().ok_or(Error::IdentityMismatch)?,
+        )
+    }
+    /// Attempts every partial owner explicitly before a primary is selected, in the fixed order shared, scalar,
+    /// weights, parts, scaled; the caller still fences cache use on a transport failure before surfacing the primary.
+    fn close_all(self) -> [Result<()>; 5] {
+        [
+            self.shared.map_or(Ok(()), |owner| owner.close()),
+            self.scalar.map_or(Ok(()), |owner| owner.close()),
+            self.route_weights.map_or(Ok(()), |owner| owner.close()),
+            self.parts.map_or(Ok(()), |owner| owner.close()),
+            self.scaled.map_or(Ok(()), |owner| owner.close()),
+        ]
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_cuda_cached(
     context: &Context<'_>,
@@ -104,65 +221,15 @@ pub(super) fn execute_cuda_cached(
     let origin = Rc::new(DownOrigin { binding: binding.identity(), identity: route.identity() });
     let failed = Rc::new(Cell::new(false));
     let scope = DownScope::new(context, Rc::clone(&failed));
-    let mut parts = None;
-    let mut shared = None;
-    let mut scalar = None;
-    let mut scaled = None;
-    let mut route_weights = None;
-    let result =
-        (|| {
-            // Charge the single destination before any cache miss/eviction, so
-            // the existing Context-aware room policy accounts for its lifetime.
-            parts = Some(PackedDown::new(&scope)?);
-            for slot in 0..K {
-                let selection = MoeExpertSelection::Routed { slot };
-                let down = cached_mlp_down(
-                    context, binding, weights, selection, activation, cache, prepared, &scope, &origin,
-                )?;
-                parts
-                    .as_mut()
-                    .ok_or(Error::IdentityMismatch)?
-                    .pack(&scope, down.take(&origin, binding, route.identity(), selection)?)?;
-            }
-            let selection = MoeExpertSelection::Shared;
-            shared =
-                Some(
-                    cached_mlp_down(context, binding, weights, selection, activation, cache, None, &scope, &origin)?
-                        .take(&origin, binding, route.identity(), selection)?,
-                );
-            let scalar_weights = cache.shared_scalar(binding, weights)?;
-            scalar = Some(scope.shared_scalar(activation, scalar_weights)?);
-            scaled = Some(
-                shared
-                    .take()
-                    .ok_or(Error::IdentityMismatch)?
-                    .scale(&scope, scalar.as_ref().ok_or(Error::IdentityMismatch)?)?,
-            );
-            scalar.take().ok_or(Error::IdentityMismatch)?.close()?;
-            let route_values: [f32; K] = std::array::from_fn(|i| route.weights()[i].get());
-            route_weights = Some(scope.upload(&route_values)?);
-            parts.as_ref().ok_or(Error::IdentityMismatch)?.combine(
-                &scope,
-                route_weights.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                scaled.as_ref().ok_or(Error::IdentityMismatch)?,
-            )
-        })();
+    let run = CachedRun { context, binding, weights, activation, route, prepared, scope: &scope, origin: &origin };
+    let mut owners = CachedOwners::default();
+    let result = owners.run(&run, cache);
     scope.record(&result);
-    // Attempt every partial owner explicitly before selecting a primary.
-    let shared_close = shared.map_or(Ok(()), |owner| owner.close());
-    let scalar_close = scalar.map_or(Ok(()), |owner| owner.close());
-    let weights_close = route_weights.map_or(Ok(()), |owner| owner.close());
-    let parts_close = parts.map_or(Ok(()), |owner| owner.close());
-    let scaled_close = scaled.map_or(Ok(()), |owner| owner.close());
-    // Preserve the primary numeric error while fencing future cache use.
+    let closes = owners.close_all();
     if failed.get() {
         cache.note_transport_failure();
     }
     let values = result?;
-    shared_close?;
-    scalar_close?;
-    weights_close?;
-    parts_close?;
-    scaled_close?;
+    closes.into_iter().collect::<Result<()>>()?;
     Ok(values)
 }
