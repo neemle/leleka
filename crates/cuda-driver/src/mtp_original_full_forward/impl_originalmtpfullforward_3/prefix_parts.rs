@@ -212,7 +212,33 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         ])
     }
 
-    pub(super) fn prefix_native_embedding(
+    /// The native gather plan (mapped embedding) or the device row lookup commands.
+    pub(super) fn prefix_embeddings(
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        retained: &OriginalMtpRetainedPrefix<'ctx>,
+        cmds: &mut Vec<ScalarCommand>,
+        embedding: Option<OriginalMtpEmbedding<'_, 'ctx>>,
+        (a, t): (&PrefixAddrs, usize),
+    ) -> Result<Option<OriginalMtpNativeGather<'ctx>>> {
+        let native_embedding = Self::prefix_native_embedding(scalar, retained, t)?;
+        if let Some(embedding) = embedding {
+            Self::prefix_embedding_lookup(cmds, embedding, a, t)?;
+        }
+        Ok(native_embedding)
+    }
+
+    /// The hidden branch, the residual mix with the GR block and their finite guards.
+    pub(super) fn prefix_mix_inputs(
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        cmds: &mut Vec<ScalarCommand>,
+        (a, wh): (&PrefixAddrs, &[BufferHandle; 11]),
+        (q, t, policy): (u64, usize, &OriginalMtpScalarPolicy),
+    ) -> Result<()> {
+        Self::prefix_hidden_branch(scalar, cmds, a, wh, (q, t))?;
+        Self::prefix_mix_and_gr(scalar, cmds, a, wh, (t, policy))
+    }
+
+    fn prefix_native_embedding(
         scalar: &OriginalMtpScalarPrefill<'ctx>,
         retained: &OriginalMtpRetainedPrefix<'ctx>,
         t: usize,

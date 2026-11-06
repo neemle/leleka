@@ -140,10 +140,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             scratch: None,
             records: None,
             status: None,
-            layout: match exact {
-                Some(e) => e.layout.scalar(),
-                None => Scratch::new(max_t)?,
-            },
+            layout: Self::layout_for(exact, max_t)?,
             original_layout: exact.map(|e| e.layout.clone()),
             shared_limit: 0,
             plain_tile: 0,
@@ -158,6 +155,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             graph_metadata_bytes: 0,
             has_pending: false,
         })
+    }
+
+    fn layout_for(exact: Option<&OriginalLayoutSetup<'ctx>>, max_t: usize) -> Result<Scratch> {
+        match exact {
+            Some(e) => Ok(e.layout.scalar()),
+            None => Scratch::new(max_t),
+        }
     }
 
     fn init_device(&mut self, c: &'ctx Context<'ctx>, exact: Option<&OriginalLayoutSetup<'ctx>>) -> Result<()> {

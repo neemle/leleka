@@ -19,13 +19,7 @@ impl FullGeometry {
         max_t: usize,
         (coupled, original): (bool, bool),
     ) -> Result<Self> {
-        weights.validate_context(c)?;
-        if !(1..=8).contains(&max_t) {
-            return Err(Error::InvalidQwenShape);
-        }
-        if symbols::ASSETS.iter().any(|(p, _)| p.windows(8).any(|w| w == b"UNSEALED")) {
-            return Err(Error::UnsupportedQwenOperation);
-        }
+        Self::check_inputs(c, weights, max_t)?;
         let layout = TailLayout::new(weights.vocab, max_t, coupled)?;
         let original_layout = if original { Some(physical_layout::Layout::new(max_t)?) } else { None };
         let sizes = physical_layout::Layout::extra_sizes(weights.vocab, max_t, coupled)?;
@@ -35,6 +29,22 @@ impl FullGeometry {
         };
         Self::admit_charge(c, own_bytes)?;
         Ok(Self { layout, original_layout, sizes })
+    }
+
+    /// Context, shape and sealed-asset checks before any layout exists.
+    fn check_inputs<'ctx>(
+        c: &'ctx Context<'ctx>,
+        weights: &OriginalMtpRetainedFullWeights<'ctx>,
+        max_t: usize,
+    ) -> Result<()> {
+        weights.validate_context(c)?;
+        if !(1..=8).contains(&max_t) {
+            return Err(Error::InvalidQwenShape);
+        }
+        if symbols::ASSETS.iter().any(|(p, _)| p.windows(8).any(|w| w == b"UNSEALED")) {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        Ok(())
     }
 
     /// The owner's bytes plus the reserve must fit the context budget and the physical free memory.
