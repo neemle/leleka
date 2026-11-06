@@ -27,12 +27,12 @@ use leleka_runtime_client::{
     convert::{config_to_proto, descriptor_to_proto},
     proto,
 };
-use strata_control::{
-    reasoning_budget::Utf8Stream,
-    tokenizer::Tokenizer,
-    wire::{self, Event, Finish, Generate},
-};
+use strata_control::{reasoning_budget::Utf8Stream, tokenizer::Tokenizer, wire::Generate};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
+
+#[path = "fake_runtime/pump.rs"]
+mod pump;
+use pump::{Active, Pump, exit_with_the_engine};
 
 pub fn descriptor() -> api::ModelDescriptor {
     api::ModelDescriptor {
@@ -41,10 +41,6 @@ pub fn descriptor() -> api::ModelDescriptor {
         artifact_digest: format!("sha256:{}", "c".repeat(64)),
         weight_format: "fixture:stdio".into(),
     }
-}
-
-struct Active {
-    id: String,
 }
 
 struct StdioTokenBackend {
@@ -63,6 +59,65 @@ fn failure(code: api::ErrorCode, message: &str) -> api::BackendError {
         code,
         message: message.to_owned(),
         retryable: false,
+    }
+}
+
+impl StdioTokenBackend {
+    /// Spawns the stdio engine and waits for its `READY` line.
+    fn spawn_ready_engine(
+        &self,
+    ) -> Result<(Child, ChildStdin, BufReader<std::process::ChildStdout>), api::BackendError> {
+        let mut child = Command::new(&self.exe)
+            .arg("--serve")
+            .args(&self.args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| failure(api::ErrorCode::BackendUnavailable, &e.to_string()))?;
+        let stdin = child.stdin.take().expect("piped stdin");
+        let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
+        loop {
+            let mut line = String::new();
+            if stdout.read_line(&mut line).unwrap_or(0) == 0 {
+                return Err(failure(
+                    api::ErrorCode::BackendUnavailable,
+                    "engine exited before READY",
+                ));
+            }
+            if line.starts_with("READY") {
+                break;
+            }
+        }
+        Ok((child, stdin, stdout))
+    }
+
+    /// Marks the one generation slot busy for `request_id`.
+    fn reserve(&self, request_id: &str) -> Result<(), api::BackendError> {
+        let mut active = self.active.lock().unwrap();
+        if active.is_some() {
+            return Err(failure(api::ErrorCode::ResourceExhausted, "busy"));
+        }
+        *active = Some(Active {
+            id: request_id.to_string(),
+        });
+        Ok(())
+    }
+
+    /// The `GEN` line of a request.
+    fn generate_line(&self, request: &api::GenerationRequest) -> Result<String, api::BackendError> {
+        let ids = self
+            .tokenizer
+            .encode(&request.prompt, true)
+            .map_err(|e| failure(api::ErrorCode::InvalidRequest, &e.to_string()))?;
+        let generate = Generate {
+            token_ids: ids,
+            max_new: request.max_output_tokens,
+            ..Default::default()
+        };
+        generate
+            .line()
+            .map_err(|e| failure(api::ErrorCode::InvalidRequest, e))
     }
 }
 
@@ -104,41 +159,9 @@ impl api::Backend for StdioTokenBackend {
                 "unsupported model",
             ));
         }
-        let mut child = Command::new(&self.exe)
-            .arg("--serve")
-            .args(&self.args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(|e| failure(api::ErrorCode::BackendUnavailable, &e.to_string()))?;
-        let stdin = child.stdin.take().expect("piped stdin");
-        let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
-        loop {
-            let mut line = String::new();
-            if stdout.read_line(&mut line).unwrap_or(0) == 0 {
-                return Err(failure(
-                    api::ErrorCode::BackendUnavailable,
-                    "engine exited before READY",
-                ));
-            }
-            if line.starts_with("READY") {
-                break;
-            }
-        }
-        // The stand-in for leleka-inference *is* its engine: when the engine process dies, so does the
-        // fake runtime, as the real one would take its engine down with it.
+        let (child, stdin, stdout) = self.spawn_ready_engine()?;
         let child = Arc::new(Mutex::new(child));
-        let watched = Arc::clone(&child);
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(Duration::from_millis(50));
-                if let Ok(Some(status)) = watched.lock().unwrap().try_wait() {
-                    eprintln!("fake_runtime: the engine exited ({status}); exiting");
-                    std::process::exit(2);
-                }
-            }
-        });
+        exit_with_the_engine(Arc::clone(&child));
         self.child = Some(child);
         self.stdin = Some(Arc::new(Mutex::new(stdin)));
         self.lines = Some(Arc::new(Mutex::new(stdout)));
@@ -160,27 +183,8 @@ impl api::Backend for StdioTokenBackend {
         let (Some(stdin), Some(lines)) = (self.stdin.clone(), self.lines.clone()) else {
             return Err(failure(api::ErrorCode::BackendUnavailable, "not loaded"));
         };
-        {
-            let mut active = self.active.lock().unwrap();
-            if active.is_some() {
-                return Err(failure(api::ErrorCode::ResourceExhausted, "busy"));
-            }
-            *active = Some(Active {
-                id: request.request_id.clone(),
-            });
-        }
-        let ids = self
-            .tokenizer
-            .encode(&request.prompt, true)
-            .map_err(|e| failure(api::ErrorCode::InvalidRequest, &e.to_string()))?;
-        let generate = Generate {
-            token_ids: ids,
-            max_new: request.max_output_tokens,
-            ..Default::default()
-        };
-        let line = generate
-            .line()
-            .map_err(|e| failure(api::ErrorCode::InvalidRequest, e))?;
+        self.reserve(&request.request_id)?;
+        let line = self.generate_line(&request)?;
         {
             let mut pipe = stdin.lock().unwrap();
             pipe.write_all(line.as_bytes())
@@ -188,63 +192,13 @@ impl api::Backend for StdioTokenBackend {
                 .map_err(|e| failure(api::ErrorCode::BackendUnavailable, &e.to_string()))?;
         }
         let (sink, stream) = api::GenerationSink::channel();
-        let tokenizer = Arc::clone(&self.tokenizer);
-        let active = Arc::clone(&self.active);
-        std::thread::spawn(move || {
-            let stops = ["<|im_end|>", "<|endoftext|>"].map(|s| tokenizer.special_id(s));
-            let mut utf8 = Utf8Stream::default();
-            let mut reader = lines.lock().unwrap();
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                    *active.lock().unwrap() = None;
-                    return; // the engine died: no terminal event
-                }
-                match wire::parse_line(&line) {
-                    Ok(Some(Event::Token(id))) => {
-                        if stops.contains(&Some(id)) {
-                            continue; // the Rust engine never reports its stop token
-                        }
-                        let bytes = tokenizer.decode_bytes(&[id]).unwrap_or_default();
-                        let text = utf8.push(&bytes);
-                        if !text.is_empty()
-                            && sink.emit(api::GenerationEvent::TextDelta { text }).is_err()
-                        {
-                            *active.lock().unwrap() = None;
-                            return;
-                        }
-                    }
-                    Ok(Some(Event::Done(done))) => {
-                        let tail = utf8.push(&[]);
-                        if !tail.is_empty() {
-                            let _ = sink.emit(api::GenerationEvent::TextDelta { text: tail });
-                        }
-                        *active.lock().unwrap() = None;
-                        let usage = api::Usage {
-                            input_tokens: done.prompt_tokens,
-                            output_tokens: done.generated,
-                            reused_input_tokens: done.reused.unwrap_or(0),
-                        };
-                        let _ = match done.finish {
-                            Finish::Stop => sink.complete(api::FinishReason::Stop, usage),
-                            Finish::Length => sink.complete(api::FinishReason::Length, usage),
-                            Finish::Cancel => sink.cancel(),
-                        };
-                        return;
-                    }
-                    Ok(Some(Event::Error(message))) => {
-                        *active.lock().unwrap() = None;
-                        let _ = sink.fail(api::ErrorCode::Internal, message, false);
-                        return;
-                    }
-                    Ok(Some(Event::PromptProgress { .. }) | None) => {}
-                    Err(_) => {
-                        *active.lock().unwrap() = None;
-                        return;
-                    }
-                }
-            }
-        });
+        let pump = Pump {
+            tokenizer: Arc::clone(&self.tokenizer),
+            active: Arc::clone(&self.active),
+            sink,
+            utf8: Utf8Stream::default(),
+        };
+        std::thread::spawn(move || pump.run(lines));
         Ok(stream)
     }
 
@@ -284,46 +238,19 @@ fn argument(args: &[String], name: &str) -> Option<String> {
         .and_then(|i| args.get(i + 1).cloned())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let listen = argument(&args, "--listen").unwrap_or_else(|| "127.0.0.1:0".into());
-    let token_env = argument(&args, "--token-env").ok_or("--token-env is required")?;
-    let token = std::env::var(&token_env)?;
-    let exe = argument(&args, "--engine").ok_or("--engine is required")?;
-    let tokenizer_dir = argument(&args, "--tokenizer").ok_or("--tokenizer is required")?;
-    let engine_args: Vec<String> = args
-        .iter()
+fn engine_arguments(args: &[String]) -> Vec<String> {
+    args.iter()
         .enumerate()
         .filter(|(i, a)| a.as_str() == "--engine-arg" && *i + 1 < args.len())
         .map(|(i, _)| args[i + 1].clone())
-        .collect();
-    let tokenizer = Arc::new(Tokenizer::from_assets(std::path::Path::new(
-        &tokenizer_dir,
-    ))?);
-    let backend = StdioTokenBackend {
-        exe,
-        args: engine_args,
-        tokenizer,
-        child: None,
-        stdin: None,
-        lines: None,
-        ready: false,
-        active: Arc::new(Mutex::new(None)),
-    };
-    let server =
-        RuntimeServer::new(Box::new(backend), token.clone()).map_err(|e| e.message().to_owned())?;
-    let listener = tokio::net::TcpListener::bind(&listen).await?;
-    let address = listener.local_addr()?;
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let serving = tokio::spawn(async move {
-        let _ = server
-            .serve(listener, async {
-                let _ = stopped.await;
-            })
-            .await;
-    });
-    // What `leleka-cli load` does: one Load RPC for the current epoch.
+        .collect()
+}
+
+/// What `leleka-cli load` does: one Load RPC for the current epoch, then wait for readiness.
+async fn load_the_model(
+    address: std::net::SocketAddr,
+    token: String,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut client = RuntimeClient::connect(address, token).await?;
     let epoch = client.snapshot().await?.epoch;
     client
@@ -342,6 +269,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     while !client.snapshot().await?.model_ready {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    Ok(())
+}
+
+type Failure = Box<dyn std::error::Error>;
+
+/// The backend and the `--listen` / token settings the command line asks for.
+fn backend_from_args(args: &[String]) -> Result<(StdioTokenBackend, String, String), Failure> {
+    let listen = argument(args, "--listen").unwrap_or_else(|| "127.0.0.1:0".into());
+    let token_env = argument(args, "--token-env").ok_or("--token-env is required")?;
+    let token = std::env::var(&token_env)?;
+    let exe = argument(args, "--engine").ok_or("--engine is required")?;
+    let tokenizer_dir = argument(args, "--tokenizer").ok_or("--tokenizer is required")?;
+    let engine_args = engine_arguments(args);
+    let tokenizer = Arc::new(Tokenizer::from_assets(std::path::Path::new(
+        &tokenizer_dir,
+    ))?);
+    let backend = StdioTokenBackend {
+        exe,
+        args: engine_args,
+        tokenizer,
+        child: None,
+        stdin: None,
+        lines: None,
+        ready: false,
+        active: Arc::new(Mutex::new(None)),
+    };
+    Ok((backend, listen, token))
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Failure> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (backend, listen, token) = backend_from_args(&args)?;
+    let server =
+        RuntimeServer::new(Box::new(backend), token.clone()).map_err(|e| e.message().to_owned())?;
+    let listener = tokio::net::TcpListener::bind(&listen).await?;
+    let address = listener.local_addr()?;
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(async move {
+        let _ = server
+            .serve(listener, async {
+                let _ = stopped.await;
+            })
+            .await;
+    });
+    load_the_model(address, token).await?;
     println!("LISTENING {address}");
     std::io::stdout().flush()?;
     // Serve until the parent closes our stdin or kills us.

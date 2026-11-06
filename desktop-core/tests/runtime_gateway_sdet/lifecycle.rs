@@ -41,7 +41,12 @@ async fn completed_unload_duplicate_returns_retained_outcome_without_reexecution
     }
     let f = Fixture::new(&[Behavior::Complete]).await;
     let loaded = f.native("native0").await;
-    let command = json!({"model":"native0","operation_id":uuid::Uuid::new_v4().to_string(),"epoch":loaded["epoch"],"handle":"literal-native-handle"});
+    let command = json!({
+        "model": "native0",
+        "operation_id": uuid::Uuid::new_v4().to_string(),
+        "epoch": loaded["epoch"],
+        "handle": "literal-native-handle",
+    });
     assert_eq!(f.post("/runtime/unload", command.clone()).await.0, 200);
     assert_eq!(f.outcome(&command).await["state"], 2);
     assert_eq!(f.get("/v1/models", true).await.1["data"], json!([]));

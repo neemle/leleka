@@ -32,23 +32,8 @@ pub(super) fn tokenizer(name: &str) -> Arc<Tokenizer> {
     let root = std::env::temp_dir().join(format!("api-over-runtime-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let mut vocabulary = serde_json::Map::new();
-    for (id, ch) in strata_control::tokenizer::byte_alphabet()
-        .0
-        .iter()
-        .enumerate()
-    {
-        vocabulary.insert(ch.to_string(), json!(id));
-    }
-    for (offset, token) in SPECIALS.iter().enumerate() {
-        vocabulary.insert((*token).into(), json!(256 + offset));
-    }
+    write_byte_vocabulary(&root);
     let total = 256 + SPECIALS.len();
-    std::fs::write(
-        root.join("vocab.json"),
-        serde_json::to_vec(&vocabulary).unwrap(),
-    )
-    .unwrap();
     std::fs::write(root.join("merges.txt"), "").unwrap();
     let mut types = vec![1u8; total];
     types[256..].fill(3);
@@ -68,6 +53,25 @@ pub(super) fn tokenizer(name: &str) -> Arc<Tokenizer> {
     )
     .unwrap();
     Arc::new(Tokenizer::from_assets(&root).unwrap())
+}
+
+fn write_byte_vocabulary(root: &std::path::Path) {
+    let mut vocabulary = serde_json::Map::new();
+    for (id, ch) in strata_control::tokenizer::byte_alphabet()
+        .0
+        .iter()
+        .enumerate()
+    {
+        vocabulary.insert(ch.to_string(), json!(id));
+    }
+    for (offset, token) in SPECIALS.iter().enumerate() {
+        vocabulary.insert((*token).into(), json!(256 + offset));
+    }
+    std::fs::write(
+        root.join("vocab.json"),
+        serde_json::to_vec(&vocabulary).unwrap(),
+    )
+    .unwrap();
 }
 
 pub(super) fn leleka_tokenizer_pattern() -> &'static str {
@@ -161,60 +165,21 @@ impl Stack {
     pub(super) async fn start(name: &str, address: SocketAddr) -> Self {
         let tokenizer = tokenizer(name);
         let prefix_view = Arc::new(strata_control::prefix_view::PrefixView::default());
-        let config = BackendWorkerConfig {
-            tokenizer: tokenizer.clone(),
-            model: ScriptedEngine::fixture_descriptor(),
-            runtime: runtime_config(),
-            max_context: 262_144,
-            max_output_tokens: 4096,
-            generation_timeout: None,
-            stall_timeout: None,
-            attach_retry: Duration::from_millis(50),
-            health_interval: Duration::from_millis(50),
-            cancel_drain_timeout: Duration::from_secs(5),
-            prefix_view: Some(prefix_view.clone()),
-            memory_view: None,
-        };
-        let backend = leleka_runtime_client::backend::GrpcBackend::new(
-            tokio::runtime::Handle::current(),
-            address,
-            TOKEN.into(),
-        );
+        let config = worker_config(tokenizer.clone(), prefix_view.clone());
         let status = Arc::new(RwLock::new(WorkerStatus::default()));
         let (stop, stop_rx) = watch::channel(false);
         let (requests, requests_rx) = mpsc::channel(8);
         let (control, control_rx) = mpsc::channel(8);
         let worker = tokio::spawn(run_backend_worker(
-            Box::new(backend),
+            Box::new(grpc_backend(address)),
             config,
             status.clone(),
             stop_rx,
             requests_rx,
             control_rx,
         ));
-        let state = AppState {
-            engine: EngineLink {
-                worker: status.clone(),
-                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
-                control: Some(control),
-                ..Default::default()
-            },
-            model: ModelView {
-                name: Some("fixture".into()),
-                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                    tokenizer.clone(),
-                ))),
-                prefix_cache: prefix_view,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let app = router(state);
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
+        let state = app_state(&status, requests, control, tokenizer, prefix_view);
+        let (base, server) = serve_router(state).await;
         Self {
             base,
             client: reqwest::Client::new(),
@@ -252,6 +217,80 @@ impl Stack {
         let _ = tokio::time::timeout(Duration::from_secs(10), self.worker).await;
         self.server.abort();
     }
+}
+
+fn worker_config(
+    tokenizer: Arc<Tokenizer>,
+    prefix_view: Arc<strata_control::prefix_view::PrefixView>,
+) -> BackendWorkerConfig {
+    BackendWorkerConfig {
+        tokenizer,
+        model: ScriptedEngine::fixture_descriptor(),
+        runtime: runtime_config(),
+        max_context: 262_144,
+        max_output_tokens: 4096,
+        generation_timeout: None,
+        stall_timeout: None,
+        attach_retry: Duration::from_millis(50),
+        health_interval: Duration::from_millis(50),
+        cancel_drain_timeout: Duration::from_secs(5),
+        prefix_view: Some(prefix_view),
+        memory_view: None,
+    }
+}
+
+fn app_state(
+    status: &Arc<RwLock<WorkerStatus>>,
+    requests: mpsc::Sender<strata_control::worker::GenerationCommand>,
+    control: mpsc::Sender<strata_control::worker::Control>,
+    tokenizer: Arc<Tokenizer>,
+    prefix_view: Arc<strata_control::prefix_view::PrefixView>,
+) -> AppState {
+    AppState {
+        engine: EngineLink {
+            worker: status.clone(),
+            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            control: Some(control),
+            ..Default::default()
+        },
+        model: ModelView {
+            name: Some("fixture".into()),
+            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                tokenizer,
+            ))),
+            prefix_cache: prefix_view,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn grpc_backend(address: SocketAddr) -> leleka_runtime_client::backend::GrpcBackend {
+    leleka_runtime_client::backend::GrpcBackend::new(
+        tokio::runtime::Handle::current(),
+        address,
+        TOKEN.into(),
+    )
+}
+
+/// The HTTP router over `state` on a free loopback port: its base URL and server task.
+async fn serve_router(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state);
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (base, server)
+}
+
+/// A loaded runtime and a stack attached to it that has reached `Ready`.
+pub(super) async fn ready(name: &str) -> (Runtime, Stack) {
+    let runtime = Runtime::start(None).await;
+    runtime.operator_loads_the_model().await;
+    let stack = Stack::start(name, runtime.address).await;
+    stack.wait_state(WorkerState::Ready).await;
+    (runtime, stack)
 }
 
 pub(super) fn sse_events(body: &str) -> Vec<Value> {
