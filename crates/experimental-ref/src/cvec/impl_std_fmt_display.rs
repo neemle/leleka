@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl std_fmt_Display, impl std_error_Error, impl GgufTensor, impl Cursor, fn read_value, fn parse_gguf ....
+//! Moved out of the parent module by STRA-338: impl std_fmt_Display, impl std_error_Error, impl GgufTensor, impl
+//! Cursor, fn read_value, fn parse_gguf ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -25,8 +25,10 @@ fn plan_matches_the_documented_modes() {
     // forced fully resident
     assert_eq!(kv_plan(&S, 262_144, -1, 20_480, sw).mode, StreamMode::Resident);
     // A/B switches
-    assert_eq!(kv_plan(&S, 262_144, 256, 20_480, PlanSwitches { ring_off: true, main_off: false }).mode, StreamMode::Resident);
-    assert_eq!(kv_plan(&S, 262_144, 0, 20_480, PlanSwitches { ring_off: false, main_off: true }).mode, StreamMode::Resident);
+    let ring_off = PlanSwitches { ring_off: true, main_off: false };
+    assert_eq!(kv_plan(&S, 262_144, 256, 20_480, ring_off).mode, StreamMode::Resident);
+    let main_off = PlanSwitches { ring_off: false, main_off: true };
+    assert_eq!(kv_plan(&S, 262_144, 0, 20_480, main_off).mode, StreamMode::Resident);
 }
 
 #[test]

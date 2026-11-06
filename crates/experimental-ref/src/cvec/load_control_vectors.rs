@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn load_control_vectors, fn check_tables, fn sigmoid, fn warp_xor_sum, fn apply.
+//! Moved out of the parent module by STRA-338: fn load_control_vectors, fn check_tables, fn sigmoid, fn warp_xor_sum,
+//! fn apply.
 
 #[allow(unused_imports)]
 use super::*;

@@ -138,6 +138,12 @@ fn lookup<'m>(m: &'m Model) -> impl Fn(u32, &str) -> Option<SourceTensor<'m>> + 
     }
 }
 
+fn with_byte(good: &[u8], at: usize, value: u8) -> Vec<u8> {
+    let mut bad = good.to_vec();
+    bad[at] = value;
+    bad
+}
+
 #[test]
 fn artifact_round_trip_and_each_admission_failure() {
     let m = small_model();
@@ -148,21 +154,12 @@ fn artifact_round_trip_and_each_admission_failure() {
     assert!(routing.layer(5).is_none());
 
     let err = |bytes: &[u8]| parse_artifact(bytes, &m.g, &lookup(&m)).unwrap_err();
-    let mut bad = good.clone();
-    bad[0] = b'X';
-    assert_eq!(err(&bad), KeylessError::Header);
-    let mut bad = good.clone();
-    bad[8] = 2; // version
-    assert_eq!(err(&bad), KeylessError::Header);
-    let mut bad = good.clone();
-    bad[12] = 3; // layers
-    assert_eq!(err(&bad), KeylessError::Header);
-    let mut bad = good.clone();
-    bad[20] = 128; // head_dim
-    assert_eq!(err(&bad), KeylessError::Header);
-    let mut bad = good.clone();
-    bad[24] = 5; // first layer id is not a QSA layer
-    assert_eq!(err(&bad), KeylessError::InvalidLayer(5));
+    assert_eq!(err(&with_byte(&good, 0, b'X')), KeylessError::Header);
+    assert_eq!(err(&with_byte(&good, 8, 2)), KeylessError::Header); // version
+    assert_eq!(err(&with_byte(&good, 12, 3)), KeylessError::Header); // layers
+    assert_eq!(err(&with_byte(&good, 20, 128)), KeylessError::Header); // head_dim
+    // first layer id is not a QSA layer
+    assert_eq!(err(&with_byte(&good, 24, 5)), KeylessError::InvalidLayer(5));
     assert_eq!(err(&good[..good.len() - 1]), KeylessError::Truncated);
     let mut bad = good.clone();
     bad.push(0);
@@ -172,26 +169,36 @@ fn artifact_round_trip_and_each_admission_failure() {
     let at = 24 + 4 + 3 * 20 + 16;
     bad[at..at + 4].copy_from_slice(&f32::NAN.to_le_bytes());
     assert_eq!(err(&bad), KeylessError::NonFinite(3));
+    assert_source_mismatches(&m, &good);
+    assert_duplicate_layer_refused(&m, &good);
+}
+
+fn assert_source_mismatches(m: &Model, good: &[u8]) {
     // a different source tensor: fingerprint
     let mut other = small_model();
     other.tensors[0].4[3] ^= 0xFF;
     assert_eq!(
-        parse_artifact(&good, &m.g, &lookup(&other)).unwrap_err(),
+        parse_artifact(good, &m.g, &lookup(&other)).unwrap_err(),
         KeylessError::Fingerprint { layer: 3, role: "q" }
     );
     // a different encoding
     let mut other = small_model();
     other.tensors[1].2 = 14;
     assert_eq!(
-        parse_artifact(&good, &m.g, &lookup(&other)).unwrap_err(),
+        parse_artifact(good, &m.g, &lookup(&other)).unwrap_err(),
         KeylessError::SourceMismatch { layer: 3, role: "k" }
     );
-    // duplicate layer
-    let mut dup = good.clone();
+}
+
+fn assert_duplicate_layer_refused(m: &Model, good: &[u8]) {
+    let mut dup = good.to_vec();
     let layer_len = 4 + 60 + m.g.n_head as usize * DIM * DIM * 4;
     let first = dup[24..24 + 4].to_vec();
     dup[24 + layer_len..24 + layer_len + 4].copy_from_slice(&first);
-    assert_eq!(err(&dup), KeylessError::InvalidLayer(3));
+    assert_eq!(
+        parse_artifact(&dup, &m.g, &lookup(m)).unwrap_err(),
+        KeylessError::InvalidLayer(3)
+    );
 }
 
 #[test]

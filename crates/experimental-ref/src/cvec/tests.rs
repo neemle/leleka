@@ -3,43 +3,50 @@
 use super::*;
 
 // ---- a tiny GGUF writer for the tests (v3, F32 tensors)
-fn gguf(arch: &str, hint: Option<&str>, tensors: &[(&str, Vec<f32>)]) -> Vec<u8> {
-    let mut b = Vec::new();
-    let s = |b: &mut Vec<u8>, t: &str| {
-        b.extend_from_slice(&(t.len() as u64).to_le_bytes());
-        b.extend_from_slice(t.as_bytes());
-    };
+fn put_str(b: &mut Vec<u8>, t: &str) {
+    b.extend_from_slice(&(t.len() as u64).to_le_bytes());
+    b.extend_from_slice(t.as_bytes());
+}
+
+fn pad32(b: &mut Vec<u8>) {
+    while !b.len().is_multiple_of(32) {
+        b.push(0);
+    }
+}
+
+fn gguf_header(b: &mut Vec<u8>, arch: &str, hint: Option<&str>, n_tensors: usize) {
     b.extend_from_slice(&0x4655_4747u32.to_le_bytes());
     b.extend_from_slice(&3u32.to_le_bytes());
-    b.extend_from_slice(&(tensors.len() as u64).to_le_bytes());
+    b.extend_from_slice(&(n_tensors as u64).to_le_bytes());
     b.extend_from_slice(&(1 + u64::from(hint.is_some())).to_le_bytes());
-    s(&mut b, "general.architecture");
+    put_str(b, "general.architecture");
     b.extend_from_slice(&8u32.to_le_bytes());
-    s(&mut b, arch);
+    put_str(b, arch);
     if let Some(h) = hint {
-        s(&mut b, "controlvector.model_hint");
+        put_str(b, "controlvector.model_hint");
         b.extend_from_slice(&8u32.to_le_bytes());
-        s(&mut b, h);
+        put_str(b, h);
     }
+}
+
+fn gguf(arch: &str, hint: Option<&str>, tensors: &[(&str, Vec<f32>)]) -> Vec<u8> {
+    let mut b = Vec::new();
+    gguf_header(&mut b, arch, hint, tensors.len());
     let mut off = 0u64;
     for (name, v) in tensors {
-        s(&mut b, name);
+        put_str(&mut b, name);
         b.extend_from_slice(&1u32.to_le_bytes());
         b.extend_from_slice(&(v.len() as u64).to_le_bytes());
         b.extend_from_slice(&0u32.to_le_bytes());
         b.extend_from_slice(&off.to_le_bytes());
         off += (v.len() * 4).div_ceil(32) as u64 * 32;
     }
-    while b.len() % 32 != 0 {
-        b.push(0);
-    }
+    pad32(&mut b);
     for (_, v) in tensors {
         for x in v {
             b.extend_from_slice(&x.to_le_bytes());
         }
-        while b.len() % 32 != 0 {
-            b.push(0);
-        }
+        pad32(&mut b);
     }
     b
 }
@@ -51,12 +58,18 @@ fn vec_of(n: usize, seed: f32) -> Vec<f32> {
 #[test]
 fn parses_and_ignores_layer_zero_and_past_the_model() {
     let n = 8;
-    let bytes = gguf("controlvector", Some("qwen4exp"), &[("direction.0", vec_of(n, 0.0)), ("direction.2", vec_of(n, 2.0)), ("direction.9", vec_of(n, 9.0))]);
+    let tensors = [
+        ("direction.0", vec_of(n, 0.0)),
+        ("direction.2", vec_of(n, 2.0)),
+        ("direction.9", vec_of(n, 9.0)),
+    ];
+    let bytes = gguf("controlvector", Some("qwen4exp"), &tensors);
     let f = parse_gguf(&bytes).unwrap();
     assert_eq!(f.architecture.as_deref(), Some("controlvector"));
     assert_eq!(f.model_hint.as_deref(), Some("qwen4exp"));
     assert_eq!(f.tensors.len(), 3);
-    let t = load_control_vectors(&[("a.gguf".into(), bytes, 1.5)], 4, n as i64, 2, &CvecOptions::default()).unwrap();
+    let files = [("a.gguf".into(), bytes, 1.5)];
+    let t = load_control_vectors(&files, 4, n as i64, 2, &CvecOptions::default()).unwrap();
     assert_eq!(t.summary, "add:1-3");
     assert!(t.covers(2) && !t.covers(1) && !t.covers(3) && !t.covers(0));
     let want = 1.5 * vec_of(n, 2.0)[3];
@@ -97,11 +110,16 @@ fn single_layer_direction_steers_every_layer() {
 fn rejections() {
     let n = 8;
     let ok = gguf("controlvector", None, &[("direction.1", vec_of(n, 1.0))]);
-    let load = |bytes: Vec<u8>, o: CvecOptions| load_control_vectors(&[("f".into(), bytes, 1.0)], 4, n as i64, 2, &o);
+    let load = |bytes: Vec<u8>, o: CvecOptions| {
+        load_control_vectors(&[("f".into(), bytes, 1.0)], 4, n as i64, 2, &o)
+    };
     let d = CvecOptions::default();
-    assert!(matches!(load(gguf("llama", None, &[("direction.1", vec_of(n, 1.0))]), d), Err(CvecError::NotAControlVector(_))));
-    assert!(matches!(load(gguf("controlvector", None, &[("direction.1", vec_of(n + 1, 1.0))]), d), Err(CvecError::BadTensor { .. })));
-    assert!(matches!(load(gguf("controlvector", None, &[("foo", vec_of(n, 1.0))]), d), Err(CvecError::NoDirections(_))));
+    let llama = gguf("llama", None, &[("direction.1", vec_of(n, 1.0))]);
+    assert!(matches!(load(llama, d), Err(CvecError::NotAControlVector(_))));
+    let wide = gguf("controlvector", None, &[("direction.1", vec_of(n + 1, 1.0))]);
+    assert!(matches!(load(wide, d), Err(CvecError::BadTensor { .. })));
+    let foo = gguf("controlvector", None, &[("foo", vec_of(n, 1.0))]);
+    assert!(matches!(load(foo, d), Err(CvecError::NoDirections(_))));
     assert!(matches!(load(ok[..20].to_vec(), d), Err(CvecError::Gguf(_))));
     let mut bad_magic = ok.clone();
     bad_magic[0] = 0;
@@ -136,7 +154,17 @@ fn tables(mode: CvecMode, n: usize, hc: usize, layer: usize, l: usize, scale: f3
         }
     }
     let steered = s.iter().map(|x| *x != 0.0).collect();
-    CvecTables { dir, s, mode, first: 1, last: l as i64 - 1, n_embd: n as i64, hc: hc as i64, steered, summary: String::new() }
+    CvecTables {
+        dir,
+        s,
+        mode,
+        first: 1,
+        last: l as i64 - 1,
+        n_embd: n as i64,
+        hc: hc as i64,
+        steered,
+        summary: String::new(),
+    }
 }
 
 #[test]
@@ -145,14 +173,7 @@ fn project_removes_the_component_and_add_adds() {
     let r_ld = hc * n;
     let r0: Vec<f32> = (0..t_count * r_ld).map(|i| ((i * 7 % 13) as f32 - 6.0) * 0.3).collect();
     let tp = tables(CvecMode::Project, n, hc, 2, 4, 1.0);
-    let mut r = r0.clone();
-    apply(&mut r, &tp, true, 2, t_count, r_ld, None);
-    for t in 0..t_count {
-        for c in 0..hc {
-            let after: f64 = (0..n).map(|j| f64::from(r[t * r_ld + c * n + j]) * f64::from(tp.dir[2 * n + j])).sum();
-            assert!(after.abs() < 1e-3, "{after}");
-        }
-    }
+    assert_projection_removes_the_component(&tp, &r0, (n, hc, t_count));
     // off: unchanged
     let mut r = r0.clone();
     apply(&mut r, &tp, false, 2, t_count, r_ld, None);
@@ -162,8 +183,27 @@ fn project_removes_the_component_and_add_adds() {
     assert_eq!(r, r0);
     // add
     let ta = tables(CvecMode::Add, n, hc, 2, 4, 1.0);
-    let mut r = r0.clone();
-    apply(&mut r, &ta, true, 2, t_count, r_ld, None);
+    assert_add_adds_the_direction(&ta, &r0, (n, hc, t_count));
+}
+
+fn assert_projection_removes_the_component(tp: &CvecTables, r0: &[f32], (n, hc, t_count): (usize, usize, usize)) {
+    let r_ld = hc * n;
+    let mut r = r0.to_vec();
+    apply(&mut r, tp, true, 2, t_count, r_ld, None);
+    for t in 0..t_count {
+        for c in 0..hc {
+            let after: f64 = (0..n)
+                .map(|j| f64::from(r[t * r_ld + c * n + j]) * f64::from(tp.dir[2 * n + j]))
+                .sum();
+            assert!(after.abs() < 1e-3, "{after}");
+        }
+    }
+}
+
+fn assert_add_adds_the_direction(ta: &CvecTables, r0: &[f32], (n, hc, t_count): (usize, usize, usize)) {
+    let r_ld = hc * n;
+    let mut r = r0.to_vec();
+    apply(&mut r, ta, true, 2, t_count, r_ld, None);
     for t in 0..t_count {
         for c in 0..hc {
             for j in 0..n {
