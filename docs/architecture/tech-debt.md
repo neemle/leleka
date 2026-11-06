@@ -430,18 +430,17 @@ What changed in the move, apart from `pub(super)` becoming `pub`:
 
 ## OutputEvent and the output decoders (STRA-338 S23)
 
-`crates/gateway-domain/src/output/` is new (pure, L2): `event.rs` (`OutputEvent`, `OutputError`), `decoder.rs` (`OutputDecoder`, the
-plans), `live.rs` and `at_end.rs` (the two readings), `harmony.rs` (the gpt-oss decoder, moved unchanged from
-`control-plane/src/harmony_family.rs`), `reasoning_split.rs`, `utf8.rs`, `fold.rs` (`output_items`). The four consumers in
-`strata-control` read events; `docs/architecture/output-event.md` has the flow analysis, the table of the sites that asked for the
-family, the identity proof and the list of behaviours kept on purpose. What it did not do:
+`crates/gateway-domain/src/output/` is new (pure, L2): `event.rs` (`OutputEvent`, `OutputError`), `bytes.rs` (the family's bytes),
+`live.rs` (`LiveDecoder`) and `at_end.rs` (`AtEndDecoder`) with `split.rs` (the cut of a finished generation), `harmony.rs` (the
+gpt-oss decoder, moved from `control-plane/src/harmony_family.rs`), `reasoning_split.rs`, `utf8.rs`, `fold.rs` (`output_items`); the
+`</think>` marker is `think_marker.rs`. The four consumers in `strata-control` read events; `docs/architecture/output-event.md` has
+the flow analysis, the table of the sites that asked for the family, the identity proof, the behaviour changes and the list of what
+was kept on purpose. What it did not do:
 
 | Left | Why | Removes it |
 |---|---|---|
-| `HarmonyDecoder` writes Qwen-style markup that the shared reader parses | reading the channels directly changes a `</think>` inside the analysis text and the calls-without-tools quirk; both are pinned by the golden | an owner decision, then one `OutputDecoder` arm that emits events |
-| `TextCodec::decoder()`, `TokenDecoder`, `decode_all` (two `dyn` mentions) | the Harmony unit tests and `GptOssCodec::decoder` use them | the direct Harmony reading |
+| `HarmonyDecoder` writes Qwen-style markup that the shared cut and parse read | reading the channels directly changes a `</think>` inside the analysis text and the calls-without-tools quirk; both are pinned by the golden | an owner decision, then one `Bytes` arm that emits events |
 | `intake/parts.rs` `render_prompt` still matches `Family`; `qwen()` for pictures, the reasoning budget and the runtime backend | input side of the codec | a prompt-rendering port |
-| `unsupported_gptoss_sampling` is named after the family | renaming touches the public re-export | rename with the prompt port |
 | `GptOssCodec` lives in `strata-control` | it holds the BPE loaded from a GGUF file (`std::fs`), which the pure domain may not read | none needed; the decoder it hands out is in the domain |
 
 ## strata-control `responses/` (STRA-338 S6, rest)
