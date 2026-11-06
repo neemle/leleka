@@ -13,10 +13,8 @@ pub(super) fn capture_admit(capacity: usize, future: usize, available: usize) ->
     Ok(())
 }
 
-pub(super) fn provisional_descriptor(
-    index: &TensorIndex,
-    role: TensorRole,
-) -> Result<BankDescriptor, ResidentExpertSourceError> {
+/// The GGUF name of the routed-expert tensor a role stands for.
+fn expert_tensor_name(role: TensorRole) -> Result<String, ResidentExpertSourceError> {
     let TensorRole::Layer { layer, role: layer_role } = role else {
         return Err(ResidentExpertSourceError::Geometry);
     };
@@ -26,7 +24,14 @@ pub(super) fn provisional_descriptor(
         LayerRole::FfnDownExperts => "ffn_down_exps.weight",
         _ => return Err(ResidentExpertSourceError::Geometry),
     };
-    let name = format!("blk.{layer}.{suffix}");
+    Ok(format!("blk.{layer}.{suffix}"))
+}
+
+pub(super) fn provisional_descriptor(
+    index: &TensorIndex,
+    role: TensorRole,
+) -> Result<BankDescriptor, ResidentExpertSourceError> {
+    let name = expert_tensor_name(role)?;
     let (tensor_number, tensor) = index
         .tensors
         .iter()

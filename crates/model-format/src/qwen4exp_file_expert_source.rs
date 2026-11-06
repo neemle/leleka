@@ -70,25 +70,7 @@ impl Qwen4ExpArtifact {
         }
         for layer in 0..48u8 {
             for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-                let named = TensorRole::Layer { layer, role };
-                let tensor = self.roles.get(&named).ok_or(BindingError::Role("file_expert_role"))?;
-                // Reuse the actual routed bank shape/kind/domain admission; no wider stream geometry.
-                if tensor.shard != 0 || tensor.dimensions.len() != 3 || tensor.dimensions[2] != 512 {
-                    return Err(BindingError::Geometry("file_expert_bank"));
-                }
-                let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
-                let (offset, length) = plan_stream_rows(tensor, named, 0, rows, Some(0))?;
-                if offset != 0 || length.checked_mul(512) != Some(tensor.byte_length) {
-                    return Err(BindingError::Geometry("file_expert_bank"));
-                }
-                self.shards[0].validate_empty_tensor_source(tensor.tensor_number).map_err(BindingError::Io)?;
-                members.push(FileExpertExtent {
-                    role: named,
-                    absolute: tensor.absolute_start,
-                    bytes: tensor.byte_length,
-                    expert_bytes: usize::try_from(length).map_err(|_| BindingError::Range("file_expert_bytes"))?,
-                    kind: tensor.kind,
-                });
+                members.push(self.file_expert_extent(layer, role)?);
             }
         }
         let file = self.shards[0].expert_file_owner().map_err(BindingError::Io)?;
@@ -102,6 +84,30 @@ impl Qwen4ExpArtifact {
         }
         Ok(FileExpertSourceLease { file, members, metadata_bytes })
     }
+
+    /// The extent of one routed-expert bank in the file, after the bank shape and stride admission.
+    fn file_expert_extent(&self, layer: u8, role: LayerRole) -> Result<FileExpertExtent, BindingError> {
+        let named = TensorRole::Layer { layer, role };
+        let tensor = self.roles.get(&named).ok_or(BindingError::Role("file_expert_role"))?;
+        // Reuse the actual routed bank shape/kind/domain admission; no wider stream geometry.
+        if tensor.shard != 0 || tensor.dimensions.len() != 3 || tensor.dimensions[2] != 512 {
+            return Err(BindingError::Geometry("file_expert_bank"));
+        }
+        let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
+        let (offset, length) = plan_stream_rows(tensor, named, 0, rows, Some(0))?;
+        if offset != 0 || length.checked_mul(512) != Some(tensor.byte_length) {
+            return Err(BindingError::Geometry("file_expert_bank"));
+        }
+        self.shards[0].validate_empty_tensor_source(tensor.tensor_number).map_err(BindingError::Io)?;
+        Ok(FileExpertExtent {
+            role: named,
+            absolute: tensor.absolute_start,
+            bytes: tensor.byte_length,
+            expert_bytes: usize::try_from(length).map_err(|_| BindingError::Range("file_expert_bytes"))?,
+            kind: tensor.kind,
+        })
+    }
+
     pub fn validate_file_expert_source(&self, lease: &FileExpertSourceLease) -> Result<(), BindingError> {
         lease.validate_current()?;
         if self.shards[0].artifact_sha256() != lease.digest()
@@ -111,15 +117,7 @@ impl Qwen4ExpArtifact {
         }
         // Two dup'd file descriptors of the same actual admitted FD, not pathname identity.
         let current = self.shards[0].expert_file_owner().map_err(BindingError::Io)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let a = current.file().metadata().map_err(|e| BindingError::Io(e.into()))?;
-            let b = lease.file().metadata().map_err(|e| BindingError::Io(e.into()))?;
-            if a.dev() != b.dev() || a.ino() != b.ino() {
-                return Err(BindingError::Identity(0));
-            }
-        }
+        check_same_file(&current, lease)?;
         for member in &lease.members {
             let tensor = self.roles.get(&member.role).ok_or(BindingError::Role("file_expert_role"))?;
             if tensor.absolute_start != member.absolute
@@ -131,4 +129,21 @@ impl Qwen4ExpArtifact {
         }
         Ok(())
     }
+}
+
+/// The current owner and the lease name the same device and inode.
+#[cfg(unix)]
+fn check_same_file(current: &gguf::ExpertFileOwner, lease: &FileExpertSourceLease) -> Result<(), BindingError> {
+    use std::os::unix::fs::MetadataExt;
+    let a = current.file().metadata().map_err(|e| BindingError::Io(e.into()))?;
+    let b = lease.file().metadata().map_err(|e| BindingError::Io(e.into()))?;
+    if a.dev() != b.dev() || a.ino() != b.ino() {
+        return Err(BindingError::Identity(0));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn check_same_file(_current: &gguf::ExpertFileOwner, _lease: &FileExpertSourceLease) -> Result<(), BindingError> {
+    Ok(())
 }

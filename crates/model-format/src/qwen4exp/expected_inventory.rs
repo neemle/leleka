@@ -70,6 +70,14 @@ const PLE_LAYER_TENSORS: [LayerEntry; 6] = [
     (LayerRole::PleValue, "ple_value.weight", &[2560, 2560], Some(30)),
 ];
 
+/// The gate, up and down routed-expert tensors of every layer, in layer order.
+pub(super) fn expert_roles() -> impl Iterator<Item = TensorRole> {
+    (0..48).flat_map(|layer| {
+        [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts]
+            .map(|role| TensorRole::Layer { layer, role })
+    })
+}
+
 fn expected_tensor(role: TensorRole, name: String, dimensions: &[u64], shard: u8, kind: Option<u32>) -> ExpectedTensor {
     ExpectedTensor { role, name, dimensions: dimensions.to_vec(), shard, kind }
 }

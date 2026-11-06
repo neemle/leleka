@@ -19,6 +19,16 @@ impl Qwen4ExpArtifact {
         &mut self,
         mut capture: ProvisionalExpertSource,
     ) -> Result<ResidentExpertSourceReport, ResidentExpertSourceError> {
+        self.check_capture_admissible(&mut capture)?;
+        let identity = self.revalidate_capture(&capture)?;
+        let observed = charge_retention(&mut capture)?;
+        self.mint_banks(&mut capture, identity)?;
+        capture_admit(0, 0, memory_available()?)?;
+        Ok(self.publish_resident_experts(capture, observed))
+    }
+
+    /// The model is not already enabled and fits the closed layout, and the capture ended without error.
+    fn check_capture_admissible(&self, capture: &mut ProvisionalExpertSource) -> Result<(), ResidentExpertSourceError> {
         if self.resident_experts.is_some() {
             return Err(ResidentExpertSourceError::AlreadyEnabled);
         }
@@ -31,40 +41,55 @@ impl Qwen4ExpArtifact {
         if capture.cells.len() != BANKS || !capture.banks.is_empty() || capture.charged as u64 > SOURCE_CAP {
             return Err(ResidentExpertSourceError::Geometry);
         }
+        Ok(())
+    }
+
+    /// Revalidate EVERY bound descriptor before minting even the first final
+    /// tensor. Full finite admission still happens at each selected role.
+    fn revalidate_capture(&mut self, capture: &ProvisionalExpertSource) -> Result<u64, ResidentExpertSourceError> {
         let identity = capture.source.ok_or(ResidentExpertSourceError::Geometry)?;
         self.shards[0]
             .validate_capture_identity(identity)
             .map_err(|error| ResidentExpertSourceError::Read(BindingError::Io(error)))?;
-        // Revalidate EVERY bound descriptor before minting even the first final
-        // tensor. Full finite admission still happens at each selected role.
         for (number, cell) in capture.cells.iter().enumerate() {
-            let resolved = self.roles.get(&cell.descriptor.role).ok_or(ResidentExpertSourceError::Geometry)?;
-            if slot(cell.descriptor.role).map_err(ResidentExpertSourceError::Read)? != number
-                || checked_descriptor(cell.descriptor.role, resolved)? != cell.descriptor
-                || cell.covered != cell.bytes.len()
-            {
-                return Err(ResidentExpertSourceError::Geometry);
-            }
-            self.shards[0]
-                .stream_tensor(cell.descriptor.tensor_number, 0, 0, |_| Ok(()))
-                .map_err(|error| ResidentExpertSourceError::Read(BindingError::Io(error)))?;
+            self.revalidate_cell(number, cell)?;
         }
-        // Existing captured Boxes stay in place. Charge only the new small
-        // shared owners/directory before any wrapping/publication.
-        let retention = retention_metadata_bytes()?;
-        capture.charged = capture.charged.checked_add(retention).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-        if capture.charged as u64 > SOURCE_CAP {
-            return Err(ResidentExpertSourceError::MemoryAdmission);
+        Ok(identity)
+    }
+
+    fn revalidate_cell(&mut self, number: usize, cell: &CapturedTensor) -> Result<(), ResidentExpertSourceError> {
+        let resolved = self.roles.get(&cell.descriptor.role).ok_or(ResidentExpertSourceError::Geometry)?;
+        if slot(cell.descriptor.role).map_err(ResidentExpertSourceError::Read)? != number
+            || checked_descriptor(cell.descriptor.role, resolved)? != cell.descriptor
+            || cell.covered != cell.bytes.len()
+        {
+            return Err(ResidentExpertSourceError::Geometry);
         }
-        let observed = memory_available()?;
-        capture_admit(retention, 0, observed)?; // payload pages already resident
-        for cell in capture.cells {
+        self.shards[0]
+            .stream_tensor(cell.descriptor.tensor_number, 0, 0, |_| Ok(()))
+            .map_err(|error| ResidentExpertSourceError::Read(BindingError::Io(error)))
+    }
+
+    /// Existing captured Boxes stay in place: each becomes a retained bank tensor of the source.
+    fn mint_banks(
+        &mut self,
+        capture: &mut ProvisionalExpertSource,
+        identity: u64,
+    ) -> Result<(), ResidentExpertSourceError> {
+        for cell in std::mem::take(&mut capture.cells) {
             let tensor = self.shards[0]
                 .admit_captured_tensor(identity, cell.descriptor.tensor_number, cell.bytes, cell.charged_bytes)
                 .map_err(|error| ResidentExpertSourceError::Read(BindingError::Io(error)))?;
             capture.banks.push(Bank { descriptor: cell.descriptor, tensor: tensor.into_retained() });
         }
-        capture_admit(0, 0, memory_available()?)?;
+        Ok(())
+    }
+
+    fn publish_resident_experts(
+        &mut self,
+        capture: ProvisionalExpertSource,
+        observed: usize,
+    ) -> ResidentExpertSourceReport {
         let report = ResidentExpertSourceReport {
             source_bytes: capture.source_bytes as u64,
             charged_bytes: capture.charged as u64,
@@ -83,8 +108,21 @@ impl Qwen4ExpArtifact {
             copied_spans: Cell::new(0),
             copied_bytes: Cell::new(0),
         });
-        Ok(report)
+        report
     }
+}
+
+/// Charge only the new small shared owners/directory before any wrapping/publication; returns the observed
+/// available memory.
+fn charge_retention(capture: &mut ProvisionalExpertSource) -> Result<usize, ResidentExpertSourceError> {
+    let retention = retention_metadata_bytes()?;
+    capture.charged = capture.charged.checked_add(retention).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+    if capture.charged as u64 > SOURCE_CAP {
+        return Err(ResidentExpertSourceError::MemoryAdmission);
+    }
+    let observed = memory_available()?;
+    capture_admit(retention, 0, observed)?; // payload pages already resident
+    Ok(observed)
 }
 
 #[cfg(test)]
@@ -157,36 +195,69 @@ impl IncrementalCapture {
         let end = position.checked_add(chunk.len() as u64).ok_or(ResidentExpertSourceError::Geometry)?;
         let mut remaining = self.remaining_commitment()?;
         for cell in &mut self.cells {
-            let start = cell.descriptor.absolute_start;
-            let bank_end =
-                start.checked_add(cell.descriptor.bytes as u64).ok_or(ResidentExpertSourceError::Geometry)?;
-            let left = start.max(position);
-            let right = bank_end.min(end);
-            if left >= right {
+            let Some(span) = cell_overlap(cell, position, end)? else {
                 continue;
-            }
-            let offset = usize::try_from(left - start).map_err(|_| ResidentExpertSourceError::Geometry)?;
-            let count = usize::try_from(right - left).map_err(|_| ResidentExpertSourceError::Geometry)?;
-            let next = offset.checked_add(count).ok_or(ResidentExpertSourceError::Geometry)?;
-            if offset != cell.covered
-                || offset != cell.bytes.len()
-                || next > cell.descriptor.bytes
-                || next > cell.bytes.capacity()
-            {
-                return Err(ResidentExpertSourceError::Geometry);
-            }
-            let source = usize::try_from(left - position).map_err(|_| ResidentExpertSourceError::Geometry)?;
-            let selected = chunk
-                .get(source..source.checked_add(count).ok_or(ResidentExpertSourceError::Geometry)?)
-                .ok_or(ResidentExpertSourceError::Geometry)?;
-            // Actual snapshot immediately BEFORE touching this span. All other
-            // reserved banks and capacity slack stay committed; no VM credit.
-            let next_remaining = remaining.checked_sub(count).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-            capture_admit(remaining, FUTURE_OWNERS, available()?)?;
-            cell.bytes.extend_from_slice(selected); // proven within reservation
-            cell.covered = next;
-            remaining = next_remaining;
+            };
+            remaining = append_span(cell, &span, chunk, remaining, &mut available)?;
         }
         Ok(())
     }
+}
+
+/// The part of a chunk that falls inside one cell: where it goes in the cell, how long it is, where it starts in the chunk.
+struct ChunkSpan {
+    offset: usize,
+    count: usize,
+    source: usize,
+    next: usize,
+}
+
+fn cell_overlap(
+    cell: &IncrementalTensor,
+    position: u64,
+    end: u64,
+) -> Result<Option<ChunkSpan>, ResidentExpertSourceError> {
+    let start = cell.descriptor.absolute_start;
+    let bank_end = start.checked_add(cell.descriptor.bytes as u64).ok_or(ResidentExpertSourceError::Geometry)?;
+    let left = start.max(position);
+    let right = bank_end.min(end);
+    if left >= right {
+        return Ok(None);
+    }
+    let offset = usize::try_from(left - start).map_err(|_| ResidentExpertSourceError::Geometry)?;
+    let count = usize::try_from(right - left).map_err(|_| ResidentExpertSourceError::Geometry)?;
+    let next = offset.checked_add(count).ok_or(ResidentExpertSourceError::Geometry)?;
+    let source = usize::try_from(left - position).map_err(|_| ResidentExpertSourceError::Geometry)?;
+    Ok(Some(ChunkSpan { offset, count, source, next }))
+}
+
+/// The span continues exactly where the cell stopped, inside the descriptor and the reservation.
+fn span_fits(cell: &IncrementalTensor, span: &ChunkSpan) -> bool {
+    span.offset == cell.covered
+        && span.offset == cell.bytes.len()
+        && span.next <= cell.descriptor.bytes
+        && span.next <= cell.bytes.capacity()
+}
+
+/// Appends the span to the cell after the memory admission; returns the commitment that is left.
+fn append_span(
+    cell: &mut IncrementalTensor,
+    span: &ChunkSpan,
+    chunk: &[u8],
+    remaining: usize,
+    available: &mut impl FnMut() -> Result<usize, ResidentExpertSourceError>,
+) -> Result<usize, ResidentExpertSourceError> {
+    if !span_fits(cell, span) {
+        return Err(ResidentExpertSourceError::Geometry);
+    }
+    let selected = chunk
+        .get(span.source..span.source.checked_add(span.count).ok_or(ResidentExpertSourceError::Geometry)?)
+        .ok_or(ResidentExpertSourceError::Geometry)?;
+    // Actual snapshot immediately BEFORE touching this span. All other
+    // reserved banks and capacity slack stay committed; no VM credit.
+    let next_remaining = remaining.checked_sub(span.count).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+    capture_admit(remaining, FUTURE_OWNERS, available()?)?;
+    cell.bytes.extend_from_slice(selected); // proven within reservation
+    cell.covered = span.next;
+    Ok(next_remaining)
 }

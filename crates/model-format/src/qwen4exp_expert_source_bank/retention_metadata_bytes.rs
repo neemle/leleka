@@ -21,17 +21,35 @@ pub(super) fn checked_descriptor(
     role: TensorRole,
     tensor: &ResolvedTensor,
 ) -> Result<BankDescriptor, ResidentExpertSourceError> {
-    use LayerRole as L;
-    let (columns, rows, kinds): (u64, u64, &[u32]) = match role {
-        TensorRole::Layer { layer, role: L::FfnGateExperts | L::FfnUpExperts } if layer < 48 => {
-            (2560, 640, &[18, 21, 22, 23])
-        }
-        TensorRole::Layer { layer, role: L::FfnDownExperts } if layer < 48 => (640, 2560, &[20, 42]),
-        _ => return Err(ResidentExpertSourceError::Geometry),
-    };
+    let (columns, rows, kinds) = expert_shape(role)?;
     if tensor.shard != 0 || tensor.dimensions != [columns, rows, 512] || !kinds.contains(&tensor.kind) {
         return Err(ResidentExpertSourceError::Geometry);
     }
+    check_expert_strides(role, tensor, rows)?;
+    Ok(BankDescriptor {
+        role,
+        tensor_number: tensor.tensor_number,
+        raw_kind: tensor.kind,
+        absolute_start: tensor.absolute_start,
+        file_size: tensor.file_size,
+        bytes: usize::try_from(tensor.byte_length).map_err(|_| ResidentExpertSourceError::Geometry)?,
+    })
+}
+
+/// (columns, rows, admitted GGUF kinds) of the routed-expert tensor of a role.
+fn expert_shape(role: TensorRole) -> Result<(u64, u64, &'static [u32]), ResidentExpertSourceError> {
+    use LayerRole as L;
+    match role {
+        TensorRole::Layer { layer, role: L::FfnGateExperts | L::FfnUpExperts } if layer < 48 => {
+            Ok((2560, 640, &[18, 21, 22, 23]))
+        }
+        TensorRole::Layer { layer, role: L::FfnDownExperts } if layer < 48 => Ok((640, 2560, &[20, 42])),
+        _ => Err(ResidentExpertSourceError::Geometry),
+    }
+}
+
+/// The 512 experts are equal, contiguous spans that fill the tensor exactly.
+fn check_expert_strides(role: TensorRole, tensor: &ResolvedTensor, rows: u64) -> Result<(), ResidentExpertSourceError> {
     let first = plan_stream_rows(tensor, role, 0, rows, Some(0)).map_err(|_| ResidentExpertSourceError::Geometry)?;
     let last = plan_stream_rows(tensor, role, 0, rows, Some(511)).map_err(|_| ResidentExpertSourceError::Geometry)?;
     if first.0 != 0
@@ -43,14 +61,7 @@ pub(super) fn checked_descriptor(
     {
         return Err(ResidentExpertSourceError::Geometry);
     }
-    Ok(BankDescriptor {
-        role,
-        tensor_number: tensor.tensor_number,
-        raw_kind: tensor.kind,
-        absolute_start: tensor.absolute_start,
-        file_size: tensor.file_size,
-        bytes: usize::try_from(tensor.byte_length).map_err(|_| ResidentExpertSourceError::Geometry)?,
-    })
+    Ok(())
 }
 pub(super) fn slot(role: TensorRole) -> Result<usize, BindingError> {
     let (layer, role) = match role {
@@ -67,61 +78,34 @@ pub(super) fn slot(role: TensorRole) -> Result<usize, BindingError> {
 }
 // Existing resident KAR and other owners are already reflected in MemAvailable.
 // This is a snapshot, never an allocation reservation or a guarantee against races.
+#[cfg(target_os = "linux")]
 pub(super) fn memory_available() -> Result<usize, ResidentExpertSourceError> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut text = String::new();
-        File::open("/proc/meminfo")
-            .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?
-            .take(65537)
-            .read_to_string(&mut text)
-            .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
-        if text.len() > 65536 {
-            return Err(ResidentExpertSourceError::MemoryAdmission);
-        }
-        parse_memory_available(&text)
+    let mut text = String::new();
+    File::open("/proc/meminfo")
+        .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?
+        .take(65537)
+        .read_to_string(&mut text)
+        .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
+    if text.len() > 65536 {
+        return Err(ResidentExpertSourceError::MemoryAdmission);
     }
-    #[cfg(windows)]
-    {
-        let (total, available) =
-            leleka_libc_shim::physical_memory().ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-        parse_memory_available(&format!(
-            "MemTotal: {} kB
-MemAvailable: {} kB
-",
-            total / 1024,
-            available / 1024
-        ))
-    }
-    #[cfg(not(any(target_os = "linux", windows)))]
-    {
-        Err(ResidentExpertSourceError::MemoryAdmission)
-    }
+    parse_memory_available(&text)
+}
+#[cfg(windows)]
+pub(super) fn memory_available() -> Result<usize, ResidentExpertSourceError> {
+    let (total, available) = leleka_libc_shim::physical_memory().ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+    parse_memory_available(&format!("MemTotal: {} kB\nMemAvailable: {} kB\n", total / 1024, available / 1024))
+}
+#[cfg(not(any(target_os = "linux", windows)))]
+pub(super) fn memory_available() -> Result<usize, ResidentExpertSourceError> {
+    Err(ResidentExpertSourceError::MemoryAdmission)
 }
 #[cfg(any(target_os = "linux", windows, test))]
 pub(super) fn parse_memory_available(text: &str) -> Result<usize, ResidentExpertSourceError> {
     let mut available = None;
     let mut total = None;
     for line in text.lines() {
-        let mut parts = line.split_ascii_whitespace();
-        let Some(key) = parts.next() else { continue };
-        let destination = match key {
-            "MemAvailable:" => &mut available,
-            "MemTotal:" => &mut total,
-            _ => continue,
-        };
-        if destination.is_some() {
-            return Err(ResidentExpertSourceError::MemoryAdmission);
-        }
-        let value = parts
-            .next()
-            .ok_or(ResidentExpertSourceError::MemoryAdmission)?
-            .parse::<usize>()
-            .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
-        if parts.next() != Some("kB") || parts.next().is_some() {
-            return Err(ResidentExpertSourceError::MemoryAdmission);
-        }
-        *destination = Some(value.checked_mul(1024).ok_or(ResidentExpertSourceError::MemoryAdmission)?);
+        read_meminfo_line(line, &mut available, &mut total)?;
     }
     let available = available.ok_or(ResidentExpertSourceError::MemoryAdmission)?;
     let total = total.ok_or(ResidentExpertSourceError::MemoryAdmission)?;
@@ -129,6 +113,34 @@ pub(super) fn parse_memory_available(text: &str) -> Result<usize, ResidentExpert
         return Err(ResidentExpertSourceError::MemoryAdmission);
     }
     Ok(available)
+}
+
+/// One `MemAvailable:` or `MemTotal:` line (a value in kB, once) is recorded in bytes; other lines are ignored.
+#[cfg(any(target_os = "linux", windows, test))]
+fn read_meminfo_line(
+    line: &str,
+    available: &mut Option<usize>,
+    total: &mut Option<usize>,
+) -> Result<(), ResidentExpertSourceError> {
+    let mut parts = line.split_ascii_whitespace();
+    let destination = match parts.next() {
+        Some("MemAvailable:") => available,
+        Some("MemTotal:") => total,
+        _ => return Ok(()),
+    };
+    if destination.is_some() {
+        return Err(ResidentExpertSourceError::MemoryAdmission);
+    }
+    let value = parts
+        .next()
+        .ok_or(ResidentExpertSourceError::MemoryAdmission)?
+        .parse::<usize>()
+        .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
+    if parts.next() != Some("kB") || parts.next().is_some() {
+        return Err(ResidentExpertSourceError::MemoryAdmission);
+    }
+    *destination = Some(value.checked_mul(1024).ok_or(ResidentExpertSourceError::MemoryAdmission)?);
+    Ok(())
 }
 pub(super) fn admit(capacity: usize, available: usize) -> Result<(), ResidentExpertSourceError> {
     if capacity as u64 > SOURCE_CAP
