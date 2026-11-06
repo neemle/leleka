@@ -320,8 +320,8 @@
     "width": 21
    },
    "leleka-model-format": {
-    "fn_lines": 71,
-    "width": 18,
+    "fn_lines": 69,
+    "width": 25,
     "complexity": 13,
     "nesting": 4
    },

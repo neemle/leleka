@@ -54,39 +54,52 @@ fn the_warm_single_thread_read_returns_exactly_the_parallel_packets() {
         // the reference: one thread, no probe
         let mut reference = vec![KarPleRowPacket { payload: [0; 50], partition: 0 }; 16];
         read_rows_chunk(&file, &parts, &rows, &mut reference).unwrap();
-        // the file is in the page cache: the probe takes the single-thread path (or, on a loaded machine, falls
-        // back to threads;
-        // the packets are the same either way)
-        COLD_SKIP.store(0, Ordering::Relaxed);
-        let probed = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, true).unwrap();
-        assert!(same(&probed, &reference), "case {case}: probing read");
-        // after a cold verdict the next calls skip the probe and read in parallel
-        COLD_SKIP.store(3, Ordering::Relaxed);
-        let parallel = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, true).unwrap();
-        assert!(same(&parallel, &reference), "case {case}: parallel read after a cold verdict");
-        assert_eq!(COLD_SKIP.load(Ordering::Relaxed), 2, "a skipped probe uses up one of the skip calls");
-        let unprobed = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, false).unwrap();
-        assert!(same(&unprobed, &reference), "case {case}: no probe");
+        check_probe_paths(&files, (&parts, total), &rows, &reference, case);
     }
     COLD_SKIP.store(0, Ordering::Relaxed);
-    // the refusals are the same as before: a row outside the table, a changed archive length
+    check_refusals(&files, &parts, total);
+    drop(files);
+    let _ = std::fs::remove_file(path);
+}
+
+/// The packets are the same on every path: probed, parallel after a cold verdict, and without a probe.
+fn check_probe_paths(
+    files: &[File],
+    (parts, total): (&[VerifiedPart], u64),
+    rows: &[u64],
+    reference: &[KarPleRowPacket],
+    case: usize,
+) {
+    // the file is in the page cache: the probe takes the single-thread path (or, on a loaded machine, falls
+    // back to threads; the packets are the same either way)
+    COLD_SKIP.store(0, Ordering::Relaxed);
+    let probed = read_rows_parallel(files, parts, total, None, rows, 8, 2, true).unwrap();
+    assert!(same(&probed, reference), "case {case}: probing read");
+    // after a cold verdict the next calls skip the probe and read in parallel
+    COLD_SKIP.store(3, Ordering::Relaxed);
+    let parallel = read_rows_parallel(files, parts, total, None, rows, 8, 2, true).unwrap();
+    assert!(same(&parallel, reference), "case {case}: parallel read after a cold verdict");
+    assert_eq!(COLD_SKIP.load(Ordering::Relaxed), 2, "a skipped probe uses up one of the skip calls");
+    let unprobed = read_rows_parallel(files, parts, total, None, rows, 8, 2, false).unwrap();
+    assert!(same(&unprobed, reference), "case {case}: no probe");
+}
+
+/// The refusals are the same as before: a row outside the table, a changed archive length.
+fn check_refusals(files: &[File], parts: &[VerifiedPart], total: u64) {
     let bad = vec![PLE_ROWS; 16];
-    assert!(matches!(read_rows_parallel(&files, &parts, total, None, &bad, 8, 2, true), Err(KarError::Range(_))));
+    assert!(matches!(read_rows_parallel(files, parts, total, None, &bad, 8, 2, true), Err(KarError::Range(_))));
     assert!(matches!(
-        read_rows_parallel(&files, &parts, total + 1, None, &[1, 2], 8, 2, true),
+        read_rows_parallel(files, parts, total + 1, None, &[1, 2], 8, 2, true),
         Err(KarError::Integrity(_))
     ));
     // a row beyond the partitions' last row is a range error on the probe path as well
     let beyond: Vec<u64> = (0..16).map(|i| 1500 + i).collect();
-    assert!(read_rows_parallel(&files, &parts, total, None, &beyond, 8, 2, true).is_err());
-    drop(files);
-    let _ = std::fs::remove_file(path);
+    assert!(read_rows_parallel(files, parts, total, None, &beyond, 8, 2, true).is_err());
 }
 
 #[cfg(unix)]
 #[test]
 fn an_ordinary_archive_file_must_still_be_in_the_state_that_was_verified() {
-    use std::os::unix::fs::PermissionsExt;
     let (file, parts, total, path) = synthetic();
     let id = crate::verify_stamp::FileIdentity::of(&file.metadata().unwrap()).unwrap();
     let files = vec![file.try_clone().unwrap()];
@@ -99,35 +112,58 @@ fn an_ordinary_archive_file_must_still_be_in_the_state_that_was_verified() {
     assert!(
         matches!(check_archive_state(&file, total + 1, Some(&id)), Err(KarError::Integrity(m)) if m.contains("length"))
     );
-    // the file is touched (mtime and ctime move, size and bytes do not): refused, on every entry point
+    let id2 = check_touched_file(&file, &files, (&parts, total), &rows, &path, &id);
+    check_chmod_and_reader(&file, files, (parts, total), (&rows, &path), (id2, &reference));
+    let _ = std::fs::remove_file(path);
+}
+
+/// The file is touched (mtime and ctime move, size and bytes do not): refused, on every entry point; the new state is
+/// a new identity: verifying again (and stamping) is how the service goes on. Returns the new identity.
+#[cfg(unix)]
+fn check_touched_file(
+    file: &File,
+    files: &[File],
+    (parts, total): (&[VerifiedPart], u64),
+    rows: &[u64],
+    path: &std::path::Path,
+    id: &crate::verify_stamp::FileIdentity,
+) -> crate::verify_stamp::FileIdentity {
     std::thread::sleep(std::time::Duration::from_millis(30));
-    let handle = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    let handle = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     handle.set_modified(std::time::SystemTime::now()).unwrap();
     drop(handle);
-    let refused = read_rows_parallel(&files, &parts, total, Some(&id), &rows, 8, 2, false);
+    let refused = read_rows_parallel(files, parts, total, Some(id), rows, 8, 2, false);
     assert!(matches!(refused, Err(KarError::Integrity(m)) if m.contains("changed since it was verified")));
-    assert!(matches!(check_archive_state(&file, total, Some(&id)), Err(KarError::Integrity(_))));
-    // the new state is a new identity: verifying again (and stamping) is how the service goes on
+    assert!(matches!(check_archive_state(file, total, Some(id)), Err(KarError::Integrity(_))));
     let id2 = crate::verify_stamp::FileIdentity::of(&file.metadata().unwrap()).unwrap();
-    assert_ne!(id, id2);
-    assert!(read_rows_parallel(&files, &parts, total, Some(&id2), &rows, 8, 2, false).is_ok());
-    // chmod alone moves ctime and is refused too
+    assert_ne!(*id, id2);
+    assert!(read_rows_parallel(files, parts, total, Some(&id2), rows, 8, 2, false).is_ok());
+    id2
+}
+
+/// chmod alone moves ctime and is refused too; the reader a prefill thread owns carries the same state.
+#[cfg(unix)]
+fn check_chmod_and_reader(
+    file: &File,
+    files: Vec<File>,
+    (parts, total): (Vec<VerifiedPart>, u64),
+    (rows, path): (&[u64], &std::path::Path),
+    (id2, reference): (crate::verify_stamp::FileIdentity, &[KarPleRowPacket]),
+) {
+    use std::os::unix::fs::PermissionsExt;
     std::thread::sleep(std::time::Duration::from_millis(30));
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
-    assert!(matches!(check_archive_state(&file, total, Some(&id2)), Err(KarError::Integrity(_))));
-    // the reader a prefill thread owns carries the same state
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(matches!(check_archive_state(file, total, Some(&id2)), Err(KarError::Integrity(_))));
     let reader = KarPleRowReader {
         files: vec![file.try_clone().unwrap()],
         parts: parts.clone(),
         archive_bytes: total,
         identity: Some(id2),
     };
-    assert!(matches!(reader.read_rows(&rows, 4), Err(KarError::Integrity(_))));
+    assert!(matches!(reader.read_rows(rows, 4), Err(KarError::Integrity(_))));
     let reader = KarPleRowReader { files, parts, archive_bytes: total, identity: None };
-    assert!(same(&reader.read_rows(&rows, 4).unwrap(), &reference));
-    let _ = std::fs::remove_file(path);
+    assert!(same(&reader.read_rows(rows, 4).unwrap(), reference));
 }
-
 #[test]
 fn the_startup_figures_add_up() {
     let read = KarStartupRead { trust: KarTrust::Stamp, metadata_bytes: 1_000, book_bytes: 16, hashed_bytes: 0 };
