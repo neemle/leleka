@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl GrStage.
 
 #[allow(unused_imports)]
+use super::super::super::dense_weight_cache::GrResident;
 use super::*;
 
 impl GrStage {
@@ -88,84 +89,19 @@ impl GrStage {
         if !(1..=64).contains(&inputs.len()) {
             return Err(Error::InvalidDimension);
         }
-        let role = inputs[0].role;
-        let layer = inputs[0].identity.layer();
-        let first = inputs[0].identity.position().get();
-        if role != GrRole::Attention(layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
-        let mut streams = Vec::new();
-        streams.try_reserve_exact(inputs.len() * 10240).map_err(|_| Error::InputAllocation)?;
-        let mut identities = Vec::new();
-        identities.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
-        for (index, input) in inputs.iter().enumerate() {
-            input.validate_origin(&binding.identity(), role)?;
-            if input.identity.layer() != layer
-                || input.identity.position().get() != first.checked_add(index as u64).ok_or(Error::Overflow)?
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            streams.extend_from_slice(&input.streams);
-            identities.push(input.identity);
-        }
-        let resident = cache.gr(binding, role)?;
-        if !resident.weights.matches(&binding.identity(), role) {
-            return Err(Error::IdentityMismatch);
-        }
-        let weights = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
-        let [gamma, down, up, inject] = weights;
-        let mut device =
-            GrMicroDevice::Legacy(context.gr_microbatch_read(inputs.len(), &streams).map_err(micro_driver_error)?);
+        let batch = collect_micro_batch(binding, &inputs)?;
+        let (resident, weights) = micro_weights(cache, binding, batch.role)?;
+        let mut device = GrMicroDevice::Legacy(
+            context.gr_microbatch_read(inputs.len(), &batch.streams).map_err(micro_driver_error)?,
+        );
+        let env = MicroEnv { binding, cache, context };
         let result = (|| {
+            let [gamma, down, up, inject] = weights;
             let values =
                 device.read([gamma?, down?, up?, inject?], resident.weights.epsilon()).map_err(micro_driver_error)?;
-            validate_values(&values.mixed, inputs.len() * 2560)?;
-            validate_values(&values.inject, inputs.len() * 4)?;
-            let mut rows = Vec::new();
-            rows.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
-            for (index, input) in inputs.into_iter().enumerate() {
-                rows.push(DetachedGrRead::from_micro_ready(
-                    ResidualReady {
-                        binding: input.binding,
-                        identity: input.identity,
-                        role: input.role,
-                        streams: input.streams,
-                        mixed: save_micro_values(&values.mixed[index * 2560..(index + 1) * 2560], 2560)?,
-                        inject: values.inject[index * 4..(index + 1) * 4]
-                            .try_into()
-                            .map_err(|_| Error::InvalidDimension)?,
-                    },
-                    Rc::clone(&failed),
-                ));
-            }
-            cache.retained_context(binding, context)?;
-            Ok(rows)
+            env.detach_rows(inputs, &values, &failed)
         })();
-        let rows = match result {
-            Ok(rows) => rows,
-            Err(primary) => {
-                if device.is_failed() {
-                    failed.set(true);
-                }
-                let cleanup = device.close().map_err(micro_driver_error);
-                if cleanup.is_err() {
-                    failed.set(true);
-                }
-                return Err(primary);
-            }
-        };
-        Ok(GrMicroAttention {
-            rows,
-            bank: GrMicroAttentionBank {
-                binding: binding.identity(),
-                role,
-                rows: identities,
-                owner: Rc::new(()),
-                context,
-                failed,
-                device: Some(device),
-            },
-        })
+        env.seal(batch, device, failed, result)
     }
     pub(in crate::qwen_forward) fn read_micro_attention_native<'ctx>(
         binding: &ModelBinding,
@@ -178,43 +114,12 @@ impl GrStage {
         if inputs.is_empty() || inputs.len() > cache.native_prompt_capacity(binding, context)? {
             return Err(Error::InvalidDimension);
         }
-        let role = inputs[0].role;
-        let layer = inputs[0].identity.layer();
-        let first = inputs[0].identity.position().get();
-        if role != GrRole::Attention(layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
-        let mut streams = Vec::new();
-        streams.try_reserve_exact(inputs.len() * 10240).map_err(|_| Error::InputAllocation)?;
-        let mut identities = Vec::new();
-        identities.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
-        for (index, input) in inputs.iter().enumerate() {
-            input.validate_origin(&binding.identity(), role)?;
-            if input.identity.layer() != layer
-                || input.identity.position().get() != first.checked_add(index as u64).ok_or(Error::Overflow)?
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            streams.extend_from_slice(&input.streams);
-            identities.push(input.identity);
-        }
-        let resident = cache.gr(binding, role)?;
-        if !resident.weights.matches(&binding.identity(), role) {
-            return Err(Error::IdentityMismatch);
-        }
-        let weights = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
-        let [gamma, down, up, inject] = weights;
-        // Actual owned baseline config39b9 selects Original HighOnly.
-        // Hi+low must use a separately identity-bound factory, not env inference.
-        let mut device = GrMicroDevice::Native(
-            if cache.native_prompt_capacity(binding, context)? == 64 {
-                context.gr_native_batch(inputs.len(), &streams, leleka_cuda_driver::GrNativeProfile::HighOnly)
-            } else {
-                context.gr_native_prompt_batch(inputs.len(), &streams, leleka_cuda_driver::GrNativeProfile::HighOnly)
-            }
-            .map_err(micro_driver_error)?,
-        );
+        let batch = collect_micro_batch(binding, &inputs)?;
+        let (resident, weights) = micro_weights(cache, binding, batch.role)?;
+        let mut device = open_native_micro_device(binding, cache, context, inputs.len(), &batch.streams)?;
+        let env = MicroEnv { binding, cache, context };
         let result = (|| {
+            let [gamma, down, up, inject] = weights;
             let values = device.read_native(
                 binding,
                 cache,
@@ -222,53 +127,9 @@ impl GrStage {
                 [gamma?, down?, up?, inject?],
                 resident.weights.epsilon(),
             )?;
-            validate_values(&values.mixed, inputs.len() * 2560)?;
-            validate_values(&values.inject, inputs.len() * 4)?;
-            let mut rows = Vec::new();
-            rows.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
-            for (index, input) in inputs.into_iter().enumerate() {
-                rows.push(DetachedGrRead::from_micro_ready(
-                    ResidualReady {
-                        binding: input.binding,
-                        identity: input.identity,
-                        role: input.role,
-                        streams: input.streams,
-                        mixed: save_micro_values(&values.mixed[index * 2560..(index + 1) * 2560], 2560)?,
-                        inject: values.inject[index * 4..(index + 1) * 4]
-                            .try_into()
-                            .map_err(|_| Error::InvalidDimension)?,
-                    },
-                    Rc::clone(&failed),
-                ));
-            }
-            cache.retained_context(binding, context)?;
-            Ok(rows)
+            env.detach_rows(inputs, &values, &failed)
         })();
-        let rows = match result {
-            Ok(rows) => rows,
-            Err(primary) => {
-                if device.is_failed() {
-                    failed.set(true);
-                }
-                let cleanup = device.close().map_err(micro_driver_error);
-                if cleanup.is_err() {
-                    failed.set(true);
-                }
-                return Err(primary);
-            }
-        };
-        Ok(GrMicroAttention {
-            rows,
-            bank: GrMicroAttentionBank {
-                binding: binding.identity(),
-                role,
-                rows: identities,
-                owner: Rc::new(()),
-                context,
-                failed,
-                device: Some(device),
-            },
-        })
+        env.seal(batch, device, failed, result)
     }
     pub(in crate::qwen_forward) fn prepare_micro_attention_block(
         binding: &ModelBinding,
@@ -298,5 +159,137 @@ impl GrStage {
         // Original single-use detached row remains the source of publication.
         read.claim_retained_handoff(&bank.failed)?;
         Ok(GrMicroAttentionBlock { owner: Rc::clone(&bank.owner), identity, block })
+    }
+}
+
+// The role, saved streams and row identities of one micro batch; every row must be the next position of one layer.
+struct MicroBatch {
+    role: GrRole,
+    streams: Vec<f32>,
+    identities: Vec<TokenLayer>,
+}
+fn collect_micro_batch(binding: &ModelBinding, inputs: &[GrMicroInput]) -> Result<MicroBatch> {
+    let role = inputs[0].role;
+    let layer = inputs[0].identity.layer();
+    let first = inputs[0].identity.position().get();
+    if role != GrRole::Attention(layer.get()) {
+        return Err(Error::IdentityMismatch);
+    }
+    let mut streams = Vec::new();
+    streams.try_reserve_exact(inputs.len() * 10240).map_err(|_| Error::InputAllocation)?;
+    let mut identities = Vec::new();
+    identities.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
+    for (index, input) in inputs.iter().enumerate() {
+        input.validate_origin(&binding.identity(), role)?;
+        if input.identity.layer() != layer
+            || input.identity.position().get() != first.checked_add(index as u64).ok_or(Error::Overflow)?
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        streams.extend_from_slice(&input.streams);
+        identities.push(input.identity);
+    }
+    Ok(MicroBatch { role, streams, identities })
+}
+type MicroWeights<'c, 'ctx> = [Result<&'c DeviceBuffer<'ctx>>; 4];
+fn micro_weights<'c, 'ctx>(
+    cache: &'c DenseWeightCache<'ctx>,
+    binding: &ModelBinding,
+    role: GrRole,
+) -> Result<(&'c GrResident, MicroWeights<'c, 'ctx>)> {
+    let resident = cache.gr(binding, role)?;
+    if !resident.weights.matches(&binding.identity(), role) {
+        return Err(Error::IdentityMismatch);
+    }
+    let weights = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
+    Ok((resident, weights))
+}
+fn open_native_micro_device<'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    context: &'ctx Context<'ctx>,
+    rows: usize,
+    streams: &[f32],
+) -> Result<GrMicroDevice<'ctx>> {
+    // Actual owned baseline config39b9 selects Original HighOnly.
+    // Hi+low must use a separately identity-bound factory, not env inference.
+    Ok(GrMicroDevice::Native(
+        if cache.native_prompt_capacity(binding, context)? == 64 {
+            context.gr_native_batch(rows, streams, leleka_cuda_driver::GrNativeProfile::HighOnly)
+        } else {
+            context.gr_native_prompt_batch(rows, streams, leleka_cuda_driver::GrNativeProfile::HighOnly)
+        }
+        .map_err(micro_driver_error)?,
+    ))
+}
+// What the micro read needs besides the device owner.
+struct MicroEnv<'a, 'ctx> {
+    binding: &'a ModelBinding,
+    cache: &'a DenseWeightCache<'ctx>,
+    context: &'ctx Context<'ctx>,
+}
+impl<'a, 'ctx> MicroEnv<'a, 'ctx> {
+    fn detach_rows(
+        &self,
+        inputs: Vec<GrMicroInput>,
+        values: &leleka_cuda_driver::GrMicroValues,
+        failed: &Rc<Cell<bool>>,
+    ) -> Result<Vec<DetachedGrRead>> {
+        validate_values(&values.mixed, inputs.len() * 2560)?;
+        validate_values(&values.inject, inputs.len() * 4)?;
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
+        for (index, input) in inputs.into_iter().enumerate() {
+            rows.push(DetachedGrRead::from_micro_ready(
+                ResidualReady {
+                    binding: input.binding,
+                    identity: input.identity,
+                    role: input.role,
+                    streams: input.streams,
+                    mixed: save_micro_values(&values.mixed[index * 2560..(index + 1) * 2560], 2560)?,
+                    inject: values.inject[index * 4..(index + 1) * 4]
+                        .try_into()
+                        .map_err(|_| Error::InvalidDimension)?,
+                },
+                Rc::clone(failed),
+            ));
+        }
+        self.cache.retained_context(self.binding, self.context)?;
+        Ok(rows)
+    }
+    fn refuse_device(device: GrMicroDevice<'ctx>, failed: &Cell<bool>, primary: Error) -> Error {
+        if device.is_failed() {
+            failed.set(true);
+        }
+        let cleanup = device.close().map_err(micro_driver_error);
+        if cleanup.is_err() {
+            failed.set(true);
+        }
+        primary
+    }
+    // On refusal the device owner is closed (latching its failure); on success it joins the bank.
+    fn seal(
+        &self,
+        batch: MicroBatch,
+        device: GrMicroDevice<'ctx>,
+        failed: Rc<Cell<bool>>,
+        result: Result<Vec<DetachedGrRead>>,
+    ) -> Result<GrMicroAttention<'ctx>> {
+        let rows = match result {
+            Ok(rows) => rows,
+            Err(primary) => return Err(Self::refuse_device(device, &failed, primary)),
+        };
+        Ok(GrMicroAttention {
+            rows,
+            bank: GrMicroAttentionBank {
+                binding: self.binding.identity(),
+                role: batch.role,
+                rows: batch.identities,
+                owner: Rc::new(()),
+                context: self.context,
+                failed,
+                device: Some(device),
+            },
+        })
     }
 }

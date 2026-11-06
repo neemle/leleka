@@ -17,15 +17,36 @@ pub(super) fn read_cached_cuda(
     let down_weights = resident[1].ok_or(Error::IdentityMismatch)?;
     let up_weights = resident[2].ok_or(Error::IdentityMismatch)?;
     scratch.buffer(context)?;
-    let mut outputs =
+    let mut outputs = borrow_read_outputs(scratch)?;
+    let mut output = borrow_read_inject(scratch)?;
+    let result = cached_read_body(
+        context,
+        scratch,
+        (epsilon, inject_present),
+        ([gamma, down_weights, up_weights], resident[3]),
+        (&mut outputs, &mut output),
+    );
+    if result.as_ref().is_err_and(|error| *error == Error::CudaExecution) {
+        scratch.failed.set(true);
+    }
+    result
+}
+
+fn borrow_read_outputs<'s, 'ctx>(
+    scratch: &'s GrScratch<'ctx>,
+) -> Result<std::cell::RefMut<'s, [DeviceBuffer<'ctx>; 6]>> {
+    let outputs =
         scratch.outputs.as_ref().ok_or(Error::CudaExecution)?.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
     for (buffer, bytes) in outputs.iter().zip(GR_OUTPUT_BYTES) {
         if buffer.len() != bytes {
             return Err(Error::InvalidDimension);
         }
     }
-    let [xn, down, activated, gates, products, mixed] = &mut *outputs;
-    let mut output = scratch
+    Ok(outputs)
+}
+
+fn borrow_read_inject<'s, 'ctx>(scratch: &'s GrScratch<'ctx>) -> Result<std::cell::RefMut<'s, DeviceBuffer<'ctx>>> {
+    let output = scratch
         .read_inject
         .as_ref()
         .ok_or(Error::CudaExecution)?
@@ -34,54 +55,79 @@ pub(super) fn read_cached_cuda(
     if output.len() != 16 {
         return Err(Error::InvalidDimension);
     }
-    let result: Result<ReadCandidate> = (|| {
-        let mask = diagnose(
-            GrPhase::QueuedRead,
-            context
-                .gr_read_chain_queued(
-                    scratch.buffer(context)?,
-                    gamma,
-                    down_weights,
-                    up_weights,
-                    epsilon,
-                    xn,
-                    down,
-                    activated,
-                    gates,
-                    products,
-                    mixed,
-                )
-                .map_err(driver_error),
-        )?;
-        if mask != 0 {
-            let phase = match mask.trailing_zeros() {
-                0 => GrPhase::Norm,
-                1 => GrPhase::Down,
-                2 => GrPhase::Silu,
-                3 => GrPhase::Up,
-                4 => GrPhase::GateProducts,
-                _ => return Err(Error::IdentityMismatch),
-            };
-            return diagnose(phase, Err(Error::NonFinite));
-        }
-        let mixed_values = diagnose(GrPhase::GateMixed, download_f32(mixed, 2560))?;
-        let inject_values = if inject_present {
-            let matrix = resident[3].ok_or(Error::IdentityMismatch)?;
-            diagnose(
-                GrPhase::InjectProjection,
-                context.gr_inject_projection_bf16_f32(matrix, xn, &mut output).map_err(driver_error),
-            )?;
-            let values = diagnose(GrPhase::InjectProjection, download_f32(&output, 4))?;
-            Some(values.as_ref().try_into().map_err(|_| Error::InvalidDimension)?)
-        } else {
-            None
-        };
-        Ok(ReadCandidate { mixed: mixed_values, inject: inject_values })
-    })();
-    if result.as_ref().is_err_and(|error| *error == Error::CudaExecution) {
-        scratch.failed.set(true);
+    Ok(output)
+}
+
+fn cached_read_body(
+    context: &Context<'_>,
+    scratch: &GrScratch<'_>,
+    (epsilon, inject_present): (f32, bool),
+    (weights, inject_matrix): ([&DeviceBuffer<'_>; 3], Option<&DeviceBuffer<'_>>),
+    (outputs, output): (&mut [DeviceBuffer<'_>; 6], &mut DeviceBuffer<'_>),
+) -> Result<ReadCandidate> {
+    let mask = run_queued_read(context, scratch, epsilon, weights, outputs)?;
+    if mask != 0 {
+        return diagnose(refused_phase(mask)?, Err(Error::NonFinite));
     }
-    result
+    let mixed_values = diagnose(GrPhase::GateMixed, download_f32(&outputs[5], 2560))?;
+    let inject_values =
+        if inject_present { Some(cached_inject_values(context, inject_matrix, &outputs[0], output)?) } else { None };
+    Ok(ReadCandidate { mixed: mixed_values, inject: inject_values })
+}
+
+fn run_queued_read(
+    context: &Context<'_>,
+    scratch: &GrScratch<'_>,
+    epsilon: f32,
+    [gamma, down_weights, up_weights]: [&DeviceBuffer<'_>; 3],
+    outputs: &mut [DeviceBuffer<'_>; 6],
+) -> Result<u32> {
+    let [xn, down, activated, gates, products, mixed] = outputs;
+    diagnose(
+        GrPhase::QueuedRead,
+        context
+            .gr_read_chain_queued(
+                scratch.buffer(context)?,
+                gamma,
+                down_weights,
+                up_weights,
+                epsilon,
+                xn,
+                down,
+                activated,
+                gates,
+                products,
+                mixed,
+            )
+            .map_err(driver_error),
+    )
+}
+
+// The first failing stage named by the queued read's finite mask.
+fn refused_phase(mask: u32) -> Result<GrPhase> {
+    Ok(match mask.trailing_zeros() {
+        0 => GrPhase::Norm,
+        1 => GrPhase::Down,
+        2 => GrPhase::Silu,
+        3 => GrPhase::Up,
+        4 => GrPhase::GateProducts,
+        _ => return Err(Error::IdentityMismatch),
+    })
+}
+
+fn cached_inject_values(
+    context: &Context<'_>,
+    matrix: Option<&DeviceBuffer<'_>>,
+    xn: &DeviceBuffer<'_>,
+    output: &mut DeviceBuffer<'_>,
+) -> Result<[f32; 4]> {
+    let matrix = matrix.ok_or(Error::IdentityMismatch)?;
+    diagnose(
+        GrPhase::InjectProjection,
+        context.gr_inject_projection_bf16_f32(matrix, xn, output).map_err(driver_error),
+    )?;
+    let values = diagnose(GrPhase::InjectProjection, download_f32(output, 4))?;
+    Ok(values.as_ref().try_into().map_err(|_| Error::InvalidDimension)?)
 }
 
 pub(super) fn inject_cached_cuda(
@@ -98,17 +144,7 @@ pub(super) fn inject_cached_cuda(
     scratch.buffer(context)?;
     validate_values(block_out, 2560)?;
     validate_values(inject_values, 4)?;
-    let mut owned = scratch
-        .injection
-        .as_ref()
-        .ok_or(Error::CudaExecution)?
-        .try_borrow_mut()
-        .map_err(|_| Error::IdentityMismatch)?;
-    for (buffer, bytes) in owned.iter().zip([10240, 16, 40960]) {
-        if buffer.len() != bytes {
-            return Err(Error::InvalidDimension);
-        }
-    }
+    let mut owned = borrow_injection(&scratch.injection)?;
     let [block, inject, candidate] = &mut *owned;
     let result: Result<Box<[f32]>> = (|| {
         // Same current host arrays are uploaded each call; this is allocation
@@ -122,6 +158,19 @@ pub(super) fn inject_cached_cuda(
         scratch.failed.set(true);
     }
     result
+}
+
+pub(super) fn borrow_injection<'s, 'ctx>(
+    injection: &'s Option<RefCell<[DeviceBuffer<'ctx>; 3]>>,
+) -> Result<std::cell::RefMut<'s, [DeviceBuffer<'ctx>; 3]>> {
+    let owned =
+        injection.as_ref().ok_or(Error::CudaExecution)?.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+    for (buffer, bytes) in owned.iter().zip([10240, 16, 40960]) {
+        if buffer.len() != bytes {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    Ok(owned)
 }
 
 pub(super) fn copy_cached_f32(buffer: &mut DeviceBuffer<'_>, values: &[f32], failed: &Cell<bool>) -> Result<()> {
