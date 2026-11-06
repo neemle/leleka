@@ -227,11 +227,11 @@ impl Planner {
     }
 
     /// The served matrices of one shard, appended to the plan.
-    fn collect_items(
+    fn collect_items<F: Fn(&str) -> Option<Canonical> + ?Sized>(
         &mut self,
         shard_index: usize,
         shard: &ShardInfo,
-        canonical: &dyn Fn(&str) -> Option<Canonical>,
+        canonical: &F,
         include_ple_key: bool,
     ) -> Result<(), String> {
         for tensor in &shard.tensors {
@@ -242,12 +242,12 @@ impl Planner {
         Ok(())
     }
 
-    fn add_tensor(
+    fn add_tensor<F: Fn(&str) -> Option<Canonical> + ?Sized>(
         &mut self,
         shard_index: usize,
         shard: &ShardInfo,
         tensor: &TensorRow,
-        canonical: &dyn Fn(&str) -> Option<Canonical>,
+        canonical: &F,
     ) -> Result<(), String> {
         if !self.seen.insert(tensor.name.clone()) {
             return fail(format!("native dense: duplicate tensor {}", tensor.name));

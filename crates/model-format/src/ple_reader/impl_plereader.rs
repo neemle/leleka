@@ -178,7 +178,7 @@ fn check_config(cfg: &PleReaderConfig) -> Result<(), PleError> {
 }
 
 /// The table fits in the file from `table_offset`, and the file is the size it was verified at.
-fn check_table(source: &dyn PageSource, cfg: &PleReaderConfig) -> Result<(), PleError> {
+fn check_table<S: PageSource + ?Sized>(source: &S, cfg: &PleReaderConfig) -> Result<(), PleError> {
     let table_end = cfg.n_rows.checked_mul(cfg.row_bytes as u64).and_then(|bytes| bytes.checked_add(cfg.table_offset));
     let len = source.len().map_err(|e| PleError(format!("PleReader: cannot size the table file ({e})")))?;
     if table_end.is_none_or(|end| end > len) {
