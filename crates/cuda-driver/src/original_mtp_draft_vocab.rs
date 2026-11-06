@@ -129,41 +129,60 @@ pub(crate) fn select_in(directory: &Path, setting: &Setting, table: &[KnownSubse
         Setting::Path(path) => (path.clone(), None),
     };
     let requested = path.display().to_string();
-    let metadata = match fs::symlink_metadata(&path) {
+    let Some(bytes) = read_subset_file(&path)? else {
+        return Ok(Selection::Fallback { requested });
+    };
+    let known = identify(&path, &bytes, wanted, table)?;
+    Ok(Selection::Verified { label: known.name, path, sha256: known.sha256, bytes })
+}
+
+/// The bytes of the selected file, or `None` when it does not exist: a regular file of whole int32 ids, read once.
+fn read_subset_file(path: &Path) -> Result<Option<Vec<u8>>, RtError> {
+    let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(Selection::Fallback { requested });
+            return Ok(None);
         }
         Err(error) => {
-            return Err(refuse(&path, &format!("cannot be inspected ({})", error.kind())));
+            return Err(refuse(path, &format!("cannot be inspected ({})", error.kind())));
         }
     };
     if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(refuse(&path, "is not a regular file"));
+        return Err(refuse(path, "is not a regular file"));
     }
     let length = metadata.len();
     if length < 4 || length % 4 != 0 {
-        return Err(refuse(&path, "is not a whole number of int32 ids"));
+        return Err(refuse(path, "is not a whole number of int32 ids"));
     }
     if length / 4 > DRAFT_VOCAB_MAX_IDS {
         return Err(RtError::DraftVocabTooLarge);
     }
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(length as usize).map_err(|_| RtError::Host)?;
-    let mut file = fs::File::open(&path).map_err(|_| refuse(&path, "cannot be opened"))?;
+    let mut file = fs::File::open(path).map_err(|_| refuse(path, "cannot be opened"))?;
     // one bounded read: a file that grew since the lstat is cut at `length + 1` and refused below
-    file.by_ref().take(length + 1).read_to_end(&mut bytes).map_err(|_| refuse(&path, "cannot be read"))?;
+    file.by_ref().take(length + 1).read_to_end(&mut bytes).map_err(|_| refuse(path, "cannot be read"))?;
     if bytes.len() as u64 != length {
-        return Err(refuse(&path, "changed while it was read"));
+        return Err(refuse(path, "changed while it was read"));
     }
-    let actual = hex(&Sha256::digest(&bytes));
+    Ok(Some(bytes))
+}
+
+/// The recorded subset whose digest the bytes have (the requested one when the setting named a row).
+fn identify<'t>(
+    path: &Path,
+    bytes: &[u8],
+    wanted: Option<usize>,
+    table: &'t [KnownSubset],
+) -> Result<&'t KnownSubset, RtError> {
+    let actual = hex(&Sha256::digest(bytes));
     let known = match wanted {
         Some(index) => (table[index].sha256 == actual).then_some(&table[index]),
         None => table.iter().find(|k| k.sha256 == actual),
     };
     let Some(known) = known else {
         return Err(refuse(
-            &path,
+            path,
             &format!(
                 "has sha256 {actual}, which is {}; refused",
                 match wanted {
@@ -175,9 +194,9 @@ pub(crate) fn select_in(directory: &Path, setting: &Setting, table: &[KnownSubse
     };
     if bytes.len() / 4 != known.ids {
         // unreachable with a matching digest; kept so a wrong table row cannot pass silently
-        return Err(refuse(&path, "does not hold the recorded number of ids"));
+        return Err(refuse(path, "does not hold the recorded number of ids"));
     }
-    Ok(Selection::Verified { label: known.name, path, sha256: known.sha256, bytes })
+    Ok(known)
 }
 
 pub(crate) fn ids_of(bytes: &[u8]) -> Vec<i32> {

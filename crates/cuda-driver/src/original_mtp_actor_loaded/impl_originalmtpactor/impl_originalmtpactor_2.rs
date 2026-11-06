@@ -47,6 +47,25 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         evidence: OriginalMtpLoadEvidence,
     ) -> std::result::Result<(KvPlan, SetupDisposition, CoupledDraftHost), OriginalMtpLoadFailure> {
         let capture = *plan.capture();
+        Self::check_loaded(context, &capture, drafter, ring, weights, evidence)?;
+        // The retained state's ACTUAL mode, not a configured one: window ring
+        // as planned, or the Original fully-resident retry.
+        let kv = plan
+            .admit_ring(ring.fully_resident().map_err(inconsistent)?)
+            .map_err(|e| OriginalMtpLoadFailure::new(e.message(), None))?;
+        let (disposition, host) = Self::coupled_setup(context, plan, &capture, drafter, weights)?;
+        Ok((kv, disposition, host))
+    }
+
+    /// The loaded drafter, ring and weights agree with the capture and with the load evidence.
+    fn check_loaded(
+        context: &'ctx Context<'ctx>,
+        capture: &crate::original_mtp_loader::OriginalMtpCapture,
+        drafter: &mut OriginalMtpDrafter<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        weights: &OriginalMtpRetainedFullWeights<'ctx>,
+        evidence: OriginalMtpLoadEvidence,
+    ) -> std::result::Result<(), OriginalMtpLoadFailure> {
         drafter.validate_context(context).map_err(inconsistent)?;
         ring.validate_context(context).map_err(inconsistent)?;
         weights.validate_context(context).map_err(inconsistent)?;
@@ -65,13 +84,17 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         if weights.subset_rows() != evidence.draft_vocabulary {
             return Err(mismatch("the draft head differs from the retained weights"));
         }
-        // The retained state's ACTUAL mode, not a configured one: window ring
-        // as planned, or the Original fully-resident retry.
-        let kv = plan
-            .admit_ring(ring.fully_resident().map_err(inconsistent)?)
-            .map_err(|e| OriginalMtpLoadFailure::new(e.message(), None))?;
+        Ok(())
+    }
 
-        // coupled setup: preference -> plan -> literal disposition -> layout
+    /// coupled setup: preference -> plan -> literal disposition -> layout
+    fn coupled_setup(
+        context: &'ctx Context<'ctx>,
+        plan: &OriginalMtpLoadPlan,
+        capture: &crate::original_mtp_loader::OriginalMtpCapture,
+        drafter: &mut OriginalMtpDrafter<'ctx>,
+        weights: &OriginalMtpRetainedFullWeights<'ctx>,
+    ) -> std::result::Result<(SetupDisposition, CoupledDraftHost), OriginalMtpLoadFailure> {
         let subset = weights.subset_rows();
         let mut preference = CoupledPreference::from_observed_env(None);
         preference.set(capture.coupled_requested);
@@ -89,15 +112,22 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         }
         let mut host = CoupledDraftHost::unselected();
         if disposition == SetupDisposition::NeedsActualDeviceSetup {
-            // setup_coupled ends with cudaDeviceSynchronize before coupled_ok.
-            context
-                .synchronize()
-                .map_err(|e| OriginalMtpLoadFailure::new("mtp: coupled setup: device synchronize failed", Some(e)))?;
-            let receipt = CoupledSetupReceipt::after_setup(disposition, layout_coupled, true)
-                .ok_or_else(|| mismatch("the coupled setup receipt was not issued"))?;
-            host.arm(receipt);
+            host.arm(Self::coupled_receipt(context, disposition, layout_coupled)?);
         }
-        Ok((kv, disposition, host))
+        Ok((disposition, host))
+    }
+
+    fn coupled_receipt(
+        context: &'ctx Context<'ctx>,
+        disposition: SetupDisposition,
+        layout_coupled: bool,
+    ) -> std::result::Result<CoupledSetupReceipt, OriginalMtpLoadFailure> {
+        // setup_coupled ends with cudaDeviceSynchronize before coupled_ok.
+        context
+            .synchronize()
+            .map_err(|e| OriginalMtpLoadFailure::new("mtp: coupled setup: device synchronize failed", Some(e)))?;
+        CoupledSetupReceipt::after_setup(disposition, layout_coupled, true)
+            .ok_or_else(|| mismatch("the coupled setup receipt was not issued"))
     }
 
     /// `device()`.

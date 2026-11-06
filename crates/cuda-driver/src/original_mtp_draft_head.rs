@@ -82,40 +82,72 @@ impl<'ctx> Context<'ctx> {
             DraftVocab::Subset(ids) => ids,
         };
         rt::validate_subset(&ids, vocabulary)?;
-        let refuse = |cause: Error| OriginalMtpLoadFailure::new("mtp: the draft head does not fit", Some(cause));
-        if !crate::native_head_supported(head_kind) {
-            return Err(refuse(Error::UnsupportedQwenOperation));
-        }
-        let row_bytes = crate::native_head_row_bytes(head_kind, columns).map_err(refuse)?;
-        let expected = row_bytes.checked_mul(vocabulary).ok_or_else(|| refuse(Error::InvalidSize))?;
-        if !std::ptr::eq(head.context, self) {
-            return Err(refuse(Error::ContextMismatch));
-        }
-        if head.len() != expected {
-            return Err(refuse(Error::ShapeMismatch { expected, actual: head.len() }));
-        }
-        let count = ids.len();
-        let id_bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
-        let mut forward = self.allocate(id_bytes.len()).map_err(refuse)?;
-        let rows =
-            self.allocate(count.checked_mul(row_bytes).ok_or_else(|| refuse(Error::InvalidSize))?).map_err(refuse)?;
-        forward.copy_from(&id_bytes).map_err(refuse)?;
-        self.gather_rows(head, &forward, &rows, row_bytes, count)
-            .map_err(|cause| OriginalMtpLoadFailure::new("mtp: the draft head gather failed", Some(cause)))?;
-        // First-occurrence inverse map from the same host list that was uploaded.
-        let inverse = subset_inverse(vocabulary, &ids).map_err(|_| refuse(Error::HostAllocation))?;
-        let inverse_bytes: Vec<u8> = inverse.iter().flat_map(|i| i.to_le_bytes()).collect();
-        let mut inverse_buffer = self.allocate(inverse_bytes.len()).map_err(|cause| {
-            OriginalMtpLoadFailure::new("mtp: the coupled draft sampler's token map does not fit", Some(cause))
-        })?;
-        inverse_buffer.copy_from(&inverse_bytes).map_err(refuse)?;
+        let row_bytes = self.draft_head_row_bytes(head, head_kind, columns, vocabulary)?;
+        let (forward, rows) = self.gather_subset(head, &ids, row_bytes)?;
+        let inverse_buffer = self.upload_inverse(vocabulary, &ids)?;
         Ok(Some(OriginalMtpDraftHead {
             rows: Rc::new(rows),
             ids: Rc::new(forward),
             inverse: Rc::new(inverse_buffer),
-            count,
+            count: ids.len(),
             row_bytes,
         }))
+    }
+
+    /// The row size of the main head when it can hold the subset gather.
+    fn draft_head_row_bytes(
+        &self,
+        head: &DeviceBuffer<'ctx>,
+        head_kind: u32,
+        columns: usize,
+        vocabulary: usize,
+    ) -> std::result::Result<usize, OriginalMtpLoadFailure> {
+        if !crate::native_head_supported(head_kind) {
+            return Err(head_refusal(Error::UnsupportedQwenOperation));
+        }
+        let row_bytes = crate::native_head_row_bytes(head_kind, columns).map_err(head_refusal)?;
+        let expected = row_bytes.checked_mul(vocabulary).ok_or_else(|| head_refusal(Error::InvalidSize))?;
+        if !std::ptr::eq(head.context, self) {
+            return Err(head_refusal(Error::ContextMismatch));
+        }
+        if head.len() != expected {
+            return Err(head_refusal(Error::ShapeMismatch { expected, actual: head.len() }));
+        }
+        Ok(row_bytes)
+    }
+
+    /// Uploads the subset ids and gathers their rows of the main head; returns `(ids, rows)`.
+    fn gather_subset(
+        &'ctx self,
+        head: &DeviceBuffer<'ctx>,
+        ids: &[i32],
+        row_bytes: usize,
+    ) -> std::result::Result<(DeviceBuffer<'ctx>, DeviceBuffer<'ctx>), OriginalMtpLoadFailure> {
+        let count = ids.len();
+        let id_bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
+        let mut forward = self.allocate(id_bytes.len()).map_err(head_refusal)?;
+        let rows = self
+            .allocate(count.checked_mul(row_bytes).ok_or_else(|| head_refusal(Error::InvalidSize))?)
+            .map_err(head_refusal)?;
+        forward.copy_from(&id_bytes).map_err(head_refusal)?;
+        self.gather_rows(head, &forward, &rows, row_bytes, count)
+            .map_err(|cause| OriginalMtpLoadFailure::new("mtp: the draft head gather failed", Some(cause)))?;
+        Ok((forward, rows))
+    }
+
+    /// First-occurrence inverse map from the same host list that was uploaded.
+    fn upload_inverse(
+        &'ctx self,
+        vocabulary: usize,
+        ids: &[i32],
+    ) -> std::result::Result<DeviceBuffer<'ctx>, OriginalMtpLoadFailure> {
+        let inverse = subset_inverse(vocabulary, ids).map_err(|_| head_refusal(Error::HostAllocation))?;
+        let inverse_bytes: Vec<u8> = inverse.iter().flat_map(|i| i.to_le_bytes()).collect();
+        let mut inverse_buffer = self.allocate(inverse_bytes.len()).map_err(|cause| {
+            OriginalMtpLoadFailure::new("mtp: the coupled draft sampler's token map does not fit", Some(cause))
+        })?;
+        inverse_buffer.copy_from(&inverse_bytes).map_err(head_refusal)?;
+        Ok(inverse_buffer)
     }
 
     /// `strata::kernels::gather_rows(src, row_bytes, ids, n, dst, nullptr)` then
@@ -129,33 +161,27 @@ impl<'ctx> Context<'ctx> {
         row_bytes: usize,
         rows: usize,
     ) -> Result<()> {
-        // Kernel element width follows verify_kernels.cu: 16 / 4 / 1 byte copies.
-        let (name, unit) = if row_bytes % 16 == 0 {
-            ("verify_gather_rows_16", 16)
-        } else if row_bytes % 4 == 0 {
-            ("verify_gather_rows_4", 4)
-        } else {
-            ("verify_gather_rows_1", 1)
-        };
-        let address =
-            |b: &DeviceBuffer<'_>| -> Result<u64> { Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address()) };
+        let (name, unit) = gather_kernel(row_bytes);
         let mut command = Command::new(
             name,
             [GRID, 1, 1],
             [BLOCK, 1, 1],
             0,
             vec![
-                Arg::Address(address(source)?),
+                Arg::Address(buffer_address(source)?),
                 Arg::I64(i64::try_from(row_bytes / unit).map_err(|_| Error::InvalidSize)?),
-                Arg::Address(address(ids)?),
+                Arg::Address(buffer_address(ids)?),
                 Arg::I64(i64::try_from(rows).map_err(|_| Error::InvalidSize)?),
-                Arg::Address(address(destination)?),
+                Arg::Address(buffer_address(destination)?),
             ],
         )?;
+        self.launch_gather(&mut command)
+    }
+    fn launch_gather(&self, command: &mut Command) -> Result<()> {
         let guard = self.enter()?;
         let operation = (|| {
             let module = gather_rows_module()?;
-            let launched = module.launch(0, &mut command);
+            let launched = module.launch(0, command);
             let drained = if launched.is_ok() { self.driver.api.synchronize() } else { Ok(()) };
             combine(combine(launched, drained), module.close())
         })();
@@ -166,4 +192,23 @@ impl<'ctx> Context<'ctx> {
         }
         combine(operation, pop)
     }
+}
+
+/// Kernel element width follows verify_kernels.cu: 16 / 4 / 1 byte copies.
+fn gather_kernel(row_bytes: usize) -> (&'static str, usize) {
+    if row_bytes % 16 == 0 {
+        ("verify_gather_rows_16", 16)
+    } else if row_bytes % 4 == 0 {
+        ("verify_gather_rows_4", 4)
+    } else {
+        ("verify_gather_rows_1", 1)
+    }
+}
+
+fn head_refusal(cause: Error) -> OriginalMtpLoadFailure {
+    OriginalMtpLoadFailure::new("mtp: the draft head does not fit", Some(cause))
+}
+
+fn buffer_address(b: &DeviceBuffer<'_>) -> Result<u64> {
+    Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address())
 }

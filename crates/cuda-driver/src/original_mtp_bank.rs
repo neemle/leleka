@@ -167,67 +167,15 @@ impl<'ctx> Context<'ctx> {
             return Err(LoaderError::Geometry.into());
         }
         let device = self.device_ordinal();
-        let index = rt::read_index(directory)?;
-        let blob = rt::read_dense(directory)?;
-        index.validate_extents(blob.len() as u64)?;
-        index.validate_finite(&blob)?;
-        let plan = WeightBankPlan::new(blob.len() as u64, n_expert as u64)?;
-        let need = usize::try_from(plan.device_bytes).map_err(|_| LoaderError::Overflow)?;
-        if self.allocated_bytes().checked_add(need).is_none_or(|total| total > self.budget_bytes()) {
-            return Err(self.dense_failure(blob.len(), Error::BudgetExceeded));
-        }
-
-        let mut tensors = Vec::new();
-        tensors.try_reserve_exact(index.tensors().len()).map_err(|_| RtError::Host)?;
-        for entry in index.tensors() {
-            let bytes = index.slice(entry, &blob)?;
-            let mut buffer = self.allocate(bytes.len()).map_err(|e| self.dense_failure(blob.len(), e))?;
-            buffer
-                .copy_from(bytes)
-                .map_err(|e| OriginalMtpLoadFailure::new("mtp: dense weights upload failed", Some(e)))?;
-            tensors.push(OriginalMtpRtTensor { entry: entry.clone(), buffer: Rc::new(buffer) });
-        }
+        let (index, blob, plan) = self.read_dense_pack(directory, n_expert)?;
+        let tensors = self.upload_dense(&index, &blob)?;
         // Original frees the host blob at the end of its dense block.
         drop(blob);
 
-        let expert_bytes = rt::expert_bank_bytes(n_expert as u64, EXPERT_BLOB_BYTES)?;
-        let size = usize::try_from(expert_bytes).map_err(|_| LoaderError::Overflow)?;
-        let experts: RefCell<Option<DeviceBuffer<'ctx>>> = RefCell::new(None);
-        let streamed = rt::stream_experts(
-            directory,
-            expert_bytes,
-            EXPERT_READ_BYTES as usize,
-            || -> Result<(), OriginalMtpLoadFailure> {
-                let buffer = self.allocate(size).map_err(|e| {
-                    OriginalMtpLoadFailure::new(format!("mtp: the {n_expert} experts do not fit in VRAM"), Some(e))
-                })?;
-                *experts.borrow_mut() = Some(buffer);
-                Ok(())
-            },
-            |offset, chunk| -> Result<(), OriginalMtpLoadFailure> {
-                if !rt::expert_scales_finite(offset, chunk, EXPERT_BLOB_BYTES) {
-                    return Err(RtError::NonFinite("experts.bin".into()).into());
-                }
-                let mut slot = experts.borrow_mut();
-                let buffer = slot.as_mut().ok_or_else(|| {
-                    OriginalMtpLoadFailure::new("mtp: expert bank is absent", Some(Error::ContextPoisoned))
-                })?;
-                let at = usize::try_from(offset).map_err(|_| LoaderError::Overflow)?;
-                buffer
-                    .copy_from_range(at, chunk)
-                    .map_err(|e| OriginalMtpLoadFailure::new("mtp: experts.bin upload failed", Some(e)))
-            },
-        );
-        match streamed {
-            Ok(()) => {}
-            Err(StreamError::Rt(error)) => return Err(error.into()),
-            Err(StreamError::Sink(failure)) => return Err(failure),
-        }
+        let experts = self.stream_expert_bank(directory, n_expert)?;
         // Original checks the nine names only after both banks exist.
         index.check_required(REQUIRED_Q8_NAMES)?;
-        let experts = experts
-            .into_inner()
-            .ok_or_else(|| OriginalMtpLoadFailure::new("mtp: expert bank is absent", Some(Error::ContextPoisoned)))?;
+        let experts = expert_bank_present(experts)?;
         Ok(OriginalMtpRtBank {
             context: self,
             directory: directory.to_owned(),
@@ -237,6 +185,80 @@ impl<'ctx> Context<'ctx> {
             dense_file_bytes: plan.dense_file_bytes,
             device,
         })
+    }
+
+    /// Host-only reads and validation of the dense pack; the device budget is checked before anything is allocated.
+    fn read_dense_pack(
+        &self,
+        directory: &Path,
+        n_expert: usize,
+    ) -> Result<(rt::DenseIndex, Vec<u8>, WeightBankPlan), OriginalMtpLoadFailure> {
+        let index = rt::read_index(directory)?;
+        let blob = rt::read_dense(directory)?;
+        index.validate_extents(blob.len() as u64)?;
+        index.validate_finite(&blob)?;
+        let plan = WeightBankPlan::new(blob.len() as u64, n_expert as u64)?;
+        let need = usize::try_from(plan.device_bytes).map_err(|_| LoaderError::Overflow)?;
+        if self.allocated_bytes().checked_add(need).is_none_or(|total| total > self.budget_bytes()) {
+            return Err(self.dense_failure(blob.len(), Error::BudgetExceeded));
+        }
+        Ok((index, blob, plan))
+    }
+
+    /// One device allocation per indexed tensor, filled from the whole-file read.
+    fn upload_dense(
+        &'ctx self,
+        index: &rt::DenseIndex,
+        blob: &[u8],
+    ) -> Result<Vec<OriginalMtpRtTensor<'ctx>>, OriginalMtpLoadFailure> {
+        let mut tensors = Vec::new();
+        tensors.try_reserve_exact(index.tensors().len()).map_err(|_| RtError::Host)?;
+        for entry in index.tensors() {
+            let bytes = index.slice(entry, blob)?;
+            let mut buffer = self.allocate(bytes.len()).map_err(|e| self.dense_failure(blob.len(), e))?;
+            buffer
+                .copy_from(bytes)
+                .map_err(|e| OriginalMtpLoadFailure::new("mtp: dense weights upload failed", Some(e)))?;
+            tensors.push(OriginalMtpRtTensor { entry: entry.clone(), buffer: Rc::new(buffer) });
+        }
+        Ok(tensors)
+    }
+
+    /// The expert bank: one allocation, filled by the synchronous chunk loop of the experts file.
+    fn stream_expert_bank(
+        &'ctx self,
+        directory: &Path,
+        n_expert: usize,
+    ) -> Result<Option<DeviceBuffer<'ctx>>, OriginalMtpLoadFailure> {
+        let expert_bytes = rt::expert_bank_bytes(n_expert as u64, EXPERT_BLOB_BYTES)?;
+        let size = usize::try_from(expert_bytes).map_err(|_| LoaderError::Overflow)?;
+        let experts: RefCell<Option<DeviceBuffer<'ctx>>> = RefCell::new(None);
+        let streamed = rt::stream_experts(
+            directory,
+            expert_bytes,
+            EXPERT_READ_BYTES as usize,
+            || self.alloc_expert_bank(&experts, size, n_expert),
+            |offset, chunk| write_expert_chunk(&experts, offset, chunk),
+        );
+        match streamed {
+            Ok(()) => {}
+            Err(StreamError::Rt(error)) => return Err(error.into()),
+            Err(StreamError::Sink(failure)) => return Err(failure),
+        }
+        Ok(experts.into_inner())
+    }
+
+    fn alloc_expert_bank(
+        &'ctx self,
+        slot: &RefCell<Option<DeviceBuffer<'ctx>>>,
+        size: usize,
+        n_expert: usize,
+    ) -> Result<(), OriginalMtpLoadFailure> {
+        let buffer = self.allocate(size).map_err(|e| {
+            OriginalMtpLoadFailure::new(format!("mtp: the {n_expert} experts do not fit in VRAM"), Some(e))
+        })?;
+        *slot.borrow_mut() = Some(buffer);
+        Ok(())
     }
 
     /// mtp.cpp:174-179 text, with the budget refusal playing `cudaMalloc`'s.
@@ -254,6 +276,28 @@ impl<'ctx> Context<'ctx> {
             Some(cause),
         )
     }
+}
+
+fn write_expert_chunk(
+    slot: &RefCell<Option<DeviceBuffer<'_>>>,
+    offset: u64,
+    chunk: &[u8],
+) -> Result<(), OriginalMtpLoadFailure> {
+    if !rt::expert_scales_finite(offset, chunk, EXPERT_BLOB_BYTES) {
+        return Err(RtError::NonFinite("experts.bin".into()).into());
+    }
+    let mut slot = slot.borrow_mut();
+    let buffer = slot
+        .as_mut()
+        .ok_or_else(|| OriginalMtpLoadFailure::new("mtp: expert bank is absent", Some(Error::ContextPoisoned)))?;
+    let at = usize::try_from(offset).map_err(|_| LoaderError::Overflow)?;
+    buffer
+        .copy_from_range(at, chunk)
+        .map_err(|e| OriginalMtpLoadFailure::new("mtp: experts.bin upload failed", Some(e)))
+}
+
+fn expert_bank_present(experts: Option<DeviceBuffer<'_>>) -> Result<DeviceBuffer<'_>, OriginalMtpLoadFailure> {
+    experts.ok_or_else(|| OriginalMtpLoadFailure::new("mtp: expert bank is absent", Some(Error::ContextPoisoned)))
 }
 
 /// Size probe of `rt/draft_vocab.bin` for `bind_bytes` (`fopen` + `ftell`).
