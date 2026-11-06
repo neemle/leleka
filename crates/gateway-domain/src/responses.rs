@@ -13,6 +13,7 @@ pub mod request;
 pub mod schema;
 pub mod tool_calls;
 pub mod trace;
+mod trace_items;
 pub mod validate;
 
 pub use effort::{is_structured, reasoning_effort, reasoning_enabled, unsupported_gptoss_sampling};

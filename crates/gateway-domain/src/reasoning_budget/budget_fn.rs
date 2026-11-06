@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn reasoning_budget, fn python_repr, fn float_repr, fn string_repr, fn is_printable, impl Utf8Stream ....
+//! Moved out of the parent module by STRA-338: fn reasoning_budget, fn python_repr, fn float_repr, fn string_repr,
+//! fn is_printable, impl Utf8Stream ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -107,29 +108,38 @@ pub(super) fn string_repr(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push(quote);
     for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if is_printable(c) => out.push(c),
-            c if (c as u32) < 0x100 => {
-                let _ = write!(out, "\\x{:02x}", c as u32);
-            }
-            c if (c as u32) < 0x10000 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => {
-                let _ = write!(out, "\\U{:08x}", c as u32);
-            }
-        }
+        push_repr_char(&mut out, c, quote);
     }
     out.push(quote);
     out
+}
+
+/// One character of a Python `repr` string: escaped, or as it is when it is printable.
+fn push_repr_char(out: &mut String, c: char, quote: char) {
+    match c {
+        '\\' => out.push_str("\\\\"),
+        '\t' => out.push_str("\\t"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        c if c == quote => {
+            out.push('\\');
+            out.push(c);
+        }
+        c if is_printable(c) => out.push(c),
+        c => push_code_escape(out, c),
+    }
+}
+
+/// `\xNN`, `\uNNNN` or `\UNNNNNNNN`: the shortest form that holds the code point.
+fn push_code_escape(out: &mut String, c: char) {
+    let code = c as u32;
+    let _ = if code < 0x100 {
+        write!(out, "\\x{code:02x}")
+    } else if code < 0x10000 {
+        write!(out, "\\u{code:04x}")
+    } else {
+        write!(out, "\\U{code:08x}")
+    };
 }
 
 /// `str.isprintable` for one character, from the categories Rust's standard library cannot name: Cc, Zs/Zl/Zp, the
@@ -138,15 +148,23 @@ pub(super) fn is_printable(c: char) -> bool {
     if c == ' ' {
         return true;
     }
-    let code = c as u32;
     if c.is_control() {
         return false;
     }
-    let separators = matches!(
+    let code = c as u32;
+    let private = matches!(code, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD);
+    !(is_separator(code) || is_format(code) || private)
+}
+
+fn is_separator(code: u32) -> bool {
+    matches!(
         code,
         0xA0 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000
-    );
-    let format = matches!(
+    )
+}
+
+fn is_format(code: u32) -> bool {
+    matches!(
         code,
         0xAD | 0x600..=0x605
             | 0x61C
@@ -165,9 +183,7 @@ pub(super) fn is_printable(c: char) -> bool {
             | 0x1D173..=0x1D17A
             | 0xE0001
             | 0xE0020..=0xE007F
-    );
-    let private = matches!(code, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD);
-    !(separators || format || private)
+    )
 }
 
 impl Utf8Stream {
