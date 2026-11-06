@@ -93,6 +93,11 @@ impl<'ctx> OriginalGroupBank<'ctx> {
 
     /// Loads the modules and functions under one context guard, then allocates the buffers.
     fn init(&mut self, sizes: [usize; 12], charge: usize) -> Result<()> {
+        self.load_guarded()?;
+        self.allocate_buffers(sizes, charge)
+    }
+
+    fn load_guarded(&mut self) -> Result<()> {
         let context = self.context;
         let guard = context.enter()?;
         crate::arch_ptx::latch_stream_k_policy();
@@ -104,7 +109,11 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         if operation.is_err() || pop.is_err() {
             context.poisoned.set(true);
         }
-        combine(operation, pop)?;
+        combine(operation, pop)
+    }
+
+    fn allocate_buffers(&mut self, sizes: [usize; 12], charge: usize) -> Result<()> {
+        let context = self.context;
         // Module residency is not an invented typed charge. Requery actual physical
         // room after the real loads before allocating this complete charged bank.
         let required = charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
@@ -123,15 +132,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
 
     /// Loads the three modules, the helper kernels and every format/width kernel that fits the shared capacity.
     fn load_functions(&mut self) -> Result<()> {
-        let context = self.context;
-        let limit = context.driver.api.mmq_original_group_shared_limit()?;
-        for k in 0..3 {
-            self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
-        }
-        let helpers = self.modules[0].ok_or(Error::ContextPoisoned)?;
-        self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
-        self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
-        self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
+        let limit = self.load_helpers()?;
         for (i, format) in FORMATS.into_iter().enumerate() {
             for (j, width) in WIDTHS.into_iter().enumerate() {
                 self.load_format_function((i, j), (format, width), limit)?;
@@ -141,6 +142,20 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             }
         }
         Ok(())
+    }
+
+    /// Loads the three modules and the helper kernels; returns the shared-memory limit.
+    fn load_helpers(&mut self) -> Result<u32> {
+        let context = self.context;
+        let limit = context.driver.api.mmq_original_group_shared_limit()?;
+        for k in 0..3 {
+            self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
+        }
+        let helpers = self.modules[0].ok_or(Error::ContextPoisoned)?;
+        self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
+        self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
+        self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
+        Ok(limit)
     }
 
     fn load_format_function(

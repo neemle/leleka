@@ -53,56 +53,10 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let ple_span = profile::span("window.ple");
         let ple = self.window_ple(inputs)?;
         let ple_ms = window_clock.map(|c| c.elapsed().as_secs_f64() * 1e3);
-        let mut verifier_ms = 0.0f64;
         drop(ple_span);
-        let mut history_span = profile::span("window.history");
-        let (params, path, enabled) = (self.sampling.params, self.sampling.path, self.sampling.enabled());
-        let mut pool_error: Option<Error> = None;
-        let mut driver_failure: Option<ServeFailure> = None;
-        let Self { binding, session, history, pool, ledger, .. } = &mut *self;
-        let ledger = &*ledger;
-        let result = history.with_sampling(
-            binding,
-            &**session,
-            &origin,
-            consumed,
-            inputs,
-            params,
-            path,
-            enabled,
-            || if ledger.agrees_with(consumed) { Ok(()) } else { Err(Error::IdentityMismatch) },
-            |sampling| {
-                history_span.stop();
-                let _p = profile::span("window.verifier");
-                let verifier_clock = super::super::original_serve_pool::window_trace::now();
-                let ran = verifier.run(inputs, first, ple.as_deref(), sampling, |rows, sink, copy| {
-                    run_pool_group(&mut **pool, (rows, sink, copy), &mut pool_error)
-                });
-                if let Some(c) = verifier_clock {
-                    verifier_ms = c.elapsed().as_secs_f64() * 1e3;
-                }
-                ran.map_err(|error| {
-                    let failure = ServeFailure::from(error);
-                    let class = failure.error;
-                    driver_failure = Some(failure);
-                    class
-                })
-            },
-        );
-        report_window(window_clock, ple_ms, inputs.len(), verifier_ms);
-        match result {
-            Ok(window) => {
-                self.window_origin = Some(origin);
-                Ok(window)
-            }
-            Err(error) => {
-                if let Some(failure) = driver_failure.as_ref() {
-                    operator_line("window", failure);
-                }
-                // A pool refusal is the cause; the driver error it provoked is its echo.
-                Err(pool_error.unwrap_or(error))
-            }
-        }
+        let ran = self.sample_and_verify(verifier, (first, inputs, consumed), (&origin, ple.as_deref()));
+        report_window(window_clock, ple_ms, inputs.len(), ran.verifier_ms);
+        self.finish_window(ran, origin)
     }
 
     fn commit_enqueued(&mut self, keep: usize) -> Result<()> {

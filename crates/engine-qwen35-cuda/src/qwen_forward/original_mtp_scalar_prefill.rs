@@ -26,24 +26,13 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     ) -> Result<OriginalPromptDraftOutcome> {
         let phase = self.check_scalar_sources(binding, dense, txn, preview, last_next)?;
         let next = self.shifted_next_ids(txn, last_next)?;
-        let context = self.sources.context;
-        check_retained_matrices(binding, mtp, context, &retained)?;
+        check_retained_matrices(binding, mtp, self.sources.context, &retained)?;
+        let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
         // Input/draft host policy and all eleven immutable device owners are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let result = producer
-            .record_scalar_prefill(
-                &mut self.device,
-                workspace,
-                ring,
-                prior,
-                &next,
-                usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?,
-                first_needed,
-                retained,
-                policy,
-                cancelled,
-            )
-            .map_err(micro_driver_error)?;
+        #[rustfmt::skip]
+        let result = producer.record_scalar_prefill(&mut self.device, workspace, ring, prior, &next, start,
+            first_needed, retained, policy, cancelled).map_err(micro_driver_error)?;
         self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
     }
 }
@@ -145,10 +134,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         preview: &PromptDeviceFinal,
         last_next: TokenId,
     ) -> Result<Rc<OriginalPromptPhase>> {
-        self.sources.validate(binding, dense)?;
-        txn.validate_final(preview)?;
-        preview.validate_conditioning(last_next)?;
-        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
+        let phase = self.sources_phase(binding, dense, txn, preview, last_next)?;
         if !self.sources_agree(txn, preview, &phase)? {
             return Err(Error::IdentityMismatch);
         }

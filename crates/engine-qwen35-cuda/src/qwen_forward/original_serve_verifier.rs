@@ -29,7 +29,8 @@ use std::rc::Rc;
 const PLE_HISTORY_VALUES: usize = 9 * 10240;
 pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
 
-/// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates, docs/upstream-port-plan.md row 2.5).
+/// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates,
+/// docs/upstream-port-plan.md row 2.5).
 const QSA_CLUSTER_DEFAULT: bool = true;
 
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
@@ -95,8 +96,10 @@ pub(in crate::qwen_forward) struct AssembleFailure<'ctx> {
     pub(in crate::qwen_forward) failure: ServeFailure,
     /// The owners, when they could be recovered; `None` means the stack must be rebuilt.
     pub(in crate::qwen_forward) owners: Option<QsaOwners<'ctx>>,
-    /// Set when a window or commit graph did not fit in device memory (the context is intact): the widest window T that is still
-    /// worth recording (`window_cap_after`), so the assembly can be repeated with `max_t` = this. `None` for every other failure.
+    /// Set when a window or commit graph did not fit in device memory (the context is intact): the widest window T
+    /// that is still
+    /// worth recording (`window_cap_after`), so the assembly can be repeated with `max_t` = this. `None` for every
+    /// other failure.
     pub(in crate::qwen_forward) window_cap: Option<usize>,
 }
 impl<'ctx> AssembleFailure<'ctx> {
@@ -108,9 +111,12 @@ impl<'ctx> AssembleFailure<'ctx> {
 /// The narrowest verify window worth running: a width of one is plain decoding, so a fallback below it is no fallback.
 pub(in crate::qwen_forward) const MIN_FALLBACK_WINDOW: usize = 2;
 
-/// After a graph instantiate that ran out of device memory while `max_t` windows were being recorded: the widest window width to
-/// record instead, or `None` when the error is anything else or nothing wide enough is left. The graph that did not fit and every
-/// wider one are given up; windows below it were recorded, so they fit (the commit graph, `window` = 0, costs the widest window).
+/// After a graph instantiate that ran out of device memory while `max_t` windows were being recorded: the widest
+/// window width to
+/// record instead, or `None` when the error is anything else or nothing wide enough is left. The graph that did not
+/// fit and every
+/// wider one are given up; windows below it were recorded, so they fit (the commit graph, `window` = 0, costs the
+/// widest window).
 pub(in crate::qwen_forward) fn window_cap_after(error: &leleka_cuda_driver::Error, max_t: usize) -> Option<usize> {
     let leleka_cuda_driver::Error::GraphOutOfMemory { window } = error else { return None };
     let failed = if *window == 0 { max_t } else { (*window).min(max_t) };
@@ -119,8 +125,10 @@ pub(in crate::qwen_forward) fn window_cap_after(error: &leleka_cuda_driver::Erro
 }
 
 /// Repeat an assembly with narrower windows while it fails only because a window graph did not fit in device memory.
-/// `attempt(max_t)` returns the assembly or the failure with the cap `window_cap_after` named (`None` = not retryable); every
-/// retry is strictly narrower, so this ends. `note(failed, next)` reports each step. Returns the `max_t` of the last attempt with
+/// `attempt(max_t)` returns the assembly or the failure with the cap `window_cap_after` named (`None` = not
+/// retryable); every
+/// retry is strictly narrower, so this ends. `note(failed, next)` reports each step. Returns the `max_t` of the last
+/// attempt with
 /// its outcome.
 pub(in crate::qwen_forward) fn assemble_with_window_fallback<T, E>(
     max_t: usize,
@@ -196,62 +204,91 @@ pub(in crate::qwen_forward) struct VerifyWeights<'a, 'ctx> {
     pub(in crate::qwen_forward) ple_scratch: &'a DeviceBuffer<'ctx>,
 }
 
-/// Build the canonical GDN image from the GDN priors, the QSA journal over the handed-over owners, and
-/// record every window graph and the commit graph. `ple_history` must already hold the seeded image
-/// (`seed_ple_history`) and outlive the phase; the caller keeps its own shared reference to read it back.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
-    binding: &ModelBinding,
-    weights: &VerifyWeights<'a, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    output: &OriginalNativeOutput<'ctx>,
-    base: &OriginalVerifiedBase<'ctx>,
-    mut owners: QsaOwners<'ctx>,
-    ple_history: &'a DeviceBuffer<'ctx>,
-    rope: &RopeConstants,
-    blobs: &ExpertBlobSizes,
-    max_t: usize,
-    max_cells: usize,
-    pcie_mode: u8,
-    after_prepare: &mut dyn FnMut() -> std::result::Result<(), Error>,
-) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
-    let dense = weights.dense;
-    // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
-    // first append, so a ONE-token prompt on a fresh stack reaches the capture with none: initialise it here
-    // (never through `reset`, which would change the epoch and orphan every prefix the session holds).
-    if let Err(failure) = ensure_resolvers(binding, dense, context, &mut owners) {
-        return Err(AssembleFailure { failure, owners: Some(owners), window_cap: None });
+/// What `assemble` reads: the borrowed weights and constants of one decode phase. `ple_history` must already hold the
+/// seeded image (`seed_ple_history`) and outlive the phase; the caller keeps its own shared reference to read it back.
+pub(in crate::qwen_forward) struct AssembleInputs<'x, 'a, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'x ModelBinding,
+    pub(in crate::qwen_forward) context: &'ctx Context<'ctx>,
+    pub(in crate::qwen_forward) weights: &'x VerifyWeights<'a, 'ctx>,
+    pub(in crate::qwen_forward) output: &'x OriginalNativeOutput<'ctx>,
+    pub(in crate::qwen_forward) base: &'x OriginalVerifiedBase<'ctx>,
+    pub(in crate::qwen_forward) ple_history: &'a DeviceBuffer<'ctx>,
+    pub(in crate::qwen_forward) rope: &'x RopeConstants,
+    pub(in crate::qwen_forward) blobs: &'x ExpertBlobSizes,
+    pub(in crate::qwen_forward) max_cells: usize,
+    pub(in crate::qwen_forward) pcie_mode: u8,
+}
+
+impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
+    /// Build the canonical GDN image from the GDN priors, the QSA journal over the handed-over owners, and
+    /// record every window graph and the commit graph.
+    pub(in crate::qwen_forward) fn assemble(
+        &self,
+        owners: QsaOwners<'ctx>,
+        max_t: usize,
+        after_prepare: &mut impl FnMut() -> std::result::Result<(), Error>,
+    ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
+        let (prepared, owners) = self.prepare(owners, max_t, after_prepare)?;
+        self.record(prepared, owners, max_t)
     }
-    // Everything that can be refused WITHOUT consuming the owners is checked first.
-    let p = super::original_serve_profile::span("assemble.prepare");
-    let prepare = prepare_assembly(binding, dense, context, base, ple_history, (max_t, max_cells, blobs));
-    drop(p);
-    let (geometry, mut canonical, gamma) = match prepare {
-        Ok(parts) => parts,
-        Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners), window_cap: None }),
-    };
-    // The caller's work that wants the intake uploads done and the graph capture still ahead (the lent-slot refill copies).
-    if let Err(error) = after_prepare() {
+
+    /// Everything that can be refused WITHOUT consuming the owners, then the caller's work that wants the intake
+    /// uploads
+    /// done and the graph capture still ahead (the lent-slot refill copies).
+    fn prepare(
+        &self,
+        mut owners: QsaOwners<'ctx>,
+        max_t: usize,
+        after_prepare: &mut impl FnMut() -> std::result::Result<(), Error>,
+    ) -> std::result::Result<(Prepared<'a, 'ctx>, QsaOwners<'ctx>), AssembleFailure<'ctx>> {
+        let refused = |failure, owners| AssembleFailure { failure, owners: Some(owners), window_cap: None };
+        // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
+        // first append, so a ONE-token prompt on a fresh stack reaches the capture with none: initialise it here
+        // (never through `reset`, which would change the epoch and orphan every prefix the session holds).
+        if let Err(failure) = ensure_resolvers(self.binding, self.weights.dense, self.context, &mut owners) {
+            return Err(refused(failure, owners));
+        }
+        let p = super::original_serve_profile::span("assemble.prepare");
+        let shape = (max_t, self.max_cells, self.blobs);
+        let prepare =
+            prepare_assembly(self.binding, self.weights.dense, self.context, self.base, self.ple_history, shape);
+        drop(p);
+        let prepared = match prepare {
+            Ok(parts) => parts,
+            Err(failure) => return Err(refused(failure, owners)),
+        };
+        if let Err(error) = after_prepare() {
+            drop(prepared.1);
+            return Err(refused(error.into(), owners));
+        }
+        Ok((prepared, owners))
+    }
+
+    /// From here the owners move into the journal; a failure gives them back when the journal can.
+    fn record(
+        &self,
+        prepared: Prepared<'a, 'ctx>,
+        owners: QsaOwners<'ctx>,
+        max_t: usize,
+    ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
+        let (geometry, mut canonical, gamma) = prepared;
+        let (slots, indices, mapped) = split_owners(owners)?;
+        let p = super::original_serve_profile::span("assemble.qsa_journal");
+        let qsa = OriginalVerifyQsaJournal::new(self.context, indices, mapped, gamma, self.rope.verify_rope())
+            .map_err(AssembleFailure::lost)?;
+        drop(p);
+        let mut window_cap = None;
+        let env = RecordEnv::new(self, geometry, &qsa);
+        let recorded = capture_verifier(&env, &mut canonical, (max_t, self.pcie_mode), &mut window_cap);
         drop(canonical);
-        return Err(AssembleFailure { failure: error.into(), owners: Some(owners), window_cap: None });
-    }
-    let (slots, indices, mapped) = split_owners(owners)?;
-    let p = super::original_serve_profile::span("assemble.qsa_journal");
-    let qsa = OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope.verify_rope())
-        .map_err(AssembleFailure::lost)?;
-    drop(p);
-    let mut window_cap = None;
-    let env = RecordEnv { binding, context, weights, output, ple_history, blobs, geometry, qsa: &qsa };
-    let recorded = capture_verifier(&env, &mut canonical, (max_t, pcie_mode), &mut window_cap);
-    drop(canonical);
-    match recorded {
-        Ok(verifier) => Ok(DecodeResources { verifier, qsa, slots }),
-        Err(failure) => {
-            // every aggregate is gone: the journal can give the owners back
-            let owners = recover(qsa, slots);
-            // a retry needs the owners back
-            let window_cap = window_cap.filter(|_| owners.is_some());
-            Err(AssembleFailure { failure, owners, window_cap })
+        match recorded {
+            Ok(verifier) => Ok(DecodeResources { verifier, qsa, slots }),
+            Err(failure) => {
+                // every aggregate is gone: the journal can give the owners back; a retry needs them back
+                let owners = recover(qsa, slots);
+                let window_cap = window_cap.filter(|_| owners.is_some());
+                Err(AssembleFailure { failure, owners, window_cap })
+            }
         }
     }
 }
@@ -299,7 +336,7 @@ fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize;
 }
 
 mod assemble_parts;
-use assemble_parts::{RecordEnv, capture_verifier, prepare_assembly, split_owners};
+use assemble_parts::{Prepared, RecordEnv, capture_verifier, prepare_assembly, split_owners};
 
 #[cfg(test)]
 mod tests;

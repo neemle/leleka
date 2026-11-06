@@ -119,7 +119,58 @@ fn compute_chunks(
     Ok(())
 }
 
+/// What opening a group measured: the prefetch time, whether a mapped source was involved and the policy's verdict.
+pub(super) struct GroupOpen {
+    pub(super) fetch_ms: f64,
+    pub(super) any_mapped: bool,
+    pub(super) use_pass: bool,
+    pub(super) started: std::time::Instant,
+}
+
+impl GroupOpen {
+    /// Between the opening and the admission of a group: a mapped source gets its page-touch pass when the policy
+    /// wants it.
+    fn note_opened(&mut self, pool: &mut DirectCpuPool, opened: &[Opened], use_pass: bool) -> Result<()> {
+        let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
+        let Some(&(_, formats, _)) = opened.first() else { return Ok(()) };
+        self.any_mapped |= mapped;
+        if mapped && use_pass {
+            self.fetch_ms = prefetch_group(pool, opened, formats)?;
+        }
+        Ok(())
+    }
+}
+
 impl DirectTier {
+    /// Tell the router lookahead what the VRAM tier holds, then open every expert of the plan's group (with the
+    /// prefetch pass over a mapped source) and start the lookahead once.
+    pub(super) fn open_for_group(
+        &mut self,
+        binding: &ModelBinding,
+        rows: &OriginalVerifyCpuRows<'_>,
+        plan: &[ExpertJob],
+    ) -> Result<(Vec<Opened>, GroupOpen)> {
+        if let Some(lookahead) = &self.lookahead {
+            let resident = &self.next_resident;
+            lookahead.submit(rows.layer, rows.activation, |e| resident[e]);
+        }
+        self.next_resident.fill(false);
+        let ids = plan_expert_ids(plan)?;
+        let mut open = GroupOpen {
+            fetch_ms: 0.0,
+            any_mapped: false,
+            use_pass: self.prefetch.decide(prefetch_off_file_exists()),
+            started: std::time::Instant::now(),
+        };
+        let open_span = super::super::original_serve_profile::span("cpu.open");
+        let use_pass = open.use_pass;
+        let opened =
+            self.open_group(binding, rows.layer as u32, &ids, |pool, opened| open.note_opened(pool, opened, use_pass))?;
+        drop(open_span);
+        self.start_lookahead_once(binding, &opened);
+        Ok((opened, open))
+    }
+
     /// Once: the routers' BF16 host copies and the bank layout of every layer, then the thread.
     pub(super) fn start_lookahead_once(&mut self, binding: &ModelBinding, opened: &[Opened]) {
         if self.lookahead_enabled

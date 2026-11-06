@@ -10,30 +10,36 @@ impl<'ctx> GrNativeBatch<'ctx> {
         blas: &Blas,
         commands: Result<()>,
         eligible: [bool; 8],
-        mut zero: Vec<u8>,
-        mut arguments: Vec<KernelArguments>,
+        zero: Vec<u8>,
+        arguments: Vec<KernelArguments>,
         mut readback: Vec<u8>,
         guard: CurrentGuard<'_, 'ctx>,
     ) -> Result<()> {
         let sync = blas.synchronize();
-        let status = if sync.is_ok() {
-            self.buffers[14]
-                .as_ref()
-                .and_then(|buffer| buffer.handle)
-                .ok_or(Error::ContextPoisoned)
-                .and_then(|handle| self.context.driver.api.copy_to(handle, &mut readback))
-        } else {
-            Ok(())
-        };
+        let status = self.native_status(sync.is_ok(), &mut readback);
         let pop = guard.finish();
-        if commands.is_err() || sync.is_err() || status.is_err() || pop.is_err() {
-            self.failed = true;
-            self.context.poison();
-            self.context.retain_driver();
+        self.native_settle((commands, sync, status, pop), (arguments, zero, readback), eligible)
+    }
+
+    /// Reads the status words back once the vendor stream drained.
+    fn native_status(&self, drained: bool, readback: &mut [u8]) -> Result<()> {
+        if !drained {
+            return Ok(());
         }
+        let handle = self.buffers[14].as_ref().and_then(|buffer| buffer.handle).ok_or(Error::ContextPoisoned)?;
+        self.context.driver.api.copy_to(handle, readback)
+    }
+
+    /// Poisons on any failure; a failed drain, readback or pop leaks the owned host ABI; otherwise the finite
+    /// statuses of the enqueued stages are checked before any enqueue error is reported.
+    fn native_settle(
+        &mut self,
+        (commands, sync, status, pop): (Result<()>, Result<()>, Result<()>, Result<()>),
+        (mut arguments, mut zero, readback): (Vec<KernelArguments>, Vec<u8>, Vec<u8>),
+        eligible: [bool; 8],
+    ) -> Result<()> {
+        self.native_fail(&commands, [&sync, &status, &pop]);
         if sync.is_err() || status.is_err() || pop.is_err() {
-            self.context.poison();
-            self.context.retain_driver();
             std::mem::forget((arguments, zero, readback));
             return combine(combine(combine(commands, sync), status), pop);
         }
@@ -44,32 +50,46 @@ impl<'ctx> GrNativeBatch<'ctx> {
             std::mem::forget(std::mem::take(&mut zero));
         }
         if status.is_ok() {
-            for stage in [0usize, 1, 2, 3, 6, 4, 5, 7] {
-                if !eligible[stage] {
-                    continue;
-                }
-                for row in readback.chunks_exact(32) {
-                    let flag = u32::from_le_bytes(
-                        row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?,
-                    );
-                    if flag & !1 != 0 {
-                        self.failed = true;
-                        return Err(Error::InvalidDriverValue("GR native unknown finite status"));
-                    }
-                    if flag != 0 {
-                        return Err(Error::NonFiniteMmqOutput(if stage == 7 {
-                            "GR native candidate"
-                        } else {
-                            STAGES[stage]
-                        }));
-                    }
-                }
-            }
+            self.native_check_flags(&readback, eligible)?;
         }
         // Owned host ABI/staging cannot die before actual stream drain+pop.
         arguments.clear();
         zero.clear();
         combine(combine(combine(commands, sync), status), pop)
+    }
+
+    /// Any failure fails the batch; a failed drain, readback or pop also poisons the context.
+    fn native_fail(&mut self, commands: &Result<()>, drain: [&Result<()>; 3]) {
+        if commands.is_err() || drain.iter().any(|r| r.is_err()) {
+            self.failed = true;
+            self.context.poison();
+            self.context.retain_driver();
+        }
+        if drain.iter().any(|r| r.is_err()) {
+            self.context.poison();
+            self.context.retain_driver();
+        }
+    }
+
+    fn native_check_flags(&mut self, readback: &[u8], eligible: [bool; 8]) -> Result<()> {
+        for stage in [0usize, 1, 2, 3, 6, 4, 5, 7] {
+            if !eligible[stage] {
+                continue;
+            }
+            for row in readback.chunks_exact(32) {
+                let flag =
+                    u32::from_le_bytes(row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?);
+                if flag & !1 != 0 {
+                    self.failed = true;
+                    return Err(Error::InvalidDriverValue("GR native unknown finite status"));
+                }
+                if flag != 0 {
+                    let name = if stage == 7 { "GR native candidate" } else { STAGES[stage] };
+                    return Err(Error::NonFiniteMmqOutput(name));
+                }
+            }
+        }
+        Ok(())
     }
     pub fn read(
         &mut self,
@@ -77,14 +97,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         epsilon: f32,
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<super::super::super::gr_batch_read::GrMicroValues> {
-        if self.phase != 0 || !epsilon.is_finite() || epsilon < 0.0 {
-            return Err(Error::InvalidQwenShape);
-        }
-        workspace.validate_context(self.context)?;
-        self.validate(&weights)?;
-        for (i, buffer) in self.buffers.iter().flatten().enumerate() {
-            workspace.reject_alias(self.handle(i)?, buffer.bytes)?;
-        }
+        self.native_admit(weights, epsilon, workspace)?;
         let blas = workspace.blas()?;
         let w = self.native_weights(weights, workspace)?;
         let flags = self.handle(14)?;
@@ -99,10 +112,31 @@ impl<'ctx> GrNativeBatch<'ctx> {
         let mut eligible = [false; 8];
         let commands = self.native_commands(blas, (w, flags, scalars), (&zero, &mut args, &mut eligible));
         self.finish(blas, commands, eligible, zero, args, readback, guard)?;
+        self.native_values()
+    }
+
+    fn native_values(&mut self) -> Result<super::super::super::gr_batch_read::GrMicroValues> {
         let mixed = decode(self.buffer(8)?)?;
         let inject = decode(self.buffer(12)?)?;
         self.phase = 1;
         Ok(super::super::super::gr_batch_read::GrMicroValues { mixed, inject })
+    }
+
+    fn native_admit(
+        &self,
+        weights: [&DeviceBuffer<'_>; 4],
+        epsilon: f32,
+        workspace: &NativeBatchWorkspace<'ctx>,
+    ) -> Result<()> {
+        if self.phase != 0 || !epsilon.is_finite() || epsilon < 0.0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        workspace.validate_context(self.context)?;
+        self.validate(&weights)?;
+        for (i, buffer) in self.buffers.iter().flatten().enumerate() {
+            workspace.reject_alias(self.handle(i)?, buffer.bytes)?;
+        }
+        Ok(())
     }
 
     /// The four weight handles, checked for size, extent and overlap with the workspace.

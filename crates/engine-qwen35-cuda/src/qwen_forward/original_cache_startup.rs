@@ -57,6 +57,7 @@ pub(crate) struct OriginalCacheOptions {
     pub prefill_borrow: bool,
     pub per_layer: bool,
 }
+#[derive(Clone, Copy)]
 struct Geometry {
     layer_bytes: [usize; 48],
     max_blob: usize,
@@ -195,117 +196,24 @@ pub(crate) fn open<'ctx>(
         return Ok(None);
     }
     let geometry = Geometry::from_binding(binding)?;
-    let auto = options.slots < 0;
     let reserve = options.reserve_mib.checked_mul(1 << 20).ok_or(Error::Overflow)?;
     let free = usable_room(context.memory_info().map_err(driver)?.0, context.budget_bytes(), context.allocated_bytes());
-    let mut slots = if auto {
-        let prefill_mib = if options.prefill_capacity > 0 && !options.prefill_borrow {
-            160usize
-                .checked_add(options.prefill_capacity.checked_mul(680).ok_or(Error::Overflow)? / 1024)
-                .ok_or(Error::Overflow)?
-        } else {
-            0
-        };
-        let reserved = reserve
-            .checked_add(prefill_mib.checked_mul(1 << 20).ok_or(Error::Overflow)?)
-            .and_then(|n| n.checked_add(pending_mtp_bind_bytes))
-            .ok_or(Error::Overflow)?;
-        free.saturating_sub(reserved) / geometry.max_blob
-    } else {
-        options.slots as usize
-    };
-    if auto {
-        if let Some(profile) = profile.filter(|p| !p.is_empty()) {
-            slots = slots.min(profile.pairs.len());
-        }
-    }
-    let mut plan = Plan { slots, sizes: Vec::new(), blob: geometry.max_blob, layers: None };
-    // Row "5090 gap to vanilla": the per-layer cache took `slots` slots of the LARGEST layer blob (2.54 MiB; 8,702 slots in 21.6 GiB) where the Original
-    // (and vanilla Strata) give each layer slots of its own blob size (about 1.94 MiB on average; 12,575 slots in 23.9 GiB with the profile). Same VRAM,
-    // 30 % more resident experts. LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED=0 keeps the uniform slots (the A/B arm).
-    if options.per_layer && slots > 0 && sized_per_layer() {
-        let free =
-            usable_room(context.memory_info().map_err(driver)?.0, context.budget_bytes(), context.allocated_bytes());
-        let cap = slots.checked_mul(geometry.max_blob).ok_or(Error::Overflow)?.min(free.saturating_sub(reserve));
-        let sum =
-            geometry.layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
-        let quota = (cap / sum).min(512);
-        if quota > 0 {
-            plan.sizes = Plan::per_layer_sizes(quota, &geometry.layer_bytes)?;
-            plan.slots = plan.sizes.len();
-            plan.layers = Some((quota, geometry.layer_bytes));
-        }
-    }
-    if let Some(profile) = profile.filter(|p| !p.is_empty() && !options.per_layer && slots > 0) {
-        // Original rereads the card before sizing variable slots.
-        let free =
-            usable_room(context.memory_info().map_err(driver)?.0, context.budget_bytes(), context.allocated_bytes());
-        let cap = slots.checked_mul(geometry.max_blob).ok_or(Error::Overflow)?.min(free.saturating_sub(reserve));
-        plan.sizes.try_reserve_exact(profile.pairs.len()).map_err(|_| Error::InputAllocation)?;
-        let mut used = 0usize;
-        for &(layer, _) in &profile.pairs {
-            let bytes = geometry.layer_bytes[usize::from(layer)];
-            let next = used.checked_add(align(bytes)?).ok_or(Error::Overflow)?;
-            if next > cap {
-                break;
-            }
-            used = next;
-            plan.sizes.push(bytes);
-        }
-        plan.slots = plan.sizes.len();
-    }
+    let sizing = (free, reserve, pending_mtp_bind_bytes);
+    let slots = open_parts::initial_slots(&options, &geometry, sizing, profile)?;
+    let plan = open_parts::size_plan(context, &options, profile, (geometry, slots, reserve))?;
     if plan.slots == 0 {
         return Ok(None);
     }
-    let (mut failed, mut zero_reads) = (0usize, 0usize);
-    // Same optional fault-injection knob; no execution is done by this source port.
-    let mut fake_fails = crate::settings::process().memory.test_cache_fail;
-    for attempt in 0usize.. {
-        let opened = if fake_fails > 0 {
-            fake_fails -= 1;
-            Err(leleka_cuda_driver::Error::BudgetExceeded)
-        } else if plan.sizes.is_empty() {
-            context.original_expert_cache_uniform(plan.slots, 48, 512, geometry.max_blob)
-        } else {
-            context.original_expert_cache_sized(&plan.sizes, 48, 512)
-        };
-        let mut cache = match opened {
-            Ok(cache) => cache,
-            Err(primary) => {
-                if auto && failed < 8 && plan.shrink_to(plan.bytes()? / 4 * 3)? {
-                    failed += 1;
-                    continue;
-                }
-                return Err(driver(primary));
-            }
-        };
-        if !auto || attempt - failed >= 6 {
-            cache.set_per_layer_admission(options.per_layer);
-            return Ok(Some(cache));
-        }
-        // the card's free bytes, and what the Context budget still lets the lazily allocated owners take
-        let free = usable_room(
-            cache.zero_written_free_info().map_err(driver)?,
-            context.budget_bytes(),
-            context.allocated_bytes(),
-        );
-        if free >= reserve.saturating_sub(64 << 20) {
-            cache.set_per_layer_admission(options.per_layer);
-            return Ok(Some(cache));
-        }
-        let mut give = reserve.saturating_sub(free).checked_add(64 << 20).ok_or(Error::Overflow)?;
-        if free < 16 << 20 {
-            zero_reads += 1;
-            give = give.max(if zero_reads <= 2 { 1 << 30 } else { cache.bytes() / 4 });
-        }
-        let keep = cache.bytes().saturating_sub(give);
-        cache.close().map_err(driver)?;
-        if !plan.shrink_to(keep)? {
-            return Ok(None);
-        }
-    }
-    unreachable!()
+    let retry = open_parts::Retry {
+        auto: options.slots < 0,
+        per_layer: options.per_layer,
+        reserve,
+        max_blob: geometry.max_blob,
+    };
+    open_parts::open_with_retry(context, &retry, plan)
 }
+
+mod open_parts;
 
 #[cfg(test)]
 mod budget_room_tests {

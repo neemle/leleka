@@ -26,45 +26,54 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
             window.validate_context(self.program.context)?;
         }
         let stream = c.stream_handle(self.program.context)?;
-        let result = (|| {
-            if let Some(stage) = &mut self.coupled_stage {
-                self.program.tail.modules[20].launch(1, [1, 1, 1], [256, 1, 1], 0, stream, stage)?;
-            }
-            self.enqueue_commands(c, true)?;
-            for (i, cmd) in self.catchup.iter_mut().enumerate() {
-                if i == 1
-                    && let Some(e) = &mut self.catchup_embed
-                {
-                    e.capture(c)?;
-                }
-                match cmd {
-                    ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
-                        self.program.prefix_modules[*asset].launch(*index, *grid, *block, *shared, stream, args)?
-                    }
-                    ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
-                }
-            }
-            self.enqueue_commands(c, false)?;
-            self.program.capture(c)?;
-            let p = &self.program;
-            for command in &mut self.post {
-                p.tail.modules[command.asset].launch(
-                    command.index,
-                    command.grid,
-                    command.block,
-                    command.shared,
-                    stream,
-                    &mut command.args,
-                )?;
-            }
-            Ok(())
-        })();
+        let result = self.capture_all(c, stream);
         if result.is_err() {
             self.program.tail.failed.set(true);
             self.program.context.poison();
             self.program.context.retain_driver();
         }
         result
+    }
+
+    /// The coupled stage, the commands before the catch-up, the catch-up, the commands after it, the forward
+    /// program and the post commands, in capture order.
+    fn capture_all(&mut self, c: &mut OriginalCapture<'_, '_>, stream: usize) -> Result<()> {
+        if let Some(stage) = &mut self.coupled_stage {
+            self.program.tail.modules[20].launch(1, [1, 1, 1], [256, 1, 1], 0, stream, stage)?;
+        }
+        self.enqueue_commands(c, true)?;
+        self.capture_catchup(c, stream)?;
+        self.enqueue_commands(c, false)?;
+        self.program.capture(c)?;
+        let p = &self.program;
+        for command in &mut self.post {
+            p.tail.modules[command.asset].launch(
+                command.index,
+                command.grid,
+                command.block,
+                command.shared,
+                stream,
+                &mut command.args,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn capture_catchup(&mut self, c: &mut OriginalCapture<'_, '_>, stream: usize) -> Result<()> {
+        for (i, cmd) in self.catchup.iter_mut().enumerate() {
+            if i == 1
+                && let Some(e) = &mut self.catchup_embed
+            {
+                e.capture(c)?;
+            }
+            match cmd {
+                ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
+                    self.program.owners.modules[*asset].launch(*index, *grid, *block, *shared, stream, args)?
+                }
+                ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
+            }
+        }
+        Ok(())
     }
     pub fn metadata_bytes(&self) -> Result<usize> {
         let mut n = self.program.metadata_bytes()?
@@ -97,12 +106,35 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         a: usize,
         stream: usize,
     ) -> Result<()> {
+        self.stage_round_admit(&window, &selection, a)?;
+        let source = window.residuals()?;
+        if let Some(captured) = &self.direct_window {
+            // Original bind uses Verifier::final_R_all(), a real DEVICE span.
+            if captured.retained_residual_address_for_mtp()? != source.qwen_address() {
+                return Err(Error::InvalidQwenShape);
+            }
+            self.stage_round_install(Rc::clone(&window), selection, a)?;
+            self.direct_window = Some(window);
+            return self.write_mapped_round();
+        }
+        let dest = self.stage_round_dest(source.qwen_address())?;
+        self.stage_round_install(window, selection, a)?;
+        self.stage_round_dma(dest, source.qwen_address(), stream)?;
+        self.write_mapped_round()
+    }
+
+    fn stage_round_admit(
+        &self,
+        window: &OriginalVerifyWindow<'ctx>,
+        selection: &NativeHeadSelection,
+        a: usize,
+    ) -> Result<()> {
         self.validate_context(self.program.context)?;
         if self.j != 0 || self.rows != window.rows() || a >= self.rows {
             return Err(Error::InvalidQwenShape);
         }
         window.validate_context(self.program.context)?;
-        window.validate_selection(&selection)?;
+        window.validate_selection(selection)?;
         window.validate_mtp_geometry()?;
         let o = &self.program.tail;
         if selection.vocabulary() != o.weights.id_vocab
@@ -110,34 +142,27 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let source = window.residuals()?;
-        if let Some(captured) = &self.direct_window {
-            // Original bind uses Verifier::final_R_all(), a real DEVICE span.
-            if captured.retained_residual_address_for_mtp()? != source.qwen_address() {
-                return Err(Error::InvalidQwenShape);
-            }
-            let new = StagedSource {
-                window: Rc::clone(&window),
-                selection,
-                accepted_row: a,
-                next_j: 0,
-                ready: false,
-                rows: self.rows,
-                first_repeat: false,
-            };
-            new.validate(self.program.context)?;
-            *o.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)? = Some(new);
-            self.direct_window = Some(window);
-            return self.write_mapped_round();
-        }
+        Ok(())
+    }
+
+    /// The mapped window destination of the residual copy; both ends 16-byte aligned and disjoint.
+    fn stage_round_dest(&self, source: u64) -> Result<u64> {
+        let o = &self.program.tail;
         let dest = o.mapped_address(o.mapped_window_offset(), self.rows * 40960)?;
         // Admission precedes every mutation. Prior source retained until actual drain.
-        if source.qwen_address() % 16 != 0
-            || dest % 16 != 0
-            || overlap(source.qwen_address(), self.rows * 40960, dest, self.rows * 40960)?
-        {
+        if source % 16 != 0 || dest % 16 != 0 || overlap(source, self.rows * 40960, dest, self.rows * 40960)? {
             return Err(Error::InvalidSize);
         }
+        Ok(dest)
+    }
+
+    /// Replaces the staged source; the prior one stays retained until the actual drain.
+    fn stage_round_install(
+        &self,
+        window: Rc<OriginalVerifyWindow<'ctx>>,
+        selection: NativeHeadSelection,
+        a: usize,
+    ) -> Result<()> {
         let new = StagedSource {
             window,
             selection,
@@ -148,21 +173,26 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
             first_repeat: false,
         };
         new.validate(self.program.context)?;
-        *o.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)? = Some(new);
+        *self.program.tail.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)? = Some(new);
+        Ok(())
+    }
+
+    /// Copies the verifier residuals into the mapped window under one context guard.
+    fn stage_round_dma(&self, dest: u64, source: u64, stream: usize) -> Result<()> {
+        let o = &self.program.tail;
         let g = self.program.context.enter().inspect_err(|_| {
             o.failed.set(true);
             self.program.context.poison();
             self.program.context.retain_driver();
         })?;
-        let op = o.modules[13].copy(dest, source.qwen_address(), self.rows * 40960, stream);
+        let op = o.modules[13].copy(dest, source, self.rows * 40960, stream);
         let pop = g.finish();
         if op.is_err() || pop.is_err() {
             o.failed.set(true);
             self.program.context.poison();
             self.program.context.retain_driver();
         }
-        combine(op, pop)?;
-        self.write_mapped_round()
+        combine(op, pop)
     }
     pub(super) fn write_mapped_round(&self) -> Result<()> {
         let o = &self.program.tail;
@@ -174,15 +204,30 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         }
         let mut borrow = o.mapped.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         let mapped = borrow.as_mut().ok_or(Error::ContextPoisoned)?;
+        Self::write_round_ids(mapped, o.max_t, actual)?;
+        Self::write_round_accepted(mapped, o.max_t, actual)?;
+        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// The accepted row's cell position and index, and the cleared status word.
+    fn write_round_accepted(
+        mapped: &mut full_mapped::MappedOwner,
+        max_t: usize,
+        actual: &StagedSource<'ctx>,
+    ) -> Result<()> {
+        put(mapped, max_t, 2 * max_t - 1, actual.window.first_position() + actual.accepted_row)?;
+        mapped.write(max_t * 228 + 192, &(actual.accepted_row as i32).to_le_bytes())?;
+        mapped.write(max_t * 228 + 196, &0i32.to_le_bytes())
+    }
+
+    /// The selected token id and the cell position of every row.
+    fn write_round_ids(mapped: &mut full_mapped::MappedOwner, max_t: usize, actual: &StagedSource<'ctx>) -> Result<()> {
         for i in 0..actual.rows {
             let id = actual.selection.ids()[if actual.first_repeat { 0 } else { i }];
             mapped.write(i * 4, &id.to_le_bytes())?;
-            put(mapped, o.max_t, i, actual.window.first_position() + i)?;
+            put(mapped, max_t, i, actual.window.first_position() + i)?;
         }
-        put(mapped, o.max_t, 2 * o.max_t - 1, actual.window.first_position() + actual.accepted_row)?;
-        mapped.write(o.max_t * 228 + 192, &(actual.accepted_row as i32).to_le_bytes())?;
-        mapped.write(o.max_t * 228 + 196, &0i32.to_le_bytes())?;
-        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
     pub(crate) fn stage_first_after_capture(&self) -> Result<()> {
@@ -225,6 +270,16 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
     pub(crate) fn finish_after_drain(&self) -> Result<OriginalMtpStepOutput> {
         self.program.tail.validate_staged(self.j)?;
         self.program.validate_flags_after_actual_drain()?;
+        let (token, probability) = self.read_step_output()?;
+        let mut b = self.program.tail.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        let s = b.as_mut().ok_or(Error::InvalidQwenShape)?;
+        s.validate(self.program.context)?;
+        s.next_j = self.j + 1;
+        Ok(OriginalMtpStepOutput { token, probability })
+    }
+
+    /// The step's token and probability from the mapped records, checked to be a valid token and probability.
+    fn read_step_output(&self) -> Result<(i32, f32)> {
         let o = &self.program.tail;
         let b = o.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let m = b.as_ref().ok_or(Error::ContextPoisoned)?;
@@ -241,10 +296,6 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         {
             return Err(Error::InvalidQ8Activation);
         }
-        let mut b = o.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
-        let s = b.as_mut().ok_or(Error::InvalidQwenShape)?;
-        s.validate(self.program.context)?;
-        s.next_j = self.j + 1;
-        Ok(OriginalMtpStepOutput { token, probability })
+        Ok((token, probability))
     }
 }
