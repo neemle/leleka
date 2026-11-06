@@ -19,23 +19,41 @@ pub(super) fn native_owner(c: &Context<'_>, dual: &MmqWeights<'_>, raw: &[u8], d
     assert_eq!(c.allocated_bytes(), charge);
     same(&download(&input, spec.columns * 4), &data[..spec.columns * 4], "native input immutable");
     if spec.rows == 640 {
-        let prepared = c.prepare_routed_gate_up_q8(&input).unwrap();
-        c.project_routed_gate_up_prepared(&raw_weight, &prepared, &mut old, raw_format(dual.format)).unwrap();
-        dual.native_gate_up_prepared(&prepared, &mut new).unwrap();
-        same(&download(&new, 2560), &download(&old, 2560), "dual prepared");
-        c.project_routed_gate_up_columns(&raw_weight, &[&prepared], &mut old, raw_format(dual.format)).unwrap();
-        dual.native_gate_up_columns(&[&prepared], &mut new).unwrap();
-        same(&download(&new, 2560), &download(&old, 2560), "dual grouped GU");
-        prepared.close().unwrap();
+        native_gate_up_owner(c, dual, &raw_weight, &input, [&mut old, &mut new]);
     } else {
-        c.project_routed_down_columns(&raw_weight, &input, &mut old, 1, raw_format(dual.format)).unwrap();
-        dual.native_down_columns(&input, 1, &mut new).unwrap();
-        same(&download(&new, 10240), &download(&old, 10240), "dual grouped Down");
+        native_down_owner(c, dual, &raw_weight, &input, [&mut old, &mut new]);
     }
     new.release().unwrap();
     old.release().unwrap();
     input.release().unwrap();
     raw_weight.release().unwrap();
+}
+fn native_gate_up_owner(
+    c: &Context<'_>,
+    dual: &MmqWeights<'_>,
+    raw_weight: &DeviceBuffer<'_>,
+    input: &DeviceBuffer<'_>,
+    [old, new]: [&mut DeviceBuffer<'_>; 2],
+) {
+    let prepared = c.prepare_routed_gate_up_q8(input).unwrap();
+    c.project_routed_gate_up_prepared(raw_weight, &prepared, old, raw_format(dual.format)).unwrap();
+    dual.native_gate_up_prepared(&prepared, new).unwrap();
+    same(&download(new, 2560), &download(old, 2560), "dual prepared");
+    c.project_routed_gate_up_columns(raw_weight, &[&prepared], old, raw_format(dual.format)).unwrap();
+    dual.native_gate_up_columns(&[&prepared], new).unwrap();
+    same(&download(new, 2560), &download(old, 2560), "dual grouped GU");
+    prepared.close().unwrap();
+}
+fn native_down_owner(
+    c: &Context<'_>,
+    dual: &MmqWeights<'_>,
+    raw_weight: &DeviceBuffer<'_>,
+    input: &DeviceBuffer<'_>,
+    [old, new]: [&mut DeviceBuffer<'_>; 2],
+) {
+    c.project_routed_down_columns(raw_weight, input, old, 1, raw_format(dual.format)).unwrap();
+    dual.native_down_columns(input, 1, new).unwrap();
+    same(&download(new, 10240), &download(old, 10240), "dual grouped Down");
 }
 pub(super) fn direct(
     r: &Receipt,
@@ -67,6 +85,17 @@ pub(super) fn direct(
     assert_eq!(w.context.allocated_bytes(), charge);
     (l.output / 4, l.packed)
 }
+fn gathered_expected(original: &[u8], ids: &[u32]) -> Vec<u8> {
+    let mut expected = vec![0; 20 * ids.len() * 144 + 9216];
+    for block in 0..20 {
+        for (col, row) in ids.iter().enumerate() {
+            let src = (block * 64 + *row as usize) * 144;
+            let dst = (block * ids.len() + col) * 144;
+            expected[dst..dst + 144].copy_from_slice(&original[src..src + 144]);
+        }
+    }
+    expected
+}
 pub(super) fn gather(r: &Receipt, w: &mut MmqWorkspace<'_>) -> usize {
     let input = floats(&file(r, 18, 64, "input.f32"));
     let original = file(r, 18, 64, "reference_q8.bin");
@@ -83,14 +112,7 @@ pub(super) fn gather(r: &Receipt, w: &mut MmqWorkspace<'_>) -> usize {
     let mut checked = 0;
     for ids in [(0..64).collect::<Vec<u32>>(), vec![0, 7, 32, 63], (0..16).map(|i| i * 4).collect()] {
         let group = source.gather_gate_up(&ids).unwrap();
-        let mut expected = vec![0; 20 * ids.len() * 144 + 9216];
-        for block in 0..20 {
-            for (col, row) in ids.iter().enumerate() {
-                let src = (block * 64 + *row as usize) * 144;
-                let dst = (block * ids.len() + col) * 144;
-                expected[dst..dst + 144].copy_from_slice(&original[src..src + 144]);
-            }
-        }
+        let expected = gathered_expected(&original, &ids);
         same(&download(group.workspace.buffer(GROUP).unwrap(), expected.len()), &expected, "entire gathered D4/tail");
         same(
             &download(group.workspace.buffer(CHUNK).unwrap(), original.len()),

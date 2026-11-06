@@ -8,13 +8,7 @@ impl PhysicalRing<'_> {
         if !std::ptr::eq(c, self.context) {
             return Err(Error::ContextMismatch);
         }
-        if !self.active.get()
-            || self.failed.get()
-            || c.is_poisoned()
-            || c.handle.is_none()
-            || self.modules.iter().any(Option::is_none)
-            || (self.selected.is_none() && self.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_none())
-        {
+        if self.unavailable(c)? {
             return Err(Error::ContextPoisoned);
         }
         for (i, b) in self.buffers.iter().enumerate() {
@@ -29,56 +23,22 @@ impl PhysicalRing<'_> {
         }
         Ok(())
     }
+    /// The ring is retired, failed, on a poisoned context, missing a module or without any host mapping.
+    fn unavailable(&self, c: &Context<'_>) -> Result<bool> {
+        Ok(!self.active.get()
+            || self.failed.get()
+            || c.is_poisoned()
+            || c.handle.is_none()
+            || self.modules.iter().any(Option::is_none)
+            || (self.selected.is_none() && self.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_none()))
+    }
     pub(super) fn close_inner(&mut self) -> Result<()> {
         self.active.set(false);
         self.failed.set(true);
-        let mut result = Ok(());
         // Same original module -> mapped -> device order and primary arbitration.
         // A poisoned Context retains every actual physical owner and its charge.
-        for m in &mut self.modules {
-            if let Some(module) = m.take() {
-                let close = if self.context.is_poisoned() {
-                    std::mem::forget(module);
-                    Err(Error::ContextPoisoned)
-                } else {
-                    match self.context.enter() {
-                        Ok(g) => combine(module.close(), g.finish()),
-                        Err(e) => {
-                            self.context.poison();
-                            std::mem::forget(module);
-                            Err(e)
-                        }
-                    }
-                };
-                if close.is_err() {
-                    self.context.poison();
-                }
-                result = combine(result, close);
-            }
-        }
-        if let Some(mut mapped) = self.mapped.get_mut().take() {
-            let close = if self.context.is_poisoned() {
-                std::mem::forget(mapped);
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(g) => {
-                        let op = mapped.close();
-                        let pop = g.finish();
-                        combine(op, pop)
-                    }
-                    Err(e) => {
-                        self.context.poison();
-                        std::mem::forget(mapped);
-                        Err(e)
-                    }
-                }
-            };
-            if close.is_err() {
-                self.context.poison();
-            }
-            result = combine(result, close);
-        }
+        let mut result = self.close_modules(Ok(()));
+        result = self.close_mapped(result);
         if let Some(mut s) = self.selected.take() {
             result = combine(result, s.close());
         }
@@ -100,6 +60,56 @@ impl PhysicalRing<'_> {
             self.context.retain_driver();
         }
         result
+    }
+    fn close_modules(&mut self, mut result: Result<()>) -> Result<()> {
+        for m in &mut self.modules {
+            if let Some(module) = m.take() {
+                let close = if self.context.is_poisoned() {
+                    std::mem::forget(module);
+                    Err(Error::ContextPoisoned)
+                } else {
+                    match self.context.enter() {
+                        Ok(g) => combine(module.close(), g.finish()),
+                        Err(e) => {
+                            self.context.poison();
+                            std::mem::forget(module);
+                            Err(e)
+                        }
+                    }
+                };
+                if close.is_err() {
+                    self.context.poison();
+                }
+                result = combine(result, close);
+            }
+        }
+        result
+    }
+    fn close_mapped(&mut self, result: Result<()>) -> Result<()> {
+        let Some(mut mapped) = self.mapped.get_mut().take() else {
+            return result;
+        };
+        let close = if self.context.is_poisoned() {
+            std::mem::forget(mapped);
+            Err(Error::ContextPoisoned)
+        } else {
+            match self.context.enter() {
+                Ok(g) => {
+                    let op = mapped.close();
+                    let pop = g.finish();
+                    combine(op, pop)
+                }
+                Err(e) => {
+                    self.context.poison();
+                    std::mem::forget(mapped);
+                    Err(e)
+                }
+            }
+        };
+        if close.is_err() {
+            self.context.poison();
+        }
+        combine(result, close)
     }
 }
 impl Drop for PhysicalRing<'_> {

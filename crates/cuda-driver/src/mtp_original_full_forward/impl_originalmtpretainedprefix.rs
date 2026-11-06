@@ -26,35 +26,24 @@ impl<'ctx> OriginalMtpRetainedPrefix<'ctx> {
         if !std::ptr::eq(c, self.context) {
             return Err(Error::ContextMismatch);
         }
-        let extents = [
-            10240,
-            2560 * 80 * 34,
-            40960,
-            2560 * 80 * 34,
-            40960,
-            320 * 10240 * 2,
-            10240 * 320 * 2,
-            512 * 80 * 34,
-            512 * 80 * 34,
-            1024,
-            4 * 10240 * 2,
-        ];
-        for (i, b) in self.roles.iter().enumerate() {
-            checked(c, b, extents[i])?;
-            let h = b.handle.ok_or(Error::ContextPoisoned)?;
-            for prior in self.roles.iter().take(i) {
-                let p = prior.handle.ok_or(Error::ContextPoisoned)?;
-                if h.overlaps(b.bytes, p, prior.bytes)
-                    && !(h.qwen_address() == p.qwen_address() && b.bytes == prior.bytes)
-                {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-        }
+        self.check_roles(c)?;
         match &self.embedding {
             PrefixEmbedding::Device { bank } => bank.validate_context(c),
             PrefixEmbedding::Native(e) => e.validate_context(c),
         }
+    }
+    fn check_roles(&self, c: &Context<'_>) -> Result<()> {
+        for (i, b) in self.roles.iter().enumerate() {
+            checked(c, b, PREFIX_EXTENTS[i])?;
+            let h = b.handle.ok_or(Error::ContextPoisoned)?;
+            for prior in self.roles.iter().take(i) {
+                let p = prior.handle.ok_or(Error::ContextPoisoned)?;
+                if partial_overlap(h, b, p, prior) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+        }
+        Ok(())
     }
     pub fn metadata_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
@@ -83,39 +72,8 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        for (i, b) in roles.iter().enumerate() {
-            checked(c, b, FULL_EXTENTS[i])?;
-        }
-        checked(c, &experts, 512 * 1382400)?;
-        checked(
-            c,
-            &head,
-            crate::native_head_row_bytes(head_kind, 2560)?.checked_mul(vocab).ok_or(Error::InvalidSize)?,
-        )?;
-        if let Some((forward, inverse)) = &subset {
-            checked(c, forward, vocab * 4)?;
-            checked(c, inverse, id_vocab * 4)?;
-        } else if vocab != id_vocab {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let all = prefix
-            .roles
-            .iter()
-            .chain(roles.iter())
-            .chain([&experts, &head])
-            .chain(subset.iter().flat_map(|(a, b)| [a, b]));
-        let mut seen: Vec<&DeviceBuffer<'ctx>> = Vec::new();
-        seen.try_reserve_exact(30).map_err(|_| Error::HostAllocation)?;
-        for b in all {
-            let h = b.handle.ok_or(Error::ContextPoisoned)?;
-            for a in &seen {
-                let ah = a.handle.ok_or(Error::ContextPoisoned)?;
-                if h.overlaps(b.bytes, ah, a.bytes) && !(h.qwen_address() == ah.qwen_address() && b.bytes == a.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            seen.push(b);
-        }
+        check_full_extents(c, (&roles, &experts, &head), (head_kind, vocab, id_vocab), &subset)?;
+        check_full_disjoint(&prefix, (&roles, &experts, &head), &subset)?;
         Ok(Self { context: c, prefix, roles, experts, head, head_kind, vocab, id_vocab, subset, dispatch })
     }
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
@@ -146,43 +104,111 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
         self.subset.as_ref().map(|_| self.vocab)
     }
 }
+const PREFIX_EXTENTS: [usize; 11] = [
+    10240,
+    2560 * 80 * 34,
+    40960,
+    2560 * 80 * 34,
+    40960,
+    320 * 10240 * 2,
+    10240 * 320 * 2,
+    512 * 80 * 34,
+    512 * 80 * 34,
+    1024,
+    4 * 10240 * 2,
+];
+/// An overlap that is not an exact alias (same address and size): shared roles are allowed, partial overlaps not.
+fn partial_overlap(h: BufferHandle, b: &DeviceBuffer<'_>, other: BufferHandle, prior: &DeviceBuffer<'_>) -> bool {
+    h.overlaps(b.bytes, other, prior.bytes) && !(h.qwen_address() == other.qwen_address() && b.bytes == prior.bytes)
+}
+type FullBuffers<'a, 'ctx> = (&'a [Rc<DeviceBuffer<'ctx>>; 15], &'a Rc<DeviceBuffer<'ctx>>, &'a Rc<DeviceBuffer<'ctx>>);
+type FullSubset<'ctx> = Option<(Rc<DeviceBuffer<'ctx>>, Rc<DeviceBuffer<'ctx>>)>;
+fn check_full_extents(
+    c: &Context<'_>,
+    (roles, experts, head): FullBuffers<'_, '_>,
+    (head_kind, vocab, id_vocab): (u32, usize, usize),
+    subset: &FullSubset<'_>,
+) -> Result<()> {
+    for (i, b) in roles.iter().enumerate() {
+        checked(c, b, FULL_EXTENTS[i])?;
+    }
+    checked(c, experts, 512 * 1382400)?;
+    checked(c, head, crate::native_head_row_bytes(head_kind, 2560)?.checked_mul(vocab).ok_or(Error::InvalidSize)?)?;
+    check_subset_extents(c, (vocab, id_vocab), subset)
+}
+/// The draft-vocab subset maps `vocab` forward and `id_vocab` inverse entries; without one the sizes must agree.
+fn check_subset_extents(c: &Context<'_>, (vocab, id_vocab): (usize, usize), subset: &FullSubset<'_>) -> Result<()> {
+    if let Some((forward, inverse)) = subset {
+        checked(c, forward, vocab * 4)?;
+        checked(c, inverse, id_vocab * 4)?;
+    } else if vocab != id_vocab {
+        return Err(Error::InvalidProjectionShape);
+    }
+    Ok(())
+}
+fn check_full_disjoint<'ctx>(
+    prefix: &OriginalMtpRetainedPrefix<'ctx>,
+    (roles, experts, head): FullBuffers<'_, 'ctx>,
+    subset: &FullSubset<'ctx>,
+) -> Result<()> {
+    let all =
+        prefix.roles.iter().chain(roles.iter()).chain([experts, head]).chain(subset.iter().flat_map(|(a, b)| [a, b]));
+    let mut seen: Vec<&DeviceBuffer<'ctx>> = Vec::new();
+    seen.try_reserve_exact(30).map_err(|_| Error::HostAllocation)?;
+    for b in all {
+        let h = b.handle.ok_or(Error::ContextPoisoned)?;
+        for a in &seen {
+            let ah = a.handle.ok_or(Error::ContextPoisoned)?;
+            if partial_overlap(h, b, ah, a) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        seen.push(b);
+    }
+    Ok(())
+}
+const TAIL_GU: usize = 10 * 1280 * 4;
+const TAIL_Q80: usize = (10 * 20 * 34 + 15) & !15;
+const TAIL_HS: usize = (10 * 20 * 4 + 15) & !15;
+const TAIL_XH: usize = (80 * 4 + 15) & !15;
+/// The first 28 whole-role sizes, which do not depend on the vocabulary, the window or the coupled mode.
+const TAIL_FIXED_SIZES: [usize; 28] = [
+    49152,
+    24576,
+    24576,
+    24576,
+    10240,
+    2048,
+    40,
+    40,
+    40,
+    102400,
+    40,
+    10240,
+    80,
+    44,
+    16,
+    2720,
+    320,
+    TAIL_GU + TAIL_Q80 + 2 * TAIL_HS + TAIL_XH,
+    640 * 4,
+    640 * 4,
+    16,
+    640 * 2,
+    4,
+    5120,
+    10240,
+    40960,
+    640,
+    TAIL_FLAGS * 4,
+];
 impl TailLayout {
     pub(super) fn new(vocab: usize, max_t: usize, coupled: bool) -> Result<Self> {
-        let gu = 10 * 1280 * 4;
-        let q80 = (10 * 20 * 34 + 15) & !15;
-        let hs = (10 * 20 * 4 + 15) & !15;
-        let xh = (80 * 4 + 15) & !15;
         // Scratch is literal Original whole-role carve, including shared unused Q8_K
         // area and legacy final GR BF16 branches, not an external partial Buffer view.
-        let sizes = [
-            49152,
-            24576,
-            24576,
-            24576,
-            10240,
-            2048,
-            40,
-            40,
-            40,
-            102400,
-            40,
-            10240,
-            80,
-            44,
-            16,
-            2720,
-            320,
-            gu + q80 + 2 * hs + xh,
-            640 * 4,
-            640 * 4,
-            16,
-            640 * 2,
-            4,
-            5120,
-            10240,
-            40960,
-            640,
-            TAIL_FLAGS * 4,
+        let mut sizes = [0; 36];
+        sizes[..28].copy_from_slice(&TAIL_FIXED_SIZES);
+        sizes[28..].copy_from_slice(&[
             if coupled { 64 } else { 0 },
             if coupled { (4096 + max_t) * 4 } else { 0 },
             if coupled { vocab.div_ceil(4096) * 64 * 8 } else { 0 },
@@ -191,7 +217,7 @@ impl TailLayout {
             16,
             (max_t + 4) * 4,
             (max_t + 4) * 4,
-        ];
+        ]);
         let mut offsets = [0; 36];
         let mut bytes = 0usize;
         for (i, n) in sizes.into_iter().enumerate() {

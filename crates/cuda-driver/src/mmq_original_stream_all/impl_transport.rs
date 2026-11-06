@@ -17,27 +17,39 @@ impl<'ctx> Transport<'ctx> {
             submitted: false,
             drained: false,
         };
-        owner.commands.try_reserve_exact(COMMAND_CAP).map_err(|_| Error::HostAllocation)?;
-        owner.flags.try_reserve_exact(groups * 16).map_err(|_| Error::HostAllocation)?;
-        owner.flags.resize(groups * 16, 0);
-        let metadata = owner
+        owner.reserve_host(groups)?;
+        owner.check_host_budget(host_allowance)?;
+        Self::check_device_budget(context, groups)?;
+        owner.api = Some(Api::load()?);
+        owner.status = Some(context.allocate(groups * 16)?);
+        Ok(owner)
+    }
+    fn reserve_host(&mut self, groups: usize) -> Result<()> {
+        self.commands.try_reserve_exact(COMMAND_CAP).map_err(|_| Error::HostAllocation)?;
+        self.flags.try_reserve_exact(groups * 16).map_err(|_| Error::HostAllocation)?;
+        self.flags.resize(groups * 16, 0);
+        Ok(())
+    }
+    fn check_host_budget(&self, host_allowance: usize) -> Result<()> {
+        let metadata = self
             .commands
             .capacity()
             .checked_mul(std::mem::size_of::<Command>() + 512)
-            .and_then(|n| n.checked_add(owner.flags.capacity() + std::mem::size_of::<Self>() + 1024))
+            .and_then(|n| n.checked_add(self.flags.capacity() + std::mem::size_of::<Self>() + 1024))
             .ok_or(Error::BudgetExceeded)?;
-        if owner.commands.capacity() > COMMAND_CAP || metadata > host_allowance || metadata > 16 << 20 {
+        if self.commands.capacity() > COMMAND_CAP || metadata > host_allowance || metadata > 16 << 20 {
             return Err(Error::BudgetExceeded);
         }
+        Ok(())
+    }
+    fn check_device_budget(context: &Context<'ctx>, groups: usize) -> Result<()> {
         let required = (groups * 16).checked_add(128 << 20).ok_or(Error::BudgetExceeded)?;
         if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
         }
-        owner.api = Some(Api::load()?);
-        owner.status = Some(context.allocate(groups * 16)?);
-        Ok(owner)
+        Ok(())
     }
     pub(super) fn flag(&self, group: usize, stage: usize) -> Result<ffi::BufferHandle> {
         if stage >= 4 {
@@ -67,6 +79,10 @@ impl<'ctx> Transport<'ctx> {
         let wait = stream.synchronize();
         self.drained = wait.is_ok();
         wait?;
+        self.copy_flags()?;
+        Ok(&self.flags)
+    }
+    fn copy_flags(&mut self) -> Result<()> {
         let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         let guard = self.context.enter().inspect_err(|_| {
             self.context.poison();
@@ -82,8 +98,7 @@ impl<'ctx> Transport<'ctx> {
         if sync.is_err() || pop.is_err() {
             self.drained = false;
         }
-        combine(combine(copy, sync), pop)?;
-        Ok(&self.flags)
+        combine(combine(copy, sync), pop)
     }
     pub(super) fn close_inner(&mut self) -> Result<()> {
         if self.submitted && !self.drained || self.context.is_poisoned() {

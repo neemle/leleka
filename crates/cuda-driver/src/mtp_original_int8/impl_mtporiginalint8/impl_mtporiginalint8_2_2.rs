@@ -10,31 +10,42 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         }
         self.physical()?.validate_context(self.context)?;
         for i in 0..15 {
-            if self.physical()?.selected.as_ref().is_some_and(|s| s.provides(i)) {
-                continue;
-            }
-            let b = self.buffer(i)?;
-            checked(self.context, b, self.sizes[i])?;
-            if let Some(s) = &self.physical()?.selected {
-                s.reject_state_alias(b)?;
-                s.reject_main_alias(b)?;
-            }
-            for j in 0..i {
-                if self.physical()?.selected.as_ref().is_some_and(|s| s.provides(j)) {
-                    continue;
-                }
-                let other = self.buffer(j)?;
-                if b.handle.ok_or(Error::ContextPoisoned)?.overlaps(
-                    b.bytes,
-                    other.handle.ok_or(Error::ContextPoisoned)?,
-                    other.bytes,
-                ) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
+            self.validate_pool(i)?;
         }
         if self.context.allocated_bytes() > self.context.budget {
             return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    /// Whether the selected state provides pool `i` itself (so no ring-owned buffer exists for it).
+    fn provided(&self, i: usize) -> Result<bool> {
+        Ok(self.physical()?.selected.as_ref().is_some_and(|s| s.provides(i)))
+    }
+    fn validate_pool(&self, i: usize) -> Result<()> {
+        if self.provided(i)? {
+            return Ok(());
+        }
+        let b = self.buffer(i)?;
+        checked(self.context, b, self.sizes[i])?;
+        if let Some(s) = &self.physical()?.selected {
+            s.reject_state_alias(b)?;
+            s.reject_main_alias(b)?;
+        }
+        self.reject_earlier_overlap(i, b)
+    }
+    fn reject_earlier_overlap(&self, i: usize, b: &DeviceBuffer<'ctx>) -> Result<()> {
+        for j in 0..i {
+            if self.provided(j)? {
+                continue;
+            }
+            let other = self.buffer(j)?;
+            if b.handle.ok_or(Error::ContextPoisoned)?.overlaps(
+                b.bytes,
+                other.handle.ok_or(Error::ContextPoisoned)?,
+                other.bytes,
+            ) {
+                return Err(Error::OutputAliasesInput);
+            }
         }
         Ok(())
     }
@@ -46,6 +57,26 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
     ) -> Result<u64> {
         let addr = checked(self.context, b, n)?;
         self.reject_state_alias(b)?;
+        self.reject_mapped_alias(addr, n)?;
+        if let Some(s) = &self.physical()?.selected {
+            s.reject_main_alias(b)?;
+        }
+        let h = b.handle.ok_or(Error::ContextPoisoned)?;
+        w.reject_alias(h, n)?;
+        self.reject_own_overlap(h, n)?;
+        Ok(addr)
+    }
+    /// The `n`-byte span at `h` must not overlap any ring-owned buffer.
+    fn reject_own_overlap(&self, h: crate::ffi::BufferHandle, n: usize) -> Result<()> {
+        for own in self.buffers()?.iter().flatten() {
+            if h.overlaps(n, own.handle.ok_or(Error::ContextPoisoned)?, own.bytes) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(())
+    }
+    /// The `n`-byte external span at `addr` must stay clear of the pinned host mapping.
+    fn reject_mapped_alias(&self, addr: u64, n: usize) -> Result<()> {
         if self.physical()?.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_some() {
             let mapped = self.mapped()?;
             let ma = mapped.address(0, MTP_ORIGINAL_PINNED_HOST_BYTES)?;
@@ -53,17 +84,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        if let Some(s) = &self.physical()?.selected {
-            s.reject_main_alias(b)?;
-        }
-        let h = b.handle.ok_or(Error::ContextPoisoned)?;
-        w.reject_alias(h, n)?;
-        for own in self.buffers()?.iter().flatten() {
-            if h.overlaps(n, own.handle.ok_or(Error::ContextPoisoned)?, own.bytes) {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
-        Ok(addr)
+        Ok(())
     }
     pub fn empty_snapshot(&self) -> Result<MtpInt8Snapshot> {
         self.validate()?;
@@ -95,6 +116,28 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         s.0.checked.set(true);
         Ok(())
     }
+    /// Inputs may be produced on Original default stream. This confirmed dependency
+    /// precedes the model-owned nonblocking stream, never a guessed ready flag.
+    fn launch_commands(&self, modules: &[Option<Module>; 3], stream: usize, commands: &mut [Command]) -> Result<()> {
+        let mut op = self.context.driver.api.synchronize();
+        if op.is_ok() {
+            for command in commands {
+                let result = match command {
+                    Command::Kernel { asset, index, grid, block, args } => modules[*asset]
+                        .as_ref()
+                        .map_or(Err(Error::ContextPoisoned), |m| m.launch(*index, *grid, *block, 0, stream, args)),
+                    Command::Copy { dst, src, bytes } => {
+                        modules[1].as_ref().map_or(Err(Error::ContextPoisoned), |m| m.copy(*dst, *src, *bytes, stream))
+                    }
+                };
+                if let Err(e) = result {
+                    op = Err(e);
+                    break;
+                }
+            }
+        }
+        op
+    }
     pub(in super::super) fn poison(&mut self) {
         self.failed = true;
         self.current = None;
@@ -122,27 +165,18 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 return Err(e);
             }
         };
-        // Inputs may be produced on Original default stream. This confirmed dependency
-        // precedes the model-owned nonblocking stream, never a guessed ready flag.
-        let mut op = self.context.driver.api.synchronize();
-        if op.is_ok() {
-            for command in &mut commands {
-                let result = match command {
-                    Command::Kernel { asset, index, grid, block, args } => modules[*asset]
-                        .as_ref()
-                        .map_or(Err(Error::ContextPoisoned), |m| m.launch(*index, *grid, *block, 0, stream, args)),
-                    Command::Copy { dst, src, bytes } => {
-                        modules[1].as_ref().map_or(Err(Error::ContextPoisoned), |m| m.copy(*dst, *src, *bytes, stream))
-                    }
-                };
-                if let Err(e) = result {
-                    op = Err(e);
-                    break;
-                }
-            }
-        }
+        let op = self.launch_commands(modules, stream, &mut commands);
         let sync = blas.synchronize();
         let pop = g.finish();
+        self.settle_execute(w, commands, [op, sync, pop])
+    }
+    /// An uncertain completion retains the commands' argument storage; any failure poisons the ring and workspace.
+    fn settle_execute(
+        &mut self,
+        w: &mut NativeBatchWorkspace<'ctx>,
+        commands: Vec<Command>,
+        [op, sync, pop]: [Result<()>; 3],
+    ) -> Result<()> {
         let uncertain = sync.is_err() || pop.is_err();
         if uncertain {
             std::mem::forget(commands);
