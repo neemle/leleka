@@ -155,13 +155,7 @@ fn admit_row<'ctx>(
     index: &QsaDecodeIndex<'_, '_, 'ctx>,
 ) -> Result<(&'ctx Context<'ctx>, Rc<()>, Rc<QsaWeights>)> {
     let Env { binding, cache, txn } = env;
-    index.validate(binding, cache, txn, layer, input)?;
-    txn.validate_qsa_prior(prior, layer)?;
-    input.identity().validate(txn.token(), txn.position(), layer)?;
-    input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-    if !std::ptr::eq(index.source(), input) || index.identity() != input.identity() {
-        return Err(Error::IdentityMismatch);
-    }
+    check_row_inputs(env, layer, input, prior, index)?;
     let context = cache.retained_context(binding, txn.cuda_context()?)?;
     super::qsa_index::admit_budget(context)?;
     let transaction = txn.residual_handoff_owner()?;
@@ -170,6 +164,24 @@ fn admit_row<'ctx>(
         return Err(Error::IdentityMismatch);
     }
     Ok((context, transaction, entry.weights.clone()))
+}
+
+fn check_row_inputs(
+    env: Env<'_, '_, '_, '_>,
+    layer: LayerId,
+    input: &ResidualReady,
+    prior: &QsaPrior,
+    index: &QsaDecodeIndex<'_, '_, '_>,
+) -> Result<()> {
+    let Env { binding, cache, txn } = env;
+    index.validate(binding, cache, txn, layer, input)?;
+    txn.validate_qsa_prior(prior, layer)?;
+    input.identity().validate(txn.token(), txn.position(), layer)?;
+    input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+    if !std::ptr::eq(index.source(), input) || index.identity() != input.identity() {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
 }
 
 /// The step's K/V appended to the owner-bound canonical INT8 prior, and attended over the selected blocks.
@@ -310,16 +322,7 @@ fn project_gated<'ctx>(
 ) -> Result<Box<[f32]>> {
     let gated = download(buffers[2].as_ref().ok_or(Error::IdentityMismatch)?, 6144)?;
     validate_values(&gated, 6144)?;
-    let entry = env.cache.qsa(env.binding, weights.layer())?;
-    if !std::ptr::eq(entry.weights.as_ref(), weights) || weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
-        return Err(Error::IdentityMismatch);
-    }
-    let (matrix, kind) = env.cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-    // This selected literal native profile only has Original quantized kinds;
-    // BF16 must not silently become a different decode arithmetic fallback.
-    if kind == QsaMatrixKind::Bf16 {
-        return Err(Error::Unsupported(Stage::QsaIndex));
-    }
+    let (matrix, kind) = out_matrix(env, weights)?;
     buffers[3] = Some(allocate(context, 2560)?);
     let (inputs, outputs) = buffers.split_at_mut(3);
     project_scratch_out_numeric(
@@ -329,4 +332,21 @@ fn project_gated<'ctx>(
         outputs[0].as_mut().ok_or(Error::IdentityMismatch)?,
         kind,
     )
+}
+
+/// The layer's Out matrix; this selected literal native profile only has Original quantized kinds, and BF16 must not
+/// silently become a different decode arithmetic fallback.
+fn out_matrix<'c, 'ctx>(
+    env: Env<'c, '_, '_, 'ctx>,
+    weights: &QsaWeights,
+) -> Result<(&'c DeviceBuffer<'ctx>, QsaMatrixKind)> {
+    let entry = env.cache.qsa(env.binding, weights.layer())?;
+    if !std::ptr::eq(entry.weights.as_ref(), weights) || weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
+        return Err(Error::IdentityMismatch);
+    }
+    let (matrix, kind) = env.cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
+    if kind == QsaMatrixKind::Bf16 {
+        return Err(Error::Unsupported(Stage::QsaIndex));
+    }
+    Ok((matrix, kind))
 }

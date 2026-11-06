@@ -132,12 +132,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if super::super::super::oracle_capture::enabled() {
             super::super::super::oracle_capture::stage_f32(-1, "final_head_mixed", &mixed)?;
         }
-        // A request sampler needs the complete vector, never the compact device argmax.
-        let sampled = self.sampler_wants(position)?;
-        let mut logits = self.project_mixed(identity, token, position, &mixed, txn.cuda_context()?, sampled)?;
-        if sampled {
-            logits = self.sample_complete(logits)?;
-        }
+        let logits = self.head_logits(identity, (token, position), &mixed, txn)?;
         if matches!(&logits.values, LogitValues::Compact(_)) {
             self.finish_compact_step(binding, residual, txn, layer, &logits)?;
         }
@@ -185,6 +180,18 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         Ok(mixed)
     }
 
+    /// A request sampler needs the complete vector, never the compact device argmax.
+    fn head_logits(
+        &self,
+        identity: BindingIdentity,
+        (token, position): (TokenId, Position),
+        mixed: &[f32],
+        txn: &mut QwenStepTxn,
+    ) -> Result<FiniteLogits> {
+        let sampled = self.sampler_wants(position)?;
+        let logits = self.project_mixed(identity, token, position, mixed, txn.cuda_context()?, sampled)?;
+        if sampled { self.sample_complete(logits) } else { Ok(logits) }
+    }
     /// The compact argmax is only accepted when the step is still the one it was computed for.
     fn finish_compact_step(
         &self,

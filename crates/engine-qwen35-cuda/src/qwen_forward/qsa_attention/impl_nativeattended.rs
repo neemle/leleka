@@ -139,13 +139,7 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_projection_branch(&self.origin)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
-        let local = usize::try_from(
-            txn.position()
-                .get()
-                .checked_sub(self.index.source(0)?.identity().position().get())
-                .ok_or(Error::InvalidPosition)?,
-        )
-        .map_err(|_| Error::Overflow)?;
+        let local = self.local_index(txn)?;
         if !self.binding.matches(&binding.identity())
             || layer != self.layer
             || !std::ptr::eq(context, self.context)
@@ -157,8 +151,14 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         input.identity().validate(txn.token(), txn.position(), layer)?;
         Ok(local)
     }
+    /// The step's position as a row of the batch.
+    fn local_index(&self, txn: &QwenStepTxn<'_, '_>) -> Result<usize> {
+        let first = self.index.source(0)?.identity().position().get();
+        let offset = txn.position().get().checked_sub(first).ok_or(Error::InvalidPosition)?;
+        usize::try_from(offset).map_err(|_| Error::Overflow)
+    }
     /// The attended values and the gate of row `local`, checked finite.
-    fn row_values(&self, local: usize) -> Result<(Box<[f32]>, Box<[f32]>)> {
+    fn row_values(&self, local: usize) -> Result<RowWords> {
         let mut values = Vec::new();
         let mut gate = Vec::new();
         values.try_reserve_exact(Q).map_err(|_| Error::InputAllocation)?;
@@ -191,6 +191,10 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         self.index.close()
     }
 }
+
+/// The attended values and the gate of one row.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+type RowWords = (Box<[f32]>, Box<[f32]>);
 
 /// The prompt KV, its stage, the attention and the workspace of one native QSA layer.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

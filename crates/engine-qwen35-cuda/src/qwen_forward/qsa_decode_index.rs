@@ -161,20 +161,33 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
     ) -> Result<()> {
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
-        if !self.binding.matches(&binding.identity())
-            || self.layer != layer
-            || !std::ptr::eq(self.context, context)
-            || !std::ptr::eq(self.source, input)
-            || !Rc::ptr_eq(&self.provider, &entry.weights)
+        if !self.made_for(binding, layer, (context, input), entry)
             || !Rc::ptr_eq(&self.txn_owner, &txn.residual_handoff_owner()?)
-            || self.selected.rows() != 1
-            || self.selected.first_position() as u64 != txn.position().get()
-            || self.selected.final_index().end_position() as u64
-                != txn.position().get().checked_add(1).ok_or(Error::Overflow)?
+            || !self.covers(txn)?
         {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
+    }
+    fn made_for(
+        &self,
+        binding: &ModelBinding,
+        layer: LayerId,
+        (context, input): (&Context<'_>, &ResidualReady),
+        entry: &QsaResident,
+    ) -> bool {
+        self.binding.matches(&binding.identity())
+            && self.layer == layer
+            && std::ptr::eq(self.context, context)
+            && std::ptr::eq(self.source, input)
+            && Rc::ptr_eq(&self.provider, &entry.weights)
+    }
+    /// The selection is the one row at the transaction's position, ending right after it.
+    fn covers(&self, txn: &QwenStepTxn<'_, '_>) -> Result<bool> {
+        Ok(self.selected.rows() == 1
+            && self.selected.first_position() as u64 == txn.position().get()
+            && self.selected.final_index().end_position() as u64
+                == txn.position().get().checked_add(1).ok_or(Error::Overflow)?)
     }
     pub(super) fn source(&self) -> &'source ResidualReady {
         self.source

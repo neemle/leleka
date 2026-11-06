@@ -198,11 +198,7 @@ fn project_batches<'ctx>(
     workspace: &mut NativeBatchWorkspace<'ctx>,
 ) -> Result<[Box<[f32]>; 5]> {
     let t = inputs.len();
-    for (role, n) in ROLES.into_iter().zip(WIDTHS) {
-        if entry.weights.shape(role) != (2560, n) {
-            return Err(Error::InvalidDimension);
-        }
-    }
+    check_shapes(entry)?;
     let (weights, kinds) = retained_matrices(cache, entry)?;
     let mut mixed = Vec::new();
     mixed.try_reserve_exact(t * 2560).map_err(|_| Error::InputAllocation)?;
@@ -216,6 +212,14 @@ fn project_batches<'ctx>(
         validate_values(values, t * n)?;
     }
     Ok(batches)
+}
+fn check_shapes(entry: &QsaResident) -> Result<()> {
+    for (role, n) in ROLES.into_iter().zip(WIDTHS) {
+        if entry.weights.shape(role) != (2560, n) {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    Ok(())
 }
 /// All Original need() weights are genuine retained whole matrices: (K V Q IndexK IndexQ, kinds of K V Q).
 fn retained_matrices<'c, 'ctx>(
@@ -306,13 +310,25 @@ pub(super) fn project_out<'ctx>(
     }
     let entry = cache.qsa(binding, layer.get())?;
     let (attended, gates) = gather_rows(binding, cache, (chunk, layer), (rows, proofs), context)?;
+    let output = project_rows(cache, entry, (&attended, &gates), owner, workspace)?;
+    ready_rows(binding, cache, (chunk, layer), (rows, proofs), (context, &output))
+}
+/// The Out projection of all gathered rows, checked finite.
+fn project_rows<'ctx>(
+    cache: &DenseWeightCache<'ctx>,
+    entry: &QsaResident,
+    (attended, gates): (&[f32], &[f32]),
+    owner: &mut QsaNativeBatchWorkspace<'ctx>,
+    workspace: &mut NativeBatchWorkspace<'ctx>,
+) -> Result<Box<[f32]>> {
+    let t = attended.len() / 6144;
     if entry.weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
         return Err(Error::InvalidDimension);
     }
     let (weight, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-    let output = owner.project_out(t, &attended, &gates, weight, native(kind)?, workspace).map_err(native_error)?;
+    let output = owner.project_out(t, attended, gates, weight, native(kind)?, workspace).map_err(native_error)?;
     validate_values(&output, t * 2560)?;
-    ready_rows(binding, cache, (chunk, layer), (rows, proofs), (context, &output))
+    Ok(output)
 }
 /// The attended values and gates of every validated row, back to back.
 fn gather_rows<'ctx>(

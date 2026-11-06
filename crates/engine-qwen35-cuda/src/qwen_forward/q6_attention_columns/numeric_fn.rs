@@ -141,11 +141,11 @@ pub(super) fn numeric<'ctx>(
     job.admit_budget()?;
     let batch = modules.q6(context)?;
     let mut buffers = Q6Buffers::default();
-    let operation = job.download(&mut buffers, &batch, &failed);
+    let operation = job.download(&mut buffers, &batch, failed);
     if matches!(operation, Err(Error::CudaExecution)) {
         failed.set(true);
     }
-    let cleanup = job.close(&mut buffers, &failed, true);
+    let cleanup = job.close(&mut buffers, failed, true);
     operation.and_then(|output| cleanup.map(|()| output))
 }
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
@@ -186,8 +186,8 @@ pub(super) fn numeric_retained<'ctx>(
     if matches!(operation, Err(Error::CudaExecution)) {
         failed.set(true);
     }
-    let cleanup = job.close(&mut buffers, &failed, false);
-    keep_output(buffers.y.take(), operation.and(cleanup), &failed)
+    let cleanup = job.close(&mut buffers, failed, false);
+    keep_output(buffers.y.take(), operation.and(cleanup), failed)
 }
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn numeric_retained<'ctx>(
