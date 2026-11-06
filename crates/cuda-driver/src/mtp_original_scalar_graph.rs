@@ -58,53 +58,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let key = OriginalGraphKey::MtpPrefill { rows: t as u8, device_inputs: !mapped };
         let found = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?.find_mut(key)?.is_some();
         if !found {
-            let mut modules = Vec::new();
-            modules.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
-            for m in &self.modules {
-                modules.push(Rc::clone(m.as_ref().ok_or(Error::ContextPoisoned)?));
-            }
-            let modules: [Rc<Module>; 6] = modules.try_into().map_err(|_| Error::InvalidSize)?;
-            let resources = GraphResources {
-                context: self.context,
-                modules,
-                scratch: Rc::clone(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?),
-                records: Rc::clone(self.records.as_ref().ok_or(Error::ContextPoisoned)?),
-                status: Rc::clone(self.status.as_ref().ok_or(Error::ContextPoisoned)?),
-                mapped: Rc::clone(&self.mapped),
-                ring: ring.retain_physical_resources()?,
-                weights: Rc::clone(weights),
-                commands: std::mem::take(commands),
-            };
-            let mut charge = std::mem::size_of::<GraphResources<'ctx>>()
-                + resources.commands.capacity() * std::mem::size_of::<ScalarCommand>();
-            for c in &resources.commands {
-                if let ScalarCommand::Kernel { args, .. } = c {
-                    charge = charge.checked_add(args.metadata_bytes()).ok_or(Error::BudgetExceeded)?;
-                }
-            }
-            if charge > 512 * 1024 {
-                return Err(Error::BudgetExceeded);
-            }
-            self.graph_metadata_bytes = self.graph_metadata_bytes.checked_add(charge).ok_or(Error::BudgetExceeded)?;
-            let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
-            let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-            graphs.record(
-                key,
-                stream,
-                || Ok(resources),
-                |capture, r| {
-                    let handle = capture.stream_handle(r.context)?;
-                    for command in &mut r.commands {
-                        match command {
-                            ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
-                                r.modules[*asset].launch(*index, *grid, *block, *shared, handle, args)?
-                            }
-                            ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
-                        }
-                    }
-                    Ok(())
-                },
-            )?;
+            self.record_new_graph(key, weights, ring, commands)?;
         }
         if mapped {
             self.write_mapped(tokens, cell0)?;
@@ -113,6 +67,68 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         // These are the four literal Original copies before each device-input graph;
         // mapped mode keeps only the actual Rin copy outside the captured copy kernels.
         let module = Rc::clone(self.modules[0].as_ref().ok_or(Error::ContextPoisoned)?);
+        self.enqueue_copies(&module, copies)?;
+        self.replay_group(key, group, &module)
+    }
+    fn record_new_graph(
+        &mut self,
+        key: OriginalGraphKey,
+        weights: &Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+        ring: &MtpOriginalInt8<'ctx>,
+        commands: &mut Vec<ScalarCommand>,
+    ) -> Result<()> {
+        let resources = self.graph_resources(weights, ring, commands)?;
+        self.charge_graph(&resources)?;
+        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
+        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        graphs.record(key, stream, || Ok(resources), Self::capture_commands)?;
+        Ok(())
+    }
+    fn charge_graph(&mut self, resources: &GraphResources<'ctx>) -> Result<()> {
+        let charge = graph_charge(resources)?;
+        if charge > 512 * 1024 {
+            return Err(Error::BudgetExceeded);
+        }
+        self.graph_metadata_bytes = self.graph_metadata_bytes.checked_add(charge).ok_or(Error::BudgetExceeded)?;
+        Ok(())
+    }
+    fn capture_commands(capture: &mut crate::OriginalCapture<'_, 'ctx>, r: &mut GraphResources<'ctx>) -> Result<()> {
+        let handle = capture.stream_handle(r.context)?;
+        for command in &mut r.commands {
+            match command {
+                ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
+                    r.modules[*asset].launch(*index, *grid, *block, *shared, handle, args)?
+                }
+                ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
+            }
+        }
+        Ok(())
+    }
+    fn graph_resources(
+        &self,
+        weights: &Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+        ring: &MtpOriginalInt8<'ctx>,
+        commands: &mut Vec<ScalarCommand>,
+    ) -> Result<GraphResources<'ctx>> {
+        let mut modules = Vec::new();
+        modules.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
+        for m in &self.modules {
+            modules.push(Rc::clone(m.as_ref().ok_or(Error::ContextPoisoned)?));
+        }
+        let modules: [Rc<Module>; 6] = modules.try_into().map_err(|_| Error::InvalidSize)?;
+        Ok(GraphResources {
+            context: self.context,
+            modules,
+            scratch: Rc::clone(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?),
+            records: Rc::clone(self.records.as_ref().ok_or(Error::ContextPoisoned)?),
+            status: Rc::clone(self.status.as_ref().ok_or(Error::ContextPoisoned)?),
+            mapped: Rc::clone(&self.mapped),
+            ring: ring.retain_physical_resources()?,
+            weights: Rc::clone(weights),
+            commands: std::mem::take(commands),
+        })
+    }
+    fn enqueue_copies(&mut self, module: &Module, copies: &mut [ScalarCommand]) -> Result<()> {
         self.stream.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(|stream| {
             for copy in copies {
                 match copy {
@@ -121,7 +137,9 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 }
             }
             Ok(())
-        })?;
+        })
+    }
+    fn replay_group(&mut self, key: OriginalGraphKey, group: usize, module: &Module) -> Result<()> {
         let graph = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?.find_mut(key)?.ok_or(Error::ContextPoisoned)?;
         graph.enqueue(self.stream.as_ref().ok_or(Error::ContextPoisoned)?)?;
         // Extra full-finite safety timeline: whole actual flags copied after this
@@ -143,50 +161,64 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let receipt = match drained {
             Ok(r) => r,
             Err(e) => {
-                self.poison();
-                workspace.mark_failed();
-                rows.mark_failed();
+                self.fail_drain(rows, workspace);
                 let host = std::mem::take(&mut self.pending_host);
                 std::mem::forget(host);
                 return Err(e);
             }
         };
+        self.release_drained_graphs(&receipt)?;
+        self.has_pending = false;
+        self.pending_host.clear();
+        let readback = self.read_status(rows, workspace)?;
+        self.check_status(&readback)
+    }
+    fn fail_drain(&mut self, rows: &mut OriginalPromptRows<'_, '_, '_>, workspace: &mut NativeBatchWorkspace<'ctx>) {
+        self.poison();
+        workspace.mark_failed();
+        rows.mark_failed();
+    }
+    fn release_drained_graphs(&mut self, receipt: &crate::OriginalStreamDrained<'ctx>) -> Result<()> {
         for t in 1..=self.max_t {
             for inputs in [false, true] {
                 let key = OriginalGraphKey::MtpPrefill { rows: t as u8, device_inputs: inputs };
                 if let Some(g) = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?.find_mut(key)? {
-                    g.resources_after_stream_drain(&receipt)?;
+                    g.resources_after_stream_drain(receipt)?;
                 }
             }
         }
-        self.has_pending = false;
-        self.pending_host.clear();
+        Ok(())
+    }
+    fn read_status(
+        &mut self,
+        rows: &mut OriginalPromptRows<'_, '_, '_>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<Vec<u8>> {
         let status = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         let handle = status.handle.ok_or(Error::ContextPoisoned)?;
         let mut readback = zero_bytes(status.bytes)?;
         let guard = match self.context.enter() {
             Ok(g) => g,
             Err(e) => {
-                self.poison();
-                workspace.mark_failed();
-                rows.mark_failed();
+                self.fail_drain(rows, workspace);
                 return Err(e);
             }
         };
         let copy = self.context.driver.api.copy_to(handle, &mut readback);
         let pop = guard.finish();
         if copy.is_err() || pop.is_err() {
-            self.poison();
-            workspace.mark_failed();
-            rows.mark_failed();
+            self.fail_drain(rows, workspace);
         }
         if pop.is_err() {
             std::mem::forget(readback);
-            return combine(copy, pop);
+            return combine(copy, pop).map(|()| Vec::new());
         }
         combine(copy, pop)?;
-        // Timeline is chronological groups, then exact stage order; scratch flags at
-        // index0 are deliberately excluded from arbitration.
+        Ok(readback)
+    }
+    // Timeline is chronological groups, then exact stage order; scratch flags at
+    // index0 are deliberately excluded from arbitration.
+    fn check_status(&mut self, readback: &[u8]) -> Result<()> {
         for bytes in readback[SCALAR_FLAGS * 4..].chunks_exact(4) {
             let f = u32::from_le_bytes(bytes.try_into().map_err(|_| Error::InvalidSize)?);
             if f > 1 {
@@ -199,4 +231,16 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         }
         Ok(())
     }
+}
+
+/// Bytes of metadata one recorded graph holds: its resources, command table and every kernel's arguments.
+fn graph_charge(resources: &GraphResources<'_>) -> Result<usize> {
+    let mut charge = std::mem::size_of::<GraphResources<'_>>()
+        + resources.commands.capacity() * std::mem::size_of::<ScalarCommand>();
+    for c in &resources.commands {
+        if let ScalarCommand::Kernel { args, .. } = c {
+            charge = charge.checked_add(args.metadata_bytes()).ok_or(Error::BudgetExceeded)?;
+        }
+    }
+    Ok(charge)
 }

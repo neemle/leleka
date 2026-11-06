@@ -158,6 +158,18 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         if h.overlaps(n, r, rn) {
             return Err(Error::OutputAliasesInput);
         }
+        self.reject_owner_alias(ring, h, n)?;
+        ring.reject_state_alias(b)?;
+        if !ring.fully_resident()? {
+            let mapped = ring.mapped()?;
+            let host = mapped.address(0, MTP_ORIGINAL_PINNED_HOST_BYTES)?;
+            if h.qwen_address() < host + MTP_ORIGINAL_PINNED_HOST_BYTES as u64 && host < h.qwen_address() + n as u64 {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(h)
+    }
+    fn reject_owner_alias(&self, ring: &MtpOriginalInt8<'_>, h: BufferHandle, n: usize) -> Result<()> {
         for own in [&self.scratch, &self.records, &self.status].into_iter().flatten() {
             if h.overlaps(n, own.handle.ok_or(Error::ContextPoisoned)?, own.bytes) {
                 return Err(Error::OutputAliasesInput);
@@ -168,15 +180,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        ring.reject_state_alias(b)?;
-        if !ring.fully_resident()? {
-            let mapped = ring.mapped()?;
-            let host = mapped.address(0, MTP_ORIGINAL_PINNED_HOST_BYTES)?;
-            if h.qwen_address() < host + MTP_ORIGINAL_PINNED_HOST_BYTES as u64 && host < h.qwen_address() + n as u64 {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
-        Ok(h)
+        Ok(())
     }
     // Exact FusedGrArgs/GrMulti by-value ABI (static assertions in source asset).
     #[allow(clippy::too_many_arguments)]

@@ -17,6 +17,26 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         table_offsets: [usize; 2],
         mrope: Option<Rc<DeviceBuffer<'ctx>>>,
     ) -> Result<Self> {
+        Self::check_primary(primary, &constants)?;
+        Self::check_plan(&plan)?;
+        Self::check_tables(context, &plan, &tables, table_offsets, mrope.as_ref())?;
+        let asset = Self::sealed_asset(form)?;
+        let mut owned = SessionOwned {
+            context,
+            plan,
+            primary,
+            form,
+            constants,
+            tables,
+            table_offsets,
+            mrope,
+            module: None,
+            failed: Cell::new(false),
+        };
+        owned.module = Some(Self::load_module(context, form, asset)?);
+        Ok(Self { inner: Rc::new(owned) })
+    }
+    fn check_primary(primary: usize, constants: &[f32; 6]) -> Result<()> {
         if primary >= 12
             || constants.iter().any(|v| !v.is_finite())
             || constants[0] <= 0.0
@@ -25,6 +45,9 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         {
             return Err(Error::InvalidProjectionShape);
         }
+        Ok(())
+    }
+    fn check_plan(plan: &OriginalMtpSessionPlan) -> Result<()> {
         // All pure plans are reconstructed to refuse forged inconsistent charges.
         let expected = OriginalMtpSessionPlan::from_primary(
             plan.max_cells,
@@ -42,38 +65,41 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         {
             return Err(Error::InvalidSize);
         }
-        checked(context, &tables, tables.bytes)?;
+        Ok(())
+    }
+    fn check_tables(
+        context: &Context<'_>,
+        plan: &OriginalMtpSessionPlan,
+        tables: &Rc<DeviceBuffer<'ctx>>,
+        table_offsets: [usize; 2],
+        mrope: Option<&Rc<DeviceBuffer<'ctx>>>,
+    ) -> Result<()> {
+        checked(context, tables, tables.bytes)?;
         let whole = tables.handle.ok_or(Error::ContextPoisoned)?;
         let ch = whole.checked_subspan(tables.bytes, table_offsets[0], plan.shared_rope_bytes)?;
         let sh = whole.checked_subspan(tables.bytes, table_offsets[1], plan.shared_rope_bytes)?;
         if ch.overlaps(plan.shared_rope_bytes, sh, plan.shared_rope_bytes) {
             return Err(Error::OutputAliasesInput);
         }
-        if let Some(m) = &mrope {
+        if let Some(m) = mrope {
             checked(context, m, plan.max_cells.checked_mul(12).ok_or(Error::InvalidSize)?)?;
             let h = m.handle.ok_or(Error::ContextPoisoned)?;
             if h.overlaps(m.bytes, ch, plan.shared_rope_bytes) || h.overlaps(m.bytes, sh, plan.shared_rope_bytes) {
                 return Err(Error::OutputAliasesInput);
             }
         }
+        Ok(())
+    }
+    fn sealed_asset(form: OriginalMtpRopeForm) -> Result<&'static [u8]> {
         let asset =
             if form == OriginalMtpRopeForm::LegacyTable { session_legacy_asset() } else { session_native_asset() }
                 .ok_or(Error::UnsupportedQwenOperation)?;
         if asset.windows(8).any(|w| w == b"UNSEALED") {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let mut owned = SessionOwned {
-            context,
-            plan,
-            primary,
-            form,
-            constants,
-            tables,
-            table_offsets,
-            mrope,
-            module: None,
-            failed: Cell::new(false),
-        };
+        Ok(asset)
+    }
+    fn load_module(context: &'ctx Context<'ctx>, form: OriginalMtpRopeForm, asset: &'static [u8]) -> Result<FM> {
         let g = context.enter().inspect_err(|_| {
             context.poison();
             context.retain_driver();
@@ -92,8 +118,7 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             }
             return combine(loaded.map(|_| ()), pop).map(|()| unreachable!());
         }
-        owned.module = Some(loaded?);
-        Ok(Self { inner: Rc::new(owned) })
+        loaded
     }
     pub fn plan(&self) -> OriginalMtpSessionPlan {
         self.inner.plan
@@ -119,12 +144,25 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         positions: Rc<DeviceBuffer<'ctx>>,
         position_offset: usize,
     ) -> Result<OriginalMtpSessionRopePlan<'ctx>> {
+        let (dh, ph) = self.rope_spans(&data, offset, heads, &positions, position_offset)?;
+        let (mt, cos, sin) = self.rope_tables()?;
+        let args = self.rope_args(dh.qwen_address(), ph.qwen_address(), heads, [mt, cos, sin])?;
+        Ok(OriginalMtpSessionRopePlan { session: Rc::clone(&self.inner), data, positions, args, heads })
+    }
+    fn rope_spans(
+        &self,
+        data: &Rc<DeviceBuffer<'ctx>>,
+        offset: usize,
+        heads: usize,
+        positions: &Rc<DeviceBuffer<'ctx>>,
+        position_offset: usize,
+    ) -> Result<(BufferHandle, BufferHandle)> {
         self.validate_context(self.inner.context)?;
         if !matches!(heads, 2 | 24) {
             return Err(Error::InvalidProjectionShape);
         }
-        checked(self.inner.context, &data, data.bytes)?;
-        checked(self.inner.context, &positions, positions.bytes)?;
+        checked(self.inner.context, data, data.bytes)?;
+        checked(self.inner.context, positions, positions.bytes)?;
         let dh = data.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(data.bytes, offset, heads * 256 * 4)?;
         let ph = positions.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
             positions.bytes,
@@ -139,7 +177,10 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        let [theta, fs, lo, hi, ext, ms] = self.inner.constants;
+        Ok((dh, ph))
+    }
+    /// Device addresses of the mrope table (0 when absent) and the cos and sin tables.
+    fn rope_tables(&self) -> Result<(u64, u64, u64)> {
         let mt = self
             .inner
             .mrope
@@ -154,9 +195,14 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         let sin = whole
             .checked_subspan(self.inner.tables.bytes, self.inner.table_offsets[1], self.inner.plan.shared_rope_bytes)?
             .qwen_address();
-        let args = FA::new(vec![
-            F::U64(dh.qwen_address()),
-            F::U64(dh.qwen_address()),
+        Ok((mt, cos, sin))
+    }
+    fn rope_args(&self, data: u64, positions: u64, heads: usize, tables: [u64; 3]) -> Result<FA> {
+        let [theta, fs, lo, hi, ext, ms] = self.inner.constants;
+        let [mt, cos, sin] = tables;
+        FA::new(vec![
+            F::U64(data),
+            F::U64(data),
             F::I32(heads as i32),
             F::I32(256),
             F::I32(64),
@@ -166,11 +212,10 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             F::F32(hi),
             F::F32(ext),
             F::F32(ms),
-            F::U64(ph.qwen_address()),
+            F::U64(positions),
             F::U64(mt),
             F::Words3([cos, sin, self.inner.plan.max_cells as u64]),
-        ])?;
-        Ok(OriginalMtpSessionRopePlan { session: Rc::clone(&self.inner), data, positions, args, heads })
+        ])
     }
 }
 pub(super) fn session_native_asset() -> Option<&'static [u8]> {
