@@ -56,7 +56,10 @@ fn the_machine_view_names_every_figure_the_operator_asked_for() {
 fn the_settings_block_lists_every_member_and_the_prefix_cache_on_one_line() {
     let text = super::render_settings(&json!({
         "context_tokens": 65536, "prefill_capacity": 8192, "cpu_workers": 8,
-        "prefix_cache": {"budget_mib": 20480, "requested": 20480, "tail": "reply", "block_tokens": 8192, "retention_min": 60}
+        "prefix_cache": {
+            "budget_mib": 20480, "requested": 20480, "tail": "reply", "block_tokens": 8192,
+            "retention_min": 60
+        }
     }));
     for needle in [
         "context_tokens",

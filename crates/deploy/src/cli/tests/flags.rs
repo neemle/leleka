@@ -10,9 +10,10 @@ fn logs_and_report_take_their_own_flags_and_the_locating_ones() {
         "/var/lib/x"
     };
     check_logs_filters(state);
-    assert!(
-        matches!(parse_as(false, &["logs", "-f", "--source", "api"]), Ok(Command::Logs(_, l)) if l.follow && l.source.as_deref() == Some("api"))
-    );
+    assert!(matches!(
+        parse_as(false, &["logs", "-f", "--source", "api"]),
+        Ok(Command::Logs(_, l)) if l.follow && l.source.as_deref() == Some("api")
+    ));
     assert!(parse_as(false, &["logs", "--tail", "0"]).is_err());
     assert!(parse_as(false, &["logs", "--tail", "x"]).is_err());
     assert!(parse_as(false, &["logs", "-f", "--request", "abcdef"]).is_err());

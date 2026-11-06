@@ -2,10 +2,11 @@
 
 use super::*;
 
-/// The largest prompt chunk an expert cache of this GPU budget can lend to the prompt path (measured on the 3080 laptop with the pinned Qwen3.8
-/// IQ3_S pack: a budget of 13 GiB holds 2,234 expert slots of 1.97 MiB, about 520 more per GiB; the loan of a chunk plus the 128-slot floor is
-/// 1,282 slots at 2048, 1,497 at 3072, 1,713 at 4096, 2,144 at 6144 and about 2,575 at 8192; a chunk that does not fit stops the engine from opening).
-/// Whole GiB, rounded down, with the margin the 1-GiB steps leave: 14+ GiB carry 8192, 13 carry 6144, 12 carry 3072, less keeps 2048.
+/// The largest prompt chunk an expert cache of this GPU budget can lend to the prompt path (measured on the 3080 laptop
+/// with the pinned Qwen3.8 IQ3_S pack: a budget of 13 GiB holds 2,234 expert slots of 1.97 MiB, about 520 more per GiB;
+/// the loan of a chunk plus the 128-slot floor is 1,282 slots at 2048, 1,497 at 3072, 1,713 at 4096, 2,144 at 6144 and
+/// about 2,575 at 8192; a chunk that does not fit stops the engine from opening). Whole GiB, rounded down, with the
+/// margin the 1-GiB steps leave: 14+ GiB carry 8192, 13 carry 6144, 12 carry 3072, less keeps 2048.
 pub fn prefill_capacity_for_budget(gpu_budget_bytes: u64) -> u32 {
     match gpu_budget_bytes / GIB {
         14.. => 8192,
@@ -26,9 +27,10 @@ pub fn workstation_ram_target(total: u64) -> u64 {
     }
 }
 
-/// The host as the planner should see it when the sealed archive memfd is already resident (an inherited `--kar-fd`, or the
-/// descriptor a running supervisor holds): its pages are already missing from `MemAvailable`, and `compute` charges the archive to the
-/// footprint of the pinned form, so without this the archive is paid for twice and a host that fits is told it does not.
+/// The host as the planner should see it when the sealed archive memfd is already resident (an inherited `--kar-fd`, or
+/// the descriptor a running supervisor holds): its pages are already missing from `MemAvailable`, and `compute` charges
+/// the archive to the footprint of the pinned form, so without this the archive is paid for twice and a host that fits
+/// is told it does not.
 pub fn with_resident_archive(facts: &Facts) -> Facts {
     with_resident_bytes(facts, ARCHIVE_BYTES)
 }

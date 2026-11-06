@@ -1,5 +1,5 @@
-//! What `leleka doctor` concludes: for each thing the native route needs, whether it is there, and when it is not, the one
-//! command that fixes it. Pure over plain inputs, so the advice is unit-tested.
+//! What `leleka doctor` concludes: for each thing the native route needs, whether it is there, and when it is not, the
+//! one command that fixes it. Pure over plain inputs, so the advice is unit-tested.
 use crate::{
     layout::{MTP_FILES, Paths},
     profile::{ARCHIVE_BYTES, SHARD_BYTES},
@@ -80,7 +80,8 @@ fn archive_problem(paths: &Paths) -> Option<String> {
     }
 }
 
-/// The pinned expert profile is at `data/expert-profile.bin` (the engine runs without the ranked VRAM tier otherwise, much slower).
+/// The pinned expert profile is at `data/expert-profile.bin` (the engine runs without the ranked VRAM tier otherwise,
+/// much slower).
 pub fn expert_profile_present(paths: &Paths) -> bool {
     use crate::expert_profile::{FileState, PINNED_SHA256, file_state};
     file_state(
@@ -130,8 +131,16 @@ pub fn advise(inputs: &Inputs) -> Vec<Finding> {
 fn gpu_finding(inputs: &Inputs) -> Finding {
     Finding {
         what: "NVIDIA GPU and driver (nvidia-smi.exe)",
-        missing: if inputs.gpu_found { vec![] } else { vec!["no GPU was listed by nvidia-smi.exe".into()] },
-        fix: (!inputs.gpu_found).then(|| "install the current NVIDIA Game Ready/Studio driver (>= 595), then rerun `leleka doctor`".to_owned()),
+        missing: if inputs.gpu_found {
+            vec![]
+        } else {
+            vec!["no GPU was listed by nvidia-smi.exe".into()]
+        },
+        fix: (!inputs.gpu_found).then(|| {
+            "install the current NVIDIA Game Ready/Studio driver (>= 595), then rerun \
+            `leleka doctor`"
+                .to_owned()
+        }),
     }
 }
 
@@ -181,7 +190,10 @@ fn wsl_finding(inputs: &Inputs) -> Finding {
         fix: match (inputs.wsl_found, inputs.linux_leleka_found) {
             (false, _) => Some("wsl --install -d Ubuntu".into()),
             (true, Some(false)) => Some(
-                "wsl -d Ubuntu -- bash -lc \"cd ~/leleka-src && cargo build --release --locked -p strata-desktop-core --features sm86 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec && cargo build --release --locked -p strata-control --bin strata-next && cargo build --release --locked -p leleka-deploy --bin leleka\" (docs\\windows.md, \"Linux binaries for route A\")".into(),
+                "wsl -d Ubuntu -- bash -lc \"cd ~/leleka-src && cargo build --release --locked -p strata-desktop-core \
+                --features sm86 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec && \
+                cargo build --release --locked -p strata-control --bin strata-next && cargo build --release --locked \
+                -p leleka-deploy --bin leleka\" (docs\\windows.md, \"Linux binaries for route A\")".into(),
             ),
             _ => None,
         },
@@ -225,7 +237,8 @@ mod tests {
         let missing = volume_missing(&paths);
         assert_eq!(missing.len(), 2 + 1 + 1 + MTP_FILES.len());
         assert!(missing.iter().all(|m| m.contains("missing")));
-        // The archive in model\ (the layout of the older WSL volume) is recognised, by name, even though its size is wrong here.
+        // The archive in model\ (the layout of the older WSL volume) is recognised, by name, even though its size is
+        // wrong here.
         std::fs::create_dir_all(paths.model_dir()).unwrap();
         std::fs::write(paths.model_dir().join(crate::layout::KAR_NAME), b"x").unwrap();
         assert!(

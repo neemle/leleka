@@ -4,7 +4,9 @@ use super::*;
 
 fn api_line(rid: &str, ts: &str, fin: &str, ttft: u64, tps: f64) -> String {
     format!(
-        "{{\"ts\":\"{ts}\",\"lvl\":\"info\",\"comp\":\"api\",\"ev\":\"request\",\"rid\":\"{rid}\",\"sid\":\"s-1\",\"ep\":\"responses\",\"fin\":\"{fin}\",\"ptok\":1000,\"ctok\":900,\"otok\":50,\"ttft_ms\":{ttft},\"dec_tps\":{tps},\"ms\":5000,\"restart\":false,\"err\":\"none\"}}"
+        "{{\"ts\":\"{ts}\",\"lvl\":\"info\",\"comp\":\"api\",\"ev\":\"request\",\"rid\":\"{rid}\",\"sid\":\"s-1\",\
+        \"ep\":\"responses\",\"fin\":\"{fin}\",\"ptok\":1000,\"ctok\":900,\"otok\":50,\"ttft_ms\":{ttft},\
+        \"dec_tps\":{tps},\"ms\":5000,\"restart\":false,\"err\":\"none\"}}"
     )
 }
 
@@ -78,7 +80,8 @@ fn write_generations(dir: &Path) {
     std::fs::write(
         name("api.log"),
         format!(
-            "{}\n{{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\"ev\":\"engine_lost\",\"reason\":\"gone\"}}\nnot json at all\n",
+            "{}\n{{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\
+            \"ev\":\"engine_lost\",\"reason\":\"gone\"}}\nnot json at all\n",
             api_line("req-c", "2026-11-02T10:00:00.000Z", "error", 3, 3.0)
         ),
     )
@@ -155,7 +158,8 @@ fn check_tail_and_request(dir: &Path) {
 
 #[test]
 fn the_api_record_and_the_engine_line_of_a_request_join_by_id() {
-    let engine = "{\"ts\":\"2026-11-02T10:00:00.100Z\",\"lvl\":\"info\",\"comp\":\"engine\",\"ev\":\"request\",\"rid\":\"req-1\",\"rounds\":10,\"tok_per_round\":3.2,\"tier_vram_pct\":91.5}";
+    let engine = "{\"ts\":\"2026-11-02T10:00:00.100Z\",\"lvl\":\"info\",\"comp\":\"engine\",\"ev\":\"request\",\
+        \"rid\":\"req-1\",\"rounds\":10,\"tok_per_round\":3.2,\"tier_vram_pct\":91.5}";
     let entries = vec![
         parse_line(
             &api_line("req-1", "2026-11-02T10:00:01.000Z", "stop", 800, 70.0),
@@ -178,7 +182,12 @@ fn the_api_record_and_the_engine_line_of_a_request_join_by_id() {
 #[test]
 fn the_summary_has_percentiles_outcomes_and_the_cache_ratio() {
     let records: Vec<Value> = (1..=10)
-        .map(|i| json!({"fin": if i == 10 { "error" } else { "stop" }, "err": if i == 10 { "stall" } else { "none" }, "ptok": 1000, "ctok": 900, "ttft_ms": i * 100, "dec_tps": 60.0, "restart": i == 10}))
+        .map(|i| {
+            json!({
+                "fin": if i == 10 { "error" } else { "stop" }, "err": if i == 10 { "stall" } else { "none" },
+                "ptok": 1000, "ctok": 900, "ttft_ms": i * 100, "dec_tps": 60.0, "restart": i == 10
+            })
+        })
         .collect();
     let s = summarize(&records);
     assert_eq!(s["count"], 10);
@@ -195,7 +204,8 @@ fn the_summary_has_percentiles_outcomes_and_the_cache_ratio() {
 fn the_display_scrubs_a_credential_that_an_older_writer_left_in_a_line() {
     leleka_obs::register_secret("tok-display-secret-0123456789abcdef");
     let entry = parse_line(
-        "{\"ts\":\"2026-11-02T10:00:00.000Z\",\"lvl\":\"warn\",\"comp\":\"engine\",\"ev\":\"msg\",\"msg\":\"reply said tok-display-secret-0123456789abcdef\"}",
+        "{\"ts\":\"2026-11-02T10:00:00.000Z\",\"lvl\":\"warn\",\"comp\":\"engine\",\"ev\":\"msg\",\"msg\":\"reply said \
+        tok-display-secret-0123456789abcdef\"}",
         "engine",
     );
     let shown = redact::scrub(&render_entry(&entry)).into_owned();
@@ -243,21 +253,24 @@ fn check_filter_refusals(now: u64) {
 
 fn inputs_with_secrets() -> ReportInputs {
     let leaked_warning = parse_line(
-        "{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\"ev\":\"msg\",\"msg\":\"upstream said Authorization: Bearer abcdef0123456789abcdef0123456789 and the key sk-report-secret-key-0123456789\"}",
+        "{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\"ev\":\"msg\",\"msg\":\"upstream said \
+        Authorization: Bearer abcdef0123456789abcdef0123456789 and the key sk-report-secret-key-0123456789\"}",
         "api",
     );
     ReportInputs {
         now_ms: parse_utc_ms("2026-11-02T10:10:00Z").unwrap(),
         version: "leleka 0.1.0\ncommit       abc (clean)".into(),
-        config: Some(
-            json!({"profile": "workstation", "assets_hint": "/home/para/work/leleka/models", "prompt": "my private prompt text", "api_key": "sk-report-secret-key-0123456789"}),
-        ),
+        config: Some(json!({
+            "profile": "workstation", "assets_hint": "/home/para/work/leleka/models",
+            "prompt": "my private prompt text", "api_key": "sk-report-secret-key-0123456789"
+        })),
         expert_tier: Some(json!({"on": true, "sha256": "8f59b4aa", "reason": ""})),
         host: json!({"os": "linux", "gpus": [{"name": "NVIDIA GeForce RTX 5090"}]}),
         service: Some(json!({"phase": "ready", "engine_restarts_total": 2})),
-        recent: vec![
-            json!({"rid": "req-1", "fin": "stop", "ptok": 10, "ttft_ms": 5, "content": "model said hello", "note": "see /home/para/x"}),
-        ],
+        recent: vec![json!({
+            "rid": "req-1", "fin": "stop", "ptok": 10, "ttft_ms": 5,
+            "content": "model said hello", "note": "see /home/para/x"
+        })],
         warnings: vec![leaked_warning],
         log_files: vec![("api.log".into(), 123)],
     }

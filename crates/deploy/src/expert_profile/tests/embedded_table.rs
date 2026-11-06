@@ -133,7 +133,8 @@ fn check_without_a_source_the_failure_names_the_embedded_table(
     );
 }
 
-/// Live check of the pinned sources (needs network and curl): `cargo test -p leleka-deploy -- --ignored pinned_sources`.
+/// Live check of the pinned sources (needs network and curl): `cargo test -p leleka-deploy -- --ignored
+/// pinned_sources`.
 #[test]
 #[ignore = "network"]
 fn pinned_sources_serve_the_pinned_table() {

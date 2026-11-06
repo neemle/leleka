@@ -112,7 +112,8 @@ fn memory_is_judged_by_the_profile_kar_source() {
 #[test]
 fn an_inherited_sealed_archive_is_not_counted_twice() {
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
-    profile.memfd_extents = crate::profile::MemfdExtents::Full; // the full 55 GB copy; the shipped `ple_only` form needs about 39 GB less
+    // the full 55 GB copy; the shipped `ple_only` form needs about 39 GB less
+    profile.memfd_extents = crate::profile::MemfdExtents::Full;
     let mut facts = server_facts();
     // 70 GiB available: not enough to copy the archive and hold the 50 GB expert bank, enough when the
     // parent already holds the sealed archive.

@@ -43,7 +43,8 @@ fn check_the_laptop_archive_is_a_file_and_every_builtin_validates() {
 #[test]
 fn the_5090_profile_carries_an_explicit_prefix_cap_so_freed_ram_cannot_grow_the_store() {
     let server = Profile::builtin("rtx5090-32g").unwrap();
-    // 6144 MiB = what `auto` resolves to on this host today (5.7-6.1 GiB, docs/memory-safety.md section 8): behaviour at 245k is unchanged
+    // 6144 MiB = what `auto` resolves to on this host today (5.7-6.1 GiB, docs/memory-safety.md section 8): behaviour
+    // at 245k is unchanged
     assert_eq!(server.memory.prefix_cache_cap_mib(), Some(6144));
     assert!(server.memory.prefix_cache_on());
     assert!(
@@ -75,7 +76,8 @@ fn check_only_an_explicit_nonzero_value_is_a_cap(server: &Profile) {
 }
 
 fn check_the_memfd_profiles_keep_an_explicit_cap() {
-    // the dedicated memfd profile must keep an explicit cap; the laptop (file archive, mapped experts) is a different machine
+    // the dedicated memfd profile must keep an explicit cap; the laptop (file archive, mapped experts) is a different
+    // machine
     for profile in Profile::builtins()
         .iter()
         .filter(|p| p.kar_source == KarSource::Memfd)

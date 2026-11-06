@@ -26,14 +26,16 @@ fn the_expert_profile_is_planned_before_the_big_downloads() {
 #[test]
 fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
     // present with the pinned digest: nothing to do
-    assert!(
-        matches!(expert_step(&[], ExpertProfileState::Valid), StepState::Done(why) if why.contains("8f59b4aa...388975baf"))
-    );
+    assert!(matches!(
+        expert_step(&[], ExpertProfileState::Valid),
+        StepState::Done(why) if why.contains("8f59b4aa...388975baf")
+    ));
     // missing: the table embedded in the binary is installed, with or without network
     for extra in [&[][..], &["--no-fetch"]] {
         let embedded = expert_step(extra, ExpertProfileState::Absent);
         assert!(
-            matches!(&embedded, StepState::Todo(why) if why.contains("196632-byte table embedded") && why.contains("no network")),
+            matches!(&embedded, StepState::Todo(why) if why.contains("196632-byte table embedded") && why.contains("no \
+                network")),
             "{embedded:?}"
         );
     }
@@ -76,6 +78,19 @@ fn check_a_wrong_digest_is_blocked_or_replaced_and_the_opt_out_skips() {
     );
 }
 
+fn check_another_digest_is_blocked_with_both_ways_out(ctx: &Context) {
+    let steps = plan_steps(ctx, &FsState::default());
+    assert!(
+        matches!(
+            state_of(&steps, "expert-profile"),
+            StepState::Blocked(why)
+                if why.contains("--expert-profile-file") && why.contains("--no-expert-tier")
+        ),
+        "{:?}",
+        state_of(&steps, "expert-profile")
+    );
+}
+
 #[test]
 fn only_a_profile_with_another_digest_needs_a_download_or_a_file() {
     let mut ctx = context(
@@ -93,12 +108,7 @@ fn only_a_profile_with_another_digest_needs_a_download_or_a_file() {
     );
     // a profile that pins another digest has no embedded table and no download source: blocked with both ways out
     ctx.profile.as_mut().unwrap().expert_profile_sha256 = Some("ab".repeat(32));
-    let steps = plan_steps(&ctx, &FsState::default());
-    assert!(
-        matches!(state_of(&steps, "expert-profile"), StepState::Blocked(why) if why.contains("--expert-profile-file") && why.contains("--no-expert-tier")),
-        "{:?}",
-        state_of(&steps, "expert-profile")
-    );
+    check_another_digest_is_blocked_with_both_ways_out(&ctx);
     ctx.opts.expert_profile_file = Some("/x/p.bin".into());
     let steps = plan_steps(&ctx, &FsState::default());
     assert!(matches!(
@@ -119,7 +129,8 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
         opts.dirs.assets = dir.clone();
         gather(&opts, &|_| None)
     };
-    // The table is absent: the configuration still names it (the step provisions it before the configuration is written).
+    // The table is absent: the configuration still names it (the step provisions it before the configuration is
+    // written).
     let with_tier = gathered(&[]);
     let config = with_tier.config.as_ref().unwrap();
     assert!(

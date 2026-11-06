@@ -5,8 +5,8 @@ use super::*;
 #[test]
 fn a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credited_by_its_own_size()
  {
-    // 80 GiB available at start: the full pinned form (55.3 GB memfd + the engine's 54 GiB) does not fit next to the 4 GiB target and
-    // the 2 GiB reserve and is sent to the mapped form; with a 16 GB memfd it does
+    // 80 GiB available at start: the full pinned form (55.3 GB memfd + the engine's 54 GiB) does not fit next to the 4
+    // GiB target and the 2 GiB reserve and is sent to the mapped form; with a 16 GB memfd it does
     let facts = host(32, 121, 80);
     let gpu = gpu(32607, 32100);
     let full = compute(&facts, Some(&gpu), &server(), Preset::Dedicated);
@@ -54,7 +54,8 @@ fn check_fallback_drops_the_sparse_switch(sparse: &Profile, gpu: &crate::facts::
 
 #[test]
 fn a_resident_sealed_archive_is_not_charged_to_the_footprint_twice() {
-    // the server with the 51.5 GiB memfd already resident: 121 GiB total, 66 GiB available (what the supervisor sees before the engine starts)
+    // the server with the 51.5 GiB memfd already resident: 121 GiB total, 66 GiB available (what the supervisor sees
+    // before the engine starts)
     let resident = host(32, 121, 66);
     let charged_twice = server_plan(&resident, Preset::Dedicated);
     assert!(
@@ -94,7 +95,8 @@ fn the_file_form_of_the_server_profile_is_charged_the_engine_only_not_the_archiv
         (file.kar_source, file.expert_source),
         (KarSource::File, ExpertSource::Resident)
     );
-    // 121 GiB host with 100 GiB available and no holder: the 54 GiB of the engine fit; the 55 GB archive is page cache, not a charge
+    // 121 GiB host with 100 GiB available and no holder: the 54 GiB of the engine fit; the 55 GB archive is page cache,
+    // not a charge
     let plan = compute(
         &host(32, 121, 100),
         Some(&gpu(32607, 32100)),

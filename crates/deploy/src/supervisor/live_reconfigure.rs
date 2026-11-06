@@ -5,12 +5,12 @@ use super::*;
 impl Supervisor {
     /// A `leleka reconfigure` request.
     ///
-    /// Settings alone were applied to the live engine by the CLI; only the configuration in force is updated (and written when
-    /// asked). A budget or preset change restarts the engine process, and only that: the sealed archive descriptor this
-    /// process holds goes to the new engine, the gateway and the API keep their processes and ports. The planner checks the
-    /// request twice, first without disturbing the service (only what is impossible even with the engine gone is refused), then
-    /// with the engine stopped and the real free memory of the host. Whatever goes wrong after the stop, the previous settings
-    /// are started again. `Err` only when no engine can be started at all.
+    /// Settings alone were applied to the live engine by the CLI; only the configuration in force is updated (and
+    /// written when asked). A budget or preset change restarts the engine process, and only that: the sealed archive
+    /// descriptor this process holds goes to the new engine, the gateway and the API keep their processes and ports.
+    /// The planner checks the request twice, first without disturbing the service (only what is impossible even with
+    /// the engine gone is refused), then with the engine stopped and the real free memory of the host. Whatever goes
+    /// wrong after the stop, the previous settings are started again. `Err` only when no engine can be started at all.
     pub(super) async fn reconfigure(
         &mut self,
         request: reconfigure::Request,

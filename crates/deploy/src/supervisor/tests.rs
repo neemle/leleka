@@ -11,7 +11,10 @@ fn utc_formatting() {
 
 #[test]
 fn status_parsing_matches_the_gateway_document() {
-    let text = r#"{"schema_version":1,"runtimes":[{"id":"qwen-iq3","connected":true,"epoch":"e","loaded_handle":null,"model_ready":false,"configuration_action_required":false}]}"#;
+    let text = concat!(
+        r#"{"schema_version":1,"runtimes":[{"id":"qwen-iq3","connected":true,"epoch":"e","#,
+        r#""loaded_handle":null,"model_ready":false,"configuration_action_required":false}]}"#
+    );
     assert_eq!(parse_runtime_status(text, "qwen-iq3"), Some((true, false)));
     assert_eq!(parse_runtime_status(text, "other"), None);
     assert_eq!(parse_runtime_status("not json", "qwen-iq3"), None);

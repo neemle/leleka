@@ -1,7 +1,7 @@
-//! The native supervisor on Windows processes, without a GPU or a model: `leleka.exe run` starts the gateway, the engine and the
-//! API (test doubles named like the real programs), becomes ready, answers `status` and `reconfigure` over HTTP, restarts the
-//! engine in place for a budget change, and stops by Ctrl-Break (the console signal) or by the stop file of `leleka down`.
-//! Run with `cargo test -p leleka-deploy --features test-fakes --test e2e_windows`.
+//! The native supervisor on Windows processes, without a GPU or a model: `leleka.exe run` starts the gateway, the
+//! engine and the API (test doubles named like the real programs), becomes ready, answers `status` and `reconfigure`
+//! over HTTP, restarts the engine in place for a budget change, and stops by Ctrl-Break (the console signal) or by the
+//! stop file of `leleka down`. Run with `cargo test -p leleka-deploy --features test-fakes --test e2e_windows`.
 #![cfg(all(windows, feature = "test-fakes"))]
 
 use leleka_deploy::{
@@ -91,7 +91,8 @@ impl Fixture {
     /// The run, daemon and gateway configuration files of the laptop profile.
     fn write_configs(&self) {
         let paths = self.dirs.paths();
-        // The laptop profile: the archive is a plain file, the experts are mapped. The double only checks that the file exists.
+        // The laptop profile: the archive is a plain file, the experts are mapped. The double only checks that the file
+        // exists.
         fs::create_dir_all(&self.dirs.assets).unwrap();
         fs::write(paths.kar(), b"archive").unwrap();
         let mut config = RunConfig::new(
@@ -111,7 +112,8 @@ impl Fixture {
         self.dirs.paths().bin("leleka")
     }
 
-    /// `leleka.exe run --config ...` in its own process group (so that Ctrl-Break can be aimed at it), output to a file.
+    /// `leleka.exe run --config ...` in its own process group (so that Ctrl-Break can be aimed at it), output to a
+    /// file.
     fn start(&self) -> Child {
         let log = fs::File::create(self.root.join("supervisor.out")).unwrap();
         Command::new(self.leleka())
@@ -203,7 +205,12 @@ impl Fixture {
             return 0;
         };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\nConnection: close\r\n\r\n").unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\nConnection: \
+            close\r\n\r\n"
+        )
+        .unwrap();
         let mut text = String::new();
         let _ = stream.read_to_string(&mut text);
         text.split_whitespace()

@@ -8,7 +8,8 @@ use std::{
     time::Duration,
 };
 
-/// `memfd_extents: ple_only` profile of the test double (the laptop profile with a sealed memfd and an explicit prefix cap).
+/// `memfd_extents: ple_only` profile of the test double (the laptop profile with a sealed memfd and an explicit prefix
+/// cap).
 pub(super) fn sparse_profile() -> Profile {
     let mut profile = Profile::builtin("rtx3080-16g").unwrap();
     profile.kar_source = KarSource::Memfd;
@@ -76,7 +77,8 @@ fn check_both_engines_got_the_digest(fixture: &Fixture, expected: &str) {
             "engine {i}: {line}"
         );
         assert!(line.contains("--kar-archive-fd"), "{line}");
-        // the memfd is not the archive: no attestation by a stamp of the archive file, not even for the restarted engine
+        // the memfd is not the archive: no attestation by a stamp of the archive file, not even for the restarted
+        // engine
         assert!(
             !line.contains("--kar-attested-by-stamp"),
             "engine {i}: {line}"
@@ -117,7 +119,8 @@ fn a_sparse_memfd_profile_starts_on_the_compiled_digest_and_refuses_when_none_is
         &[],
     );
     if leleka_model_format::kar::PLE_EXTENTS_SHA256 != [0u8; 32] {
-        // the extents digest is pinned in the binary (the release form): no operator pin is needed and the supervisor starts
+        // the extents digest is pinned in the binary (the release form): no operator pin is needed and the supervisor
+        // starts
         fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
         terminate_cleanly(&mut supervisor, &fixture);
         return;

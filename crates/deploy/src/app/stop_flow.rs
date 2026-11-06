@@ -14,7 +14,8 @@ pub(super) async fn down(opts: UpOptions) -> i32 {
             #[cfg(not(windows))]
             {
                 eprintln!(
-                    "leleka: no systemd unit is installed for this deployment; a foreground service stops with Ctrl-C (SIGINT/SIGTERM drain the API, then stop the gateway and the engine)"
+                    "leleka: no systemd unit is installed for this deployment; a foreground service stops with Ctrl-C \
+                    (SIGINT/SIGTERM drain the API, then stop the gateway and the engine)"
                 );
                 0
             }

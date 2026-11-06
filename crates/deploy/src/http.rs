@@ -169,7 +169,11 @@ mod tests {
                 body: "{}".into()
             }
         );
-        let chunked = parse_response(b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n4\r\n abc\r\n0\r\n\r\n").unwrap();
+        let chunked = parse_response(
+            b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: \
+            chunked\r\n\r\n5\r\nhello\r\n4\r\n abc\r\n0\r\n\r\n",
+        )
+        .unwrap();
         assert_eq!((chunked.status, chunked.body.as_str()), (503, "hello abc"));
         assert!(parse_response(b"garbage").is_err());
         assert!(parse_response(b"SMTP/1.0 200\r\n\r\n").is_err());

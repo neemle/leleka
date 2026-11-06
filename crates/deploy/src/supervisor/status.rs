@@ -9,8 +9,8 @@ impl Supervisor {
         self.write_status();
     }
 
-    /// Rewrite the status file as it is, so that its `updated_unix` shows that the supervisor is alive (`leleka status` calls a
-    /// status that is minutes old stale).
+    /// Rewrite the status file as it is, so that its `updated_unix` shows that the supervisor is alive (`leleka status`
+    /// calls a status that is minutes old stale).
     pub(super) fn heartbeat(&mut self) {
         self.write_status();
     }

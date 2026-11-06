@@ -175,7 +175,8 @@ async fn first_start_installs_the_embedded_expert_profile_without_a_network() {
     let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
     fake_libraries(&cublas);
     mtp_source(&mtp);
-    // The real 3080 profile pins the upstream table; no --no-expert-tier, no --expert-profile-file, no network tool on PATH.
+    // The real 3080 profile pins the upstream table; no --no-expert-tier, no --expert-profile-file, no network tool on
+    // PATH.
     let opts = up_options_with(
         &fixture,
         &bin_src,

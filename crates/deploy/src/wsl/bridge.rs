@@ -50,8 +50,10 @@ pub fn wslconfig_advice(config: &WslConfig, host_total: u64, wanted_gib: u32) ->
         return None;
     }
     let mut text = format!(
-        "WSL2 gives its VM {:.0} GiB of the {host_gib} GiB of this machine{}. The laptop profile wants about {wanted} GiB (page cache for the mapped experts and the archive) plus swap. \
-In {}\\.wslconfig put:\n[wsl2]\nmemory={wanted}GB\nswap=8GB\nthen run `wsl --shutdown` and start the distribution again.",
+        "WSL2 gives its VM {:.0} GiB of the {host_gib} GiB of this machine{}. \
+         The laptop profile wants about {wanted} GiB (page cache for the mapped experts and the archive) plus swap. \
+         In {}\\.wslconfig put:\n[wsl2]\nmemory={wanted}GB\nswap=8GB\nthen run `wsl --shutdown` \
+         and start the distribution again.",
         have as f64 / GIB as f64,
         if config.memory_bytes.is_some() {
             " (set in .wslconfig)"
@@ -62,7 +64,8 @@ In {}\\.wslconfig put:\n[wsl2]\nmemory={wanted}GB\nswap=8GB\nthen run `wsl --shu
     );
     if have / GIB >= wanted {
         text = format!(
-            "WSL2 memory is {:.0} GiB, enough, but no swap >= 4 GB is configured. In %UserProfile%\\.wslconfig [wsl2] add swap=8GB, then `wsl --shutdown`.",
+            "WSL2 memory is {:.0} GiB, enough, but no swap >= 4 GB is configured. In %UserProfile%\\.wslconfig [wsl2] \
+            add swap=8GB, then `wsl --shutdown`.",
             have as f64 / GIB as f64
         );
     }
@@ -150,7 +153,8 @@ impl Bridge {
         let found = found.trim();
         if found.is_empty() {
             return Err(format!(
-                "the Linux `leleka` was not found in {}; build it there (`cargo build --release -p leleka-deploy` and the other five programs, see docs/windows.md) and pass --wsl-bin PATH",
+                "the Linux `leleka` was not found in {}; build it there (`cargo build --release -p leleka-deploy` and \
+                the other five programs, see docs/windows.md) and pass --wsl-bin PATH",
                 self.distro
             ));
         }

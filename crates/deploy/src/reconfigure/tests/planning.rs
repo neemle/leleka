@@ -88,7 +88,8 @@ fn an_old_installation_without_a_recorded_base_cannot_undo_the_workstation_prese
 
 #[test]
 fn the_resident_archive_is_not_charged_twice_to_the_host() {
-    // 121 GiB host, 66 GiB available *with* the 55 GB memfd already resident (what the supervisor sees): fits the dedicated preset
+    // 121 GiB host, 66 GiB available *with* the 55 GB memfd already resident (what the supervisor sees): fits the
+    // dedicated preset
     let config = server_config();
     assert!(
         plan(

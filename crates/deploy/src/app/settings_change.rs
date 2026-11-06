@@ -4,9 +4,10 @@ use super::*;
 
 /// `leleka reconfigure`.
 ///
-/// Runtime settings go to the running engine through the gateway (`POST /v1/reconfigure`, same API key as every request). A
-/// budget or preset change cannot be made that way: it is handed to the supervisor, which restarts only the engine process.
-/// `--persist` then writes the result into `leleka.json` (through the supervisor when one runs, directly otherwise).
+/// Runtime settings go to the running engine through the gateway (`POST /v1/reconfigure`, same API key as every
+/// request). A budget or preset change cannot be made that way: it is handed to the supervisor, which restarts only the
+/// engine process. `--persist` then writes the result into `leleka.json` (through the supervisor when one runs,
+/// directly otherwise).
 pub(super) async fn reconfigure(opts: UpOptions, args: ReconfigureArgs) -> i32 {
     let paths = opts.dirs.paths();
     let supervised = crate::plan::service_running(&paths);
@@ -36,7 +37,8 @@ pub(super) async fn reconfigure(opts: UpOptions, args: ReconfigureArgs) -> i32 {
     send_reconfigure(address, key.trim_end(), &settings, opts.json, persist).await
 }
 
-/// POST the settings document to the gateway at `address` (a loopback address) and print the answer. Shared with the WSL bridge.
+/// POST the settings document to the gateway at `address` (a loopback address) and print the answer. Shared with the
+/// WSL bridge.
 pub async fn send_reconfigure(
     address: std::net::SocketAddr,
     key: &str,
@@ -45,7 +47,8 @@ pub async fn send_reconfigure(
     persist: Option<PersistTarget<'_>>,
 ) -> i32 {
     eprintln!(
-        "leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)"
+        "leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait \
+        meanwhile)"
     );
     let response = post_settings(address, key, settings).await;
     match response {
@@ -81,7 +84,8 @@ async fn post_settings(
     .await
 }
 
-/// The answer of the gateway: the JSON document with `persisted` added, or the settings in force, or why it was refused.
+/// The answer of the gateway: the JSON document with `persisted` added, or the settings in force, or why it was
+/// refused.
 fn print_reconfigure_answer(
     response: &crate::http::Response,
     persisted: Option<&Result<String, String>>,
@@ -122,8 +126,8 @@ fn print_persisted(persisted: Option<&Result<String, String>>) {
     }
 }
 
-/// `--persist` after a runtime change: the supervisor records it in the configuration it holds (so that a restart of the engine
-/// keeps it) and writes the file; with no supervisor the file is edited directly.
+/// `--persist` after a runtime change: the supervisor records it in the configuration it holds (so that a restart of
+/// the engine keeps it) and writes the file; with no supervisor the file is edited directly.
 pub(super) async fn persist_settings(
     paths: &crate::layout::Paths,
     settings: &serde_json::Map<String, Value>,
@@ -187,6 +191,16 @@ fn give_up_waiting(paths: &crate::layout::Paths, limit: std::time::Duration) -> 
     format!("the supervisor did not answer within {} s", limit.as_secs())
 }
 
+fn refuse_without_a_supervisor(paths: &crate::layout::Paths) -> i32 {
+    eprintln!(
+        "leleka: --gpu-budget-gib and --preset restart the engine process under the supervisor, and no supervisor \
+        runs for {}; start the service first (`leleka up`), or change the budget there: `leleka up \
+        --gpu-budget-gib N --preset P`",
+        paths.dirs.state.display()
+    );
+    1
+}
+
 /// A budget or preset change: the supervisor restarts the engine process with the new numbers.
 pub(super) async fn reconfigure_by_restart(
     opts: &UpOptions,
@@ -195,17 +209,14 @@ pub(super) async fn reconfigure_by_restart(
 ) -> i32 {
     let paths = opts.dirs.paths();
     if !supervised {
-        eprintln!(
-            "leleka: --gpu-budget-gib and --preset restart the engine process under the supervisor, and no supervisor runs for {}; start the service first (`leleka up`), or change the budget there: `leleka up --gpu-budget-gib N --preset P`",
-            paths.dirs.state.display()
-        );
-        return 1;
+        return refuse_without_a_supervisor(&paths);
     }
     let load_timeout = crate::config::RunConfig::read(&paths.run_config())
         .map_or(1800, |config| config.load_timeout_s);
     let request = restart_request(args);
     eprintln!(
-        "leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway and the API keep their ports)"
+        "leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway \
+        and the API keep their ports)"
     );
     // two engine starts at worst (the new one fails, the previous one is restored), plus the stop and the host checks
     let limit = std::time::Duration::from_secs(2 * load_timeout + 300);

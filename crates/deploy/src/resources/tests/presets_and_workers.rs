@@ -10,8 +10,8 @@ fn the_prompt_chunk_follows_what_the_gpu_budget_can_lend() {
     assert_eq!(prefill_capacity_for_budget(13 * GIB + 900 * MIB), 6144);
     assert_eq!(prefill_capacity_for_budget(12 * GIB), 3072);
     assert_eq!(prefill_capacity_for_budget(10 * GIB), 2048);
-    // the laptop profile ships 6144 / 6144: it stays at the workstation preset's 13 GiB budget, goes down on a smaller one and is
-    // never raised; the server profile (32,819,404,800 B, 30 whole GiB here) keeps its 8192
+    // the laptop profile ships 6144 / 6144: it stays at the workstation preset's 13 GiB budget, goes down on a smaller
+    // one and is never raised; the server profile (32,819,404,800 B, 30 whole GiB here) keeps its 8192
     let apply_with = |budget_gib: u64| {
         let mut profile = laptop();
         let mut env = BTreeMap::new();

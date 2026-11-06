@@ -7,7 +7,8 @@ fn runtime_settings_become_profile_fields_with_the_engines_ranges() {
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
     let settings = json!({
         "context_tokens": 131072, "prefill_capacity": 4096, "kv_resident": 0, "prefix_cache_mib": "20480",
-        "prefix_cache_tail": "reply", "prefix_cache_block": 4096, "prefix_retention_min": 30, "cpu_workers": 6, "spec_min_p": 0.5
+        "prefix_cache_tail": "reply", "prefix_cache_block": 4096, "prefix_retention_min": 30,
+        "cpu_workers": 6, "spec_min_p": 0.5
     });
     let changed = apply_settings(&mut profile, settings.as_object().unwrap()).unwrap();
     for name in [
@@ -178,7 +179,8 @@ fn unsafe_values_are_refused_by_the_planner() {
         )
         .contains("cpu_workers")
     );
-    // a host too small to keep the sealed archive and the preset's free memory: refused rather than switched to the file form
+    // a host too small to keep the sealed archive and the preset's free memory: refused rather than switched to the
+    // file form
     let small = host(32, 64, 10, vec![gpu(32607, 32100)]);
     let error = refused(request(None, Some(Preset::Workstation), json!({})), &small);
     assert!(

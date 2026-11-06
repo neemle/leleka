@@ -31,8 +31,9 @@ pub fn filter_from(args: &LogsArgs, now: u64) -> Result<Filter, String> {
     Ok(filter)
 }
 
-/// What reaches the screen has the credential scrub applied once more: a line written by another program (a library message in
-/// `engine.log`) or by an older build was not scrubbed on its way in, and a person may paste this output into a bug report.
+/// What reaches the screen has the credential scrub applied once more: a line written by another program (a library
+/// message in `engine.log`) or by an older build was not scrubbed on its way in, and a person may paste this output
+/// into a bug report.
 pub(super) fn print_entries(entries: &[Entry], raw: bool) {
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
@@ -221,8 +222,8 @@ impl Default for ReportArgs {
     }
 }
 
-/// Make a value fit to leave the machine: user text and credential keys become `[redacted]`, credentials and token-shaped runs
-/// are scrubbed from every string, and the home directory becomes `~`.
+/// Make a value fit to leave the machine: user text and credential keys become `[redacted]`, credentials and
+/// token-shaped runs are scrubbed from every string, and the home directory becomes `~`.
 pub fn sanitize(value: &mut Value, home: Option<&str>) {
     match value {
         Value::String(text) => {
@@ -274,7 +275,9 @@ pub fn build_report(inputs: &ReportInputs, home: Option<&str>) -> Value {
     let mut report = json!({
         "report_version": 1,
         "created_utc": format_utc_ms(inputs.now_ms),
-        "about": "Written locally by `leleka report`. It holds versions, settings, hardware, service health, request statistics and recent warnings. It holds no prompts, no model output, no API key or token. Nothing was sent anywhere; you decide whether to attach it.",
+        "about": "Written locally by `leleka report`. It holds versions, settings, hardware, service health, request \
+        statistics and recent warnings. It holds no prompts, no model output, no API key or token. Nothing was sent \
+        anywhere; you decide whether to attach it.",
         "build": inputs.version.lines().map(str::to_owned).collect::<Vec<_>>(),
         "install": inputs.config,
         "expert_tier": inputs.expert_tier,
@@ -285,7 +288,11 @@ pub fn build_report(inputs: &ReportInputs, home: Option<&str>) -> Value {
             "last": inputs.recent,
         },
         "warnings": warnings,
-        "log_files": inputs.log_files.iter().map(|(name, bytes)| json!({"file": name, "bytes": bytes})).collect::<Vec<_>>(),
+        "log_files": inputs
+            .log_files
+            .iter()
+            .map(|(name, bytes)| json!({"file": name, "bytes": bytes}))
+            .collect::<Vec<_>>(),
     });
     sanitize(&mut report, home);
     report

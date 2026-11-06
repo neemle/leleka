@@ -2,10 +2,11 @@
 //!
 //! The children (engine, gateway, API) write straight into `STATE/logs/NAME.log`, opened by the supervisor in append
 //! mode and handed over as their standard output and error. Nothing in the children rotates them, so over weeks a
-//! chatty engine would fill the disk. The supervisor therefore checks the directory every few seconds and *copy-truncates*
-//! a file that passed its limit: the last `limit` bytes go to `NAME.log.1` (older generations shift to `.2`, `.3`, ...,
-//! the oldest is deleted) and the live file is truncated in place. A writer with `O_APPEND` continues at the new end of
-//! file, so no child has to be told; the only loss is the few lines written between the copy and the truncate.
+//! chatty engine would fill the disk. The supervisor therefore checks the directory every few seconds and
+//! *copy-truncates* a file that passed its limit: the last `limit` bytes go to `NAME.log.1` (older generations shift to
+//! `.2`, `.3`, ..., the oldest is deleted) and the live file is truncated in place. A writer with `O_APPEND` continues
+//! at the new end of file, so no child has to be told; the only loss is the few lines written between the copy and the
+//! truncate.
 //!
 //! The write volume is small by construction (one copy of at most `limit` bytes per rotation, and the engine is quiet
 //! unless a trace switch is on), which matters on a root NVMe that stalls under long writes. The total on disk is

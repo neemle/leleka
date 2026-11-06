@@ -22,7 +22,8 @@ fn utf16_wsl_output_is_decoded() {
 #[test]
 fn the_distribution_list_is_parsed_and_the_right_one_is_picked() {
     let list = parse_distro_list(
-        "  NAME              STATE           VERSION\r\n* docker-desktop    Stopped         2\r\n  Ubuntu            Running         2\r\n  Debian            Stopped         1\r\n",
+        "  NAME              STATE           VERSION\r\n* docker-desktop    Stopped         2\r\n  Ubuntu            \
+        Running         2\r\n  Debian            Stopped         1\r\n",
     );
     assert_eq!(list.len(), 3);
     assert!(list[0].default && list[0].name == "docker-desktop");

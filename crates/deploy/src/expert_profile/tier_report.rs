@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// [`tier_report`] with the file's state supplied by the caller (`shown` is the path to print; `state` is only called when needed).
+/// [`tier_report`] with the file's state supplied by the caller (`shown` is the path to print; `state` is only called
+/// when needed).
 pub fn tier_report_with(
     config: &RunConfig,
     shown: &str,
@@ -93,8 +94,8 @@ fn valid_table_report(config: &RunConfig, shown: String, expected: String) -> Ti
 }
 
 /// The engine environment for a start, and the tier report it was built from: the configured environment minus the
-/// expert-tier switches when the table is not valid. `up` only sets them for a verified file; this keeps the engine from
-/// reading a file that went missing or changed since, and the report is what the supervisor logs.
+/// expert-tier switches when the table is not valid. `up` only sets them for a verified file; this keeps the engine
+/// from reading a file that went missing or changed since, and the report is what the supervisor logs.
 pub fn start_environment(
     config: &RunConfig,
     assets: &Path,

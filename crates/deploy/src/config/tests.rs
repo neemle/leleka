@@ -31,12 +31,21 @@ fn server_engine_command_matches_the_documented_one() {
     let args = config("rtx5090-32g").engine_args(KarArg::Fd);
     let text = flat(&args);
     // docs/rust-runtime-run.md, step 1.
-    assert!(text.starts_with("--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 /data/leleka/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf"), "{text}");
+    assert!(
+        text.starts_with(
+            "--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 \
+        /data/leleka/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+        ),
+        "{text}"
+    );
     assert!(text.contains("--gpu 0 --gpu-budget 32819404800 --context-tokens 262144"));
     assert!(text.contains(
         "--kar-archive-fd {FD} --kar-provenance /data/leleka/qwen-iq3-s-l2-v4.kar.provenance.json"
     ));
-    assert!(text.contains("--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging --backend-mode original --expert-source resident --mtp-rt-dir /data/leleka/data/mtp-rt"));
+    assert!(text.contains(
+        "--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging \
+        --backend-mode original --expert-source resident --mtp-rt-dir /data/leleka/data/mtp-rt"
+    ));
     // The engine parser reads the first 14 arguments positionally.
     assert_eq!(args[..14].len(), 14);
     assert_eq!(args[12], "--context-tokens");
@@ -180,7 +189,8 @@ fn generated_configs_are_consistent() {
 }
 
 fn check_output_ceiling_below_a_small_context() {
-    // A context of 8K needs a ceiling below it, or `strata-next check-config` refuses the file (the laptop profile used to have one).
+    // A context of 8K needs a ceiling below it, or `strata-next check-config` refuses the file (the laptop profile used
+    // to have one).
     let mut small = config_of("rtx3080-16g");
     small.profile.context_tokens = 8192;
     assert_eq!(small.strata_json()["runtime"]["max_output_tokens"], 8191);

@@ -34,7 +34,13 @@ fn status_answer(fake: &Path, engine_address: &str, id: &str) {
     let ready = connected && fake.join("loaded").exists();
     println!(
         "{}",
-        serde_json::json!({"schema_version":1,"runtimes":[{"id":id,"connected":connected,"epoch":"e","loaded_handle":null,"model_ready":ready,"configuration_action_required":false}]})
+        serde_json::json!({
+            "schema_version": 1,
+            "runtimes": [{
+                "id": id, "connected": connected, "epoch": "e", "loaded_handle": null,
+                "model_ready": ready, "configuration_action_required": false
+            }]
+        })
     );
 }
 

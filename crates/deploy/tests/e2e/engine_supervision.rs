@@ -75,7 +75,9 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     let (fixture, config) = file_service("backoff");
     tune(&config, |c| {
         c["health"]["enabled"] = serde_json::json!(false);
-        c["restart"] = serde_json::json!({"max_engine_restarts": 3, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2});
+        c["restart"] = serde_json::json!({
+            "max_engine_restarts": 3, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2
+        });
     });
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
@@ -103,7 +105,9 @@ fn check_a_restart_that_fails_once_is_just_a_slower_restart() {
     let (fixture, config) = file_service("backoff2");
     tune(&config, |c| {
         c["health"]["enabled"] = serde_json::json!(false);
-        c["restart"] = serde_json::json!({"max_engine_restarts": 5, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2});
+        c["restart"] = serde_json::json!({
+            "max_engine_restarts": 5, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2
+        });
     });
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
