@@ -24,31 +24,8 @@ impl<'ctx> PleClosedQueue<'ctx> {
         let operation = self.drain_ops(&handles, &mut commands, &mut reset, &mut host);
         let sync = context.driver.api.synchronize();
         let pop = guard.finish();
-        if operation.is_err() || sync.is_err() || pop.is_err() {
-            self.failed = true;
-            context.poisoned.set(true);
-        }
-        if sync.is_err() || pop.is_err() {
-            std::mem::forget((commands, reset, host, weights));
-            context.retain_driver();
-            return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain PLE drain"));
-        }
-        combine(combine(operation, sync), pop)?;
-        let Some(flags) = host.decode_flags() else {
-            self.failed = true;
-            context.poisoned.set(true);
-            return Err(Error::InvalidDriverValue("PLE finite status"));
-        };
-        // Staging is no longer exposed or used once the actual completion drains.
-        host.embedding_bytes.clear();
-        host.streams_bytes.clear();
-        host.history_bytes.clear();
-        Ok(PleClosedCompletion {
-            owner: self,
-            flags,
-            streams: host.streams_values.into_boxed_slice(),
-            history: host.history_values.into_boxed_slice(),
-        })
+        let host = self.settle_compose([operation, sync, pop], (commands, reset, host, weights))?;
+        self.finish_compose(host)
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -60,37 +37,11 @@ impl<'ctx> PleClosedQueue<'ctx> {
         let mut result = Ok(());
         for slot in &mut self.buffers {
             if let Some(buffer) = slot.take() {
-                let release = if self.context.is_poisoned() {
-                    std::mem::forget(buffer);
-                    Err(Error::ContextPoisoned)
-                } else {
-                    buffer.release()
-                };
-                if release.is_err() {
-                    self.context.poisoned.set(true);
-                }
-                result = combine(result, release);
+                result = combine(result, release_buffer(self.context, buffer));
             }
         }
         if let Some(module) = self.module.take() {
-            let release = if self.context.is_poisoned() {
-                self.context.retain_driver();
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(guard) => {
-                        let unload = self.context.driver.api.unload(module);
-                        let pop = guard.finish();
-                        combine(unload, pop)
-                    }
-                    Err(error) => Err(error),
-                }
-            };
-            if release.is_err() {
-                self.context.poisoned.set(true);
-                self.context.retain_driver();
-            }
-            result = combine(result, release);
+            result = combine(result, self.unload_module(module));
         }
         result
     }
@@ -112,4 +63,18 @@ pub(super) fn float_staging(values: &[f32]) -> Result<Vec<u8>> {
         out.copy_from_slice(&value.to_le_bytes());
     }
     Ok(bytes)
+}
+
+/// A buffer is released, or leaked on a poisoned context; a failed release poisons the context.
+fn release_buffer<'ctx>(context: &Context<'ctx>, buffer: DeviceBuffer<'ctx>) -> Result<()> {
+    let release = if context.is_poisoned() {
+        std::mem::forget(buffer);
+        Err(Error::ContextPoisoned)
+    } else {
+        buffer.release()
+    };
+    if release.is_err() {
+        context.poisoned.set(true);
+    }
+    release
 }

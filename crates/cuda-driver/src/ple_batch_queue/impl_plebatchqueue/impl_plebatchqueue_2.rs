@@ -15,61 +15,43 @@ impl<'ctx> PleBatchQueue<'ctx> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
-        let mut sizes = SIZES;
-        for (i, size) in sizes.iter_mut().enumerate() {
-            if i != 2 {
-                *size = (*size / 64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;
-            }
-        }
+        let sizes = batch_sizes(capacity)?;
         let ptx = assets()?; // explicit pending refusal before any allocation/module.
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        let required = sizes
-            .iter()
-            .try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?
-            .checked_add(RESERVE)
-            .ok_or(Error::BudgetExceeded)?;
-        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
-            || context.memory_info()?.0 < required
-        {
-            return Err(Error::BudgetExceeded);
-        }
-        let mut owner = Self {
-            capacity,
-            sizes,
-            context,
-            buffers: std::array::from_fn(|_| None),
-            pack_module: None,
-            module: None,
-            mode,
-            failed: false,
-        };
-        let operation = (|| {
-            for (i, bytes) in sizes.into_iter().enumerate() {
-                owner.buffers[i] = Some(context.allocate(bytes)?);
-            }
-            let guard = context.enter()?;
-            let load = (|| {
-                owner.pack_module = Some(KernelModule::load(ptx[0], &PACK_ENTRIES)?);
-                owner.module = Some(KernelModule::load(ptx[1], &ENTRIES)?);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            combine(load, pop)?;
-            owner.handles()?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(error) = operation {
+        check_required(context, &sizes)?;
+        let buffers = std::array::from_fn(|_| None);
+        let mut owner =
+            Self { capacity, sizes, context, buffers, pack_module: None, module: None, mode, failed: false };
+        if let Err(error) = owner.init_resources(ptx) {
             return combine(Err(error), owner.close());
         }
         Ok(owner)
+    }
+    /// Allocates every buffer, loads both kernel modules under the context guard and re-checks the free memory.
+    fn init_resources(&mut self, ptx: [&'static [u8]; 2]) -> Result<()> {
+        let context = self.context;
+        for (i, bytes) in self.sizes.into_iter().enumerate() {
+            self.buffers[i] = Some(context.allocate(bytes)?);
+        }
+        let guard = context.enter()?;
+        let load = self.load_modules(ptx);
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(load, pop)?;
+        self.handles()?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_modules(&mut self, ptx: [&'static [u8]; 2]) -> Result<()> {
+        self.pack_module = Some(KernelModule::load(ptx[0], &PACK_ENTRIES)?);
+        self.module = Some(KernelModule::load(ptx[1], &ENTRIES)?);
+        Ok(())
     }
     pub fn prompt_device_bytes(capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
@@ -102,26 +84,30 @@ impl<'ctx> PleBatchQueue<'ctx> {
         let first = self.buffer(0)?.handle.ok_or(Error::ContextPoisoned)?;
         let mut handles = [first; 15];
         for (i, bytes) in self.sizes.into_iter().enumerate() {
-            let b = self.buffer(i)?;
-            if !std::ptr::eq(b.context, self.context) {
-                return Err(Error::ContextMismatch);
-            }
-            if b.bytes != bytes {
-                return Err(Error::InvalidQwenShape);
-            }
-            let h = b.handle.ok_or(Error::ContextPoisoned)?;
-            h.validate_projection_extent(bytes, 4)?;
-            for (j, other) in handles.iter().take(i).enumerate() {
-                if h.overlaps(bytes, *other, self.sizes[j]) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            handles[i] = h;
+            handles[i] = self.checked_buffer(i, bytes, &handles)?;
         }
         if self.context.allocated_bytes() > self.context.budget {
             return Err(Error::BudgetExceeded);
         }
         Ok(handles)
+    }
+    /// Buffer `i` must belong to this context, have exactly `bytes` and overlap no earlier buffer.
+    fn checked_buffer(&self, i: usize, bytes: usize, handles: &[BufferHandle; 15]) -> Result<BufferHandle> {
+        let b = self.buffer(i)?;
+        if !std::ptr::eq(b.context, self.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if b.bytes != bytes {
+            return Err(Error::InvalidQwenShape);
+        }
+        let h = b.handle.ok_or(Error::ContextPoisoned)?;
+        h.validate_projection_extent(bytes, 4)?;
+        for (j, other) in handles.iter().take(i).enumerate() {
+            if h.overlaps(bytes, *other, self.sizes[j]) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(h)
     }
     pub(in super::super) fn weight(&self, w: &DeviceBuffer<'_>, bytes: usize, alignment: u64) -> Result<BufferHandle> {
         if !std::ptr::eq(w.context, self.context) {
@@ -139,4 +125,30 @@ impl<'ctx> PleBatchQueue<'ctx> {
         }
         Ok(h)
     }
+}
+
+/// Buffer sizes for a queue of `capacity` rows (the history is fixed).
+fn batch_sizes(capacity: usize) -> Result<[usize; 15]> {
+    let mut sizes = SIZES;
+    for (i, size) in sizes.iter_mut().enumerate() {
+        if i != 2 {
+            *size = (*size / 64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;
+        }
+    }
+    Ok(sizes)
+}
+
+/// The buffers plus the reserve must fit the context budget and the free device memory.
+fn check_required(context: &Context<'_>, sizes: &[usize; 15]) -> Result<()> {
+    let required = sizes
+        .iter()
+        .try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?
+        .checked_add(RESERVE)
+        .ok_or(Error::BudgetExceeded)?;
+    if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
+        || context.memory_info()?.0 < required
+    {
+        return Err(Error::BudgetExceeded);
+    }
+    Ok(())
 }

@@ -35,6 +35,21 @@ pub(super) struct HostStaging {
     pub(super) decode_positions: Vec<u8>,
 }
 
+/// Everything `run` stages before it builds the launches.
+pub(super) struct Prepared {
+    pub(super) plan: RunPlan,
+    pub(super) commands: Commands,
+    pub(super) steps: Vec<u8>,
+    pub(super) decode_positions: Vec<u8>,
+}
+
+impl HostStaging {
+    pub(super) fn new(prepared: Prepared, kv: Option<[Vec<u8>; 2]>) -> (Self, RunPlan) {
+        let Prepared { plan, commands, steps, decode_positions } = prepared;
+        (Self { commands, steps, zero: vec![0u8; 64], flags: vec![0u8; 64], kv, decode_positions }, plan)
+    }
+}
+
 pub(super) fn push_launch(commands: &mut Commands, shape: Launch, args: Vec<A>) -> Result<()> {
     commands.push((shape, Arguments::for_launch(shape, args)?));
     Ok(())
@@ -92,6 +107,34 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         result?;
         self.upload(1, tail)?;
         self.upload(2, dead)
+    }
+
+    /// Builds the step bytes, launch list and plan of one run; `given` carries caller-provided raw and
+    /// index-query handles (the arena path), else the workspace's own spans are used.
+    pub(super) fn prepare_run(
+        &self,
+        (p0, t, decode): (u32, u32, bool),
+        given: Option<(ffi::BufferHandle, ffi::BufferHandle)>,
+        out0: ffi::BufferHandle,
+    ) -> Result<Prepared> {
+        let n = t as usize;
+        let steps = step_bytes(p0 as usize, n)?;
+        let status = self.handle(10, 64)?;
+        let mut commands: Commands = Vec::new();
+        commands.try_reserve_exact(32 + 4 * n.div_ceil(256)).map_err(|_| Error::HostAllocation)?;
+        let theta = run_theta()?;
+        let (decode_positions, positions) = if decode {
+            let (words, span) = self.decode_position_words(p0, n)?;
+            (words, Some(span))
+        } else {
+            (Vec::new(), None)
+        };
+        let shape = (t, p0, decode);
+        let plan = match given {
+            None => self.run_plan(shape, out0, status, (positions, theta))?,
+            Some((raw, iq)) => self.arena_plan(shape, (raw, iq, out0), status, (positions, theta))?,
+        };
+        Ok(Prepared { plan, commands, steps, decode_positions })
     }
 
     /// The 24 per-head position words of a decode step and their device span.

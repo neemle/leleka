@@ -143,3 +143,6 @@ mod impl_moeweightcache_2;
 mod impl_moeweightcache_3;
 #[path = "cache_profile_fill/impl_moeweightcache_4.rs"]
 mod impl_moeweightcache_4;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "cache_profile_fill/profile_build_fns.rs"]
+mod profile_build_fns;

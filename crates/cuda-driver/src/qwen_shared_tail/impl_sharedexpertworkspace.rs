@@ -9,3 +9,5 @@ mod impl_sharedexpertworkspace_2;
 mod impl_sharedexpertworkspace_2_2;
 #[path = "impl_sharedexpertworkspace/impl_sharedexpertworkspace_3.rs"]
 mod impl_sharedexpertworkspace_3;
+#[path = "impl_sharedexpertworkspace/shared_phases.rs"]
+mod shared_phases;

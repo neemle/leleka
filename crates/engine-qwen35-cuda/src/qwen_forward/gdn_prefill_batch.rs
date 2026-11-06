@@ -21,6 +21,9 @@ const ALPHA_BETA: usize = 96;
 const BATCH_RESERVE: usize = 128 * 1024 * 1024;
 const EAGER_TOKENS: usize = 64;
 /// Largest dequantized GDN matrix (attn_qkv, 10240 x 2560) in FP16 bytes.
+/// The shared exclusively loaned GEMM adapter every batched step receives.
+type GemmRef<'a> = &'a dyn GdnGemm;
+
 pub(in crate::qwen_forward) const BATCH_SCRATCH_BYTES: usize = CHANNELS * MIXED * 2;
 
 /// BF16 alpha/beta GEMM profile. `HighOnly` is the original default
@@ -141,3 +144,5 @@ mod impl_buffers;
 use impl_buffers::release_pool;
 #[path = "gdn_prefill_batch/impl_gdnstage.rs"]
 mod impl_gdnstage;
+#[path = "gdn_prefill_batch/step_batch_fns.rs"]
+mod step_batch_fns;

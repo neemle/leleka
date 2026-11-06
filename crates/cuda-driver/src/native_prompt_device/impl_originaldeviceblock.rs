@@ -25,6 +25,16 @@ impl<'ctx> Context<'ctx> {
         if prior.iter().any(|x| !x.is_finite()) {
             return Err(Error::NonFiniteMmqOutput("PLE prior"));
         }
+        self.check_history_budget()?;
+        let staging = encode(prior)?;
+        let mut buffer = self.allocate(368640)?;
+        if let Err(e) = buffer.copy_from_owned(staging) {
+            let _ = buffer.release();
+            return Err(e);
+        }
+        Ok(OriginalPleHistory { context: self, buffer: Some(buffer), failed: false })
+    }
+    fn check_history_budget(&self) -> Result<()> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
@@ -34,13 +44,7 @@ impl<'ctx> Context<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let staging = encode(prior)?;
-        let mut buffer = self.allocate(368640)?;
-        if let Err(e) = buffer.copy_from_owned(staging) {
-            let _ = buffer.release();
-            return Err(e);
-        }
-        Ok(OriginalPleHistory { context: self, buffer: Some(buffer), failed: false })
+        Ok(())
     }
 }
 impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
@@ -93,6 +97,11 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         self.lease.drain()?;
+        let raw = self.read_row_bytes(index)?;
+        decode_final_row(&raw)
+    }
+    /// Copies one R row down under the context guard; an uncertain drain leaks the staging.
+    fn read_row_bytes(&mut self, index: usize) -> Result<Vec<u8>> {
         let context = self.lease.context();
         let (handle, span_bytes) = self.lease.common_span(S::R)?;
         let row = handle.checked_subspan(span_bytes, index.checked_mul(40960).ok_or(Error::InvalidSize)?, 40960)?;
@@ -108,63 +117,37 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
         let operation = context.driver.api.copy_to(row, &mut raw);
         let drain = context.driver.api.synchronize();
         let restore = guard.finish();
+        self.settle_row_read([operation, drain, restore], raw)
+    }
+    /// Marks the lease failed on any error; an uncertain drain leaks the staging.
+    fn settle_row_read(&mut self, [operation, drain, restore]: [Result<()>; 3], raw: Vec<u8>) -> Result<Vec<u8>> {
         if operation.is_err() || drain.is_err() || restore.is_err() {
             self.lease.mark_failed();
         }
         if drain.is_err() || restore.is_err() {
             std::mem::forget(raw);
-            context.retain_driver();
+            self.lease.context().retain_driver();
             return combine(combine(operation, drain), restore).map(|()| unreachable!("failed final row drain"));
         }
         combine(combine(operation, drain), restore)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(10240).map_err(|_| Error::HostAllocation)?;
-        values.extend(raw.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
-        if values.iter().any(|value| !value.is_finite()) {
-            return Err(Error::NonFiniteMmqOutput("Original final prompt row"));
-        }
-        Ok(values.into_boxed_slice())
+        Ok(raw)
     }
     /// Actual final prompt row at a canonical host handoff. This consumes the
     /// physical lease; it cannot be used as an intermediate layer certificate.
     /// The runtime authenticates the final phase and requested row separately.
     pub fn finish_prompt_row(mut self, index: usize) -> Result<Box<[f32]>> {
-        if index >= self.lease.rows() || self.lease.is_failed() {
-            return Err(Error::InvalidQwenShape);
-        }
-        self.lease.drain()?;
-        let context = self.lease.context();
-        let (handle, span_bytes) = self.lease.common_span(S::R)?;
-        let row = handle.checked_subspan(span_bytes, index.checked_mul(40960).ok_or(Error::InvalidSize)?, 40960)?;
-        let mut raw = bytes(40960)?;
-        let guard = match context.enter() {
-            Ok(guard) => guard,
-            Err(error) => {
-                self.lease.mark_failed();
-                context.retain_driver();
-                return Err(error);
-            }
-        };
-        let operation = context.driver.api.copy_to(row, &mut raw);
-        let drain = context.driver.api.synchronize();
-        let restore = guard.finish();
-        if operation.is_err() || drain.is_err() || restore.is_err() {
-            self.lease.mark_failed();
-        }
-        if drain.is_err() || restore.is_err() {
-            std::mem::forget(raw);
-            context.retain_driver();
-            return combine(combine(operation, drain), restore).map(|()| unreachable!("failed final row drain"));
-        }
-        combine(combine(operation, drain), restore)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(10240).map_err(|_| Error::HostAllocation)?;
-        values.extend(raw.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
-        if values.iter().any(|value| !value.is_finite()) {
-            return Err(Error::NonFiniteMmqOutput("Original final prompt row"));
-        }
-        Ok(values.into_boxed_slice())
+        self.read_prompt_row(index)
     }
+}
+/// The row's 10240 little-endian f32 values, all finite.
+fn decode_final_row(raw: &[u8]) -> Result<Box<[f32]>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(10240).map_err(|_| Error::HostAllocation)?;
+    values.extend(raw.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err(Error::NonFiniteMmqOutput("Original final prompt row"));
+    }
+    Ok(values.into_boxed_slice())
 }
 impl<'arena, 'loan, 'ctx> OriginalDeviceGrRead<'arena, 'loan, 'ctx> {
     pub fn rows(&self) -> usize {

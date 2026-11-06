@@ -187,4 +187,72 @@ impl<'ctx> PleClosedQueue<'ctx> {
         context.driver.api.copy_to(handles[12], &mut host.streams_out)?;
         context.driver.api.copy_to(handles[11], &mut host.history_out)
     }
+
+    /// Marks the queue failed on any error; an uncertain drain leaks every host buffer the device may still read.
+    pub(super) fn settle_compose(
+        &mut self,
+        [operation, sync, pop]: [Result<()>; 3],
+        (commands, reset, host, weights): (
+            Vec<Command>,
+            ffi::MmqResidentArguments,
+            ComposeHost,
+            PleClosedWeights<'_, '_>,
+        ),
+    ) -> Result<ComposeHost> {
+        if operation.is_err() || sync.is_err() || pop.is_err() {
+            self.failed = true;
+            self.context.poisoned.set(true);
+        }
+        if sync.is_err() || pop.is_err() {
+            std::mem::forget((commands, reset, host, weights));
+            self.context.retain_driver();
+            return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain PLE drain"));
+        }
+        combine(combine(operation, sync), pop)?;
+        Ok(host)
+    }
+
+    /// Decodes the drained results into the completion; a status above 1 fails the queue.
+    pub(super) fn finish_compose<'loan>(
+        &'loan mut self,
+        mut host: ComposeHost,
+    ) -> Result<PleClosedCompletion<'loan, 'ctx>> {
+        let Some(flags) = host.decode_flags() else {
+            self.failed = true;
+            self.context.poisoned.set(true);
+            return Err(Error::InvalidDriverValue("PLE finite status"));
+        };
+        // Staging is no longer exposed or used once the actual completion drains.
+        host.embedding_bytes.clear();
+        host.streams_bytes.clear();
+        host.history_bytes.clear();
+        Ok(PleClosedCompletion {
+            owner: self,
+            flags,
+            streams: host.streams_values.into_boxed_slice(),
+            history: host.history_values.into_boxed_slice(),
+        })
+    }
+
+    /// Unloads the kernel module under the context guard, or leaks it on a poisoned context.
+    pub(super) fn unload_module(&self, module: ffi::ModuleHandle) -> Result<()> {
+        let release = if self.context.is_poisoned() {
+            self.context.retain_driver();
+            Err(Error::ContextPoisoned)
+        } else {
+            match self.context.enter() {
+                Ok(guard) => {
+                    let unload = self.context.driver.api.unload(module);
+                    let pop = guard.finish();
+                    combine(unload, pop)
+                }
+                Err(error) => Err(error),
+            }
+        };
+        if release.is_err() {
+            self.context.poisoned.set(true);
+            self.context.retain_driver();
+        }
+        release
+    }
 }

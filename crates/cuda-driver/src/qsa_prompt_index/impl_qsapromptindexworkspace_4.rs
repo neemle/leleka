@@ -28,39 +28,45 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         Ok(bytes)
     }
     pub(super) fn final_state(&mut self, p0: usize, t: usize, initial_tail: &[f32]) -> Result<QsaPromptIndexState> {
+        self.final_state_with(p0, t, initial_tail, None)
+    }
+    /// Reads back pooled, tail, dead and the rounded rows; `raw` overrides the workspace's own raw span.
+    pub(super) fn final_state_with(
+        &mut self,
+        p0: usize,
+        t: usize,
+        initial_tail: &[f32],
+        raw: Option<ffi::BufferHandle>,
+    ) -> Result<QsaPromptIndexState> {
         let end = p0 + t;
         let sizes = [(end / 4 + 1) * 128 * 4, 384 * 4, 128 * 4];
         let mut values: Vec<Box<[f32]>> = Vec::new();
         values.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
         for (i, size) in sizes.into_iter().enumerate() {
-            let bytes = self.read(self.handle(i, size)?, size)?;
-            let mut v = Vec::new();
-            v.try_reserve_exact(size / 4).map_err(|_| Error::HostAllocation)?;
-            v.extend(bytes.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x)));
-            if v.iter().any(|x| !x.is_finite()) {
-                return Err(Error::NonFiniteMmqOutput("QSA final index"));
-            }
-            values.push(v.into_boxed_slice());
+            let h = self.handle(i, size)?;
+            values.push(self.read_finite(h, size, "QSA final index")?);
         }
-        let bytes = self.read(self.handle(4, t * 128 * 4)?, t * 128 * 4)?;
-        let mut rounded = Vec::new();
-        rounded.try_reserve_exact(t * 128).map_err(|_| Error::HostAllocation)?;
-        rounded.extend(bytes.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x)));
-        if rounded.iter().any(|x| !x.is_finite()) {
-            return Err(Error::NonFiniteMmqOutput("QSA rounded index rows"));
-        }
+        let h = match raw {
+            Some(h) => h,
+            None => self.handle(4, t * 128 * 4)?,
+        };
+        let rounded = self.read_finite(h, t * 128 * 4, "QSA rounded index rows")?;
         let mut old_tail = [0.0; 384];
         old_tail.copy_from_slice(initial_tail);
-        Ok(QsaPromptIndexState {
-            end: end as u32,
-            p0: p0 as u32,
-            t: t as u32,
-            initial_tail: old_tail,
-            rounded: rounded.into_boxed_slice(),
-            pooled: values.remove(0),
-            tail: values.remove(0),
-            dead: values.remove(0),
-        })
+        let (end, p0, t) = (end as u32, p0 as u32, t as u32);
+        let [pooled, tail, dead] = [values.remove(0), values.remove(0), values.remove(0)];
+        Ok(QsaPromptIndexState { end, p0, t, initial_tail: old_tail, rounded, pooled, tail, dead })
+    }
+    /// Reads `bytes` of f32 values from the device and rejects any non-finite one.
+    fn read_finite(&mut self, h: ffi::BufferHandle, bytes: usize, what: &'static str) -> Result<Box<[f32]>> {
+        let raw = self.read(h, bytes)?;
+        let mut v = Vec::new();
+        v.try_reserve_exact(bytes / 4).map_err(|_| Error::HostAllocation)?;
+        v.extend(raw.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x)));
+        if v.iter().any(|x| !x.is_finite()) {
+            return Err(Error::NonFiniteMmqOutput(what));
+        }
+        Ok(v.into_boxed_slice())
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -69,44 +75,14 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let mut result = Ok(());
         self.failed = true;
         if let Some(m) = self.late.take() {
-            let close = if self.context.is_poisoned() {
-                std::mem::forget(m);
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(g) => combine(m.close(), g.finish()),
-                    Err(e) => {
-                        std::mem::forget(m);
-                        Err(e)
-                    }
-                }
-            };
-            result = combine(result, close);
+            result = combine(result, self.close_owned(m, |m| m.close()));
         }
         if let Some(m) = self.module.take() {
-            let close = if self.context.is_poisoned() {
-                std::mem::forget(m);
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(g) => combine(m.close(), g.finish()),
-                    Err(e) => {
-                        std::mem::forget(m);
-                        Err(e)
-                    }
-                }
-            };
-            result = combine(result, close);
+            result = combine(result, self.close_owned(m, |m| m.close()));
         }
         for b in &mut self.buffers {
             if let Some(b) = b.take() {
-                let close = if self.context.is_poisoned() {
-                    std::mem::forget(b);
-                    Err(Error::ContextPoisoned)
-                } else {
-                    b.release()
-                };
-                result = combine(result, close);
+                result = combine(result, close_buffer(self.context, b));
             }
         }
         if result.is_err() {
@@ -115,6 +91,27 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         }
         result
     }
+    /// Closes a kernel module under the context guard, or leaks it when the context is unusable.
+    fn close_owned<M>(&self, m: M, close: impl FnOnce(M) -> Result<()>) -> Result<()> {
+        if self.context.is_poisoned() {
+            std::mem::forget(m);
+            return Err(Error::ContextPoisoned);
+        }
+        match self.context.enter() {
+            Ok(g) => combine(close(m), g.finish()),
+            Err(e) => {
+                std::mem::forget(m);
+                Err(e)
+            }
+        }
+    }
+}
+fn close_buffer<'ctx>(context: &Context<'ctx>, b: DeviceBuffer<'ctx>) -> Result<()> {
+    if context.is_poisoned() {
+        std::mem::forget(b);
+        return Err(Error::ContextPoisoned);
+    }
+    b.release()
 }
 impl Drop for QsaPromptIndexWorkspace<'_> {
     fn drop(&mut self) {

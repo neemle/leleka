@@ -5,50 +5,7 @@ use super::*;
 
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     pub(super) fn close_inner(&mut self) -> Result<()> {
-        self.failed = true;
-        let mut result = Ok(());
-        for m in [self.dequant.take(), self.pack.take(), self.gate.take()].into_iter().flatten() {
-            let r = if self.context.is_poisoned() {
-                std::mem::forget(m);
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(g) => combine(m.close(), g.finish()),
-                    Err(e) => {
-                        std::mem::forget(m);
-                        Err(e)
-                    }
-                }
-            };
-            if r.is_err() {
-                self.context.poison();
-                self.context.retain_driver()
-            }
-            result = combine(result, r)
-        }
-        for b in [self.scratch.take(), self.steps.take()].into_iter().flatten() {
-            let r = if self.context.is_poisoned() {
-                std::mem::forget(b);
-                Err(Error::ContextPoisoned)
-            } else {
-                b.release()
-            };
-            if r.is_err() {
-                self.context.poison();
-                self.context.retain_driver()
-            }
-            result = combine(result, r)
-        }
-        if let Some(i) = self.index.take() {
-            let r = if self.context.is_poisoned() {
-                std::mem::forget(i);
-                Err(Error::ContextPoisoned)
-            } else {
-                i.close()
-            };
-            result = combine(result, r)
-        }
-        result
+        self.close_resources()
     }
 }
 impl Drop for OriginalQsaPromptDevice<'_> {
@@ -96,7 +53,7 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
     /// FP16 Out. Only actual completed source/causal runtime may publish state.
     #[allow(clippy::too_many_arguments)]
     pub fn complete(
-        self,
+        mut self,
         ws: &mut NativeBatchWorkspace<'ctx>,
         kv: &mut QsaPromptKv<'ctx>,
         stage: &mut QsaPromptStage<'ctx>,
@@ -112,75 +69,11 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
         // Real Out owner admission again; no weight identity is inferred from
         // earlier role bytes or a caller range. Runtime rechecks binding role.
         ws.reject_alias(weight, bytes)?;
-        for b in self
-            .owner
-            .index
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .buffers
-            .iter()
-            .flatten()
-            .chain(self.owner.scratch.iter())
-            .chain(self.owner.steps.iter())
-        {
-            if weight.overlaps(bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.len()) {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
-        for (name, width) in [("attn", 24576), ("attn_h", 12288), ("Qf", 49152)] {
-            if weight.overlaps(bytes, arena_span(&self.read, name, width)?, t * width) {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
-        if weight.overlaps(bytes, common(&self.read, S::Block, 10240)?, t * 10240) {
-            return Err(Error::OutputAliasesInput);
-        }
+        self.check_out_weight_clear(weight, bytes)?;
         let appended = kv.append_original_arena(ws, stage, prior, &self)?;
         attention.attend_original_arena(ws, stage, kv, appended.final_snapshot(), &self)?;
-        let input = arena_span(&self.read, "attn", 24576)?;
-        let qf = arena_span(&self.read, "Qf", 49152)?;
-        let half = arena_span(&self.read, "attn_h", 12288)?;
-        let mut args =
-            KernelArguments::new(vec![B::Address(input), B::Address(qf), B::Address(half), B::I64(t as i64)]);
-        let context = self.owner.context;
-        let blas = ws.blas()?;
-        let guard = context.enter().map_err(|e| {
-            context.poison();
-            context.retain_driver();
-            e
-        })?;
-        let op = self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-            0,
-            (t * 6144).div_ceil(256) as u32,
-            256,
-            blas.stream(),
-            &mut args,
-        );
-        let sync = blas.synchronize();
-        let pop = guard.finish();
-        if op.is_err() || sync.is_err() || pop.is_err() {
-            self.owner.failed = true;
-            context.poison();
-            context.retain_driver()
-        }
-        if sync.is_err() || pop.is_err() {
-            std::mem::forget(args)
-        }
-        let result = combine(combine(op, sync), pop);
-        if result.is_err() {
-            ws.mark_failed();
-            return result.map(|()| unreachable!("failed gate"));
-        }
-        self.owner.project(
-            &self.read,
-            ws,
-            weight,
-            Some(out_kind),
-            2560,
-            6144,
-            half,
-            common(&self.read, S::Block, 10240)?,
-        )?;
+        let half = self.owner.run_gate(ws, t, &self.read)?;
+        self.project_out(ws, weight, (out_kind, half))?;
         Ok((self.read.from_completed_block(), self.state, appended))
     }
 }

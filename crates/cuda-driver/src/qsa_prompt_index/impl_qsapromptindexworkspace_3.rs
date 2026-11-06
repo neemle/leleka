@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace (3).
 
-use super::run_phases::{HostStaging, RunPlan, run_theta, step_bytes};
+use super::run_phases::{HostStaging, RunPlan};
 #[allow(unused_imports)]
 use super::*;
 
@@ -23,26 +23,12 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         ws: &mut NativeBatchWorkspace<'ctx>,
         decode: bool,
     ) -> Result<()> {
-        let n = t as usize;
-        let p = p0 as usize;
+        let (n, p) = (t as usize, p0 as usize);
         self.upload_run_inputs(p, pooled, tail, dead, raw, qfull, iq)?;
-        let steps = step_bytes(p, n)?;
-        let status = self.handle(10, 64)?;
-        let mut commands: Vec<(Launch, Arguments)> = Vec::new();
-        commands.try_reserve_exact(32 + 4 * n.div_ceil(256)).map_err(|_| Error::HostAllocation)?;
-        let theta = run_theta()?;
-        let (decode_positions, positions) = if decode {
-            let (words, span) = self.decode_position_words(p0, n)?;
-            (words, Some(span))
-        } else {
-            (Vec::new(), None)
-        };
-        let plan = self.run_plan((t, p0, decode), out[0], status, (positions, theta))?;
-        self.push_run_commands(&mut commands, &plan, None, gamma, out)?;
-        let k_bytes = encode(k)?;
-        let v_bytes = encode(v)?;
-        let kv = Some([k_bytes, v_bytes]);
-        let mut host = HostStaging { commands, steps, zero: vec![0u8; 64], flags: vec![0u8; 64], kv, decode_positions };
+        let mut prepared = self.prepare_run((t, p0, decode), None, out[0])?;
+        self.push_run_commands(&mut prepared.commands, &prepared.plan, None, gamma, out)?;
+        let kv = Some([encode(k)?, encode(v)?]);
+        let (mut host, plan) = HostStaging::new(prepared, kv);
         self.execute_run(&plan, out, ws, &mut host)?;
         self.check_run_flags(&host.flags)?;
         self.check_selected_ids(out[3], p, n)

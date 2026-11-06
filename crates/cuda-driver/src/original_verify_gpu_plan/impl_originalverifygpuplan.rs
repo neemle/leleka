@@ -43,50 +43,65 @@ pub(crate) fn encode_plan_block(
     if k == 0 || n_entries > cap || n_entries > 128 || vram.len() > cap || pcie.len() > cap.min(MAX_PCIE_FETCHES) {
         return Err(Error::InvalidQwenShape);
     }
-    let mut words = vec![0i32; layout.words];
-    let mut seen = [false; 128];
-    let mut entries = 0usize;
-    let put_u64 = |words: &mut Vec<i32>, at: usize, value: u64| {
-        words[at] = value as u32 as i32;
-        words[at + 1] = (value >> 32) as u32 as i32;
-    };
-    let mut add_entries = |words: &mut Vec<i32>, list: &[u16], entries: &mut usize| -> Result<()> {
+    let mut w =
+        PlanWriter { layout, cap, k, n_entries, words: vec![0i32; layout.words], seen: [false; 128], entries: 0 };
+    for (g, (ptr, list)) in vram.iter().enumerate() {
+        w.group((layout.ptr + 2 * g, layout.start + g), *ptr, list)?;
+    }
+    w.words[layout.start + vram.len()] = w.entries as i32;
+    for (q, (ptr, list)) in pcie.iter().enumerate() {
+        w.group((layout.ptr2 + 2 * q, layout.start2 + q), *ptr, list)?;
+    }
+    w.words[layout.start2 + pcie.len()] = w.entries as i32;
+    w.words[layout.counts] = vram.len() as i32;
+    w.words[layout.counts + 1] = w.entries as i32;
+    w.words[layout.counts + 2] = pcie.len() as i32;
+    Ok(w.words.iter().flat_map(|w| w.to_le_bytes()).collect())
+}
+
+/// The plan block under construction: words, the entries already taken and their count.
+struct PlanWriter<'a> {
+    layout: &'a PlanLayout,
+    cap: usize,
+    k: usize,
+    n_entries: usize,
+    words: Vec<i32>,
+    seen: [bool; 128],
+    entries: usize,
+}
+
+impl PlanWriter<'_> {
+    fn put_u64(&mut self, at: usize, value: u64) {
+        self.words[at] = value as u32 as i32;
+        self.words[at + 1] = (value >> 32) as u32 as i32;
+    }
+
+    /// Takes each entry of the group once: `dst[e] = i`, `tok[e] = i / k`.
+    fn add_entries(&mut self, list: &[u16]) -> Result<()> {
         if list.is_empty() {
             return Err(Error::InvalidQwenShape);
         }
         for &i in list {
             let i = usize::from(i);
-            if i >= n_entries || std::mem::replace(&mut seen[i], true) || *entries >= cap {
+            if i >= self.n_entries || std::mem::replace(&mut self.seen[i], true) || self.entries >= self.cap {
                 return Err(Error::InvalidQwenShape);
             }
-            words[layout.dst + *entries] = i as i32;
-            words[layout.tok + *entries] = (i / k) as i32;
-            *entries += 1;
+            self.words[self.layout.dst + self.entries] = i as i32;
+            self.words[self.layout.tok + self.entries] = (i / self.k) as i32;
+            self.entries += 1;
         }
         Ok(())
-    };
-    for (g, (ptr, list)) in vram.iter().enumerate() {
-        if *ptr == 0 {
+    }
+
+    /// One group: its pointer words, its start index and its entries.
+    fn group(&mut self, (ptr_at, start_at): (usize, usize), ptr: u64, list: &[u16]) -> Result<()> {
+        if ptr == 0 {
             return Err(Error::InvalidQwenShape);
         }
-        put_u64(&mut words, layout.ptr + 2 * g, *ptr);
-        words[layout.start + g] = entries as i32;
-        add_entries(&mut words, list, &mut entries)?;
+        self.put_u64(ptr_at, ptr);
+        self.words[start_at] = self.entries as i32;
+        self.add_entries(list)
     }
-    words[layout.start + vram.len()] = entries as i32;
-    for (q, (ptr, list)) in pcie.iter().enumerate() {
-        if *ptr == 0 {
-            return Err(Error::InvalidQwenShape);
-        }
-        put_u64(&mut words, layout.ptr2 + 2 * q, *ptr);
-        words[layout.start2 + q] = entries as i32;
-        add_entries(&mut words, list, &mut entries)?;
-    }
-    words[layout.start2 + pcie.len()] = entries as i32;
-    words[layout.counts] = vram.len() as i32;
-    words[layout.counts + 1] = entries as i32;
-    words[layout.counts + 2] = pcie.len() as i32;
-    Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
 pub(super) fn span_layer(span: &ResidentExpertBankSpan) -> Option<usize> {

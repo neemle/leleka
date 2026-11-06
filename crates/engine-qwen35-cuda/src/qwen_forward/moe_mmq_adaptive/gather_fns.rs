@@ -1,0 +1,146 @@
+//! Gather of one expert's matrices into the admitted bank (STRA-338 size: extract-method only).
+
+use super::walk_fns::Walk;
+#[allow(unused_imports)]
+use super::*;
+
+impl<'ctx> Walk<'_, '_, 'ctx> {
+    /// Gather one expert's three matrices into the admitted bank, from the adaptive owner or its staged slot.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn gather_expert(
+        &self,
+        expert: usize,
+        pairs: &[Pair],
+        cache: &mut MoeWeightCache<'ctx>,
+        activation: &mut OriginalMmqLayer<'_, 'ctx>,
+        packets: &mut SlotPacks<'_, '_, 'ctx>,
+        ephemeral_slot: Option<usize>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        let _origin = packets.group(u32::try_from(expert).map_err(|_| Error::Overflow)?, pairs)?;
+        let mut members = Vec::new();
+        members.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
+        let first = pairs.first().ok_or(Error::IdentityMismatch)?;
+        let row = self.rows.get(first.row).ok_or(Error::IdentityMismatch)?;
+        let (keys, formats, charge) = gather_layouts(self.binding, row, first)?;
+        self.fill_members(pairs, &mut members)?;
+        cache.reserve_mmq_transient(self.binding, self.context, charge)?;
+        self.binding.with_moe_routed_source(&members, binding_error, |source| {
+            check_expert_keys(source, &keys, pairs.len())?;
+            self.gather_source(source, formats, pairs, cache, activation, ephemeral_slot, cancelled)
+        })
+    }
+
+    fn fill_members<'p>(&'p self, pairs: &[Pair], members: &mut Vec<(&'p MoeExpertWeights, usize)>) -> Result<()> {
+        for pair in pairs {
+            let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+            self.txn.validate_ffn_row(self.txn.micro_row_index(pair.row)?, self.layer, row)?;
+            members.push((&row.row().weights, pair.slot));
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn gather_source(
+        &self,
+        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        formats: [leleka_cuda_driver::MmqFormat; 3],
+        pairs: &[Pair],
+        cache: &MoeWeightCache<'ctx>,
+        activation: &mut OriginalMmqLayer<'_, 'ctx>,
+        ephemeral_slot: Option<usize>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        let binding = self.binding;
+        let cancel_observed = Cell::new(false);
+        let mut observed_cancel = crate::qwen_forward::moe_weight_cache::observe_cancel(&cancel_observed, cancelled);
+        let consume =
+            |raw: [&DeviceBuffer<'ctx>; 3],
+             health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
+             source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>| {
+                self.after_gather(activation, formats, raw, health, source, &mut observed_cancel, pairs)
+            };
+        match ephemeral_slot {
+            Some(slot) => {
+                cache.with_ephemeral_triplet_routed_source(binding, source, 0, slot, &cancel_observed, consume)
+            }
+            None => cache.with_adaptive_triplet_routed_source(binding, source, 0, consume),
+        }
+    }
+
+    /// The genuine bytes are retained in the admitted bank, not a synthetic MmqWeights view. The actual staging
+    /// owner can be reused only after this confirmed gather + source/current-row health boundary.
+    #[allow(clippy::too_many_arguments)]
+    fn after_gather(
+        &self,
+        activation: &mut OriginalMmqLayer<'_, 'ctx>,
+        formats: [leleka_cuda_driver::MmqFormat; 3],
+        raw: [&DeviceBuffer<'ctx>; 3],
+        health: &crate::qwen_forward::moe_weight_cache::RoutedSourceHealth<'_, '_>,
+        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        observed_cancel: &mut impl FnMut() -> bool,
+        pairs: &[Pair],
+    ) -> Result<()> {
+        if observed_cancel() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        activation.stage_expert(formats, raw).map_err(mmq_error)?;
+        source.finish().map_err(binding_error)?;
+        health.validate(self.binding, self.context)?;
+        if observed_cancel() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        revalidate_rows(self.txn, self.layer, self.rows, pairs)
+    }
+}
+
+type ExpertLayouts = ([MoeWeightDescriptor; 3], [leleka_cuda_driver::MmqFormat; 3], usize);
+
+/// The Gate/Up/Down descriptors of one expert, their formats and the summed byte charge.
+pub(super) fn gather_layouts(binding: &ModelBinding, row: &ChunkFfnRow, first: &Pair) -> Result<ExpertLayouts> {
+    let selection = MoeExpertSelection::Routed { slot: first.slot };
+    let descriptor = |role| binding.moe_weight_descriptor(&row.row().weights, selection, role).map_err(binding_error);
+    let keys = [descriptor(MoeMatrixRole::Gate)?, descriptor(MoeMatrixRole::Up)?, descriptor(MoeMatrixRole::Down)?];
+    let layouts = [layout(keys[0])?, layout(keys[1])?, layout(keys[2])?];
+    let formats = layouts.map(|(format, _)| format);
+    let charge =
+        layouts.into_iter().try_fold(0usize, |sum, (_, bytes)| sum.checked_add(bytes).ok_or(Error::Overflow))?;
+    Ok((keys, formats, charge))
+}
+
+/// Every grouped member must name the expected whole expert triplet.
+pub(super) fn check_expert_keys(
+    source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+    keys: &[MoeWeightDescriptor; 3],
+    members: usize,
+) -> Result<()> {
+    for (role_index, role) in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down].into_iter().enumerate() {
+        let key = source.descriptor(0, role).map_err(binding_error)?;
+        if key != keys[role_index] {
+            return Err(Error::IdentityMismatch);
+        }
+        for member in 1..members {
+            if source.descriptor(member, role).map_err(binding_error)? != key {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn revalidate_rows(
+    txn: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    rows: &[ChunkFfnRow],
+    pairs: &[Pair],
+) -> Result<()> {
+    for pair in pairs {
+        let row = rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+        txn.validate_ffn_row(txn.micro_row_index(pair.row)?, layer, row)?;
+    }
+    Ok(())
+}
+
+fn layout(key: MoeWeightDescriptor) -> Result<(leleka_cuda_driver::MmqFormat, usize)> {
+    original_dual_layout(key)?.ok_or(Error::InvalidDimension)
+}

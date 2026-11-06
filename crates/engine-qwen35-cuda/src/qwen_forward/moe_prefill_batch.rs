@@ -21,6 +21,9 @@ use leleka_cuda_driver::{
     MoeRouteBatch,
 };
 
+/// The shared exclusively loaned GEMM adapter every batched step receives.
+type GemmRef<'a> = &'a dyn GdnGemm;
+
 const MIXED: usize = 2560;
 const EXPERTS: usize = 512;
 const SELECTED: usize = 10;
@@ -111,6 +114,11 @@ pub(crate) struct MoePrefillStage;
 #[cfg(test)]
 mod tests;
 
+#[path = "moe_prefill_batch/route_micro_fns.rs"]
+mod route_micro_fns;
+use route_micro_fns::{
+    MicroInputs, assemble_products, check_combine_window, combine_on_device, route_on_device, validate_micro,
+};
 #[path = "moe_prefill_batch/impl_moeprefillresources.rs"]
 mod impl_moeprefillresources;
 #[allow(unused_imports)]
