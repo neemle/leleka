@@ -39,6 +39,56 @@
    "owner": "STRA-338"
   },
   {
+   "path": "crates/cuda-driver/src/qsa_late_gpu/impl_rng.rs",
+   "name": "topk_matches_original",
+   "fn_lines": 28,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cuda-driver/src/qsa_late_gpu/scan_both_fn.rs",
+   "name": "bench_case",
+   "fn_lines": 31,
+   "complexity": 5,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cuda-driver/src/qsa_late_gpu/time_scores_and_topk_fn.rs",
+   "name": "time_scores_and_topk",
+   "fn_lines": 24,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cuda-driver/src/qsa_prompt_attention/impl_qsapromptattention/impl_qsapromptattention_2_2.rs",
+   "name": "QsaPromptAttention::admit_inputs",
+   "fn_lines": 29,
+   "complexity": 14,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cuda-driver/src/qsa_prompt_attention/impl_qsapromptattention/impl_qsapromptattention_2_2.rs",
+   "name": "QsaPromptAttention::attend_kernel",
+   "fn_lines": 26,
+   "complexity": 13,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
    "path": "crates/deploy/src/app/entry.rs",
    "name": "<file>",
    "width": 1,
@@ -969,6 +1019,90 @@
    "nesting": 1,
    "width": 0,
    "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/mtp_experts/route_fn.rs",
+   "name": "route",
+   "fn_lines": 16,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/original_mtp_full_owner/impl_originalmtpfullowner.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/original_mtp_verified_adapter/impl_originalmtpdraftreceipt.rs",
+   "name": "OriginalCommittedMtpReceipt::for_published_window",
+   "fn_lines": 25,
+   "complexity": 13,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/original_mtp_verified_adapter/impl_originalmtpdraftreceipt.rs",
+   "name": "OriginalCommittedMtpReceipt::validate",
+   "fn_lines": 27,
+   "complexity": 14,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/original_mtp_verified_adapter/impl_originalmtpdraftreceipt.rs",
+   "name": "OriginalVerifiedMtpReceipt::after_target_commit",
+   "fn_lines": 30,
+   "complexity": 14,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/original_serve_engine/impl_originalfirstdraftengine_for_originalservee/impl_originalservesettings.rs",
+   "name": "<file>",
+   "width": 8,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/qsa_resident_scalar/impl_residentqsascalar.rs",
+   "name": "ResidentQsaScalar::validate",
+   "fn_lines": 26,
+   "complexity": 17,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/qsa_resident_scalar/impl_residentqsascalar.rs",
+   "name": "ResidentQsaScalarReady::into_parts",
+   "fn_lines": 25,
+   "complexity": 16,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/qsa_resident_scalar/project_gated_out_fn.rs",
+   "name": "project_gated_out",
+   "fn_lines": 30,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
    "owner": "STRA-338"
   },
   {

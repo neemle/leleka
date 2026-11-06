@@ -1,0 +1,77 @@
+//! Moved out of the parent module by STRA-338: fn project_gated_out, fn release_gate_buffers, fn gate_and_out.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn project_gated_out<'ctx>(
+    buffers: &mut GateBuffers<'ctx>,
+    (binding, cache): (&ModelBinding, &DenseWeightCache<'ctx>),
+    context: &'ctx Context<'ctx>,
+    weights: &QsaWeights,
+) -> Result<Box<[f32]>> {
+    // Entire attended tensor was finite before gate, and entire gated result
+    // is finite BEFORE acquiring Out, so a later projection cannot mask it.
+    let gated = download(buffers[2].as_ref().ok_or(Error::IdentityMismatch)?, 6144)?;
+    validate_values(&gated, 6144)?;
+    let entry = cache.qsa(binding, weights.layer())?;
+    if !std::ptr::eq(entry.weights.as_ref(), weights) || weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
+        return Err(Error::IdentityMismatch);
+    }
+    let (matrix, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
+    // This selected literal native profile only has Original quantized kinds;
+    // BF16 must not silently become a different decode arithmetic fallback.
+    if kind == QsaMatrixKind::Bf16 {
+        return Err(Error::Unsupported(Stage::QsaIndex));
+    }
+    buffers[3] = Some(allocate(context, 2560)?);
+    let (inputs, outputs) = buffers.split_at_mut(3);
+    project_scratch_out_numeric(
+        context,
+        matrix,
+        inputs[2].as_ref().ok_or(Error::IdentityMismatch)?,
+        outputs[0].as_mut().ok_or(Error::IdentityMismatch)?,
+        kind,
+    )
+}
+/// Release every role buffer; the first release failure is the one returned.
+pub(super) fn release_gate_buffers(buffers: GateBuffers<'_>) -> Result<()> {
+    let mut cleanup = Ok(());
+    for buffer in buffers.into_iter().flatten() {
+        if let Err(error) = buffer.release().map_err(driver) {
+            if cleanup.is_ok() {
+                cleanup = Err(error);
+            }
+        }
+    }
+    cleanup
+}
+#[allow(clippy::too_many_arguments)] // Actual role-specific weights and closed current finite inputs.
+pub(super) fn gate_and_out<'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    context: &'ctx Context<'ctx>,
+    weights: &QsaWeights,
+    attended: &[f32],
+    gate: &[f32],
+    owner: &mut QsaNativeGate<'ctx>,
+    workspace: &mut NativeBatchWorkspace<'ctx>,
+    failed: &Cell<bool>,
+) -> Result<Box<[f32]>> {
+    let mut buffers: GateBuffers<'ctx> = std::array::from_fn(|_| None);
+    let operation = (|| {
+        upload_gate_inputs(&mut buffers, context, (attended, gate), failed)?;
+        apply_gate(&mut buffers, owner, workspace)?;
+        project_gated_out(&mut buffers, (binding, cache), context, weights)
+    })();
+    let cleanup = release_gate_buffers(buffers);
+    if matches!(&operation, Err(Error::CudaExecution)) || cleanup.is_err() || context.is_poisoned() {
+        failed.set(true);
+    }
+    match operation {
+        Err(primary) => Err(primary),
+        Ok(values) => {
+            cleanup?;
+            Ok(values)
+        }
+    }
+}

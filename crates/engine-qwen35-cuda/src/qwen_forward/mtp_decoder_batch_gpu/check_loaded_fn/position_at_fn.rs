@@ -1,0 +1,75 @@
+//! Moved out of the parent module by STRA-338: fn position_at, fn admit_binding, impl Shared, impl Flow.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) fn position_at(position: u64) -> Position {
+    Position::new(position, crate::qwen_forward::contract::position_dimension()).unwrap()
+}
+/// Ten complete snapshots + transaction peak and draft copies stay below
+/// this explicit host cap; production transaction remains exactly512MiB.
+pub(super) fn admit_binding(binding: &ModelBinding) {
+    assert!(ROW_CAP.checked_mul(10).unwrap() + TRANSACTION_CAP + 4 * 1024 * 1024 <= SNAPSHOT_CAP);
+    assert_eq!(binding.layer_count(), 48);
+    let disposition = binding.ordered_layers().iter().fold((0, 0), |(g, q), d| match d.kind() {
+        crate::model_binding::qwen4exp_input::BoundLayerKind::Gdn => (g + 1, q),
+        crate::model_binding::qwen4exp_input::BoundLayerKind::Qsa => (g, q + 1),
+    });
+    assert_eq!(disposition, (36, 12));
+}
+
+impl Shared<'_, '_, '_, '_, '_> {
+    pub(super) fn step<'ctx>(
+        &mut self,
+        target: &mut QwenSession<'ctx>,
+        native: &mut MoeWeightCache<'ctx>,
+        (token, position): (TokenId, u64),
+    ) -> Result<TargetStepProduct> {
+        QwenForward::step_for_mtp_cached(
+            self.binding,
+            token,
+            position_at(position),
+            target,
+            self.output,
+            Some(&mut *self.kar),
+            Some(native),
+            Some(self.dense),
+        )
+    }
+    pub(super) fn window<'ctx>(
+        &mut self,
+        decoder: &mut MtpDecoder,
+        (target, cache): (&mut QwenSession<'ctx>, &mut MoeWeightCache<'ctx>),
+        (source, spec): (TargetStepProduct, MtpWindowSpec),
+        cancelled: impl FnMut() -> bool,
+    ) -> std::result::Result<MtpVerifiedWindow, MtpWindowError> {
+        decoder.window(
+            self.binding,
+            source,
+            target,
+            self.output,
+            Some(&mut *self.kar),
+            cache,
+            self.dense,
+            spec,
+            cancelled,
+        )
+    }
+}
+
+impl<'a, 'ctx, 'o, 'p, 'k, 'd> Flow<'a, 'ctx, 'o, 'p, 'k, 'd> {
+    pub(super) fn open(
+        shared: Shared<'a, 'o, 'p, 'k, 'd>,
+        context: &'ctx Rc<leleka_cuda_driver::Context<'ctx>>,
+        cache_slot: &'a mut Option<MoeWeightCache<'ctx>>,
+    ) -> Self {
+        let binding = shared.binding;
+        let zero = TokenId::new(0, Dimension::new(VOCAB as u64).unwrap()).unwrap();
+        let target = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
+        let fresh = target.test_reset_replay_snapshot(binding).unwrap();
+        let mut report = Report::default();
+        report.predicates.try_reserve_exact(40).unwrap();
+        shared.output.test_reset_replay_record(true).unwrap();
+        Self { shared, context, cache_slot, target, report, fresh, zero }
+    }
+}

@@ -1,0 +1,182 @@
+//! Moved out of the parent module by STRA-338.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl<'source, 'lease, 'index, 'weights, 'ctx> ResidentQsaScalar<'source, 'lease, 'index, 'weights, 'ctx> {
+    pub(super) fn validate(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+        input: &ResidualReady,
+    ) -> Result<()> {
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_input(input.identity().token(), input.identity().position())?;
+        input.identity().validate(txn.token(), txn.position(), self.layer)?;
+        input.validate_origin(&binding.identity(), GrRole::Attention(self.layer.get()))?;
+        txn.validate_projection_branch(&self.prior.0.origin)?;
+        let context = cache.retained_context(binding, txn.cuda_context()?)?;
+        let entry = cache.qsa(binding, self.layer.get())?;
+        if !self.binding.matches(&binding.identity())
+            || !std::ptr::eq(context, self.context)
+            || !std::ptr::eq(input, self.source)
+            || !Rc::ptr_eq(&self.provider, &entry.weights)
+            || !Rc::ptr_eq(&self.transaction, &txn.residual_handoff_owner()?)
+            || self.prior.next_position() != txn.position().get()
+            || self.selected.first_position() as u64 != txn.position().get()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(&self.gate, 6144)
+    }
+    /// The attention of the appended row over the completed buffers.
+    pub(super) fn attend(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        attention: &mut QsaNativeDecode<'ctx>,
+        append: &OriginalQsaMappedAppend,
+    ) -> Result<Box<[f32]>> {
+        self.selected
+            .with_completed_buffers(|q, ids, steps| {
+                let inputs = QsaAttentionInputs::new(q, ids, steps, 1)?;
+                let actual = attention.attend_resident(workspace, self.kv, append.final_prefix(), &inputs)?;
+                actual.into_values()
+            })
+            .map_err(driver)
+    }
+    pub(super) fn gate_out(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        attended: &[f32],
+        gate_owner: &mut QsaNativeGate<'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<Box<[f32]>> {
+        let failed = cache.transport_failure_flag(binding, self.context)?;
+        let provider = self.provider.as_ref();
+        gate_and_out(binding, cache, self.context, provider, attended, &self.gate, gate_owner, workspace, &failed)
+    }
+    /// The device work of one scalar row: append, attend, gate and Out; the seal or the abort follows.
+    pub(super) fn run(
+        &mut self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+        input: &ResidualReady,
+        (attention, stage, gate_owner): ScalarOwners<'_, 'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<(Box<[f32]>, OriginalQsaMappedAppend)> {
+        self.validate(binding, cache, txn, input)?;
+        super::super::super::admit_budget(self.context)?;
+        let append =
+            self.kv.append_resident_decode(workspace, stage, &self.prior.0.kv, &self.selected).map_err(driver)?;
+        let attended = self.attend(workspace, attention, &append)?;
+        validate_values(&attended, 6144)?;
+        let values = self.gate_out(binding, cache, &attended, gate_owner, workspace)?;
+        self.validate(binding, cache, txn, input)?;
+        validate_values(&values, 2560)?;
+        Ok((values, append))
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn complete(
+        mut self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+        input: &ResidualReady,
+        attention: &mut QsaNativeDecode<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        gate_owner: &mut QsaNativeGate<'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<ResidentQsaScalarReady<'source, 'ctx>> {
+        match self.run(binding, cache, txn, input, (attention, stage, gate_owner), workspace) {
+            Err(primary) => {
+                let index = self.selected.abort(workspace).map_err(driver);
+                let kv = self.kv.rollback(workspace, &self.prior.0.kv).map_err(driver);
+                let _ = (index, kv);
+                Err(primary)
+            }
+            Ok((values, append)) => self.seal_ready(binding, cache, txn, workspace, (values, append)),
+        }
+    }
+    pub(super) fn seal_ready(
+        self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        (values, append): (Box<[f32]>, OriginalQsaMappedAppend),
+    ) -> Result<ResidentQsaScalarReady<'source, 'ctx>> {
+        let Self { binding: id, context, layer, source, prior, provider, transaction, selected, kv: journal, .. } =
+            self;
+        let index = selected.seal(workspace, 1).map_err(driver);
+        let kv = journal.accept_prefix(workspace, &append, 1).map_err(driver);
+        let (index, kv) = (index?, kv?);
+        cache.validate(binding)?;
+        cache.retained_context(binding, context)?;
+        txn.validate_projection_branch(&prior.0.origin)?;
+        let (owner, origin) = (prior.0.owner.clone(), prior.0.origin.clone());
+        let next = mint(id.clone(), owner, origin, (layer, provider.clone()), (index, kv));
+        let seal = ResidentQsaSeal { context, previous: prior, next, accepted: 1 };
+        Ok(ResidentQsaScalarReady { binding: id, context, layer, source, provider, transaction, values, seal })
+    }
+}
+impl<'source, 'ctx> ResidentQsaScalarReady<'source, 'ctx> {
+    pub(in crate::qwen_forward) fn into_parts(
+        self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+        input: &ResidualReady,
+    ) -> Result<(TokenLayer, Box<[f32]>, ResidentQsaSeal<'ctx>)> {
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_input(input.identity().token(), input.identity().position())?;
+        input.identity().validate(txn.token(), txn.position(), self.layer)?;
+        input.validate_origin(&binding.identity(), GrRole::Attention(self.layer.get()))?;
+        txn.validate_projection_branch(&self.seal.next.0.origin)?;
+        let context = cache.retained_context(binding, txn.cuda_context()?)?;
+        let entry = cache.qsa(binding, self.layer.get())?;
+        if !self.binding.matches(&binding.identity())
+            || !std::ptr::eq(context, self.context)
+            || !std::ptr::eq(input, self.source)
+            || !Rc::ptr_eq(&self.provider, &entry.weights)
+            || !Rc::ptr_eq(&self.transaction, &txn.residual_handoff_owner()?)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(&self.values, 2560)?;
+        Ok((input.identity(), self.values, self.seal))
+    }
+}
+pub(super) fn upload_gate_inputs<'ctx>(
+    buffers: &mut GateBuffers<'ctx>,
+    context: &'ctx Context<'ctx>,
+    (attended, gate): (&[f32], &[f32]),
+    failed: &Cell<bool>,
+) -> Result<()> {
+    if failed.get() {
+        return Err(Error::CudaExecution);
+    }
+    validate_values(attended, 6144)?;
+    validate_values(gate, 6144)?;
+    buffers[0] = Some(upload(context, attended)?);
+    buffers[1] = Some(upload(context, gate)?);
+    buffers[2] = Some(allocate(context, 6144)?);
+    Ok(())
+}
+pub(super) fn apply_gate<'ctx>(
+    buffers: &mut GateBuffers<'ctx>,
+    owner: &mut QsaNativeGate<'ctx>,
+    workspace: &mut NativeBatchWorkspace<'ctx>,
+) -> Result<()> {
+    let (inputs, outputs) = buffers.split_at_mut(2);
+    owner
+        .apply(
+            workspace,
+            inputs[0].as_ref().ok_or(Error::IdentityMismatch)?,
+            inputs[1].as_ref().ok_or(Error::IdentityMismatch)?,
+            outputs[0].as_mut().ok_or(Error::IdentityMismatch)?,
+        )
+        .map_err(driver)
+}
