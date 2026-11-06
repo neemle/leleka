@@ -2,6 +2,7 @@
 //! prefill reports `RegionTooSmall` (prompts under 64 rows). Weights are uninitialised stand-ins of the exact sizes; nothing is
 //! compared numerically. Enable with `LELEKA_MTP_SCALAR_SHORT_GPU=yes`.
 use super::*;
+use crate::original_prefill_arena::OriginalPrefillArena;
 use crate::{Driver, NativeHeadDispatch, PrefillKvStage, PrefillLayoutOptions};
 use std::rc::Rc;
 

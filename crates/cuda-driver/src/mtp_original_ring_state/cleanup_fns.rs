@@ -1,7 +1,6 @@
 //! Cleanup shared by the ring-state owners: close a mapped owner, release a device buffer.
 //! A poisoned context forgets the owner instead of touching the driver; any failure poisons the context.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn close_mapped(c: &Context<'_>, mut m: MappedOwner) -> Result<()> {
