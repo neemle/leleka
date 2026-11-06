@@ -106,9 +106,6 @@ pub(super) fn parse_index<R: Read + Seek>(
 ) -> Result<TensorIndex> {
     let (tensors, metadata) = read_counts(cursor, rules)?;
     let fields = read_metadata(cursor, metadata, rules)?;
-    if !fields.alignment.is_power_of_two() || fields.alignment > 4096 {
-        return Err("invalid GGUF alignment".into());
-    }
     let (mut tensor_index, types) = read_tensor_infos(cursor, tensors)?;
     let data_start = data_section_start(cursor.position()?, fields.alignment, size)?;
     check_tensor_offsets(&tensor_index, data_start, fields.alignment, size)?;
@@ -150,6 +147,9 @@ fn read_metadata<R: Read + Seek>(cursor: &mut Cursor<R>, count: u64, rules: &Ind
     for _ in 0..count {
         let (key, kind) = cursor.entry_header(&mut keys)?;
         fields.apply(cursor, &key, kind, rules)?;
+    }
+    if !fields.alignment.is_power_of_two() || fields.alignment > 4096 {
+        return Err("invalid GGUF alignment".into());
     }
     Ok(fields)
 }

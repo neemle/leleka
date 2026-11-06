@@ -163,11 +163,11 @@ impl<R: Read + Seek> Cursor<R> {
 
     pub(super) fn metadata_value(&mut self, kind: u32) -> Result<MetadataValue> {
         match kind {
-            0 | 2 | 4 | 10 => Ok(MetadataValue::Unsigned(self.unsigned_scalar(kind)?)),
-            1 | 3 | 5 | 11 => Ok(MetadataValue::Signed(self.signed_scalar(kind)?)),
-            6 | 12 => Ok(MetadataValue::Float(self.float_scalar(kind)?)),
-            7 => Ok(MetadataValue::Boolean(self.boolean()?)),
-            8 => Ok(MetadataValue::Text(self.string()?)),
+            0 | 2 | 4 | 10 => self.unsigned_scalar(kind).map(MetadataValue::Unsigned),
+            1 | 3 | 5 | 11 => self.signed_scalar(kind).map(MetadataValue::Signed),
+            6 | 12 => self.float_scalar(kind).map(MetadataValue::Float),
+            7 => self.boolean().map(MetadataValue::Boolean),
+            8 => self.string().map(MetadataValue::Text),
             9 => self.metadata_array(),
             _ => Err(format!("unknown GGUF metadata type {kind}").into()),
         }
@@ -176,20 +176,15 @@ impl<R: Read + Seek> Cursor<R> {
     pub(super) fn metadata_array(&mut self) -> Result<MetadataValue> {
         let (element, count) = self.array_header("unreasonable GGUF metadata array count")?;
         match element {
-            7 => Ok(MetadataValue::BooleanArray(self.repeat(count, Self::boolean)?)),
+            7 => self.repeat(count, Self::boolean).map(MetadataValue::BooleanArray),
             0 | 2 | 4 | 10 => {
-                Ok(MetadataValue::UnsignedArray(self.repeat(count, |this| this.unsigned_scalar(element))?))
+                self.repeat(count, |this| this.unsigned_scalar(element)).map(MetadataValue::UnsignedArray)
             }
-            1 | 3 | 5 | 11 => Ok(MetadataValue::SignedArray(self.repeat(count, |this| this.signed_scalar(element))?)),
-            6 | 12 => Ok(MetadataValue::FloatArray(self.repeat(count, |this| this.float_scalar(element))?)),
-            8 => {
-                let strings = self.strings(
-                    count,
-                    "GGUF metadata array size overflow",
-                    "GGUF metadata string array exceeds 512 MiB",
-                );
-                Ok(MetadataValue::TextArray(strings?))
-            }
+            1 | 3 | 5 | 11 => self.repeat(count, |this| this.signed_scalar(element)).map(MetadataValue::SignedArray),
+            6 | 12 => self.repeat(count, |this| this.float_scalar(element)).map(MetadataValue::FloatArray),
+            8 => self
+                .strings(count, "GGUF metadata array size overflow", "GGUF metadata string array exceeds 512 MiB")
+                .map(MetadataValue::TextArray),
             9 => Err("nested GGUF arrays are unsupported".into()),
             _ => Err(format!("invalid GGUF metadata array element type {element}").into()),
         }
