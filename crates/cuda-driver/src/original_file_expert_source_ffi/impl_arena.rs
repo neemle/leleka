@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Arena, impl Copy, fn warm, fn copy_parts_record, fn copy_parts_to, fn worker_stack_bytes ....
+//! Moved out of the parent module by STRA-338: impl Arena, impl Copy, fn warm, fn copy_parts_record, fn copy_parts_to,
+//! fn worker_stack_bytes ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -96,7 +97,9 @@ impl Copy {
             if p == 0 || n == 0 || p.checked_add(n).is_none_or(|e| p < d + n && d < e) {
                 return Err(Error::InvalidSize);
             }
-            // SAFETY: `run` checked each source/destination pair for overlap and overflow; the destination is inside the arena/stage (checked by `write`/`into_slice`), sources are retained mapped file bytes. Callers run it before the owners are released.
+            // SAFETY: `run` checked each source/destination pair for overlap and overflow; the destination is
+            // inside the arena/stage (checked by `write`/`into_slice`), sources are retained mapped file bytes.
+            // Callers run it before the owners are released.
             unsafe {
                 std::ptr::copy_nonoverlapping(p as *const u8, d as *mut u8, n);
             }

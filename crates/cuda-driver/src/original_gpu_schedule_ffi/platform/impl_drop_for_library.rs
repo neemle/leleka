@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_Library, fn check, fn raise_after_copies, fn noop_host_fn, fn callback_warmup_enabled.
+//! Moved out of the parent module by STRA-338: impl Drop_for_Library, fn check, fn raise_after_copies, fn noop_host_fn,
+//! fn callback_warmup_enabled.
 
 #[allow(unused_imports)]
 use super::*;
@@ -6,7 +7,8 @@ use super::*;
 impl Drop for Library {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: `self.0` is the live, non-null dlopen handle; closed once when the table (or a failed `load`) drops.
+            // SAFETY: `self.0` is the live, non-null dlopen handle; closed once when the table (or a failed `load`)
+            // drops.
             unsafe {
                 libc::dlclose(self.0);
             }
@@ -28,7 +30,8 @@ pub(super) unsafe extern "C" fn raise_after_copies(data: *mut c_void) {
 /// The no-op host function of the callback-thread warm-up.
 #[cfg(target_os = "linux")]
 pub(super) unsafe extern "C" fn noop_host_fn(_: *mut c_void) {}
-/// `LELEKA_CB_WARMUP=off|0|no` skips the warm-up of [`Api::warm_callback_thread`] (A/B arm; docs/upstream-port-plan.md row 0.6).
+/// `LELEKA_CB_WARMUP=off|0|no` skips the warm-up of [`Api::warm_callback_thread`] (A/B arm; docs/upstream-port-plan.md
+/// row 0.6).
 #[cfg(target_os = "linux")]
 pub(super) fn callback_warmup_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

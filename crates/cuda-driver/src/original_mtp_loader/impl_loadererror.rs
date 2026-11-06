@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl LoaderError, fn add, fn mul, fn ceil, fn aligned, impl WeightBankPlan ....
+//! Moved out of the parent module by STRA-338: impl LoaderError, fn add, fn mul, fn ceil, fn aligned, impl
+//! WeightBankPlan ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -167,7 +168,10 @@ impl KvInputs {
         if place.mode == KvMode::Streamed {
             device = add(device, add(add(mul(place.slots, 20)?, 64)?, 6 * 16)?)?;
         }
-        device = self.add_index_tables(device, place.pooled_rows)?;
+        self.state_device_tail(device, place.pooled_rows)
+    }
+    fn state_device_tail(&self, device: u64, pooled_rows: u64) -> PlanResult<u64> {
+        let mut device = self.add_index_tables(device, pooled_rows)?;
         device = add(device, 16)?;
         device = add(device, 16 + 16)?; // four step ints + attention status/alignment
         device = add(device, mul(self.heads, 4)?)?;
@@ -205,14 +209,12 @@ pub(crate) fn mapped_staging(max_t: u64, heads: u64) -> PlanResult<[u64; 6]> {
     if !(1..=8).contains(&max_t) || heads == 0 {
         return Err(LoaderError::Geometry);
     }
-    Ok([
-        add(mul(max_t, 4)?, 64)?,
-        add(mul(max_t, 32)?, 64)?,
-        add(mul(mul(max_t, heads)?, 8)?, 64)?,
-        64,
-        add(mul(max_t, 4)?, 64)?,
-        add(mul(max_t, 4)?, 64)?,
-    ])
+    let word = padded(max_t, 4)?;
+    Ok([word, padded(max_t, 32)?, padded(mul(max_t, heads)?, 8)?, 64, word, word])
+}
+/// `count * unit` plus the 64 bytes of padding of one mapped staging allocation.
+fn padded(count: u64, unit: u64) -> PlanResult<u64> {
+    add(mul(count, unit)?, 64)
 }
 pub(crate) fn coupled_plan(
     enabled: bool,
@@ -230,9 +232,17 @@ pub(crate) fn coupled_plan(
     if sampled == 0 || ceil(sampled, 4096)? > 64 {
         return Ok(CoupledPlan::ArgmaxVocabularyTooWide);
     }
+    let inverse_map = subset_vocabulary.map(|_| vocabulary);
+    coupled_sized(max_t, sampled, inverse_map)
+}
+/// The `Allocate` plan: `inverse_map` is the full vocabulary when a subset is drafted over.
+fn coupled_sized(max_t: u64, sampled: u64, inverse_map: Option<u64>) -> PlanResult<CoupledPlan> {
     let ring = mul(add(COUPLED_HISTORY, max_t)?, 4)?;
     let scratch = mul(ceil(sampled, 4096)?, 64 * 8)?;
-    let inverse_map = if subset_vocabulary.is_some() { mul(vocabulary, 4)? } else { 0 };
+    let inverse_map = if let Some(vocabulary) = inverse_map { mul(vocabulary, 4)? } else { 0 };
+    coupled_allocation(ring, scratch, inverse_map)
+}
+fn coupled_allocation(ring: u64, scratch: u64, inverse_map: u64) -> PlanResult<CoupledPlan> {
     Ok(CoupledPlan::Allocate {
         params: 64,
         ring,
@@ -244,31 +254,34 @@ pub(crate) fn coupled_plan(
     })
 }
 pub(crate) fn bind_bytes(input: BindInputs) -> PlanResult<u64> {
-    let BindInputs {
-        max_t,
-        vocabulary,
-        head_row_bytes,
-        logits_already_owned,
-        subset_already_owned,
-        observed_subset_file_bytes,
-        coupled_enabled,
-        coupled_params_already_owned,
-    } = input;
-    if !(1..=8).contains(&max_t) {
+    if !(1..=8).contains(&input.max_t) {
         return Err(LoaderError::Geometry);
     }
-    let mut bytes = if logits_already_owned { 0 } else { mul(mul(max_t, vocabulary)?, 4)? };
-    if !subset_already_owned
-        && let Some(size) = observed_subset_file_bytes
+    let mut bytes = logits_bind_bytes(&input)?;
+    bytes = add(bytes, subset_bind_bytes(&input)?)?;
+    if input.coupled_enabled && !input.coupled_params_already_owned {
+        bytes = add(bytes, coupled_bind_bytes(input.vocabulary, input.max_t)?)?;
+    }
+    Ok(bytes)
+}
+/// The logits charge of `bind_bytes`: zero when the actor already owns them.
+fn logits_bind_bytes(input: &BindInputs) -> PlanResult<u64> {
+    if input.logits_already_owned { Ok(0) } else { mul(mul(input.max_t, input.vocabulary)?, 4) }
+}
+/// The draft-vocabulary charge of `bind_bytes`: zero unless a new, whole-id subset file was observed.
+fn subset_bind_bytes(input: &BindInputs) -> PlanResult<u64> {
+    if !input.subset_already_owned
+        && let Some(size) = input.observed_subset_file_bytes
         && size >= 4
         && size % 4 == 0
     {
-        bytes = add(bytes, add(mul(size / 4, head_row_bytes)?, size)?)?;
+        return add(mul(size / 4, input.head_row_bytes)?, size);
     }
-    if coupled_enabled && !coupled_params_already_owned {
-        bytes = add(bytes, add(add(mul(vocabulary, 4)?, mul(add(COUPLED_HISTORY, max_t)?, 4)?)?, 64 * 64 * 8 + 4096)?)?;
-    }
-    Ok(bytes)
+    Ok(0)
+}
+/// The coupled-sampler parameter charge of `bind_bytes`: inverse map, ring and the fixed scratch.
+fn coupled_bind_bytes(vocabulary: u64, max_t: u64) -> PlanResult<u64> {
+    add(add(mul(vocabulary, 4)?, mul(add(COUPLED_HISTORY, max_t)?, 4)?)?, 64 * 64 * 8 + 4096)
 }
 
 impl OriginalMtpKvStartup {

@@ -30,7 +30,8 @@ macro_rules! sym {
 }
 impl Drop for Api {
     fn drop(&mut self) {
-        // SAFETY: `library` is the single dlopen reference taken by `load`; the table is shared as `Arc<Api>`, so this runs after its last user.
+        // SAFETY: `library` is the single dlopen reference taken by `load`; the table is shared as `Arc<Api>`,
+        // so this runs after its last user.
         unsafe {
             libc::dlclose(self.library as P);
         }
@@ -134,9 +135,10 @@ impl Api {
         if bytes == 0 || offset.checked_add(bytes).is_none_or(|n| n > arena.bytes) || arena.address == 0 {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: `offset + bytes <= arena.bytes` (checked above), so the destination is inside the live arena; `source` extent validated.
-        // A pinned (`full_pin`) arena is written asynchronously: `stage_swaps` synchronizes the stream before any `part` read and before `close`;
-        // a `malloc` arena is pageable, so the driver completes the copy before returning.
+        // SAFETY: `offset + bytes <= arena.bytes` (checked above), so the destination is inside the live arena;
+        // `source` extent validated. A pinned (`full_pin`) arena is written asynchronously: `stage_swaps`
+        // synchronizes the stream before any `part` read and before `close`; a `malloc` arena is pageable, so
+        // the driver completes the copy before returning.
         check("cuMemcpyDtoHAsync_v2", unsafe {
             (self.dtoh)((arena.address + offset) as P, source.qwen_address(), bytes, stream as P)
         })
@@ -145,7 +147,8 @@ impl Api {
         if arena.full_pin || arena.partial != 0 || bytes == 0 || bytes > arena.bytes {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: `arena.address..+bytes` (`bytes <= arena.bytes`) is the live `malloc` block, not resized or freed until `close` unregisters it first.
+        // SAFETY: `arena.address..+bytes` (`bytes <= arena.bytes`) is the live `malloc` block, not resized or
+        // freed until `close` unregisters it first.
         if unsafe { (self.register)(arena.address as P, bytes, 3) } != 0 {
             return Ok(false);
         }
@@ -167,11 +170,13 @@ impl Api {
             return Ok(());
         }
         if arena.full_pin {
-            // SAFETY: base returned by `cuMemHostAlloc` for this `full_pin` arena; `close` frees it once (address zeroed) after `context.synchronize()`.
+            // SAFETY: base returned by `cuMemHostAlloc` for this `full_pin` arena; `close` frees it once (address
+            // zeroed) after `context.synchronize()`.
             check("cuMemFreeHost", unsafe { (self.free)(arena.address as P) })?;
         } else {
             if arena.partial > 0 {
-                // SAFETY: identical base that `register_prefix` registered (`partial > 0`); unregistered once, before the block is freed.
+                // SAFETY: identical base that `register_prefix` registered (`partial > 0`); unregistered once,
+                // before the block is freed.
                 check("cuMemHostUnregister", unsafe { (self.unregister)(arena.address as P) })?;
                 arena.partial = 0;
             }

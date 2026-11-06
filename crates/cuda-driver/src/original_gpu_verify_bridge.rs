@@ -10,6 +10,20 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         done: &OriginalStreamDrained<'ctx>,
         sampling: NativeHeadSampling<'_, 'ctx>,
     ) -> Result<NativeHeadSelection> {
+        self.check_verifier_drained(stream, done)?;
+        self.resources_after_stream_drain(done)?;
+        self.validate_verifier_logits(stream)?;
+        self.resources
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .native_head_rows_mut()?
+            .finish_same_stream(stream, sampling)
+    }
+    fn check_verifier_drained(
+        &self,
+        stream: &OriginalGpuStream<'ctx>,
+        done: &OriginalStreamDrained<'ctx>,
+    ) -> Result<()> {
         self.validate()?;
         stream.validate_context(self.context)?;
         if !self.launched
@@ -19,19 +33,16 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         {
             return Err(Error::InvalidQwenShape);
         }
-        self.resources_after_stream_drain(done)?;
+        Ok(())
+    }
+    fn validate_verifier_logits(&self, stream: &mut OriginalGpuStream<'ctx>) -> Result<()> {
         let r = self.resources.as_ref().ok_or(Error::ContextPoisoned)?;
         let rows = r.native_head_rows()?.completed_logits()?;
         let geometry = r.verifier_journal().geometry();
         if rows.len() != r.native_head_rows()?.rows() * geometry.vocabulary * 4 {
             return Err(Error::InvalidQwenShape);
         }
-        r.verifier_journal().validate_completed_logits(stream, rows, rows.len() / (geometry.vocabulary * 4))?;
-        self.resources
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .native_head_rows_mut()?
-            .finish_same_stream(stream, sampling)
+        r.verifier_journal().validate_completed_logits(stream, rows, rows.len() / (geometry.vocabulary * 4))
     }
 }
 
@@ -48,8 +59,9 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let r = self.resources.as_ref().ok_or(Error::ContextPoisoned)?;
         r.verifier_journal().validate_bank(bank)?;
         r.verifier_qsa().begin_window(bank)?;
-        // the window advances the PLE history row by row and only the commit graph sets it from the kept row's snapshot: the NaN guard's
-        // undo (`OriginalVerifyQsaJournal::discard_window`) needs it as it stood before the window (no-op unless the snapshots are on)
+        // the window advances the PLE history row by row and only the commit graph sets it from the kept row's
+        // snapshot: the NaN guard's undo (`OriginalVerifyQsaJournal::discard_window`) needs it as it stood before the
+        // window (no-op unless the snapshots are on)
         if let Some(ple) = r.verifier_journal().ple_buffer() {
             r.verifier_qsa().snapshot_ple(ple)?;
         }

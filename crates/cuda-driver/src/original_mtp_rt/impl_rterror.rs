@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RtError, impl OriginalMtpTensorKind, fn digits, impl DenseIndex, fn open_regular, fn zeroed.
+//! Moved out of the parent module by STRA-338: impl RtError, impl OriginalMtpTensorKind, fn digits, impl DenseIndex, fn
+//! open_regular, fn zeroed.
 
 #[allow(unused_imports)]
 use super::*;
@@ -8,29 +9,68 @@ impl RtError {
     /// the same style. Never contains file contents beyond the offending line.
     pub(crate) fn message(&self) -> String {
         match self {
+            Self::CannotOpenIndex { .. }
+            | Self::IndexTooLarge
+            | Self::IndexNotAscii
+            | Self::MalformedLine(_)
+            | Self::TooManyTensors
+            | Self::InvalidName(_)
+            | Self::DuplicateTensor(_)
+            | Self::UnknownKind(_) => self.index_message(),
+            Self::Geometry(_)
+            | Self::OutOfRange(_)
+            | Self::NonFinite(_)
+            | Self::CannotReadDense
+            | Self::DenseTooLarge
+            | Self::CannotOpenExperts
+            | Self::ExpertsTruncated
+            | Self::MissingRequired(_) => self.pack_message(),
+            Self::ExpertSizeOverflow
+            | Self::DraftVocabTooLarge
+            | Self::DraftVocabOutOfRange
+            | Self::DraftVocabSelection(_)
+            | Self::Host => self.limit_message(),
+        }
+    }
+    /// The errors of `dense.txt` itself (`message` routes only these here).
+    fn index_message(&self) -> String {
+        match self {
             Self::CannotOpenIndex { directory } => {
                 format!("mtp: cannot open {directory}/dense.txt (run tools/mtp_rt.py)")
             }
             Self::MalformedLine(line) => format!("mtp: malformed dense.txt line: {line}"),
-            Self::CannotReadDense => "mtp: cannot read dense.bin".into(),
-            Self::CannotOpenExperts => "mtp: cannot open experts.bin".into(),
-            Self::ExpertsTruncated => "mtp: experts.bin is truncated".into(),
-            Self::MissingRequired(name) => format!("mtp: {name} is missing (q8_0)"),
             Self::IndexTooLarge => "mtp: dense.txt exceeds 64 KiB".into(),
             Self::IndexNotAscii => "mtp: dense.txt must be ASCII".into(),
             Self::TooManyTensors => "mtp: dense.txt lists more than 128 tensors".into(),
             Self::InvalidName(name) => format!("mtp: invalid tensor name in dense.txt: {name}"),
             Self::DuplicateTensor(name) => format!("mtp: duplicate tensor in dense.txt: {name}"),
             Self::UnknownKind(name) => format!("mtp: unsupported kind for tensor {name}"),
+            _ => unreachable!("RtError::message routes only dense.txt errors here"),
+        }
+    }
+    /// The errors of the tensor payloads in `dense.bin` and `experts.bin` (`message` routes only these here).
+    fn pack_message(&self) -> String {
+        match self {
+            Self::CannotReadDense => "mtp: cannot read dense.bin".into(),
+            Self::CannotOpenExperts => "mtp: cannot open experts.bin".into(),
+            Self::ExpertsTruncated => "mtp: experts.bin is truncated".into(),
+            Self::MissingRequired(name) => format!("mtp: {name} is missing (q8_0)"),
             Self::Geometry(name) => format!("mtp: inconsistent geometry for tensor {name}"),
             Self::OutOfRange(name) => format!("mtp: tensor {name} extends beyond dense.bin"),
             Self::NonFinite(name) => format!("mtp: non-finite values in {name}"),
             Self::DenseTooLarge => "mtp: dense.bin is too large".into(),
+            _ => unreachable!("RtError::message routes only pack errors here"),
+        }
+    }
+    /// Size, draft-vocabulary and host errors (`message` routes only these here).
+    fn limit_message(&self) -> String {
+        match self {
             Self::ExpertSizeOverflow => "mtp: the expert bank size overflows".into(),
             Self::DraftVocabTooLarge => "mtp: draft_vocab.bin is too large".into(),
             Self::DraftVocabOutOfRange => "mtp: draft_vocab.bin holds an id outside the vocabulary".into(),
             Self::DraftVocabSelection(text) => format!("mtp: {text}"),
             Self::Host => "mtp: host allocation failed".into(),
+            _ => unreachable!("RtError::message routes only limit errors here"),
         }
     }
 }

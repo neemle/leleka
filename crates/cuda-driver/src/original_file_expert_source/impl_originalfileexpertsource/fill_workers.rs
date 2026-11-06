@@ -23,15 +23,24 @@ fn fill_worker(per_layer: &[Vec<abi::Copy>], next: &AtomicUsize, first: &Mutex<O
         if first.lock().is_ok_and(|e| e.is_some()) {
             break;
         }
-        for j in &per_layer[l] {
-            if let Err(e) = j.run() {
-                if let Ok(mut f) = first.lock() {
-                    if f.is_none() {
-                        *f = Some(e);
-                    }
-                }
-                break;
-            }
+        run_layer(&per_layer[l], first);
+    }
+}
+
+/// Runs one layer's copies in order; the first failure is recorded and ends the layer.
+fn run_layer(jobs: &[abi::Copy], first: &Mutex<Option<Error>>) {
+    for j in jobs {
+        if let Err(e) = j.run() {
+            record_first(first, e);
+            break;
+        }
+    }
+}
+
+fn record_first(first: &Mutex<Option<Error>>, e: Error) {
+    if let Ok(mut f) = first.lock() {
+        if f.is_none() {
+            *f = Some(e);
         }
     }
 }

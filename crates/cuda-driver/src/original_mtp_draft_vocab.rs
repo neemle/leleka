@@ -1,11 +1,12 @@
 //! Opt-in choice of the MTP draft head's token subset: `LELEKA_DRAFT_VOCAB`.
 //!
-//! The Original drafts over the rows of the main native head listed in `rt/draft_vocab.bin` (int32 token ids, 106,299 of
-//! the 248,320 rows, English, code and every CJK token). Upstream Strata ships three smaller or different subsets built
-//! with the same tool (`engine/strata/tools/draft_vocab.py`) and selects one with `--draft-vocab en|cyrillic|fr` or
-//! `--mtp-draft-vocab FILE`. The English subset (`draft_vocab_en.bin`, 40,525 ids) drops 65,774 head rows from the draft:
-//! about 110 MiB less VRAM and a shorter draft LM-head GEMV, at the price that a token outside the subset can never be
-//! proposed (CJK, most Cyrillic).
+//! The Original drafts over the rows of the main native head listed in `rt/draft_vocab.bin` (int32 token ids, 106,299
+//! of the 248,320 rows, English, code and every CJK token). Upstream Strata ships three smaller or different subsets
+//! built with the same tool (`engine/strata/tools/draft_vocab.py`) and selects one with `--draft-vocab en|cyrillic|fr`
+//! or
+//! `--mtp-draft-vocab FILE`. The English subset (`draft_vocab_en.bin`, 40,525 ids) drops 65,774 head rows from the
+//! draft: about 110 MiB less VRAM and a shorter draft LM-head GEMV, at the price that a token outside the subset can
+//! never be proposed (CJK, most Cyrillic).
 //!
 //! The draft only proposes; the verifier decides every token. The output therefore does not depend on the subset in
 //! principle. In practice a different subset changes which tokens are accepted, so the verifier windows have other
@@ -116,7 +117,8 @@ fn refuse(path: &Path, why: &str) -> RtError {
     RtError::DraftVocabSelection(format!("{ENV}: {} {why}", path.display()))
 }
 
-/// Reads and checks the file the setting names against the recorded subsets. Pure over the filesystem: no environment, no log.
+/// Reads and checks the file the setting names against the recorded subsets. Pure over the filesystem: no environment,
+/// no log.
 pub(crate) fn select(directory: &Path, setting: &Setting) -> Result<Selection, RtError> {
     select_in(directory, setting, &KNOWN)
 }
@@ -138,6 +140,22 @@ pub(crate) fn select_in(directory: &Path, setting: &Setting, table: &[KnownSubse
 
 /// The bytes of the selected file, or `None` when it does not exist: a regular file of whole int32 ids, read once.
 fn read_subset_file(path: &Path) -> Result<Option<Vec<u8>>, RtError> {
+    let Some(length) = subset_file_length(path)? else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(length as usize).map_err(|_| RtError::Host)?;
+    let mut file = fs::File::open(path).map_err(|_| refuse(path, "cannot be opened"))?;
+    // one bounded read: a file that grew since the lstat is cut at `length + 1` and refused below
+    file.by_ref().take(length + 1).read_to_end(&mut bytes).map_err(|_| refuse(path, "cannot be read"))?;
+    if bytes.len() as u64 != length {
+        return Err(refuse(path, "changed while it was read"));
+    }
+    Ok(Some(bytes))
+}
+
+/// The byte length of the selected file, or `None` when it does not exist: a regular file of whole int32 ids.
+fn subset_file_length(path: &Path) -> Result<Option<u64>, RtError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -157,15 +175,7 @@ fn read_subset_file(path: &Path) -> Result<Option<Vec<u8>>, RtError> {
     if length / 4 > DRAFT_VOCAB_MAX_IDS {
         return Err(RtError::DraftVocabTooLarge);
     }
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(length as usize).map_err(|_| RtError::Host)?;
-    let mut file = fs::File::open(path).map_err(|_| refuse(path, "cannot be opened"))?;
-    // one bounded read: a file that grew since the lstat is cut at `length + 1` and refused below
-    file.by_ref().take(length + 1).read_to_end(&mut bytes).map_err(|_| refuse(path, "cannot be read"))?;
-    if bytes.len() as u64 != length {
-        return Err(refuse(path, "changed while it was read"));
-    }
-    Ok(Some(bytes))
+    Ok(Some(length))
 }
 
 /// The recorded subset whose digest the bytes have (the requested one when the setting named a row).
