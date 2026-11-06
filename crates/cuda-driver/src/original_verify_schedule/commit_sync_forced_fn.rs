@@ -21,7 +21,26 @@ impl OriginalVerifyCpuSink<'_, '_> {
 }
 impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx, R> {
     pub fn new(context: &'ctx Context<'ctx>, geometry: OriginalVerifyGeometry) -> Result<Self> {
-        let mut owner = Self {
+        let mut owner = Self::unopened();
+        if let Err(primary) = owner.open(context, geometry) {
+            return combine(Err(primary), owner.close_inner());
+        }
+        Ok(owner)
+    }
+    fn open(&mut self, context: &'ctx Context<'ctx>, geometry: OriginalVerifyGeometry) -> Result<()> {
+        self.bank = Some(context.original_verify_bank(geometry)?);
+        // #267 test hook, off unless set: withhold the last layer's flag in the N-th window (1-based).
+        self.test_stall =
+            std::env::var("STRATA_TEST_VERIFY_STALL").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
+        self.registration =
+            Some(diag::Registration::new(self.bank.as_ref().ok_or(Error::ContextPoisoned)?.host_words()?));
+        self.copy = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
+        self.compute = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
+        self.event = Some(context.original_gpu_event(OriginalEventKind::Completion)?);
+        Ok(())
+    }
+    fn unopened() -> Self {
+        Self {
             bank: None,
             compute: None,
             copy: None,
@@ -43,23 +62,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             released: false,
             profile: OriginalVerifyProfile::default(),
             test_stall: 0,
-        };
-        let operation = (|| {
-            owner.bank = Some(context.original_verify_bank(geometry)?);
-            // #267 test hook, off unless set: withhold the last layer's flag in the N-th window (1-based).
-            owner.test_stall =
-                std::env::var("STRATA_TEST_VERIFY_STALL").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0);
-            owner.registration =
-                Some(diag::Registration::new(owner.bank.as_ref().ok_or(Error::ContextPoisoned)?.host_words()?));
-            owner.copy = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
-            owner.compute = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
-            owner.event = Some(context.original_gpu_event(OriginalEventKind::Completion)?);
-            Ok(())
-        })();
-        if let Err(primary) = operation {
-            return combine(Err(primary), owner.close_inner());
         }
-        Ok(owner)
     }
     pub fn bank(&self) -> Result<&OriginalVerifyBank<'ctx>> {
         self.bank.as_ref().ok_or(Error::ContextPoisoned)
@@ -105,19 +108,9 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         resources: R,
         record: impl FnOnce(&mut OriginalCapture<'_, 'ctx>, &mut R, usize) -> Result<()>,
     ) -> Result<()> {
-        if self.failed
-            || self.active
-            || !(1..=self.bank()?.geometry().max_t).contains(&t)
-            || self.window[t - 1].is_some()
-        {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_window_request(t)?;
         self.record_keys(&resources)?;
-        if resources.native_head_rows()?.rows() != t
-            || resources.native_head_rows()?.completed_logits()?.len() != t * self.bank()?.geometry().vocabulary * 4
-        {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_native_rows(&resources, t)?;
         let groups = window_plan::window_groups(t, self.split);
         let stream = self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
         let graph = stream.capture_owned(OriginalCapturePolicy::VerifierWindow, resources, |capture, r| {
@@ -131,6 +124,24 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.groups[t - 1] = groups;
         Ok(())
     }
+    fn check_window_request(&self, t: usize) -> Result<()> {
+        if self.failed
+            || self.active
+            || !(1..=self.bank()?.geometry().max_t).contains(&t)
+            || self.window[t - 1].is_some()
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    fn check_native_rows(&self, resources: &R, t: usize) -> Result<()> {
+        if resources.native_head_rows()?.rows() != t
+            || resources.native_head_rows()?.completed_logits()?.len() != t * self.bank()?.geometry().vocabulary * 4
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
     pub fn record_commit(
         &mut self,
         resources: R,
@@ -140,62 +151,90 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             return Err(Error::InvalidQwenShape);
         }
         self.record_keys(&resources)?;
-        // sm_120 only: the fused kernels have no sm_86 companion (ptx-sm86/MANIFEST.json), another card keeps the Original's commit graph
-        let fused_commit = crate::original_verify::draft::fused_commit()
-            && resources
-                .verifier_journal()
-                .window_device_attribute(crate::original_verify::gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?
-                == 12;
+        let fused_commit = fused_commit_enabled(&resources)?;
         if fused_commit {
             resources.verifier_journal().load_draft_commit_asset()?;
         }
         let stream = self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
         self.commit = Some(stream.capture_owned(OriginalCapturePolicy::VerifierCommit, resources, |capture, r| {
-            r.verifier_journal().capture_commit_begin(capture)?;
-            let mut gi = 0;
-            let mut qi = 0;
-            // draft-round: the layers are independent; one launch per kind (GDN, QSA) instead of 182 nodes. A QSA with retained angle tables keeps its per-layer commit.
-            if fused_commit {
-                r.verifier_journal().capture_commit_gdn_fused(capture)?;
-                if r.verifier_qsa().capture_commit_fused(r.verifier_journal(), capture)? {
-                    for layer in (3..48).step_by(4) {
-                        record_extra(capture, r, layer)?;
-                    }
-                    if r.verifier_journal().ple.is_some() {
-                        r.verifier_journal().capture_ple_commit(capture)?;
-                    }
-                    return Ok(());
-                }
-                for layer in 0..48 {
-                    if layer % 4 == 3 {
-                        r.verifier_qsa().capture_commit_layer(r.verifier_journal(), capture, qi)?;
-                        record_extra(capture, r, layer)?;
-                        qi += 1
-                    }
-                }
-                if r.verifier_journal().ple.is_some() {
-                    r.verifier_journal().capture_ple_commit(capture)?;
-                }
-                return Ok(());
-            }
-            for layer in 0..48 {
-                if layer % 4 == 3 {
-                    r.verifier_qsa().capture_commit_layer(r.verifier_journal(), capture, qi)?;
-                    record_extra(capture, r, layer)?;
-                    qi += 1
-                } else {
-                    r.verifier_journal().capture_commit_layer(capture, gi)?;
-                    gi += 1
-                }
-            }
-            if r.verifier_journal().ple.is_some() {
-                r.verifier_journal().capture_ple_commit(capture)?;
-            }
-            Ok(())
+            capture_commit_all(capture, r, fused_commit, &mut record_extra)
         })?);
         if crate::host_profile::enabled() {
             eprintln!("DBG graph commit nodes={:?}", self.commit.as_ref().and_then(|g| g.nodes()));
         }
         Ok(())
     }
+}
+
+/// sm_120 only: the fused kernels have no sm_86 companion (ptx-sm86/MANIFEST.json), another card keeps the Original's
+/// commit graph.
+fn fused_commit_enabled<'ctx, R: OriginalVerifyGraphResources<'ctx>>(resources: &R) -> Result<bool> {
+    Ok(crate::original_verify::draft::fused_commit()
+        && resources
+            .verifier_journal()
+            .window_device_attribute(crate::original_verify::gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?
+            == 12)
+}
+
+/// The commit graph: begin, the GDN and QSA layers (fused or in the Original's order), then the PLE history commit.
+fn capture_commit_all<'ctx, R: OriginalVerifyGraphResources<'ctx>>(
+    capture: &mut OriginalCapture<'_, 'ctx>,
+    r: &mut R,
+    fused_commit: bool,
+    record_extra: &mut impl FnMut(&mut OriginalCapture<'_, 'ctx>, &mut R, usize) -> Result<()>,
+) -> Result<()> {
+    r.verifier_journal().capture_commit_begin(capture)?;
+    if fused_commit {
+        capture_fused_layers(capture, r, record_extra)?;
+    } else {
+        capture_plain_layers(capture, r, record_extra)?;
+    }
+    if r.verifier_journal().ple.is_some() {
+        r.verifier_journal().capture_ple_commit(capture)?;
+    }
+    Ok(())
+}
+
+/// draft-round: the layers are independent; one launch per kind (GDN, QSA) instead of 182 nodes. A QSA with retained
+/// angle tables keeps its per-layer commit.
+fn capture_fused_layers<'ctx, R: OriginalVerifyGraphResources<'ctx>>(
+    capture: &mut OriginalCapture<'_, 'ctx>,
+    r: &mut R,
+    record_extra: &mut impl FnMut(&mut OriginalCapture<'_, 'ctx>, &mut R, usize) -> Result<()>,
+) -> Result<()> {
+    r.verifier_journal().capture_commit_gdn_fused(capture)?;
+    if r.verifier_qsa().capture_commit_fused(r.verifier_journal(), capture)? {
+        for layer in (3..48).step_by(4) {
+            record_extra(capture, r, layer)?;
+        }
+        return Ok(());
+    }
+    let mut qi = 0;
+    for layer in 0..48 {
+        if layer % 4 == 3 {
+            r.verifier_qsa().capture_commit_layer(r.verifier_journal(), capture, qi)?;
+            record_extra(capture, r, layer)?;
+            qi += 1
+        }
+    }
+    Ok(())
+}
+
+fn capture_plain_layers<'ctx, R: OriginalVerifyGraphResources<'ctx>>(
+    capture: &mut OriginalCapture<'_, 'ctx>,
+    r: &mut R,
+    record_extra: &mut impl FnMut(&mut OriginalCapture<'_, 'ctx>, &mut R, usize) -> Result<()>,
+) -> Result<()> {
+    let (mut gi, mut qi) = (0, 0);
+    for layer in 0..48 {
+        if layer % 4 == 3 {
+            r.verifier_qsa().capture_commit_layer(r.verifier_journal(), capture, qi)?;
+            record_extra(capture, r, layer)?;
+            qi += 1
+        } else {
+            r.verifier_journal().capture_commit_layer(capture, gi)?;
+            gi += 1
+        }
+    }
+    Ok(())
 }

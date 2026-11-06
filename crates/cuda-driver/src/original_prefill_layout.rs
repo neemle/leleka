@@ -18,6 +18,9 @@ const GEMM_WS: usize = 32 << 20;
 const MMQ_GROUP: usize = 16;
 const MMQ_TAIL: usize = 4096;
 
+mod carve_parts;
+use carve_parts::{merge_spans, take_kv_int8, take_kv_q4, take_ple};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefillPhase {
     Common,
@@ -200,31 +203,6 @@ fn take_kv(a: &mut Alloc, stage: PrefillKvStage) -> Result<()> {
     Ok(())
 }
 
-fn take_kv_q4(a: &mut Alloc, rows: usize, head_dim: usize) -> Result<()> {
-    if head_dim == 0 || !head_dim.is_multiple_of(32) {
-        return Err(Error::InvalidSize);
-    }
-    let per_head = mul(head_dim / 32, 18)?;
-    a.rows("kv_k_q4", rows, per_head, 1)?;
-    a.rows("kv_v_q4", rows, per_head, 1)?;
-    Ok(())
-}
-
-fn take_kv_int8(a: &mut Alloc, rows: usize, head_dim: usize, without_key: bool) -> Result<()> {
-    if head_dim == 0 || !head_dim.is_multiple_of(64) {
-        return Err(Error::InvalidSize);
-    }
-    if !without_key {
-        a.rows("kv_k_q", rows, head_dim, 1)?;
-    }
-    a.rows("kv_v_q", rows, head_dim, 1)?;
-    if !without_key {
-        a.rows("kv_k_scale", rows, head_dim / 64, 2)?;
-    }
-    a.rows("kv_v_scale", rows, head_dim / 64, 2)?;
-    Ok(())
-}
-
 impl PrefillLayoutOptions {
     pub fn original_ring_slots(&self) -> Result<usize> {
         if !self.pinned_share.is_finite() || !(0.0..=1.0).contains(&self.pinned_share) {
@@ -379,22 +357,6 @@ impl PrefillLayoutOptions {
             .ok_or(Error::InvalidSize)?;
         add(source_count, 8 << 20)
     }
-}
-
-fn take_ple(a: &mut Alloc, t: usize) -> Result<()> {
-    a.rows("ple_emb", t, N, 4)?;
-    a.take("ple_norm", D, 4)?;
-    Ok(())
-}
-
-/// Moves the spans of one shared-region half behind the region's offset into the parent carve.
-fn merge_spans(a: &mut Alloc, layout: &mut Alloc, region_offset: usize) -> Result<()> {
-    for span in &mut layout.spans {
-        span.offset = add(span.offset, region_offset)?;
-    }
-    a.spans.try_reserve(layout.spans.len()).map_err(|_| Error::HostAllocation)?;
-    a.spans.append(&mut layout.spans);
-    Ok(())
 }
 
 impl OriginalPrefillLayout {

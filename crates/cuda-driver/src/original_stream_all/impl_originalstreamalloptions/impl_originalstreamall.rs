@@ -3,6 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+#[path = "impl_originalstreamall/walk.rs"]
+mod walk;
+
 impl OriginalStreamAll<'_, '_, '_, '_> {
     pub(in super::super) fn issue_inline(&mut self, limit: usize) -> Result<()> {
         while self.issuer.issued.load(Ordering::Acquire) < limit.min(self.issuer.entries.len()) {
@@ -52,75 +55,30 @@ impl OriginalStreamAll<'_, '_, '_, '_> {
         &mut self,
         layer: u8,
         experts: &[u32],
-        mut producer: impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'_>) -> Result<()>,
+        producer: impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'_>) -> Result<()>,
     ) -> Result<()> {
         self.healthy()?;
-        if layer != self.next_layer
-            || layer < self.first
-            || layer >= self.end
-            || experts.len() > 512
-            || experts.windows(2).any(|p| p[0] >= p[1])
-            || experts.iter().any(|e| *e >= 512)
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        let layer_end = self.layer_start[layer as usize + 1];
-        for &e in experts {
-            self.release_unused(e, layer_end)?;
-            self.healthy()?;
-            if self.cursor < layer_end && self.issuer.entries[self.cursor].expert == e {
-                let k = self.cursor;
-                let entry = self.issuer.entries[k];
-                if entry.layer != layer {
-                    return Err(Error::InvalidQwenShape);
-                }
-                while self.issuer.issued.load(Ordering::Acquire) <= k {
-                    self.healthy()?;
-                    thread::yield_now();
-                }
-                let sl = k % self.issuer.ring;
-                let api = &self.stager.api;
-                let copied = self.issuer.events.copied[sl];
-                let compute = self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
-                compute.with_enqueue(|s| api.wait(s, copied))?;
-                producer(e, self.issuer.targets[sl], entry.bytes, compute)?;
-                compute.with_enqueue(|s| api.record(self.issuer.events.used[sl], s))?;
-                self.cursor += 1;
-                self.give_back()?;
-            } else {
-                let (h, n) = self
-                    .rows
-                    .as_ref()
-                    .ok_or(Error::ContextPoisoned)?
-                    .cache_expert_span(layer as usize, e as usize)?
-                    .ok_or(Error::InvalidQwenShape)?;
-                producer(e, h, n, self.compute.as_mut().ok_or(Error::ContextPoisoned)?)?;
-            }
-        }
-        self.release_unused(512, layer_end)?;
-        self.next_layer += 1;
-        Ok(())
+        self.check_layer(layer, experts)?;
+        self.walk_layer(layer, experts, producer, |scope, layer, e| {
+            scope
+                .rows
+                .as_ref()
+                .ok_or(Error::ContextPoisoned)?
+                .cache_expert_span(layer as usize, e as usize)?
+                .ok_or(Error::InvalidQwenShape)
+        })
     }
     pub(in super::super) fn cleanup(&mut self) -> Result<()> {
         if self.finished {
             return Ok(());
         }
         self.issuer.stop.store(true, Ordering::Release);
-        let mut result = Ok(());
-        if let Some(t) = self.thread.take() {
-            if t.join().is_err() {
-                result = Err(Error::InvalidDriverValue("Original issuer join"));
-            }
-        }
+        let mut result = self.join_issuer();
         if self.issuer.failed.load(Ordering::Acquire) {
             result = combine(result, Err(self.issuer.error()));
         }
         self.stager.shared.stop(self.stager.generation);
-        if let Some(source) = self.stager.source.as_ref() {
-            if let Some(file) = &source.file {
-                result = combine(result, file.lease.validate_current().map_err(|_| Error::InvalidSize));
-            }
-        }
+        result = combine(result, self.source_lease_current());
         if self.stager.shared.failed.load(Ordering::Acquire) {
             result = combine(result, Err(self.stager.shared.error()));
         }
@@ -129,25 +87,46 @@ impl OriginalStreamAll<'_, '_, '_, '_> {
         result =
             combine(result, self.compute.as_ref().map_or(Err(Error::ContextPoisoned), OriginalGpuStream::synchronize));
         if result.is_err() || self.stager.context.is_poisoned() {
-            self.stager.shared.failed.store(true, Ordering::Release);
-            self.stager.context.poison();
-            self.stager.context.retain_driver();
-            if let Some(mut rows) = self.rows.take() {
-                rows.mark_failed();
-                std::mem::forget(rows);
-            }
-            if let Some(s) = self.copy.take() {
-                std::mem::forget(s);
-            }
-            if let Some(s) = self.compute.take() {
-                std::mem::forget(s);
-            }
-            std::mem::forget(self.issuer.clone());
-            std::mem::forget(self.stager.api.clone());
+            self.retain_after_failure();
         }
         self.stager.external = false;
         self.finished = true;
         result
+    }
+    fn join_issuer(&mut self) -> Result<()> {
+        let mut result = Ok(());
+        if let Some(t) = self.thread.take() {
+            if t.join().is_err() {
+                result = Err(Error::InvalidDriverValue("Original issuer join"));
+            }
+        }
+        result
+    }
+    fn source_lease_current(&self) -> Result<()> {
+        if let Some(source) = self.stager.source.as_ref() {
+            if let Some(file) = &source.file {
+                return file.lease.validate_current().map_err(|_| Error::InvalidSize);
+            }
+        }
+        Ok(())
+    }
+    /// A failed or uncertain scope poisons the context and retains every owner a device operation may still touch.
+    fn retain_after_failure(&mut self) {
+        self.stager.shared.failed.store(true, Ordering::Release);
+        self.stager.context.poison();
+        self.stager.context.retain_driver();
+        if let Some(mut rows) = self.rows.take() {
+            rows.mark_failed();
+            std::mem::forget(rows);
+        }
+        if let Some(s) = self.copy.take() {
+            std::mem::forget(s);
+        }
+        if let Some(s) = self.compute.take() {
+            std::mem::forget(s);
+        }
+        std::mem::forget(self.issuer.clone());
+        std::mem::forget(self.stager.api.clone());
     }
 }
 impl Drop for OriginalStreamAll<'_, '_, '_, '_> {

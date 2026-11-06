@@ -100,21 +100,7 @@ pub(in super::super) fn issuer_thread(
         shared.fail(e);
         return;
     }
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        for k in 0..shared.entries.len() {
-            while k >= shared.consumed.load(Ordering::Acquire).saturating_add(shared.ring) {
-                if shared.stop.load(Ordering::Acquire) {
-                    return Ok(());
-                }
-                thread::yield_now();
-            }
-            if shared.stop.load(Ordering::Acquire) {
-                return Ok(());
-            }
-            shared.issue_one(&api, &stager, copy, k)?;
-        }
-        Ok(())
-    }));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| issue_all(&api, &shared, &stager, copy)));
     match result {
         Ok(Ok(())) => {}
         Ok(Err(e)) => shared.fail(e),
@@ -123,6 +109,22 @@ pub(in super::super) fn issuer_thread(
     if let Err(e) = api.worker_leave(context) {
         shared.fail(e);
     }
+}
+/// Issues every entry in chronological order, never more than a ring ahead of the consumer; a stop request ends it quietly.
+fn issue_all(api: &abi::Api, shared: &Issuer, stager: &Shared, copy: usize) -> Result<()> {
+    for k in 0..shared.entries.len() {
+        while k >= shared.consumed.load(Ordering::Acquire).saturating_add(shared.ring) {
+            if shared.stop.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            thread::yield_now();
+        }
+        if shared.stop.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        shared.issue_one(api, stager, copy, k)?;
+    }
+    Ok(())
 }
 impl<'arena, 'loan, 'ctx> OriginalStreamAllCompleted<'arena, 'loan, 'ctx> {
     pub fn streamed_experts(&self) -> usize {

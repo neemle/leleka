@@ -3,6 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod new_phases;
+use new_phases::Request;
+
 impl OriginalSessionLayout {
     pub(crate) fn new(
         g: OriginalSessionGeometry,
@@ -12,88 +15,13 @@ impl OriginalSessionLayout {
         hi: i64,
         p: OriginalSessionKvPolicy,
     ) -> Result<Self> {
-        g.validate()?;
-        if cells == 0 || cells > i32::MAX as usize || k == 0 || k > 64 {
-            return Err(Error::InvalidQwenShape);
-        }
-        let layer_lo = usize::try_from(lo.max(0)).map_err(|_| Error::InvalidSize)?;
-        let layer_hi = if hi < 0 || hi as u64 > g.n_layers as u64 { g.n_layers } else { hi as usize };
-        if layer_lo >= layer_hi || layer_hi > g.n_layers {
-            return Err(Error::InvalidQwenShape);
-        }
-        let i = g.qsa_interval.max(1);
-        let all_q = g.n_layers / g.qsa_interval;
-        let qsa_ord0 = layer_lo / i;
-        let qr = layer_hi / i - qsa_ord0;
-        let qsa_alloc = qr.max(usize::from(all_q > 0));
-        let gdn_ord0 = layer_lo - layer_lo / i;
-        let gdn_alloc = (layer_hi - layer_lo).saturating_sub(qr);
-        if add(qsa_ord0, qsa_alloc)? > all_q {
-            return Err(Error::InvalidQwenShape);
-        }
-        let gp = g.gdn_parts()?;
-        let gdn_bytes = sum16(&gp)?;
-        let state = mul(gdn_alloc, g.state_bytes()?)?;
-        let first = qsa_price(g, cells, p, true)?;
-        let rest = qsa_price(g, cells, p, false)?;
-        let qsa_bytes = if all_q > 0 { add(first.charge, mul(qsa_alloc - 1, rest.charge)?)? } else { 0 };
-        let qb = g.qsa_scratch_charge(cells)?;
-        let mp = g.moe_parts(k)?;
-        let mb = sum16(&mp)?;
-        let bb = g.block_charge()?;
-        let hist = product(&[PLE_HIST, PLE_DIM, 4])?;
-        let session_bytes = session_bytes(g, cells, k, lo, hi, p)?;
-        let mut c = Cursor { base: 0, used: 0 };
-        let ga = c.take(gdn_bytes, ALIGN)?;
-        let gdn_state = c.take(state, ALIGN)?;
-        let qsa_state_arena = c.take(qsa_bytes, ALIGN)?;
-        let qa = c.take(qb, ALIGN)?;
-        let mut qsa: Vec<Option<OriginalSessionQsaLayout>> = Vec::new();
-        qsa.try_reserve_exact(all_q).map_err(|_| Error::HostAllocation)?;
-        qsa.resize_with(all_q, || None);
-        for j in 0..qsa_alloc {
-            let offset = if j == 0 { 0 } else { add(first.charge, mul(j - 1, rest.charge)?)? };
-            let price = if j == 0 { &first } else { &rest };
-            let share = if j == 0 {
-                None
-            } else {
-                let primary = qsa[qsa_ord0].as_ref().ok_or(Error::InvalidQwenShape)?;
-                Some((primary.cos, primary.sin))
-            };
-            qsa[qsa_ord0 + j] =
-                Some(qsa_carve(g, cells, p, qsa_ord0 + j, qsa_state_arena.at(offset, price.charge)?, price, share)?);
-        }
-        let ma = c.take(mb, ALIGN)?;
-        let ba = c.take(bb, ALIGN)?;
-        let ple_hist = c.take(hist, ALIGN)?;
-        if c.used > session_bytes {
-            return Err(Error::InvalidSize);
-        }
-        let block = parts(ba, g.block_parts()?)?;
-        let gr = parts(block[7], g.gr_parts()?)?;
-        Ok(Self {
-            geometry: g,
-            policy: p,
-            max_cells: cells,
-            k,
-            layer_lo,
-            layer_hi,
-            qsa_ord0,
-            qsa_alloc,
-            gdn_ord0,
-            gdn_alloc,
-            session_bytes,
-            init_used: c.used,
-            gdn: parts(ga, gp)?,
-            gdn_state,
-            qsa_state_arena,
-            qsa,
-            qsa_buffers: parts(qa, g.qsa_scratch_parts(cells)?)?,
-            moe: parts(ma, mp)?,
-            block,
-            gr,
-            ple_hist,
-        })
+        let r = Request { g, cells, k, bounds: (lo, hi), p };
+        r.check()?;
+        let layers = r.layer_range()?;
+        let split = r.split(layers)?;
+        let sizes = r.sizes(&split)?;
+        let carved = r.carve(&split, &sizes)?;
+        r.assemble((layers, &split, &sizes), carved)
     }
     pub(crate) fn gdn_point_at(&self, layer: usize) -> Result<Option<(OriginalSessionSpan, OriginalSessionSpan)>> {
         if layer < self.layer_lo || layer >= self.layer_hi {

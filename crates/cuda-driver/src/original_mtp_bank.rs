@@ -171,7 +171,6 @@ impl<'ctx> Context<'ctx> {
         let tensors = self.upload_dense(&index, &blob)?;
         // Original frees the host blob at the end of its dense block.
         drop(blob);
-
         let experts = self.stream_expert_bank(directory, n_expert)?;
         // Original checks the nine names only after both banks exist.
         index.check_required(REQUIRED_Q8_NAMES)?;

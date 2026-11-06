@@ -73,13 +73,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         side: Option<SideStreams>,
         body: impl FnOnce(&mut OriginalCapture<'_, 'ctx>, &mut R) -> Result<()>,
     ) -> Result<()> {
-        let guard = match self.inner.context.enter() {
-            Ok(v) => v,
-            Err(e) => {
-                poison(self.inner.context);
-                return Err(e);
-            }
-        };
+        let guard = self.inner.context.enter().inspect_err(|_| poison(self.inner.context))?;
         // Body errors are primary, but EndCapture is always attempted before retirement.
         let mut token = OriginalCapture { stream: &self.inner, side, target: Cell::new(None) };
         let body_result = Self::run_body(g, &mut token, self.inner.context, body);
@@ -184,16 +178,20 @@ fn instantiate_exec<R: OriginalGraphResources>(
     match exec {
         Ok(exec) => g.exec = Some(exec),
         Err(primary) => {
-            capture_timing::add(1, captured.elapsed().as_secs_f64() * 1e3);
-            if is_graph_out_of_memory(&primary) {
-                eprintln!(
-                    "leleka-serve graph instantiate out of memory ({policy:?}); the context stays usable, the graph is dropped"
-                );
-            }
+            report_instantiate_failure(&primary, policy, captured);
             return Err(primary);
         }
     }
     Ok(())
+}
+
+fn report_instantiate_failure(primary: &Error, policy: OriginalCapturePolicy, captured: Instant) {
+    capture_timing::add(1, captured.elapsed().as_secs_f64() * 1e3);
+    if is_graph_out_of_memory(primary) {
+        eprintln!(
+            "leleka-serve graph instantiate out of memory ({policy:?}); the context stays usable, the graph is dropped"
+        );
+    }
 }
 
 fn warm_upload(a: &abi::Api, exec: usize, h: usize, policy: OriginalCapturePolicy) -> Result<()> {

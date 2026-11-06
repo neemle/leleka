@@ -41,8 +41,9 @@ mod enabled {
         free: Free,
     }
     impl MappedAllocation {
-        pub(crate) fn new() -> Result<Self> {
-            // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
+        fn open_driver() -> Result<(Library, Alloc, Address, Free)> {
+            // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and
+            // null-checked next.
             let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
             if library.0.is_null() {
                 return Err(Error::LibraryUnavailable);
@@ -50,9 +51,14 @@ mod enabled {
             let alloc = sym!(library, c"cuMemHostAlloc", Alloc);
             let address = sym!(library, c"cuMemHostGetDevicePointer_v2", Address);
             let free = sym!(library, c"cuMemFreeHost", Free);
+            Ok((library, alloc, address, free))
+        }
+        pub(crate) fn new() -> Result<Self> {
+            let (library, alloc, address, free) = Self::open_driver()?;
             let mut ptr = std::ptr::null_mut();
-            // SAFETY: valid out-pointer, nonzero size, flags 3 = PORTABLE|DEVICEMAP; the pointer is null-checked below. The block is
-            // owned by this type and released only by an explicit close() (Drop deliberately leaks instead of freeing).
+            // SAFETY: valid out-pointer, nonzero size, flags 3 = PORTABLE|DEVICEMAP; the pointer is null-checked below.
+            // The block is owned by this type and released only by an explicit close() (Drop deliberately leaks instead
+            // of freeing).
             check("cuMemHostAlloc", unsafe { alloc(&mut ptr, BYTES, 3) })?;
             if ptr.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
@@ -68,8 +74,8 @@ mod enabled {
                 let _ = owner.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
-            // SAFETY: `ptr` is the whole freshly allocated block of `bytes` bytes and no GPU work references it yet; zeroing makes
-            // the block fully initialized before the first CPU read.
+            // SAFETY: `ptr` is the whole freshly allocated block of `bytes` bytes and no GPU work references it yet;
+            // zeroing makes the block fully initialized before the first CPU read.
             unsafe {
                 std::ptr::write_bytes(ptr.cast::<u8>(), 0, BYTES);
             } // initialized final whole owner; never resized.
