@@ -67,6 +67,11 @@ impl PoolSet {
         let q4 = (rows * q4_0::bytes_per_head(hd as usize)) as usize;
         let codes = (rows * hd) as usize;
         let scales = (rows * (hd / KV_Q8_GROUP as u64) * 2) as usize;
+        Ok(Self::zeroed(format, (q4, codes, scales)))
+    }
+
+    /// The pools `format` uses, zeroed: Q4_0 pool, INT8 code and scale byte counts.
+    fn zeroed(format: KvFormat, (q4, codes, scales): (usize, usize, usize)) -> Self {
         let mut p = Self::default();
         match format {
             KvFormat::Q4_0 => {
@@ -90,7 +95,7 @@ impl PoolSet {
             }
             KvFormat::Fp16 => unreachable!(),
         }
-        Ok(p)
+        p
     }
 }
 
@@ -126,6 +131,14 @@ pub enum Half {
     V,
 }
 
+/// The block (page-table index), the physical page it maps to (negative: not resident) and the slot within the
+/// page of cell `pos`.
+fn cell_target(table: &[i32], pos: i64, page_size: i64) -> Result<(usize, i32, u64), CacheError> {
+    let blk_page = (pos / page_size) as usize;
+    let page = *table.get(blk_page).ok_or(CacheError::OutOfRange)?;
+    Ok((blk_page, page, (pos % page_size) as u64))
+}
+
 /// `kv_append_q4_kernel` for one cell and one half: `x` is `[n_head_kv][head_dim]`, already rotated.
 #[allow(clippy::too_many_arguments)]
 pub fn append_q4_half(
@@ -141,9 +154,7 @@ pub fn append_q4_half(
     if hd != 256 || x.len() != kvh as usize * hd {
         return Err(CacheError::Geometry);
     }
-    let blk_page = (pos / ps) as usize;
-    let page = *table.get(blk_page).ok_or(CacheError::OutOfRange)?;
-    let slot = (pos % ps) as u64;
+    let (blk_page, page, slot) = cell_target(table, pos, ps)?;
     let bph = hd / QK4_0;
     let mut host = host;
     for h in 0..kvh {
@@ -177,9 +188,7 @@ pub fn append_q8_half(
     if hd % KV_Q8_GROUP != 0 || x.len() != kvh as usize * hd {
         return Err(CacheError::Geometry);
     }
-    let blk_page = (pos / ps) as usize;
-    let page = *table.get(blk_page).ok_or(CacheError::OutOfRange)?;
-    let slot = (pos % ps) as u64;
+    let (blk_page, page, slot) = cell_target(table, pos, ps)?;
     let mut host = host;
     for h in 0..kvh {
         for g in 0..hd / KV_Q8_GROUP {
@@ -195,6 +204,25 @@ pub fn append_q8_half(
         }
     }
     Ok(())
+}
+
+/// INT8 K and V of one cell, each with its own codes and scales (and the host mirror's, when streaming).
+fn append_int8_pair(
+    pools: &mut PoolSet,
+    host: Option<&mut PoolSet>,
+    table: &[i32],
+    pos: i64,
+    (k, v): (&[f32], &[f32]),
+    s: &QsaShapes,
+) -> Result<(), CacheError> {
+    let (hk, hv) = match host {
+        Some(PoolSet { k_q, v_q, k_scale, v_scale, .. }) => {
+            (Some((&mut k_q[..], &mut k_scale[..])), Some((&mut v_q[..], &mut v_scale[..])))
+        }
+        None => (None, None),
+    };
+    append_q8_half(&mut pools.k_q, &mut pools.k_scale, hk, table, pos, k, s)?;
+    append_q8_half(&mut pools.v_q, &mut pools.v_scale, hv, table, pos, v, s)
 }
 
 /// The whole cell append of `layer.cpp` for `format`: rotation is the caller's (`fwht256` of K and/or V as
@@ -218,18 +246,7 @@ pub fn append_cell(
             append_q4_half(&mut pools.k_q4, host.as_deref_mut().map(|h| &mut h.k_q4[..]), table, pos, k, s, c)?;
             append_q4_half(&mut pools.v_q4, host.as_deref_mut().map(|h| &mut h.v_q4[..]), table, pos, v, s, c)
         }
-        KvFormat::Int8 | KvFormat::Int8Rotated => {
-            let h = host.as_deref_mut();
-            let (hk, hv) = match h {
-                Some(h) => {
-                    let PoolSet { k_q, v_q, k_scale, v_scale, .. } = h;
-                    (Some((&mut k_q[..], &mut k_scale[..])), Some((&mut v_q[..], &mut v_scale[..])))
-                }
-                None => (None, None),
-            };
-            append_q8_half(&mut pools.k_q, &mut pools.k_scale, hk, table, pos, k, s)?;
-            append_q8_half(&mut pools.v_q, &mut pools.v_scale, hv, table, pos, v, s)
-        }
+        KvFormat::Int8 | KvFormat::Int8Rotated => append_int8_pair(pools, host, table, pos, (k, v), s),
         KvFormat::Int8Keyless => {
             let hv = host.as_deref_mut().map(|h| (&mut h.v_q[..], &mut h.v_scale[..]));
             append_q8_half(&mut pools.v_q, &mut pools.v_scale, hv, table, pos, v, s)
@@ -267,7 +284,13 @@ pub fn gather_q4(pool: &[u8], table: &[i32], ids: &[i32], s: &QsaShapes) -> Resu
 }
 
 /// `kv_gather_q8_kernel` for one half.
-pub fn gather_q8(codes: &[u8], scales: &[u8], table: &[i32], ids: &[i32], s: &QsaShapes) -> Result<Vec<u16>, CacheError> {
+pub fn gather_q8(
+    codes: &[u8],
+    scales: &[u8],
+    table: &[i32],
+    ids: &[i32],
+    s: &QsaShapes,
+) -> Result<Vec<u16>, CacheError> {
     let (hd, kvh, ps) = (s.head_dim as usize, s.n_head_kv as u64, s.page_size);
     let groups = hd / KV_Q8_GROUP;
     let mut out = vec![0u16; ids.len() * kvh as usize * hd];
@@ -306,7 +329,13 @@ pub fn dequant_q4(pool: &[u8], table: &[i32], ids: &[i32], s: &QsaShapes) -> Res
     Ok(out)
 }
 
-pub fn dequant_q8(codes: &[u8], scales: &[u8], table: &[i32], ids: &[i32], s: &QsaShapes) -> Result<Vec<f32>, CacheError> {
+pub fn dequant_q8(
+    codes: &[u8],
+    scales: &[u8],
+    table: &[i32],
+    ids: &[i32],
+    s: &QsaShapes,
+) -> Result<Vec<f32>, CacheError> {
     let (hd, kvh, ps) = (s.head_dim as usize, s.n_head_kv as u64, s.page_size);
     let groups = hd / KV_Q8_GROUP;
     let mut out = vec![0f32; ids.len() * kvh as usize * hd];
