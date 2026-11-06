@@ -1,50 +1,70 @@
-//! Moved out of the parent module by STRA-338: fn verify_derived, fn decode_source_tensor, fn provenance_path, fn provenance_value, fn sharded_provenance_value, fn partitioned_provenance ....
+//! Moved out of the parent module by STRA-338: fn verify_derived, fn decode_source_tensor, fn provenance_path, fn
+//! provenance_value, fn sharded_provenance_value, fn partitioned_provenance ....
 
 #[allow(unused_imports)]
 use super::*;
+
+fn load_derived_identity(source_path: &Path, kind: PreviewKind) -> Result<DerivedIdentity, String> {
+    Ok(match kind {
+        PreviewKind::F32 => return Err("F32 preview does not use derived provenance".into()),
+        PreviewKind::Iq3 => DerivedIdentity::Iq3(derived_iq3::fingerprint(source_path)?),
+        PreviewKind::Mixed => DerivedIdentity::Mixed(derived_mixed::fingerprint(source_path)?),
+    })
+}
+
+fn require_derived_header(
+    identity: &DerivedIdentity,
+    summary: &kar::Summary,
+    source_count: usize,
+) -> Result<(), String> {
+    if summary.source_digest != identity.derived_digest()
+        || summary.source_bytes != identity.derived_bytes()
+        || summary.source_total_elements.checked_mul(4) != Some(identity.derived_bytes())
+        || source_count != identity.tensor_count()
+    {
+        return Err("KAR header differs from derived F32 source identity".into());
+    }
+    Ok(())
+}
+
+fn require_derived_source(
+    identity: &DerivedIdentity,
+    number: usize,
+    record: &kar::TensorSource,
+) -> Result<(), String> {
+    let tensor = identity.tensor(number);
+    let record_bytes = record
+        .dimensions
+        .iter()
+        .try_fold(4u64, |size, dim| size.checked_mul(*dim))
+        .ok_or("KAR tensor source byte count overflow")?;
+    if record.name != tensor.name
+        || record.dtype != 0
+        || &record.digest != tensor.f32_digest
+        || record.offset != tensor.offset
+        || record_bytes != tensor.bytes
+    {
+        return Err(format!(
+            "{}: KAR tensor source identity mismatch",
+            tensor.name
+        ));
+    }
+    Ok(())
+}
 
 pub(super) fn verify_derived(
     source_path: &Path,
     archive_path: &Path,
     kind: PreviewKind,
 ) -> Result<kar::Summary, String> {
-    let identity = match kind {
-        PreviewKind::F32 => return Err("F32 preview does not use derived provenance".into()),
-        PreviewKind::Iq3 => DerivedIdentity::Iq3(derived_iq3::fingerprint(source_path)?),
-        PreviewKind::Mixed => DerivedIdentity::Mixed(derived_mixed::fingerprint(source_path)?),
-    };
+    let identity = load_derived_identity(source_path, kind)?;
     let (summary, sources) = kar::verify_with_sources(archive_path)?;
-    if summary.source_digest != identity.derived_digest()
-        || summary.source_bytes != identity.derived_bytes()
-        || summary.source_total_elements.checked_mul(4) != Some(identity.derived_bytes())
-        || sources.len() != identity.tensor_count()
-    {
-        return Err("KAR header differs from derived F32 source identity".into());
-    }
+    require_derived_header(&identity, &summary, sources.len())?;
     for (number, record) in sources.iter().enumerate() {
-        let tensor = identity.tensor(number);
-        let record_bytes = record
-            .dimensions
-            .iter()
-            .try_fold(4u64, |size, dim| size.checked_mul(*dim))
-            .ok_or("KAR tensor source byte count overflow")?;
-        if record.name != tensor.name
-            || record.dtype != 0
-            || &record.digest != tensor.f32_digest
-            || record.offset != tensor.offset
-            || record_bytes != tensor.bytes
-        {
-            return Err(format!(
-                "{}: KAR tensor source identity mismatch",
-                tensor.name
-            ));
-        }
+        require_derived_source(&identity, number, record)?;
     }
     let archive_digest = hash_file(archive_path)?;
-    let provenance = provenance_path(archive_path)?;
-    let file = File::open(provenance).map_err(|error| error.to_string())?;
-    let recorded: serde_json::Value =
-        serde_json::from_reader(file).map_err(|error| error.to_string())?;
+    let recorded = read_recorded_provenance(archive_path)?;
     if recorded != provenance_value(&identity, archive_digest) {
         return Err("derived preview provenance differs from source or archive".into());
     }

@@ -10,130 +10,26 @@ impl StdioTransport {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let mut process = Command::new(&command);
-        process
-            .args(
-                config
-                    .get("args")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .map(|a| a.as_str().map_or_else(|| a.to_string(), str::to_owned)),
-            )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        for (key, value) in config
-            .get("env")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-        {
-            process.env(
-                key,
-                value
-                    .as_str()
-                    .map_or_else(|| value.to_string(), str::to_owned),
-            );
-        }
-        if let Some(dir) = config
-            .get("cwd")
-            .and_then(Value::as_str)
-            .filter(|d| !d.is_empty())
-        {
-            process.current_dir(dir);
-        }
-        #[cfg(unix)]
-        process.process_group(0); // its own group, so closing it ends its children too
-        let mut child = process
+        let mut child = server_command(&command, config)
             .spawn()
             .map_err(|error| failed(format!("could not start {command:?}: {error}")))?;
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
         let pid = child.id();
-        let pending: Arc<Mutex<HashMap<u64, Slot>>> = Arc::default();
-        let log: Arc<Mutex<VecDeque<String>>> = Arc::default();
-        let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
-
         // The server's stderr is its log; the last lines explain a failure.
         let (done_tx, done_rx) = oneshot::channel::<()>();
-        {
-            let log = log.clone();
-            let label = name.to_owned();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    let line = line.trim_end().to_owned();
-                    if line.is_empty() {
-                        continue;
-                    }
-                    if std::env::var_os("STRATA_DEBUG").is_some() {
-                        crate::elog!("[mcp {label}] {line}");
-                    }
-                    let mut log = log.lock().expect("mcp log");
-                    log.push_back(line);
-                    if log.len() > 40 {
-                        log.pop_front();
-                    }
-                }
-                let _ = done_tx.send(());
-            });
-        }
-        let stdin = Arc::new(AsyncMutex::new(stdin));
-        let transport = Self {
-            name: name.to_owned(),
-            stdin: stdin.clone(),
-            child: AsyncMutex::new(Some(child)),
-            pid,
-            pending: pending.clone(),
-            next_id: AtomicU64::new(0),
-            stderr: log.clone(),
-            ended: ended.clone(),
-        };
         // Reader: one JSON-RPC message per line; requests from the server get "not supported".
-        let writer = stdin;
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let line = line.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                let Ok(message) = serde_json::from_str::<Value>(line) else {
-                    let mut log = log.lock().expect("mcp log");
-                    log.push_back(line.to_owned()); // a server that prints to stdout; the spec forbids it
-                    continue;
-                };
-                let batch = match message {
-                    Value::Array(items) => items,
-                    other => vec![other],
-                };
-                for m in batch.into_iter().filter(Value::is_object) {
-                    dispatch(&m, &pending, &writer).await;
-                }
-            }
-            ended.store(true, Ordering::SeqCst);
-            // Let the stderr reader take the last log line first (the pipe closes with the process).
-            let _ = tokio::time::timeout(Duration::from_secs(1), done_rx).await;
-            let tail = log
-                .lock()
-                .expect("mcp log")
-                .back()
-                .map(|l| format!(": {}", l.chars().take(300).collect::<String>()))
-                .unwrap_or_default();
-            let error = failed(format!("the server stopped{tail}"));
-            let slots: Vec<Slot> = pending
-                .lock()
-                .expect("mcp pending")
-                .drain()
-                .map(|(_, s)| s)
-                .collect();
-            for slot in slots {
-                let _ = slot.send(Err(error.clone()));
-            }
-        });
+        let reader = StdoutReader {
+            pending: Arc::default(),
+            writer: Arc::new(AsyncMutex::new(stdin)),
+            log: Arc::default(),
+            ended: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            done_rx,
+        };
+        spawn_stderr_log(name.to_owned(), stderr, reader.log.clone(), done_tx);
+        let transport = reader.transport(name, child, pid);
+        tokio::spawn(reader.run(stdout));
         Ok(transport)
     }
 
@@ -256,5 +152,150 @@ impl StdioTransport {
             let _ = child.wait().await;
         }
         let _ = &self.name;
+    }
+}
+
+/// The command line of a stdio server: program, `args`, `env`, `cwd`, all three standard streams piped.
+fn server_command(command: &str, config: &Map<String, Value>) -> Command {
+    let mut process = Command::new(command);
+    process
+        .args(string_args(config))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    set_environment(&mut process, config);
+    if let Some(dir) = config
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|d| !d.is_empty())
+    {
+        process.current_dir(dir);
+    }
+    #[cfg(unix)]
+    process.process_group(0); // its own group, so closing it ends its children too
+    process
+}
+
+/// The `args` of a server entry, each as a string (any other value as its JSON text).
+fn string_args(config: &Map<String, Value>) -> impl Iterator<Item = String> + '_ {
+    config
+        .get("args")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|a| a.as_str().map_or_else(|| a.to_string(), str::to_owned))
+}
+
+/// The `env` of a server entry.
+fn set_environment(process: &mut Command, config: &Map<String, Value>) {
+    let env = config.get("env").and_then(Value::as_object);
+    for (key, value) in env.into_iter().flatten() {
+        process.env(
+            key,
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned),
+        );
+    }
+}
+
+/// Keep the last 40 stderr lines of the server in `log`; `done` fires when the pipe closes.
+fn spawn_stderr_log(
+    label: String,
+    stderr: tokio::process::ChildStderr,
+    log: Arc<Mutex<VecDeque<String>>>,
+    done: oneshot::Sender<()>,
+) {
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let line = line.trim_end().to_owned();
+            if line.is_empty() {
+                continue;
+            }
+            if std::env::var_os("STRATA_DEBUG").is_some() {
+                crate::elog!("[mcp {label}] {line}");
+            }
+            let mut log = log.lock().expect("mcp log");
+            log.push_back(line);
+            if log.len() > 40 {
+                log.pop_front();
+            }
+        }
+        let _ = done.send(());
+    });
+}
+
+/// What the stdout reader of a stdio server needs besides the pipe.
+struct StdoutReader {
+    pending: Arc<Mutex<HashMap<u64, Slot>>>,
+    writer: Arc<AsyncMutex<Option<ChildStdin>>>,
+    log: Arc<Mutex<VecDeque<String>>>,
+    ended: Arc<std::sync::atomic::AtomicBool>,
+    done_rx: oneshot::Receiver<()>,
+}
+
+impl StdoutReader {
+    /// The transport that shares this reader's state.
+    fn transport(&self, name: &str, child: Child, pid: Option<u32>) -> StdioTransport {
+        StdioTransport {
+            name: name.to_owned(),
+            stdin: self.writer.clone(),
+            child: AsyncMutex::new(Some(child)),
+            pid,
+            pending: self.pending.clone(),
+            next_id: AtomicU64::new(0),
+            stderr: self.log.clone(),
+            ended: self.ended.clone(),
+        }
+    }
+
+    async fn run(self, stdout: tokio::process::ChildStdout) {
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let Ok(message) = serde_json::from_str::<Value>(line) else {
+                let mut log = self.log.lock().expect("mcp log");
+                log.push_back(line.to_owned()); // a server that prints to stdout; the spec forbids it
+                continue;
+            };
+            let batch = match message {
+                Value::Array(items) => items,
+                other => vec![other],
+            };
+            for m in batch.into_iter().filter(Value::is_object) {
+                dispatch(&m, &self.pending, &self.writer).await;
+            }
+        }
+        self.finish().await;
+    }
+
+    /// The pipe closed: every call still waiting gets the reason the server stopped.
+    async fn finish(self) {
+        self.ended.store(true, Ordering::SeqCst);
+        // Let the stderr reader take the last log line first (the pipe closes with the process).
+        let _ = tokio::time::timeout(Duration::from_secs(1), self.done_rx).await;
+        let tail = self
+            .log
+            .lock()
+            .expect("mcp log")
+            .back()
+            .map(|l| format!(": {}", l.chars().take(300).collect::<String>()))
+            .unwrap_or_default();
+        let error = failed(format!("the server stopped{tail}"));
+        let slots: Vec<Slot> = self
+            .pending
+            .lock()
+            .expect("mcp pending")
+            .drain()
+            .map(|(_, s)| s)
+            .collect();
+        for slot in slots {
+            let _ = slot.send(Err(error.clone()));
+        }
     }
 }

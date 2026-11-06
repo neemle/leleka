@@ -2,71 +2,120 @@
 
 #[allow(unused_imports)]
 use super::*;
+use std::ops::ControlFlow;
+
+type Step = Result<ControlFlow<()>, &'static str>;
+const NEXT: Step = Ok(ControlFlow::Continue(()));
+const END: Step = Ok(ControlFlow::Break(()));
+
+/// The content blocks sent so far: the index of the next one and whether a text block is open.
+struct Blocks<'a> {
+    sender: &'a mpsc::Sender<Event>,
+    index: usize,
+    active: bool,
+}
+
+impl Blocks<'_> {
+    async fn event(&mut self, e: &Value) -> Step {
+        match e["type"].as_str() {
+            Some("response.created") => self.message_start(e).await,
+            Some("response.output_text.delta") => self.text_delta(e).await,
+            Some("response.output_text.done") => self.text_done(e).await,
+            Some("response.output_item.done") if e["item"]["type"] == "function_call" => {
+                self.tool_call(e).await
+            }
+            Some("response.completed" | "response.incomplete") => self.finish(e).await,
+            Some("response.failed") => self.fail(e).await,
+            _ => NEXT,
+        }
+    }
+
+    async fn message_start(&mut self, e: &Value) -> Step {
+        let start = json!({"type":"message_start","message":message(&e["response"],true)?});
+        send(self.sender, start).await?;
+        NEXT
+    }
+
+    async fn open_text(&mut self) -> Result<(), &'static str> {
+        let block = json!({"type":"content_block_start","index":self.index,"content_block":{"type":"text","text":""}});
+        send(self.sender, block).await?;
+        self.active = true;
+        Ok(())
+    }
+
+    async fn text_delta(&mut self, e: &Value) -> Step {
+        if !self.active {
+            self.open_text().await?;
+        }
+        let text = json!({"type":"text_delta","text":e["delta"]});
+        let delta = json!({"type":"content_block_delta","index":self.index,"delta":text});
+        send(self.sender, delta).await?;
+        NEXT
+    }
+
+    async fn text_done(&mut self, e: &Value) -> Step {
+        if !self.active && e["text"] == "" {
+            self.open_text().await?;
+        }
+        close_text(self.sender, &mut self.active, &mut self.index).await?;
+        NEXT
+    }
+
+    async fn tool_call(&mut self, e: &Value) -> Step {
+        close_text(self.sender, &mut self.active, &mut self.index).await?;
+        let mut block = tool(&e["item"])?;
+        block["input"] = json!({});
+        let index = self.index;
+        send(
+            self.sender,
+            json!({"type":"content_block_start","index":index,"content_block":block}),
+        )
+        .await?;
+        let arguments = &e["item"]["arguments"];
+        let json_delta = json!({"type":"input_json_delta","partial_json":arguments});
+        let delta = json!({"type":"content_block_delta","index":index,"delta":json_delta});
+        send(self.sender, delta).await?;
+        send(
+            self.sender,
+            json!({"type":"content_block_stop","index":index}),
+        )
+        .await?;
+        self.index += 1;
+        NEXT
+    }
+
+    async fn finish(&mut self, e: &Value) -> Step {
+        close_text(self.sender, &mut self.active, &mut self.index).await?;
+        let ended = json!({"stop_reason":stop(&e["response"]),"stop_sequence":null});
+        let delta = json!({"type":"message_delta","delta":ended,"usage":usage(&e["response"])});
+        send(self.sender, delta).await?;
+        send(self.sender, json!({"type":"message_stop"})).await?;
+        END
+    }
+
+    async fn fail(&mut self, e: &Value) -> Step {
+        let reason = e["response"]["error"]["message"]
+            .as_str()
+            .unwrap_or("Generation failed");
+        send(self.sender, error_value(StatusCode::BAD_GATEWAY, reason)).await?;
+        END
+    }
+}
 
 pub(super) async fn adapt(
     body: &mut Body,
     sender: &mpsc::Sender<Event>,
 ) -> Result<(), &'static str> {
     let mut reader = NativeEvents::new(body);
-    let mut index = 0;
-    let mut active = false;
+    let mut blocks = Blocks {
+        sender,
+        index: 0,
+        active: false,
+    };
     loop {
         let e = tokio::select! {_=sender.closed()=>return Ok(()),e=reader.next()=>e?};
-        match e["type"].as_str() {
-            Some("response.created") => {
-                send(
-                    sender,
-                    json!({"type":"message_start","message":message(&e["response"],true)?}),
-                )
-                .await?
-            }
-            Some("response.output_text.delta") => {
-                if !active {
-                    send(sender,json!({"type":"content_block_start","index":index,"content_block":{"type":"text","text":""}})).await?;
-                    active = true;
-                }
-                send(sender,json!({"type":"content_block_delta","index":index,"delta":{"type":"text_delta","text":e["delta"]}})).await?;
-            }
-            Some("response.output_text.done") => {
-                if !active && e["text"] == "" {
-                    send(sender,json!({"type":"content_block_start","index":index,"content_block":{"type":"text","text":""}})).await?;
-                    active = true;
-                }
-                close_text(sender, &mut active, &mut index).await?;
-            }
-            Some("response.output_item.done") if e["item"]["type"] == "function_call" => {
-                close_text(sender, &mut active, &mut index).await?;
-                let mut block = tool(&e["item"])?;
-                block["input"] = json!({});
-                send(
-                    sender,
-                    json!({"type":"content_block_start","index":index,"content_block":block}),
-                )
-                .await?;
-                send(sender,json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta","partial_json":e["item"]["arguments"]}})).await?;
-                send(sender, json!({"type":"content_block_stop","index":index})).await?;
-                index += 1;
-            }
-            Some("response.completed" | "response.incomplete") => {
-                close_text(sender, &mut active, &mut index).await?;
-                send(sender,json!({"type":"message_delta","delta":{"stop_reason":stop(&e["response"]),"stop_sequence":null},"usage":usage(&e["response"])})).await?;
-                send(sender, json!({"type":"message_stop"})).await?;
-                return Ok(());
-            }
-            Some("response.failed") => {
-                send(
-                    sender,
-                    error_value(
-                        StatusCode::BAD_GATEWAY,
-                        e["response"]["error"]["message"]
-                            .as_str()
-                            .unwrap_or("Generation failed"),
-                    ),
-                )
-                .await?;
-                return Ok(());
-            }
-            _ => {}
+        if blocks.event(&e).await?.is_break() {
+            return Ok(());
         }
     }
 }

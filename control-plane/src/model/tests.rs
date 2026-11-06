@@ -31,63 +31,108 @@ async fn insufficient_space_stops_before_network_or_partial_file() {
     fs::remove_dir_all(root).await.unwrap();
 }
 
-#[cfg(unix)] // model fetch is an offline tool that needs statvfs
-#[tokio::test]
-async fn interrupted_download_resumes_and_verifies() {
-    let base = std::env::temp_dir().join(format!(
-        "strata-model-test-{}-{}",
+/// A scratch directory name that no other test or process uses.
+#[cfg(unix)]
+fn unique_dir(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "strata-{tag}-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos()
-    ));
+    ))
+}
+
+/// Accepts one connection and reads its request head; returns the socket and the head in lower case.
+#[cfg(unix)]
+async fn accept_request(listener: &TcpListener) -> (tokio::net::TcpStream, String) {
+    let (mut socket, _) = listener.accept().await.unwrap();
+    let mut request = Vec::new();
+    let mut buffer = [0u8; 1024];
+    while !request.ends_with(b"\r\n\r\n") {
+        let count = socket.read(&mut buffer).await.unwrap();
+        assert!(count > 0);
+        request.extend_from_slice(&buffer[..count]);
+    }
+    let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+    (socket, request)
+}
+
+/// The tail `def` of `abcdef` as a partial response to `Range: bytes=3-`.
+#[cfg(unix)]
+const PARTIAL_TAIL: &[u8] = concat!(
+    "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\n",
+    "Content-Range: bytes 3-5/6\r\nConnection: close\r\n\r\ndef"
+)
+.as_bytes();
+
+/// The manifest of the one six-byte file `sample.bin` (`abcdef`) served at `address`.
+#[cfg(unix)]
+fn sample_manifest_bytes(address: std::net::SocketAddr) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "schema_version": 1,
+        "files": [{
+            "name": "sample.bin",
+            "url": format!("http://{address}/sample.bin"),
+            "size": 6,
+            "sha256": hex::encode(Sha256::digest(b"abcdef"))
+        }]
+    }))
+    .unwrap()
+}
+
+/// The same manifest, written to `manifest.json` in `base` and loaded from there.
+#[cfg(unix)]
+async fn load_sample_manifest(base: &Path, address: std::net::SocketAddr) -> Manifest {
+    let manifest_path = base.join("manifest.json");
+    fs::write(&manifest_path, sample_manifest_bytes(address))
+        .await
+        .unwrap();
+    Manifest::load(&manifest_path).await.unwrap()
+}
+
+/// The same manifest, built directly (without the validation of `Manifest::parse`).
+#[cfg(unix)]
+fn sample_manifest(address: std::net::SocketAddr) -> Manifest {
+    Manifest {
+        schema_version: 1,
+        files: vec![ModelFile {
+            name: "sample.bin".into(),
+            url: format!("http://{address}/sample.bin"),
+            size: 6,
+            sha256: hex::encode(Sha256::digest(b"abcdef")),
+        }],
+    }
+}
+
+/// `fetch` that must finish within five seconds.
+#[cfg(unix)]
+async fn fetch_in_time(manifest: &Manifest, output: &Path) -> Result<()> {
+    timeout(Duration::from_secs(5), fetch(manifest, output))
+        .await
+        .unwrap()
+}
+
+#[cfg(unix)] // model fetch is an offline tool that needs statvfs
+#[tokio::test]
+async fn interrupted_download_resumes_and_verifies() {
+    let base = unique_dir("model-test");
     fs::create_dir_all(&base).await.unwrap();
     let output = base.join("model");
     fs::create_dir_all(&output).await.unwrap();
     fs::write(output.join("sample.bin.part"), b"abc")
         .await
         .unwrap();
-
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut request = Vec::new();
-        let mut buffer = [0u8; 1024];
-        while !request.ends_with(b"\r\n\r\n") {
-            let count = socket.read(&mut buffer).await.unwrap();
-            assert!(count > 0);
-            request.extend_from_slice(&buffer[..count]);
-        }
-        let request = String::from_utf8(request).unwrap();
-        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"));
-        socket
-            .write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\nContent-Range: bytes 3-5/6\r\nConnection: close\r\n\r\ndef")
-            .await
-            .unwrap();
+        let (mut socket, request) = accept_request(&listener).await;
+        assert!(request.contains("range: bytes=3-"));
+        socket.write_all(PARTIAL_TAIL).await.unwrap();
     });
-    let manifest_path = base.join("manifest.json");
-    fs::write(
-        &manifest_path,
-        serde_json::to_vec(&json!({
-            "schema_version": 1,
-            "files": [{
-                "name": "sample.bin",
-                "url": format!("http://{address}/sample.bin"),
-                "size": 6,
-                "sha256": hex::encode(Sha256::digest(b"abcdef"))
-            }]
-        }))
-        .unwrap(),
-    )
-    .await
-    .unwrap();
-    let manifest = Manifest::load(&manifest_path).await.unwrap();
-    timeout(Duration::from_secs(5), fetch(&manifest, &output))
-        .await
-        .unwrap()
-        .unwrap();
+    let manifest = load_sample_manifest(&base, address).await;
+    fetch_in_time(&manifest, &output).await.unwrap();
     server.await.unwrap();
     verify(&manifest, &output).await.unwrap();
     assert_eq!(
@@ -105,43 +150,18 @@ async fn interrupted_download_resumes_and_verifies() {
 #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 #[tokio::test]
 async fn checksum_mismatch_never_publishes_download() {
-    let base = std::env::temp_dir().join(format!(
-        "strata-bad-download-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let base = unique_dir("bad-download");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut request = Vec::new();
-        let mut buffer = [0u8; 1024];
-        while !request.ends_with(b"\r\n\r\n") {
-            let count = socket.read(&mut buffer).await.unwrap();
-            assert!(count > 0);
-            request.extend_from_slice(&buffer[..count]);
-        }
+        let (mut socket, _) = accept_request(&listener).await;
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nxxxxxx")
             .await
             .unwrap();
     });
-    let manifest = Manifest {
-        schema_version: 1,
-        files: vec![ModelFile {
-            name: "sample.bin".into(),
-            url: format!("http://{address}/sample.bin"),
-            size: 6,
-            sha256: hex::encode(Sha256::digest(b"abcdef")),
-        }],
-    };
-    let error = timeout(Duration::from_secs(5), fetch(&manifest, &base))
-        .await
-        .unwrap()
-        .unwrap_err();
+    let manifest = sample_manifest(address);
+    let error = fetch_in_time(&manifest, &base).await.unwrap_err();
     assert!(error.to_string().contains("SHA-256 mismatch"));
     server.await.unwrap();
     assert!(!base.join("sample.bin").exists());
@@ -150,10 +170,7 @@ async fn checksum_mismatch_never_publishes_download() {
     fs::write(base.join("sample.bin.part"), b"xxxxxx")
         .await
         .unwrap();
-    let error = timeout(Duration::from_secs(5), fetch(&manifest, &base))
-        .await
-        .unwrap()
-        .unwrap_err();
+    let error = fetch_in_time(&manifest, &base).await.unwrap_err();
     assert!(error.to_string().contains("size/SHA-256 verification"));
     assert!(!base.join("sample.bin").exists());
     fs::remove_dir_all(base).await.unwrap();
@@ -162,14 +179,7 @@ async fn checksum_mismatch_never_publishes_download() {
 #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 #[tokio::test]
 async fn transient_server_failure_retries_the_same_partial_download() {
-    let base = std::env::temp_dir().join(format!(
-        "strata-retry-test-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let base = unique_dir("retry-test");
     fs::create_dir_all(&base).await.unwrap();
     fs::write(base.join("sample.bin.part"), b"abc")
         .await
@@ -178,52 +188,18 @@ async fn transient_server_failure_retries_the_same_partial_download() {
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         for attempt in 0..2 {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0u8; 1024];
-            while !request.ends_with(b"\r\n\r\n") {
-                let count = socket.read(&mut buffer).await.unwrap();
-                assert!(count > 0);
-                request.extend_from_slice(&buffer[..count]);
-            }
-            assert!(
-                String::from_utf8(request)
-                    .unwrap()
-                    .to_ascii_lowercase()
-                    .contains("range: bytes=3-")
-            );
-            if attempt == 0 {
-                socket
-                    .write_all(
-                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                    )
-                    .await
-                    .unwrap();
+            let (mut socket, request) = accept_request(&listener).await;
+            assert!(request.contains("range: bytes=3-"));
+            let reply: &[u8] = if attempt == 0 {
+                b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             } else {
-                socket
-                    .write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\nContent-Range: bytes 3-5/6\r\nConnection: close\r\n\r\ndef")
-                    .await
-                    .unwrap();
-            }
+                PARTIAL_TAIL
+            };
+            socket.write_all(reply).await.unwrap();
         }
     });
-    let manifest = Manifest::parse(
-        &serde_json::to_vec(&json!({
-            "schema_version": 1,
-            "files": [{
-                "name": "sample.bin",
-                "url": format!("http://{address}/sample.bin"),
-                "size": 6,
-                "sha256": hex::encode(Sha256::digest(b"abcdef"))
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    timeout(Duration::from_secs(5), fetch(&manifest, &base))
-        .await
-        .unwrap()
-        .unwrap();
+    let manifest = Manifest::parse(&sample_manifest_bytes(address)).unwrap();
+    fetch_in_time(&manifest, &base).await.unwrap();
     server.await.unwrap();
     assert_eq!(fs::read(base.join("sample.bin")).await.unwrap(), b"abcdef");
     assert!(!base.join("sample.bin.part").exists());
@@ -233,62 +209,25 @@ async fn transient_server_failure_retries_the_same_partial_download() {
 #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 #[tokio::test]
 async fn short_response_resumes_from_new_partial_offset() {
-    let base = std::env::temp_dir().join(format!(
-        "strata-short-response-test-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let base = unique_dir("short-response-test");
     fs::create_dir_all(&base).await.unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         for attempt in 0..2 {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0u8; 1024];
-            while !request.ends_with(b"\r\n\r\n") {
-                let count = socket.read(&mut buffer).await.unwrap();
-                assert!(count > 0);
-                request.extend_from_slice(&buffer[..count]);
-            }
-            let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
-            if attempt == 0 {
+            let (mut socket, request) = accept_request(&listener).await;
+            let reply: &[u8] = if attempt == 0 {
                 assert!(!request.contains("range:"));
-                socket
-                    .write_all(
-                        b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc",
-                    )
-                    .await
-                    .unwrap();
+                b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc"
             } else {
                 assert!(request.contains("range: bytes=3-"));
-                socket
-                    .write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\nContent-Range: bytes 3-5/6\r\nConnection: close\r\n\r\ndef")
-                    .await
-                    .unwrap();
-            }
+                PARTIAL_TAIL
+            };
+            socket.write_all(reply).await.unwrap();
         }
     });
-    let manifest = Manifest::parse(
-        &serde_json::to_vec(&json!({
-            "schema_version": 1,
-            "files": [{
-                "name": "sample.bin",
-                "url": format!("http://{address}/sample.bin"),
-                "size": 6,
-                "sha256": hex::encode(Sha256::digest(b"abcdef"))
-            }]
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    timeout(Duration::from_secs(5), fetch(&manifest, &base))
-        .await
-        .unwrap()
-        .unwrap();
+    let manifest = Manifest::parse(&sample_manifest_bytes(address)).unwrap();
+    fetch_in_time(&manifest, &base).await.unwrap();
     server.await.unwrap();
     assert_eq!(fs::read(base.join("sample.bin")).await.unwrap(), b"abcdef");
     assert!(!base.join("sample.bin.part").exists());

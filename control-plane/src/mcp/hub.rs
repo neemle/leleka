@@ -93,47 +93,45 @@ impl Hub {
             Some((_, server, tool)) => (Some(server.clone()), tool.clone()),
             None => (None, name.to_owned()),
         };
-        let (mut text, ok) = match &server {
+        let (text, ok) = match &server {
             None => (format!("error: there is no tool named {name:?}"), false),
-            Some(server) => {
-                let arguments = if arguments.is_object() {
-                    arguments
-                } else {
-                    json!({})
-                };
-                match server
-                    .call(
-                        &tool,
-                        arguments,
-                        Duration::from_secs_f64(self.settings.timeout_s),
-                        cancel,
-                    )
-                    .await
-                {
-                    Ok(result) => {
-                        let text = result_text(&result);
-                        let ok = !result.get("isError").is_some_and(|v| v == &json!(true));
-                        if ok {
-                            (text, true)
-                        } else {
-                            (
-                                format!(
-                                    "error: {}",
-                                    if text.is_empty() {
-                                        "the tool reported an error".to_owned()
-                                    } else {
-                                        text
-                                    }
-                                ),
-                                false,
-                            )
-                        }
-                    }
-                    Err(McpError::Cancelled) => return Err(McpError::Cancelled),
-                    Err(error) => (format!("error: {error}"), false),
-                }
-            }
+            Some(server) => self.run_tool(server, &tool, arguments, cancel).await?,
         };
+        let (text, full, truncated) = self.cap_text(text);
+        Ok(CallOutput {
+            ok,
+            text,
+            chars: full,
+            truncated,
+            ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            server: server.as_ref().map(|s| s.name.clone()),
+            tool,
+        })
+    }
+
+    /// Call `tool` on `server`: the text of the result and whether it succeeded.
+    async fn run_tool(
+        &self,
+        server: &Server,
+        tool: &str,
+        arguments: Value,
+        cancel: Option<Cancel>,
+    ) -> Result<(String, bool), McpError> {
+        let arguments = if arguments.is_object() {
+            arguments
+        } else {
+            json!({})
+        };
+        let timeout = Duration::from_secs_f64(self.settings.timeout_s);
+        match server.call(tool, arguments, timeout, cancel).await {
+            Ok(result) => Ok(tool_outcome(&result)),
+            Err(McpError::Cancelled) => Err(McpError::Cancelled),
+            Err(error) => Ok((format!("error: {error}"), false)),
+        }
+    }
+
+    /// The text cut to `max_result_chars`, the length before the cut, and whether it was cut.
+    fn cap_text(&self, mut text: String) -> (String, usize, bool) {
         let cap = self.settings.max_result_chars;
         let full = text.chars().count();
         let truncated = cap > 0 && full > cap;
@@ -145,15 +143,7 @@ impl Hub {
                     group_thousands(cap)
                 );
         }
-        Ok(CallOutput {
-            ok,
-            text,
-            chars: full,
-            truncated,
-            ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            server: server.as_ref().map(|s| s.name.clone()),
-            tool,
-        })
+        (text, full, truncated)
     }
 
     /// `GET /mcp`: every server, its state and its tools.
@@ -205,4 +195,18 @@ pub(super) fn falsy(value: &Value) -> bool {
         Value::Array(a) => a.is_empty(),
         Value::Object(o) => o.is_empty(),
     }
+}
+
+/// The text of a tool result; one flagged `isError` becomes text starting with `error:`.
+fn tool_outcome(result: &Value) -> (String, bool) {
+    let text = result_text(result);
+    if !result.get("isError").is_some_and(|v| v == &json!(true)) {
+        return (text, true);
+    }
+    let detail = if text.is_empty() {
+        "the tool reported an error".to_owned()
+    } else {
+        text
+    };
+    (format!("error: {detail}"), false)
 }

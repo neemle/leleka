@@ -13,22 +13,7 @@ pub(super) async fn dispatch(
 ) {
     if let Some(method) = message.get("method") {
         if let Some(id) = message.get("id") {
-            let reply = if method == "ping" {
-                json!({"jsonrpc": "2.0", "id": id, "result": {}})
-            } else {
-                json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601,
-                    "message": format!("method not supported: {}", method.as_str().unwrap_or(""))}})
-            };
-            // Written from its own task: the reader must never wait on a full pipe.
-            let writer = writer.clone();
-            tokio::spawn(async move {
-                let mut data = serde_json::to_vec(&reply).expect("json");
-                data.push(b'\n');
-                if let Some(pipe) = writer.lock().await.as_mut() {
-                    let _ = pipe.write_all(&data).await;
-                    let _ = pipe.flush().await;
-                }
-            });
+            answer_request(method, id, writer);
         }
         return;
     }
@@ -39,6 +24,26 @@ pub(super) async fn dispatch(
     if let Some(slot) = slot {
         let _ = slot.send(Ok(message.clone()));
     } // an answer to a call that timed out is simply dropped
+}
+
+/// Reply to a request of the server: `ping` is answered, anything else is "method not supported".
+fn answer_request(method: &Value, id: &Value, writer: &Arc<AsyncMutex<Option<ChildStdin>>>) {
+    let reply = if method == "ping" {
+        json!({"jsonrpc": "2.0", "id": id, "result": {}})
+    } else {
+        json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601,
+            "message": format!("method not supported: {}", method.as_str().unwrap_or(""))}})
+    };
+    // Written from its own task: the reader must never wait on a full pipe.
+    let writer = writer.clone();
+    tokio::spawn(async move {
+        let mut data = serde_json::to_vec(&reply).expect("json");
+        data.push(b'\n');
+        if let Some(pipe) = writer.lock().await.as_mut() {
+            let _ = pipe.write_all(&data).await;
+            let _ = pipe.flush().await;
+        }
+    });
 }
 
 pub(super) async fn cancelled(cancel: &mut Option<Cancel>) {

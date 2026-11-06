@@ -1,7 +1,7 @@
 //! Volume preflight, f32 tensor conversion and the refusal of quantized sources.
 
 use super::super::*;
-use super::fixtures::string;
+use super::fixtures::{align_data, header_with_arch, string, tensor_entry};
 
 #[test]
 fn kar_payload_preflight_rejects_too_small_volumes_conservatively() {
@@ -14,28 +14,50 @@ fn kar_payload_preflight_rejects_too_small_volumes_conservatively() {
     assert!(minimum_part_payload_bytes(u64::MAX, 8).is_err());
 }
 
-#[test]
-fn converts_two_small_f32_gguf_tensors_and_rejects_duplicate_output() {
-    let mut gguf = b"GGUF".to_vec();
-    gguf.extend_from_slice(&3u32.to_le_bytes());
-    gguf.extend_from_slice(&2u64.to_le_bytes());
-    gguf.extend_from_slice(&1u64.to_le_bytes());
-    string(&mut gguf, "general.architecture");
-    gguf.extend_from_slice(&8u32.to_le_bytes());
-    string(&mut gguf, "qwen35");
+fn two_f32_source() -> Vec<u8> {
+    let mut gguf = header_with_arch(2);
     for (name, offset) in [("first", 0u64), ("second", 128)] {
-        string(&mut gguf, name);
-        gguf.extend_from_slice(&1u32.to_le_bytes());
-        gguf.extend_from_slice(&32u64.to_le_bytes());
-        gguf.extend_from_slice(&0u32.to_le_bytes());
-        gguf.extend_from_slice(&offset.to_le_bytes());
+        tensor_entry(&mut gguf, name, 32, 0, offset);
     }
-    let data_start = gguf.len().div_ceil(32) * 32;
-    gguf.resize(data_start, 0);
+    align_data(&mut gguf);
     for index in 0..64 {
         let value = [-1.0f32, -0.25, 0.25, 1.0][index % 4];
         gguf.extend_from_slice(&value.to_le_bytes());
     }
+    gguf
+}
+
+fn staging_of(output: &Path) -> PathBuf {
+    output.with_file_name(format!(
+        "{}.parts-{}",
+        output.file_name().unwrap().to_string_lossy(),
+        std::process::id()
+    ))
+}
+
+fn assert_nan_tensor_is_refused(gguf: &[u8]) {
+    let failed_source =
+        std::env::temp_dir().join(format!("strata-preview-bad-{}.gguf", std::process::id()));
+    let failed_output =
+        std::env::temp_dir().join(format!("strata-preview-bad-{}.kar", std::process::id()));
+    let _ = fs::remove_file(&failed_output);
+    let mut broken = gguf.to_vec();
+    let last = broken.len() - 4;
+    broken[last..].copy_from_slice(&f32::NAN.to_le_bytes());
+    fs::write(&failed_source, broken).unwrap();
+    assert!(
+        prepare_f32(&failed_source, &failed_output, 2)
+            .unwrap_err()
+            .contains("invalid KAR normalization input")
+    );
+    assert!(!failed_output.exists());
+    assert!(!staging_of(&failed_output).exists());
+    fs::remove_file(failed_source).unwrap();
+}
+
+#[test]
+fn converts_two_small_f32_gguf_tensors_and_rejects_duplicate_output() {
+    let gguf = two_f32_source();
     let source_path =
         std::env::temp_dir().join(format!("strata-preview-{}.gguf", std::process::id()));
     let output = std::env::temp_dir().join(format!("strata-preview-{}.kar", std::process::id()));
@@ -50,36 +72,10 @@ fn converts_two_small_f32_gguf_tensors_and_rejects_duplicate_output() {
         hash_file(&source_path).unwrap()
     );
     assert_eq!(summary.archive_digest, hash_file(&output).unwrap());
-    let staging = output.with_file_name(format!(
-        "{}.parts-{}",
-        output.file_name().unwrap().to_string_lossy(),
-        std::process::id()
-    ));
-    assert!(!staging.exists());
+    assert!(!staging_of(&output).exists());
     assert!(prepare_f32(&source_path, &output, 2).is_err());
-    assert!(!staging.exists());
-    let failed_source =
-        std::env::temp_dir().join(format!("strata-preview-bad-{}.gguf", std::process::id()));
-    let failed_output =
-        std::env::temp_dir().join(format!("strata-preview-bad-{}.kar", std::process::id()));
-    let _ = fs::remove_file(&failed_output);
-    let mut broken = gguf.clone();
-    let last = broken.len() - 4;
-    broken[last..].copy_from_slice(&f32::NAN.to_le_bytes());
-    fs::write(&failed_source, broken).unwrap();
-    assert!(
-        prepare_f32(&failed_source, &failed_output, 2)
-            .unwrap_err()
-            .contains("invalid KAR normalization input")
-    );
-    assert!(!failed_output.exists());
-    let failed_staging = failed_output.with_file_name(format!(
-        "{}.parts-{}",
-        failed_output.file_name().unwrap().to_string_lossy(),
-        std::process::id()
-    ));
-    assert!(!failed_staging.exists());
-    fs::remove_file(failed_source).unwrap();
+    assert!(!staging_of(&output).exists());
+    assert_nan_tensor_is_refused(&gguf);
     fs::remove_file(&output).unwrap();
     fs::remove_file(&source_path).unwrap();
 }
