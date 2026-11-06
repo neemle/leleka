@@ -96,6 +96,8 @@ mod project_group_source_consumers_fn;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 use project_group_source_consumers_fn::project_group_source_consumers;
+#[path = "moe_group_chunk/direct_packets_fns.rs"]
+mod direct_packets_fns;
 #[path = "moe_group_chunk/ordered_down_refusal_fn.rs"]
 mod ordered_down_refusal_fn;
 #[allow(unused_imports)]

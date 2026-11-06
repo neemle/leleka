@@ -49,7 +49,7 @@ pub(super) fn project_group_source_consumers<'ctx>(
 /// Fixed actual group member descriptors retain every original geometry,
 /// role and same-expert check without another zero-byte fstat per member.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-fn check_source_members(source: &mut MoeRoutedSourceScope<'_, '_>, members: usize) -> Result<()> {
+pub(super) fn check_source_members(source: &mut MoeRoutedSourceScope<'_, '_>, members: usize) -> Result<()> {
     for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
         let original = source.descriptor(0, role).map_err(binding_error)?;
         for member in 0..members {
