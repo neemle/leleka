@@ -1,45 +1,46 @@
-//! Moved out of the parent module by STRA-338: fn fill_rope_table, impl RopeTable, fn build_rope_table, impl Default_for_RopeKnobs, impl fmt_Display_for, impl std_error_Error ....
+//! Moved out of the parent module by STRA-338: fn fill_rope_table, impl RopeTable, fn build_rope_table, impl
+//! Default_for_RopeKnobs, impl fmt_Display_for, impl std_error_Error ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Fill rows `first_pos .. first_pos + rows` of the table into `cos_out` / `sin_out`
-/// (`rows * n_rot / 2` entries each, row-major like `cos_tab[p * half + i]`).
-///
-/// Row `p` depends only on `(n_rot, sc, p)`, so a table of any length is a prefix of any longer one.
-/// `RopeScalingType::None` takes the Original's unscaled loop verbatim (no mscale multiply).
-pub fn fill_rope_table(
-    n_rot: usize,
-    sc: &RopeScaling,
+/// The rows being filled: `rows` rows of `half` entries, starting at position `first_pos`.
+#[derive(Clone, Copy)]
+struct RowSpan {
+    half: usize,
     first_pos: usize,
-    cos_out: &mut [f32],
-    sin_out: &mut [f32],
-) -> Result<(), RopeTableError> {
-    check_n_rot(n_rot)?;
-    sc.validate()?;
-    let half = n_rot / 2;
-    if cos_out.len() != sin_out.len() || !cos_out.len().is_multiple_of(half) {
+    rows: usize,
+}
+
+/// The number of rows the output buffers hold, refused when they disagree or reach past `i32` positions.
+fn fill_rows(half: usize, first_pos: usize, cos_len: usize, sin_len: usize) -> Result<usize, RopeTableError> {
+    if cos_len != sin_len || !cos_len.is_multiple_of(half) {
         return Err(RopeTableError::BufferLength);
     }
-    let rows = cos_out.len() / half;
+    let rows = cos_len / half;
     let end = first_pos.checked_add(rows).ok_or(RopeTableError::TooManyPositions(rows))?;
     if i32::try_from(end).is_err() {
         return Err(RopeTableError::TooManyPositions(end));
     }
-    // inv[i] depends only on i: hoisting the pow out of the position loop yields the same value per entry.
-    let n_rot_f = n_rot as f64;
-    let inv: Vec<f64> = (0..half).map(|i| sc.freq_base.powf(-2.0 * (i as f64) / n_rot_f)).collect();
-    if sc.kind == RopeScalingType::None {
-        for r in 0..rows {
-            let p = (first_pos + r) as f64;
-            for i in 0..half {
-                let ang = p * inv[i];
-                cos_out[r * half + i] = ang.cos() as f32;
-                sin_out[r * half + i] = ang.sin() as f32;
-            }
+    Ok(rows)
+}
+
+/// The unscaled loop of the Original, verbatim (no mscale multiply).
+fn fill_unscaled(inv: &[f64], span: RowSpan, cos_out: &mut [f32], sin_out: &mut [f32]) {
+    let RowSpan { half, first_pos, rows } = span;
+    for r in 0..rows {
+        let p = (first_pos + r) as f64;
+        for i in 0..half {
+            let ang = p * inv[i];
+            cos_out[r * half + i] = ang.cos() as f32;
+            sin_out[r * half + i] = ang.sin() as f32;
         }
-        return Ok(());
     }
+}
+
+/// The scaled loop: linear interpolation of the angle, the YaRN ramp blend and the magnitude scale.
+fn fill_scaled(sc: &RopeScaling, n_rot: usize, inv: &[f64], span: RowSpan, cos_out: &mut [f32], sin_out: &mut [f32]) {
+    let RowSpan { half, first_pos, rows } = span;
     let fs = sc.freq_scale();
     let ms = sc.mscale();
     let cd = sc.corr_dims(n_rot as i32);
@@ -59,6 +60,33 @@ pub fn fill_rope_table(
             cos_out[r * half + i] = (ang.cos() * ms) as f32;
             sin_out[r * half + i] = (ang.sin() * ms) as f32;
         }
+    }
+}
+
+/// Fill rows `first_pos .. first_pos + rows` of the table into `cos_out` / `sin_out`
+/// (`rows * n_rot / 2` entries each, row-major like `cos_tab[p * half + i]`).
+///
+/// Row `p` depends only on `(n_rot, sc, p)`, so a table of any length is a prefix of any longer one.
+/// `RopeScalingType::None` takes the Original's unscaled loop verbatim (no mscale multiply).
+pub fn fill_rope_table(
+    n_rot: usize,
+    sc: &RopeScaling,
+    first_pos: usize,
+    cos_out: &mut [f32],
+    sin_out: &mut [f32],
+) -> Result<(), RopeTableError> {
+    check_n_rot(n_rot)?;
+    sc.validate()?;
+    let half = n_rot / 2;
+    let rows = fill_rows(half, first_pos, cos_out.len(), sin_out.len())?;
+    // inv[i] depends only on i: hoisting the pow out of the position loop yields the same value per entry.
+    let n_rot_f = n_rot as f64;
+    let inv: Vec<f64> = (0..half).map(|i| sc.freq_base.powf(-2.0 * (i as f64) / n_rot_f)).collect();
+    let span = RowSpan { half, first_pos, rows };
+    if sc.kind == RopeScalingType::None {
+        fill_unscaled(&inv, span, cos_out, sin_out);
+    } else {
+        fill_scaled(sc, n_rot, &inv, span, cos_out, sin_out);
     }
     Ok(())
 }
@@ -105,19 +133,13 @@ impl fmt::Display for RopeKnobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotFinite => f.write_str("a rope scaling knob is not a finite number"),
-            Self::ScaleBelowOne => {
-                f.write_str("--rope-scale must be >= 1 (it extends the context, not shrinks it)")
-            }
-            Self::FreqBase => {
-                f.write_str("--rope-freq-base must be a base above 1 (0 = the model's)")
-            }
-            Self::Knob => f.write_str(
-                "invalid rope scaling knob (--yarn-ext-factor < 0 = auto, --yarn-orig-ctx 0 = default, the rest positive)",
-            ),
-            Self::ModelType(t) => write!(
-                f,
-                "model file carries rope.scaling.type '{t}' - none, linear or yarn only"
-            ),
+            Self::ScaleBelowOne => f.write_str("--rope-scale must be >= 1 (it extends the context, not shrinks it)"),
+            Self::FreqBase => f.write_str("--rope-freq-base must be a base above 1 (0 = the model's)"),
+            Self::Knob => f.write_str(concat!(
+                "invalid rope scaling knob (--yarn-ext-factor < 0 = auto, ",
+                "--yarn-orig-ctx 0 = default, the rest positive)",
+            )),
+            Self::ModelType(t) => write!(f, "model file carries rope.scaling.type '{t}' - none, linear or yarn only"),
             Self::Invalid(e) => write!(f, "invalid rope scaling configuration: {e}"),
         }
     }
@@ -125,9 +147,8 @@ impl fmt::Display for RopeKnobError {
 
 impl std::error::Error for RopeKnobError {}
 
-/// Port of the `generate.cpp` rope resolution: range checks, then precedence flag > model file > defaults,
-/// the `none` reset, and the whole-config validity rule.
-pub fn resolve_rope_scaling(knobs: &RopeKnobs, model: &ModelRopeKeys) -> Result<ResolvedRope, RopeKnobError> {
+/// The range checks of the `generate.cpp` rope resolution.
+fn check_knobs(knobs: &RopeKnobs) -> Result<(), RopeKnobError> {
     let all = [
         knobs.rope_scale,
         knobs.rope_freq_base,
@@ -147,40 +168,49 @@ pub fn resolve_rope_scaling(knobs: &RopeKnobs, model: &ModelRopeKeys) -> Result<
     if knobs.rope_freq_base != 0.0 && knobs.rope_freq_base <= 1.0 {
         return Err(RopeKnobError::FreqBase);
     }
-    if knobs.rope_freq_scale < 0.0
+    if knob_out_of_range(knobs) {
+        return Err(RopeKnobError::Knob);
+    }
+    Ok(())
+}
+
+fn knob_out_of_range(knobs: &RopeKnobs) -> bool {
+    knobs.rope_freq_scale < 0.0
         || knobs.yarn_orig_ctx < 0.0
         || knobs.yarn_ext_factor < -1.0
         || knobs.yarn_attn_factor <= 0.0
         || knobs.yarn_beta_fast <= 0.0
         || knobs.yarn_beta_slow <= 0.0
-    {
-        return Err(RopeKnobError::Knob);
-    }
+}
 
-    let mut cfg = RopeScaling::default();
+/// The flag's kind, else the model file's; `None` leaves the default.
+fn resolve_kind(knobs: &RopeKnobs, model: &ModelRopeKeys) -> Result<Option<RopeScalingType>, RopeKnobError> {
     if let Some(kind) = knobs.scaling {
+        return Ok(Some(kind));
+    }
+    match model.scaling_type.as_deref().filter(|t| !t.is_empty()) {
+        Some(t) => RopeScalingType::parse(t).map(Some).ok_or_else(|| RopeKnobError::ModelType(t.to_owned())),
+        None => Ok(None),
+    }
+}
+
+/// Precedence flag > model file > the current value.
+fn pick(flag: Option<f64>, model: Option<f64>, current: f64) -> f64 {
+    flag.or(model).unwrap_or(current)
+}
+
+/// The configuration the knobs and the model file give before the `none` reset and the validity rule.
+fn layered_config(knobs: &RopeKnobs, model: &ModelRopeKeys) -> Result<RopeScaling, RopeKnobError> {
+    let mut cfg = RopeScaling::default();
+    if let Some(kind) = resolve_kind(knobs, model)? {
         cfg.kind = kind;
-    } else if let Some(t) = model.scaling_type.as_deref().filter(|t| !t.is_empty()) {
-        match RopeScalingType::parse(t) {
-            Some(kind) => cfg.kind = kind,
-            None => return Err(RopeKnobError::ModelType(t.to_owned())),
-        }
     }
-    if knobs.rope_scale > 0.0 {
-        cfg.factor = knobs.rope_scale;
-    } else if model.factor > 1.0 {
-        cfg.factor = model.factor;
-    }
-    if knobs.rope_freq_base > 0.0 {
-        cfg.freq_base = knobs.rope_freq_base;
-    } else if model.freq_base > 1.0 {
-        cfg.freq_base = model.freq_base;
-    }
-    if knobs.yarn_orig_ctx > 0.0 {
-        cfg.orig_ctx = knobs.yarn_orig_ctx;
-    } else if model.orig_ctx >= 1.0 {
-        cfg.orig_ctx = model.orig_ctx;
-    }
+    let flag_factor = (knobs.rope_scale > 0.0).then_some(knobs.rope_scale);
+    cfg.factor = pick(flag_factor, (model.factor > 1.0).then_some(model.factor), cfg.factor);
+    let flag_base = (knobs.rope_freq_base > 0.0).then_some(knobs.rope_freq_base);
+    cfg.freq_base = pick(flag_base, (model.freq_base > 1.0).then_some(model.freq_base), cfg.freq_base);
+    let flag_orig = (knobs.yarn_orig_ctx > 0.0).then_some(knobs.yarn_orig_ctx);
+    cfg.orig_ctx = pick(flag_orig, (model.orig_ctx >= 1.0).then_some(model.orig_ctx), cfg.orig_ctx);
     cfg.freq_scale_in = knobs.rope_freq_scale;
     cfg.ext_factor = if knobs.yarn_ext_factor >= 0.0 {
         knobs.yarn_ext_factor
@@ -192,7 +222,14 @@ pub fn resolve_rope_scaling(knobs: &RopeKnobs, model: &ModelRopeKeys) -> Result<
     cfg.attn_factor = knobs.yarn_attn_factor;
     cfg.beta_fast = knobs.yarn_beta_fast;
     cfg.beta_slow = knobs.yarn_beta_slow;
+    Ok(cfg)
+}
 
+/// Port of the `generate.cpp` rope resolution: range checks, then precedence flag > model file > defaults,
+/// the `none` reset, and the whole-config validity rule.
+pub fn resolve_rope_scaling(knobs: &RopeKnobs, model: &ModelRopeKeys) -> Result<ResolvedRope, RopeKnobError> {
+    check_knobs(knobs)?;
+    let mut cfg = layered_config(knobs, model)?;
     let mut inert = false;
     if cfg.kind == RopeScalingType::None {
         inert = knobs.rope_scale > 1.0

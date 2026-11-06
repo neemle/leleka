@@ -189,7 +189,8 @@ fn check_tables(c: &Value, sc: &RopeScaling, n_rot: usize) {
             assert_eq!(gs, ws, "{name}: sin table hash over {n} rows");
         } else if (gc, gs) != (wc, ws) {
             eprintln!(
-                "note: {name}: table hash over {n} rows differs from the macOS fixture (non-macOS libm); sample rows are within tolerance"
+                "note: {name}: table hash over {n} rows differs from the macOS fixture (non-macOS libm); \
+                 sample rows are within tolerance"
             );
         }
     }

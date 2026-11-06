@@ -1,7 +1,13 @@
-//! Moved out of the parent module by STRA-338: fn plan_with_per_token, fn cli_pool, impl Plan, fn engine_resident_estimate.
+//! Moved out of the parent module by STRA-338: fn plan_with_per_token, fn cli_pool, impl Plan, fn
+//! engine_resident_estimate.
 
 #[allow(unused_imports)]
 use super::*;
+
+/// The refusal when the KV and fixed bytes of `max_context` exceed the VRAM pool.
+fn over_pool(max_context: u64, need: u64, pool: u64) -> R<Plan> {
+    does_not_close(format!("max-context {max_context} needs {need} B of the {pool} B VRAM pool; reduce --max-context"))
+}
 
 pub(super) fn plan_with_per_token(max_context: u64, per_token: u64, c: &Costs, pool: u64) -> R<Plan> {
     if c.expert_blob == 0 {
@@ -12,9 +18,7 @@ pub(super) fn plan_with_per_token(max_context: u64, per_token: u64, c: &Costs, p
     let fixed = add(add(add(dram_experts, c.mtp_bytes)?, c.workspace_bytes)?, c.state_bytes)?;
     let need = add(kv_bytes, fixed)?;
     if need > pool {
-        return does_not_close(format!(
-            "max-context {max_context} needs {need} B of the {pool} B VRAM pool; reduce --max-context"
-        ));
+        return over_pool(max_context, need, pool);
     }
     let cache_bytes = pool - need;
     let cache_slots = cache_bytes / c.expert_blob;
@@ -69,6 +73,35 @@ impl Plan {
     }
 }
 
+/// Bytes of the fp32 indexer key store of one layer of one slot.
+fn indexer_layer_bytes(g: &Geometry, ctx_per_slot: u64) -> R<u64> {
+    let key = g.indexer_key_dim;
+    let pooled_rows = ctx_per_slot / g.qsa_block + 2;
+    let head = mul(mul(g.qsa_block - 1, key)?, 4)?;
+    let current = mul(key, 4)?;
+    let pooled = mul(mul(pooled_rows, key)?, 4)?;
+    add(add(head, current)?, pooled)
+}
+
+/// Bytes of the rope cos/sin table of one slot (0 when the stock model needs none).
+fn rope_slot_bytes(ctx_per_slot: u64, rope_n_rot: Option<u64>) -> R<u64> {
+    match rope_n_rot {
+        Some(n) => mul(mul(ctx_per_slot, n / 2)?, 8),
+        None => Ok(0),
+    }
+}
+
+/// Per slot: `[KV pools, page tables, indexer stores, rope table]`.
+fn per_slot_bytes(g: &Geometry, fmt: KvFormat, ctx_per_slot: u64, rope_n_rot: Option<u64>) -> R<[u64; 4]> {
+    let s = KvShapes::from_geometry(g);
+    let pages = ctx_per_slot.div_ceil(s.page_size);
+    let layers = g.n_qsa_layers;
+    let kv_layer = kv_pool_bytes(&s, pages, fmt)?;
+    let idx_layer = indexer_layer_bytes(g, ctx_per_slot)?;
+    let rope = rope_slot_bytes(ctx_per_slot, rope_n_rot)?;
+    Ok([mul(layers, kv_layer)?, mul(layers, mul(pages, 4)?)?, mul(layers, idx_layer)?, rope])
+}
+
 /// `slots` independent sequence states of `ctx_per_slot` cells each; one rope table per state when
 /// `rope_table_per_slot` is `Some(n_rot)` (the table is shared across layers by `share_rope`).
 pub fn engine_resident_estimate(
@@ -79,26 +112,9 @@ pub fn engine_resident_estimate(
     rope_n_rot: Option<u64>,
 ) -> R<EngineResidentEstimate> {
     g.validate()?;
-    let s = KvShapes::from_geometry(g);
-    let pages = ctx_per_slot.div_ceil(s.page_size);
-    let layers = g.n_qsa_layers;
-    let kv_layer = kv_pool_bytes(&s, pages, fmt)?;
-    let pooled_rows = ctx_per_slot / g.qsa_block + 2;
-    let idx_layer = add(
-        add(mul(mul(g.qsa_block - 1, g.indexer_key_dim)?, 4)?, mul(g.indexer_key_dim, 4)?)?,
-        mul(mul(pooled_rows, g.indexer_key_dim)?, 4)?,
-    )?;
-    let per_slot_kv = mul(layers, kv_layer)?;
-    let per_slot_pt = mul(layers, mul(pages, 4)?)?;
-    let per_slot_idx = mul(layers, idx_layer)?;
-    let per_slot_rope = match rope_n_rot {
-        Some(n) => mul(mul(ctx_per_slot, n / 2)?, 8)?,
-        None => 0,
-    };
-    let kv_pools = mul(slots, per_slot_kv)?;
-    let page_tables = mul(slots, per_slot_pt)?;
-    let indexer_stores = mul(slots, per_slot_idx)?;
-    let rope_tables = mul(slots, per_slot_rope)?;
+    let per_slot = per_slot_bytes(g, fmt, ctx_per_slot, rope_n_rot)?;
+    let [kv_pools, page_tables, indexer_stores, rope_tables] =
+        [mul(slots, per_slot[0])?, mul(slots, per_slot[1])?, mul(slots, per_slot[2])?, mul(slots, per_slot[3])?];
     let total = add(add(add(kv_pools, page_tables)?, indexer_stores)?, rope_tables)?;
     Ok(EngineResidentEstimate { kv_pools, page_tables, indexer_stores, rope_tables, total })
 }

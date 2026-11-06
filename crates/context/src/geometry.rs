@@ -44,7 +44,8 @@ impl fmt::Display for GeometryError {
             }
             Self::Resident(n) => write!(
                 f,
-                "a resident KV window of {n} cells is not servable: it must give at least {RESOLVE_BLOCK} pages and at                  most {MAX_CELLS} cells (0 keeps the whole context resident)"
+                "a resident KV window of {n} cells is not servable: it must give at least {RESOLVE_BLOCK} \
+                 pages and at                  most {MAX_CELLS} cells (0 keeps the whole context resident)"
             ),
             Self::Overflow => f.write_str("geometry arithmetic overflowed"),
         }
@@ -218,7 +219,10 @@ impl fmt::Display for KvStreamFootprint {
         let gib = |b: usize| b as f64 / (1u64 << 30) as f64;
         write!(
             f,
-            "kv int8 context={} resident={} cells ({} pages/layer) vram={:.3} GiB (+{:.3} GiB prompt stage) pinned-host={:.3} GiB",
+            concat!(
+                "kv int8 context={} resident={} cells ({} pages/layer) vram={:.3} GiB ",
+                "(+{:.3} GiB prompt stage) pinned-host={:.3} GiB"
+            ),
             self.cells,
             self.resident_pages * PAGE_CELLS,
             self.resident_pages,

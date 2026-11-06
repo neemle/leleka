@@ -13,11 +13,6 @@
     "complexity": 2,
     "fn_lines": 3
    },
-   "leleka-context": {
-    "fn_lines": 6,
-    "complexity": 6,
-    "width": 9
-   },
    "leleka-cpu-kernels": {
     "fn_lines": 1
    },
@@ -48,9 +43,6 @@
     "fn_lines": 44,
     "complexity": 38,
     "width": 56
-   },
-   "leleka-engine-fake": {
-    "width": 1
    },
    "leleka-engine-qwen35-cuda": {
     "fn_lines": 606,
@@ -159,12 +151,6 @@
     "complexity": 1,
     "width": 2
    },
-   "leleka-obs": {
-    "fn_lines": 5,
-    "complexity": 4,
-    "width": 7,
-    "nesting": 1
-   },
    "leleka-offline-tools": {
     "fn_lines": 8,
     "complexity": 5,
@@ -230,8 +216,7 @@
    },
    "leleka-context": {
     "fn_lines": 5,
-    "complexity": 1,
-    "width": 2
+    "complexity": 1
    },
    "leleka-cpu-kernels": {
     "fn_lines": 8,
