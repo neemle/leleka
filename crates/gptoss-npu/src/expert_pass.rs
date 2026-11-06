@@ -103,21 +103,37 @@ impl NpuPrefill {
         let specs = gate_up_specs(&layout, layer, &plan.chunks, (&at.gate, &at.up), (e, ff));
         self.timings.part(5, t0.elapsed());
         let shifts = self.timed_products(&specs)?;
-
         let t2 = Instant::now();
         let act = self.activation(dispatch, view, &plan, (&at.gate, &at.up), &shifts, ff)?;
-        let halves = halves_of(dispatch, &act, self.quantize_activations);
-        self.client.put_at(layout.expert[3].offset, &halves).map_err(fail)?;
+        self.put_activations(dispatch, &act)?;
         let down_specs = down_specs(&layout, layer, &plan.chunks, &at.down, (e, ff));
         self.timings.part(6, t2.elapsed());
         let down_shifts = self.timed_products(&down_specs)?;
-
         let t4 = Instant::now();
-        let down_refs: Vec<_> = down_shifts.iter().collect();
-        let down = self.read_results(&plan.chunks, &at.down, e, &down_refs)?;
+        let down = self.read_down(&plan.chunks, &at.down, &down_shifts, e)?;
         let moe = combine_down(&plan, view, &down, m, e);
         self.timings.part(7, t4.elapsed());
         Ok(moe)
+    }
+
+    /// The activations as half precision rows for the down products, into the shared region.
+    fn put_activations(&mut self, dispatch: &Dispatch, act: &[f32]) -> Result<(), ModelError> {
+        let halves = halves_of(dispatch, act, self.quantize_activations);
+        self.client
+            .put_at(self.client.layout.expert[3].offset, &halves)
+            .map_err(fail)
+    }
+
+    /// The down products' results, with their scale shifts divided out.
+    fn read_down(
+        &self,
+        chunks: &[Chunk],
+        offsets: &[usize],
+        shifts: &[Option<Vec<u8>>],
+        e: usize,
+    ) -> Result<Vec<f32>, ModelError> {
+        let refs: Vec<_> = shifts.iter().collect();
+        self.read_results(chunks, offsets, e, &refs)
     }
 
     /// Gather the half precision rows of every entry's token into the shared region.

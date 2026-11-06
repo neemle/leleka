@@ -56,10 +56,7 @@ impl NpuPrefill {
         all_hidden: bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let started = Instant::now();
-        self.timings = Timings {
-            tokens: tokens.len(),
-            ..Timings::default()
-        };
+        self.timings = Timings::starting(tokens.len());
         let c = &model.config;
         let (e, n) = (c.n_embd, tokens.len());
         self.check_request(c, cache.capacity(), n, pos0)?;
