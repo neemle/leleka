@@ -42,8 +42,7 @@ fn push_json_char(c: char, ensure_ascii: bool, out: &mut String) {
 
 pub(super) fn write_json(value: &Value, sort_keys: bool, ensure_ascii: bool, out: &mut String) -> Result<(), Error> {
     match value.kind() {
-        ValueKind::None => out.push_str("null"),
-        ValueKind::Bool => out.push_str(if value.is_true() { "true" } else { "false" }),
+        ValueKind::None | ValueKind::Bool => out.push_str(json_literal(value)),
         ValueKind::Number => write_number(value, out)?,
         ValueKind::String => json_string(value.as_str().unwrap_or_default(), ensure_ascii, out),
         ValueKind::Seq | ValueKind::Iterable => write_array(value, sort_keys, ensure_ascii, out)?,
@@ -56,6 +55,15 @@ pub(super) fn write_json(value: &Value, sort_keys: bool, ensure_ascii: bool, out
         }
     }
     Ok(())
+}
+
+/// `null`, `true` or `false`.
+fn json_literal(value: &Value) -> &'static str {
+    match value.kind() {
+        ValueKind::None => "null",
+        _ if value.is_true() => "true",
+        _ => "false",
+    }
 }
 
 fn write_number(value: &Value, out: &mut String) -> Result<(), Error> {
@@ -143,12 +151,7 @@ pub(super) fn content_text(content: Option<&Json>) -> Result<String, String> {
             let mut text = String::new();
             for part in parts {
                 let Json::Object(_) = part else { continue };
-                let text_part = match part.get("type") {
-                    None | Some(Json::Null) => true,
-                    Some(Json::String(kind)) => kind == "text" || kind == "input_text",
-                    Some(_) => false,
-                };
-                if !text_part {
+                if !is_text_part(part) {
                     continue;
                 }
                 match part.get("text") {
@@ -162,6 +165,15 @@ pub(super) fn content_text(content: Option<&Json>) -> Result<String, String> {
             Ok(text)
         }
         Some(_) => Err("TypeError: object is not iterable".into()),
+    }
+}
+
+/// A part of type `text`, `input_text` or no type.
+fn is_text_part(part: &Json) -> bool {
+    match part.get("type") {
+        None | Some(Json::Null) => true,
+        Some(Json::String(kind)) => kind == "text" || kind == "input_text",
+        Some(_) => false,
     }
 }
 

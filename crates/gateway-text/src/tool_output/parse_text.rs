@@ -13,10 +13,7 @@ pub(super) fn parse_text(
     let mut notes = Notes::default();
     while let Some((start, is_bare)) = next_opener(text, &code, tools, options) {
         let raw = &text[..start];
-        let prefix = raw.trim_end_matches('\n');
-        if !prefix.is_empty() {
-            segments.push(Segment::Text(prefix.to_owned()));
-        }
+        push_text_before_call(&mut segments, raw);
         if options.recovery {
             code.feed(raw);
         }
@@ -33,6 +30,14 @@ pub(super) fn parse_text(
         segments.push(Segment::Text(text.to_owned()));
     }
     Ok(Parsed { segments, notes })
+}
+
+/// The text before a call, without the newlines that separate it from the call, is a text segment.
+fn push_text_before_call(segments: &mut Vec<Segment>, raw: &str) {
+    let prefix = raw.trim_end_matches('\n');
+    if !prefix.is_empty() {
+        segments.push(Segment::Text(prefix.to_owned()));
+    }
 }
 
 /// Where the next call opens in `text` and whether it is a bare function (else a `<tool_call>` wrapper).
@@ -176,10 +181,7 @@ pub(super) fn json_call(text: &str, tools: &[Value]) -> Option<(Segment, usize)>
         object = unfence(fenced)?;
     }
     let value: Value = serde_json::from_str(object).ok()?;
-    let name = value.get("name")?.as_str()?;
-    if !is_declared(name, tools) {
-        return None;
-    }
+    let name = declared_name(&value, tools)?;
     let arguments = json_call_arguments(&value)?;
     arguments.is_object().then(|| {
         (
@@ -190,6 +192,12 @@ pub(super) fn json_call(text: &str, tools: &[Value]) -> Option<(Segment, usize)>
             end + "</tool_call>".len(),
         )
     })
+}
+
+/// `name` of a JSON call, when it names a declared tool.
+fn declared_name<'v>(value: &'v Value, tools: &[Value]) -> Option<&'v str> {
+    let name = value.get("name")?.as_str()?;
+    is_declared(name, tools).then_some(name)
 }
 
 /// The JSON inside a Markdown fence whose opening backticks are already stripped (`json` tag optional).

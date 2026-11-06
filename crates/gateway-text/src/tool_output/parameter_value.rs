@@ -267,11 +267,16 @@ impl Lenient {
                 Some(_) => {}
             }
             items.push(self.value(depth)?);
-            match self.peek() {
-                Some(',' | ']') => {}
-                None if self.lossy => {}
-                _ => return Err(()),
-            }
+            self.item_end()?;
+        }
+    }
+
+    /// After an array item comes a comma or the closing bracket (or the end of the text, in `lossy` mode).
+    fn item_end(&mut self) -> Result<(), ()> {
+        match self.peek() {
+            Some(',' | ']') => Ok(()),
+            None if self.lossy => Ok(()),
+            _ => Err(()),
         }
     }
 }

@@ -28,6 +28,21 @@ pub(super) fn parse_call(
     if name.is_empty() {
         return Err("tool call function name is empty".to_owned());
     }
+    let (tool, patch_shell) = resolve_tool(tools, name)?;
+    let mut scan = CallScan::new(text, tools, options, (closes_call, bare), offset);
+    while scan.step(tool)? {}
+    notes.absorb(&scan.found);
+    let (offset, more) = (scan.offset, scan.more);
+    if let Some(shell) = &patch_shell {
+        let (name, arguments) = shell.rewrite(&scan.arguments);
+        return Ok((Segment::Call { name, arguments }, offset, more));
+    }
+    let arguments = Value::Object(scan.arguments);
+    Ok((Segment::Call { name: name.to_owned(), arguments }, offset, more))
+}
+
+/// The declared tool called `name`, or the shell tool that runs an undeclared `apply_patch`.
+fn resolve_tool<'t>(tools: &'t [Value], name: &str) -> Result<(Option<&'t Value>, Option<PatchShell>), String> {
     let tool = find_tool(tools, name);
     // The model sometimes calls `apply_patch` as a function although the agent declared none (Codex runs patches as
     // `apply_patch <<'PATCH'` through its shell tool): run it that way instead of failing the stream, which the agent
@@ -42,16 +57,7 @@ pub(super) fn parse_call(
         // take that for the end of its turn). The client sees a failed response and retries.
         return Err(format!("undeclared function in tool call: {name}"));
     }
-    let mut scan = CallScan::new(text, tools, options, (closes_call, bare), offset);
-    while scan.step(tool)? {}
-    notes.absorb(&scan.found);
-    let (offset, more) = (scan.offset, scan.more);
-    if let Some(shell) = &patch_shell {
-        let (name, arguments) = shell.rewrite(&scan.arguments);
-        return Ok((Segment::Call { name, arguments }, offset, more));
-    }
-    let arguments = Value::Object(scan.arguments);
-    Ok((Segment::Call { name: name.to_owned(), arguments }, offset, more))
+    Ok((tool, patch_shell))
 }
 
 /// The declared tool called `name`.
