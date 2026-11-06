@@ -3,6 +3,21 @@
 #[allow(unused_imports)]
 use super::*;
 
+impl AttentionParams {
+    /// The kernel's uniform block for `shape`.
+    fn of(shape: &AttentionShape) -> Self {
+        Self {
+            m: shape.m as u32,
+            pos0: shape.pos0 as u32,
+            window: shape.window as u32,
+            kw: shape.kv_width as u32,
+            qw: shape.q_width as u32,
+            scale: shape.scale,
+            pad: [0; 2],
+        }
+    }
+}
+
 /// Whether the attention geometry is one the kernel supports: head dimension 64, 8 query heads per KV head.
 fn attention_geometry_ok(shape: &AttentionShape) -> bool {
     let AttentionShape {
@@ -105,28 +120,11 @@ impl Recorder<'_> {
         sinks: &Buf,
         out: &Buf,
     ) -> Result<(), GpuError> {
-        let AttentionShape {
-            m,
-            pos0,
-            window,
-            kv_width,
-            q_width,
-            scale,
-        } = shape;
-        let kv_heads = kv_width / 64;
         check_attention(shape, (queries, keys, values), (sinks, out))?;
         let gpu = self.gpu;
         self.run_simple(
             &gpu.attention,
-            &AttentionParams {
-                m: m as u32,
-                pos0: pos0 as u32,
-                window: window as u32,
-                kw: kv_width as u32,
-                qw: q_width as u32,
-                scale,
-                pad: [0; 2],
-            },
+            &AttentionParams::of(&shape),
             &[
                 &queries.buffer,
                 &keys.buffer,
@@ -134,7 +132,7 @@ impl Recorder<'_> {
                 &sinks.buffer,
                 &out.buffer,
             ],
-            (kv_heads as u32, m as u32, 1),
+            ((shape.kv_width / 64) as u32, shape.m as u32, 1),
         );
         Ok(())
     }

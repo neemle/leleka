@@ -46,6 +46,26 @@ pub(super) const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
     .union(wgpu::BufferUsages::COPY_SRC)
     .union(wgpu::BufferUsages::COPY_DST);
 
+/// Experiment hook: `LELEKA_IGPU_MOE_TILE=TMxTN` sets the expert kernel's tile, else it is `tm` x `tn`.
+fn moe_tile_from_env(tm: u32, tn: u32) -> (u32, u32) {
+    std::env::var("LELEKA_IGPU_MOE_TILE")
+        .ok()
+        .and_then(|s| {
+            let (a, b) = s.split_once('x')?;
+            Some((a.parse().ok()?, b.parse().ok()?))
+        })
+        .unwrap_or((tm, tn))
+}
+
+/// The stand-in binding for a product without bias.
+fn no_bias_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("no bias"),
+        contents: &[0u8; 16],
+        usage: wgpu::BufferUsages::STORAGE,
+    })
+}
+
 /// The high-performance adapter (never a software one) and a device with its limits.
 fn open_device() -> Result<(wgpu::Device, wgpu::Queue, wgpu::AdapterInfo), GpuError> {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
@@ -97,28 +117,15 @@ impl Gpu {
         if !(1..=8).contains(&tm) || !(1..=8).contains(&tn) {
             return Err(GpuError::Shape(format!("tile {tm}x{tn} is outside 1..=8")));
         }
-        // experiment hook: LELEKA_IGPU_MOE_TILE=TMxTN
-        let moe_tile = std::env::var("LELEKA_IGPU_MOE_TILE")
-            .ok()
-            .and_then(|s| {
-                let (a, b) = s.split_once('x')?;
-                Some((a.parse().ok()?, b.parse().ok()?))
-            })
-            .unwrap_or((tm, tn));
+        let moe_tile = moe_tile_from_env(tm, tn);
+        let moe_gemm = shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true);
         let (device, queue, info) = open_device()?;
         let pipeline = |label: &str, source: String| compute_pipeline(&device, label, source);
-        let no_bias = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("no bias"),
-            contents: &[0u8; 16],
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+        let no_bias = no_bias_buffer(&device);
         Ok(Self {
             gemm_q8: pipeline("gemm q8_0", shaders::gemm(WeightKind::Q8_0, tm, tn, false)),
             gemm_mxfp4: pipeline("gemm mxfp4", shaders::gemm(WeightKind::Mxfp4, tm, tn, false)),
-            gemm_moe: pipeline(
-                "gemm moe mxfp4",
-                shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true),
-            ),
+            gemm_moe: pipeline("gemm moe mxfp4", moe_gemm),
             quantize: pipeline("quantize", shaders::with_helpers(shaders::QUANTIZE)),
             swiglu_quant: pipeline("swiglu quant", shaders::with_helpers(shaders::SWIGLU_QUANT)),
             router: pipeline("router", shaders::ROUTER.to_owned()),
