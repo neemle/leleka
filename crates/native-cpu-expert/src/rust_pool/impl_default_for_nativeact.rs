@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_NativeAct, impl Default_for_Scratch, impl Default_for_Job, impl Default_for_SingleSplit, impl Sync_for_Shared, impl Send_for_Shared ....
+//! Moved out of the parent module by STRA-338: the Default impls of the pool cells, Sync/Send of Shared, helpers.
 
 #[allow(unused_imports)]
 use super::*;
@@ -41,7 +41,8 @@ impl Default for SingleSplit {
 // panicking worker never reaches `done`, so the host aborts after 60 s instead of returning to the caller.
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
-/// `!any(|v| !v.is_finite())` as a branch-free exponent fold that vectorizes (`LELEKA_Q8K=legacy` keeps the element-wise scan).
+/// `!any(|v| !v.is_finite())` as a branch-free exponent fold that vectorizes (`LELEKA_Q8K=legacy` keeps the
+/// element-wise scan).
 pub(super) fn all_finite(v: &[f32]) -> bool {
     if !super::super::rust_quant::q8k_fast() {
         return !v.iter().any(|x| !x.is_finite());

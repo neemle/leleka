@@ -76,8 +76,9 @@ struct Shared {
     _single_split: Vec<SingleSplit>,
 }
 /// `LELEKA_POOL_TIMING=1`: wall time of the host's stages of `compute_borrowed`, summed over calls until taken (ms):
-/// 0 pre (validation, token quantization, job table), 1-5 gate/up phase (park wait before, publish, host drain, wait done, park wait after),
-/// 6 host requantization, 7-11 down phase (same five), 12 post (output check). Off: no clock is read.
+/// 0 pre (validation, token quantization, job table), 1-5 gate/up phase (park wait before, publish, host drain, wait
+/// done, park wait after), 6 host requantization, 7-11 down phase (same five), 12 post (output check). Off: no clock is
+/// read.
 pub const TIMING_STAGES: usize = 13;
 pub(super) struct NativePool {
     shared: Arc<Shared>,
@@ -90,8 +91,10 @@ mod impl_default_for_nativeact;
 use impl_default_for_nativeact::all_finite;
 #[allow(unused_imports)]
 use impl_default_for_nativeact::allocated;
+mod execute_rows;
 mod impl_shared;
 #[allow(unused_imports)]
 use impl_shared::tasks_per_thread;
+mod borrowed_group;
 mod impl_nativepool;
 mod impl_nativepool_2;

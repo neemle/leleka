@@ -109,6 +109,7 @@ pub struct ExpertPool {
     phase: [f64; 3],
 }
 
+mod execute_rows;
 mod impl_default_for_job;
 #[allow(unused_imports)]
 use impl_default_for_job::alloc_with;
