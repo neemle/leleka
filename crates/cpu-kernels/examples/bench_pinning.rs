@@ -99,15 +99,8 @@ fn report_threads(policies: &[Policy], samples: &[Vec<f64>]) {
     }
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let mib: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(768);
-    let repeats: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(11);
-    let cores = topology::cores();
-    if cores.is_empty() {
-        println!("no topology on this system; nothing to do");
-        return;
-    }
+/// The cores of the fastest efficiency class and the others; the split is printed.
+fn split_cores(cores: &[Core]) -> (Vec<&Core>, Vec<&Core>) {
     let max_class = cores.iter().map(|c| c.efficiency_class).max().unwrap();
     let fast: Vec<&Core> = cores.iter().filter(|c| c.efficiency_class == max_class).collect();
     let slow: Vec<&Core> = cores.iter().filter(|c| c.efficiency_class != max_class).collect();
@@ -118,6 +111,38 @@ fn main() {
         fast.iter().map(|c| c.logical_processors().len()).sum::<usize>(),
         slow.len()
     );
+    (fast, slow)
+}
+
+/// Every thread count: the policies interleaved in a rotating order inside each repeat, then the report.
+fn bench_thread_counts(weights: &[u8], data: (&[f32], &[i8]), policies: &[Policy], repeats: usize) {
+    for threads in [2usize, 4, 6, 8, 10, 12] {
+        let mut samples: Vec<Vec<f64>> = vec![Vec::new(); policies.len()];
+        for rep in 0..repeats {
+            for k in 0..policies.len() {
+                let idx = (k + rep) % policies.len();
+                let order = &policies[idx].1;
+                if order.as_ref().is_some_and(|o| o.len() < threads) {
+                    continue;
+                }
+                samples[idx].push(timed_pass(weights, data, threads, order));
+            }
+        }
+        println!("-- {threads} threads");
+        report_threads(policies, &samples);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mib: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(768);
+    let repeats: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(11);
+    let cores = topology::cores();
+    if cores.is_empty() {
+        println!("no topology on this system; nothing to do");
+        return;
+    }
+    let (fast, slow) = split_cores(&cores);
     let policies = placement_policies(&fast, &slow);
     let mut state = 0x1234_5678_9ABC_DEF0u64;
     let mut next = move || {
@@ -136,19 +161,5 @@ fn main() {
         "buffer {} MiB; {repeats} interleaved repeats; kernel q8r4 avx2",
         weights.len() >> 20
     );
-    for threads in [2usize, 4, 6, 8, 10, 12] {
-        let mut samples: Vec<Vec<f64>> = vec![Vec::new(); policies.len()];
-        for rep in 0..repeats {
-            for k in 0..policies.len() {
-                let idx = (k + rep) % policies.len();
-                let order = &policies[idx].1;
-                if order.as_ref().is_some_and(|o| o.len() < threads) {
-                    continue;
-                }
-                samples[idx].push(timed_pass(&weights, (&ys, &yq), threads, order));
-            }
-        }
-        println!("-- {threads} threads");
-        report_threads(&policies, &samples);
-    }
+    bench_thread_counts(&weights, (&ys, &yq), &policies, repeats);
 }
