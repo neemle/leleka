@@ -7,6 +7,8 @@ use super::super::step_layer_fns::{
 use super::*;
 
 impl QwenForward {
+    /// A forward without its output head can never publish, so it is refused before reading any row or running any
+    /// layer. The cache preparation above keeps its precedence; nothing has been staged yet.
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn step_core(
         binding: &ModelBinding,
@@ -24,14 +26,8 @@ impl QwenForward {
         let ctx = LayerCtx { binding, token, pos, dense: dense_cache };
         let predicted = session.transact_completion(token, pos, &binding.identity(), |txn| {
             let layer_bound = prepare_step_caches(binding, dense_cache, moe_cache.as_deref_mut(), txn)?;
-
-            // A forward without its output head can never publish, so refuse
-            // before reading any row or running any layer. Everything above
-            // keeps its precedence; nothing has been staged yet.
             let output = output.ok_or(Error::Unsupported(Stage::Output))?;
-
             stage_input_row(binding, token, pos, kar_cache, txn)?;
-
             let final_residual = run_layers(&ctx, txn, layer_bound, moe_cache.as_deref_mut())?;
             let predicted = finish_step(&ctx, txn, output, &final_residual, prefill_only)?;
             if capture_mtp {

@@ -23,11 +23,7 @@ impl MtpDecoder {
         if host_charge > 512 * 1024 * 1024 {
             return Err(Error::InputAllocation);
         }
-        let vocabulary = Dimension::new(248320)?;
-        let mut tokens = reserve(prompt.len())?;
-        for &token in prompt {
-            tokens.push(TokenId::new(u64::from(token), vocabulary)?);
-        }
+        let tokens = prompt_tokens(prompt)?;
         decoder.kv_prefill = Some(mtp::MtpKvPrefill::new(binding, target, &decoder.draft, &tokens)?);
         decoder.kv_prefill_host_charge = host_charge;
         Ok(decoder)
@@ -184,4 +180,13 @@ impl MtpDecoder {
             self.window_scalar(binding, source, target, output, kar_cache, cache, dense_cache, spec, cancelled)
         }
     }
+}
+
+fn prompt_tokens(prompt: &[u32]) -> Result<Vec<TokenId>> {
+    let vocabulary = Dimension::new(248320)?;
+    let mut tokens = reserve(prompt.len())?;
+    for &token in prompt {
+        tokens.push(TokenId::new(u64::from(token), vocabulary)?);
+    }
+    Ok(tokens)
 }

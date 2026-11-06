@@ -1,8 +1,11 @@
 //! Separate whole-expert resident GPU / owned native CPU miss producer.
 //! Only genuine completed rows reach the original ascending-slot combine.
 use super::*;
-use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
+#[path = "moe_group_adaptive/adaptive_wave_fn.rs"]
+mod adaptive_wave_fn;
+use crate::model_binding::qwen4exp_input::{MoeRoutedSourceScope, MoeWeightDescriptor};
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace, PreparedCpuMiss, runtime_error};
+use adaptive_wave_fn::AdaptiveWave;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project_adaptive_groups<'ctx>(
@@ -23,60 +26,19 @@ pub(super) fn project_adaptive_groups<'ctx>(
         cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
     }
     let (residents, misses) = split_resident_misses(binding, rows, groups, cache)?;
-    // Actual outer wave directories coexist with owned jobs until join.
+    let job_allowance = wave_job_allowance(residents.capacity(), misses.capacity())?;
+    let wave = AdaptiveWave { context, binding, rows, scope, origins, prepared };
+    wave.run(cache, down, cancelled, actual, &residents, &misses, job_allowance)
+}
+
+/// Actual outer wave directories coexist with owned jobs until join.
+fn wave_job_allowance(residents: usize, misses: usize) -> Result<usize> {
     let wave_metadata = residents
-        .capacity()
-        .checked_add(misses.capacity())
+        .checked_add(misses)
         .and_then(|n| n.checked_mul(std::mem::size_of::<&[Pair]>()))
         .and_then(|n| n.checked_add(std::mem::size_of::<[bool; 512]>()))
         .ok_or(Error::Overflow)?;
-    let job_allowance = (48usize * 1024 * 1024).checked_sub(wave_metadata).ok_or(Error::InputAllocation)?;
-    let mut gpu_done = false;
-    let cpu_owner = cache.cpu_miss_owner(binding)?;
-    let mut cpu = cpu_owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-    let mut offset = 0usize;
-    while offset < misses.len() {
-        let end = miss_batch_end(rows, &misses, offset)?;
-        let batch = &misses[offset..end];
-        offset = end;
-        if cancelled() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
-        let jobs = prepare_cpu_jobs(binding, rows, batch, &cpu, job_allowance)?;
-        // Model-lifetime stacks/native scratch were admitted before the pool.
-        // This request admits <=16 jobs and <=48MiB INCLUDING actual directory,
-        // preparation and start/join metadata/capacities. Callees measure their
-        // own retained capacities against this remaining allowance before send.
-        let pending = cpu.start(jobs, job_allowance).map_err(runtime_error)?;
-        let gpu_result = if gpu_done {
-            Ok(())
-        } else {
-            let done =
-                project_residents(context, binding, rows, &residents, cache, prepared, scope, origins, down, cancelled);
-            gpu_done = done.is_ok();
-            done
-        };
-        // Always drain actual CPU consumers, including GPU failure/cancellation.
-        // Preserve the primary GPU failure; no source allocation outlives join.
-        let completed = pending.join().map_err(runtime_error);
-        gpu_result?;
-        let completed = completed?;
-        if completed.len() != batch.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        for (values, pairs) in completed.into_iter().zip(batch) {
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            let keys = completed_keys(context, binding, rows, pairs, &values, cache, origins, down, actual)?;
-            upload_completed_rows(scope, binding, &keys, pairs, &values, origins, down)?;
-            drop(values.into_values());
-        }
-    }
-    if !gpu_done {
-        project_residents(context, binding, rows, &residents, cache, prepared, scope, origins, down, cancelled)?;
-    }
-    Ok(())
+    (48usize * 1024 * 1024).checked_sub(wave_metadata).ok_or(Error::InputAllocation)
 }
 
 /// Resident groups run on the GPU; misses are cut into row-ordered batches of at most eight pairs.
@@ -110,7 +72,7 @@ fn split_resident_misses<'g>(
 }
 
 /// End of the next CPU batch: at most 16 miss groups with distinct experts.
-fn miss_batch_end(rows: &[ChunkFfnRow], misses: &[&[Pair]], offset: usize) -> Result<usize> {
+pub(super) fn miss_batch_end(rows: &[ChunkFfnRow], misses: &[&[Pair]], offset: usize) -> Result<usize> {
     let mut end = offset;
     let mut seen = [false; 512];
     while end < misses.len() && end - offset < 16 {
@@ -154,7 +116,7 @@ fn project_residents<'ctx>(
 }
 
 /// Prepare the owned CPU jobs of one batch under the 48MiB wave allowance.
-fn prepare_cpu_jobs(
+pub(super) fn prepare_cpu_jobs(
     binding: &ModelBinding,
     rows: &[ChunkFfnRow],
     batch: &[&[Pair]],
@@ -189,28 +151,12 @@ fn prepare_cpu_job(
 ) -> Result<PreparedCpuMiss> {
     let first = pairs[0];
     let members = [(&rows[first.row].row().weights, first.slot)];
-    let mut inputs = Vec::new();
-    inputs.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-    for pair in pairs {
-        inputs.push(rows[pair.row].row().read.ready().mixed());
-    }
+    let inputs = row_inputs(rows, pairs)?;
     binding.with_moe_routed_source(&members, binding_error, |source| {
         // Final immutable native blob temporarily coexists with all
         // three actual source role Boxes and the owned row inputs.
-        let raw_bytes =
-            [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down].into_iter().try_fold(0usize, |n, role| {
-                n.checked_add(source.descriptor(0, role).map_err(binding_error)?.bytes).ok_or(Error::Overflow)
-            })?;
-        let preparation_peak = raw_bytes
-            .checked_mul(2)
-            .and_then(|n| inputs.len().checked_mul(N * 8).and_then(|rows| n.checked_add(rows)))
-            .and_then(|n| n.checked_add(prepared_bytes))
-            .and_then(|n| n.checked_add(preparation_metadata))
-            .and_then(|n| {
-                inputs.capacity().checked_mul(std::mem::size_of::<&[f32]>()).and_then(|refs| n.checked_add(refs))
-            })
-            .and_then(|n| n.checked_add(std::mem::size_of::<PreparedCpuMiss>()))
-            .ok_or(Error::Overflow)?;
+        let raw_bytes = source_raw_bytes(source)?;
+        let preparation_peak = preparation_peak(raw_bytes, &inputs, prepared_bytes, preparation_metadata)?;
         if preparation_peak > job_allowance {
             return Err(Error::InputAllocation);
         }
@@ -220,6 +166,45 @@ fn prepare_cpu_job(
         source.finish().map_err(binding_error)?;
         Ok(job)
     })
+}
+
+pub(super) fn source_keys(source: &MoeRoutedSourceScope<'_, '_>) -> Result<[MoeWeightDescriptor; 3]> {
+    Ok([
+        source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
+    ])
+}
+
+fn row_inputs<'r>(rows: &'r [ChunkFfnRow], pairs: &[Pair]) -> Result<Vec<&'r [f32]>> {
+    let mut inputs = Vec::new();
+    inputs.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
+    for pair in pairs {
+        inputs.push(rows[pair.row].row().read.ready().mixed());
+    }
+    Ok(inputs)
+}
+
+fn source_raw_bytes(source: &MoeRoutedSourceScope<'_, '_>) -> Result<usize> {
+    [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down].into_iter().try_fold(0usize, |n, role| {
+        n.checked_add(source.descriptor(0, role).map_err(binding_error)?.bytes).ok_or(Error::Overflow)
+    })
+}
+
+fn preparation_peak(
+    raw_bytes: usize,
+    inputs: &Vec<&[f32]>,
+    prepared_bytes: usize,
+    preparation_metadata: usize,
+) -> Result<usize> {
+    raw_bytes
+        .checked_mul(2)
+        .and_then(|n| inputs.len().checked_mul(N * 8).and_then(|rows| n.checked_add(rows)))
+        .and_then(|n| n.checked_add(prepared_bytes))
+        .and_then(|n| n.checked_add(preparation_metadata))
+        .and_then(|n| inputs.capacity().checked_mul(std::mem::size_of::<&[f32]>()).and_then(|refs| n.checked_add(refs)))
+        .and_then(|n| n.checked_add(std::mem::size_of::<PreparedCpuMiss>()))
+        .ok_or(Error::Overflow)
 }
 
 /// Validate one completed CPU batch member against its source descriptors and row origins.
@@ -238,11 +223,7 @@ fn completed_keys<'ctx>(
     let first = pairs[0];
     let members = [(&rows[first.row].row().weights, first.slot)];
     binding.with_moe_routed_source(&members, binding_error, |source| {
-        let keys = [
-            source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-            source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
-            source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
-        ];
+        let keys = source_keys(source)?;
         if !values.matches(binding, &keys) || values.values().len() != pairs.len() * N {
             return Err(Error::IdentityMismatch);
         }

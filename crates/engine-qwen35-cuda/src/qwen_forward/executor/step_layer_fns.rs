@@ -28,14 +28,24 @@ pub(super) fn prepare_step_caches(
         cache.validate(binding)?;
     }
     if let Some(cache) = moe_cache {
-        let context = txn.cuda_context()?;
-        if dense_cache.map(|dense| dense.gdn_four_borrow(binding, context)).transpose()?.unwrap_or(false) {
-            cache.reserve_mmq_transient(binding, context, super::super::gdn::FOUR_BORROW_BYTES)?;
-        } else {
-            cache.prepare_step(binding, txn.cuda_context()?)?;
-        }
+        reserve_moe_step(binding, dense_cache, cache, txn)?;
     }
     Ok(layer_bound)
+}
+
+fn reserve_moe_step(
+    binding: &ModelBinding,
+    dense_cache: Option<&DenseWeightCache<'_>>,
+    cache: &mut MoeWeightCache<'_>,
+    txn: &mut QwenStepTxn,
+) -> Result<()> {
+    let context = txn.cuda_context()?;
+    if dense_cache.map(|dense| dense.gdn_four_borrow(binding, context)).transpose()?.unwrap_or(false) {
+        cache.reserve_mmq_transient(binding, context, super::super::gdn::FOUR_BORROW_BYTES)?;
+    } else {
+        cache.prepare_step(binding, txn.cuda_context()?)?;
+    }
+    Ok(())
 }
 
 /// Consume and stage the input row (native or KAR provider).
