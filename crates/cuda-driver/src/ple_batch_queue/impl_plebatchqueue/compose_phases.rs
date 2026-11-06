@@ -48,6 +48,20 @@ impl BatchHost {
 }
 
 impl<'ctx> PleBatchQueue<'ctx> {
+    /// Checks the inputs and weights, builds the launch list and allocates the host staging.
+    pub(super) fn stage_batch(
+        &self,
+        workspace: &NativeBatchWorkspace<'_>,
+        weights: &PleClosedWeights<'_, '_>,
+        h: [BufferHandle; 15],
+        (embedding, streams, history): (&[f32], &[f32], &[f32]),
+    ) -> Result<(usize, Vec<Command>, BatchHost)> {
+        let rows = self.check_batch_inputs(workspace, h, (embedding, streams, history))?;
+        let plan = self.batch_plan(workspace, weights, h, rows)?;
+        let commands = self.batch_commands(&plan)?;
+        Ok((rows, commands, BatchHost::new(embedding, streams, history, rows)?))
+    }
+
     /// Rejects spans aliasing the workspace and sources of the wrong shape or with non-finite values; returns the rows.
     pub(super) fn check_batch_inputs(
         &self,
@@ -142,6 +156,61 @@ impl<'ctx> PleBatchQueue<'ctx> {
         // The private NON_BLOCKING vendor stream has no implicit default-stream
         // dependency: prove completion of real source uploads before enqueuing.
         api.synchronize()
+    }
+
+    pub(super) fn batch_modules(&self) -> Result<(&KernelModule, &KernelModule)> {
+        let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
+        let pack = self.pack_module.as_ref().ok_or(Error::ContextPoisoned)?;
+        Ok((module, pack))
+    }
+
+    /// Reads the status words back once the stream drained cleanly.
+    pub(super) fn read_batch_statuses(
+        &self,
+        operation: Result<()>,
+        sync: &Result<()>,
+        status: BufferHandle,
+        host: &mut BatchHost,
+    ) -> Result<()> {
+        if operation.is_ok() && sync.is_ok() {
+            return self.context.driver.api.copy_to(status, &mut host.statuses);
+        }
+        operation
+    }
+
+    /// Marks the queue failed on any error; an uncertain drain leaks every host buffer the device may still read.
+    pub(super) fn settle_batch(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'_>,
+        [operation, sync, all, pop]: [Result<()>; 4],
+        (commands, host, weights): (Vec<Command>, BatchHost, PleClosedWeights<'_, '_>),
+    ) -> Result<BatchHost> {
+        if operation.is_err() || sync.is_err() || all.is_err() || pop.is_err() {
+            self.failed = true;
+            workspace.mark_failed();
+        }
+        if sync.is_err() || all.is_err() || pop.is_err() {
+            std::mem::forget((commands, host, weights));
+            self.context.retain_driver();
+            return combine(combine(combine(operation, sync), all), pop)
+                .map(|()| unreachable!("uncertain PLE batch drain"));
+        }
+        combine(combine(combine(operation, sync), all), pop)?;
+        Ok(host)
+    }
+
+    /// Decodes the status words into the completion; a status above 1 fails the queue.
+    pub(super) fn finish_batch<'loan>(
+        &'loan mut self,
+        rows: usize,
+        mut host: BatchHost,
+    ) -> Result<PleBatchCompletion<'loan, 'ctx>> {
+        if !host.decode_flags() {
+            self.failed = true;
+            self.context.poisoned.set(true);
+            return Err(Error::InvalidDriverValue("PLE batch finite status"));
+        }
+        Ok(PleBatchCompletion { owner: self, rows, next: 0, flags: host.flags.into_boxed_slice() })
     }
 
     /// Launches every command in order; the first failure stops the rest.

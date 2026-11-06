@@ -58,6 +58,7 @@ enum Command {
 #[path = "routed_resident_queue_gpu.rs"]
 mod gpu;
 
+mod compose_phases;
 mod impl_drop_for_routedresidentqueue;
 mod impl_routedresidentcompletion;
 mod impl_routedresidentqueue;

@@ -42,49 +42,55 @@ impl<'ctx> Context<'ctx> {
             finite: None,
             failed: false,
         };
-        let operation = (|| {
-            owner.table = Some(self.allocate(TABLE)?);
-            owner.q8 = Some(self.allocate(Q8)?);
-            owner.status = Some(self.allocate(STATUS)?);
-            let guard = self.enter()?;
-            let load = (|| {
-                // Original modules are actor-owned/cached. Warm them before lazy fills.
-                for operation in [
-                    FixedOperation::GroupedIq3,
-                    FixedOperation::GroupedIq2,
-                    FixedOperation::GroupedIq3S,
-                    FixedOperation::GroupedIq3SNc4,
-                    FixedOperation::GroupedIq4Xs,
-                    FixedOperation::GroupedIq4XsNc4,
-                    FixedOperation::GroupedSwiglu,
-                    FixedOperation::CommonQuantize,
-                    FixedOperation::GroupedDownIq4,
-                    FixedOperation::GroupedDownQ2,
-                ] {
-                    self.fixed_kernel(operation)?;
-                }
-                let module = self.driver.api.load_mmq_resident()?;
-                owner.module = Some(module);
-                owner.finite = Some([
-                    self.driver.api.mmq_resident_function(module, 0)?,
-                    self.driver.api.mmq_resident_function(module, 1)?,
-                ]);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                self.poisoned.set(true);
-            }
-            combine(load, pop)?;
-            owner.handles()?;
-            if self.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        match operation {
+        match owner.init_resources() {
             Ok(()) => Ok(owner),
             Err(primary) => combine(Err(primary), owner.close()),
         }
+    }
+}
+impl<'ctx> RoutedResidentQueue<'ctx> {
+    /// Allocates the table, Q8 and status buffers, warms the kernels under the context guard and re-checks memory.
+    fn init_resources(&mut self) -> Result<()> {
+        let context = self.context;
+        self.table = Some(context.allocate(TABLE)?);
+        self.q8 = Some(context.allocate(Q8)?);
+        self.status = Some(context.allocate(STATUS)?);
+        let guard = context.enter()?;
+        let load = self.load_kernels();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(load, pop)?;
+        self.handles()?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_kernels(&mut self) -> Result<()> {
+        let context = self.context;
+        // Original modules are actor-owned/cached. Warm them before lazy fills.
+        for operation in [
+            FixedOperation::GroupedIq3,
+            FixedOperation::GroupedIq2,
+            FixedOperation::GroupedIq3S,
+            FixedOperation::GroupedIq3SNc4,
+            FixedOperation::GroupedIq4Xs,
+            FixedOperation::GroupedIq4XsNc4,
+            FixedOperation::GroupedSwiglu,
+            FixedOperation::CommonQuantize,
+            FixedOperation::GroupedDownIq4,
+            FixedOperation::GroupedDownQ2,
+        ] {
+            context.fixed_kernel(operation)?;
+        }
+        let module = context.driver.api.load_mmq_resident()?;
+        self.module = Some(module);
+        self.finite = Some([
+            context.driver.api.mmq_resident_function(module, 0)?,
+            context.driver.api.mmq_resident_function(module, 1)?,
+        ]);
+        Ok(())
     }
 }

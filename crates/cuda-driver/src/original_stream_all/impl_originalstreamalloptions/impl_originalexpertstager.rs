@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl OriginalExpertStager.
 
 #[allow(unused_imports)]
-use super::stream_phases::{arm_scope, finish_scope, start_issuer};
+use super::stream_phases::{arm_scope, finish_scope, open_scope, start_or_cleanup};
 use super::*;
 
 impl<'ctx> OriginalExpertStager<'ctx> {
@@ -26,24 +26,10 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         let layer_start = self.queue_stream_jobs(&rows, (first, end), &mut entries)?;
         self.ensure_stream_events()?;
         let issuer = self.new_issuer(entries, targets, ring)?;
-        let mut scope = OriginalStreamAll {
-            stager: self,
-            rows: Some(rows),
-            copy: Some(copy),
-            compute: Some(compute),
-            issuer,
-            thread: None,
-            layer_start,
-            first,
-            end,
-            next_layer: first,
-            cursor: layer_start[first as usize],
-            finished: false,
-        };
+        let streams = (rows, copy, compute);
+        let mut scope = open_scope(self, streams, (issuer, layer_start), (first, end));
         arm_scope(&mut scope, generation)?;
-        if let Err(primary) = start_issuer(&mut scope, options, ring)? {
-            return combine(Err(primary), scope.cleanup());
-        }
+        start_or_cleanup(&mut scope, options, ring)?;
         finish_scope(&mut scope, end, consumer)
     }
 }

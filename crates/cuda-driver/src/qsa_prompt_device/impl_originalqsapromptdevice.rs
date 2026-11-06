@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice.
 
 #[allow(unused_imports)]
+use super::device_phases::{check_assets, index_for};
 use super::*;
 
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
@@ -23,16 +24,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     }
     pub(super) fn new(context: &'ctx Context<'ctx>, capacity: usize, packing: QsaNativePacking) -> Result<Self> {
         let required = Self::device_bytes(capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if GATE_PTX.len() < 2
-            || GATE_PTX.last() != Some(&0)
-            || GATE_PTX[..GATE_PTX.len() - 1].contains(&0)
-            || crate::qwen_ffi::sha256(&GATE_PTX[..GATE_PTX.len() - 1]) != GATE_SHA
-        {
-            return Err(Error::UnsupportedQwenOperation);
-        }
-        if [INDEX, SELECT, POSTOPS, DECODE_POSTOPS].iter().any(|x| x.starts_with(b"// UNSEALED")) {
-            return Err(Error::UnsupportedQwenOperation);
-        }
+        check_assets()?;
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
@@ -41,78 +33,12 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut sizes = sizes();
-        for i in [4, 5, 6, 7, 8] {
-            sizes[i] = 4
-        }
-        sizes[9] = capacity.min(256) * max_blocks() * 4;
-        let index = QsaPromptIndexWorkspace {
-            capacity,
-            sizes,
-            context,
-            buffers: std::array::from_fn(|_| None),
-            module: None,
-            late: None,
-            failed: false,
-        };
-        let mut owner = Self {
-            context,
-            capacity,
-            packing,
-            index: Some(index),
-            scratch: None,
-            steps: None,
-            dequant: None,
-            pack: None,
-            gate: None,
-            failed: false,
-        };
-        let operation = (|| -> Result<()> {
-            for (i, n) in sizes.into_iter().enumerate() {
-                owner.index.as_mut().ok_or(Error::ContextPoisoned)?.buffers[i] = Some(context.allocate(n)?)
-            }
-            owner.scratch = Some(context.allocate(SCRATCH)?);
-            owner.steps = Some(context.allocate(capacity * 16)?);
-            let guard = context.enter().map_err(|e| {
-                context.poison();
-                context.retain_driver();
-                e
-            })?;
-            let load = (|| -> Result<()> {
-                owner.index.as_mut().ok_or(Error::ContextPoisoned)?.module =
-                    Some(Module::load(INDEX, SELECT, POSTOPS, DECODE_POSTOPS)?);
-                owner.dequant = Some(if crate::prefill_stage::fast_dequant() {
-                    KernelModule::load(crate::prefill_stage::PTX, crate::prefill_stage::ENTRIES)?
-                } else {
-                    KernelModule::load(
-                        concat!(include_str!("../offline_native_dequant_f16.ptx"), "\0").as_bytes(),
-                        &[
-                            c"leleka_native_dequant_f16_q4_k",
-                            c"leleka_native_dequant_f16_q5_k",
-                            c"leleka_native_dequant_f16_q6_k",
-                            c"leleka_native_dequant_f16_iq4_xs",
-                        ],
-                    )?
-                });
-                owner.pack = Some(KernelModule::load(
-                    concat!(include_str!("../qsa_native_batch.ptx"), "\0").as_bytes(),
-                    &[c"qsa_pack", c"qsa_gate_pack", c"qsa_scan_half"],
-                )?);
-                owner.gate = Some(KernelModule::load(GATE_PTX, &[c"qsa_prompt_device_gate"])?);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poison();
-                context.retain_driver()
-            }
-            combine(load, pop)?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = operation {
+        let (sizes, index) = index_for(context, capacity);
+        let blank = (None, None, None, None, None);
+        let (scratch, steps, dequant, pack, gate) = blank;
+        let mut owner =
+            Self { context, capacity, packing, index: Some(index), scratch, steps, dequant, pack, gate, failed: false };
+        if let Err(e) = owner.init_resources(sizes) {
             let _ = owner.close();
             return Err(e);
         }
@@ -143,87 +69,10 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         w: &OriginalQsaPromptWeights<'_, 'ctx>,
         ws: &NativeBatchWorkspace<'_>,
     ) -> Result<([ffi::BufferHandle; 6], [ffi::BufferHandle; 4])> {
-        if self.is_failed() || read.lease().is_failed() {
-            return Err(Error::ContextPoisoned);
-        }
-        if !read.context_matches(self.context) {
-            return Err(Error::ContextMismatch);
-        }
-        if !(1..=self.capacity).contains(&read.rows()) {
-            return Err(Error::InvalidQwenShape);
-        }
-        ws.validate_context(self.context)?;
-        let sizes = [
-            512 * (2560 / 256) * native_block(w.kinds[0]),
-            512 * (2560 / 256) * native_block(w.kinds[1]),
-            12288 * (2560 / 256) * native_block(w.kinds[2]),
-            128 * 2560 * 2,
-            512 * 2560 * 2,
-            2560 * (6144 / 256) * native_block(w.kinds[3]),
-        ];
-        let mut matrices = [self.own(w.projections[0], sizes[0], 2)?; 6];
-        for (i, b) in w.projections.iter().enumerate() {
-            matrices[i] = self.own(b, sizes[i], 2)?;
-            ws.reject_alias(matrices[i], sizes[i])?;
-        }
-        let mut norms = [matrices[0]; 4];
-        for (i, b) in w.norms.iter().enumerate() {
-            let n = if i < 2 { 1024 } else { 512 };
-            norms[i] = self.own(b, n, 4)?;
-            ws.reject_alias(norms[i], n)?;
-        }
-        let mut all = Vec::new();
-        all.try_reserve_exact(32).map_err(|_| Error::HostAllocation)?;
-        for b in self
-            .index
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .buffers
-            .iter()
-            .flatten()
-            .chain(self.scratch.iter())
-            .chain(self.steps.iter())
-        {
-            all.push((self.own(b, b.len(), 4)?, b.len()));
-        }
-        for (role, width) in [(S::MixedHalf, 5120), (S::MixedHigh, 5120), (S::Block, 10240)] {
-            all.push((common(read, role, width)?, read.rows() * width));
-        }
-        if self.packing == QsaNativePacking::HighAndLow {
-            all.push((common(read, S::MixedLow, 5120)?, read.rows() * 5120));
-        }
-        for (name, width) in [
-            ("Kc", 2048),
-            ("Vc", 2048),
-            ("Qf", 49152),
-            ("q", 24576),
-            ("idx_raw", 512),
-            ("q_idx", 2048),
-            ("attn", 24576),
-            ("attn_h", 12288),
-            ("sel_ids", CAP * 4),
-        ] {
-            all.push((arena_span(read, name, width)?, read.rows() * width));
-        }
-        for (i, (h, n)) in all.iter().enumerate() {
-            h.validate_projection_extent(*n, 2)?;
-            ws.reject_alias(*h, *n)?;
-            for (a, b) in &all[..i] {
-                if h.overlaps(*n, *a, *b) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            for (j, wh) in matrices.iter().enumerate() {
-                if h.overlaps(*n, *wh, sizes[j]) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            for (j, wh) in norms.iter().enumerate() {
-                if h.overlaps(*n, *wh, if j < 2 { 1024 } else { 512 }) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-        }
+        self.check_admit_state(read, ws)?;
+        let (matrices, sizes, norms) = self.weight_handles(w, ws)?;
+        let all = self.resident_spans(read)?;
+        Self::check_spans_disjoint(&all, ws, (&matrices, &sizes, &norms))?;
         Ok((matrices, norms))
     }
 }

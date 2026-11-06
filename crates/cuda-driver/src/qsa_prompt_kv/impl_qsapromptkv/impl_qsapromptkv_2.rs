@@ -21,54 +21,46 @@ impl<'ctx> QsaPromptKv<'ctx> {
             slots,
             failed: false,
         };
-        let r = (|| {
-            // Asset fails closed before host allocation. Root charges mapped AND immutable
-            // snapshot payload as separate actual host owners, never transient-cap credit.
-            o.resolver = Some(Resolver::new(c, slots)?);
-            #[cfg(windows)]
-            let available = libc::physical_memory()
-                .and_then(|(_, available)| usize::try_from(available).ok())
-                .ok_or(Error::HostAllocation)?;
-            #[cfg(unix)]
-            let text = std::fs::read_to_string("/proc/meminfo").map_err(|_| Error::HostAllocation)?;
-            #[cfg(unix)]
-            let available = text
-                .lines()
-                .find_map(|line| line.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<usize>().ok())
-                .and_then(|n| n.checked_mul(1024))
-                .ok_or(Error::HostAllocation)?;
-            let mapped_host = geometry().mapped_host_bytes().map_err(|_| Error::HostAllocation)?;
-            if available < mapped_host + 8 * 1024 * 1024 * 1024 {
-                return Err(Error::HostAllocation);
-            }
-            let g = c.enter()?;
-            let mapped = MappedAllocation::new();
-            let pop = g.finish();
-            match mapped {
-                Ok(m) => {
-                    o.mapped = Some(m);
-                    if let Err(e) = pop {
-                        c.poisoned.set(true);
-                        return Err(e);
-                    }
-                }
-                Err(e) => {
-                    if pop.is_err() {
-                        c.poisoned.set(true);
-                    }
-                    return combine(Err(e), pop);
-                }
-            }
-            o.pools.allocate(c, resident_runs(slots)?)?;
-            if c.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = r {
+        if let Err(e) = o.init_resources(slots) {
             return combine(Err(e), o.close());
         }
         Ok(o)
+    }
+    /// Asset fails closed before host allocation. Root charges mapped AND immutable
+    /// snapshot payload as separate actual host owners, never transient-cap credit.
+    fn init_resources(&mut self, slots: usize) -> Result<()> {
+        let c = self.context;
+        self.resolver = Some(Resolver::new(c, slots)?);
+        check_host_memory()?;
+        self.map_host()?;
+        self.pools.allocate(c, resident_runs(slots)?)?;
+        if c.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    /// Allocates the pinned mapped host area under the context guard.
+    fn map_host(&mut self) -> Result<()> {
+        let c = self.context;
+        let g = c.enter()?;
+        let mapped = MappedAllocation::new();
+        let pop = g.finish();
+        match mapped {
+            Ok(m) => {
+                self.mapped = Some(m);
+                if let Err(e) = pop {
+                    c.poisoned.set(true);
+                    return Err(e);
+                }
+                Ok(())
+            }
+            Err(e) => {
+                if pop.is_err() {
+                    c.poisoned.set(true);
+                }
+                combine(Err(e), pop)
+            }
+        }
     }
     pub fn empty_snapshot(&self) -> Result<QsaKvSnapshot> {
         self.validate()?;
@@ -220,4 +212,25 @@ impl<'ctx> QsaPromptKv<'ctx> {
     ) -> Result<CompletedQsaKvAppend> {
         self.append_bounded(workspace, stage, prior, inputs, 8192)
     }
+}
+
+/// The mapped host area plus 8 GiB of headroom must fit the available system memory.
+fn check_host_memory() -> Result<()> {
+    #[cfg(windows)]
+    let available = libc::physical_memory()
+        .and_then(|(_, available)| usize::try_from(available).ok())
+        .ok_or(Error::HostAllocation)?;
+    #[cfg(unix)]
+    let text = std::fs::read_to_string("/proc/meminfo").map_err(|_| Error::HostAllocation)?;
+    #[cfg(unix)]
+    let available = text
+        .lines()
+        .find_map(|line| line.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<usize>().ok())
+        .and_then(|n| n.checked_mul(1024))
+        .ok_or(Error::HostAllocation)?;
+    let mapped_host = geometry().mapped_host_bytes().map_err(|_| Error::HostAllocation)?;
+    if available < mapped_host + 8 * 1024 * 1024 * 1024 {
+        return Err(Error::HostAllocation);
+    }
+    Ok(())
 }

@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl OriginalPromptDevice (5).
 
 #[allow(unused_imports)]
-use super::gr_read_phases::GrReadPlan;
+use super::gr_read_phases::{GR_READ_NAMES, GR_READ_ORDER, GrReadPlan};
 use super::*;
 
 impl<'ctx> OriginalPromptDevice<'ctx> {
@@ -20,38 +20,25 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let t = lease.rows();
+        let plan = self.gr_read_plan(lease, workspace, weights)?;
+        let v = plan.commands(epsilon, normed)?;
+        self.run(lease, workspace, v, t, 8, &GR_READ_ORDER, &GR_READ_NAMES)?;
+        Ok(OriginalDeviceGrRead { lease: residual.lease })
+    }
+    /// The spans and weights of a GR read of the lease's rows.
+    fn gr_read_plan(
+        &self,
+        lease: &OriginalPromptRows<'_, '_, 'ctx>,
+        workspace: &NativeBatchWorkspace<'ctx>,
+        weights: [&DeviceBuffer<'_>; 4],
+    ) -> Result<GrReadPlan> {
         let h = self.gr_read_spans(lease)?;
         let mut w = [h[0]; 4];
         for (i, n) in [40960, 6553600, 6553600, 81920].into_iter().enumerate() {
             w[i] = self.weight(lease, workspace, weights[i], n, if i == 0 { 4 } else { 2 })?;
         }
         let low_half = self.profile == GrNativeProfile::HighAndLow;
-        let plan = GrReadPlan::new(h, w, self.status()?, t, low_half);
-        let mut v = Vec::new();
-        v.try_reserve_exact(20).map_err(|_| Error::HostAllocation)?;
-        let fused = fused_scans();
-        plan.push_norm(&mut v, epsilon, normed, fused);
-        plan.push_projections(&mut v, fused);
-        plan.push_mix(&mut v, fused);
-        self.run(
-            lease,
-            workspace,
-            v,
-            t,
-            8,
-            &[0, 1, 2, 3, 6, 4, 5],
-            &[
-                "GR native norm",
-                "GR native down",
-                "GR native silu",
-                "GR native up",
-                "GR native products",
-                "GR native mixed",
-                "GR native inject",
-                "GR native candidate",
-            ],
-        )?;
-        Ok(OriginalDeviceGrRead { lease: residual.lease })
+        Ok(GrReadPlan::new(h, w, self.status()?, lease.rows(), low_half))
     }
     /// The device spans a GR read touches; the low-half ones only when the profile keeps a low half.
     fn gr_read_spans(&self, lease: &OriginalPromptRows<'_, '_, 'ctx>) -> Result<[BufferHandle; 15]> {

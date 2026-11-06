@@ -57,7 +57,51 @@ pub(super) fn append_projection(
     rows: usize,
     columns: usize,
 ) -> Result<()> {
-    let (quant_grid, projection_grid, scratch_bytes) = match kernels.style {
+    let (quant_grid, projection_grid, scratch_bytes) = projection_numbers(kernels.style, handles, rows, columns)?;
+    scratch.validate_projection_extent(scratch_bytes, 4)?;
+    status.validate_projection_extent(4, 4)?;
+    commands.push(Command::Quant(
+        kernels.quant,
+        quant_grid,
+        ffi::Q8QuantizeArguments::new(handles[1], scratch, status, columns as u32),
+    ));
+    push_project(commands, kernels, projection_grid, (handles, scratch), (rows as u32, columns as u32));
+    Ok(())
+}
+/// The projection launch of the style's kernel.
+fn push_project(
+    commands: &mut Vec<Command>,
+    kernels: Pair,
+    grid: u32,
+    (handles, scratch): ([ffi::BufferHandle; 3], ffi::BufferHandle),
+    (rows, columns): (u32, u32),
+) {
+    commands.push(match kernels.style {
+        ProjectionStyle::Common(_) => Command::Common(
+            kernels.project,
+            grid,
+            ffi::ProjectionArguments::new(handles[0], scratch, handles[2], rows, columns),
+        ),
+        ProjectionStyle::Q5 => Command::Q5(
+            kernels.project,
+            grid,
+            ffi::Q5ProjectionArguments::new(handles[0], scratch, handles[2], rows, columns),
+        ),
+        ProjectionStyle::Q6 => Command::Q6(
+            kernels.project,
+            grid,
+            ffi::Q6ProjectionArguments::new(handles[0], scratch, handles[2], rows, columns),
+        ),
+    });
+}
+/// The quantize grid, projection grid and scratch bytes of a projection of this style.
+fn projection_numbers(
+    style: ProjectionStyle,
+    handles: [ffi::BufferHandle; 3],
+    rows: usize,
+    columns: usize,
+) -> Result<(u32, u32, usize)> {
+    Ok(match style {
         ProjectionStyle::Common(kind) => {
             let shape = projection_shape(ProjectionSpec { kind, rows, columns })?;
             projection_ranges(kind, &shape, handles)?;
@@ -71,32 +115,7 @@ pub(super) fn append_projection(
             let s = crate::q6_k_shape(rows, columns)?;
             (s.quant_grid, s.projection_grid, s.scratch_bytes)
         }
-    };
-    scratch.validate_projection_extent(scratch_bytes, 4)?;
-    status.validate_projection_extent(4, 4)?;
-    commands.push(Command::Quant(
-        kernels.quant,
-        quant_grid,
-        ffi::Q8QuantizeArguments::new(handles[1], scratch, status, columns as u32),
-    ));
-    match kernels.style {
-        ProjectionStyle::Common(_) => commands.push(Command::Common(
-            kernels.project,
-            projection_grid,
-            ffi::ProjectionArguments::new(handles[0], scratch, handles[2], rows as u32, columns as u32),
-        )),
-        ProjectionStyle::Q5 => commands.push(Command::Q5(
-            kernels.project,
-            projection_grid,
-            ffi::Q5ProjectionArguments::new(handles[0], scratch, handles[2], rows as u32, columns as u32),
-        )),
-        ProjectionStyle::Q6 => commands.push(Command::Q6(
-            kernels.project,
-            projection_grid,
-            ffi::Q6ProjectionArguments::new(handles[0], scratch, handles[2], rows as u32, columns as u32),
-        )),
-    }
-    Ok(())
+    })
 }
 impl Command {
     pub(super) fn launch(&mut self, context: &Context<'_>) -> Result<()> {

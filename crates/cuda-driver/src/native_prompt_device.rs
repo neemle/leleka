@@ -11,6 +11,7 @@ use std::ffi::CStr;
 const RESERVE: usize = 128 << 20;
 #[path = "native_prompt_device_stage.rs"]
 mod stage_impl;
+mod stage_phases;
 pub use stage_impl::PromptInputStage;
 const PLE_PTX: &[u8] = concat!(include_str!("ple_prompt_device.ptx"), "\0").as_bytes();
 const PLE_SHA: [u8; 32] = [
