@@ -75,6 +75,17 @@ fn validate(h: &Hardware, r: &Requirements) -> Result<(), String> {
     Ok(())
 }
 
+/// Device and host weight bytes when `percent` of the weights go to the device.
+fn split_weights(r: &Requirements, percent: u32) -> (u64, u64) {
+    let device_weights = ((u128::from(r.weights_bytes) * u128::from(percent)).div_ceil(100)) as u64;
+    let host_weights = if r.retains_host_weights {
+        r.weights_bytes
+    } else {
+        r.weights_bytes - device_weights
+    };
+    (device_weights, host_weights)
+}
+
 /// The sizes every placement of one requirement shares.
 struct Sizing<'a> {
     r: &'a Requirements,
@@ -126,13 +137,7 @@ impl Sizing<'_> {
             &[100]
         };
         for &percent in splits {
-            let device_weights =
-                ((u128::from(r.weights_bytes) * u128::from(percent)).div_ceil(100)) as u64;
-            let host_weights = if r.retains_host_weights {
-                r.weights_bytes
-            } else {
-                r.weights_bytes - device_weights
-            };
+            let (device_weights, host_weights) = split_weights(r, percent);
             // Conservative: reserve scratch on host too for upload/decode staging.
             let host_peak = sum(&[host_weights, r.host_overhead_bytes, r.load_scratch_bytes])?;
             let device_peak = sum(&[device_weights, self.runtime])?;

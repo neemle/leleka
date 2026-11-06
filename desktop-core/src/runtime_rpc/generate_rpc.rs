@@ -28,23 +28,31 @@ fn generation_full(state: &State) -> bool {
     state.active.is_some() || state.lifecycle_busy || state.stopping || state.sequence == u64::MAX
 }
 
+/// The backend request for `command`; the prompt moves out of the command.
+fn backend_request(
+    command: &mut proto::GenerateRequest,
+    sampling: api::SamplingOptions,
+) -> api::GenerationRequest {
+    api::GenerationRequest {
+        request_id: command.request_id.clone(),
+        prompt: std::mem::take(&mut command.prompt),
+        max_output_tokens: command.max_output_tokens,
+        temperature_milli: command.temperature_milli,
+        sampling,
+    }
+}
+
 impl RuntimeServer {
     pub(super) async fn handle_generate(
         &self,
         request: Request<proto::GenerateRequest>,
     ) -> Result<Response<WireStream<proto::GenerationFrame>>, Status> {
         let _permit = self.authorize(&request, MESSAGE_LIMIT)?;
-        let command = request.into_inner();
+        let mut command = request.into_inner();
         uuid(&command.request_id)?;
         let sampling = check_generation(&command)?;
         let loaded = self.reserve_generation(&command)?;
-        let backend_request = api::GenerationRequest {
-            request_id: command.request_id.clone(),
-            prompt: command.prompt,
-            max_output_tokens: command.max_output_tokens,
-            temperature_milli: command.temperature_milli,
-            sampling,
-        };
+        let backend_request = backend_request(&mut command, sampling);
         let mut acceptance_guard = AcceptanceGuard {
             inner: self.inner.clone(),
             id: command.request_id.clone(),
