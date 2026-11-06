@@ -53,21 +53,8 @@ impl Fixture {
         (weights, live_bytes): (&[f32], usize),
         counts: &mut Counts,
     ) -> Result<()> {
-        for (index, expected_readout) in self.expected.readouts.iter().enumerate() {
-            let (history, h) = convolve(context, owner.history()?, &convolution_input(index), weights, None)?;
-            let p = operands(index);
-            let row = self.rows.row(index)?;
-            let scope = Rc::new(());
-            let readout = owner.compute(&row, scope.clone(), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta])?;
-            require(owner.cursor == index && owner.inflight)?;
-            require(
-                owner.validate_row(&self.rows.row(index)?, &self.binding, context).err()
-                    == Some(Error::IdentityMismatch),
-            )?;
-            let (buffer, values) = readout.into_parts(context, &owner.failed, &row, &scope)?;
-            counts.differences += difference(&values, expected_readout)?;
-            counts.readout += values.len();
-            buffer.release().map_err(driver_error)?;
+        for index in 0..self.expected.readouts.len() {
+            let (row, history) = self.compute_row(context, owner, (index, weights), counts)?;
             let edge = owner.finish_row(row, history)?;
             // No model FFN is forged: consume only this local component edge.
             drop(edge);
@@ -78,6 +65,30 @@ impl Fixture {
             }
         }
         Ok(())
+    }
+
+    // One row's actual recurrence; its readout is compared and released. Returns the row and the next history.
+    fn compute_row<'c>(
+        &self,
+        context: &'c Context<'c>,
+        owner: &mut GdnChunkDevice<'c>,
+        (index, weights): (usize, &[f32]),
+        counts: &mut Counts,
+    ) -> Result<(GdnChunkRow, Box<[f32]>)> {
+        let (history, h) = convolve(context, owner.history()?, &convolution_input(index), weights, None)?;
+        let p = operands(index);
+        let row = self.rows.row(index)?;
+        let scope = Rc::new(());
+        let readout = owner.compute(&row, scope.clone(), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta])?;
+        require(owner.cursor == index && owner.inflight)?;
+        require(
+            owner.validate_row(&self.rows.row(index)?, &self.binding, context).err() == Some(Error::IdentityMismatch),
+        )?;
+        let (buffer, values) = readout.into_parts(context, &owner.failed, &row, &scope)?;
+        counts.differences += difference(&values, &self.expected.readouts[index])?;
+        counts.readout += values.len();
+        buffer.release().map_err(driver_error)?;
+        Ok((row, history))
     }
 
     fn check_interior(&self, owner: &GdnChunkDevice<'_>, index: usize, counts: &mut Counts) -> Result<()> {

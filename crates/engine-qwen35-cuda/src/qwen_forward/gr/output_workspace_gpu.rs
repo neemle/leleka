@@ -428,11 +428,8 @@ fn original_first_fixed_outputs_repeat_overwrite_abort_and_cleanup() {
     cleanup.expect("attempted all resource cleanup");
     closed.expect("context closed");
     foreign_closed.expect("foreign context closed");
-    assert_eq!(allocated, 0);
-    assert_eq!(foreign_allocated, 0);
-    assert_eq!(words, 564520);
-    assert_eq!(differences, 0);
-    assert_eq!(guards, 22);
+    assert_eq!((allocated, foreign_allocated), (0, 0));
+    assert_eq!((words, differences, guards), (564520, 0, 22));
     eprintln!(
         "GR_OUTPUT_WORKSPACE PASS exact_words={words} guards={guards} allocated0=true original_first=true \
          full_overwrite=true"

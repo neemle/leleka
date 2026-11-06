@@ -8,8 +8,8 @@ use crate::qwen_forward::{
     input::InputStage,
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
-    session::QwenSession,
     session::chunk::{ChunkAttentionRow, QwenChunkTxn},
+    session::{QwenSession, ResetReplaySnapshot},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -149,12 +149,7 @@ fn arm<'ctx>(
 ) -> Result<Arm> {
     let observation = Observation::begin(old)?;
     let layer = LayerId::new(0, Dimension::new(48)?)?;
-    if !dense.gdn_four_borrow(binding, context)? {
-        return Err(Error::IdentityMismatch);
-    }
-    moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
-    let vocab = Dimension::new(248320)?;
-    let ids = [TokenId::new(0, vocab)?, TokenId::new(1, vocab)?, TokenId::new(0, vocab)?];
+    let ids = admit_arm(binding, context, moe, dense)?;
     let (_foreign, foreign_prior) = foreign_prior(binding, context, layer, ids[0])?;
     let mut chunk = QwenChunkTxn::begin(session, binding, &ids, None, 512 * 1024 * 1024)?;
     for index in 0..3 {
@@ -168,6 +163,21 @@ fn arm<'ctx>(
     // No FFN/head/all48 barrier: genuine completed GDN candidates stay private.
     drop(chunk);
     Ok(Arm { rows, readouts, foreign_refused })
+}
+
+// The four-borrow opt-in must be admitted and its transient charged before the three token ids are minted.
+fn admit_arm<'ctx>(
+    binding: &ModelBinding,
+    context: &Rc<Context<'ctx>>,
+    moe: &mut MoeWeightCache<'ctx>,
+    dense: &DenseWeightCache<'ctx>,
+) -> Result<[TokenId; 3]> {
+    if !dense.gdn_four_borrow(binding, context)? {
+        return Err(Error::IdentityMismatch);
+    }
+    moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
+    let vocab = Dimension::new(248320)?;
+    Ok([TokenId::new(0, vocab)?, TokenId::new(1, vocab)?, TokenId::new(0, vocab)?])
 }
 
 // A genuine foreign owner's prior, obtained without committing any session row; the foreign session must outlive it.
@@ -276,43 +286,63 @@ impl QwenForward {
         moe: &mut MoeWeightCache<'ctx>,
         dense: &DenseWeightCache<'ctx>,
     ) -> Result<FourBorrowReport> {
-        dense.retained_context(binding, context)?;
-        let initial = session.test_reset_replay_snapshot(binding)?;
-        if !initial.has_prefix(0, [-1, -1]) {
-            return Err(Error::IdentityMismatch);
-        }
-        // Any genuine cache eviction is completed before the baseline charge.
-        moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
-        let allocated = context.allocated_bytes();
+        let (initial, allocated) = loaded_baseline(binding, context, session, moe, dense)?;
         // Original five uploaded operands first, all three rows, independent
         // genuine priors and original kernels, before new four-owner dispatch.
         let reference = arm(binding, context, session, kar, moe, dense, true, false, || false)?;
         let candidate = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
-        let (mut differences, mut words) = compare(&reference, &candidate)?;
+        let (differences, words) = compare(&reference, &candidate)?;
         let original_unchanged = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
         let cancelled = cancelled_arm(binding, context, session, kar, moe, dense);
-        let after_cancel = session.test_reset_replay_snapshot(binding)?;
-        let cancelled_unchanged = initial.numeric_eq(&after_cancel);
-        session.reset()?;
-        let reset_recovered = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
-        let recovery = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
-        let compared = compare(&reference, &recovery)?;
-        differences += compared.0;
-        words += compared.1;
-        let foreign_refused = reference.foreign_refused && candidate.foreign_refused && recovery.foreign_refused;
-        drop(reference);
-        drop(candidate);
-        drop(recovery);
+        let cancelled_unchanged = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
+        let (reset_recovered, compared, recovery_foreign_refused) =
+            recover_after_reset(binding, context, session, kar, moe, dense, (&initial, &reference))?;
         Ok(FourBorrowReport {
-            differences,
-            exact_words: words,
-            foreign_refused,
+            differences: differences + compared.0,
+            exact_words: words + compared.1,
+            foreign_refused: reference.foreign_refused && candidate.foreign_refused && recovery_foreign_refused,
             cancelled,
             original_unchanged: original_unchanged && cancelled_unchanged,
             allocated_unchanged: allocated == context.allocated_bytes(),
             reset_recovered,
         })
     }
+}
+
+// The initial snapshot (no prefix) and the allocation after any genuine cache eviction for the four-borrow transient.
+fn loaded_baseline<'ctx>(
+    binding: &ModelBinding,
+    context: &Rc<Context<'ctx>>,
+    session: &mut QwenSession<'ctx>,
+    moe: &mut MoeWeightCache<'ctx>,
+    dense: &DenseWeightCache<'ctx>,
+) -> Result<(ResetReplaySnapshot, usize)> {
+    dense.retained_context(binding, context)?;
+    let initial = session.test_reset_replay_snapshot(binding)?;
+    if !initial.has_prefix(0, [-1, -1]) {
+        return Err(Error::IdentityMismatch);
+    }
+    // Any genuine cache eviction is completed before the baseline charge.
+    moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
+    Ok((initial, context.allocated_bytes()))
+}
+
+// A reset restores the initial snapshot, and a fresh arm reproduces the reference; returns whether the reset
+// recovered, the (differences, words) of the comparison and whether the recovery arm refused the foreign prior.
+fn recover_after_reset<'ctx>(
+    binding: &ModelBinding,
+    context: &Rc<Context<'ctx>>,
+    session: &mut QwenSession<'ctx>,
+    kar: &mut KarPleCache<'_>,
+    moe: &mut MoeWeightCache<'ctx>,
+    dense: &DenseWeightCache<'ctx>,
+    (initial, reference): (&ResetReplaySnapshot, &Arm),
+) -> Result<(bool, (usize, usize), bool)> {
+    session.reset()?;
+    let reset_recovered = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
+    let recovery = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
+    let compared = compare(reference, &recovery)?;
+    Ok((reset_recovered, compared, recovery.foreign_refused))
 }
 
 // The caller callback cancels at row one: the arm is refused as an executor cancellation after the callback ran.

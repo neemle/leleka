@@ -95,6 +95,27 @@ fn zero_or_ramp(count: usize, zero: bool, ramp: impl Fn(usize) -> f32) -> Vec<f3
     (0..count).map(|i| if zero { if i % 2 == 0 { -0.0 } else { 0.0 } } else { ramp(i) }).collect()
 }
 
+// The original chain's trace over a fresh upload of the streams, which is released again.
+fn expected_trace<'c>(context: &'c Context<'c>, streams: &[f32], matrices: &Matrices<'c>) -> Vec<Box<[f32]>> {
+    let old = upload_f32(context, streams).unwrap();
+    let expected = original_trace(context, &old, matrices);
+    old.release().unwrap();
+    expected
+}
+
+// The original chain over the retained residual reproduces the trace of the fresh upload.
+fn retained_trace_matches<'c>(
+    context: &'c Context<'c>,
+    retained: &DeviceBuffer<'c>,
+    matrices: &Matrices<'c>,
+    expected: &[Box<[f32]>],
+) {
+    let actual_trace = original_trace(context, retained, matrices);
+    for (expected, actual) in expected.iter().zip(&actual_trace) {
+        exact(actual, expected);
+    }
+}
+
 // One finite case: the retained trace, read, injection and residual equal the original chain bit for bit.
 fn finite_pair<'c>(
     context: &'c Context<'c>,
@@ -105,20 +126,14 @@ fn finite_pair<'c>(
     let streams = zero_or_ramp(10240, zero, |i| (i % 19) as f32 / 64. - 9. / 64.);
     let block = zero_or_ramp(2560, zero, |i| (i % 13) as f32 / 128. - 6. / 128.);
     let source_bits: Vec<u32> = streams.iter().map(|value| value.to_bits()).collect();
-    let old = upload_f32(context, &streams).unwrap();
-    let expected = original_trace(context, &old, matrices);
-    old.release().unwrap();
+    let expected = expected_trace(context, &streams, matrices);
     let coefficients: [f32; 4] = expected[6].as_ref().try_into().unwrap();
     let expected_injected = original_inject(context, &streams, &block, &coefficients);
     assert_eq!(context.allocated_bytes(), charged);
     let mut lease = scratch.borrow_mut();
     lease.write(binding, context, &streams).unwrap();
     assert!(scratch.try_borrow_mut().is_err());
-    let retained = lease.buffer(context).unwrap();
-    let actual_trace = original_trace(context, retained, matrices);
-    for (expected, actual) in expected.iter().zip(&actual_trace) {
-        exact(actual, expected);
-    }
+    retained_trace_matches(context, lease.buffer(context).unwrap(), matrices, &expected);
     let actual = read_cached_cuda(context, 1e-6, true, &lease, matrices.resident()).unwrap();
     exact(&actual.mixed, &expected[5]);
     exact(&actual.inject.unwrap(), &coefficients);
@@ -221,12 +236,16 @@ fn retained_residual_matches_original_read_inject_and_fences_abort_sticky_failur
     assert_eq!(scratch.into_inner().close(), Err(Error::CudaExecution));
     assert!(failed.get());
     assert_eq!(context.allocated_bytes(), 0);
+    close_contexts(context, foreign);
+    small_budget_refusals(&device, binding);
+    println!("GR_RETAINED COMPLETE exact_words=93536 finite_cases=2 guard_refusals=15 allocated=0");
+}
+
+fn close_contexts(context: Context<'_>, foreign: Context<'_>) {
     context.synchronize().unwrap();
     context.close().unwrap();
     assert_eq!(foreign.allocated_bytes(), 0);
     foreign.close().unwrap();
-    small_budget_refusals(&device, binding);
-    println!("GR_RETAINED COMPLETE exact_words=93536 finite_cases=2 guard_refusals=15 allocated=0");
 }
 
 // One byte below the scratch plus the mandatory reserve, and an already failed flag, refuse the scratch.
