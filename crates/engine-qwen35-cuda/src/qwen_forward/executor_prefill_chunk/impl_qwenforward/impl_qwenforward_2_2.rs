@@ -6,7 +6,8 @@ use super::*;
 impl QwenForward {
     /// Explicit private composition using the owned IntegerIQ3 cache. Each
     /// outer256 layer uses <=64-row windows and existing retained GR transport;
-    /// unsupported GU selects native whole-layer execution before any MMQ launch.
+    /// unsupported GU selects native whole-layer execution before any MMQ launch. Every actual outer row has
+    /// completed all48 target layers before the one private draft branch is warmed and published with the target.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prefill_chunk_native_integer_iq3_windowed256_retained_gr_joint<'driver>(
         binding: &ModelBinding,
@@ -25,18 +26,15 @@ impl QwenForward {
             return Err(Error::IdentityMismatch);
         }
         let trace = AllocationTrace::begin(binding, session, moe_cache)?;
-        let rows = tokens.len();
         let host_remaining = host_remaining.min(512 * 1024 * 1024);
         let inputs = Chunk { binding, tokens, known_next, output, kar_cache, dense_cache, host_remaining };
         let plan = Plan::new(ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr, true);
         let mut txn = Self::prefill_chunk_planned(inputs, session, moe_cache, &mut cancelled, plan)
-            .inspect_err(|error| trace.report("prepare-target-chunk", rows, error))?;
+            .inspect_err(|error| trace.report("prepare-target-chunk", tokens.len(), error))?;
         Self::ensure_live(&mut cancelled)?;
-        // Every actual outer row has completed all48 target layers. Only now
-        // warm the one private draft branch and publish target+draft together.
         let ready = draft
             .stage_owned_prefill_chunk(binding, &mut txn, moe_cache, &mut cancelled)
-            .inspect_err(|error| trace.report("warm-draft-chunk", rows, error))?;
+            .inspect_err(|error| trace.report("warm-draft-chunk", tokens.len(), error))?;
         Self::ensure_live(&mut cancelled)?;
         Ok(txn.publish_joint(ready)?.into_target_product())
     }

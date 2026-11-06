@@ -96,7 +96,8 @@ impl<'ctx> AllocationTrace<'ctx> {
     pub(super) fn report(&self, stage: &str, rows: usize, error: &Error) {
         let (allocated, budget) = (self.context.allocated_bytes(), self.context.budget_bytes());
         eprintln!(
-            "PUBLIC candidate allocation stage={stage} rows={rows} allocated={allocated} budget={budget} error={error:?}"
+            "PUBLIC candidate allocation stage={stage} rows={rows} allocated={allocated} budget={budget} \
+             error={error:?}"
         );
     }
 

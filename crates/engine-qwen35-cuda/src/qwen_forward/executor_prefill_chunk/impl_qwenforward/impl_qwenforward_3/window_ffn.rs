@@ -16,6 +16,9 @@ type WindowRows<'s, 'm, 'ctx> = (&'s [ChunkAttentionRow], &'m mut [Vec<Projectio
 type MicroOwners<'a, 'ctx, 'driver> =
     (MicroBank<'ctx>, (&'a mut Option<GdnChunkDevice<'ctx>>, &'a mut MoeWeightCache<'driver>));
 
+/// The FFN rows of a window and the native MoE products that went with them.
+type WindowFfn<'driver> = (Vec<ChunkFfnRow>, Option<NativeMoe<'driver>>);
+
 impl QwenForward {
     /// The scalar Q6 columns of the window; the native prompt and the native QSA decode project through GEMM chains.
     pub(super) fn project_window<'s, 'ctx>(
@@ -25,58 +28,41 @@ impl QwenForward {
         attention: &'s [ChunkAttentionRow],
         (retain_gdn, (first, count)): (bool, (usize, usize)),
     ) -> Result<Vec<Vec<ProjectionRow<'s, 'ctx>>>> {
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let native_decode_qsa = env.dense.has_native_qsa() && kind == BoundLayerKind::Qsa;
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        let native_decode_qsa = false;
-        if env.native_prompt() || native_decode_qsa {
+        if env.native_prompt() || Self::native_decode_qsa(env, kind) {
             // Literal prompt projections are native GEMM chains;
             // the scalar Q6 column program is not also executed.
             return Ok((0..count).map(|_| Vec::new()).collect());
         }
-        chunk_diagnostic(
-            "q6-columns",
-            Some(layer.get()),
-            first,
-            count,
-            prepare_q6_layer_columns(
-                env.binding,
-                env.dense,
-                chunk,
-                layer,
-                kind,
-                attention,
-                env.micro_gr && retain_gdn && !env.verifying,
-            ),
-        )
+        let retain = env.micro_gr && retain_gdn && !env.verifying;
+        let columns = prepare_q6_layer_columns(env.binding, env.dense, chunk, layer, kind, attention, retain);
+        chunk_diagnostic("q6-columns", Some(layer.get()), first, count, columns)
+    }
+
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn native_decode_qsa(env: ChunkEnv<'_, '_, '_>, kind: BoundLayerKind) -> bool {
+        env.dense.has_native_qsa() && kind == BoundLayerKind::Qsa
+    }
+
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn native_decode_qsa(_env: ChunkEnv<'_, '_, '_>, _kind: BoundLayerKind) -> bool {
+        false
     }
 
     /// The FFN rows of the window: through the retained GR bank on the micro path, row by row otherwise.
     /// `window_previous` holds the rows' previous residuals, which are released as the rows are consumed.
-    #[allow(clippy::too_many_arguments)]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn prepare_window_ffn<'s, 'm, 'ctx, 'driver>(
         env: ChunkEnv<'_, 'ctx, 'driver>,
         target: (LayerId, BoundLayerKind),
         chunk: &mut QwenChunkTxn<'_, 'driver>,
         window_previous: &mut [Option<InjectedResidual>],
         rows: WindowRows<'s, 'm, 'ctx>,
-        #[cfg_attr(
-            not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")),
-            allow(unused_variables)
-        )]
         bank: Option<MicroBank<'ctx>>,
-        #[cfg_attr(
-            not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")),
-            allow(unused_variables)
-        )]
-        (gdn_device, moe_cache): (&mut Option<GdnChunkDevice<'ctx>>, &mut MoeWeightCache<'driver>),
+        owners: (&mut Option<GdnChunkDevice<'ctx>>, &mut MoeWeightCache<'driver>),
         cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<(Vec<ChunkFfnRow>, Option<NativeMoe<'driver>>)> {
-        let mut ffn_rows = Vec::new();
-        ffn_rows.try_reserve_exact(window_previous.len()).map_err(|_| Error::InputAllocation)?;
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    ) -> Result<WindowFfn<'driver>> {
+        let ffn_rows = Self::reserve_ffn_rows(window_previous.len())?;
         if let Some(bank) = bank {
-            let owners = (gdn_device, moe_cache);
             return Self::prepare_micro_window_ffn(
                 env,
                 target,
@@ -87,6 +73,40 @@ impl QwenForward {
                 cancelled,
             );
         }
+        Self::prepare_window_causal(env, target, chunk, window_previous, rows, (owners.0, ffn_rows), cancelled)
+    }
+
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    pub(super) fn prepare_window_ffn<'s, 'm, 'ctx, 'driver>(
+        env: ChunkEnv<'_, 'ctx, 'driver>,
+        target: (LayerId, BoundLayerKind),
+        chunk: &mut QwenChunkTxn<'_, 'driver>,
+        window_previous: &mut [Option<InjectedResidual>],
+        rows: WindowRows<'s, 'm, 'ctx>,
+        _bank: Option<MicroBank<'ctx>>,
+        owners: (&mut Option<GdnChunkDevice<'ctx>>, &mut MoeWeightCache<'driver>),
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<WindowFfn<'driver>> {
+        let ffn_rows = Self::reserve_ffn_rows(window_previous.len())?;
+        Self::prepare_window_causal(env, target, chunk, window_previous, rows, (owners.0, ffn_rows), cancelled)
+    }
+
+    fn reserve_ffn_rows(count: usize) -> Result<Vec<ChunkFfnRow>> {
+        let mut ffn_rows = Vec::new();
+        ffn_rows.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+        Ok(ffn_rows)
+    }
+
+    /// The row-by-row path; the micro-GR policies never reach it.
+    fn prepare_window_causal<'s, 'm, 'ctx, 'driver>(
+        env: ChunkEnv<'_, 'ctx, 'driver>,
+        target: (LayerId, BoundLayerKind),
+        chunk: &mut QwenChunkTxn<'_, 'driver>,
+        window_previous: &mut [Option<InjectedResidual>],
+        rows: WindowRows<'s, 'm, 'ctx>,
+        (gdn_device, mut ffn_rows): (&mut Option<GdnChunkDevice<'ctx>>, Vec<ChunkFfnRow>),
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<WindowFfn<'driver>> {
         if !env.micro_gr {
             let device = gdn_device.as_mut();
             Self::prepare_causal_rows(env, target, chunk, window_previous, rows, device, cancelled, &mut ffn_rows)?;
@@ -104,7 +124,7 @@ impl QwenForward {
         (attention, projected): WindowRows<'s, 'm, 'ctx>,
         (bank, (gdn_device, moe_cache)): MicroOwners<'_, 'ctx, 'driver>,
         cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<(Vec<ChunkFfnRow>, Option<NativeMoe<'driver>>)> {
+    ) -> Result<WindowFfn<'driver>> {
         for slot in window_previous.iter_mut() {
             let _ = slot.take();
         }
@@ -122,7 +142,7 @@ impl QwenForward {
     #[allow(clippy::too_many_arguments)]
     fn prepare_causal_rows<'s, 'm, 'ctx, 'driver>(
         env: ChunkEnv<'_, 'ctx, 'driver>,
-        (layer, kind): (LayerId, BoundLayerKind),
+        target: (LayerId, BoundLayerKind),
         chunk: &mut QwenChunkTxn<'_, 'driver>,
         window_previous: &mut [Option<InjectedResidual>],
         (attention, projected): WindowRows<'s, 'm, 'ctx>,
@@ -131,29 +151,27 @@ impl QwenForward {
         ffn_rows: &mut Vec<ChunkFfnRow>,
     ) -> Result<()> {
         for (local, previous_slot) in window_previous.iter_mut().enumerate() {
-            let index = chunk.micro_row_index(local)?;
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            let ids = chunk.row_ids(index)?;
-            let _ = previous_slot.take();
-            let prepared = chunk_diagnostic(
-                "causal-attention-ffn",
-                Some(layer.get()),
-                index,
-                1,
-                Self::prepare_causal_row(
-                    env,
-                    (layer, kind),
-                    chunk,
-                    (index, ids),
-                    (&attention[local], &mut projected[local]),
-                    device.as_deref_mut(),
-                ),
-            )?;
-            ffn_rows.push(prepared);
+            let (index, ids) = Self::claim_causal_row(chunk, cancelled, (local, previous_slot))?;
+            let row = (&attention[local], &mut projected[local]);
+            let prepared = Self::prepare_causal_row(env, target, chunk, (index, ids), row, device.as_deref_mut());
+            ffn_rows.push(chunk_diagnostic("causal-attention-ffn", Some(target.0.get()), index, 1, prepared)?);
         }
         Ok(())
+    }
+
+    /// The global index and ids of the next window row; its previous residual is released.
+    fn claim_causal_row(
+        chunk: &QwenChunkTxn<'_, '_>,
+        cancelled: &mut impl FnMut() -> bool,
+        (local, previous_slot): (usize, &mut Option<InjectedResidual>),
+    ) -> Result<(usize, (TokenId, Position))> {
+        let index = chunk.micro_row_index(local)?;
+        if cancelled() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        let ids = chunk.row_ids(index)?;
+        let _ = previous_slot.take();
+        Ok((index, ids))
     }
 
     /// One row: through the device GDN owner when the layer has one, through the host stages otherwise.
@@ -184,30 +202,15 @@ impl QwenForward {
         (row, owner): (GdnChunkRow, &mut GdnChunkDevice<'ctx>),
         projection: Option<&mut ProjectionRow<'_, 'ctx>>,
     ) -> Result<(PreparedMoeRow, ChunkEdge)> {
-        let binding = env.binding;
-        let attention = diagnose(
-            ForwardPhase::Gdn,
-            layer.get(),
-            pos,
-            GdnStage::step_chunk_selected(binding, layer, residual.ready(), txn, env.dense, owner, row, projection),
-        )?;
+        let (binding, dense) = (env.binding, env.dense);
+        let step = GdnStage::step_chunk_selected(binding, layer, residual.ready(), txn, dense, owner, row, projection);
+        let attention = diagnose(ForwardPhase::Gdn, layer.get(), pos, step)?;
         attention.validate_origin(&binding.identity())?;
         attention.identity().validate(token, pos, layer)?;
-        let ffn = read_chunk_attention_ffn(
-            binding,
-            residual,
-            attention.output(),
-            attention.identity(),
-            txn,
-            env.dense,
-            true,
-        )?;
-        let route = diagnose(
-            ForwardPhase::MoeRoute,
-            layer.get(),
-            pos,
-            MoeRouteStage::route_from_ffn(binding, layer, ffn.ready(), txn, Some(env.dense)),
-        )?;
+        let (output, identity) = (attention.output(), attention.identity());
+        let ffn = read_chunk_attention_ffn(binding, residual, output, identity, txn, dense, true)?;
+        let routed = MoeRouteStage::route_from_ffn(binding, layer, ffn.ready(), txn, Some(dense));
+        let route = diagnose(ForwardPhase::MoeRoute, layer.get(), pos, routed)?;
         let prepared = MoeExpertStage::prepare_chunk_row(binding, layer, ffn, route, txn)?;
         Ok((prepared, attention.into_edge()))
     }

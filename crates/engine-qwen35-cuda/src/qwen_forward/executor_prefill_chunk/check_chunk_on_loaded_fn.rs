@@ -269,6 +269,8 @@ pub(in crate::qwen_forward) fn check_chunk_on_loaded<'driver>(
     rig.compare_continuation(&ids, &baseline, &mut candidate);
     output.test_reset_replay_record(false).expect("head observer did not drain");
     eprintln!(
-        "chunk numerical PASS rows=4 layers=48 PLE=1 GDN=36 QSA=12 residual_words=10240 logit_words=248320 draft_exact=true continued_exact=true cancelled_prefix_unchanged=true canceled_actual_mtp_warm=true actual_q6_attention_columns=true actual_ffn_gr_batch=true other_math_scalar=true"
+        "chunk numerical PASS rows=4 layers=48 PLE=1 GDN=36 QSA=12 residual_words=10240 logit_words=248320 \
+         draft_exact=true continued_exact=true cancelled_prefix_unchanged=true canceled_actual_mtp_warm=true \
+         actual_q6_attention_columns=true actual_ffn_gr_batch=true other_math_scalar=true"
     );
 }

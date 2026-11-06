@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::gdn::GdnReady;
+use crate::qwen_forward::contract::TokenLayer;
 use crate::qwen_forward::gr::{DetachedGrRead, GrRead};
 use crate::qwen_forward::moe_expert::PreparedMoeRow;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
@@ -91,30 +91,27 @@ impl QwenForward {
         (txn, residual): (&mut QwenStepTxn<'_, 'driver>, &DetachedGrRead),
         projected: &mut Vec<ProjectionRow<'_, 'ctx>>,
     ) -> Result<InjectedResidual> {
-        let inject = |txn: &mut QwenStepTxn<'_, 'driver>, output: &[f32], identity| {
-            diagnose(
-                ForwardPhase::GrAttentionInject,
-                layer.get(),
-                ids.1,
-                GrStage::inject_detached(env.binding, residual, output, identity, txn),
-            )
-        };
+        let ctx = (env.binding, env.dense);
         match kind {
             BoundLayerKind::Gdn => {
-                let attention = Self::gdn_host_attention(
-                    (env.binding, env.dense),
-                    layer,
-                    ids,
-                    (txn, residual),
-                    projected.first_mut(),
-                )?;
-                inject(txn, attention.output(), attention.identity())
+                let attention = Self::gdn_host_attention(ctx, layer, ids, (txn, residual), projected.first_mut())?;
+                Self::inject_output(env, (layer, ids.1), (txn, residual), (attention.output(), attention.identity()))
             }
             BoundLayerKind::Qsa => {
-                let attention =
-                    Self::qsa_host_attention((env.binding, env.dense), layer, ids, (txn, residual), projected)?;
-                inject(txn, attention.output(), attention.identity())
+                let attention = Self::qsa_host_attention(ctx, layer, ids, (txn, residual), projected)?;
+                Self::inject_output(env, (layer, ids.1), (txn, residual), (attention.output(), attention.identity()))
             }
         }
+    }
+
+    /// Injects the attention output into the detached residual.
+    fn inject_output(
+        env: ChunkEnv<'_, '_, '_>,
+        (layer, pos): (LayerId, Position),
+        (txn, residual): (&mut QwenStepTxn<'_, '_>, &DetachedGrRead),
+        (output, identity): (&[f32], TokenLayer),
+    ) -> Result<InjectedResidual> {
+        let injected = GrStage::inject_detached(env.binding, residual, output, identity, txn);
+        diagnose(ForwardPhase::GrAttentionInject, layer.get(), pos, injected)
     }
 }
