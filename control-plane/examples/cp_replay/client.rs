@@ -204,7 +204,8 @@ async fn send_request(conn: &mut TcpStream, path: &str, body: &[u8], stream: boo
         .map(|value| format!("Authorization: Bearer {value}\r\n"))
         .unwrap_or_default();
     let head = format!(
-        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept: {}\r\n{auth}\r\n",
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\
+        Content-Length: {}\r\nAccept: {}\r\n{auth}\r\n",
         body.len(),
         if stream {
             "text/event-stream"
