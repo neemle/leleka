@@ -200,6 +200,18 @@ fn print_turn((pair, slots, a, t): (usize, usize, usize, usize), prompt_len: usi
     );
 }
 
+impl Comparison {
+    /// Whether request number `index` reproduced the first run's output (the first run becomes the reference).
+    fn check(&mut self, index: usize, tokens: &[u32]) -> bool {
+        if self.reference.len() <= index {
+            self.reference.push(tokens.to_vec());
+        }
+        let same = self.reference[index] == tokens;
+        self.identical &= same;
+        same
+    }
+}
+
 /// Every agent's every turn in turn order with `slots` cache slots; the prompt seconds.
 fn run_scenario(
     engine: &mut engine::GptOssEngine,
@@ -219,11 +231,7 @@ fn run_scenario(
             prompt_ms += r.prompt_ms;
             reused_total += r.reused;
             computed += prompt.len() as u64 - r.reused;
-            if cmp.reference.len() <= index {
-                cmp.reference.push(r.tokens.clone());
-            }
-            let same = cmp.reference[index] == r.tokens;
-            cmp.identical &= same;
+            let same = cmp.check(index, &r.tokens);
             print_turn((pair, slots, a, t), prompt.len(), &r, same);
         }
     }
