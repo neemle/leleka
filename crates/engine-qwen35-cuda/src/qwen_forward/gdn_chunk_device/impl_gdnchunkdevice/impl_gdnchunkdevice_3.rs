@@ -21,30 +21,46 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         seal.validate(&self.start, self.cursor)?;
         cache.retained_context(binding, self.context)?;
-        // `from_chunk_boundary` below scans the same values for finiteness; with the pool switch the first scan (in `download`) is skipped.
+        let prior = self.sealed_prior(&seal)?;
+        // Complete scratch/guard cleanup before adopting a live mirror identity.
+        self.return_scratch_and_guard(cache)?;
+        self.adopt_final_state(binding, cache, &prior)?;
+        self.valid = false;
+        Ok(prior)
+    }
+    fn sealed_prior(&mut self, seal: &GdnChunkSeal) -> Result<GdnPrior> {
+        // `from_chunk_boundary` below scans the same values for finiteness;
+        // with the pool switch the first scan (in `download`) is skipped.
         let values = if pool_enabled() {
             download_unchecked(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?
         } else {
             download(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?
         };
-        let prior = GdnPrior::from_chunk_boundary(
+        GdnPrior::from_chunk_boundary(
             self.start.prior(),
-            &seal,
+            seal,
             values,
             self.history.take().ok_or(Error::IdentityMismatch)?,
-        )?;
-        // Complete scratch/guard cleanup before adopting a live mirror identity.
+        )
+    }
+    fn return_scratch_and_guard(&mut self, cache: &DenseWeightCache<'ctx>) -> Result<()> {
         if let Some(next) = self.next.take() {
             cache.return_gdn_scratch(next).inspect_err(|_| self.failed.set(true))?;
         }
         if let Some(guard) = self.guard.take() {
             cache.return_gdn_guard(guard).inspect_err(|_| self.failed.set(true))?;
         }
+        Ok(())
+    }
+    fn adopt_final_state(
+        &mut self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        prior: &GdnPrior,
+    ) -> Result<()> {
         let mut mirror = cache.gdn_mirror(binding, prior.layer().get(), self.context)?;
         let buffer = self.state.take().ok_or(Error::IdentityMismatch)?;
-        mirror.adopt_chunk(self.context, buffer, &prior, cache)?;
-        self.valid = false;
-        Ok(prior)
+        mirror.adopt_chunk(self.context, buffer, prior, cache)
     }
     pub(in crate::qwen_forward) fn finish_verification(
         mut self,
@@ -84,27 +100,9 @@ impl<'ctx> GdnChunkDevice<'ctx> {
     }
     pub(in super::super) fn cleanup(&mut self) -> Result<()> {
         self.valid = false;
-        let mut queue_error = None;
-        if let Some(queue) = self.queue.take()
-            && let Err(e) = queue.close()
-        {
-            self.failed.set(true);
-            queue_error = Some(driver_error(e));
-        }
+        let queue_error = self.close_queue();
         if self.verification.is_some() && self.initial.is_some() {
-            match self.return_verification_owners() {
-                Ok(()) => return Ok(()),
-                Err(primary) => {
-                    self.failed.set(true);
-                    if let Some(guard) = self.guard.take() {
-                        let _ = guard.close();
-                    }
-                    for buffer in [self.state.take(), self.next.take(), self.initial.take()].into_iter().flatten() {
-                        let _ = buffer.release();
-                    }
-                    return Err(primary);
-                }
-            }
+            return self.cleanup_verification_owners();
         }
         let mut error = queue_error;
         if let Some(guard) = self.guard.take()
@@ -120,5 +118,30 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             }
         }
         error.map_or(Ok(()), Err)
+    }
+    fn close_queue(&mut self) -> Option<Error> {
+        let mut queue_error = None;
+        if let Some(queue) = self.queue.take()
+            && let Err(e) = queue.close()
+        {
+            self.failed.set(true);
+            queue_error = Some(driver_error(e));
+        }
+        queue_error
+    }
+    fn cleanup_verification_owners(&mut self) -> Result<()> {
+        match self.return_verification_owners() {
+            Ok(()) => Ok(()),
+            Err(primary) => {
+                self.failed.set(true);
+                if let Some(guard) = self.guard.take() {
+                    let _ = guard.close();
+                }
+                for buffer in [self.state.take(), self.next.take(), self.initial.take()].into_iter().flatten() {
+                    let _ = buffer.release();
+                }
+                Err(primary)
+            }
+        }
     }
 }

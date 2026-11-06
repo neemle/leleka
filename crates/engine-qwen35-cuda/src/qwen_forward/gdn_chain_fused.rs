@@ -4,7 +4,7 @@
 //! scan; nothing is published unless the whole drain was clean (the pending `y` operand becomes a `DeviceProduct`
 //! only then, exactly like `run_row_queue`).
 use super::*;
-use leleka_cuda_driver::GdnFusedT1;
+use leleka_cuda_driver::{GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage, GdnFusedT1};
 
 /// Every operand of one fused row. The host-validated QKV product is the unchanged scalar-chain product; Z stays on
 /// device as a pending operand the program scans first.
@@ -31,6 +31,25 @@ pub(in crate::qwen_forward::gdn) struct FusedRow {
     pub(in crate::qwen_forward::gdn) normalized: DeviceProduct,
 }
 
+/// The five chain slots one fused row writes.
+struct FusedSlots {
+    next: DeviceOperand,
+    h: DeviceOperand,
+    gate: DeviceOperand,
+    beta: DeviceOperand,
+    y: DeviceOperand,
+}
+/// The driver buffers behind one fused row's operands, resolved in the original order.
+struct FusedBuffers<'a> {
+    qkv: &'a DeviceBuffer<'a>,
+    z: &'a DeviceBuffer<'a>,
+    next: &'a DeviceBuffer<'a>,
+    h: &'a DeviceBuffer<'a>,
+    gate: &'a DeviceBuffer<'a>,
+    beta: &'a DeviceBuffer<'a>,
+    y: &'a DeviceBuffer<'a>,
+}
+
 impl<'ctx> Chain<'ctx> {
     /// ONE drain for conv + SiLU + L2, alpha/beta + gate, the state update and the output norm, with a full finite
     /// scan of every stage output and the fetch of the candidate state/history after a clean drain. `resident` is the
@@ -50,79 +69,102 @@ impl<'ctx> Chain<'ctx> {
         validate_values(inputs.prior_history, Role::NextHistory.count())?;
         // Product allocations first: all of them are chain slots, so any later refusal is freed by the ordinary
         // drain. The candidate history slot is seeded with the canonical prior (the Original updates it in place).
-        let next = self.reserve_device(Role::NextHistory)?;
-        let h = self.reserve_device(Role::H)?;
-        let gate = self.reserve_device(Role::Gate)?;
-        let beta = self.reserve_device(Role::Beta)?;
-        let y = self.reserve_device(Role::Normalized)?;
-        {
-            let mut bytes = Vec::new();
-            bytes.try_reserve_exact(inputs.prior_history.len() * 4).map_err(|_| Error::InputAllocation)?;
-            for value in inputs.prior_history {
-                bytes.extend_from_slice(&value.to_le_bytes());
-            }
-            let seeded = self
-                .buffers
-                .get_mut(next.slot)
-                .and_then(Option::as_mut)
-                .ok_or(Error::IdentityMismatch)?
-                .copy_from(&bytes)
-                .map_err(driver_error);
-            if let Err(primary) = seeded {
-                self.note(primary);
-                return Err(primary);
-            }
-        }
-        let drained = (|| -> Result<_> {
-            let this = &*self;
-            let qkv = this.buffer(inputs.qkv, Role::Qkv)?;
-            let z = this.operand_buffer(inputs.z, Role::Z)?;
-            let next_buffer = this.operand_buffer(&next, Role::NextHistory)?;
-            let h_buffer = this.operand_buffer(&h, Role::H)?;
-            let gate_buffer = this.operand_buffer(&gate, Role::Gate)?;
-            let beta_buffer = this.operand_buffer(&beta, Role::Beta)?;
-            let y_buffer = this.operand_buffer(&y, Role::Normalized)?;
-            let mut prefix = program.begin().map_err(driver_error)?;
-            let admitted = (|| -> Result<()> {
-                prefix.scan_inputs(qkv, z).map_err(driver_error)?;
-                prefix.seed_state(resident, next_state).map_err(driver_error)?;
-                prefix.conv_l2(next_buffer, inputs.conv_weights, h_buffer, inputs.epsilon).map_err(driver_error)?;
-                prefix
-                    .ab(inputs.mixed, inputs.w_alpha, inputs.w_beta, inputs.dt, inputs.a, gate_buffer, beta_buffer)
-                    .map_err(driver_error)?;
-                prefix.step_norm(inputs.gamma, y_buffer, inputs.epsilon).map_err(driver_error)?;
-                prefix.fetch_candidate().map_err(driver_error)?;
-                Ok(())
-            })();
-            // The driver's methods latch admission errors; drain every real
-            // admitted command so earlier numerics remain primary.
-            let _ = admitted;
-            prefix.finish().map_err(driver_error)
-        })();
-        let completion = match drained {
-            Ok(completion) => completion,
-            Err(primary) => {
-                self.note(primary);
-                return Err(primary);
-            }
-        };
+        let slots = self.reserve_fused_slots(Self::reserve_device)?;
+        self.seed_fused_history(&slots.next, inputs.prior_history)?;
+        let drained = self.drain_fused_row(program, resident, next_state, &inputs, &slots);
+        let completion = self.note_err(drained)?;
         // A completed numerical refusal is the same NonFinite as the decomposed chain's full readback validation;
         // neither the candidate state nor the history is returned.
         let (state, history) = completion.into_fetched().map_err(|_| Error::NonFinite)?;
         validate_values(&history, Role::NextHistory.count())?;
         validate_values(&state, super::super::STATE_ELEMENTS)?;
-        Ok((
-            FusedRow {
-                next_history: Product {
-                    slot: next.slot,
-                    role: Role::NextHistory,
-                    epoch: next.epoch.clone(),
-                    values: history,
-                },
-                normalized: self.complete(y),
+        Ok((self.fused_row(slots, history), state))
+    }
+    fn reserve_fused_slots(
+        &mut self,
+        mut reserve: impl FnMut(&mut Self, Role) -> Result<DeviceOperand>,
+    ) -> Result<FusedSlots> {
+        let next = reserve(self, Role::NextHistory)?;
+        let h = reserve(self, Role::H)?;
+        let gate = reserve(self, Role::Gate)?;
+        let beta = reserve(self, Role::Beta)?;
+        let y = reserve(self, Role::Normalized)?;
+        Ok(FusedSlots { next, h, gate, beta, y })
+    }
+    // Seed the candidate history slot with the canonical prior (the Original updates it in place).
+    fn seed_fused_history(&mut self, next: &DeviceOperand, prior_history: &[f32]) -> Result<()> {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(prior_history.len() * 4).map_err(|_| Error::InputAllocation)?;
+        for value in prior_history {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        let seeded = self
+            .buffers
+            .get_mut(next.slot)
+            .and_then(Option::as_mut)
+            .ok_or(Error::IdentityMismatch)?
+            .copy_from(&bytes)
+            .map_err(driver_error);
+        if let Err(primary) = seeded {
+            self.note(primary);
+            return Err(primary);
+        }
+        Ok(())
+    }
+    fn fused_buffers<'a>(&'a self, inputs: &FusedInputs<'_, 'ctx>, slots: &FusedSlots) -> Result<FusedBuffers<'a>> {
+        let qkv = self.buffer(inputs.qkv, Role::Qkv)?;
+        let z = self.operand_buffer(inputs.z, Role::Z)?;
+        let next = self.operand_buffer(&slots.next, Role::NextHistory)?;
+        let h = self.operand_buffer(&slots.h, Role::H)?;
+        let gate = self.operand_buffer(&slots.gate, Role::Gate)?;
+        let beta = self.operand_buffer(&slots.beta, Role::Beta)?;
+        let y = self.operand_buffer(&slots.y, Role::Normalized)?;
+        Ok(FusedBuffers { qkv, z, next, h, gate, beta, y })
+    }
+    // The ordered admission shared by the default and the verification row.
+    fn admit_fused<'l>(
+        prefix: &mut GdnFusedPrefix<'l, 'ctx>,
+        resident: Option<&'l DeviceBuffer<'l>>,
+        next_state: &'l DeviceBuffer<'l>,
+        inputs: &FusedInputs<'l, 'ctx>,
+        bufs: &FusedBuffers<'l>,
+    ) -> Result<()> {
+        prefix.scan_inputs(bufs.qkv, bufs.z).map_err(driver_error)?;
+        prefix.seed_state(resident, next_state).map_err(driver_error)?;
+        prefix.conv_l2(bufs.next, inputs.conv_weights, bufs.h, inputs.epsilon).map_err(driver_error)?;
+        prefix
+            .ab(inputs.mixed, inputs.w_alpha, inputs.w_beta, inputs.dt, inputs.a, bufs.gate, bufs.beta)
+            .map_err(driver_error)?;
+        prefix.step_norm(inputs.gamma, bufs.y, inputs.epsilon).map_err(driver_error)?;
+        Ok(())
+    }
+    fn drain_fused_row(
+        &self,
+        program: &mut GdnFusedT1<'ctx>,
+        resident: Option<&DeviceBuffer<'ctx>>,
+        next_state: &DeviceBuffer<'ctx>,
+        inputs: &FusedInputs<'_, 'ctx>,
+        slots: &FusedSlots,
+    ) -> Result<GdnFusedCompletion> {
+        let bufs = self.fused_buffers(inputs, slots)?;
+        let mut prefix = program.begin().map_err(driver_error)?;
+        let admitted = Self::admit_fused(&mut prefix, resident, next_state, inputs, &bufs)
+            .and_then(|()| prefix.fetch_candidate().map_err(driver_error));
+        // The driver's methods latch admission errors; drain every real
+        // admitted command so earlier numerics remain primary.
+        let _ = admitted;
+        prefix.finish().map_err(driver_error)
+    }
+    fn fused_row(&self, slots: FusedSlots, history: Box<[f32]>) -> FusedRow {
+        FusedRow {
+            next_history: Product {
+                slot: slots.next.slot,
+                role: Role::NextHistory,
+                epoch: slots.next.epoch.clone(),
+                values: history,
             },
-            state,
-        ))
+            normalized: self.complete(slots.y),
+        }
     }
 }
 
@@ -160,66 +202,36 @@ impl<'ctx> Chain<'ctx> {
         validate_values(inputs.prior_history, Role::NextHistory.count())?;
         // Product allocations first: all of them are chain slots, so any later refusal is freed by the ordinary
         // drain. The candidate history slot is seeded with the canonical prior (the Original updates it in place).
-        let next = self.reserve_fused_verified(Role::NextHistory)?;
-        let h = self.reserve_fused_verified(Role::H)?;
-        let gate = self.reserve_fused_verified(Role::Gate)?;
-        let beta = self.reserve_fused_verified(Role::Beta)?;
-        let y = self.reserve_fused_verified(Role::Normalized)?;
-        {
-            let mut bytes = Vec::new();
-            bytes.try_reserve_exact(inputs.prior_history.len() * 4).map_err(|_| Error::InputAllocation)?;
-            for value in inputs.prior_history {
-                bytes.extend_from_slice(&value.to_le_bytes());
-            }
-            let seeded = self
-                .buffers
-                .get_mut(next.slot)
-                .and_then(Option::as_mut)
-                .ok_or(Error::IdentityMismatch)?
-                .copy_from(&bytes)
-                .map_err(driver_error);
-            if let Err(primary) = seeded {
-                self.note(primary);
-                return Err(primary);
-            }
-        }
-        let drained = (|| -> Result<_> {
-            let this = &*self;
-            let qkv = this.buffer(inputs.qkv, Role::Qkv)?;
-            let z = this.operand_buffer(inputs.z, Role::Z)?;
-            let next_buffer = this.operand_buffer(&next, Role::NextHistory)?;
-            let h_buffer = this.operand_buffer(&h, Role::H)?;
-            let gate_buffer = this.operand_buffer(&gate, Role::Gate)?;
-            let beta_buffer = this.operand_buffer(&beta, Role::Beta)?;
-            let y_buffer = this.operand_buffer(&y, Role::Normalized)?;
-            let mut prefix = program.begin().map_err(driver_error)?;
-            let admitted = (|| -> Result<()> {
-                prefix.scan_inputs(qkv, z).map_err(driver_error)?;
-                prefix.seed_state(resident, next_state).map_err(driver_error)?;
-                prefix.conv_l2(next_buffer, inputs.conv_weights, h_buffer, inputs.epsilon).map_err(driver_error)?;
-                prefix
-                    .ab(inputs.mixed, inputs.w_alpha, inputs.w_beta, inputs.dt, inputs.a, gate_buffer, beta_buffer)
-                    .map_err(driver_error)?;
-                prefix.step_norm(inputs.gamma, y_buffer, inputs.epsilon).map_err(driver_error)?;
-                Ok(())
-            })();
-            let _ = admitted;
-            prefix.finish_device().map_err(driver_error)
-        })();
-        let completion = match drained {
-            Ok(completion) => completion,
-            Err(primary) => {
-                self.note(primary);
-                return Err(primary);
-            }
-        };
+        let slots = self.reserve_fused_slots(Self::reserve_fused_verified)?;
+        self.seed_fused_history(&slots.next, inputs.prior_history)?;
+        let drained = self.drain_fused_verification_row(program, resident, next_state, &inputs, &slots);
+        let completion = self.note_err(drained)?;
         if completion.is_some() {
             return Err(Error::NonFinite);
         }
-        // Full completed native H already contains the Original normalized Q/K.
-        // Copy all actual bytes into the separately owned QK journal slot; do
-        // not relabel H or reconstruct a caller-supplied numeric certificate.
-        let h_values = download(self.operand_buffer(&h, Role::H)?, Role::H.count())?;
+        self.journal_fused_qk(&slots.h)?;
+        let history = download(self.operand_buffer(&slots.next, Role::NextHistory)?, Role::NextHistory.count())?;
+        Ok(self.fused_row(slots, history))
+    }
+    fn drain_fused_verification_row(
+        &self,
+        program: &mut GdnFusedT1<'ctx>,
+        resident: Option<&DeviceBuffer<'ctx>>,
+        next_state: &DeviceBuffer<'ctx>,
+        inputs: &FusedInputs<'_, 'ctx>,
+        slots: &FusedSlots,
+    ) -> Result<Option<GdnFusedStage>> {
+        let bufs = self.fused_buffers(inputs, slots)?;
+        let mut prefix = program.begin().map_err(driver_error)?;
+        let admitted = Self::admit_fused(&mut prefix, resident, next_state, inputs, &bufs);
+        let _ = admitted;
+        prefix.finish_device().map_err(driver_error)
+    }
+    // Full completed native H already contains the Original normalized Q/K.
+    // Copy all actual bytes into the separately owned QK journal slot; do
+    // not relabel H or reconstruct a caller-supplied numeric certificate.
+    fn journal_fused_qk(&mut self, h: &DeviceOperand) -> Result<()> {
+        let h_values = download(self.operand_buffer(h, Role::H)?, Role::H.count())?;
         let qk = self.reserve_fused_verified(Role::Qk)?;
         let mut qk_bytes = Vec::new();
         qk_bytes.try_reserve_exact(Role::Qk.count() * 4).map_err(|_| Error::InputAllocation)?;
@@ -237,15 +249,6 @@ impl<'ctx> Chain<'ctx> {
             self.note(primary);
             return Err(primary);
         }
-        let history = download(self.operand_buffer(&next, Role::NextHistory)?, Role::NextHistory.count())?;
-        Ok(FusedRow {
-            next_history: Product {
-                slot: next.slot,
-                role: Role::NextHistory,
-                epoch: next.epoch.clone(),
-                values: history,
-            },
-            normalized: self.complete(y),
-        })
+        Ok(())
     }
 }

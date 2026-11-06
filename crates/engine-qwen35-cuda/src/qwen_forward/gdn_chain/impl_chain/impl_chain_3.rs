@@ -30,6 +30,13 @@ impl<'ctx> Chain<'ctx> {
             self.failed.set(true);
         }
     }
+    // Latch a CUDA refusal in the shared flag and hand the same result back.
+    pub(in super::super) fn note_err<T>(&self, result: Result<T>) -> Result<T> {
+        if let Err(primary) = &result {
+            self.note(*primary);
+        }
+        result
+    }
     pub(in super::super) fn free(&self, buffer: DeviceBuffer<'ctx>) -> Option<Error> {
         match buffer.release() {
             Ok(()) => None,
@@ -54,16 +61,7 @@ impl<'ctx> Chain<'ctx> {
         products.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
         let result = (|| {
             for role in roles {
-                let fixed = self
-                    .verification_pool
-                    .as_ref()
-                    .map(|pool| pool.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take(role))
-                    .transpose()?
-                    .flatten();
-                buffers.push(match fixed {
-                    Some(buffer) => buffer,
-                    None => allocate(self.context, role.count())?,
-                });
+                buffers.push(self.take_produce_buffer(role)?);
             }
             operation(self, &mut buffers)
         })();
@@ -71,14 +69,7 @@ impl<'ctx> Chain<'ctx> {
             Ok(values) => values,
             Err(primary) => {
                 self.note(primary);
-                for (buffer, role) in buffers.into_iter().zip(roles) {
-                    if self.verification_pool.is_some() && matches!(role, Role::Qk | Role::H | Role::Gate | Role::Beta)
-                    {
-                        self.return_fixed(role, buffer);
-                    } else {
-                        self.free(buffer);
-                    }
-                }
+                self.release_produce_buffers(buffers, &roles);
                 return Err(primary);
             }
         };
@@ -86,6 +77,28 @@ impl<'ctx> Chain<'ctx> {
             products.push(self.track(role, buffer, values));
         }
         products.try_into().map_err(|_| Error::IdentityMismatch)
+    }
+    // The fixed verification-pool buffer of a role when the pool has one, else a fresh allocation.
+    fn take_produce_buffer(&self, role: Role) -> Result<DeviceBuffer<'ctx>> {
+        let fixed = self
+            .verification_pool
+            .as_ref()
+            .map(|pool| pool.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take(role))
+            .transpose()?
+            .flatten();
+        match fixed {
+            Some(buffer) => Ok(buffer),
+            None => allocate(self.context, role.count()),
+        }
+    }
+    fn release_produce_buffers(&self, buffers: Vec<DeviceBuffer<'ctx>>, roles: &[Role]) {
+        for (buffer, role) in buffers.into_iter().zip(roles.iter().copied()) {
+            if self.verification_pool.is_some() && matches!(role, Role::Qk | Role::H | Role::Gate | Role::Beta) {
+                self.return_fixed(role, buffer);
+            } else {
+                self.free(buffer);
+            }
+        }
     }
     pub(in super::super::super) fn project(
         &mut self,
@@ -155,26 +168,7 @@ impl<'ctx> Chain<'ctx> {
     }
     pub(in super::super::super) fn normalize_qk(&mut self, h: &Product, epsilon: f32) -> Result<Product> {
         if let Some(owner) = self.qk_workspace.clone() {
-            self.check()?;
-            if self.qk_return.is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-            self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
-            let mut buffer = owner.take(self.context, &self.binding, &self.failed)?;
-            let operation =
-                self.buffer(h, Role::H).and_then(|h| normalize_retained_qk(self.context, h, &mut buffer, epsilon));
-            let values = match operation {
-                Ok(values) => values,
-                Err(primary) => {
-                    self.note(primary);
-                    let _ = owner.put(buffer);
-                    return Err(primary);
-                }
-            };
-            let product = self.track(Role::Qk, buffer, values);
-            self.qk_return =
-                Some(QkReturn { owner, slot: product.slot, row: self.identity, epoch: Rc::clone(&self.epoch) });
-            return Ok(product);
+            return self.normalize_qk_retained(owner, h, epsilon);
         }
         let [product] = self.produce([Role::Qk], |chain, out| {
             // Fixed ABI writes only4096 words; preserve original initialized tail.
@@ -182,6 +176,28 @@ impl<'ctx> Chain<'ctx> {
             chain.context.gdn_qk_l2_f32(chain.buffer(h, Role::H)?, &mut out[0], epsilon).map_err(driver_error)?;
             Ok([download(&out[0], CHANNELS)?])
         })?;
+        Ok(product)
+    }
+    fn normalize_qk_retained(&mut self, owner: Rc<QkScratch<'ctx>>, h: &Product, epsilon: f32) -> Result<Product> {
+        self.check()?;
+        if self.qk_return.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
+        let mut buffer = owner.take(self.context, &self.binding, &self.failed)?;
+        let operation =
+            self.buffer(h, Role::H).and_then(|h| normalize_retained_qk(self.context, h, &mut buffer, epsilon));
+        let values = match operation {
+            Ok(values) => values,
+            Err(primary) => {
+                self.note(primary);
+                let _ = owner.put(buffer);
+                return Err(primary);
+            }
+        };
+        let product = self.track(Role::Qk, buffer, values);
+        self.qk_return =
+            Some(QkReturn { owner, slot: product.slot, row: self.identity, epoch: Rc::clone(&self.epoch) });
         Ok(product)
     }
     pub(in super::super::super) fn gates(
