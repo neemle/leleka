@@ -11,6 +11,20 @@ pub(super) fn admission<'asset>(
     if context.poisoned() {
         return Err(Error::ContextPoisoned);
     }
+    check_owned(context, buffers)?;
+    let Admission { operation, layout, asset, epsilon, in_place } = request;
+    let (asset, layout) = admitted_layout(buffers.len(), (operation, asset, layout), epsilon)?;
+    let (handles, bytes) = buffer_handles(buffers)?;
+    ranges_layout(operation, layout, handles, bytes, in_place)?;
+    // v1 performs no device allocations: retained failed-free charges still
+    // count, and any future scratch/status requires a new checked descriptor.
+    if context.allocated.get() > context.budget {
+        return Err(Error::BudgetExceeded);
+    }
+    Ok((asset, layout, handles))
+}
+/// Every buffer belongs to `context` and is live.
+fn check_owned(context: &Context<'_>, buffers: &[&DeviceBuffer<'_>]) -> Result<()> {
     for buffer in buffers {
         if !std::ptr::eq(context, buffer.context) {
             return Err(Error::ContextMismatch);
@@ -19,14 +33,24 @@ pub(super) fn admission<'asset>(
             return Err(Error::ContextPoisoned);
         }
     }
-    let asset = request.asset.ok_or(Error::UnsupportedQwenOperation)?;
-    asset.validate(request.operation)?;
-    let layout = request.layout?;
-    if buffers.len() != layout.count
-        || (request.operation.has_epsilon() && (!request.epsilon.is_finite() || request.epsilon < 0.0))
-    {
+    Ok(())
+}
+/// The sealed asset and the layout of a request, once the operand count and the epsilon fit.
+fn admitted_layout<'asset>(
+    count: usize,
+    (operation, asset, layout): (Operation, Option<&'asset Asset>, Result<qwen_ffi::Layout>),
+    epsilon: f32,
+) -> Result<(&'asset Asset, qwen_ffi::Layout)> {
+    let asset = asset.ok_or(Error::UnsupportedQwenOperation)?;
+    asset.validate(operation)?;
+    let layout = layout?;
+    if count != layout.count || (operation.has_epsilon() && (!epsilon.is_finite() || epsilon < 0.0)) {
         return Err(Error::InvalidQwenShape);
     }
+    Ok((asset, layout))
+}
+/// The handles and byte sizes of the operands, the unused tail filled with the first handle.
+fn buffer_handles(buffers: &[&DeviceBuffer<'_>]) -> Result<([ffi::BufferHandle; 9], [usize; 9])> {
     let first = buffers[0].handle.ok_or(Error::ContextPoisoned)?;
     let mut handles = [first; 9];
     let mut bytes = [0; 9];
@@ -34,13 +58,7 @@ pub(super) fn admission<'asset>(
         handles[i] = buffer.handle.ok_or(Error::ContextPoisoned)?;
         bytes[i] = buffer.bytes;
     }
-    ranges_layout(request.operation, layout, handles, bytes, request.in_place)?;
-    // v1 performs no device allocations: retained failed-free charges still
-    // count, and any future scratch/status requires a new checked descriptor.
-    if context.allocated.get() > context.budget {
-        return Err(Error::BudgetExceeded);
-    }
-    Ok((asset, layout, handles))
+    Ok((handles, bytes))
 }
 pub(super) fn owned_mtp_scratch<'a, 'd>(context: &'a Context<'d>, sizes: [usize; 4]) -> Result<[DeviceBuffer<'a>; 4]> {
     let mut owners: [Option<DeviceBuffer<'a>>; 4] = std::array::from_fn(|_| None);

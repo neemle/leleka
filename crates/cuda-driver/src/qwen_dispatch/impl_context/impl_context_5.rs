@@ -18,24 +18,7 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
         let original = Operation::GdnStep.layout();
-        // Admit the WHOLE real allocations, including aliases outside the
-        // consumed ranges, before deriving any private pointer operands.
-        let mut whole = original;
-        whole.bytes = [3145728, 40960, 40960, 192, 192, 3145728, 24576, 0, 0];
-        whole.align = [4; 9];
-        whole.count = 7;
-        whole.outputs = 0b1100000;
-        let (asset, _, owners) = admission(
-            self,
-            &[state, qk, h, gate, beta, next_state, output],
-            Admission {
-                operation: Operation::GdnStep,
-                layout: Ok(whole),
-                asset: qwen_ffi::asset(Operation::GdnStep),
-                epsilon: 0.0,
-                in_place: false,
-            },
-        )?;
+        let (asset, owners) = self.admit_gdn_step([state, qk, h, gate, beta, next_state, output])?;
         let q = owners[1].checked_subspan(40960, 0, 8192)?;
         let k = owners[1].checked_subspan(40960, 8192, 8192)?;
         let v = owners[2].checked_subspan(40960, 16384, 24576)?;
@@ -45,6 +28,24 @@ impl Context<'_> {
         // the original separate-input method. Runtime retains full finite
         // producer checks and authenticated row ownership before this call.
         execute(self, &self.qwen_kernels, asset, Arguments::with_layout(Operation::GdnStep, original, handles, 0.0))
+    }
+    /// Admit the WHOLE real allocations, including aliases outside the
+    /// consumed ranges, before deriving any private pointer operands.
+    fn admit_gdn_step(&self, buffers: [&DeviceBuffer<'_>; 7]) -> Result<(&Asset, [ffi::BufferHandle; 9])> {
+        let mut whole = Operation::GdnStep.layout();
+        whole.bytes = [3145728, 40960, 40960, 192, 192, 3145728, 24576, 0, 0];
+        whole.align = [4; 9];
+        whole.count = 7;
+        whole.outputs = 0b1100000;
+        let request = Admission {
+            operation: Operation::GdnStep,
+            layout: Ok(whole),
+            asset: qwen_ffi::asset(Operation::GdnStep),
+            epsilon: 0.0,
+            in_place: false,
+        };
+        let (asset, _, owners) = admission(self, &buffers, request)?;
+        Ok((asset, owners))
     }
     pub fn gdn_out_norm_f32(
         &self,

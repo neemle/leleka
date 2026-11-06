@@ -111,46 +111,9 @@ pub(super) fn prepare_pair<B: Backend>(backend: &B, cache: &Cache, assets: [&Ass
         asset.validate(asset.operation)?;
     }
     backend.push()?;
-    let mut pending = [None; 2];
-    let mut result = Ok(());
-    for (i, asset) in assets.into_iter().enumerate() {
-        if cache.slots[asset.operation as usize].get().is_some() {
-            continue;
-        }
-        let module = match backend.load(asset) {
-            Ok(module) => module,
-            Err(error) => {
-                result = Err(error);
-                break;
-            }
-        };
-        match backend.resolve(module, asset.operation) {
-            Ok(function) => pending[i] = Some(FixedKernel { module, function }),
-            Err(error) => {
-                let cleanup = backend.unload(module);
-                if cleanup.is_err() {
-                    backend.poison();
-                    backend.retain_driver();
-                }
-                result = combine(Err(error), cleanup);
-                break;
-            }
-        }
-    }
+    let (pending, result) = resolve_pending(backend, cache, assets);
     if result.is_err() {
-        for kernel in pending.into_iter().flatten() {
-            if backend.poisoned() {
-                backend.retain_driver();
-                continue;
-            }
-            let cleanup = backend.unload(kernel.module);
-            if cleanup.is_err() {
-                backend.poison();
-                backend.retain_driver();
-            }
-            result = combine(result, cleanup);
-        }
-        return combine(result, restore(backend));
+        return combine(unload_pending(backend, pending, result), restore(backend));
     }
     restore(backend)?;
     for (asset, kernel) in assets.into_iter().zip(pending) {
@@ -159,4 +122,53 @@ pub(super) fn prepare_pair<B: Backend>(backend: &B, cache: &Cache, assets: [&Ass
         }
     }
     Ok(())
+}
+/// Load and resolve the entries no slot holds yet. The kernels not yet published, and the first failure.
+fn resolve_pending<B: Backend>(
+    backend: &B,
+    cache: &Cache,
+    assets: [&Asset; 2],
+) -> ([Option<FixedKernel>; 2], Result<()>) {
+    let mut pending = [None; 2];
+    for (i, asset) in assets.into_iter().enumerate() {
+        if cache.slots[asset.operation as usize].get().is_some() {
+            continue;
+        }
+        match resolve_entry(backend, asset) {
+            Ok(kernel) => pending[i] = Some(kernel),
+            Err(error) => return (pending, Err(error)),
+        }
+    }
+    (pending, Ok(()))
+}
+/// One loaded and resolved entry; a module whose entry does not resolve is unloaded again.
+fn resolve_entry<B: Backend>(backend: &B, asset: &Asset) -> Result<FixedKernel> {
+    let module = backend.load(asset)?;
+    match backend.resolve(module, asset.operation) {
+        Ok(function) => Ok(FixedKernel { module, function }),
+        Err(error) => {
+            let cleanup = backend.unload(module);
+            if cleanup.is_err() {
+                backend.poison();
+                backend.retain_driver();
+            }
+            combine(Err(error), cleanup)
+        }
+    }
+}
+/// Unload the kernels of a failed registration (a poisoned backend keeps them); `result` stays primary.
+fn unload_pending<B: Backend>(backend: &B, pending: [Option<FixedKernel>; 2], mut result: Result<()>) -> Result<()> {
+    for kernel in pending.into_iter().flatten() {
+        if backend.poisoned() {
+            backend.retain_driver();
+            continue;
+        }
+        let cleanup = backend.unload(kernel.module);
+        if cleanup.is_err() {
+            backend.poison();
+            backend.retain_driver();
+        }
+        result = combine(result, cleanup);
+    }
+    result
 }
