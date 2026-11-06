@@ -83,7 +83,7 @@ fn aggregate<'a, 'ctx>(
     canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
     t: usize,
 ) -> std::result::Result<Window<'a, 'ctx>, ServeFailure> {
-    let (binding, context, weights, geometry) = (env.binding, env.context, env.weights, &env.geometry);
+    let (binding, context, weights) = (env.binding, env.context, env.weights);
     let dense = weights.dense;
     let gdn_weights = dense.original_verify_gdn_weights(binding)?;
     let journal = verifier.bank()?.gdn_journal(canonical, gdn_weights, Some(env.ple_history))?;

@@ -7,7 +7,6 @@ use super::*;
 use leleka_backend_api::GenerationStream;
 use leleka_cuda_driver::Context;
 use std::sync::Arc;
-use std::time::Instant;
 
 type Stack<'a, 'ctx> = OriginalServeStack<'a, 'ctx>;
 
