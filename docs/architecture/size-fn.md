@@ -96,7 +96,9 @@ a paired A/B (same workload, quality result) before anything is said about speed
 
 * Test ids and outcomes: `cargo test --no-fail-fast --all-targets` on Linux (WSL) for the 28 crates and for `leleka-deploy
   --features test-fakes`, before (`0c594d351`) and after, compared with `scripts/dev/test-outcomes.py compare`
-  (see the commit of this document for the result). The five `leleka-deploy` e2e failures
+  : 0 missing, 0 new, 0 outcome changes (`strata-control` and the 27 other crates: 1067 ok before, 1078 ok after, the 11 differences
+  are tests that the base log could not resolve or that failed once on the base; `leleka-deploy`: 213 ok / 5 failed / 2 ignored
+  before and after). The five `leleka-deploy` e2e failures
   (`dry_run_prints_the_plan_and_changes_nothing` and four in `reconfigure_flow`) fail on the base too: they report the free
   VRAM of the host GPU. The `strata-control` lib suite had one flaky failure on the base run
   (`responses::tests::history::durable_history_roundtrip_delete_eviction_and_faults`).
