@@ -9,7 +9,7 @@ use crate::qwen_forward::{
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
     session::QwenSession,
-    session::chunk::QwenChunkTxn,
+    session::chunk::{ChunkAttentionRow, QwenChunkTxn},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -155,10 +155,32 @@ fn arm<'ctx>(
     moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
     let vocab = Dimension::new(248320)?;
     let ids = [TokenId::new(0, vocab)?, TokenId::new(1, vocab)?, TokenId::new(0, vocab)?];
+    let (_foreign, foreign_prior) = foreign_prior(binding, context, layer, ids[0])?;
+    let mut chunk = QwenChunkTxn::begin(session, binding, &ids, None, 512 * 1024 * 1024)?;
+    for index in 0..3 {
+        let (token, position) = chunk.row_ids(index)?;
+        chunk.input(index, |txn| InputStage::consume_kar(binding, kar, token, position, txn))?;
+    }
+    let reads = attention_reads(&mut chunk, binding, layer, dense)?;
+    let cancel = (cancel_at_one, &mut cancelled);
+    let (rows, foreign_refused) = gdn_rows(&mut chunk, &reads, (binding, layer, dense), &foreign_prior, cancel)?;
+    let readouts = observation.take()?;
+    // No FFN/head/all48 barrier: genuine completed GDN candidates stay private.
+    drop(chunk);
+    Ok(Arm { rows, readouts, foreign_refused })
+}
+
+// A genuine foreign owner's prior, obtained without committing any session row; the foreign session must outlive it.
+fn foreign_prior<'ctx>(
+    binding: &ModelBinding,
+    context: &Rc<Context<'ctx>>,
+    layer: LayerId,
+    id: TokenId,
+) -> Result<(QwenSession<'ctx>, GdnPrior)> {
     let mut foreign = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
     let mut foreign_prior = None;
     let refused = foreign.transact_completion(
-        ids[0],
+        id,
         Position::new(0, crate::qwen_forward::contract::position_dimension())?,
         &binding.identity(),
         |txn| {
@@ -171,11 +193,15 @@ fn arm<'ctx>(
         return Err(Error::IdentityMismatch);
     }
     let foreign_prior = foreign_prior.ok_or(Error::IdentityMismatch)?;
-    let mut chunk = QwenChunkTxn::begin(session, binding, &ids, None, 512 * 1024 * 1024)?;
-    for index in 0..3 {
-        let (token, position) = chunk.row_ids(index)?;
-        chunk.input(index, |txn| InputStage::consume_kar(binding, kar, token, position, txn))?;
-    }
+    Ok((foreign, foreign_prior))
+}
+
+fn attention_reads(
+    chunk: &mut QwenChunkTxn<'_, '_>,
+    binding: &ModelBinding,
+    layer: LayerId,
+    dense: &DenseWeightCache<'_>,
+) -> Result<Vec<ChunkAttentionRow>> {
     let mut reads = Vec::new();
     reads.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
     for index in 0..3 {
@@ -184,42 +210,60 @@ fn arm<'ctx>(
             GrStage::detach_attention(binding, read, txn)
         })?);
     }
+    Ok(reads)
+}
+
+// The three GDN rows; the actual caller callback, after a genuine completed row0, owns cancellation. No numeric
+// count is used as an origin certificate.
+fn gdn_rows(
+    chunk: &mut QwenChunkTxn<'_, '_>,
+    reads: &[ChunkAttentionRow],
+    (binding, layer, dense): (&ModelBinding, LayerId, &DenseWeightCache<'_>),
+    foreign_prior: &GdnPrior,
+    (cancel_at_one, cancelled): (bool, &mut impl FnMut() -> bool),
+) -> Result<(Vec<Row>, bool)> {
     let mut rows = Vec::new();
     rows.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
     let mut foreign_refused = false;
     for (index, read) in reads.iter().enumerate() {
-        // The actual caller callback, after a genuine completed row0, owns
-        // cancellation. No numeric count is used as an origin certificate.
         if cancel_at_one && index == 1 && cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
         let (row, _unpublished_proof) = chunk.prepare_attention_layer_batch(index, layer, read, |txn, residual| {
-            let prior = txn.gdn_prior(layer)?;
-            if index == 0 {
-                foreign_refused = matches!(
-                    GdnStage::step(binding, layer, residual.ready(), &foreign_prior, txn, Some(dense)),
-                    Err(Error::IdentityMismatch)
-                );
-                if !foreign_refused {
-                    return Err(Error::IdentityMismatch);
-                }
-            }
-            let mut actual = GdnStage::step(binding, layer, residual.ready(), &prior, txn, Some(dense))?;
-            actual.validate_origin(&binding.identity())?;
-            let pending = actual.take_pending()?;
-            let state = pending.mirror_next(&prior)?.clone();
-            let mut output = Vec::new();
-            output.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
-            output.extend_from_slice(actual.output());
-            txn.stage_gdn(&prior, pending)?;
-            Ok(Row { state, output: output.into_boxed_slice() })
+            let ctx = (binding, layer, dense);
+            gdn_row(ctx, (index, foreign_prior, &mut foreign_refused), residual.ready(), txn)
         })?;
         rows.push(row);
     }
-    let readouts = observation.take()?;
-    // No FFN/head/all48 barrier: genuine completed GDN candidates stay private.
-    drop(chunk);
-    Ok(Arm { rows, readouts, foreign_refused })
+    Ok((rows, foreign_refused))
+}
+
+// One GDN row from the actual producer; row 0 first proves a foreign owner's prior is refused.
+fn gdn_row(
+    (binding, layer, dense): (&ModelBinding, LayerId, &DenseWeightCache<'_>),
+    (index, foreign_prior, foreign_refused): (usize, &GdnPrior, &mut bool),
+    ready: &ResidualReady,
+    txn: &mut QwenStepTxn<'_, '_>,
+) -> Result<Row> {
+    let prior = txn.gdn_prior(layer)?;
+    if index == 0 {
+        *foreign_refused = matches!(
+            GdnStage::step(binding, layer, ready, foreign_prior, txn, Some(dense)),
+            Err(Error::IdentityMismatch)
+        );
+        if !*foreign_refused {
+            return Err(Error::IdentityMismatch);
+        }
+    }
+    let mut actual = GdnStage::step(binding, layer, ready, &prior, txn, Some(dense))?;
+    actual.validate_origin(&binding.identity())?;
+    let pending = actual.take_pending()?;
+    let state = pending.mirror_next(&prior)?.clone();
+    let mut output = Vec::new();
+    output.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
+    output.extend_from_slice(actual.output());
+    txn.stage_gdn(&prior, pending)?;
+    Ok(Row { state, output: output.into_boxed_slice() })
 }
 impl QwenForward {
     /// Callable after ONE genuine binding admission/eager cache load. It does
@@ -246,14 +290,7 @@ impl QwenForward {
         let candidate = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
         let (mut differences, mut words) = compare(&reference, &candidate)?;
         let original_unchanged = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
-        let callback_seen = Cell::new(false);
-        let cancelled = matches!(
-            arm(binding, context, session, kar, moe, dense, false, true, || {
-                callback_seen.set(true);
-                true
-            }),
-            Err(Error::Unsupported(Stage::Executor))
-        ) && callback_seen.get();
+        let cancelled = cancelled_arm(binding, context, session, kar, moe, dense);
         let after_cancel = session.test_reset_replay_snapshot(binding)?;
         let cancelled_unchanged = initial.numeric_eq(&after_cancel);
         session.reset()?;
@@ -276,4 +313,23 @@ impl QwenForward {
             reset_recovered,
         })
     }
+}
+
+// The caller callback cancels at row one: the arm is refused as an executor cancellation after the callback ran.
+fn cancelled_arm<'ctx>(
+    binding: &ModelBinding,
+    context: &Rc<Context<'ctx>>,
+    session: &mut QwenSession<'ctx>,
+    kar: &mut KarPleCache<'_>,
+    moe: &mut MoeWeightCache<'ctx>,
+    dense: &DenseWeightCache<'ctx>,
+) -> bool {
+    let callback_seen = Cell::new(false);
+    matches!(
+        arm(binding, context, session, kar, moe, dense, false, true, || {
+            callback_seen.set(true);
+            true
+        }),
+        Err(Error::Unsupported(Stage::Executor))
+    ) && callback_seen.get()
 }

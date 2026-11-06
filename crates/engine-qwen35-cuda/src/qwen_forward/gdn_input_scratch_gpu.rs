@@ -178,6 +178,13 @@ fn sticky_policy<'c>(
     assert!(failed.get());
 }
 
+fn close_contexts(context: Context<'_>, foreign: Context<'_>) {
+    context.synchronize().unwrap();
+    context.close().unwrap();
+    assert_eq!(foreign.allocated_bytes(), 0);
+    foreign.close().unwrap();
+}
+
 // One byte below the scratch plus the mandatory reserve refuses the whole actor scratch.
 fn small_budget_refusal(device: &leleka_cuda_driver::Device<'_>, binding: BindingIdentity) {
     let small = device.create_context(128 * 1024 * 1024 + INPUT_BYTES - 1).unwrap();
@@ -213,10 +220,7 @@ fn one_input_upload_matches_four_legacy_projections_and_preserves_lease_guards()
     assert_eq!(scratch.into_inner().close(), Err(Error::CudaExecution));
     assert!(failed.get());
     assert_eq!(context.allocated_bytes(), 0);
-    context.synchronize().unwrap();
-    context.close().unwrap();
-    assert_eq!(foreign.allocated_bytes(), 0);
-    foreign.close().unwrap();
+    close_contexts(context, foreign);
     small_budget_refusal(&device, binding);
     println!("GDN_INPUT COMPLETE exact_words=32960 finite_leases=2 guard_refusals=17 uploads=4 allocated=0");
 }

@@ -128,7 +128,6 @@ impl<'c> Case<'c> {
         let mirror = GdnStateMirror::new(binding.clone(), 0, ctx, failed.clone()).unwrap();
         let chain = Chain::new(ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
         let input = zero_or_ramp(2560, zero, |i| ((i % 17) as f32 - 8.) / 128.);
-        let input_bytes: Vec<u8> = input.iter().flat_map(|v| v.to_le_bytes()).collect();
         let source = upload(ctx, &input).unwrap();
         let history = zero_or_ramp(HISTORY_ELEMENTS, zero, |i| ((i % 13) as f32 - 6.) / 256.);
         let params = Params::new(ctx);
@@ -142,8 +141,8 @@ impl<'c> Case<'c> {
             prior,
             mirror,
             chain,
+            input_bytes: input.iter().flat_map(|v| v.to_le_bytes()).collect(),
             input,
-            input_bytes,
             source,
             history,
             params,

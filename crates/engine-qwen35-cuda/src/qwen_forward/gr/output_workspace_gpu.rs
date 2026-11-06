@@ -206,6 +206,16 @@ impl<'c> Stage<'c> {
         }
         tally.guards += 1;
         drop(held);
+        self.block_refusals(lease, (expected, block), tally)
+    }
+
+    // A short and a non-finite block are refused and leave the retained candidate untouched.
+    fn block_refusals(
+        &self,
+        lease: &mut GrScratch<'c>,
+        (expected, block): (&[Vec<u8>], &[f32]),
+        tally: &mut Tally,
+    ) -> Result<()> {
         let before_refusal = download_f32(&lease.injection.as_ref().ok_or(Error::CudaExecution)?.borrow()[2], 10240)?;
         if inject_cached_cuda(self.context, lease, &block[..2559], &coefficients(expected)?).err()
             != Some(Error::InvalidDimension)
@@ -256,8 +266,13 @@ impl<'c> Stage<'c> {
         let after = download_f32(lease.buffer(self.context)?, 10240)?;
         tally.differences += sentinel.iter().zip(&after).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
         tally.words += 10240;
-        // Valid finite inputs producing a genuinely nonfinite output must
-        // refuse BEFORE the residual swap; the current input remains.
+        self.overflow_refusal(lease, tally)
+    }
+
+    // Valid finite inputs producing a genuinely nonfinite output must
+    // refuse BEFORE the residual swap; the current input remains.
+    fn overflow_refusal(&self, lease: &mut GrScratch<'c>, tally: &mut Tally) -> Result<()> {
+        let input = streams(1);
         let overflow = vec![f32::MAX; 2560];
         if retained_handoff::inject_replace_residual(lease, self.context, &input, &overflow, &[20.0; 4]).err()
             != Some(Error::NonFinite)
@@ -297,13 +312,7 @@ impl<'c> Stage<'c> {
         let (expected, block) = self.refusal_phase(&mut lease, matrices, before, tally)?;
         let weights = Self::weights(matrices)?;
         self.lease_refusals(&mut lease, weights, (&expected, &block), tally)?;
-        for pattern in [0, 1, 1, 2] {
-            self.handoff_check(&mut lease, weights, pattern, tally)?;
-            if self.context.allocated_bytes() != before || cell.try_borrow_mut().is_ok() {
-                tally.differences += 1;
-            }
-            tally.guards += 1;
-        }
+        self.handoff_rounds(cell, &mut lease, weights, before, tally)?;
         self.replace_refusals(&mut lease, tally)?;
         // Abort exposes no readiness capability. Next actual call fully
         // overwrites the failed candidate and all FFN read outputs.
@@ -315,6 +324,24 @@ impl<'c> Stage<'c> {
         }
         tally.guards += 1;
         drop(lease);
+        Ok(())
+    }
+
+    fn handoff_rounds(
+        &self,
+        cell: &RefCell<GrScratch<'c>>,
+        lease: &mut GrScratch<'c>,
+        weights: Weights<'_, 'c>,
+        before: usize,
+        tally: &mut Tally,
+    ) -> Result<()> {
+        for pattern in [0, 1, 1, 2] {
+            self.handoff_check(lease, weights, pattern, tally)?;
+            if self.context.allocated_bytes() != before || cell.try_borrow_mut().is_ok() {
+                tally.differences += 1;
+            }
+            tally.guards += 1;
+        }
         Ok(())
     }
 
@@ -359,6 +386,24 @@ fn compare_outputs(outputs: &[DeviceBuffer<'_>; 6], expected: &[Vec<u8>], tally:
     Ok(())
 }
 
+// Release every matrix (last first) and then close the scratch, keeping the first failure.
+fn release_owners<'c>(matrices: Vec<DeviceBuffer<'c>>, scratch: &mut Option<RefCell<GrScratch<'c>>>) -> Result<()> {
+    let mut cleanup = Ok(());
+    for buffer in matrices.into_iter().rev() {
+        let result = buffer.release().map_err(driver_error);
+        if cleanup.is_ok() {
+            cleanup = result;
+        }
+    }
+    if let Some(scratch) = scratch.take() {
+        let result = scratch.into_inner().close();
+        if cleanup.is_ok() {
+            cleanup = result;
+        }
+    }
+    cleanup
+}
+
 #[test]
 #[ignore = "Root-only changed persistent GR outputs, no model/old-suite replay"]
 fn original_first_fixed_outputs_repeat_overwrite_abort_and_cleanup() {
@@ -373,19 +418,7 @@ fn original_first_fixed_outputs_repeat_overwrite_abort_and_cleanup() {
     let mut matrices = Vec::new();
     let stage = Stage { context: &context, foreign: &foreign, binding: &binding, failed: &failed };
     let operation = run_proof(&stage, &mut scratch, &mut matrices);
-    let mut cleanup = Ok(());
-    for buffer in matrices.into_iter().rev() {
-        let result = buffer.release().map_err(driver_error);
-        if cleanup.is_ok() {
-            cleanup = result;
-        }
-    }
-    if let Some(scratch) = scratch.take() {
-        let result = scratch.into_inner().close();
-        if cleanup.is_ok() {
-            cleanup = result;
-        }
-    }
+    let cleanup = release_owners(matrices, &mut scratch);
     drop(scratch);
     let allocated = context.allocated_bytes();
     let foreign_allocated = foreign.allocated_bytes();

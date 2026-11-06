@@ -42,7 +42,28 @@ fn fresh_read_launch<'c>(
     let [xn, down, activated, gates, products, mixed, injection] = owned.as_mut_slice() else {
         return Err(Error::InvalidDimension);
     };
-    let mask = context
+    let mask = queue_fresh_read(context, residual, weights, [xn, down, activated, gates, products, mixed])?;
+    if mask != 0 {
+        return Err(Error::NonFinite);
+    }
+    context.gr_inject_projection_bf16_f32(&weights[3], xn, injection).map_err(driver_error)?;
+    owned
+        .iter()
+        .map(|buffer| {
+            let mut bytes = vec![0; buffer.len()];
+            buffer.copy_to(&mut bytes).map_err(driver_error)?;
+            Ok(bytes)
+        })
+        .collect::<Result<Vec<_>>>()
+}
+
+fn queue_fresh_read(
+    context: &Context<'_>,
+    residual: &DeviceBuffer<'_>,
+    weights: &[DeviceBuffer<'_>; 4],
+    [xn, down, activated, gates, products, mixed]: [&mut DeviceBuffer<'_>; 6],
+) -> Result<u32> {
+    context
         .gr_read_chain_queued(
             residual,
             &weights[0],
@@ -56,19 +77,7 @@ fn fresh_read_launch<'c>(
             products,
             mixed,
         )
-        .map_err(driver_error)?;
-    if mask != 0 {
-        return Err(Error::NonFinite);
-    }
-    context.gr_inject_projection_bf16_f32(&weights[3], xn, injection).map_err(driver_error)?;
-    owned
-        .iter()
-        .map(|buffer| {
-            let mut bytes = vec![0; buffer.len()];
-            buffer.copy_to(&mut bytes).map_err(driver_error)?;
-            Ok(bytes)
-        })
-        .collect::<Result<Vec<_>>>()
+        .map_err(driver_error)
 }
 
 // Every retained byte of the actor scratch is set to NaN, so a later overwrite is provable.

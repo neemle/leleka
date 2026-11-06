@@ -185,8 +185,7 @@ impl<'ctx> Rig<'ctx> {
     fn run_row(&mut self, tally: &mut Tally, (salt, bad_conv, bad_state): (usize, bool, bool)) {
         let data = RowData::build(self.ctx, &self.weights, (salt, bad_conv, bad_state));
         let expected = (!bad_conv && !bad_state).then(|| self.expected(&data));
-        let mut chain = Chain::new(self.ctx, self.binding.clone(), identity(0, 0), self.failed.clone()).unwrap();
-        chain.set_qk_workspace(self.scratch.clone()).unwrap();
+        let mut chain = self.new_chain();
         let outcome = self.queue_row(&mut chain, &data);
         match (outcome, expected) {
             (Ok(row), Some(expected)) => self.compare_row(&mut chain, (row, expected), &data, tally),
@@ -212,6 +211,12 @@ impl<'ctx> Rig<'ctx> {
         data.release();
         assert_eq!(self.ctx.allocated_bytes(), self.base_charge);
         assert!(!self.failed.get());
+    }
+
+    fn new_chain(&self) -> Chain<'ctx> {
+        let mut chain = Chain::new(self.ctx, self.binding.clone(), identity(0, 0), self.failed.clone()).unwrap();
+        chain.set_qk_workspace(self.scratch.clone()).unwrap();
+        chain
     }
 
     fn queue_row(&mut self, chain: &mut Chain<'ctx>, data: &RowData<'ctx>) -> Result<QueuedRow> {
