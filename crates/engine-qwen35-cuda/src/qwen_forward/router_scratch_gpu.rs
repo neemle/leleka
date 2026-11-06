@@ -20,50 +20,39 @@ struct Report {
     ties: usize,
 }
 
-#[test]
-#[ignore]
-fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
-    if std::env::var(ENABLE).as_deref() != Ok("yes") {
-        println!("SKIP: {ENABLE}=yes required");
-        return;
+/// What closing a set of contexts observed: whether each synchronized, how many bytes it still held, whether it closed.
+struct Teardown<const N: usize> {
+    synchronized: [bool; N],
+    allocated: [usize; N],
+    closed: [bool; N],
+}
+impl<const N: usize> Teardown<N> {
+    /// Synchronize every context, read every allocation, then close every context, in that order.
+    fn of(contexts: [Context<'_>; N]) -> Self {
+        let synchronized = contexts.each_ref().map(|context| context.synchronize().is_ok());
+        let allocated = contexts.each_ref().map(|context| context.allocated_bytes());
+        let closed = contexts.map(|context| context.close().is_ok());
+        Self { synchronized, allocated, closed }
     }
-    let driver = Driver::load().expect("actual CUDA driver");
-    let device = driver.device(0).expect("actual CUDA device");
-    let context = device.create_context(BUDGET).expect("main numeric context");
-    let foreign_context = device.create_context(16 * 1024 * 1024).expect("foreign numeric context");
-    let small_context = device.create_context(RESERVE + ROUTER_BYTES - 1).expect("budget refusal context");
-    let mut report = Report::default();
-    let small_before = small_context.allocated_bytes();
-    let small = RouterBuffers::new(&small_context, Rc::new(Cell::new(false)));
+    fn healthy(&self) -> bool {
+        self.synchronized.iter().chain(&self.closed).all(|&ok| ok)
+    }
+}
+
+/// A context one byte below the scratch need refuses with an input allocation error and keeps nothing.
+fn refuse_small_budget(context: Context<'_>, report: &mut Report) -> Teardown<1> {
+    let before = context.allocated_bytes();
+    let small = RouterBuffers::new(&context, Rc::new(Cell::new(false)));
     report.guard(matches!(small, Err(Error::InputAllocation)));
     drop(small);
-    report.guard(small_context.allocated_bytes() == small_before);
-    let small_sync = small_context.synchronize();
-    let small_allocated = small_context.allocated_bytes();
-    let small_close = small_context.close();
-    let operation = catch_unwind(AssertUnwindSafe(|| numeric(&context, &foreign_context, &mut report)));
-    let main_sync = context.synchronize();
-    let foreign_sync = foreign_context.synchronize();
-    let main_allocated = context.allocated_bytes();
-    let foreign_allocated = foreign_context.allocated_bytes();
-    let main_close = context.close();
-    let foreign_close = foreign_context.close();
-    match operation {
-        Err(panic) => resume_unwind(panic),
-        Ok(Err(error)) => panic!("original-first router operation refused: {error:?}"),
-        Ok(Ok(())) => {}
-    }
-    assert!(
-        small_sync.is_ok()
-            && small_close.is_ok()
-            && main_sync.is_ok()
-            && foreign_sync.is_ok()
-            && main_close.is_ok()
-            && foreign_close.is_ok()
-    );
-    assert_eq!((small_allocated, main_allocated, foreign_allocated), (0, 0, 0));
+    report.guard(context.allocated_bytes() == before);
+    Teardown::of([context])
+}
+
+fn assert_report(report: &Report) {
     println!(
-        "ROUTER_SCRATCH_COMPLETE cases={} logits_words={} ids={} weights={} differences={} guards={} failed_guards={} resets={} ties={} allocated=0 component_only=true",
+        "ROUTER_SCRATCH_COMPLETE cases={} logits_words={} ids={} weights={} differences={} guards={} \
+         failed_guards={} resets={} ties={} allocated=0 component_only=true",
         report.cases,
         report.logits_words,
         report.ids,
@@ -79,6 +68,32 @@ fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
     assert_eq!(report.cases, 17);
     assert_eq!(report.resets, 11);
     assert_eq!(report.ties, 1);
+}
+
+#[test]
+#[ignore]
+fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
+    if std::env::var(ENABLE).as_deref() != Ok("yes") {
+        println!("SKIP: {ENABLE}=yes required");
+        return;
+    }
+    let driver = Driver::load().expect("actual CUDA driver");
+    let device = driver.device(0).expect("actual CUDA device");
+    let context = device.create_context(BUDGET).expect("main numeric context");
+    let foreign_context = device.create_context(16 * 1024 * 1024).expect("foreign numeric context");
+    let small_context = device.create_context(RESERVE + ROUTER_BYTES - 1).expect("budget refusal context");
+    let mut report = Report::default();
+    let small = refuse_small_budget(small_context, &mut report);
+    let operation = catch_unwind(AssertUnwindSafe(|| numeric(&context, &foreign_context, &mut report)));
+    let both = Teardown::of([context, foreign_context]);
+    match operation {
+        Err(panic) => resume_unwind(panic),
+        Ok(Err(error)) => panic!("original-first router operation refused: {error:?}"),
+        Ok(Ok(())) => {}
+    }
+    assert!(small.healthy() && both.healthy());
+    assert_eq!((small.allocated[0], both.allocated[0], both.allocated[1]), (0, 0, 0));
+    assert_report(&report);
 }
 
 #[path = "router_scratch_gpu/impl_report.rs"]

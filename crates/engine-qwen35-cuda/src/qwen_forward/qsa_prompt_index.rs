@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 use super::{
     contract::{Error, LayerId, Result},
-    dense_weight_cache::DenseWeightCache,
+    dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
     qsa_index::{QsaPrior, validate_values},
     qsa_prefill_batch::NativeProjectionRow,
@@ -35,49 +35,103 @@ pub(super) struct PromptIndexBatch<'source, 'lease, 'ctx> {
     gate: Box<[f32]>,
     selected: QsaPromptSelection<'lease, 'ctx>,
 }
-#[allow(clippy::too_many_arguments)] // Actual whole chunk/current prior and admitted fixed owners.
-pub(super) fn prepare<'source, 'lease, 'ctx>(
+/// Host images of one prompt chunk, filled row by row from the native projections.
+struct PromptHost {
+    raw: Vec<f32>,
+    k: Vec<f32>,
+    v: Vec<f32>,
+    qfull: Vec<f32>,
+    iq: Vec<f32>,
+    gate: Vec<f32>,
+}
+impl PromptHost {
+    fn reserve(t: usize) -> Result<Self> {
+        let mut host =
+            Self { raw: Vec::new(), k: Vec::new(), v: Vec::new(), qfull: Vec::new(), iq: Vec::new(), gate: Vec::new() };
+        for (x, n) in [
+            (&mut host.raw, t * 128),
+            (&mut host.k, t * 512),
+            (&mut host.v, t * 512),
+            (&mut host.qfull, t * 12288),
+            (&mut host.iq, t * 512),
+            (&mut host.gate, t * 6144),
+        ] {
+            x.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
+        }
+        Ok(host)
+    }
+    fn take_rows<'source, 'ctx>(
+        &mut self,
+        rows: &mut [NativeProjectionRow<'source, 'ctx>],
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        chunk: &QwenChunkTxn<'_, '_>,
+        layer: LayerId,
+    ) -> Result<()> {
+        for (local, row) in rows.iter_mut().enumerate() {
+            self.k.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::K)?);
+            self.v.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::V)?);
+            let q = row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::Q)?;
+            for h in 0..24 {
+                self.gate.extend_from_slice(&q[h * 512 + 256..h * 512 + 512]);
+            }
+            self.qfull.extend_from_slice(&q);
+            self.raw.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexK)?);
+            self.iq.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexQ)?);
+        }
+        Ok(())
+    }
+    fn validate(&self, t: usize) -> Result<()> {
+        for (x, n) in [
+            (&self.raw, t * 128),
+            (&self.k, t * 512),
+            (&self.v, t * 512),
+            (&self.qfull, t * 12288),
+            (&self.iq, t * 512),
+            (&self.gate, t * 6144),
+        ] {
+            validate_values(x, n)?;
+        }
+        Ok(())
+    }
+    fn append_select<'lease, 'ctx>(
+        &self,
+        owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        cache: &DenseWeightCache<'ctx>,
+        entry: &QsaResident,
+        prior: &QsaPrior,
+        (first, t): (u64, usize),
+    ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
+        let (pooled, tail, dead) = prior.native_index_image()?;
+        let gamma = cache.qsa_norms(entry)?;
+        owner
+            .append_select(
+                u32::try_from(first).map_err(|_| Error::InvalidPosition)?,
+                t as u32,
+                &pooled,
+                &tail,
+                &dead,
+                &self.raw,
+                &self.k,
+                &self.v,
+                &self.qfull,
+                &self.iq,
+                gamma,
+                workspace,
+            )
+            .map_err(driver)
+    }
+}
+/// All original producer/row guards precede role consumption or CUDA writes.
+fn collect_sources<'source, 'ctx>(
+    sources: &mut Vec<&'source ResidualReady>,
+    rows: &[NativeProjectionRow<'source, 'ctx>],
     binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
     layer: LayerId,
-    prior: &QsaPrior,
-    rows: &mut [NativeProjectionRow<'source, 'ctx>],
-    owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
-    workspace: &mut NativeBatchWorkspace<'ctx>,
-) -> Result<PromptIndexBatch<'source, 'lease, 'ctx>> {
-    let t = rows.len();
-    if t == 0 || t > owner.capacity() || t != chunk.micro_len()? {
-        return Err(Error::InvalidDimension);
-    }
-    let context = cache.retained_context(binding, chunk.context()?)?;
-    // Root's authentic current next_qsa/source-owner fence. No arbitrary prior acceptance.
-    chunk.validate_prompt_qsa_prior(layer, prior)?;
-    let entry = cache.qsa(binding, layer.get())?;
-    let origin = chunk.original_session()?.target_origin()?;
-    let first = rows[0].source().identity().position().get();
-    if prior.next_position() != first {
-        return Err(Error::InvalidPosition);
-    }
-    let mut sources: Vec<&'source ResidualReady> = Vec::new();
-    sources.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
-    let mut raw = Vec::new();
-    let mut k = Vec::new();
-    let mut v = Vec::new();
-    let mut qfull = Vec::new();
-    let mut iq = Vec::new();
-    let mut gate = Vec::new();
-    for (x, n) in [
-        (&mut raw, t * 128),
-        (&mut k, t * 512),
-        (&mut v, t * 512),
-        (&mut qfull, t * 12288),
-        (&mut iq, t * 512),
-        (&mut gate, t * 6144),
-    ] {
-        x.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
-    }
-    // All original producer/row guards precede role consumption or CUDA writes.
+    first: u64,
+) -> Result<()> {
     for (local, row) in rows.iter().enumerate() {
         let source = row.source();
         let index = chunk.micro_row_index(local)?;
@@ -91,46 +145,83 @@ pub(super) fn prepare<'source, 'lease, 'ctx>(
         validate_values(source.mixed(), 2560)?;
         sources.push(source);
     }
-    for (local, row) in rows.iter_mut().enumerate() {
-        k.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::K)?);
-        v.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::V)?);
-        let q = row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::Q)?;
-        for h in 0..24 {
-            gate.extend_from_slice(&q[h * 512 + 256..h * 512 + 512]);
-        }
-        qfull.extend_from_slice(&q);
-        raw.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexK)?);
-        iq.extend_from_slice(&row.take_prompt(binding, cache, chunk, layer, local, QsaMatrixRole::IndexQ)?);
-    }
-    for (x, n) in
-        [(&raw, t * 128), (&k, t * 512), (&v, t * 512), (&qfull, t * 12288), (&iq, t * 512), (&gate, t * 6144)]
-    {
-        validate_values(x, n)?;
-    }
-    let (pooled, tail, dead) = prior.native_index_image()?;
-    let gamma = cache.qsa_norms(entry)?;
-    let selected = owner
-        .append_select(
-            u32::try_from(first).map_err(|_| Error::InvalidPosition)?,
-            t as u32,
-            &pooled,
-            &tail,
-            &dead,
-            &raw,
-            &k,
-            &v,
-            &qfull,
-            &iq,
-            gamma,
-            workspace,
-        )
-        .map_err(driver)?;
-    chunk.validate_prompt_qsa_prior(layer, prior)?;
-    cache.retained_context(binding, context)?;
-    origin.validate(chunk.original_session()?)?;
+    Ok(())
+}
+fn validate_sources(chunk: &QwenChunkTxn<'_, '_>, layer: LayerId, sources: &[&ResidualReady]) -> Result<()> {
     for (local, source) in sources.iter().enumerate() {
         chunk.validate_attention_input(chunk.micro_row_index(local)?, layer, source)?;
     }
+    Ok(())
+}
+/// The completed result wins when it failed; when it succeeded, the health check after it decides.
+fn primary_or_health<T>(result: Result<T>, health: Result<()>) -> Result<T> {
+    match result {
+        Err(primary) => Err(primary),
+        Ok(value) => {
+            health?;
+            Ok(value)
+        }
+    }
+}
+/// The guards of `prepare` before any role is consumed: capacity, lineage and the first position of the chunk.
+fn index_guards<'c, 'ctx>(
+    binding: &ModelBinding,
+    cache: &'c DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    (layer, prior): (LayerId, &QsaPrior),
+    (rows, capacity): (&[NativeProjectionRow<'_, 'ctx>], usize),
+) -> Result<(&'ctx Context<'ctx>, &'c QsaResident, TargetStepOrigin, u64)> {
+    let t = rows.len();
+    if t == 0 || t > capacity || t != chunk.micro_len()? {
+        return Err(Error::InvalidDimension);
+    }
+    let context = cache.retained_context(binding, chunk.context()?)?;
+    // Root's authentic current next_qsa/source-owner fence. No arbitrary prior acceptance.
+    chunk.validate_prompt_qsa_prior(layer, prior)?;
+    let entry = cache.qsa(binding, layer.get())?;
+    let origin = chunk.original_session()?.target_origin()?;
+    let first = rows[0].source().identity().position().get();
+    if prior.next_position() != first {
+        return Err(Error::InvalidPosition);
+    }
+    Ok((context, entry, origin, first))
+}
+/// The source rows of the chunk and the host images taken from their native projections.
+fn gather_prompt<'source, 'ctx>(
+    rows: &mut [NativeProjectionRow<'source, 'ctx>],
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    (layer, first): (LayerId, u64),
+) -> Result<(Vec<&'source ResidualReady>, PromptHost)> {
+    let t = rows.len();
+    let mut sources: Vec<&'source ResidualReady> = Vec::new();
+    sources.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
+    let mut host = PromptHost::reserve(t)?;
+    collect_sources(&mut sources, rows, binding, chunk, layer, first)?;
+    host.take_rows(rows, binding, cache, chunk, layer)?;
+    host.validate(t)?;
+    Ok((sources, host))
+}
+#[allow(clippy::too_many_arguments)] // Actual whole chunk/current prior and admitted fixed owners.
+pub(super) fn prepare<'source, 'lease, 'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    prior: &QsaPrior,
+    rows: &mut [NativeProjectionRow<'source, 'ctx>],
+    owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
+    workspace: &mut NativeBatchWorkspace<'ctx>,
+) -> Result<PromptIndexBatch<'source, 'lease, 'ctx>> {
+    let (context, entry, origin, first) =
+        index_guards(binding, cache, chunk, (layer, prior), (rows, owner.capacity()))?;
+    let (sources, host) = gather_prompt(rows, binding, cache, chunk, (layer, first))?;
+    let selected = host.append_select(owner, workspace, cache, entry, prior, (first, rows.len()))?;
+    chunk.validate_prompt_qsa_prior(layer, prior)?;
+    cache.retained_context(binding, context)?;
+    origin.validate(chunk.original_session()?)?;
+    validate_sources(chunk, layer, &sources)?;
     Ok(PromptIndexBatch {
         binding: binding.identity(),
         origin,
@@ -139,7 +230,7 @@ pub(super) fn prepare<'source, 'lease, 'ctx>(
         prior: prior.clone(),
         provider: entry.weights.clone(),
         sources,
-        gate: gate.into_boxed_slice(),
+        gate: host.gate.into_boxed_slice(),
         selected,
     })
 }
@@ -193,21 +284,12 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
     ) -> Result<T> {
         self.validate(binding, cache, chunk)?;
         chunk.validate_prompt_qsa_prior(self.layer, &self.prior)?;
-        for (local, source) in self.sources.iter().enumerate() {
-            chunk.validate_attention_input(chunk.micro_row_index(local)?, self.layer, source)?;
-        }
+        validate_sources(chunk, self.layer, &self.sources)?;
         let result = self
             .selected
             .with_completed_kv(|k, v| self.selected.with_completed_buffers(|q, ids, steps| Ok(f(k, v, q, ids, steps))))
             .map_err(driver)?;
-        let health = self.validate(binding, cache, chunk);
-        match result {
-            Err(primary) => Err(primary),
-            Ok(value) => {
-                health?;
-                Ok(value)
-            }
-        }
+        primary_or_health(result, self.validate(binding, cache, chunk))
     }
     pub(super) fn with_completed_after_causal<T>(
         &self,
@@ -221,24 +303,16 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
         if proofs.len() != self.rows() {
             return Err(Error::InvalidDimension);
         }
+        self.validate_proofs(chunk, proofs)?;
+        let result = self.selected.with_completed_buffers(|q, ids, steps| Ok(f(q, ids, steps))).map_err(driver)?;
+        let health = self.validate(binding, cache, chunk).and_then(|()| self.validate_proofs(chunk, proofs));
+        primary_or_health(result, health)
+    }
+    fn validate_proofs(&self, chunk: &QwenChunkTxn<'_, '_>, proofs: &[PreparedLayerRow]) -> Result<()> {
         for (proof, source) in proofs.iter().zip(&self.sources) {
             chunk.validate_prepared_attention_input(proof, source)?;
         }
-        let result = self.selected.with_completed_buffers(|q, ids, steps| Ok(f(q, ids, steps))).map_err(driver)?;
-        let health: Result<()> = (|| {
-            self.validate(binding, cache, chunk)?;
-            for (proof, source) in proofs.iter().zip(&self.sources) {
-                chunk.validate_prepared_attention_input(proof, source)?;
-            }
-            Ok(())
-        })();
-        match result {
-            Err(primary) => Err(primary),
-            Ok(value) => {
-                health?;
-                Ok(value)
-            }
-        }
+        Ok(())
     }
     pub(super) fn prefix_for_txn<'a>(
         &'a self,

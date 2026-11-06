@@ -55,22 +55,31 @@ struct Plan {
     selected: Vec<u32>,
 }
 
-// Entire plan, protected-hit set and miss payload are prepared before any device write.
-// The candidate carries real binding/session/layer authority; ids are actual causal selection.
-fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
-    prior.validate_extent()?;
-    validate_ids(ids, prior.next_position())?;
-    let mut next = old.copy_for(&prior.0.owner)?;
+impl LayerDirectory {
+    /// Record the new cell at `slot` and advance the cursor behind it.
+    fn install(&mut self, slot: usize, page: &Rc<KvPage>, offset: u8) {
+        self.cells[slot] = Some(CachedCell { page: Rc::downgrade(page), offset });
+        self.index.insert((Rc::as_ptr(page) as usize, offset), slot);
+        self.cursor = (slot + 1) % SLOTS;
+    }
+}
+fn filled<T: Clone>(len: usize, value: T) -> Result<Vec<T>> {
+    let mut values = reserve(len)?;
+    values.resize(len, value);
+    Ok(values)
+}
+/// One live page reference and cell offset per selected id.
+fn plan_sources(prior: &QsaPrior, ids: &[i32]) -> Result<Vec<(Rc<KvPage>, u8)>> {
     let mut sources = reserve(ids.len())?;
     for &id in ids {
         let cell = usize::try_from(id).map_err(|_| Error::InvalidPosition)?;
         let page = prior.0.pages.get(cell / 4).ok_or(Error::InvalidPosition)?;
         sources.push((page.clone(), (cell % 4) as u8));
     }
-    let mut protected = reserve(SLOTS)?;
-    protected.resize(SLOTS, false);
-    let mut selected = reserve(ids.len())?;
-    selected.resize(ids.len(), u32::MAX);
+    Ok(sources)
+}
+/// Rows whose cell is already resident are protected from eviction and select their slot.
+fn mark_hits(next: &LayerDirectory, sources: &[(Rc<KvPage>, u8)], protected: &mut [bool], selected: &mut [u32]) {
     for (row, (page, offset)) in sources.iter().enumerate() {
         let key = (Rc::as_ptr(page) as usize, *offset);
         if let Some(&slot) = next.index.get(&key)
@@ -80,38 +89,54 @@ fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
             selected[row] = slot as u32;
         }
     }
+}
+/// The next unprotected slot after the cursor, with its previous occupant evicted from the index.
+fn claim_slot(next: &mut LayerDirectory, protected: &[bool]) -> Result<usize> {
+    let slot = (0..SLOTS)
+        .map(|step| (next.cursor + step) % SLOTS)
+        .find(|&slot| !protected[slot])
+        .ok_or(Error::InvalidDimension)?;
+    if let Some(old) = next.cells[slot].take()
+        && next.index.get(&old.key()) == Some(&slot)
+    {
+        next.index.remove(&old.key());
+    }
+    Ok(slot)
+}
+/// Preserve exact cell/head order and validate both FP16 domains before upload.
+fn copy_cell(page: &KvPage, offset: u8, k: &mut Vec<u8>, v: &mut Vec<u8>) -> Result<()> {
+    for head in 0..2 {
+        let start = (head * 4 + usize::from(offset)) * 256;
+        for i in start..start + 256 {
+            validate_half(page.k[i])?;
+            validate_half(page.v[i])?;
+            k.extend_from_slice(&page.k[i].to_le_bytes());
+            v.extend_from_slice(&page.v[i].to_le_bytes());
+        }
+    }
+    Ok(())
+}
+// Entire plan, protected-hit set and miss payload are prepared before any device write.
+// The candidate carries real binding/session/layer authority; ids are actual causal selection.
+fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
+    prior.validate_extent()?;
+    validate_ids(ids, prior.next_position())?;
+    let mut next = old.copy_for(&prior.0.owner)?;
+    let sources = plan_sources(prior, ids)?;
+    let mut protected = filled(SLOTS, false)?;
+    let mut selected = filled(ids.len(), u32::MAX)?;
+    mark_hits(&next, &sources, &mut protected, &mut selected);
     let miss_count = selected.iter().filter(|&&slot| slot == u32::MAX).count();
     let mut misses = reserve(miss_count)?;
     let bytes = miss_count.checked_mul(CELL_BYTES).ok_or(Error::Overflow)?;
-    let mut k = reserve(bytes)?;
-    let mut v = reserve(bytes)?;
+    let (mut k, mut v) = (reserve(bytes)?, reserve(bytes)?);
     for (row, (page, offset)) in sources.iter().enumerate() {
         if selected[row] != u32::MAX {
             continue;
         }
-        let slot = (0..SLOTS)
-            .map(|step| (next.cursor + step) % SLOTS)
-            .find(|&slot| !protected[slot])
-            .ok_or(Error::InvalidDimension)?;
-        if let Some(old) = next.cells[slot].take()
-            && next.index.get(&old.key()) == Some(&slot)
-        {
-            next.index.remove(&old.key());
-        }
-        // Preserve exact cell/head order and validate both FP16 domains before upload.
-        for head in 0..2 {
-            let start = (head * 4 + usize::from(*offset)) * 256;
-            for i in start..start + 256 {
-                validate_half(page.k[i])?;
-                validate_half(page.v[i])?;
-                k.extend_from_slice(&page.k[i].to_le_bytes());
-                v.extend_from_slice(&page.v[i].to_le_bytes());
-            }
-        }
-        let key = (Rc::as_ptr(page) as usize, *offset);
-        next.cells[slot] = Some(CachedCell { page: Rc::downgrade(page), offset: *offset });
-        next.index.insert(key, slot);
-        next.cursor = (slot + 1) % SLOTS;
+        let slot = claim_slot(&mut next, &protected)?;
+        copy_cell(page, *offset, &mut k, &mut v)?;
+        next.install(slot, page, *offset);
         protected[slot] = true;
         selected[row] = slot as u32;
         misses.push(slot as u32);
@@ -126,56 +151,62 @@ pub(in crate::qwen_forward) struct QsaSelectedCache<'ctx> {
     layers: [LayerDirectory; 12],
     workspace: Option<QsaSelectedKvWorkspace<'ctx>>,
 }
+/// A driver failure on the context: a poisoned context also marks the cache failed.
+fn context_failure(context: &Context<'_>, failed: &Cell<bool>, error: leleka_cuda_driver::Error) -> Error {
+    if context.is_poisoned() {
+        failed.set(true);
+    }
+    driver_error(error)
+}
+/// The workspace plus the peak of the device scratch must fit the budget and the free device memory.
+fn admit_workspace(context: &Context<'_>, failed: &Cell<bool>) -> Result<()> {
+    if failed.get() || context.is_poisoned() {
+        return Err(Error::CudaExecution);
+    }
+    let required = WORKSPACE_BYTES.checked_add(device_peak()).ok_or(Error::Overflow)?;
+    if context.allocated_bytes().checked_add(required).is_none_or(|bytes| bytes > context.budget_bytes()) {
+        return Err(Error::InputAllocation);
+    }
+    let (free, _) = context.memory_info().map_err(|error| context_failure(context, failed, error))?;
+    if free < required {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+fn open_workspace<'ctx>(context: &'ctx Context<'ctx>, failed: &Cell<bool>) -> Result<QsaSelectedKvWorkspace<'ctx>> {
+    let workspace = context.qsa_selected_kv_workspace().map_err(|error| context_failure(context, failed, error))?;
+    if workspace.allocated_bytes() != WORKSPACE_BYTES {
+        if workspace.close().is_err() {
+            failed.set(true);
+        }
+        return Err(Error::InvalidDimension);
+    }
+    Ok(workspace)
+}
 impl<'ctx> QsaSelectedCache<'ctx> {
     pub(in crate::qwen_forward) fn new(
         binding: BindingIdentity,
         context: &'ctx Context<'ctx>,
         failed: Rc<Cell<bool>>,
     ) -> Result<Self> {
-        if failed.get() || context.is_poisoned() {
-            return Err(Error::CudaExecution);
-        }
-        let required = WORKSPACE_BYTES.checked_add(device_peak()).ok_or(Error::Overflow)?;
-        if context.allocated_bytes().checked_add(required).is_none_or(|bytes| bytes > context.budget_bytes()) {
-            return Err(Error::InputAllocation);
-        }
-        let (free, _) = context.memory_info().map_err(|error| {
-            if context.is_poisoned() {
-                failed.set(true);
-            }
-            driver_error(error)
-        })?;
-        if free < required {
-            return Err(Error::InputAllocation);
-        }
+        admit_workspace(context, &failed)?;
         let mut layers = reserve(12)?;
         for _ in 0..12 {
             layers.push(LayerDirectory::empty()?);
         }
         let layers = layers.try_into().map_err(|_| Error::InvalidDimension)?;
-        let workspace = context.qsa_selected_kv_workspace().map_err(|error| {
-            if context.is_poisoned() {
-                failed.set(true);
-            }
-            driver_error(error)
-        })?;
-        if workspace.allocated_bytes() != WORKSPACE_BYTES {
-            if workspace.close().is_err() {
-                failed.set(true);
-            }
-            return Err(Error::InvalidDimension);
-        }
+        let workspace = open_workspace(context, &failed)?;
         Ok(Self { binding, context, failed, layers, workspace: Some(workspace) })
     }
 
-    pub(in crate::qwen_forward) fn attend(
-        &mut self,
+    /// The pre-device guards of `attend`: the cache is healthy, and the prepared candidate belongs to this
+    /// binding, context and a causal layer. Returns the layer and its directory slot.
+    fn admit_attend(
+        &self,
         binding: &BindingIdentity,
         context: &Context<'_>,
         prepared: &QsaPrepared,
-        query: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    ) -> Result<(u32, usize)> {
         if self.failed.get()
             || self.context.is_poisoned()
             || self.workspace.as_ref().is_none_or(|workspace| workspace.is_failed())
@@ -196,8 +227,18 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let slot = (layer / 4) as usize;
-        let plan = plan(&self.layers[slot], candidate, &prepared.ids)?;
+        Ok((layer, (layer / 4) as usize))
+    }
+    pub(in crate::qwen_forward) fn attend(
+        &mut self,
+        binding: &BindingIdentity,
+        context: &Context<'_>,
+        prepared: &QsaPrepared,
+        query: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        let (layer, slot) = self.admit_attend(binding, context, prepared)?;
+        let plan = plan(&self.layers[slot], &prepared.candidate, &prepared.ids)?;
         let workspace = self.workspace.as_mut().ok_or(Error::CudaExecution)?;
         let operation = (|| {
             let products =
