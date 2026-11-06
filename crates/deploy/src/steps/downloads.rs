@@ -197,7 +197,12 @@ async fn download_cublas(
     if digest != CUBLAS_SHA256 {
         let _ = std::fs::remove_file(&part);
         return Err(format!(
-            "the cuBLAS download has SHA-256 {digest}, expected {CUBLAS_SHA256}; it was deleted, rerun to download again"
+            concat!(
+                "the cuBLAS download has SHA-256 {digest}, expected {CUBLAS_SHA256}; ",
+                "it was deleted, rerun to download again"
+            ),
+            digest = digest,
+            CUBLAS_SHA256 = CUBLAS_SHA256
         ));
     }
     std::fs::rename(&part, tar_path).map_err(|e| e.to_string())

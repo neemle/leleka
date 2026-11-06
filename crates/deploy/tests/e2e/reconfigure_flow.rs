@@ -4,6 +4,7 @@ use crate::harness::*;
 use leleka_deploy::profile::{KarSource, Profile};
 use leleka_deploy::reconfigure::{Outcome, Request, State, read_outcome, write_request};
 use leleka_deploy::resources::Preset;
+use leleka_deploy::config::RunConfig;
 use serde_json::json;
 use std::{
     fs,
@@ -61,6 +62,14 @@ fn a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive() {
         "a planned restart is not a crash"
     );
     assert_eq!(fixture.http_status("/ready"), 200);
+    check_new_engine_arguments(&service);
+    check_not_persisted_and_same_budget_is_a_noop(&service, &before);
+    service.stop();
+}
+
+/// The second engine has the new budget and is handed the first one's verified sealed descriptor.
+fn check_new_engine_arguments(service: &Service) {
+    let fixture = &service.fixture;
     let starts = service.starts();
     assert_eq!(starts.len(), 2, "{starts:?}");
     assert!(
@@ -81,6 +90,10 @@ fn a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive() {
     );
     let engine_log = fs::read_to_string(fixture.dirs.paths().logs().join("engine.log")).unwrap();
     assert_eq!(engine_log.matches("kar fd ").count(), 2, "{engine_log}");
+}
+
+fn check_not_persisted_and_same_budget_is_a_noop(service: &Service, before: &str) {
+    let fixture = &service.fixture;
     // not persisted: the file still has the old budget
     assert_eq!(
         fs::read_to_string(fixture.dirs.paths().run_config()).unwrap(),
@@ -99,7 +112,6 @@ fn a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive() {
         same.message
     );
     assert_eq!(service.starts().len(), 2);
-    service.stop();
 }
 
 #[test]
@@ -132,6 +144,12 @@ fn persist_writes_the_files_and_a_crash_restart_keeps_the_new_numbers() {
     assert_eq!(config.profile.gpu_budget_bytes, 3 * GIB);
     assert_eq!(config.profile.context_tokens, 4096);
     assert_eq!(config.preset, Preset::Workstation);
+    check_persisted_numbers_survive(&service, gateway, api, &config);
+    service.stop();
+}
+
+fn check_persisted_numbers_survive(service: &Service, gateway: u64, api: u64, config: &RunConfig) {
+    let fixture = &service.fixture;
     assert!(
         config.base_profile.is_some(),
         "the unmodified profile is kept to undo the preset"
@@ -167,7 +185,6 @@ fn persist_writes_the_files_and_a_crash_restart_keeps_the_new_numbers() {
             && last.contains("--context-tokens 4096"),
         "{last}"
     );
-    service.stop();
 }
 
 #[test]
@@ -205,6 +222,12 @@ fn settings_alone_are_recorded_and_persisted_without_a_restart() {
         "no restart"
     );
     assert_eq!(service.starts().len(), 1);
+    check_unpersisted_and_invalid_documents(&service);
+    service.stop();
+}
+
+fn check_unpersisted_and_invalid_documents(service: &Service) {
+    let fixture = &service.fixture;
     // not persisted: in force for this supervisor only
     let quiet = ask(
         fixture,
@@ -222,7 +245,6 @@ fn settings_alone_are_recorded_and_persisted_without_a_restart() {
     );
     assert_eq!(bad.state, State::Refused);
     assert!(bad.message.contains("cpu_workers"), "{}", bad.message);
-    service.stop();
 }
 
 #[test]
@@ -254,6 +276,12 @@ fn what_the_planner_refuses_changes_nothing_and_a_failing_new_engine_restores_th
         "the engine was not stopped"
     );
     assert!(pid_alive(engine));
+    check_failed_new_engine_restores_the_old_one(&service, engine);
+    service.stop();
+}
+
+fn check_failed_new_engine_restores_the_old_one(service: &Service, engine: u64) {
+    let fixture = &service.fixture;
     // a budget the new engine cannot start with: the previous engine is started again with the previous numbers
     fs::write(
         fixture.fake_dir().join("fail-engine-budget"),
@@ -293,7 +321,6 @@ fn what_the_planner_refuses_changes_nothing_and_a_failing_new_engine_restores_th
     let config =
         leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
     assert_eq!(config.profile.gpu_budget_bytes, 15 * GIB);
-    service.stop();
 }
 
 #[test]
@@ -376,4 +403,4 @@ fn when_not_even_the_previous_engine_comes_back_the_service_fails_with_an_answer
 }
 
 mod service;
-use service::{ask, request, start};
+use service::{Service, ask, request, start};

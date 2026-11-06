@@ -11,18 +11,48 @@ use std::{fs, os::unix::fs::PermissionsExt};
 
 #[tokio::test]
 async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
-    let fixture = Fixture::new("up");
-    let bin_src = fixture.root.join("release/bin");
-    fixture.install_fake_binaries(&bin_src);
-    // The fakes find their shared state through the *installed* bin directory.
-    let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
-    fake_libraries(&cublas);
-    mtp_source(&mtp);
-    let opts = up_options(&fixture, &bin_src, &cublas, &mtp, &[]);
-    let paths = fixture.dirs.paths();
+    let scene = Scene::new("up");
+    let opts = scene.options(&[]);
+    let env_first = first_run_builds_everything(&scene, &opts).await;
+    second_run_does_nothing(&scene, &opts, &env_first).await;
+    a_lost_archive_is_rebuilt(&scene, &opts).await;
+    reverify_forces_the_verification(&scene).await;
+}
 
-    // First run: everything is a todo, then everything exists.
-    let ctx = healthy_context(&opts);
+/// The directories and fakes of one `up` scenario.
+struct Scene {
+    fixture: Fixture,
+    bin_src: std::path::PathBuf,
+    cublas: std::path::PathBuf,
+    mtp: std::path::PathBuf,
+}
+
+impl Scene {
+    fn new(label: &str) -> Scene {
+        let fixture = Fixture::new(label);
+        let bin_src = fixture.root.join("release/bin");
+        fixture.install_fake_binaries(&bin_src);
+        // The fakes find their shared state through the *installed* bin directory.
+        let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
+        fake_libraries(&cublas);
+        mtp_source(&mtp);
+        Scene {
+            fixture,
+            bin_src,
+            cublas,
+            mtp,
+        }
+    }
+
+    fn options(&self, extra: &[&str]) -> leleka_deploy::cli::UpOptions {
+        up_options(&self.fixture, &self.bin_src, &self.cublas, &self.mtp, extra)
+    }
+}
+
+/// First run: everything is a todo, then everything exists. Returns the environment file it wrote.
+async fn first_run_builds_everything(scene: &Scene, opts: &leleka_deploy::cli::UpOptions) -> String {
+    let paths = scene.fixture.dirs.paths();
+    let ctx = healthy_context(opts);
     let fs0 = gather_fs(&ctx).await;
     let steps = plan_steps(&ctx, &fs0);
     assert!(
@@ -46,6 +76,12 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
     ] {
         assert!(file.exists(), "{what}: {} missing", file.display());
     }
+    check_modes_config_and_calls(scene)
+}
+
+/// Private environment file, read-only archive, the profile of the run and the tools called once. Returns the environment file.
+fn check_modes_config_and_calls(scene: &Scene) -> String {
+    let (fixture, paths) = (&scene.fixture, scene.fixture.dirs.paths());
     assert_eq!(
         fs::metadata(paths.env_file()).unwrap().permissions().mode() & 0o777,
         0o600
@@ -59,21 +95,25 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
     assert_eq!(config.profile.name, "rtx3080-16g");
     let env_first = fs::read_to_string(paths.env_file()).unwrap();
     assert!(
-        env_first.contains(&format!("LD_LIBRARY_PATH={}", cublas.display())),
+        env_first.contains(&format!("LD_LIBRARY_PATH={}", scene.cublas.display())),
         "{env_first}"
     );
     assert_eq!(
         (
-            count_calls(&fixture, "model fetch"),
-            count_calls(&fixture, "ensure-sharded-streamed"),
-            count_calls(&fixture, "api-key init")
+            count_calls(fixture, "model fetch"),
+            count_calls(fixture, "ensure-sharded-streamed"),
+            count_calls(fixture, "api-key init")
         ),
         (0, 1, 1),
         "the archive step fetches and verifies the shards itself"
     );
+    env_first
+}
 
-    // Second run: the plan has nothing to do and no tool is invoked again.
-    let ctx = healthy_context(&opts);
+/// Second run: the plan has nothing to do and no tool is invoked again.
+async fn second_run_does_nothing(scene: &Scene, opts: &leleka_deploy::cli::UpOptions, env_first: &str) {
+    let (fixture, paths) = (&scene.fixture, scene.fixture.dirs.paths());
+    let ctx = healthy_context(opts);
     let fs1 = gather_fs(&ctx).await;
     let steps = plan_steps(&ctx, &fs1);
     for step in &steps {
@@ -87,10 +127,10 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
     assert_eq!(
         (
-            count_calls(&fixture, "model fetch"),
-            count_calls(&fixture, "model verify"),
-            count_calls(&fixture, "ensure-sharded-streamed"),
-            count_calls(&fixture, "extract-tokenizer")
+            count_calls(fixture, "model fetch"),
+            count_calls(fixture, "model verify"),
+            count_calls(fixture, "ensure-sharded-streamed"),
+            count_calls(fixture, "extract-tokenizer")
         ),
         (0, 0, 1, 1)
     );
@@ -99,11 +139,14 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
         env_first,
         "tokens must never rotate"
     );
+}
 
-    // Resumable: a lost archive is rebuilt, everything else is left alone.
+/// Resumable: a lost archive is rebuilt, everything else is left alone.
+async fn a_lost_archive_is_rebuilt(scene: &Scene, opts: &leleka_deploy::cli::UpOptions) {
+    let (fixture, paths) = (&scene.fixture, scene.fixture.dirs.paths());
     fs::set_permissions(paths.kar(), fs::Permissions::from_mode(0o600)).unwrap();
     fs::remove_file(paths.kar()).unwrap();
-    let ctx = healthy_context(&opts);
+    let ctx = healthy_context(opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
     assert_eq!(
         steps.iter().find(|s| s.id == "kar").unwrap().state.tag(),
@@ -116,14 +159,16 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
     assert_eq!(
         (
-            count_calls(&fixture, "model fetch"),
-            count_calls(&fixture, "ensure-sharded-streamed")
+            count_calls(fixture, "model fetch"),
+            count_calls(fixture, "ensure-sharded-streamed")
         ),
         (0, 2)
     );
+}
 
-    // --reverify forces the verification again.
-    let reverify = up_options(&fixture, &bin_src, &cublas, &mtp, &["--reverify"]);
+/// `--reverify` forces the verification again.
+async fn reverify_forces_the_verification(scene: &Scene) {
+    let reverify = scene.options(&["--reverify"]);
     let ctx = healthy_context(&reverify);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
     assert_eq!(

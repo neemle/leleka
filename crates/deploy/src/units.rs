@@ -87,7 +87,10 @@ fn service_section(
     unit.push_str(&limits_and_logging(scope));
     unit.push_str(&format!("ExecStart={bin} run --config {config}\n"));
     // A failed start must be looked at: the first start copies 55 GB. Exit 2 is a configuration error.
-    unit.push_str("Restart=on-failure\nRestartSec=30\nRestartSteps=6\nRestartMaxDelaySec=600\nRestartPreventExitStatus=2\n");
+    unit.push_str(concat!(
+        "Restart=on-failure\nRestartSec=30\nRestartSteps=6\n",
+        "RestartMaxDelaySec=600\nRestartPreventExitStatus=2\n"
+    ));
     // The supervisor turns SIGTERM into a graceful stop of the API (drain), the gateway and the engine.
     unit.push_str("KillSignal=SIGTERM\nTimeoutStopSec=180\nKillMode=mixed\n\n");
     Ok(unit)

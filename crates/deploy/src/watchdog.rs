@@ -144,8 +144,12 @@ impl Watchdog {
         match active_s {
             Some(seconds) if seconds >= self.limits.max_request.as_secs_f64() => {
                 Verdict::RestartEngine(format!(
-                    "a request has been active for {seconds:.0} s, beyond the longest allowed ({} s): the engine makes no progress",
-                    self.limits.max_request.as_secs()
+                    concat!(
+                        "a request has been active for {seconds:.0} s, beyond the longest allowed ({} s): ",
+                        "the engine makes no progress"
+                    ),
+                    self.limits.max_request.as_secs(),
+                    seconds = seconds
                 ))
             }
             _ => Verdict::Healthy,

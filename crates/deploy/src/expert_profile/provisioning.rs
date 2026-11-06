@@ -129,8 +129,12 @@ fn install_local(request: &Request, local: &Path, part: &Path) -> Result<Outcome
     std::fs::copy(local, part).map_err(|e| format!("cannot copy {}: {e}", local.display()))?;
     let moved_aside = commit(part, request.dest, request.expected).map_err(|e| {
         format!(
-            "--expert-profile-file {}: {e}; only the pinned upstream table is accepted (a table of your own needs a profile with its own expert_profile_sha256 and a quality gate)",
-            local.display()
+            concat!(
+                "--expert-profile-file {}: {e}; only the pinned upstream table is accepted ",
+                "(a table of your own needs a profile with its own expert_profile_sha256 and a quality gate)"
+            ),
+            local.display(),
+            e = e
         )
     })?;
     Ok(Outcome::Installed {

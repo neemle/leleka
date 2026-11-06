@@ -83,7 +83,13 @@ fn report_shard(paths: &Paths, stamps: &VerifyStamps, index: usize, health: &mut
             "stamped (verified in its present state)"
         }
         _ => {
-            health.notes.push(format!("shard {index} is not stamped: the next start hashes it (minutes); `leleka verify` renews the stamp"));
+            health.notes.push(format!(
+                concat!(
+                    "shard {index} is not stamped: the next start hashes it (minutes); ",
+                    "`leleka verify` renews the stamp"
+                ),
+                index = index
+            ));
             "not stamped"
         }
     };
@@ -193,8 +199,12 @@ pub(super) fn report_logs_and_requests(paths: &Paths, config: &RunConfig, health
         .count();
     if recent.len() >= 10 && failed * 5 > recent.len() {
         health.notes.push(format!(
-            "{failed} of the last {} requests failed or were rejected: see `leleka logs --level warn --since 1h`",
-            recent.len()
+            concat!(
+                "{failed} of the last {} requests failed or were rejected: ",
+                "see `leleka logs --level warn --since 1h`"
+            ),
+            recent.len(),
+            failed = failed
         ));
     }
 }

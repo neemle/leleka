@@ -89,8 +89,13 @@ fn read_environment(paths: &Paths) -> Result<BTreeMap<String, String>, Failure> 
     match (runtime_token, gateway_token) {
         (Some(a), Some(b)) if valid_token(a) && valid_token(b) && a != b => Ok(env),
         _ => Err(setup_failure(format!(
-            "{} must define two different {RUNTIME_TOKEN_ENV}/{GATEWAY_TOKEN_ENV} values of 32..4096 printable ASCII bytes",
-            paths.env_file().display()
+            concat!(
+                "{} must define two different {RUNTIME_TOKEN_ENV}/{GATEWAY_TOKEN_ENV} ",
+                "values of 32..4096 printable ASCII bytes"
+            ),
+            paths.env_file().display(),
+            RUNTIME_TOKEN_ENV = RUNTIME_TOKEN_ENV,
+            GATEWAY_TOKEN_ENV = GATEWAY_TOKEN_ENV
         ))),
     }
 }

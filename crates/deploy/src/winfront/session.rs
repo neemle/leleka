@@ -81,8 +81,15 @@ fn refuse_drvfs_assets(session: &Session) -> Option<i32> {
         return None;
     }
     note(&format!(
-        "--assets {assets} is a Windows drive seen from WSL (9p): mapped and direct reads of the 140 GB model are far too slow there. Put the model volume on the WSL disk, e.g. --assets {}/leleka-assets (copy the files with `wsl -d {} cp` or from \\\\wsl.localhost\\{}\\...)",
-        session.home, session.bridge.distro, session.bridge.distro
+        concat!(
+            "--assets {assets} is a Windows drive seen from WSL (9p): mapped and direct reads of the 140 GB ",
+            "model are far too slow there. Put the model volume on the WSL disk, e.g. --assets ",
+            "{}/leleka-assets (copy the files with `wsl -d {} cp` or from \\\\wsl.localhost\\{}\\...)"
+        ),
+        session.home,
+        session.bridge.distro,
+        session.bridge.distro,
+        assets = assets
     ));
     Some(2)
 }
