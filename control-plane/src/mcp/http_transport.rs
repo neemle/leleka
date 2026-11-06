@@ -201,7 +201,7 @@ impl Http {
 
 /// Read an event stream until the event that answers `id` (it may carry notifications first).
 /// The error of a request that got no answer within `timeout`.
-fn timeout_error(method: &str, timeout: Duration) -> McpError {
+pub(super) fn timeout_error(method: &str, timeout: Duration) -> McpError {
     McpError::Timeout(format!(
         "{method} timed out after {} s",
         fmt_g(timeout.as_secs_f64())

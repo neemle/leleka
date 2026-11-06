@@ -157,6 +157,32 @@ impl Server {
         }
     }
 
+    /// The transport of the running server; one that stopped since its last call (a crash, an expired session) is
+    /// started again, and one that failed to start is retried at most every 10 s.
+    async fn running_transport(&self) -> Result<Arc<Transport>, McpError> {
+        let mut state = self.state.lock().await;
+        if state.transport.as_ref().is_none_or(|t| !t.alive()) {
+            if state.status == Status::Failed
+                && state
+                    .last_start
+                    .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
+            {
+                return Err(failed(format!(
+                    "the server is not running ({})",
+                    state.error.clone().unwrap_or_else(|| "it stopped".into())
+                )));
+            }
+            crate::elog!("MCP server {:?} had stopped; starting it again", self.name);
+            if !self.start_locked(&mut state).await {
+                return Err(failed(format!(
+                    "the server could not be started again: {}",
+                    state.error.clone().unwrap_or_default()
+                )));
+            }
+        }
+        Ok(state.transport.clone().expect("started"))
+    }
+
     pub async fn call(
         &self,
         tool: &str,
@@ -164,31 +190,7 @@ impl Server {
         timeout: Duration,
         cancel: Option<Cancel>,
     ) -> Result<Value, McpError> {
-        let transport = {
-            let mut state = self.state.lock().await;
-            if state.transport.as_ref().is_none_or(|t| !t.alive()) {
-                // It stopped since its last call (a crash, an expired session): start it again; one
-                // that failed to start is retried at most every 10 s.
-                if state.status == Status::Failed
-                    && state
-                        .last_start
-                        .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
-                {
-                    return Err(failed(format!(
-                        "the server is not running ({})",
-                        state.error.clone().unwrap_or_else(|| "it stopped".into())
-                    )));
-                }
-                crate::elog!("MCP server {:?} had stopped; starting it again", self.name);
-                if !self.start_locked(&mut state).await {
-                    return Err(failed(format!(
-                        "the server could not be started again: {}",
-                        state.error.clone().unwrap_or_default()
-                    )));
-                }
-            }
-            state.transport.clone().expect("started")
-        };
+        let transport = self.running_transport().await?;
         let result = transport
             .request(
                 "tools/call",

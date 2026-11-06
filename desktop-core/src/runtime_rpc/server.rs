@@ -3,7 +3,67 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// When `shutdown` resolves: stop admitting work, tell the watchers, and cancel the request in flight.
+async fn stop_serving<F: std::future::Future<Output = ()>>(shutdown: F, inner: Arc<Inner>) {
+    shutdown.await;
+    let active = if let Ok(mut state) = inner.state.lock() {
+        state.stopping = true;
+        publish(&inner, &mut state);
+        state.active.clone()
+    } else {
+        None
+    };
+    if let Some(id) = active {
+        cancel_detached(inner, id);
+    }
+}
+
+/// The result recorded for an operation id that was already accepted, if any; a different request under the
+/// same id is a conflict.
+fn replay_of(
+    state: &State,
+    id: &str,
+    digest: [u8; 32],
+) -> Result<Option<proto::OperationResult>, Status> {
+    let Some(old) = state.operations.get(id) else {
+        return Ok(None);
+    };
+    if old.digest != digest {
+        return Err(refusal(tonic::Code::AlreadyExists, "operation_conflict"));
+    }
+    Ok(Some(old.result.clone()))
+}
+
+/// No new lifecycle operation can start: the ledger is full, another operation or a request is in flight,
+/// the sequence is exhausted, or the server is stopping.
+fn lifecycle_full(state: &State) -> bool {
+    state.operations.len() >= MAX_IDS
+        || state.lifecycle_busy
+        || state.active.is_some()
+        || state.sequence == u64::MAX
+        || state.stopping
+}
+
 impl State {
+    /// Record operation `id` as accepted under the current epoch and return its result.
+    fn accept(&mut self, id: &str, digest: [u8; 32]) -> proto::OperationResult {
+        let result = proto::OperationResult {
+            operation_id: id.to_owned(),
+            epoch: self.epoch.clone(),
+            state: proto::operation_result::State::Accepted as i32,
+            reason: "accepted".into(),
+            loaded: None,
+        };
+        self.operations.insert(
+            id.to_owned(),
+            Operation {
+                digest,
+                result: result.clone(),
+            },
+        );
+        result
+    }
+
     /// The state of a server that has just started: a new epoch, nothing loaded, no operations.
     fn fresh() -> Self {
         Self {
@@ -52,20 +112,7 @@ impl RuntimeServer {
         F: std::future::Future<Output = ()> + Send + 'static,
     {
         literal_loopback(listener.local_addr()?)?;
-        let shutdown_inner = self.inner.clone();
-        let shutdown = async move {
-            shutdown.await;
-            let active = if let Ok(mut state) = shutdown_inner.state.lock() {
-                state.stopping = true;
-                publish(&shutdown_inner, &mut state);
-                state.active.clone()
-            } else {
-                None
-            };
-            if let Some(id) = active {
-                cancel_detached(shutdown_inner, id);
-            }
-        };
+        let shutdown = stop_serving(shutdown, self.inner.clone());
         tonic::transport::Server::builder()
             .max_concurrent_streams(64)
             .add_service(
@@ -73,9 +120,9 @@ impl RuntimeServer {
                     .max_decoding_message_size(MESSAGE_LIMIT)
                     .max_encoding_message_size(MESSAGE_LIMIT),
             )
-            // `serve_with_incoming*` ignores the builder's `tcp_nodelay`, and Nagle's algorithm plus the client's delayed ACK
-            // holds every small response frame (the accept of a generation, each text delta, the terminal) for up to ~40 ms
-            // on loopback: the sockets are accepted here, so set TCP_NODELAY here.
+            // `serve_with_incoming*` ignores the builder's `tcp_nodelay`, and Nagle's algorithm plus the client's
+            // delayed ACK holds every small response frame (the accept of a generation, each text delta, the
+            // terminal) for up to ~40 ms on loopback: the sockets are accepted here, so set TCP_NODELAY here.
             .serve_with_incoming_shutdown(
                 tonic::transport::server::TcpIncoming::from(listener).with_nodelay(Some(true)),
                 shutdown,
@@ -119,37 +166,16 @@ impl RuntimeServer {
         uuid(id)?;
         let mut state = lock(&self.inner.state)?;
         fence(&state, epoch)?;
-        if let Some(old) = state.operations.get(id) {
-            if old.digest != digest {
-                return Err(refusal(tonic::Code::AlreadyExists, "operation_conflict"));
-            }
-            return Ok((old.result.clone(), false));
+        if let Some(result) = replay_of(&state, id, digest)? {
+            return Ok((result, false));
         }
-        if state.operations.len() >= MAX_IDS
-            || state.lifecycle_busy
-            || state.active.is_some()
-            || state.sequence == u64::MAX
-            || state.stopping
-        {
+        if lifecycle_full(&state) {
             return Err(refusal(
                 tonic::Code::ResourceExhausted,
                 "lifecycle_capacity",
             ));
         }
-        let result = proto::OperationResult {
-            operation_id: id.to_owned(),
-            epoch: state.epoch.clone(),
-            state: proto::operation_result::State::Accepted as i32,
-            reason: "accepted".into(),
-            loaded: None,
-        };
-        state.operations.insert(
-            id.to_owned(),
-            Operation {
-                digest,
-                result: result.clone(),
-            },
-        );
+        let result = state.accept(id, digest);
         state.lifecycle_busy = true;
         publish(&self.inner, &mut state);
         Ok((result, true))

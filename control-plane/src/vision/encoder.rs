@@ -3,6 +3,23 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The token count in an `OK <tokens>` reply of the encoder; an `ERR` reply or a closed pipe is an invalid image.
+fn reply_tokens(line: &str) -> Result<usize, VisionError> {
+    if !line.starts_with("OK") {
+        return Err(VisionError::Invalid(format!(
+            "the image could not be read: {}",
+            match line.strip_prefix("ERR") {
+                Some(_) => line.get(4..).unwrap_or(""),
+                None => "the vision encoder stopped",
+            }
+        )));
+    }
+    line.split_whitespace()
+        .nth(1)
+        .and_then(|n| n.parse::<usize>().ok())
+        .ok_or_else(|| VisionError::Failed(format!("unexpected vision encoder reply: {line}")))
+}
+
 impl Vision {
     /// Start the encoder and wait for its `READY` line (`Vision.__init__`).
     pub async fn start(config: VisionConfig) -> Result<Arc<Self>, VisionError> {
@@ -199,23 +216,7 @@ impl Vision {
             .map_err(|e| VisionError::Failed(format!("cannot write {}: {e}", image.display())))?;
         let reply = Self::exchange(&mut inner, &image, &out).await;
         let _ = tokio::fs::remove_file(&image).await; // #352: also when the encoder's pipe is gone
-        let line = reply?;
-        if !line.starts_with("OK") {
-            return Err(VisionError::Invalid(format!(
-                "the image could not be read: {}",
-                match line.strip_prefix("ERR") {
-                    Some(_) => line.get(4..).unwrap_or(""),
-                    None => "the vision encoder stopped",
-                }
-            )));
-        }
-        let tokens = line
-            .split_whitespace()
-            .nth(1)
-            .and_then(|n| n.parse::<usize>().ok())
-            .ok_or_else(|| {
-                VisionError::Failed(format!("unexpected vision encoder reply: {line}"))
-            })?;
+        let tokens = reply_tokens(&reply?)?;
         let encoded = Encoded { path: out, tokens };
         inner.cache.push_back((key, encoded.clone()));
         if inner.cache.len() > CACHE_LIMIT

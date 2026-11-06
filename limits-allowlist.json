@@ -1474,8 +1474,8 @@
   {
    "path": "desktop-core/src/runtime_rpc/session_rpc.rs",
    "name": "RuntimeServer::handle_cancel",
-   "fn_lines": 44,
-   "complexity": 13,
+   "fn_lines": 29,
+   "complexity": 11,
    "nesting": 2,
    "width": 0,
    "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",

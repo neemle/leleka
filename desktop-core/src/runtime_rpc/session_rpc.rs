@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// The acknowledgement of a cancel: the request is cancelled, or was already finished.
+fn cancel_ack(command: proto::CancelRequest) -> Response<proto::CancelAck> {
+    Response::new(proto::CancelAck {
+        request_id: command.request_id,
+        epoch: command.expected_epoch,
+        acknowledged: true,
+    })
+}
+
 impl RuntimeServer {
     pub(super) async fn handle_handshake(
         &self,
@@ -94,19 +103,8 @@ impl RuntimeServer {
         let _permit = self.authorize(&request, FRAME_LIMIT)?;
         let command = request.into_inner();
         uuid(&command.request_id)?;
-        {
-            let state = lock(&self.inner.state)?;
-            fence(&state, &command.expected_epoch)?;
-            if !state.requests.contains(&command.request_id) {
-                return Err(refusal(tonic::Code::NotFound, "unknown_request"));
-            }
-            if state.active.as_deref() != Some(&command.request_id) {
-                return Ok(Response::new(proto::CancelAck {
-                    request_id: command.request_id,
-                    epoch: command.expected_epoch,
-                    acknowledged: true,
-                }));
-            }
+        if !self.is_active(&command)? {
+            return Ok(cancel_ack(command));
         }
         let inner = self.inner.clone();
         let id = command.request_id.clone();
@@ -125,10 +123,16 @@ impl RuntimeServer {
         .await
         .map_err(|_| Status::internal("cancel_uncertain"))?;
         outcome?;
-        Ok(Response::new(proto::CancelAck {
-            request_id: command.request_id,
-            epoch: command.expected_epoch,
-            acknowledged: true,
-        }))
+        Ok(cancel_ack(command))
+    }
+
+    /// Whether the request named by `command` is the one in flight; an unknown request or epoch is refused.
+    fn is_active(&self, command: &proto::CancelRequest) -> Result<bool, Status> {
+        let state = lock(&self.inner.state)?;
+        fence(&state, &command.expected_epoch)?;
+        if !state.requests.contains(&command.request_id) {
+            return Err(refusal(tonic::Code::NotFound, "unknown_request"));
+        }
+        Ok(state.active.as_deref() == Some(&command.request_id))
     }
 }

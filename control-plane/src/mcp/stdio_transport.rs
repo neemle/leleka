@@ -163,6 +163,25 @@ impl StdioTransport {
         Ok(())
     }
 
+    /// Register request `id` and send it; the receiver resolves with the matching response.
+    async fn send_request(
+        &self,
+        id: u64,
+        method: &str,
+        params: Value,
+    ) -> Result<oneshot::Receiver<Result<Value, McpError>>, McpError> {
+        let (slot, received) = oneshot::channel();
+        self.pending.lock().expect("mcp pending").insert(id, slot);
+        if let Err(error) = self
+            .send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+            .await
+        {
+            self.pending.lock().expect("mcp pending").remove(&id);
+            return Err(error);
+        }
+        Ok(received)
+    }
+
     pub(super) async fn request(
         &self,
         method: &str,
@@ -174,33 +193,29 @@ impl StdioTransport {
             return Err(failed(format!("the server is not running{}", self.tail())));
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
-        let (slot, received) = oneshot::channel();
-        self.pending.lock().expect("mcp pending").insert(id, slot);
-        if let Err(error) = self
-            .send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
-            .await
-        {
-            self.pending.lock().expect("mcp pending").remove(&id);
-            return Err(error);
-        }
+        let received = self.send_request(id, method, params).await?;
         let outcome = tokio::select! {
             answer = received => match answer {
                 Ok(Ok(message)) => return response_result(&message),
                 Ok(Err(error)) => return Err(error),
                 Err(_) => return Err(failed(format!("the server stopped{}", self.tail()))),
             },
-            () = tokio::time::sleep(timeout) => McpError::Timeout(format!("{method} timed out after {} s", fmt_g(timeout.as_secs_f64()))),
+            () = tokio::time::sleep(timeout) => timeout_error(method, timeout),
             () = cancelled(&mut cancel) => McpError::Cancelled,
         };
         self.pending.lock().expect("mcp pending").remove(&id);
-        // Tell the server to stop working on it.
+        self.notify_cancelled(id, &outcome).await;
+        Err(outcome)
+    }
+
+    /// Tell the server to stop working on request `id`; a failure to tell is ignored.
+    async fn notify_cancelled(&self, id: u64, outcome: &McpError) {
         let _ = self
             .notify(
                 "notifications/cancelled",
                 Some(json!({"requestId": id, "reason": outcome.to_string()})),
             )
             .await;
-        Err(outcome)
     }
 
     pub(super) async fn notify(&self, method: &str, params: Option<Value>) -> Result<(), McpError> {

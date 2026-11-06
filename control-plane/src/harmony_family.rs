@@ -141,6 +141,31 @@ impl HarmonyDecoder {
         }
     }
 
+    /// Answer text: after a message break the next answer is separated by a blank line.
+    fn content(&mut self, text: &str, out: &mut String) {
+        self.close_thinking(out);
+        if self.answered && self.message_break {
+            out.push_str("\n\n");
+        }
+        self.answered = true;
+        self.message_break = false;
+        out.push_str(text);
+    }
+
+    /// A tool call opens: separated from earlier answer text by a blank line.
+    fn start_call(&mut self, name: String, out: &mut String) {
+        self.close_thinking(out);
+        if self.answered {
+            out.push_str("\n\n");
+        }
+        self.answered = true;
+        self.message_break = false;
+        self.call = Some(OpenCall {
+            name,
+            arguments: String::new(),
+        });
+    }
+
     fn translate(&mut self, events: Vec<Event>, out: &mut String) -> Result<(), String> {
         for event in events {
             match event {
@@ -150,27 +175,8 @@ impl HarmonyDecoder {
                         out.push_str(&text);
                     }
                 }
-                Event::Content(text) => {
-                    self.close_thinking(out);
-                    if self.answered && self.message_break {
-                        out.push_str("\n\n");
-                    }
-                    self.answered = true;
-                    self.message_break = false;
-                    out.push_str(&text);
-                }
-                Event::ToolCallStart { name, .. } => {
-                    self.close_thinking(out);
-                    if self.answered {
-                        out.push_str("\n\n");
-                    }
-                    self.answered = true;
-                    self.message_break = false;
-                    self.call = Some(OpenCall {
-                        name,
-                        arguments: String::new(),
-                    });
-                }
+                Event::Content(text) => self.content(&text, out),
+                Event::ToolCallStart { name, .. } => self.start_call(name, out),
                 Event::ToolCallArguments(text) => {
                     if let Some(call) = &mut self.call {
                         call.arguments.push_str(&text);

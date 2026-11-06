@@ -18,18 +18,39 @@ impl ToolStream {
         }
     }
 
+    /// Announce a new assistant message item (and its empty text part) and start collecting its deltas.
+    async fn open_text_item(&mut self) -> Result<(), String> {
+        let index = self.items.len();
+        let item_id = format!("msg_{}_{}", &self.response_id[5..], index);
+        self.event(
+            "response.output_item.added",
+            json!({"response_id":self.response_id,"output_index":index,"item":{
+                "id":item_id,"type":"message","status":"in_progress","role":"assistant","content":[]}}),
+        )
+        .await?;
+        self.event(
+            "response.content_part.added",
+            json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,
+                "content_index":0,"part":text_part("")}),
+        )
+        .await?;
+        self.items.push(OutputItem::Text { deltas: Vec::new() });
+        Ok(())
+    }
+
     async fn text(&mut self, delta: String) -> Result<(), String> {
         if !matches!(self.items.last(), Some(OutputItem::Text { .. })) {
-            let index = self.items.len();
-            let item_id = format!("msg_{}_{}", &self.response_id[5..], index);
-            self.event("response.output_item.added", json!({"response_id":self.response_id,"output_index":index,"item":{"id":item_id,"type":"message","status":"in_progress","role":"assistant","content":[]}})).await?;
-            self.event("response.content_part.added", json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,"content_index":0,"part":text_part("")})).await?;
-            self.items.push(OutputItem::Text { deltas: Vec::new() });
+            self.open_text_item().await?;
         }
         let index = self.items.len() - 1;
         let item_id = format!("msg_{}_{}", &self.response_id[5..], index);
         if !delta.is_empty() {
-            self.event("response.output_text.delta", json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,"content_index":0,"delta":delta,"logprobs":[]})).await?;
+            self.event(
+                "response.output_text.delta",
+                json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,
+                    "content_index":0,"delta":delta,"logprobs":[]}),
+            )
+            .await?;
             if let Some(OutputItem::Text { deltas }) = self.items.last_mut() {
                 deltas.push(delta);
             }
@@ -44,8 +65,18 @@ impl ToolStream {
         let text = deltas.concat();
         let index = self.items.len() - 1;
         let item_id = format!("msg_{}_{}", &self.response_id[5..], index);
-        self.event("response.output_text.done", json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,"content_index":0,"text":text,"logprobs":[]})).await?;
-        self.event("response.content_part.done", json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,"content_index":0,"part":text_part(&text)})).await?;
+        self.event(
+            "response.output_text.done",
+            json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,
+                "content_index":0,"text":text,"logprobs":[]}),
+        )
+        .await?;
+        self.event(
+            "response.content_part.done",
+            json!({"response_id":self.response_id,"item_id":item_id,"output_index":index,
+                "content_index":0,"part":text_part(&text)}),
+        )
+        .await?;
         self.event("response.output_item.done", json!({"response_id":self.response_id,"output_index":index,"item":{"id":item_id,"type":"message","status":if incomplete { "incomplete" } else { "completed" },"role":"assistant","content":[text_part(&text)]}})).await
     }
 

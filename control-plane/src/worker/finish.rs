@@ -4,6 +4,23 @@
 use super::*;
 
 /// The terminal event: hand `done` to the client and record the generation.
+/// The lab scripts (`scripts/cp/live_report.py`, `scripts/e2e/analyze_session.py`) parse this exact line: it is
+/// written only under LELEKA_LOG_LEGACY=1.
+fn legacy_done_line(finished_ms: u128, done: &Done, disconnected: bool) -> String {
+    format!(
+        "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} \
+         prompt_ms={:.1} decode_ms={:.1} disconnected={}",
+        finished_ms,
+        done.finish,
+        done.prompt_tokens,
+        done.reused.unwrap_or(0),
+        done.generated,
+        done.prompt_ms,
+        done.decode_ms,
+        disconnected
+    )
+}
+
 pub(crate) async fn finish(
     command: &mut GenerationCommand,
     mut events: Vec<Event>,
@@ -11,8 +28,8 @@ pub(crate) async fn finish(
     disconnected: bool,
     status: &RwLock<WorkerStatus>,
 ) -> Result<(), String> {
-    // The per-request record (`request_log`, one line, no prompt or output text) is completed here and written after the client
-    // side has the terminal event, so a slow log sink never delays a response.
+    // The per-request record (`request_log`, one line, no prompt or output text) is completed here and written
+    // after the client side has the terminal event, so a slow log sink never delays a response.
     command.request.obs.done(&done, disconnected);
     let finished_ms = unix_ms();
     let event = Event::Done(done.clone());
@@ -26,19 +43,8 @@ pub(crate) async fn finish(
         }
         GenerationResult::Finished => {}
     }
-    // The lab scripts (`scripts/cp/live_report.py`, `scripts/e2e/analyze_session.py`) parse this exact line: kept under LELEKA_LOG_LEGACY=1.
     if leleka_obs::settings().legacy {
-        leleka_obs::legacy_line(&format!(
-            "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
-            finished_ms,
-            done.finish,
-            done.prompt_tokens,
-            done.reused.unwrap_or(0),
-            done.generated,
-            done.prompt_ms,
-            done.decode_ms,
-            disconnected
-        ));
+        leleka_obs::legacy_line(&legacy_done_line(finished_ms, &done, disconnected));
     }
     status.write().await.metrics.finish(&done, disconnected);
     command.request.obs.finalize();
