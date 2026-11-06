@@ -77,7 +77,12 @@ const NAMES: [&str; 43] = [
 
 #[repr(C, align(64))]
 struct Q81Owner([u8; 720]);
-const USAGE: &str = "usage: native_expert_parity <shard.gguf> [layer ...]\n       native_expert_parity --synthetic GU/DOWN ...   (ggml type names, e.g. q4_K/q5_1)\n       native_expert_parity --q5_1-min\n       native_expert_parity --bf16-embd\n";
+const USAGE: &str = concat!(
+    "usage: native_expert_parity <shard.gguf> [layer ...]\n",
+    "       native_expert_parity --synthetic GU/DOWN ...   (ggml type names, e.g. q4_K/q5_1)\n",
+    "       native_expert_parity --q5_1-min\n",
+    "       native_expert_parity --bf16-embd\n",
+);
 
 mod numerical_fn;
 #[allow(unused_imports)]

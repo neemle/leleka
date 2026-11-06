@@ -74,12 +74,12 @@ pub(super) fn iq3(g: &Grid, kind: Kind, x: &[f32], y: &mut [u8], qw: Option<&[f3
     y.fill(0);
     let sigma = 2.0 * sum_squares(x) / 256.0;
     let mut maxs = 0.0;
-    for ib in 0..8 {
+    for (ib, scale) in scales.iter_mut().enumerate() {
         let at = ib * 32;
         let Some(b) = iq3_block(g, full, &x[at..at + 32], at, qw, sigma) else { continue };
         iq3_put_indices(g, y, &mut q3, full, ib, &b.l)?;
         iq3_put_signs(y, &mut flags, full, ib, &b.sign);
-        scales[ib] = b.scale;
+        *scale = b.scale;
         if b.scale > maxs {
             maxs = b.scale;
         }
@@ -139,11 +139,11 @@ pub(super) fn iq2_s(g: &Grid, x: &[f32], y: &mut [u8], qw: Option<&[f32]>) -> Re
     y.fill(0);
     let sigma = 2.0 * sum_squares(x) / 256.0;
     let mut maxs = 0.0;
-    for ib in 0..16 {
+    for (ib, scale) in scales.iter_mut().enumerate() {
         let at = ib * 16;
         let Some(b) = s2_block(g, &x[at..at + 16], at, qw, sigma) else { continue };
         s2_store(g, y, ib, &b)?;
-        scales[ib] = b.scale;
+        *scale = b.scale;
         if b.scale > maxs {
             maxs = b.scale;
         }

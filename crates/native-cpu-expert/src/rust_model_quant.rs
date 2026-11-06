@@ -37,6 +37,48 @@ pub fn quantize_row_ref(kind: Kind, x: &[f32], y: &mut [u8]) -> Result<()> {
     }
     Ok(())
 }
+/// Whether the chunk start, row width and imatrix of a `quantize_chunk` call are consistent with the format.
+fn chunk_arguments_ok(kind: Kind, start: usize, n_per_row: usize, imatrix: Option<&[f32]>) -> bool {
+    !(n_per_row == 0
+        || start % kind.block().0 != 0
+        || start % n_per_row != 0
+        || imatrix.is_some_and(|w| w.len() != n_per_row)
+        || requires_imatrix(kind) && imatrix.is_none())
+}
+/// The element end, the output byte range and the row size of a chunk.
+struct ChunkSpan {
+    end: usize,
+    at: usize,
+    outend: usize,
+    rowbytes: usize,
+    bytes: usize,
+}
+fn chunk_span(kind: Kind, start: usize, nrows: usize, n_per_row: usize) -> Result<ChunkSpan> {
+    let rowbytes = kind.row_bytes(n_per_row)?;
+    let n = nrows.checked_mul(n_per_row).ok_or(Error::Shape)?;
+    let end = start.checked_add(n).ok_or(Error::Shape)?;
+    let at = (start / n_per_row).checked_mul(rowbytes).ok_or(Error::Shape)?;
+    let bytes = nrows.checked_mul(rowbytes).ok_or(Error::Shape)?;
+    let outend = at.checked_add(bytes).ok_or(Error::Shape)?;
+    Ok(ChunkSpan { end, at, outend, rowbytes, bytes })
+}
+fn inputs_finite(x: &[f32], imatrix: Option<&[f32]>) -> bool {
+    !(x.iter().any(|x| !x.is_finite()) || imatrix.is_some_and(|w| w.iter().any(|x| !x.is_finite() || *x < 0.0)))
+}
+fn quantize_rows(
+    kind: Kind,
+    src: &[f32],
+    dst: &mut [u8],
+    (n_per_row, rowbytes): (usize, usize),
+    imatrix: Option<&[f32]>,
+) -> Result<()> {
+    for (x, y) in src.chunks_exact(n_per_row).zip(dst.chunks_exact_mut(rowbytes)) {
+        if !super::rust_weight_quant::row_without_iq(kind, x, y, imatrix, false)? {
+            super::rust_weight_iq::row(kind, x, y, imatrix)?;
+        }
+    }
+    Ok(())
+}
 pub fn quantize_chunk(
     kind: Kind,
     src: &[f32],
@@ -46,33 +88,18 @@ pub fn quantize_chunk(
     n_per_row: usize,
     imatrix: Option<&[f32]>,
 ) -> Result<usize> {
-    if n_per_row == 0
-        || start % kind.block().0 != 0
-        || start % n_per_row != 0
-        || imatrix.is_some_and(|w| w.len() != n_per_row)
-        || requires_imatrix(kind) && imatrix.is_none()
-    {
+    if !chunk_arguments_ok(kind, start, n_per_row, imatrix) {
         return Err(Error::Shape);
     }
-    let rowbytes = kind.row_bytes(n_per_row)?;
-    let n = nrows.checked_mul(n_per_row).ok_or(Error::Shape)?;
-    let end = start.checked_add(n).ok_or(Error::Shape)?;
-    let at = (start / n_per_row).checked_mul(rowbytes).ok_or(Error::Shape)?;
-    let bytes = nrows.checked_mul(rowbytes).ok_or(Error::Shape)?;
-    let outend = at.checked_add(bytes).ok_or(Error::Shape)?;
-    if end > src.len() || outend > dst.len() {
+    let span = chunk_span(kind, start, nrows, n_per_row)?;
+    if span.end > src.len() || span.outend > dst.len() {
         return Err(Error::Shape);
     }
-    if src[start..end].iter().any(|x| !x.is_finite())
-        || imatrix.is_some_and(|w| w.iter().any(|x| !x.is_finite() || *x < 0.0))
-    {
+    if !inputs_finite(&src[start..span.end], imatrix) {
         return Err(Error::NonFinite);
     }
     quantize_init(kind)?;
-    for (x, y) in src[start..end].chunks_exact(n_per_row).zip(dst[at..outend].chunks_exact_mut(rowbytes)) {
-        if !super::rust_weight_quant::row_without_iq(kind, x, y, imatrix, false)? {
-            super::rust_weight_iq::row(kind, x, y, imatrix)?;
-        }
-    }
-    Ok(bytes)
+    let rows = (n_per_row, span.rowbytes);
+    quantize_rows(kind, &src[start..span.end], &mut dst[span.at..span.outend], rows, imatrix)?;
+    Ok(span.bytes)
 }

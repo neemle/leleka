@@ -11,15 +11,17 @@ struct UnsignedFit<'a> {
 }
 impl UnsignedFit<'_> {
     fn assign_levels(&self, inv: f32, l: &mut [u8]) {
-        for i in 0..self.x.len() {
-            l[i] = nearest(inv * self.x[i]) as u8;
+        let x = self.x;
+        for i in 0..x.len() {
+            l[i] = nearest(inv * x[i]) as u8;
         }
     }
     fn error_at(&self, l: &[u8], scale: f32) -> f32 {
+        let (x, w) = (self.x, self.w);
         let mut best = 0.0;
-        for i in 0..self.x.len() {
-            let d = self.x[i] - scale * l[i] as f32;
-            best += self.w[i] * d * d;
+        for i in 0..x.len() {
+            let d = x[i] - scale * l[i] as f32;
+            best += w[i] * d * d;
         }
         best
     }
@@ -49,12 +51,13 @@ impl UnsignedFit<'_> {
         inv
     }
     fn assign_clamped(&self, inv: f32, l: &mut [u8]) -> Sums {
+        let (x, w) = (self.x, self.w);
         let (mut sx, mut s2) = (0.0, 0.0);
-        for i in 0..self.x.len() {
-            let q = nearest(inv * self.x[i]).min(self.nmax);
+        for i in 0..x.len() {
+            let q = nearest(inv * x[i]).min(self.nmax);
             l[i] = q as u8;
-            sx += self.w[i] * self.x[i] * q as f32;
-            s2 += self.w[i] * q as f32 * q as f32;
+            sx += w[i] * x[i] * q as f32;
+            s2 += w[i] * q as f32 * q as f32;
         }
         Sums { sx, s2 }
     }

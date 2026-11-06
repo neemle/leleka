@@ -79,7 +79,7 @@ fn iq4_xs_levels(x: &[f32], l: &mut [u8; 256], k: usize, ds: f32) {
     }
 }
 fn iq4_xs_put_scale(y: &mut [u8], k: usize, code: u8) {
-    if k % 2 == 0 {
+    if k.is_multiple_of(2) {
         y[4 + k / 2] = code & 15;
     } else {
         y[4 + k / 2] |= (code & 15) << 4;
@@ -106,8 +106,8 @@ fn iq4_nl_head(x: &[f32], y: &mut [u8], f: &mut Iq4Fit, ntry: i32) -> usize {
     put_h(y, 0, f.scales[0]);
     if ntry > 0 {
         let inv = if f.scales[0] != 0.0 { 1.0 / f.scales[0] } else { 0.0 };
-        for j in 0..x.len() {
-            f.l[j] = best_iq4(inv * x[j]);
+        for (l, &v) in f.l.iter_mut().zip(x) {
+            *l = best_iq4(inv * v);
         }
     }
     2

@@ -95,10 +95,10 @@ fn resolve_s_groups(
 ) -> Result<([usize; 4], bool)> {
     let mut indices = [0usize; 4];
     let mut all = true;
-    for k in 0..4 {
+    for (k, slot) in indices.iter_mut().enumerate() {
         let at = k * 8;
         let (index, on) = g.resolve_one(&mut l[at..at + 8], &xb[at..at + 8], &w[at..at + 8], scale, values)?;
-        indices[k] = index;
+        *slot = index;
         all &= on;
     }
     Ok((indices, all))
@@ -106,9 +106,9 @@ fn resolve_s_groups(
 /// The scale refitted to the resolved grid points, kept when the fit has positive moments.
 fn refit_s_scale(g: &Grid, indices: &[usize; 4], (xb, w): (&[f32], &[f32]), values: &[f32; 3], scale: f32) -> f32 {
     let mut acc = (0.0, 0.0);
-    for k in 0..4 {
+    for (k, &index) in indices.iter().enumerate() {
         let at = k * 8;
-        acc = accumulate_group(g, indices[k], (&xb[at..at + 8], &w[at..at + 8]), (values, 1.0), acc);
+        acc = accumulate_group(g, index, (&xb[at..at + 8], &w[at..at + 8]), (values, 1.0), acc);
     }
     if acc.0 > 0.0 && acc.1 > 0.0 { acc.0 / acc.1 } else { scale }
 }

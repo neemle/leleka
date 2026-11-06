@@ -159,8 +159,8 @@ pub(super) fn q2k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
     let (ls, lm, d, m) = q2_scale_codes(&f, qw.is_some());
     put_h(y, 80, d);
     put_h(y, 82, m);
-    for k in 0..16 {
-        y[k] = ls[k] | (lm[k] << 4);
+    for (k, (&s, &m)) in ls.iter().zip(&lm).enumerate() {
+        y[k] = s | (m << 4);
     }
     q2_requantize(x, y, &mut f.l);
     pack_k2(&f.l, &mut y[16..80]);
@@ -220,8 +220,8 @@ fn q3k_scale_codes(f: &Q3Fit, weighted: bool) -> ([i8; 16], f32) {
         qx(&f.scales, 32, &mut ls, 1, Some(&f.sw))
     } else if f.maxs != 0.0 {
         let inv = -32.0 / f.maxs;
-        for k in 0..16 {
-            ls[k] = (nearest(inv * f.scales[k]).clamp(-32, 31) + 32) as i8;
+        for (code, &scale) in ls.iter_mut().zip(&f.scales) {
+            *code = (nearest(inv * scale).clamp(-32, 31) + 32) as i8;
         }
         1.0 / inv
     } else {

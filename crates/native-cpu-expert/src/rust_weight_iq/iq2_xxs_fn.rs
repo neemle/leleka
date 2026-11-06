@@ -85,11 +85,11 @@ pub(super) fn iq2_xxs(g: &Grid, x: &[f32], y: &mut [u8], qw: &[f32]) -> Result<(
     put_h(y, 0.0);
     let sigma = sum_squares(x) / 256.0;
     let mut maxs = 0.0;
-    for ib in 0..8 {
+    for (ib, scale) in scales.iter_mut().enumerate() {
         let at = ib * 32;
         let Some(b) = xxs_block(g, &x[at..at + 32], at, qw, sigma) else { continue };
         xxs_store(g, &mut q2, ib, &b)?;
-        scales[ib] = b.scale;
+        *scale = b.scale;
         if b.scale > maxs {
             maxs = b.scale;
         }
@@ -149,11 +149,11 @@ pub(super) fn iq2_xs(g: &Grid, x: &[f32], y: &mut [u8], qw: &[f32]) -> Result<()
     y.fill(0);
     let sigma = sum_squares(x) / 256.0;
     let mut maxs = 0.0;
-    for ib in 0..16 {
+    for (ib, scale) in scales.iter_mut().enumerate() {
         let at = ib * 16;
         let Some(b) = xs_block(g, &x[at..at + 16], at, qw, sigma) else { continue };
         xs_store(g, &mut q2, ib, &b)?;
-        scales[ib] = b.scale;
+        *scale = b.scale;
         if b.scale > maxs {
             maxs = b.scale;
         }

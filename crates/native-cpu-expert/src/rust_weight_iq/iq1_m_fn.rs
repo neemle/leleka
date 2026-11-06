@@ -5,11 +5,11 @@ use super::*;
 
 /// The level values of group `k` for the delta pattern `which`: bit 1 picks the first group's sign, bit 0 the second's.
 fn group_values(k: usize, which: usize) -> &'static [f32; 3] {
-    if (k == 0 && which < 2) || (k == 1 && which % 2 == 0) { &XP } else { &XM }
+    if (k == 0 && which < 2) || (k == 1 && which.is_multiple_of(2)) { &XP } else { &XM }
 }
 /// The level values element `i` takes in the search under delta pattern `k`.
 fn search_values(i: usize, k: usize) -> &'static [f32; 3] {
-    if (i < 8 && k < 2) || (i >= 8 && k % 2 == 0) { &XP } else { &XM }
+    if (i < 8 && k < 2) || (i >= 8 && k.is_multiple_of(2)) { &XP } else { &XM }
 }
 /// `sum(w*x*v)` and `sum(w*v*v)` of the split at `i1`, `i2` for each of the four delta patterns.
 fn pattern_moments(w: &[f32; 16], xb: &[f32], p: &[Pair; 16], (i1, i2): (usize, usize)) -> ([f32; 4], [f32; 4]) {
@@ -59,11 +59,11 @@ fn resolve_m_groups(
 ) -> Result<([usize; 2], bool)> {
     let mut indices = [0usize; 2];
     let mut all = true;
-    for k in 0..2 {
+    for (k, slot) in indices.iter_mut().enumerate() {
         let at = k * 8;
         let values = group_values(k, which);
         let (index, on) = g.resolve_one(&mut l[at..at + 8], &xb[at..at + 8], &w[at..at + 8], scale, values)?;
-        indices[k] = index;
+        *slot = index;
         all &= on;
     }
     Ok((indices, all))
@@ -71,10 +71,10 @@ fn resolve_m_groups(
 /// The scale refitted to the resolved grid points, kept when the fit has positive moments.
 fn refit_m_scale(g: &Grid, indices: &[usize; 2], (xb, w): (&[f32], &[f32]), (scale, which): (f32, usize)) -> f32 {
     let mut acc = (0.0, 0.0);
-    for k in 0..2 {
+    for (k, &index) in indices.iter().enumerate() {
         let at = k * 8;
         let values = group_values(k, which);
-        acc = accumulate_group(g, indices[k], (&xb[at..at + 8], &w[at..at + 8]), (values, 1.0), acc);
+        acc = accumulate_group(g, index, (&xb[at..at + 8], &w[at..at + 8]), (values, 1.0), acc);
     }
     if acc.0 > 0.0 && acc.1 > 0.0 { acc.0 / acc.1 } else { scale }
 }

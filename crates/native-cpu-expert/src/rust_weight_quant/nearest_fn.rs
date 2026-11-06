@@ -61,8 +61,8 @@ impl SignedFit<'_> {
         weight(self.x[i], self.rmse, self.qw.map(|w| w[i]))
     }
     fn assign_levels(&self, inv: f32, l: &mut [i8]) {
-        for i in 0..self.x.len() {
-            l[i] = (self.nmax + self.level(inv, i)) as i8;
+        for (i, l) in l.iter_mut().enumerate().take(self.x.len()) {
+            *l = (self.nmax + self.level(inv, i)) as i8;
         }
     }
     fn sums(&self, inv: f32) -> Sums {
