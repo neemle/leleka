@@ -62,7 +62,22 @@ struct Weights<'ctx> {
     gamma: DeviceBuffer<'ctx>,
 }
 
-impl Weights<'_> {
+impl<'ctx> Weights<'ctx> {
+    fn upload(ctx: &'ctx Context<'ctx>, host: &HostParams) -> Self {
+        let conv_host: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
+        Self {
+            qkv: upload_bytes(ctx, &matrix(CHANNELS, 2560, 0)),
+            alpha: upload_bytes(ctx, &matrix(48, 2560, 1)),
+            beta: upload_bytes(ctx, &matrix(48, 2560, 2)),
+            z: upload_bytes(ctx, &matrix(VALUES, 2560, 3)),
+            out: upload_bytes(ctx, &matrix(2560, VALUES, 4)),
+            conv: upload(ctx, &conv_host).unwrap(),
+            conv_host,
+            dt: upload(ctx, &host.dt).unwrap(),
+            a: upload(ctx, &host.a).unwrap(),
+            gamma: upload(ctx, &host.gamma).unwrap(),
+        }
+    }
     fn release(self) {
         for buffer in [self.qkv, self.alpha, self.beta, self.z, self.out, self.conv, self.dt, self.a, self.gamma] {
             buffer.release().unwrap();
@@ -105,6 +120,14 @@ struct RowData<'ctx> {
 type Expected = (Box<[f32]>, Box<[f32]>, Box<[f32]>, Box<[f32]>);
 
 impl<'ctx> RowData<'ctx> {
+    fn release(self) {
+        let Self { source, state, next_state, bad, .. } = self;
+        if let Some(buffer) = bad {
+            buffer.release().unwrap();
+        }
+        release([source, state, next_state]).unwrap();
+    }
+
     fn build(
         ctx: &'ctx Context<'ctx>,
         weights: &Weights<'ctx>,
@@ -186,11 +209,7 @@ impl<'ctx> Rig<'ctx> {
         }
         chain.finish().unwrap();
         // Every refusal and every success returns all row-local allocations.
-        let RowData { source, state, next_state, bad, .. } = data;
-        if let Some(buffer) = bad {
-            buffer.release().unwrap();
-        }
-        release([source, state, next_state]).unwrap();
+        data.release();
         assert_eq!(self.ctx.allocated_bytes(), self.base_charge);
         assert!(!self.failed.get());
     }
@@ -202,12 +221,7 @@ impl<'ctx> Rig<'ctx> {
         let alpha = chain.project_device(&self.weights.alpha, GdnMatrixKind::Bf16, source, Role::Alpha).unwrap();
         let beta_raw = chain.project_device(&self.weights.beta, GdnMatrixKind::Bf16, source, Role::BetaRaw).unwrap();
         let z = chain.project_device(&self.weights.z, GdnMatrixKind::Bf16, source, Role::Z).unwrap();
-        // The three device-only products refuse a wrong role and a roleless use.
-        assert_eq!(chain.operand_buffer(&alpha, Role::Z).err(), Some(Error::IdentityMismatch));
-        assert_eq!(
-            chain.project_device(&self.weights.qkv, GdnMatrixKind::Bf16, source, Role::Qkv).err(),
-            Some(Error::IdentityMismatch)
-        );
+        self.role_guards(chain, &alpha, source);
         let conv_buffer = data.bad.as_ref().unwrap_or(&self.weights.conv);
         chain.run_row_queue(
             &mut self.queue,
@@ -226,6 +240,15 @@ impl<'ctx> Rig<'ctx> {
                 epsilon: 1e-6,
             },
         )
+    }
+
+    // The three device-only products refuse a wrong role and a roleless use.
+    fn role_guards(&self, chain: &mut Chain<'ctx>, alpha: &DeviceOperand, source: &DeviceBuffer<'ctx>) {
+        assert_eq!(chain.operand_buffer(alpha, Role::Z).err(), Some(Error::IdentityMismatch));
+        assert_eq!(
+            chain.project_device(&self.weights.qkv, GdnMatrixKind::Bf16, source, Role::Qkv).err(),
+            Some(Error::IdentityMismatch)
+        );
     }
 
     fn compare_row(
@@ -297,19 +320,7 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
     let binding = BindingIdentity::test_identity(); // Identity tag only, never a ModelBinding.
     let failed = Rc::new(Cell::new(false));
     let host = HostParams { dt: [-2.; 48], a: [1.; 48], gamma: [1.; 128] };
-    let conv_host: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
-    let weights = Weights {
-        qkv: upload_bytes(&ctx, &matrix(CHANNELS, 2560, 0)),
-        alpha: upload_bytes(&ctx, &matrix(48, 2560, 1)),
-        beta: upload_bytes(&ctx, &matrix(48, 2560, 2)),
-        z: upload_bytes(&ctx, &matrix(VALUES, 2560, 3)),
-        out: upload_bytes(&ctx, &matrix(2560, VALUES, 4)),
-        conv: upload(&ctx, &conv_host).unwrap(),
-        conv_host,
-        dt: upload(&ctx, &host.dt).unwrap(),
-        a: upload(&ctx, &host.a).unwrap(),
-        gamma: upload(&ctx, &host.gamma).unwrap(),
-    };
+    let weights = Weights::upload(&ctx, &host);
     let scratch = Rc::new(QkScratch::new(binding.clone(), &ctx, failed.clone()).unwrap());
     let queue = ctx.gdn_row_queue().unwrap();
     let base_charge = ctx.allocated_bytes();

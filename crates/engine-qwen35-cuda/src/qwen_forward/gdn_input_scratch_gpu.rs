@@ -178,6 +178,14 @@ fn sticky_policy<'c>(
     assert!(failed.get());
 }
 
+// One byte below the scratch plus the mandatory reserve refuses the whole actor scratch.
+fn small_budget_refusal(device: &leleka_cuda_driver::Device<'_>, binding: BindingIdentity) {
+    let small = device.create_context(128 * 1024 * 1024 + INPUT_BYTES - 1).unwrap();
+    assert_eq!(GdnInputScratch::new(binding, &small, Rc::new(Cell::new(false))).err(), Some(Error::InputAllocation));
+    assert_eq!(small.allocated_bytes(), 0);
+    small.close().unwrap();
+}
+
 #[test]
 #[ignore = "root schedules one changed GDN input scratch proof"]
 fn one_input_upload_matches_four_legacy_projections_and_preserves_lease_guards() {
@@ -209,9 +217,6 @@ fn one_input_upload_matches_four_legacy_projections_and_preserves_lease_guards()
     context.close().unwrap();
     assert_eq!(foreign.allocated_bytes(), 0);
     foreign.close().unwrap();
-    let small = device.create_context(128 * 1024 * 1024 + INPUT_BYTES - 1).unwrap();
-    assert_eq!(GdnInputScratch::new(binding, &small, Rc::new(Cell::new(false))).err(), Some(Error::InputAllocation));
-    assert_eq!(small.allocated_bytes(), 0);
-    small.close().unwrap();
+    small_budget_refusal(&device, binding);
     println!("GDN_INPUT COMPLETE exact_words=32960 finite_leases=2 guard_refusals=17 uploads=4 allocated=0");
 }

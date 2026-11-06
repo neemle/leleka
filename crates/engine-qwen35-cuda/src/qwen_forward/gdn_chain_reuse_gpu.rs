@@ -80,6 +80,10 @@ struct Case<'c> {
     input_bytes: Vec<u8>,
     source: DeviceBuffer<'c>,
     history: Vec<f32>,
+    params: Params<'c>,
+}
+// The convolution, step and norm parameters, each as host values and a device copy.
+struct Params<'c> {
     conv: Vec<f32>,
     conv_buffer: DeviceBuffer<'c>,
     dt: [f32; 48],
@@ -88,6 +92,21 @@ struct Case<'c> {
     a_buffer: DeviceBuffer<'c>,
     gamma: [f32; 128],
     gamma_buffer: DeviceBuffer<'c>,
+}
+impl<'c> Params<'c> {
+    fn new(ctx: &'c Context<'c>) -> Self {
+        let conv: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
+        let conv_buffer = upload(ctx, &conv).unwrap();
+        let (dt, a, gamma) = ([-2.; 48], [1.; 48], [1.; 128]);
+        let dt_buffer = upload(ctx, &dt).unwrap();
+        let a_buffer = upload(ctx, &a).unwrap();
+        let gamma_buffer = upload(ctx, &gamma).unwrap();
+        Self { conv, conv_buffer, dt, a, dt_buffer, a_buffer, gamma, gamma_buffer }
+    }
+}
+// Signed zeros for the zero case, else the ramp.
+fn zero_or_ramp(count: usize, zero: bool, ramp: impl Fn(usize) -> f32) -> Vec<f32> {
+    (0..count).map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ramp(i) }).collect()
 }
 // The products of the pre-recurrence chain with the independent oracles they were compared to.
 struct Forward {
@@ -108,20 +127,11 @@ impl<'c> Case<'c> {
         let prior = GdnPrior::zero(binding.clone(), &owner, identity(0, 0).layer()).unwrap();
         let mirror = GdnStateMirror::new(binding.clone(), 0, ctx, failed.clone()).unwrap();
         let chain = Chain::new(ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
-        let input: Vec<f32> = (0..2560)
-            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ((i % 17) as f32 - 8.) / 128. })
-            .collect();
+        let input = zero_or_ramp(2560, zero, |i| ((i % 17) as f32 - 8.) / 128.);
         let input_bytes: Vec<u8> = input.iter().flat_map(|v| v.to_le_bytes()).collect();
         let source = upload(ctx, &input).unwrap();
-        let history: Vec<f32> = (0..HISTORY_ELEMENTS)
-            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ((i % 13) as f32 - 6.) / 256. })
-            .collect();
-        let conv: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
-        let conv_buffer = upload(ctx, &conv).unwrap();
-        let (dt, a, gamma) = ([-2.; 48], [1.; 48], [1.; 128]);
-        let dt_buffer = upload(ctx, &dt).unwrap();
-        let a_buffer = upload(ctx, &a).unwrap();
-        let gamma_buffer = upload(ctx, &gamma).unwrap();
+        let history = zero_or_ramp(HISTORY_ELEMENTS, zero, |i| ((i % 13) as f32 - 6.) / 256.);
+        let params = Params::new(ctx);
         Self {
             ctx,
             foreign,
@@ -136,23 +146,16 @@ impl<'c> Case<'c> {
             input_bytes,
             source,
             history,
-            conv,
-            conv_buffer,
-            dt,
-            a,
-            dt_buffer,
-            a_buffer,
-            gamma,
-            gamma_buffer,
+            params,
         }
     }
 
     fn forward(&mut self) -> Forward {
         let ctx = self.ctx;
         let (qkv, expected_qkv) = pair_projection(&mut self.chain, &self.source, &self.input, Role::Qkv, 0);
-        let expected_conv = convolve(ctx, &self.history, &expected_qkv, &self.conv, None).unwrap();
+        let expected_conv = convolve(ctx, &self.history, &expected_qkv, &self.params.conv, None).unwrap();
         let history_product = self.chain.upload(Role::History, &self.history).unwrap();
-        let (next_history, h) = self.chain.convolve(&history_product, &qkv, &self.conv_buffer).unwrap();
+        let (next_history, h) = self.chain.convolve(&history_product, &qkv, &self.params.conv_buffer).unwrap();
         exact(next_history.values(), &expected_conv.0);
         exact(h.values(), &expected_conv.1);
         let expected_qk = normalize_qk(ctx, &expected_conv.1, 1e-6).unwrap();
@@ -161,8 +164,9 @@ impl<'c> Case<'c> {
         let (alpha, expected_alpha) = pair_projection(&mut self.chain, &self.source, &self.input, Role::Alpha, 1);
         let (beta_raw, expected_beta_raw) =
             pair_projection(&mut self.chain, &self.source, &self.input, Role::BetaRaw, 2);
-        let expected_gates = gates(ctx, &expected_alpha, &expected_beta_raw, &self.dt, &self.a, None).unwrap();
-        let (gate, beta) = self.chain.gates(&alpha, &beta_raw, &self.dt_buffer, &self.a_buffer).unwrap();
+        let expected_gates =
+            gates(ctx, &expected_alpha, &expected_beta_raw, &self.params.dt, &self.params.a, None).unwrap();
+        let (gate, beta) = self.chain.gates(&alpha, &beta_raw, &self.params.dt_buffer, &self.params.a_buffer).unwrap();
         exact(gate.values(), &expected_gates.0);
         exact(beta.values(), &expected_gates.1);
         Forward { qkv, history_product, expected_conv, expected_qk, expected_gates }
@@ -179,7 +183,7 @@ impl<'c> Case<'c> {
         );
         assert_eq!(self.chain.validate(ctx, binding, identity(0, 1)), Err(Error::IdentityMismatch));
         let charge = ctx.allocated_bytes();
-        let mut bad_conv = self.conv.clone();
+        let mut bad_conv = self.params.conv.clone();
         bad_conv[4 * CHANNELS - 1] = f32::from_bits(0x7fc00001);
         let bad = upload_bytes(ctx, &bad_conv.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
         assert_eq!(self.chain.convolve(&fw.history_product, &fw.qkv, &bad).err(), Some(Error::NonFinite));
@@ -238,8 +242,9 @@ impl<'c> Case<'c> {
 
     fn normalized(&mut self, readout: &Product, expected_recur: &(Box<[f32]>, Box<[f32]>)) -> (Product, Box<[f32]>) {
         let (z, expected_z) = pair_projection(&mut self.chain, &self.source, &self.input, Role::Z, 3);
-        let expected_normalized = out_norm(self.ctx, &expected_recur.1, &expected_z, &self.gamma, 1e-6, None).unwrap();
-        let normalized = self.chain.out_norm(readout, &z, &self.gamma_buffer, 1e-6).unwrap();
+        let expected_normalized =
+            out_norm(self.ctx, &expected_recur.1, &expected_z, &self.params.gamma, 1e-6, None).unwrap();
+        let normalized = self.chain.out_norm(readout, &z, &self.params.gamma_buffer, 1e-6).unwrap();
         exact(normalized.values(), &expected_normalized);
         (normalized, expected_normalized)
     }
@@ -277,7 +282,14 @@ impl<'c> Case<'c> {
         let mut unchanged_input = vec![0; self.input_bytes.len()];
         self.source.copy_to(&mut unchanged_input).unwrap();
         assert_eq!(unchanged_input, self.input_bytes);
-        release([self.source, self.conv_buffer, self.dt_buffer, self.a_buffer, self.gamma_buffer]).unwrap();
+        release([
+            self.source,
+            self.params.conv_buffer,
+            self.params.dt_buffer,
+            self.params.a_buffer,
+            self.params.gamma_buffer,
+        ])
+        .unwrap();
         self.chain.finish().unwrap();
         self.mirror.close().unwrap();
         assert_eq!(self.ctx.allocated_bytes(), 0);

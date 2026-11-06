@@ -191,7 +191,12 @@ impl<'c> Run<'c> {
         assert_eq!(after, preserved);
         assert!(!self.failed.get());
         assert_eq!((self.mirror.hits, self.mirror.misses), (4, 3));
+        self.discard_lifecycle(accepted_restored, initial, &preserved);
+    }
 
+    // A real completed next is discarded on a downstream abort: its buffer is freed, the mirror image is untouched.
+    fn discard_lifecycle(&mut self, accepted_restored: &GdnPrior, initial: usize, preserved: &[u8]) {
+        let mut after = vec![0; MIRROR_BYTES];
         let valid = inputs(7);
         let (readout, next) =
             self.mirror.compute(accepted_restored, &valid.q, &valid.k, &valid.v, &valid.gate, &valid.beta).unwrap();
@@ -205,6 +210,14 @@ impl<'c> Run<'c> {
         assert!(!self.failed.get());
         assert_eq!((self.mirror.hits, self.mirror.misses), (5, 3));
     }
+}
+
+// One byte below exact eager mirror + mandatory scratch reserve.
+fn small_budget_refusal(device: &leleka_cuda_driver::Device<'_>, binding: BindingIdentity) {
+    let small = device.create_context(137363455).unwrap();
+    assert_eq!(GdnStateMirror::new(binding, 0, &small, Rc::new(Cell::new(false))).err(), Some(Error::InputAllocation));
+    assert_eq!(small.allocated_bytes(), 0);
+    small.close().unwrap();
 }
 
 #[test]
@@ -230,11 +243,7 @@ fn mirror_matches_uncached_steps_and_exact_rollback_reset_identity() {
     assert_eq!(context.allocated_bytes(), 0);
     context.synchronize().unwrap();
     context.close().unwrap();
-    // One byte below exact eager mirror + mandatory scratch reserve.
-    let small = device.create_context(137363455).unwrap();
-    assert_eq!(GdnStateMirror::new(binding, 0, &small, Rc::new(Cell::new(false))).err(), Some(Error::InputAllocation));
-    assert_eq!(small.allocated_bytes(), 0);
-    small.close().unwrap();
+    small_budget_refusal(&device, binding);
     println!(
         "GDN_MIRROR COMPLETE primary_steps=4 rollback_reset_pairs=2 exact_words=4755456 \
          preserved_mirror_words=1572864 hits=5 misses=3 refusals=6 discard=1 allocated=0"

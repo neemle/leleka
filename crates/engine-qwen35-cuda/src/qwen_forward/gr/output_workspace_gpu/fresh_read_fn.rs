@@ -11,51 +11,82 @@ pub(super) fn fresh_read(
     // Exact compiled289 per-read allocation boundary FIRST, same queued
     // kernels and fixed finite guard, never candidate-derived arithmetic.
     let mut owned = Vec::new();
-    let operation: Result<Vec<Vec<u8>>> = (|| {
-        for bytes in GR_OUTPUT_BYTES.into_iter().chain([16]) {
-            owned.push(context.allocate(bytes).map_err(driver_error)?);
-        }
-        let [xn, down, activated, gates, products, mixed, injection] = owned.as_mut_slice() else {
-            return Err(Error::InvalidDimension);
-        };
-        let mask = context
-            .gr_read_chain_queued(
-                residual,
-                &weights[0],
-                &weights[1],
-                &weights[2],
-                1e-6,
-                xn,
-                down,
-                activated,
-                gates,
-                products,
-                mixed,
-            )
-            .map_err(driver_error)?;
-        if mask != 0 {
-            return Err(Error::NonFinite);
-        }
-        context.gr_inject_projection_bf16_f32(&weights[3], xn, injection).map_err(driver_error)?;
-        owned
-            .iter()
-            .map(|buffer| {
-                let mut bytes = vec![0; buffer.len()];
-                buffer.copy_to(&mut bytes).map_err(driver_error)?;
-                Ok(bytes)
-            })
-            .collect::<Result<Vec<_>>>()
-    })();
+    let operation = fresh_read_launch(context, residual, weights, &mut owned);
+    let cleanup = release_reverse(owned);
+    let value = operation?;
+    cleanup?;
+    Ok(value)
+}
+
+// Release in reverse order of creation, keeping the first failure.
+fn release_reverse(buffers: Vec<DeviceBuffer<'_>>) -> Result<()> {
     let mut cleanup = Ok(());
-    for buffer in owned.into_iter().rev() {
+    for buffer in buffers.into_iter().rev() {
         let result = buffer.release().map_err(driver_error);
         if cleanup.is_ok() {
             cleanup = result;
         }
     }
-    let value = operation?;
-    cleanup?;
-    Ok(value)
+    cleanup
+}
+
+fn fresh_read_launch<'c>(
+    context: &'c Context<'_>,
+    residual: &DeviceBuffer<'_>,
+    weights: &[DeviceBuffer<'_>; 4],
+    owned: &mut Vec<DeviceBuffer<'c>>,
+) -> Result<Vec<Vec<u8>>> {
+    for bytes in GR_OUTPUT_BYTES.into_iter().chain([16]) {
+        owned.push(context.allocate(bytes).map_err(driver_error)?);
+    }
+    let [xn, down, activated, gates, products, mixed, injection] = owned.as_mut_slice() else {
+        return Err(Error::InvalidDimension);
+    };
+    let mask = context
+        .gr_read_chain_queued(
+            residual,
+            &weights[0],
+            &weights[1],
+            &weights[2],
+            1e-6,
+            xn,
+            down,
+            activated,
+            gates,
+            products,
+            mixed,
+        )
+        .map_err(driver_error)?;
+    if mask != 0 {
+        return Err(Error::NonFinite);
+    }
+    context.gr_inject_projection_bf16_f32(&weights[3], xn, injection).map_err(driver_error)?;
+    owned
+        .iter()
+        .map(|buffer| {
+            let mut bytes = vec![0; buffer.len()];
+            buffer.copy_to(&mut bytes).map_err(driver_error)?;
+            Ok(bytes)
+        })
+        .collect::<Result<Vec<_>>>()
+}
+
+// Every retained byte of the actor scratch is set to NaN, so a later overwrite is provable.
+pub(super) fn poison_all(scratch: &GrScratch<'_>) -> Result<()> {
+    for buffer in scratch.outputs.as_ref().ok_or(Error::CudaExecution)?.borrow_mut().iter_mut() {
+        buffer.copy_from(&f32::NAN.to_le_bytes().repeat(buffer.len() / 4)).map_err(driver_error)?;
+    }
+    scratch
+        .read_inject
+        .as_ref()
+        .ok_or(Error::CudaExecution)?
+        .borrow_mut()
+        .copy_from(&f32::NAN.to_le_bytes().repeat(4))
+        .map_err(driver_error)?;
+    for buffer in scratch.injection.as_ref().ok_or(Error::CudaExecution)?.borrow_mut().iter_mut() {
+        buffer.copy_from(&f32::NAN.to_le_bytes().repeat(buffer.len() / 4)).map_err(driver_error)?;
+    }
+    Ok(())
 }
 
 pub(super) fn fresh_inject(
@@ -76,13 +107,7 @@ pub(super) fn fresh_inject(
         context.gr_inject_residual_f32(residual, block, coefficients, candidate).map_err(driver_error)?;
         download_f32(candidate, 10240)
     })();
-    let mut cleanup = Ok(());
-    for buffer in owned.into_iter().rev() {
-        let result = buffer.release().map_err(driver_error);
-        if cleanup.is_ok() {
-            cleanup = result;
-        }
-    }
+    let cleanup = release_reverse(owned);
     let value = operation?;
     cleanup?;
     Ok(value)
