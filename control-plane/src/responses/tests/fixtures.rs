@@ -3,6 +3,7 @@
 use super::super::*;
 use crate::tokenizer::Tokenizer;
 use crate::tokenizer_assets::QWEN35_PATTERN;
+use leleka_gateway_domain::output::{AtEndPlan, output_items};
 use std::fs;
 use std::sync::Arc;
 
@@ -96,4 +97,32 @@ pub(in super::super) fn test_marks() -> LiteralMarks {
         "<|video_pad|>",
     ])
     .unwrap()
+}
+
+/// The items a model answer without reasoning becomes through the Qwen decoder: text, with tool calls as markup;
+/// `finish` is how the generation ended.
+pub(in super::super) fn answer_items(
+    request: &CreateRequest,
+    output: &str,
+    id: &str,
+    finish: Finish,
+) -> Result<Vec<OutputItem>, String> {
+    let (codec, root) = test_tokenizer();
+    let plan = AtEndPlan {
+        reasoning: false,
+        preview: false,
+        tools: (!request.tools.is_empty()).then(|| flat_tools(request)),
+        recovery: false,
+        keep_raw: false,
+    };
+    let mut decoder = codec.at_end_decoder(plan);
+    let pushed = codec
+        .encode(output, false)
+        .unwrap()
+        .into_iter()
+        .try_for_each(|token| decoder.push(token).map(drop));
+    let read = pushed.and_then(|()| decoder.finish(finish));
+    fs::remove_dir_all(root).unwrap();
+    read.map(|events| output_items(events, id).0)
+        .map_err(|error| error.to_string())
 }

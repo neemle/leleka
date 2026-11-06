@@ -41,7 +41,6 @@ use crate::{
     ports::{SharedClock, SharedResponseStore, response_store::InputItemsQuery},
     response_tools::Catalog,
     tokenizer::{LiteralMarks, Tokenizer},
-    tool_output,
     wire::{Event, Finish, Generate},
     worker::{GenerationCommand, GenerationResult, WorkerState},
 };
@@ -97,8 +96,6 @@ mod tool_recovery;
 pub use tool_recovery::set_tool_call_recovery;
 #[allow(unused_imports)]
 use tool_recovery::{at_end_plan, finish_generation, log_tool_notes, tool_call_recovery};
-#[cfg(test)]
-use tool_recovery::{parse_output_items, parse_output_items_after};
 
 // The pure part of the protocol lives in `leleka-gateway-domain`; the old paths stay.
 pub use leleka_gateway_domain::responses::{
@@ -106,7 +103,7 @@ pub use leleka_gateway_domain::responses::{
 };
 #[allow(unused_imports)]
 use leleka_gateway_domain::responses::{
-    flat_tools, is_structured, parse_output_items_with, reasoning_effort, reasoning_enabled,
+    flat_tools, is_structured, reasoning_effort, reasoning_enabled,
     reject_remote_refs, render_request_with, text_part, tool_schema_accepted,
     unsupported_gptoss_sampling, validate_live_subset, validate_text_format,
 };

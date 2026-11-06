@@ -1,7 +1,7 @@
 //! Custom and console-envelope tools: identity, input events, grammar failures and the live stream.
 
 use super::super::*;
-use super::fixtures::{make_request, test_tokenizer, usage};
+use super::fixtures::{answer_items, make_request, test_tokenizer, usage};
 use super::live::{assert_sequence, feed_tokens, finish_stream, read_until_type};
 use crate::responses::StreamEnv as Env;
 use crate::wire::Done;
@@ -55,7 +55,7 @@ async fn console_envelope_namespaced_calls_preserve_identity_and_replay() {
     let markup = format!(
         "<tool_call>\n<function={alias}>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
     );
-    let items = parse_output_items(&request, markup.clone(), "resp_console").unwrap();
+    let items = answer_items(&request, &markup, "resp_console", Finish::Length).unwrap();
     let trace = ResponseTrace::build(&request, &items, usage(), "resp_console", 1, 2).unwrap();
     let output = trace.response["output"][0].clone();
     assert_eq!(output["name"], "read");
@@ -127,7 +127,7 @@ fn custom_text_tools_preserve_input_events_namespaces_and_replay() {
         let markup = format!(
             "<tool_call>\n<function={alias}>\n<parameter=input>\n{input}\n</parameter>\n</function>\n</tool_call>"
         );
-        let items = parse_output_items(&request, markup.clone(), "resp_custom").unwrap();
+        let items = answer_items(&request, &markup, "resp_custom", Finish::Length).unwrap();
         let trace = ResponseTrace::build(&request, &items, usage(), "resp_custom", 1, 2).unwrap();
         let call = trace.response["output"][0].clone();
         assert_custom_call_item(&call, input);

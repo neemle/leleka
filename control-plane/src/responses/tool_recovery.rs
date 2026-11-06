@@ -63,40 +63,8 @@ fn log_failed_output(split: Option<(Option<&str>, &str)>) {
     }
 }
 
-/// How tool calls are read: `natural_stop` as the generation ended, recovery as configured.
-#[cfg(test)]
-pub(super) fn tool_options(natural_stop: bool) -> tool_output::Options {
-    tool_output::Options {
-        natural_stop,
-        recovery: tool_call_recovery(),
-    }
-}
-
-#[cfg(test)]
-pub(super) fn parse_output_items(
-    request: &CreateRequest,
-    output: String,
-    id: &str,
-) -> Result<Vec<OutputItem>, String> {
-    parse_output_items_after(request, output, id, false)
-}
-
-/// `natural_stop`: the generation ended by itself and not at the token limit, so a call that ends the text on
-/// `</function>` is whole.
-#[cfg(test)]
-pub(super) fn parse_output_items_after(
-    request: &CreateRequest,
-    output: String,
-    id: &str,
-    natural_stop: bool,
-) -> Result<Vec<OutputItem>, String> {
-    let (items, notes) = parse_output_items_with(request, output, id, tool_options(natural_stop))?;
-    log_tool_notes(&notes);
-    Ok(items)
-}
-
 /// A tool call that was accepted although the template form was not followed is never silent: it is logged here.
-pub(super) fn log_tool_notes(notes: &tool_output::Notes) {
+pub(super) fn log_tool_notes(notes: &crate::tool_output::Notes) {
     if !notes.is_empty() {
         crate::elog!("tool call accepted beyond the template form ({notes})");
     }

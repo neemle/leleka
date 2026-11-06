@@ -84,9 +84,14 @@ fn parse_case(case: &Value) -> Value {
         Ok(request) => request,
         Err(error) => return error,
     };
-    let output = case["output"].as_str().unwrap().to_owned();
+    let output = case["output"].as_str().unwrap();
     let natural_stop = case["natural_stop"].as_bool().unwrap();
-    match parse_output_items_after(&request, output, "resp_golden_1", natural_stop) {
+    let finish = if natural_stop {
+        Finish::Stop
+    } else {
+        Finish::Length
+    };
+    match tests::answer_items(&request, &output, "resp_golden_1", finish) {
         Ok(items) => json!({"items": items.iter().map(item_json).collect::<Vec<_>>()}),
         Err(error) => json!({"error": error}),
     }
