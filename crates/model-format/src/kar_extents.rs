@@ -14,7 +14,9 @@
 //!   bytes of the extents, in order;
 //! * [`KarCensus`] is the read-only report `examples/kar_census.rs` prints.
 
-use super::{KarError, KarInspection, KarNestedRecord, PLE_ROWS, Sha256, VerifiedPart, read_at, round_up};
+use super::{
+    KarError, KarInspection, KarNestedRecord, KarTensorSource, PLE_ROWS, Sha256, VerifiedPart, read_at, round_up,
+};
 use sha2::Digest;
 use std::fmt::Write as _;
 

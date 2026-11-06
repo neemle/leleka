@@ -17,6 +17,64 @@ impl std::error::Error for KarError {
         if let Self::Io(e) = self { Some(e) } else { None }
     }
 }
+/// The messages the KAR parsers report as `KarError::Format` (anything else from them is an I/O failure).
+const FORMAT_MESSAGES: &[&str] = &[
+    "CPU KAR decoder requires 1..=1,000,000 values within tensor bounds",
+    "KAR accounted_bpw does not match archive size",
+    "KAR aggregate metadata mismatch",
+    "KAR archive length mismatch",
+    "KAR book offset overflow",
+    "KAR books offset overflow",
+    "KAR coded bit count overflow",
+    "KAR decode base overflow",
+    "KAR decode padded size overflow",
+    "KAR decode range exceeds padded tensor",
+    "KAR decode range overflow",
+    "KAR directory digest mismatch",
+    "KAR directory length overflow",
+    "KAR directory overflow",
+    "KAR group is zero",
+    "KAR header CRC-32 mismatch",
+    "KAR metadata exceeds bounded inspector limits",
+    "KAR model element count overflow",
+    "KAR name offset overflow",
+    "KAR padded count overflow",
+    "KAR padded tensor count mismatch",
+    "KAR plane offset overflow",
+    "KAR plane size overflow",
+    "KAR plane stride overflow",
+    "KAR planes offset overflow",
+    "KAR raw byte count overflow",
+    "KAR raw offset overflow",
+    "KAR raw tensor section is too small",
+    "KAR raw tensor size overflow",
+    "KAR scale byte count overflow",
+    "KAR scale count overflow",
+    "KAR scale offset overflow",
+    "KAR source identity differs from verified manifest shards",
+    "KAR string table overflow",
+    "KAR tensor bit count overflow",
+    "KAR tensor element count mismatch",
+    "KAR tensor is too large",
+    "KAR tensor name is not UTF-8",
+    "KAR tensor section overflow",
+    "KAR tensor sections are not contiguous or bounded",
+    "KAR tensor shape overflow",
+    "KARCHIV2",
+    "duplicate KAR tensor name",
+    "invalid KAR byte order or record size",
+    "invalid KAR flags, digest algorithm, or element counts",
+    "invalid KAR metadata offsets or alignment",
+    "invalid KAR nested tensor parameters",
+    "invalid KAR nested tensor section layout",
+    "invalid KAR raw tensor metadata",
+    "invalid KAR tensor name bounds",
+    "invalid KAR unused dimension",
+    "source manifest contains an invalid file name",
+    "unsupported KAR archive magic or version",
+    "unsupported KAR tensor layout",
+];
+
 pub(super) fn typed(error: String) -> KarError {
     if error == "KAR allocation failed" {
         return KarError::Allocation;
@@ -24,76 +82,9 @@ pub(super) fn typed(error: String) -> KarError {
     if error.contains("payload CRC-32 mismatch") {
         return KarError::Integrity("KAR payload CRC-32 mismatch");
     }
-    match error.as_str() {
-        "CPU KAR decoder requires 1..=1,000,000 values within tensor bounds" => {
-            KarError::Format("CPU KAR decoder requires 1..=1,000,000 values within tensor bounds")
-        }
-        "KAR accounted_bpw does not match archive size" => {
-            KarError::Format("KAR accounted_bpw does not match archive size")
-        }
-        "KAR aggregate metadata mismatch" => KarError::Format("KAR aggregate metadata mismatch"),
-        "KAR archive length mismatch" => KarError::Format("KAR archive length mismatch"),
-        "KAR book offset overflow" => KarError::Format("KAR book offset overflow"),
-        "KAR books offset overflow" => KarError::Format("KAR books offset overflow"),
-        "KAR coded bit count overflow" => KarError::Format("KAR coded bit count overflow"),
-        "KAR decode base overflow" => KarError::Format("KAR decode base overflow"),
-        "KAR decode padded size overflow" => KarError::Format("KAR decode padded size overflow"),
-        "KAR decode range exceeds padded tensor" => KarError::Format("KAR decode range exceeds padded tensor"),
-        "KAR decode range overflow" => KarError::Format("KAR decode range overflow"),
-        "KAR directory digest mismatch" => KarError::Format("KAR directory digest mismatch"),
-        "KAR directory length overflow" => KarError::Format("KAR directory length overflow"),
-        "KAR directory overflow" => KarError::Format("KAR directory overflow"),
-        "KAR group is zero" => KarError::Format("KAR group is zero"),
-        "KAR header CRC-32 mismatch" => KarError::Format("KAR header CRC-32 mismatch"),
-        "KAR metadata exceeds bounded inspector limits" => {
-            KarError::Format("KAR metadata exceeds bounded inspector limits")
-        }
-        "KAR model element count overflow" => KarError::Format("KAR model element count overflow"),
-        "KAR name offset overflow" => KarError::Format("KAR name offset overflow"),
-        "KAR padded count overflow" => KarError::Format("KAR padded count overflow"),
-        "KAR padded tensor count mismatch" => KarError::Format("KAR padded tensor count mismatch"),
-        "KAR plane offset overflow" => KarError::Format("KAR plane offset overflow"),
-        "KAR plane size overflow" => KarError::Format("KAR plane size overflow"),
-        "KAR plane stride overflow" => KarError::Format("KAR plane stride overflow"),
-        "KAR planes offset overflow" => KarError::Format("KAR planes offset overflow"),
-        "KAR raw byte count overflow" => KarError::Format("KAR raw byte count overflow"),
-        "KAR raw offset overflow" => KarError::Format("KAR raw offset overflow"),
-        "KAR raw tensor section is too small" => KarError::Format("KAR raw tensor section is too small"),
-        "KAR raw tensor size overflow" => KarError::Format("KAR raw tensor size overflow"),
-        "KAR scale byte count overflow" => KarError::Format("KAR scale byte count overflow"),
-        "KAR scale count overflow" => KarError::Format("KAR scale count overflow"),
-        "KAR scale offset overflow" => KarError::Format("KAR scale offset overflow"),
-        "KAR source identity differs from verified manifest shards" => {
-            KarError::Format("KAR source identity differs from verified manifest shards")
-        }
-        "KAR string table overflow" => KarError::Format("KAR string table overflow"),
-        "KAR tensor bit count overflow" => KarError::Format("KAR tensor bit count overflow"),
-        "KAR tensor element count mismatch" => KarError::Format("KAR tensor element count mismatch"),
-        "KAR tensor is too large" => KarError::Format("KAR tensor is too large"),
-        "KAR tensor name is not UTF-8" => KarError::Format("KAR tensor name is not UTF-8"),
-        "KAR tensor section overflow" => KarError::Format("KAR tensor section overflow"),
-        "KAR tensor sections are not contiguous or bounded" => {
-            KarError::Format("KAR tensor sections are not contiguous or bounded")
-        }
-        "KAR tensor shape overflow" => KarError::Format("KAR tensor shape overflow"),
-        "KARCHIV2" => KarError::Format("KARCHIV2"),
-        "duplicate KAR tensor name" => KarError::Format("duplicate KAR tensor name"),
-        "invalid KAR byte order or record size" => KarError::Format("invalid KAR byte order or record size"),
-        "invalid KAR flags, digest algorithm, or element counts" => {
-            KarError::Format("invalid KAR flags, digest algorithm, or element counts")
-        }
-        "invalid KAR metadata offsets or alignment" => KarError::Format("invalid KAR metadata offsets or alignment"),
-        "invalid KAR nested tensor parameters" => KarError::Format("invalid KAR nested tensor parameters"),
-        "invalid KAR nested tensor section layout" => KarError::Format("invalid KAR nested tensor section layout"),
-        "invalid KAR raw tensor metadata" => KarError::Format("invalid KAR raw tensor metadata"),
-        "invalid KAR tensor name bounds" => KarError::Format("invalid KAR tensor name bounds"),
-        "invalid KAR unused dimension" => KarError::Format("invalid KAR unused dimension"),
-        "source manifest contains an invalid file name" => {
-            KarError::Format("source manifest contains an invalid file name")
-        }
-        "unsupported KAR archive magic or version" => KarError::Format("unsupported KAR archive magic or version"),
-        "unsupported KAR tensor layout" => KarError::Format("unsupported KAR tensor layout"),
-        _ => KarError::Io(std::io::Error::other(error)),
+    match FORMAT_MESSAGES.iter().find(|message| **message == error) {
+        Some(message) => KarError::Format(*message),
+        None => KarError::Io(std::io::Error::other(error)),
     }
 }
 
