@@ -40,31 +40,44 @@ async fn call_start(
     .await
 }
 
-/// The engine refused the generation: the worker goes on unless the engine itself is unavailable.
-async fn refused_start(
+/// Count the failed start and answer the request with `message`.
+async fn fail_start(
     status: &RwLock<WorkerStatus>,
     command: &mut GenerationCommand,
-    error: api::BackendError,
-) -> Served {
+    message: String,
+) {
     status.write().await.metrics.fail();
+    fail_command(command, message).await;
+}
+
+/// The engine refused the generation: fail the request; the worker is lost only when the engine itself is unavailable.
+async fn refuse_start(
+    status: &RwLock<WorkerStatus>,
+    command: &mut GenerationCommand,
+    error: &api::BackendError,
+) -> Served {
     let message = format!("engine refused the generation: {error}");
-    fail_command(command, message.clone()).await;
+    fail_start(status, command, message.clone()).await;
+    served_after_refusal(error, message)
+}
+
+/// The engine could not be asked at all: fail the request; the engine is lost.
+async fn lose_start(
+    status: &RwLock<WorkerStatus>,
+    command: &mut GenerationCommand,
+    message: String,
+) -> Served {
+    fail_start(status, command, message.clone()).await;
+    Served::Lost(message)
+}
+
+/// How the worker goes on after the engine refused a generation: it is lost only when the engine itself is unavailable.
+fn served_after_refusal(error: &api::BackendError, message: String) -> Served {
     if error.code == api::ErrorCode::BackendUnavailable {
         Served::Lost(message)
     } else {
         Served::Done
     }
-}
-
-/// The engine refused to start (or could not be asked): the worker goes on unless the engine is unavailable.
-async fn lost_start(
-    status: &RwLock<WorkerStatus>,
-    command: &mut GenerationCommand,
-    message: String,
-) -> Served {
-    status.write().await.metrics.fail();
-    fail_command(command, message.clone()).await;
-    Served::Lost(message)
 }
 
 fn log_generation_start(start_ms: u128, counted_input: u64, max_new: u32) {
@@ -103,8 +116,8 @@ async fn start_engine(
                 started,
             },
         )),
-        Ok(Err(error)) => Err(refused_start(status, command, error).await),
-        Err(message) => Err(lost_start(status, command, message).await),
+        Ok(Err(error)) => Err(refuse_start(status, command, &error).await),
+        Err(message) => Err(lose_start(status, command, message).await),
     }
 }
 

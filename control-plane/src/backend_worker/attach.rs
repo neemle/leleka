@@ -45,6 +45,11 @@ async fn refuse_request(command: GenerationCommand, message: &str) {
     send_failure(command.result, message.to_owned()).await;
 }
 
+/// Whether the request is still wanted: the caller has not gone, and a queued ticket (if any) is claimed.
+fn claim_request(command: &mut GenerationCommand) -> bool {
+    !(command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim()))
+}
+
 impl Supervisor {
     pub(super) fn new(
         engine: Engine,
@@ -178,6 +183,12 @@ impl Supervisor {
     async fn mark_ready(&mut self) {
         self.attached_before = true;
         crate::request_log::note_engine_attached();
+        self.publish_ready_status().await;
+        self.answer_waiting_loads();
+    }
+
+    /// The status of a worker whose engine holds the model.
+    async fn publish_ready_status(&self) {
         update(
             &self.status,
             WorkerState::Ready,
@@ -187,6 +198,9 @@ impl Supervisor {
         self.status.write().await.output_cap = Some(self.config.max_output_tokens);
         self.status.write().await.text_level_engine = true;
         self.status.write().await.last_activity = Some(Instant::now());
+    }
+
+    fn answer_waiting_loads(&mut self) {
         for reply in self.waiting.drain(..) {
             let _ = reply.send(Ok(()));
         }
@@ -200,10 +214,7 @@ impl Supervisor {
         loop {
             tokio::select! {
                 biased;
-                _ = self.shutdown.changed() => {
-                    update(&self.status, WorkerState::Stopping, None).await;
-                    return Flow::Stop;
-                }
+                _ = self.shutdown.changed() => return self.stop_serving().await,
                 _ = health.tick() => {
                     if let Some(flow) = self.on_health_tick().await {
                         return flow;
@@ -221,20 +232,35 @@ impl Supervisor {
 
     /// An idle worker asks the engine whether the model is still loaded, so readiness drops when it is not.
     async fn on_health_tick(&self) -> Option<Flow> {
+        if !self.engine_reports_model().await {
+            let reason = "the runtime no longer reports the model as loaded";
+            return Some(self.lose_engine(reason).await);
+        }
+        refresh_prefix_view(&self.engine, &self.config).await;
+        None
+    }
+
+    /// Ask the engine whether the configured model is still loaded.
+    async fn engine_reports_model(&self) -> bool {
         let wanted = self.config.model.clone();
         let present = on_engine(&self.engine, move |backend| {
             backend.capabilities().supports(&wanted)
         })
         .await;
-        if present != Ok(true) {
-            crate::request_log::note_engine_lost(
-                "the runtime no longer reports the model as loaded",
-            );
-            update(&self.status, WorkerState::Failed, None).await;
-            return Some(Flow::Reattach);
-        }
-        refresh_prefix_view(&self.engine, &self.config).await;
-        None
+        present == Ok(true)
+    }
+
+    /// The service is shutting down: report it and end the serving stretch.
+    async fn stop_serving(&self) -> Flow {
+        update(&self.status, WorkerState::Stopping, None).await;
+        Flow::Stop
+    }
+
+    /// The engine is gone: record why, fail the worker and ask for a new attachment.
+    async fn lose_engine(&self, reason: &str) -> Flow {
+        crate::request_log::note_engine_lost(reason);
+        update(&self.status, WorkerState::Failed, None).await;
+        Flow::Reattach
     }
 
     async fn on_control(&mut self, message: Option<Control>) {
@@ -279,10 +305,18 @@ impl Supervisor {
             self.requests_closed = true;
             return None;
         };
-        if command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim())
-        {
+        if !claim_request(&mut command) {
             return None;
         }
+        self.serve_claimed(command, loaded).await
+    }
+
+    /// Serve a request nobody has abandoned and decide how the serving stretch goes on.
+    async fn serve_claimed(
+        &mut self,
+        mut command: GenerationCommand,
+        loaded: &api::LoadedModel,
+    ) -> Option<Flow> {
         self.status.write().await.last_activity = Some(command.request.obs.now());
         let _activity = command.activity.take();
         let served = serve_one(
@@ -300,19 +334,17 @@ impl Supervisor {
     async fn after_request(&self, served: Served, command: &GenerationCommand) -> Option<Flow> {
         match served {
             Served::Done => {
-                self.status.write().await.last_activity = Some(command.request.obs.now());
-                refresh_prefix_view(&self.engine, &self.config).await;
+                self.finish_request(command).await;
                 None
             }
-            Served::Shutdown => {
-                update(&self.status, WorkerState::Stopping, None).await;
-                Some(Flow::Stop)
-            }
-            Served::Lost(reason) => {
-                crate::request_log::note_engine_lost(&reason);
-                update(&self.status, WorkerState::Failed, None).await;
-                Some(Flow::Reattach)
-            }
+            Served::Shutdown => Some(self.stop_serving().await),
+            Served::Lost(reason) => Some(self.lose_engine(&reason).await),
         }
+    }
+
+    /// A served request leaves the worker idle: stamp the activity and refresh the prefix view.
+    async fn finish_request(&self, command: &GenerationCommand) {
+        self.status.write().await.last_activity = Some(command.request.obs.now());
+        refresh_prefix_view(&self.engine, &self.config).await;
     }
 }

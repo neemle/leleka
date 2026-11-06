@@ -16,36 +16,24 @@ pub(super) async fn write_frame(pipe: &mut ChildStdin, bytes: &[u8]) -> Result<(
     pipe.flush().await.map_err(|error| error.to_string())
 }
 
+/// What ended the wait for the engine's next line.
+enum Wake {
+    Deadline,
+    ClientClosed,
+    Tick,
+    Line(std::io::Result<Option<String>>),
+}
+
+/// Ask the engine to stop and start the clock it has to answer within.
+async fn request_stop(pipe: &mut ChildStdin, deadline: Pin<&mut Sleep>) -> Result<(), String> {
+    write_frame(pipe, b"STOP\n").await?;
+    arm_stop_deadline(deadline);
+    Ok(())
+}
+
 /// Restart the 20 second clock a STOP has to be answered within.
 pub(super) fn arm_stop_deadline(deadline: Pin<&mut Sleep>) {
     deadline.reset(tokio::time::Instant::now() + STOP_DRAIN_TIMEOUT);
-}
-
-/// The request line for the engine, or `None` when the request was already answered (closed, over the context, bad).
-pub(super) async fn admit_request(
-    command: &mut GenerationCommand,
-    max_context: usize,
-) -> Option<String> {
-    if command.result.is_closed() {
-        return None;
-    }
-    let fits_context = usize::try_from(command.request.max_new)
-        .ok()
-        .and_then(|new| command.request.token_ids.len().checked_add(new))
-        .and_then(|total| total.checked_add(8))
-        .is_some_and(|total| total <= max_context);
-    if !fits_context {
-        let message = "prompt, output budget, and 8-token margin exceed context".to_owned();
-        send_failure(command.result.take(), message).await;
-        return None;
-    }
-    match command.request.line() {
-        Ok(line) => Some(line),
-        Err(error) => {
-            send_failure(command.result.take(), error.to_owned()).await;
-            None
-        }
-    }
 }
 
 /// The stall watchdog seen from outside: one poll a second over the engine's lines.
@@ -197,25 +185,47 @@ impl<'a> Generation<'a> {
         lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
         mut deadline: Pin<&mut Sleep>,
     ) -> Result<Option<String>, String> {
-        let line = tokio::select! {
+        match self.wait_for_wake(lines, &mut deadline).await {
+            Wake::Deadline => {
+                Err("engine did not terminate generation within 20 seconds of STOP".to_owned())
+            }
+            Wake::ClientClosed => self
+                .client_closed(pipe, deadline.as_mut())
+                .await
+                .map(|()| None),
+            Wake::Tick => self.poll_watchdog().map(|()| None),
+            Wake::Line(line) => self.accept_line(line).map(Some),
+        }
+    }
+
+    /// Wait for the first of: the STOP deadline, the client leaving, the watchdog tick, a line of the engine.
+    async fn wait_for_wake(
+        &mut self,
+        lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+        deadline: &mut Pin<&mut Sleep>,
+    ) -> Wake {
+        tokio::select! {
             biased;
-            _ = &mut deadline, if self.draining() => {
-                return Err("engine did not terminate generation within 20 seconds of STOP".to_owned());
-            }
-            _ = self.command.result.closed(), if !self.stopped => {
-                return self.client_closed(pipe, deadline.as_mut()).await.map(|()| None);
-            }
-            _ = self.watch.ticker.tick(), if self.watch.dog.is_some() => {
-                let elapsed = self.started.elapsed().as_millis();
-                return self.watch.poll(u64::try_from(elapsed).unwrap_or(u64::MAX)).map(|()| None);
-            }
-            line = lines.next_line() => line,
-        };
+            _ = &mut *deadline, if self.draining() => Wake::Deadline,
+            _ = self.command.result.closed(), if !self.stopped => Wake::ClientClosed,
+            _ = self.watch.ticker.tick(), if self.watch.dog.is_some() => Wake::Tick,
+            line = lines.next_line() => Wake::Line(line),
+        }
+    }
+
+    /// One watchdog poll; an error when the engine was quiet for too long.
+    fn poll_watchdog(&mut self) -> Result<(), String> {
+        let elapsed = self.started.elapsed().as_millis();
+        self.watch.poll(u64::try_from(elapsed).unwrap_or(u64::MAX))
+    }
+
+    /// A line read from the engine, or why there is none.
+    fn accept_line(&mut self, line: std::io::Result<Option<String>>) -> Result<String, String> {
         let line = line.map_err(|error| error.to_string()).and_then(|line| {
             line.ok_or_else(|| "engine exited before a terminal line".to_owned())
         })?;
         self.watch.line_read();
-        Ok(Some(line))
+        Ok(line)
     }
 
     /// The client went away: ask the engine to stop, unless a wrap-up STOP is already in flight.
@@ -225,8 +235,7 @@ impl<'a> Generation<'a> {
         deadline: Pin<&mut Sleep>,
     ) -> Result<(), String> {
         if !self.wrap_pending {
-            write_frame(pipe, b"STOP\n").await?;
-            arm_stop_deadline(deadline);
+            request_stop(pipe, deadline).await?;
         }
         self.stopped = true;
         Ok(())
