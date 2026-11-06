@@ -35,6 +35,14 @@ mod installed {
             _ => Err(Error::InvalidQwenShape),
         }
     }
+    fn gr_functions(context: &Context<'_>, module: ffi::ModuleHandle) -> Result<[ffi::FunctionHandle; 4]> {
+        Ok([
+            context.driver.api.qwen_function(module, Operation::LayerGate)?,
+            context.driver.api.qwen_function(module, Operation::FinalGate)?,
+            context.driver.api.qwen_function(module, Operation::InjectResidual)?,
+            context.driver.api.qwen_function(module, Operation::Norm)?,
+        ])
+    }
     pub struct GrBatchPreview<'ctx> {
         context: &'ctx Context<'ctx>,
         module: Option<ffi::ModuleHandle>,
@@ -51,15 +59,7 @@ mod installed {
                 Ok(v) => v,
                 Err(e) => return combine(Err(e), guard.finish()),
             };
-            let result = (|| {
-                Ok([
-                    context.driver.api.qwen_function(module, Operation::LayerGate)?,
-                    context.driver.api.qwen_function(module, Operation::FinalGate)?,
-                    context.driver.api.qwen_function(module, Operation::InjectResidual)?,
-                    context.driver.api.qwen_function(module, Operation::Norm)?,
-                ])
-            })();
-            let functions = match result {
+            let functions = match gr_functions(context, module) {
                 Ok(v) => v,
                 Err(e) => {
                     let cleanup = context.driver.api.unload(module);
@@ -108,22 +108,35 @@ mod installed {
             if buffers.len() != layout.count {
                 return Err(Error::InvalidQwenShape);
             }
-            let first = buffers[0].handle.ok_or(Error::ContextPoisoned)?;
-            let mut handles = [first; 9];
-            let mut bytes = [0; 9];
-            for (i, b) in buffers.iter().enumerate() {
-                if !std::ptr::eq(context, b.context) {
-                    return Err(Error::ContextMismatch);
-                }
-                handles[i] = b.handle.ok_or(Error::ContextPoisoned)?;
-                bytes[i] = b.bytes;
-            }
+            let (handles, bytes) = self.buffer_handles(buffers)?;
             ranges_layout(operation, layout, handles, bytes, false)?;
             if context.allocated_bytes() > context.budget_bytes() {
                 return Err(Error::BudgetExceeded);
             }
             let kernel = self.functions[slot(operation)?];
-            let mut arguments = Arguments::with_layout(operation, layout, handles, epsilon);
+            let arguments = Arguments::with_layout(operation, layout, handles, epsilon);
+            self.launch_synchronized(kernel, operation, arguments)
+        }
+        fn buffer_handles(&self, buffers: &[&DeviceBuffer<'_>]) -> Result<([ffi::BufferHandle; 9], [usize; 9])> {
+            let first = buffers[0].handle.ok_or(Error::ContextPoisoned)?;
+            let mut handles = [first; 9];
+            let mut bytes = [0; 9];
+            for (i, b) in buffers.iter().enumerate() {
+                if !std::ptr::eq(self.context, b.context) {
+                    return Err(Error::ContextMismatch);
+                }
+                handles[i] = b.handle.ok_or(Error::ContextPoisoned)?;
+                bytes[i] = b.bytes;
+            }
+            Ok((handles, bytes))
+        }
+        fn launch_synchronized(
+            &self,
+            kernel: ffi::FunctionHandle,
+            operation: Operation,
+            mut arguments: Arguments,
+        ) -> Result<()> {
+            let context = self.context;
             let guard = context.enter()?;
             let launch = context.driver.api.launch_qwen(kernel, operation, &mut arguments);
             self.launch_attempts.set(self.launch_attempts.get() + 1);

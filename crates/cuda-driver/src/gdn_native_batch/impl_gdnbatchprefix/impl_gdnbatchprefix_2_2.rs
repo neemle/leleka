@@ -60,31 +60,37 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
             let x = self.buffer_ref(Role::MixedBf)?;
             let lo = self.buffer_ref(Role::MixedBfLo).ok();
             for (weights, y_offset) in [(alpha_weights, 0), (beta_weights, HV)] {
-                let shape = |beta| GemmShape { tokens: t, rows: HV, depth: N, ldy: 2 * HV, y_offset, beta };
-                self.commands.push(Command::Gemm {
-                    gemm: self.gemm,
-                    bf16: true,
-                    x,
-                    w: weights,
-                    y: ab,
-                    shape: shape(0.0),
-                });
-                if let Some(lo) = lo {
-                    self.commands.push(Command::Gemm {
-                        gemm: self.gemm,
-                        bf16: true,
-                        x: lo,
-                        w: weights,
-                        y: ab,
-                        shape: shape(1.0),
-                    });
-                }
+                self.push_ab_gemm(weights, y_offset, ab, (x, lo));
             }
             self.scan(GdnBatchStage::Ab, Role::Ab)?;
             self.step = self.step.next();
             Ok(())
         })();
         self.latch(result)
+    }
+    /// One BF16 projection into the interleaved `ab`: the hi image with `beta = 0`, then, when given, the lo image
+    /// accumulated with `beta = 1`.
+    fn push_ab_gemm(
+        &mut self,
+        weights: &'lease DeviceBuffer<'lease>,
+        y_offset: usize,
+        ab: &'lease DeviceBuffer<'lease>,
+        images: (&'lease DeviceBuffer<'lease>, Option<&'lease DeviceBuffer<'lease>>),
+    ) {
+        let t = self.tokens;
+        let shape = |beta| GemmShape { tokens: t, rows: HV, depth: N, ldy: 2 * HV, y_offset, beta };
+        let (x, lo) = images;
+        self.commands.push(Command::Gemm { gemm: self.gemm, bf16: true, x, w: weights, y: ab, shape: shape(0.0) });
+        if let Some(lo) = lo {
+            self.commands.push(Command::Gemm {
+                gemm: self.gemm,
+                bf16: true,
+                x: lo,
+                w: weights,
+                y: ab,
+                shape: shape(1.0),
+            });
+        }
     }
 
     // ---------------------------------------------------------------- GDN kernels
@@ -99,29 +105,37 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Gates)?;
             let t = self.tokens;
-            let ab = self.handle(Role::Ab)?;
-            let dt_h = self.bind(Role::Dt, dt, HV * F32, false)?;
-            let a_h = self.bind(Role::SsmA, ssm_a, HV * F32, false)?;
-            let gate_h = self.bind(Role::Gate, gate, t * HV * F32, false)?;
-            let beta_h = self.bind(Role::Beta, beta, t * HV * F32, false)?;
-            self.push_kernel(
-                Kernel::Gates,
-                linear(t * HV)?,
-                &[
-                    ffi::KernelArg::Pointer(ab),
-                    ffi::KernelArg::Pointer(dt_h),
-                    ffi::KernelArg::Pointer(a_h),
-                    ffi::KernelArg::Pointer(gate_h),
-                    ffi::KernelArg::Pointer(beta_h),
-                    ffi::KernelArg::I64(t as i64),
-                ],
-            )?;
+            let arguments = self.gate_arguments(dt, ssm_a, gate, beta)?;
+            self.push_kernel(Kernel::Gates, linear(t * HV)?, &arguments)?;
             self.scan(GdnBatchStage::Gate, Role::Gate)?;
             self.scan(GdnBatchStage::Beta, Role::Beta)?;
             self.step = self.step.next();
             Ok(())
         })();
         self.latch(result)
+    }
+    /// Binds the gate operands; returns the kernel arguments in order.
+    fn gate_arguments(
+        &mut self,
+        dt: &'lease DeviceBuffer<'lease>,
+        ssm_a: &'lease DeviceBuffer<'lease>,
+        gate: &'lease DeviceBuffer<'lease>,
+        beta: &'lease DeviceBuffer<'lease>,
+    ) -> Result<[ffi::KernelArg; 6]> {
+        let t = self.tokens;
+        let ab = self.handle(Role::Ab)?;
+        let dt_h = self.bind(Role::Dt, dt, HV * F32, false)?;
+        let a_h = self.bind(Role::SsmA, ssm_a, HV * F32, false)?;
+        let gate_h = self.bind(Role::Gate, gate, t * HV * F32, false)?;
+        let beta_h = self.bind(Role::Beta, beta, t * HV * F32, false)?;
+        Ok([
+            ffi::KernelArg::Pointer(ab),
+            ffi::KernelArg::Pointer(dt_h),
+            ffi::KernelArg::Pointer(a_h),
+            ffi::KernelArg::Pointer(gate_h),
+            ffi::KernelArg::Pointer(beta_h),
+            ffi::KernelArg::I64(t as i64),
+        ])
     }
     /// `gdn_conv`: the 4-tap causal convolution + SiLU over the chunk into `h`
     /// `[T][10240]`, and the history after the chunk into `next_history`
@@ -137,56 +151,72 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     ) -> Result<()> {
         let result = (|| {
             self.ready(Step::Conv)?;
-            let t = self.tokens;
-            let qkv = self.handle(Role::Qkv)?;
-            let hist = self.bind(Role::History, history, HISTORY_WORDS * F32, false)?;
-            let w = self.bind(Role::ConvW, conv_weights, C * 4 * F32, false)?;
-            let next = self.bind(Role::NextHistory, next_history, HISTORY_WORDS * F32, false)?;
-            let h_h = self.bind(Role::H, h, t * C * F32, false)?;
-            let t_arg = ffi::KernelArg::I64(t as i64);
-            if t <= CONV_TILE {
-                self.push_kernel(
-                    Kernel::Conv,
-                    ([(C / 128) as u32, 1, 1], [128, 1, 1]),
-                    &[
-                        ffi::KernelArg::Pointer(hist),
-                        ffi::KernelArg::Pointer(next),
-                        ffi::KernelArg::Pointer(qkv),
-                        ffi::KernelArg::Pointer(w),
-                        ffi::KernelArg::Pointer(h_h),
-                        t_arg,
-                    ],
-                )?;
+            let handles = self.bind_conv(history, conv_weights, next_history, h)?;
+            if self.tokens <= CONV_TILE {
+                self.push_conv_serial(handles)?;
             } else {
-                self.push_kernel(
-                    Kernel::ConvTiled,
-                    ([(C / 128) as u32, t.div_ceil(CONV_TILE) as u32, 1], [128, 1, 1]),
-                    &[
-                        ffi::KernelArg::Pointer(hist),
-                        ffi::KernelArg::Pointer(qkv),
-                        ffi::KernelArg::Pointer(w),
-                        ffi::KernelArg::Pointer(h_h),
-                        t_arg,
-                    ],
-                )?;
-                self.push_kernel(
-                    Kernel::ConvHist,
-                    ([(C / 128) as u32, 1, 1], [128, 1, 1]),
-                    &[
-                        ffi::KernelArg::Pointer(next),
-                        ffi::KernelArg::Pointer(hist),
-                        ffi::KernelArg::Pointer(qkv),
-                        t_arg,
-                    ],
-                )?;
+                self.push_conv_tiled(handles)?;
             }
             self.scan(GdnBatchStage::ConvH, Role::H)?;
             self.scan(GdnBatchStage::NextHistory, Role::NextHistory)?;
-            self.fetch = Some(next);
+            self.fetch = Some(handles[3]);
             self.step = self.step.next();
             Ok(())
         })();
         self.latch(result)
+    }
+    /// Binds the convolution operands; returns `[qkv, history, weights, next_history, h]`.
+    fn bind_conv(
+        &mut self,
+        history: &'lease DeviceBuffer<'lease>,
+        conv_weights: &'lease DeviceBuffer<'lease>,
+        next_history: &'lease DeviceBuffer<'lease>,
+        h: &'lease DeviceBuffer<'lease>,
+    ) -> Result<[ffi::BufferHandle; 5]> {
+        let t = self.tokens;
+        let qkv = self.handle(Role::Qkv)?;
+        let hist = self.bind(Role::History, history, HISTORY_WORDS * F32, false)?;
+        let w = self.bind(Role::ConvW, conv_weights, C * 4 * F32, false)?;
+        let next = self.bind(Role::NextHistory, next_history, HISTORY_WORDS * F32, false)?;
+        let h_h = self.bind(Role::H, h, t * C * F32, false)?;
+        Ok([qkv, hist, w, next, h_h])
+    }
+    /// Chunks of at most `CONV_TILE` rows: the serial walk.
+    fn push_conv_serial(&mut self, [qkv, hist, w, next, h_h]: [ffi::BufferHandle; 5]) -> Result<()> {
+        let t_arg = ffi::KernelArg::I64(self.tokens as i64);
+        self.push_kernel(
+            Kernel::Conv,
+            ([(C / 128) as u32, 1, 1], [128, 1, 1]),
+            &[
+                ffi::KernelArg::Pointer(hist),
+                ffi::KernelArg::Pointer(next),
+                ffi::KernelArg::Pointer(qkv),
+                ffi::KernelArg::Pointer(w),
+                ffi::KernelArg::Pointer(h_h),
+                t_arg,
+            ],
+        )
+    }
+    /// Longer chunks: the tiled kernel plus the history kernel.
+    fn push_conv_tiled(&mut self, [qkv, hist, w, next, h_h]: [ffi::BufferHandle; 5]) -> Result<()> {
+        let t = self.tokens;
+        let t_arg = ffi::KernelArg::I64(t as i64);
+        self.push_kernel(
+            Kernel::ConvTiled,
+            ([(C / 128) as u32, t.div_ceil(CONV_TILE) as u32, 1], [128, 1, 1]),
+            &[
+                ffi::KernelArg::Pointer(hist),
+                ffi::KernelArg::Pointer(qkv),
+                ffi::KernelArg::Pointer(w),
+                ffi::KernelArg::Pointer(h_h),
+                t_arg,
+            ],
+        )?;
+        self.push_kernel(
+            Kernel::ConvHist,
+            ([(C / 128) as u32, 1, 1], [128, 1, 1]),
+            &[ffi::KernelArg::Pointer(next), ffi::KernelArg::Pointer(hist), ffi::KernelArg::Pointer(qkv), t_arg],
+        )
     }
     /// `gdn_l2`: in-place L2 normalization of the 32 Q/K heads of every row of
     /// `h` (the original's `rsqrtf(ss + eps)` with `eps = 1e-6`); then the scan.

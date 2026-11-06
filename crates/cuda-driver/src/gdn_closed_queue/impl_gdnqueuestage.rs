@@ -97,34 +97,40 @@ impl<'ctx> GdnRowQueue<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { context, status: None, module: None, kernels: None, failed: false };
-        let result = (|| {
-            owner.status = Some(context.allocate(STATUS_BYTES)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                let mut qwen = [None; 6];
-                for (i, operation) in OPS.into_iter().enumerate() {
-                    let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
-                    qwen[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
-                }
-                let module = context.driver.api.load_mmq_resident()?;
-                owner.module = Some(module);
-                Ok(Kernels {
-                    qwen: qwen.map(|function| function.expect("every GDN kernel resolved")),
-                    zero: context.driver.api.mmq_resident_function(module, 0)?,
-                    finite: context.driver.api.mmq_resident_function(module, 1)?,
-                })
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            owner.kernels = Some(combine(load, pop)?);
-            Ok(())
-        })();
+        let result = owner.open();
         if let Err(error) = result {
             return combine(Err(error), owner.close_inner());
         }
         Ok(owner)
+    }
+    /// Allocates the status buffer and loads the kernels under the context; the restore failing poisons it.
+    fn open(&mut self) -> Result<()> {
+        let context = self.context;
+        self.status = Some(context.allocate(STATUS_BYTES)?);
+        let guard = context.enter()?;
+        let load = self.load_kernels();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        self.kernels = Some(combine(load, pop)?);
+        Ok(())
+    }
+    /// Resolves the six GDN kernels and the finite-scan helper module (kept in `self.module`).
+    fn load_kernels(&mut self) -> Result<Kernels> {
+        let context = self.context;
+        let mut qwen = [None; 6];
+        for (i, operation) in OPS.into_iter().enumerate() {
+            let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
+            qwen[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
+        }
+        let module = context.driver.api.load_mmq_resident()?;
+        self.module = Some(module);
+        Ok(Kernels {
+            qwen: qwen.map(|function| function.expect("every GDN kernel resolved")),
+            zero: context.driver.api.mmq_resident_function(module, 0)?,
+            finite: context.driver.api.mmq_resident_function(module, 1)?,
+        })
     }
     pub(super) fn status_handle(&self) -> Result<ffi::BufferHandle> {
         if self.is_failed() || self.kernels.is_none() || self.module.is_none() {

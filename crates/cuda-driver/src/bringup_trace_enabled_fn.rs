@@ -62,6 +62,11 @@ impl fmt::Display for Error {
         if let Some(message) = self.environment_message().or_else(|| self.validation_message()) {
             return f.write_str(message);
         }
+        self.fmt_dynamic(f)
+    }
+}
+impl Error {
+    fn fmt_dynamic(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingSymbol(symbol) => write!(f, "missing CUDA Driver symbol {symbol}"),
             Self::InvalidDriverValue(operation) => {
@@ -73,18 +78,15 @@ impl fmt::Display for Error {
             Self::ShapeMismatch { expected, actual } => {
                 write!(f, "byte shape mismatch: expected {expected}, got {actual}")
             }
-            Self::GraphOutOfMemory { window: 0 } => {
-                write!(
-                    f,
-                    "the verifier commit graph did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)"
-                )
-            }
-            Self::GraphOutOfMemory { window } => {
-                write!(
-                    f,
-                    "the verifier window graph T={window} did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)"
-                )
-            }
+            Self::GraphOutOfMemory { window: 0 } => f.write_str(
+                "the verifier commit graph did not fit in device memory \
+                 (cuGraphInstantiateWithFlags: out of memory)",
+            ),
+            Self::GraphOutOfMemory { window } => write!(
+                f,
+                "the verifier window graph T={window} did not fit in device memory \
+                 (cuGraphInstantiateWithFlags: out of memory)"
+            ),
             Self::Multiple { primary, secondary } => {
                 write!(f, "{primary}; subsequent error: {secondary}")
             }
@@ -139,11 +141,16 @@ impl<'driver> Device<'driver> {
             }
             return combine(Err(error), cleanup);
         }
-        Ok(Context {
-            driver: self.driver,
+        Ok(Context::fresh(self.driver, handle, self.ordinal, byte_budget))
+    }
+}
+impl<'driver> Context<'driver> {
+    fn fresh(driver: &'driver Driver, handle: ffi::ContextHandle, ordinal: i32, budget: usize) -> Self {
+        Context {
+            driver,
             handle: Some(handle),
-            ordinal: self.ordinal,
-            budget: byte_budget,
+            ordinal,
+            budget,
             allocated: Cell::new(0),
             poisoned: PoisonCell::new(false),
             vector_add_kernel: Cell::new(None),
@@ -167,7 +174,7 @@ impl<'driver> Device<'driver> {
             experimental: std::array::from_fn(|_| Cell::new(None)),
             window_modules: RefCell::new(Vec::new()),
             deferred_frees: RefCell::new(Vec::new()),
-        })
+        }
     }
 }
 impl PoisonCell {

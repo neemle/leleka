@@ -9,44 +9,30 @@ fn check(ok: bool) -> Result<()> {
 fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
+/// Signed zeros alternating by index.
+fn alternating(i: usize, even: f32, odd: f32) -> f32 {
+    if i % 2 == 0 { even } else { odd }
+}
 fn inputs(tokens: usize, pattern: usize) -> [Vec<f32>; 3] {
     let streams = (0..10240 * tokens)
         .map(|i| match pattern {
             0 => (i as i32 % 83 - 41) as f32 * 0.03125,
             1 => (i as i32 % 107 - 53) as f32 * -0.0625,
-            _ => {
-                if i % 2 == 0 {
-                    -0.0
-                } else {
-                    0.0
-                }
-            }
+            _ => alternating(i, -0.0, 0.0),
         })
         .collect();
     let blocks = (0..2560 * tokens)
         .map(|i| match pattern {
             0 => (i as i32 % 31 - 15) as f32 * 0.015625,
             1 => (i as i32 % 53 - 26) as f32 * -0.125,
-            _ => {
-                if i % 2 == 0 {
-                    0.0
-                } else {
-                    -0.0
-                }
-            }
+            _ => alternating(i, 0.0, -0.0),
         })
         .collect();
     let injects = (0..4 * tokens)
         .map(|i| match pattern {
             0 => (i % 7) as f32 * 0.25,
             1 => (i as i32 % 13 - 6) as f32 * -0.0625,
-            _ => {
-                if i % 2 == 0 {
-                    -0.0
-                } else {
-                    0.0
-                }
-            }
+            _ => alternating(i, -0.0, 0.0),
         })
         .collect();
     [streams, blocks, injects]
@@ -124,6 +110,103 @@ fn refuses_without_change(
     check(products(workspace, shape)? == previous && context.allocated_bytes() == charged && !workspace.is_failed())
 }
 
+/// The budget Context is one byte short of the eager workspace: it refuses and allocates nothing.
+fn budget_refusal(budget: &Context<'_>) -> Result<()> {
+    // Scope the borrowed Result/owner before the budget Context is moved.
+    let refused = match budget.gr_batch_inject_workspace() {
+        Ok(owner) => combine(Err(Error::InvalidDriverValue("missing eager budget refusal")), owner.close()),
+        Err(error) => check(error == Error::BudgetExceeded),
+    };
+    refused?;
+    check(budget.allocated_bytes() == 0)
+}
+
+/// Exact words compared and guards checked so far.
+struct Tally {
+    words: usize,
+    guards: usize,
+}
+
+/// All three roles and both short/long lengths refuse before writes, and a late non-finite word refuses too.
+fn role_refusals(
+    context: &Context<'_>,
+    workspace: &mut GrBatchInjectWorkspace<'_>,
+    shape: GrBatchInjectShape,
+    tally: &mut Tally,
+) -> Result<()> {
+    for role in 0..3 {
+        let mut wrong = inputs(shape.tokens(), 1);
+        wrong[role].pop();
+        refuses_without_change(context, workspace, shape, &wrong, Error::InvalidQwenShape)?;
+        tally.guards += 1;
+        wrong[role].push(0.);
+        wrong[role].push(0.);
+        refuses_without_change(context, workspace, shape, &wrong, Error::InvalidQwenShape)?;
+        tally.guards += 1;
+        for invalid in [f32::NAN, f32::INFINITY] {
+            let mut late = inputs(shape.tokens(), 1);
+            *late[role].last_mut().ok_or(Error::InvalidQwenShape)? = invalid;
+            let expected = Error::InvalidDriverValue("GR batch injection finite input");
+            refuses_without_change(context, workspace, shape, &late, expected)?;
+            tally.guards += 1;
+            tally.words += original_first(context, workspace, shape, &inputs(shape.tokens(), 0))?;
+        }
+    }
+    Ok(())
+}
+
+/// A foreign Context is refused without change; completed numeric overflow is raw output, not transport poison.
+fn foreign_and_overflow(
+    context: &Context<'_>,
+    foreign: &Context<'_>,
+    workspace: &mut GrBatchInjectWorkspace<'_>,
+    shape: GrBatchInjectShape,
+    tally: &mut Tally,
+) -> Result<()> {
+    let previous = products(workspace, shape)?;
+    let source = inputs(shape.tokens(), 0);
+    let refusal = workspace.inject(foreign, shape, &source[0], &source[1], &source[2]);
+    check(refusal.err() == Some(Error::ContextMismatch))?;
+    check(products(workspace, shape)? == previous && !workspace.is_failed())?;
+    tally.guards += 1;
+    // Completed numeric overflow is raw output, not transport poison.
+    let overflow = [
+        vec![f32::MAX; shape.tokens() * 10240],
+        vec![f32::MAX; shape.tokens() * 2560],
+        vec![f32::MAX; shape.tokens() * 4],
+    ];
+    tally.words += original_first(context, workspace, shape, &overflow)?;
+    let output = &products(workspace, shape)?[3];
+    check(output.as_chunks::<4>().0.iter().any(|b| !f32::from_le_bytes(*b).is_finite()))?;
+    tally.words += original_first(context, workspace, shape, &inputs(shape.tokens(), 1))?;
+    Ok(())
+}
+
+/// Every shape in turn, then a bank switch that must not overwrite a completed other whole bank.
+fn prove(
+    context: &Context<'_>,
+    foreign: &Context<'_>,
+    workspace: &mut GrBatchInjectWorkspace<'_>,
+) -> Result<(usize, usize)> {
+    check(workspace.allocated_bytes() == GR_BATCH_INJECT_WORKSPACE_BYTES)?;
+    let mut tally = Tally { words: 0, guards: 1 };
+    for shape in [GrBatchInjectShape::T1, GrBatchInjectShape::T2, GrBatchInjectShape::T3] {
+        for pattern in [0, 1, 2, 0] {
+            tally.words += original_first(context, workspace, shape, &inputs(shape.tokens(), pattern))?;
+        }
+        // All three roles and both short/long lengths refuse before writes.
+        role_refusals(context, workspace, shape, &mut tally)?;
+        foreign_and_overflow(context, foreign, workspace, shape, &mut tally)?;
+    }
+    // Switching one bank cannot overwrite a completed other whole bank.
+    let t1 = products(workspace, GrBatchInjectShape::T1)?;
+    let t2 = products(workspace, GrBatchInjectShape::T2)?;
+    tally.words += original_first(context, workspace, GrBatchInjectShape::T3, &inputs(3, 2))?;
+    check(products(workspace, GrBatchInjectShape::T1)? == t1 && products(workspace, GrBatchInjectShape::T2)? == t2)?;
+    tally.guards += 1;
+    Ok((tally.words, tally.guards))
+}
+
 #[test]
 #[ignore]
 fn original_first_t1_t2_t3_gr_batch_injection_overwrite_refusal_and_cleanup() {
@@ -134,81 +217,9 @@ fn original_first_t1_t2_t3_gr_batch_injection_overwrite_refusal_and_cleanup() {
     let foreign = device.create_context(512 * 1024 * 1024).expect("foreign Context");
     let budget = device.create_context(GR_BATCH_INJECT_WORKSPACE_BYTES + RESERVE - 1).expect("budget Context");
     let result = (|| -> Result<(usize, usize)> {
-        // Scope the borrowed Result/owner before the budget Context is moved.
-        let refused = match budget.gr_batch_inject_workspace() {
-            Ok(owner) => combine(Err(Error::InvalidDriverValue("missing eager budget refusal")), owner.close()),
-            Err(error) => check(error == Error::BudgetExceeded),
-        };
-        refused?;
-        check(budget.allocated_bytes() == 0)?;
+        budget_refusal(&budget)?;
         let mut workspace = context.gr_batch_inject_workspace()?;
-        let operation = (|| -> Result<(usize, usize)> {
-            check(workspace.allocated_bytes() == GR_BATCH_INJECT_WORKSPACE_BYTES)?;
-            let mut words = 0;
-            let mut guards = 1;
-            for shape in [GrBatchInjectShape::T1, GrBatchInjectShape::T2, GrBatchInjectShape::T3] {
-                for pattern in [0, 1, 2, 0] {
-                    words += original_first(&context, &mut workspace, shape, &inputs(shape.tokens(), pattern))?;
-                }
-                // All three roles and both short/long lengths refuse before writes.
-                for role in 0..3 {
-                    let mut wrong = inputs(shape.tokens(), 1);
-                    wrong[role].pop();
-                    refuses_without_change(&context, &mut workspace, shape, &wrong, Error::InvalidQwenShape)?;
-                    guards += 1;
-                    wrong[role].push(0.);
-                    wrong[role].push(0.);
-                    refuses_without_change(&context, &mut workspace, shape, &wrong, Error::InvalidQwenShape)?;
-                    guards += 1;
-                    for invalid in [f32::NAN, f32::INFINITY] {
-                        let mut late = inputs(shape.tokens(), 1);
-                        *late[role].last_mut().ok_or(Error::InvalidQwenShape)? = invalid;
-                        refuses_without_change(
-                            &context,
-                            &mut workspace,
-                            shape,
-                            &late,
-                            Error::InvalidDriverValue("GR batch injection finite input"),
-                        )?;
-                        guards += 1;
-                        words += original_first(&context, &mut workspace, shape, &inputs(shape.tokens(), 0))?;
-                    }
-                }
-                let previous = products(&workspace, shape)?;
-                let source = inputs(shape.tokens(), 0);
-                check(
-                    workspace.inject(&foreign, shape, &source[0], &source[1], &source[2]).err()
-                        == Some(Error::ContextMismatch),
-                )?;
-                check(products(&workspace, shape)? == previous && !workspace.is_failed())?;
-                guards += 1;
-                // Completed numeric overflow is raw output, not transport poison.
-                let overflow = [
-                    vec![f32::MAX; shape.tokens() * 10240],
-                    vec![f32::MAX; shape.tokens() * 2560],
-                    vec![f32::MAX; shape.tokens() * 4],
-                ];
-                words += original_first(&context, &mut workspace, shape, &overflow)?;
-                check(
-                    products(&workspace, shape)?[3]
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .any(|b| !f32::from_le_bytes(*b).is_finite()),
-                )?;
-                words += original_first(&context, &mut workspace, shape, &inputs(shape.tokens(), 1))?;
-            }
-            // Switching one bank cannot overwrite a completed other whole bank.
-            let t1 = products(&workspace, GrBatchInjectShape::T1)?;
-            let t2 = products(&workspace, GrBatchInjectShape::T2)?;
-            words += original_first(&context, &mut workspace, GrBatchInjectShape::T3, &inputs(3, 2))?;
-            check(
-                products(&workspace, GrBatchInjectShape::T1)? == t1
-                    && products(&workspace, GrBatchInjectShape::T2)? == t2,
-            )?;
-            guards += 1;
-            Ok((words, guards))
-        })();
+        let operation = prove(&context, &foreign, &mut workspace);
         combine(operation, workspace.close())
     })();
     let allocated = [context.allocated_bytes(), foreign.allocated_bytes(), budget.allocated_bytes()];
@@ -217,6 +228,7 @@ fn original_first_t1_t2_t3_gr_batch_injection_overwrite_refusal_and_cleanup() {
     let (words, guards) = result.expect("original-first workspace proof and exhaustive teardown");
     assert_eq!(allocated, [0; 3]);
     println!(
-        "GR_BATCH_INJECT_WORKSPACE PASS exact_words={words} guards={guards} allocated0=true original_first=true raw_overflow=true"
+        "GR_BATCH_INJECT_WORKSPACE PASS exact_words={words} guards={guards} allocated0=true original_first=true \
+         raw_overflow=true"
     );
 }

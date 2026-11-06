@@ -15,36 +15,41 @@ impl<'ctx> GdnFusedT1<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { context, status: None, module: None, functions: None, failed: false };
-        let result = (|| {
-            owner.status = Some(context.allocate(STATUS_BYTES)?);
-            let guard = context.enter().inspect_err(|_| {
-                owner.failed = true;
-                context.poisoned.set(true);
-            })?;
-            let load = (|| {
-                let api = &context.driver.api;
-                let module = api.load_gdn_fused_t1_module()?;
-                owner.module = Some(module);
-                let mut all = [None; FUSED_KERNELS.len()];
-                for kernel in FUSED_KERNELS {
-                    all[kernel.index()] = Some(api.gdn_fused_t1_function(module, kernel)?);
-                }
-                Ok(all.map(|f| f.expect("every fused GDN T1 kernel resolved")))
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            owner.functions = Some(combine(load, pop)?);
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
+        let result = owner.open();
         if let Err(error) = result {
             return combine(Err(error), owner.close_inner());
         }
         Ok(owner)
+    }
+    /// Allocates the status buffer and loads the kernels under the context; the restore failing poisons it.
+    fn open(&mut self) -> Result<()> {
+        let context = self.context;
+        self.status = Some(context.allocate(STATUS_BYTES)?);
+        let guard = context.enter().inspect_err(|_| {
+            self.failed = true;
+            context.poisoned.set(true);
+        })?;
+        let load = self.load_functions();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        self.functions = Some(combine(load, pop)?);
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    /// Loads the fused module (kept in `self.module`) and resolves every kernel of it.
+    fn load_functions(&mut self) -> Result<[ffi::FunctionHandle; FUSED_KERNELS.len()]> {
+        let api = &self.context.driver.api;
+        let module = api.load_gdn_fused_t1_module()?;
+        self.module = Some(module);
+        let mut all = [None; FUSED_KERNELS.len()];
+        for kernel in FUSED_KERNELS {
+            all[kernel.index()] = Some(api.gdn_fused_t1_function(module, kernel)?);
+        }
+        Ok(all.map(|f| f.expect("every fused GDN T1 kernel resolved")))
     }
     pub(super) fn status_handle(&self) -> Result<ffi::BufferHandle> {
         if self.is_failed() || self.functions.is_none() {

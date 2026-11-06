@@ -49,85 +49,18 @@ fn closed_gpu_native_flash_attn_matches_the_fp64_specification() {
     let ctx = driver.device(0).unwrap().create_context(128 << 20).unwrap();
     {
         let gpu = open(&ctx, Program::NativeFlashAttn);
-        let capacity = 256usize;
         let mut worst = 0f64;
         for width in [1usize, 2, 5, 31, 32, 33, 100, 128, 129, 255, 256] {
             for with_mask in [false, true] {
-                let mut rng = Rng(0xf1a5_0000 + width as u64 * 2 + u64::from(with_mask));
-                let q: Vec<f32> = (0..24 * 256).map(|_| 0.8 * rng.normal()).collect();
-                let k: Vec<u16> = (0..capacity * 512).map(|_| f16_bits(rng.normal())).collect();
-                let v: Vec<u16> = (0..capacity * 512).map(|_| f16_bits(rng.normal())).collect();
-                let mask: Vec<u16> =
-                    (0..256).map(|c| f16_bits(if with_mask { ((c * 7) % 5) as f32 * -0.5 } else { 0.0 })).collect();
-                let step = [width as i32 - 1, width as i32, width as i32 / 4, width as i32];
-                let bytes = |h: &[u16]| h.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-                let (q_b, k_b, v_b) = (
-                    upload(&ctx, &q.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()),
-                    upload(&ctx, &bytes(&k)),
-                    upload(&ctx, &bytes(&v)),
-                );
-                let step_b = upload(&ctx, &step.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>());
-                let mask_b = upload(&ctx, &bytes(&mask));
-                let mut out_b = upload(&ctx, &vec![0xffu8; 24 * 256 * 4]);
-                let mut status_b = upload(&ctx, &(-1i32).to_le_bytes());
-                gpu.native_flash_attn_short(
-                    &q_b,
-                    &k_b,
-                    &v_b,
-                    &step_b,
-                    with_mask.then_some(&mask_b),
-                    capacity as i64,
-                    2051,
-                    256,
-                    &mut out_b,
-                    &mut status_b,
-                )
-                .unwrap();
-                assert_eq!(
-                    i32::from_le_bytes(download(&status_b, 4)[..4].try_into().unwrap()),
-                    flash::STATUS_SUCCESS,
-                    "width {width}"
-                );
-                let out = f32s(&download(&out_b, 24 * 256 * 4));
-                let h2f = |b: u16| sg::f16_to_f32(b);
-                for head in 0..24 {
-                    let kv = head / 12;
-                    let kk: Vec<Vec<f32>> =
-                        (0..width).map(|c| (0..256).map(|d| h2f(k[(c * 2 + kv) * 256 + d])).collect()).collect();
-                    let vv: Vec<Vec<f32>> =
-                        (0..width).map(|c| (0..256).map(|d| h2f(v[(c * 2 + kv) * 256 + d])).collect()).collect();
-                    let m: Vec<f32> = (0..width).map(|c| h2f(mask[c])).collect();
-                    let want =
-                        flash::reference_head(&q[head * 256..(head + 1) * 256], &kk, &vv, with_mask.then_some(&m[..]));
-                    let magnitude = want.iter().fold(1e-6f64, |a, w| a.max(f64::from(w.abs())));
-                    for d in 0..256 {
-                        worst = worst.max(f64::from((out[head * 256 + d] - want[d]).abs()) / magnitude);
-                    }
-                }
+                let case = cases::FlashCase::random(width, with_mask);
+                let (status, out) = case.run(&ctx, &gpu);
+                assert_eq!(status, flash::STATUS_SUCCESS, "width {width}");
+                worst = worst.max(case.worst_error(&out));
             }
         }
         println!("CLOSED native_flash_attn worst relative error {worst:.3e}");
         assert!(worst < 5e-5, "worst relative error {worst}");
-        // an invalid step record is refused on the device: status 1 and a NaN output
-        let zeros = vec![0u8; 24 * 256 * 4];
-        let (q_b, kv_b) = (upload(&ctx, &zeros), upload(&ctx, &vec![0u8; 256 * 1024]));
-        let step_b = upload(&ctx, &[0u8; 16]);
-        let (mut out_b, mut status_b) = (upload(&ctx, &zeros), upload(&ctx, &0i32.to_le_bytes()));
-        gpu.native_flash_attn_short(
-            &q_b,
-            &kv_b,
-            &zero_kv(&ctx),
-            &step_b,
-            None,
-            256,
-            2051,
-            256,
-            &mut out_b,
-            &mut status_b,
-        )
-        .unwrap();
-        assert_eq!(i32::from_le_bytes(download(&status_b, 4)[..4].try_into().unwrap()), flash::STATUS_UNSUPPORTED_STEP);
-        assert!(f32s(&download(&out_b, 24 * 256 * 4)).iter().all(|x| x.is_nan()));
+        cases::assert_invalid_step_refused(&ctx, &gpu);
         gpu.close().unwrap();
     }
     ctx.close().unwrap();
@@ -148,73 +81,10 @@ fn closed_gpu_s_gemv_matches_the_shim_executed_golden() {
         let mut worst = 0f64;
         let mut launches = 0;
         for case in golden["cases"].as_array().unwrap() {
-            let name = case["name"].as_str().unwrap();
-            let form = SForm {
-                code_bits: case["bits"].as_i64().unwrap() as i32,
-                code_bias: case["bias"].as_i64().unwrap() as i32,
-                group_elems: case["group"].as_i64().unwrap() as i32,
-                codebook: if case["codebook"].as_i64().unwrap() == 1 { Codebook::Iq4Nl } else { Codebook::Affine },
-                has_offset: case["has_offset"].as_i64().unwrap() == 1,
-                act_kind: 0,
-            };
-            let (n_in, n_out) = (case["n_in"].as_i64().unwrap(), case["n_out"].as_i64().unwrap());
-            let exact = case["exact"].as_i64().unwrap() == 1;
-            let codes = upload(&ctx, &json_bytes(&case["codes"]));
-            let scales =
-                upload(&ctx, &json_f32(&case["scales"]).iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>());
-            let offset = form.has_offset.then(|| {
-                upload(&ctx, &json_f32(&case["offset"]).iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
-            });
-            let x16: Vec<u8> =
-                case["x"].as_array().unwrap().iter().flat_map(|v| (v.as_u64().unwrap() as u16).to_le_bytes()).collect();
-            let (x16_b, q8k, q80) = (upload(&ctx, &x16), json_bytes(&case["q8k"]), json_bytes(&case["q80"]));
-            let mut check = |what: &str, plan: sg::Plan, x: &DeviceBuffer<'_>, want: &[f32]| {
-                let mut y = upload(&ctx, &vec![0xffu8; n_out as usize * 4]);
-                if form.code_bits == 2 && matches!(plan.kernel, Kernel::S2Gemv | Kernel::S2GemvQuads | Kernel::S2GemvQ8)
-                {
-                    gpu.s2_gemv(&plan, n_in, n_out, x, &codes, &scales, &mut y).unwrap();
-                } else {
-                    gpu.s_gemv(&plan, &form, n_in, n_out, x, &codes, &scales, offset.as_ref(), &mut y).unwrap();
-                }
-                let got = f32s(&download(&y, n_out as usize * 4));
-                let magnitude = want.iter().fold(1e-6f64, |a, w| a.max(f64::from(w.abs())));
-                for (o, (g, w)) in got.iter().zip(want).enumerate() {
-                    if exact {
-                        assert_eq!(g.to_bits(), w.to_bits(), "{name} {what} row {o}");
-                    }
-                    worst = worst.max(f64::from((g - w).abs()) / magnitude);
-                }
-                launches += 1;
-            };
-            let y_fp16 = json_f32(&case["y_fp16"]);
-            let offset_present = form.has_offset;
-            if exact {
-                check("s_gemv", sg::plan_s_gemv(n_in, n_out, &form, offset_present).unwrap().unwrap(), &x16_b, &y_fp16);
-            }
-            check(
-                "s_gemv_split64",
-                sg::plan_s_gemv_split(n_in, n_out, &form, 64, offset_present).unwrap().unwrap(),
-                &x16_b,
-                &y_fp16,
-            );
-            if form.code_bits != 2 && !q8k.is_empty() {
-                let b = upload(&ctx, &q8k);
-                check(
-                    "q8k_split",
-                    sg::plan_s_gemv_q8k_split(n_in, n_out, &form).unwrap().unwrap(),
-                    &b,
-                    &json_f32(&case["y_q8k"]),
-                );
-            }
-            if form.code_bits != 2 && !q80.is_empty() {
-                let b = upload(&ctx, &q80);
-                check(
-                    "q8_0_split",
-                    sg::plan_s_gemv_q8_0_split(n_in, n_out, &form).unwrap().unwrap(),
-                    &b,
-                    &json_f32(&case["y_q80"]),
-                );
-            }
+            let mut replay = cases::Replay::new(&ctx, &gpu, case);
+            replay.run(case);
+            worst = worst.max(replay.worst);
+            launches += replay.launches;
         }
         println!("CLOSED s_gemv_legacy launches={launches} worst relative error {worst:.3e}");
         assert!(worst < 1e-4, "worst relative error {worst}");
@@ -223,6 +93,8 @@ fn closed_gpu_s_gemv_matches_the_shim_executed_golden() {
     ctx.close().unwrap();
 }
 
+#[path = "closed_kernels_gpu_smoke/cases.rs"]
+mod cases;
 #[path = "closed_kernels_gpu_smoke/impl_rng.rs"]
 mod impl_rng;
 #[allow(unused_imports)]

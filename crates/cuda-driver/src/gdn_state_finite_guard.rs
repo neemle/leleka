@@ -33,29 +33,31 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { context, status: None, module: None, functions: None, failed: false };
-        let result = (|| {
-            owner.status = Some(context.allocate(STATUS_BYTES)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                // This existing loader validates the immutable asset digest/NUL.
-                let module = context.driver.api.load_mmq_resident()?;
-                owner.module = Some(module);
-                owner.functions = Some([
-                    context.driver.api.mmq_resident_function(module, 0)?,
-                    context.driver.api.mmq_resident_function(module, 1)?,
-                ]);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            combine(load, pop)
-        })();
+        let result = owner.open();
         if let Err(error) = result {
             return combine(Err(error), owner.close());
         }
         Ok(owner)
+    }
+    /// Allocates the status word and loads the helper module under the context; the restore failing poisons it.
+    fn open(&mut self) -> Result<()> {
+        let context = self.context;
+        self.status = Some(context.allocate(STATUS_BYTES)?);
+        let guard = context.enter()?;
+        let load = self.load();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(load, pop)
+    }
+    fn load(&mut self) -> Result<()> {
+        // This existing loader validates the immutable asset digest/NUL.
+        let api = &self.context.driver.api;
+        let module = api.load_mmq_resident()?;
+        self.module = Some(module);
+        self.functions = Some([api.mmq_resident_function(module, 0)?, api.mmq_resident_function(module, 1)?]);
+        Ok(())
     }
 
     /// Whether this guard refused or lost its owners (a failed guard is never reused).
@@ -72,6 +74,35 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
     /// `Err` retains driver/admission errors, with CUDA uncertainty fenced.
     /// No capability asserting causal origin or committed state is minted here.
     pub fn check_next_state(&mut self, next: &DeviceBuffer<'_>) -> Result<bool> {
+        let (functions, source, status) = self.admit_next(next)?;
+        // Stable boxed ABI arguments and owned staging precede all CUDA work.
+        let mut reset = ffi::MmqResidentArguments::zero(status, 1);
+        let mut scan = ffi::MmqResidentArguments::finite(source, status, 0, STATE_WORDS, 0);
+        let mut staging = Vec::new();
+        staging.try_reserve_exact(STATUS_BYTES).map_err(|_| Error::HostAllocation)?;
+        staging.resize(STATUS_BYTES, 0);
+        let guard = self.context.enter()?;
+        let operation = self.launch_scan(functions, status, (&mut reset, &mut scan), &mut staging);
+        let sync = self.context.driver.api.synchronize();
+        let pop = guard.finish();
+        if operation.is_err() || sync.is_err() || pop.is_err() {
+            self.failed = true;
+            self.context.poisoned.set(true);
+        }
+        if sync.is_err() || pop.is_err() {
+            // Completion is uncertain: retain all actual argument/staging owners.
+            // Context poison prevents state/status release or subsequent reuse.
+            std::mem::forget((reset, scan, staging));
+            return combine(combine(operation, sync), pop).map(|()| false);
+        }
+        combine(combine(operation, sync), pop)?;
+        self.witness(&staging)
+    }
+    /// Admission of the owner state and status buffers; returns the two functions and the state and status handles.
+    fn admit_next(
+        &self,
+        next: &DeviceBuffer<'_>,
+    ) -> Result<([ffi::FunctionHandle; 2], ffi::BufferHandle, ffi::BufferHandle)> {
         if self.failed || self.context.is_poisoned() || self.context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -93,33 +124,28 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
         if source.overlaps(STATE_BYTES, status, STATUS_BYTES) {
             return Err(Error::OutputAliasesInput);
         }
-        // Stable boxed ABI arguments and owned staging precede all CUDA work.
-        let mut reset = ffi::MmqResidentArguments::zero(status, 1);
-        let mut scan = ffi::MmqResidentArguments::finite(source, status, 0, STATE_WORDS, 0);
-        let mut staging = Vec::new();
-        staging.try_reserve_exact(STATUS_BYTES).map_err(|_| Error::HostAllocation)?;
-        staging.resize(STATUS_BYTES, 0);
-        let guard = self.context.enter()?;
-        let mut operation = self.context.driver.api.launch_mmq_resident(functions[0], 1, &mut reset);
+        Ok((functions, source, status))
+    }
+    /// Zeroes the status word, scans the whole state and reads the word back.
+    fn launch_scan(
+        &self,
+        functions: [ffi::FunctionHandle; 2],
+        status: ffi::BufferHandle,
+        arguments: (&mut ffi::MmqResidentArguments, &mut ffi::MmqResidentArguments),
+        staging: &mut [u8],
+    ) -> Result<()> {
+        let api = &self.context.driver.api;
+        let mut operation = api.launch_mmq_resident(functions[0], 1, arguments.0);
         if operation.is_ok() {
-            operation = self.context.driver.api.launch_mmq_resident(functions[1], STATE_WORDS, &mut scan);
+            operation = api.launch_mmq_resident(functions[1], STATE_WORDS, arguments.1);
         }
         if operation.is_ok() {
-            operation = self.context.driver.api.copy_to(status, &mut staging);
+            operation = api.copy_to(status, staging);
         }
-        let sync = self.context.driver.api.synchronize();
-        let pop = guard.finish();
-        if operation.is_err() || sync.is_err() || pop.is_err() {
-            self.failed = true;
-            self.context.poisoned.set(true);
-        }
-        if sync.is_err() || pop.is_err() {
-            // Completion is uncertain: retain all actual argument/staging owners.
-            // Context poison prevents state/status release or subsequent reuse.
-            std::mem::forget((reset, scan, staging));
-            return combine(combine(operation, sync), pop).map(|()| false);
-        }
-        combine(combine(operation, sync), pop)?;
+        operation
+    }
+    /// `true` for a clean scan, `false` for a completed numerical refusal; any other word fails the guard.
+    fn witness(&mut self, staging: &[u8]) -> Result<bool> {
         match u32::from_le_bytes(staging.as_chunks::<4>().0[0]) {
             0 => Ok(true),
             1 => Ok(false),

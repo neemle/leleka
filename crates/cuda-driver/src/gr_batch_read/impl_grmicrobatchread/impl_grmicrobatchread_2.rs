@@ -5,6 +5,25 @@ use super::*;
 
 impl<'ctx> GrMicrobatchRead<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, tokens: usize, streams: &[f32]) -> Result<Self> {
+        Self::admit_inputs(context, tokens, streams)?;
+        let staging = encode(streams)?;
+        let mut owner = Self {
+            context,
+            tokens,
+            buffers: std::array::from_fn(|_| None),
+            finite_module: None,
+            finite: None,
+            phase: 0,
+            failed: false,
+        };
+        let result = owner.open(staging);
+        if let Err(primary) = result {
+            return combine(Err(primary), owner.close());
+        }
+        Ok(owner)
+    }
+    /// The row count and the finite streams are valid, and the budget and free memory cover the banks plus the reserve.
+    fn admit_inputs(context: &Context<'_>, tokens: usize, streams: &[f32]) -> Result<()> {
         checked_row(tokens, 0, 40960)?;
         if streams.len() != tokens * 10240 {
             return Err(Error::InvalidQwenShape);
@@ -22,43 +41,34 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let staging = encode(streams)?;
-        let mut owner = Self {
-            context,
-            tokens,
-            buffers: std::array::from_fn(|_| None),
-            finite_module: None,
-            finite: None,
-            phase: 0,
-            failed: false,
-        };
-        let result = (|| {
-            for (slot, size) in SIZES.into_iter().enumerate() {
-                owner.buffers[slot] = Some(context.allocate(size * tokens)?);
-            }
-            let guard = context.enter()?;
-            let load = (|| {
-                let module = context.driver.api.load_mmq_resident()?;
-                owner.finite_module = Some(module);
-                owner.finite = Some(context.driver.api.mmq_resident_function(module, 1)?);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poison();
-                context.retain_driver();
-            }
-            combine(load, pop)?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            owner.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(staging)?;
-            Ok(())
-        })();
-        if let Err(primary) = result {
-            return combine(Err(primary), owner.close());
+        Ok(())
+    }
+    /// Allocates the banks, loads the finite-scan helper and uploads the streams into the first bank.
+    fn open(&mut self, staging: Vec<u8>) -> Result<()> {
+        let context = self.context;
+        for (slot, size) in SIZES.into_iter().enumerate() {
+            self.buffers[slot] = Some(context.allocate(size * self.tokens)?);
         }
-        Ok(owner)
+        let guard = context.enter()?;
+        let load = self.load_finite();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver();
+        }
+        combine(load, pop)?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        self.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(staging)?;
+        Ok(())
+    }
+    fn load_finite(&mut self) -> Result<()> {
+        let api = &self.context.driver.api;
+        let module = api.load_mmq_resident()?;
+        self.finite_module = Some(module);
+        self.finite = Some(api.mmq_resident_function(module, 1)?);
+        Ok(())
     }
     pub fn tokens(&self) -> usize {
         self.tokens
@@ -119,6 +129,28 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         if !epsilon.is_finite() || epsilon < 0.0 {
             return Err(Error::InvalidQwenShape);
         }
+        let (w, h) = self.row_handles(row, weights)?;
+        let sets: [&[ffi::BufferHandle]; 6] = [
+            &[h[0], w[0], h[1]],
+            &[w[1], h[1], h[2]],
+            &[h[2], h[3]],
+            &[w[2], h[3], h[4]],
+            &[h[1], h[4], h[5], h[6]],
+            &[w[3], h[1], h[7]],
+        ];
+        let mut prepared = Vec::new();
+        prepared.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
+        for (operation, set) in OPS.into_iter().zip(sets) {
+            prepared.push(Self::prepare_operation(operation, set, epsilon)?);
+        }
+        prepared.try_into().map_err(|_| Error::InvalidQwenShape)
+    }
+    /// The four weight handles (checked against their fixed sizes) and the eight bank handles of `row`.
+    fn row_handles(
+        &self,
+        row: usize,
+        weights: [&DeviceBuffer<'_>; 4],
+    ) -> Result<([ffi::BufferHandle; 4], [ffi::BufferHandle; 8])> {
         let sizes = [40960, 6553600, 6553600, 81920];
         let mut w = [self.handle(0, row)?; 4];
         for (i, weight) in weights.iter().enumerate() {
@@ -131,25 +163,16 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         for (i, handle) in h.iter_mut().enumerate() {
             *handle = self.handle(i, row)?;
         }
-        let sets: [&[ffi::BufferHandle]; 6] = [
-            &[h[0], w[0], h[1]],
-            &[w[1], h[1], h[2]],
-            &[h[2], h[3]],
-            &[w[2], h[3], h[4]],
-            &[h[1], h[4], h[5], h[6]],
-            &[w[3], h[1], h[7]],
-        ];
-        let mut prepared = Vec::new();
-        prepared.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
-        for (operation, set) in OPS.into_iter().zip(sets) {
-            let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
-            asset.validate(operation)?;
-            let layout = operation.layout();
-            let mut handles = [set[0]; 9];
-            handles[..set.len()].copy_from_slice(set);
-            ranges_layout(operation, layout, handles, layout.bytes, false)?;
-            prepared.push(Arguments::with_layout(operation, layout, handles, epsilon));
-        }
-        prepared.try_into().map_err(|_| Error::InvalidQwenShape)
+        Ok((w, h))
+    }
+    /// The arguments of one fixed operation over its operand `set`, admitted against the operation's layout.
+    fn prepare_operation(operation: Operation, set: &[ffi::BufferHandle], epsilon: f32) -> Result<Arguments> {
+        let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
+        asset.validate(operation)?;
+        let layout = operation.layout();
+        let mut handles = [set[0]; 9];
+        handles[..set.len()].copy_from_slice(set);
+        ranges_layout(operation, layout, handles, layout.bytes, false)?;
+        Ok(Arguments::with_layout(operation, layout, handles, epsilon))
     }
 }

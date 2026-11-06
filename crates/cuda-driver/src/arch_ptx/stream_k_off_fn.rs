@@ -10,35 +10,42 @@ use super::*;
 /// (looked at most every 250 ms, so an A/B can switch arms inside one engine). On a native sm_120 device with none of these set it
 /// is false and every grid is exactly the one of the sealed code.
 pub(crate) fn stream_k_off() -> bool {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    use std::sync::atomic::Ordering::Relaxed;
     static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 2]> = std::sync::OnceLock::new();
-    static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
-    static PRESENT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
     let fixed = *FIXED.get_or_init(|| std::env::var_os("LELEKA_MMQ_NO_STREAMK").is_some_and(|v| v != "0"));
     let paths = PATHS.get_or_init(|| {
         ["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"]
             .map(|name| std::env::var_os(name).map(std::path::PathBuf::from))
     });
     if paths.iter().any(Option::is_some) {
-        let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
-        let last = LAST_MS.load(Relaxed);
-        if last == u64::MAX || now.saturating_sub(last) >= 250 {
-            LAST_MS.store(now, Relaxed);
-            for (path, present) in paths.iter().zip(&PRESENT) {
-                present.store(path.as_ref().is_some_and(|p| p.exists()), Relaxed);
-            }
-        }
+        let [no_streamk, streamk] = marker_files_present(paths);
         // the file of `LELEKA_MMQ_STREAMK_FILE` forces the stream-K grid back on (an A/B control inside one engine)
-        if PRESENT[1].load(Relaxed) {
+        if streamk {
             return false;
         }
-        if PRESENT[0].load(Relaxed) {
+        if no_streamk {
             return true;
         }
     }
     fixed || STREAM_K_AVOIDED.load(Relaxed)
+}
+
+/// Presence of the two marker files (`LELEKA_MMQ_NO_STREAMK_FILE`, `LELEKA_MMQ_STREAMK_FILE`), looked at most every 250 ms.
+fn marker_files_present(paths: &[Option<std::path::PathBuf>; 2]) -> [bool; 2] {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
+    static PRESENT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+    let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+    let last = LAST_MS.load(Relaxed);
+    if last == u64::MAX || now.saturating_sub(last) >= 250 {
+        LAST_MS.store(now, Relaxed);
+        for (path, present) in paths.iter().zip(&PRESENT) {
+            present.store(path.as_ref().is_some_and(|p| p.exists()), Relaxed);
+        }
+    }
+    [PRESENT[0].load(Relaxed), PRESENT[1].load(Relaxed)]
 }
 
 /// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_FORCE_SMS=N` makes the MMQ and MTP-prefill owners plan their stream-K grids (and size

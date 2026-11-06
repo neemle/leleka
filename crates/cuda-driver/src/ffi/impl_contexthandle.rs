@@ -97,42 +97,50 @@ impl BufferHandle {
 // placeholder PTX or success stand-in is embedded for an unavailable format.
 pub(super) fn projection_ptx(kind: ProjectionKind) -> Option<&'static [u8]> {
     match kind {
+        ProjectionKind::Dense(format) => Some(dense_ptx(format)),
+        ProjectionKind::Routed(format) => Some(routed_ptx(format)),
+    }
+}
+fn dense_ptx(format: DenseFormat) -> &'static [u8] {
+    match format {
         // Root-delivered STRA-146 frozen artifact341abbd0; independent
         // installed-Driver proof precedes this bounded public composition.
-        ProjectionKind::Dense(DenseFormat::Q8_0) => Some(concat!(include_str!("../q8_0_q8_1.ptx"), "\0").as_bytes()),
+        DenseFormat::Q8_0 => concat!(include_str!("../q8_0_q8_1.ptx"), "\0").as_bytes(),
         // Source-qualified STRA-154 Q4_K dense artifact; its independent
         // qualification receipt is 017f1d90. Keep the original dense entry.
-        ProjectionKind::Dense(DenseFormat::Q4_K) => Some(concat!(include_str!("../q4_k_q8_1.ptx"), "\0").as_bytes()),
+        DenseFormat::Q4_K => concat!(include_str!("../q4_k_q8_1.ptx"), "\0").as_bytes(),
+        DenseFormat::IQ4_NL => iq4_nl_ptx(),
+        DenseFormat::IQ4_XS => iq4_xs_ptx(),
+    }
+}
+fn routed_ptx(format: RoutedFormat) -> &'static [u8] {
+    match format {
         // Root-delivered STRA-148 frozen routed artifact f9c10814; its
         // standalone installed-Driver proof is distinct from composition.
-        ProjectionKind::Routed(RoutedFormat::IQ3_XXS) => {
-            Some(concat!(include_str!("../iq3_xxs_q8_1.ptx"), "\0").as_bytes())
-        }
+        RoutedFormat::IQ3_XXS => concat!(include_str!("../iq3_xxs_q8_1.ptx"), "\0").as_bytes(),
         // Root-delivered STRA-149 frozen routed artifact
         // 94f798c00813c2fb860b4bf77be9225767d408955e3421330ac34a4ebd43978f.
-        ProjectionKind::Routed(RoutedFormat::IQ3_S) => {
-            Some(concat!(include_str!("../iq3_s_q8_1.ptx"), "\0").as_bytes())
-        }
+        RoutedFormat::IQ3_S => concat!(include_str!("../iq3_s_q8_1.ptx"), "\0").as_bytes(),
         // Root-delivered STRA-150 frozen routed artifact a31e653d.
-        ProjectionKind::Routed(RoutedFormat::IQ2_S) => {
-            Some(concat!(include_str!("../iq2_s_q8_1.ptx"), "\0").as_bytes())
-        }
-        // Root-delivered STRA-151 frozen paired IQ4_NL artifact 189b02ce.
-        // One module contains the separately named dense and routed entries.
-        ProjectionKind::Dense(DenseFormat::IQ4_NL) | ProjectionKind::Routed(RoutedFormat::IQ4_NL) => {
-            Some(concat!(include_str!("../iq4_nl_q8_1.ptx"), "\0").as_bytes())
-        }
-        // Root-delivered STRA-152 frozen paired IQ4_XS artifact 2c853bad.
-        // Its dense and routed entries share one isolated cache module.
-        ProjectionKind::Dense(DenseFormat::IQ4_XS) | ProjectionKind::Routed(RoutedFormat::IQ4_XS) => {
-            Some(concat!(include_str!("../iq4_xs_q8_1.ptx"), "\0").as_bytes())
-        }
+        RoutedFormat::IQ2_S => concat!(include_str!("../iq2_s_q8_1.ptx"), "\0").as_bytes(),
+        RoutedFormat::IQ4_NL => iq4_nl_ptx(),
+        RoutedFormat::IQ4_XS => iq4_xs_ptx(),
         // STRA-153 qualified the routed Q2_0 artifact independently (exact
         // producer source SHA-256: 8e81dbbaa76d8516476339c168f1d9c172341a78ccecda08714a13a5687e3b6e).
         // This fixed arm only composes that frozen asset; public GPU parity is
         // still a separate STRA-154 acceptance gate.
-        ProjectionKind::Routed(RoutedFormat::Q2_0) => Some(concat!(include_str!("../q2_0_q8_1.ptx"), "\0").as_bytes()),
+        RoutedFormat::Q2_0 => concat!(include_str!("../q2_0_q8_1.ptx"), "\0").as_bytes(),
     }
+}
+// Root-delivered STRA-151 frozen paired IQ4_NL artifact 189b02ce.
+// One module contains the separately named dense and routed entries.
+fn iq4_nl_ptx() -> &'static [u8] {
+    concat!(include_str!("../iq4_nl_q8_1.ptx"), "\0").as_bytes()
+}
+// Root-delivered STRA-152 frozen paired IQ4_XS artifact 2c853bad.
+// Its dense and routed entries share one isolated cache module.
+fn iq4_xs_ptx() -> &'static [u8] {
+    concat!(include_str!("../iq4_xs_q8_1.ptx"), "\0").as_bytes()
 }
 #[cfg(any(
     test,

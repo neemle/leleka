@@ -5,6 +5,13 @@
 // `gdn_native_batch`; no caller can supply code or an entry name.
 use crate::qwen_dispatch::gdn_native_batch::{self as batch, Kernel};
 
+fn nonzero_geometry(grid: [u32; 3], block: [u32; 3]) -> Result<()> {
+    if grid.contains(&0) || block.contains(&0) {
+        return Err(Error::InvalidQwenShape);
+    }
+    Ok(())
+}
+
 impl Api {
     pub(crate) fn load_gdn_native_module(&self, dequant: bool) -> Result<ModuleHandle> {
         let ptx = if dequant {
@@ -40,9 +47,7 @@ impl Api {
         block: [u32; 3],
         args: &mut GdnPrefillArguments,
     ) -> Result<()> {
-        if grid.contains(&0) || block.contains(&0) {
-            return Err(Error::InvalidQwenShape);
-        }
+        nonzero_geometry(grid, block)?;
         // SAFETY: geometry and parameter list are derived from the closed kernel
         // table and admitted extents; the owned argument storage survives the
         // final synchronize. `stream` is the adapter-owned stream (or the default

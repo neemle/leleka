@@ -22,38 +22,44 @@ impl GdnFusedT1<'_> {
         self.functions = None;
         let mut result = Ok(());
         if let Some(buffer) = self.status.take() {
-            let release = if self.context.is_poisoned() {
-                std::mem::forget(buffer);
-                Err(Error::ContextPoisoned)
-            } else {
-                buffer.release()
-            };
-            if release.is_err() {
-                self.context.poisoned.set(true);
-            }
-            result = combine(result, release);
+            result = combine(result, self.release_status(buffer));
         }
         if let Some(module) = self.module.take() {
-            let release = if self.context.is_poisoned() {
-                self.context.retain_driver();
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(guard) => {
-                        let unload = self.context.driver.api.unload(module);
-                        let pop = guard.finish();
-                        combine(unload, pop)
-                    }
-                    Err(error) => Err(error),
-                }
-            };
-            if release.is_err() {
-                self.context.poisoned.set(true);
-                self.context.retain_driver();
-            }
-            result = combine(result, release);
+            result = combine(result, self.release_module(module));
         }
         result
+    }
+    fn release_status(&self, buffer: DeviceBuffer<'_>) -> Result<()> {
+        let release = if self.context.is_poisoned() {
+            std::mem::forget(buffer);
+            Err(Error::ContextPoisoned)
+        } else {
+            buffer.release()
+        };
+        if release.is_err() {
+            self.context.poisoned.set(true);
+        }
+        release
+    }
+    fn release_module(&self, module: ffi::ModuleHandle) -> Result<()> {
+        let release = if self.context.is_poisoned() {
+            self.context.retain_driver();
+            Err(Error::ContextPoisoned)
+        } else {
+            match self.context.enter() {
+                Ok(guard) => {
+                    let unload = self.context.driver.api.unload(module);
+                    let pop = guard.finish();
+                    combine(unload, pop)
+                }
+                Err(error) => Err(error),
+            }
+        };
+        if release.is_err() {
+            self.context.poisoned.set(true);
+            self.context.retain_driver();
+        }
+        release
     }
 }
 impl Drop for GdnFusedT1<'_> {
@@ -77,26 +83,8 @@ impl GdnFusedT1<'_> {
         readout: &DeviceBuffer<'_>,
     ) -> Result<bool> {
         let mut prefix = self.begin()?;
-        let input = prefix.bind(Role::Resident, state, STATE_WORDS * F32)?;
-        let qk_h = prefix.bind(Role::Qkv, qk, C * F32)?;
-        let h_h = prefix.bind(Role::H, h, C * F32)?;
-        let gate_h = prefix.bind(Role::Gate, gate, HV * F32)?;
-        let beta_h = prefix.bind(Role::Beta, beta, HV * F32)?;
-        let output = prefix.bind(Role::NextState, next, STATE_WORDS * F32)?;
-        let y = prefix.bind(Role::Y, readout, VALUES * F32)?;
-        prefix.push(
-            FusedKernel::ReplayState,
-            ([HV as u32, 1, 1], [S as u32, 4, 1]),
-            &[
-                ffi::KernelArg::Pointer(input),
-                ffi::KernelArg::Pointer(qk_h),
-                ffi::KernelArg::Pointer(h_h),
-                ffi::KernelArg::Pointer(gate_h),
-                ffi::KernelArg::Pointer(beta_h),
-                ffi::KernelArg::Pointer(output),
-                ffi::KernelArg::Pointer(y),
-            ],
-        )?;
+        let arguments = prefix.bind_replay([state, qk, h, gate, beta, next, readout])?;
+        prefix.push(FusedKernel::ReplayState, ([HV as u32, 1, 1], [S as u32, 4, 1]), &arguments)?;
         // Earlier words remain the actual zero-reset unused slots; only this
         // fixed operation's two full output scans contribute numeric witnesses.
         prefix.checks = GdnFusedStage::Y.slot();
@@ -104,6 +92,23 @@ impl GdnFusedT1<'_> {
         prefix.scan(GdnFusedStage::State, Role::NextState)?;
         let drained = prefix.drain(false)?;
         Ok(drained.refusal.is_none())
+    }
+}
+
+impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
+    /// Binds the seven journal operands of the replay (state, Q/K, H, gate, beta, next state, readout) in order.
+    fn bind_replay(
+        &mut self,
+        [state, qk, h, gate, beta, next, readout]: [&'lease DeviceBuffer<'lease>; 7],
+    ) -> Result<[ffi::KernelArg; 7]> {
+        let input = self.bind(Role::Resident, state, STATE_WORDS * F32)?;
+        let qk_h = self.bind(Role::Qkv, qk, C * F32)?;
+        let h_h = self.bind(Role::H, h, C * F32)?;
+        let gate_h = self.bind(Role::Gate, gate, HV * F32)?;
+        let beta_h = self.bind(Role::Beta, beta, HV * F32)?;
+        let output = self.bind(Role::NextState, next, STATE_WORDS * F32)?;
+        let y = self.bind(Role::Y, readout, VALUES * F32)?;
+        Ok([input, qk_h, h_h, gate_h, beta_h, output, y].map(ffi::KernelArg::Pointer))
     }
 }
 impl GdnFusedPrefix<'_, '_> {
