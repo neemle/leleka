@@ -192,6 +192,11 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
     }
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
+        let result = self.close_buffers();
+        self.close_module(result)
+    }
+
+    fn close_buffers(&mut self) -> Result<()> {
         let mut result = Ok(());
         for slot in self.buffers.iter_mut().rev() {
             if let Some(buffer) = slot.take() {
@@ -209,6 +214,10 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
                 result = combine(result, release);
             }
         }
+        result
+    }
+
+    fn close_module(&mut self, mut result: Result<()>) -> Result<()> {
         self.finite = None;
         if let Some(module) = self.finite_module.take() {
             let release = if self.context.is_poisoned() {
