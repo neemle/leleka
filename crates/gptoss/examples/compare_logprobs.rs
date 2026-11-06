@@ -37,6 +37,186 @@ fn parse(path: &str) -> Vec<Position> {
         .collect()
 }
 
+/// Position bins: [lo, hi) boundaries.
+const BINS: [usize; 7] = [0, 10, 30, 60, 100, 200, usize::MAX];
+
+/// Per position bin: positions, best-token log-probability difference, KL, agreements.
+type BinStat = (usize, f64, f64, usize);
+
+/// What the comparison accumulates over the positions.
+struct Stats {
+    agree: usize,
+    count: usize,
+    d_top_sum: f64,
+    d_top_max: f64,
+    d_shared_sum: f64,
+    d_shared_n: usize,
+    d_shared_max: f64,
+    kl_sum: f64,
+    kl_max: f64,
+    nll_ours: f64,
+    nll_ref: f64,
+    nll_n: usize,
+    nll_missing: usize,
+    worst: Vec<(f64, usize)>,
+    bin_stats: Vec<BinStat>,
+}
+
+impl Stats {
+    fn new() -> Self {
+        Self {
+            agree: 0,
+            count: 0,
+            d_top_sum: 0.0,
+            d_top_max: 0.0,
+            d_shared_sum: 0.0,
+            d_shared_n: 0,
+            d_shared_max: 0.0,
+            kl_sum: 0.0,
+            kl_max: 0.0,
+            nll_ours: 0.0,
+            nll_ref: 0.0,
+            nll_n: 0,
+            nll_missing: 0,
+            worst: Vec::new(),
+            bin_stats: vec![(0, 0.0, 0.0, 0); BINS.len() - 1],
+        }
+    }
+
+    /// Account for position `i`, which both sides describe.
+    fn add(&mut self, i: usize, a: &Position, b: &Position) {
+        self.count += 1;
+        let agrees = a.top[0].0 == b.top[0].0;
+        self.agree += usize::from(agrees);
+        let d = (a.top[0].1 - b.top[0].1).abs();
+        self.d_top_sum += d;
+        self.d_top_max = self.d_top_max.max(d);
+        self.worst.push((d, i));
+        let ours_map: HashMap<u32, f64> = a.top.iter().copied().collect();
+        let ref_map: HashMap<u32, f64> = b.top.iter().copied().collect();
+        let kl = self.add_shared(&ours_map, &ref_map);
+        let bin = BINS.windows(2).position(|w| i >= w[0] && i < w[1]).expect("bin");
+        let stat = &mut self.bin_stats[bin];
+        stat.0 += 1;
+        stat.1 += d;
+        stat.2 += kl;
+        stat.3 += usize::from(agrees);
+        if let Some(next) = a.next {
+            self.add_next(ours_map.get(&next), ref_map.get(&next));
+        }
+    }
+
+    /// The restricted distributions over the tokens both sides list: their differences and the KL divergence.
+    fn add_shared(&mut self, ours_map: &HashMap<u32, f64>, ref_map: &HashMap<u32, f64>) -> f64 {
+        let shared: Vec<u32> = ours_map.keys().filter(|k| ref_map.contains_key(k)).copied().collect();
+        for k in &shared {
+            let d = (ours_map[k] - ref_map[k]).abs();
+            self.d_shared_sum += d;
+            self.d_shared_n += 1;
+            self.d_shared_max = self.d_shared_max.max(d);
+        }
+        let zo: f64 = shared.iter().map(|k| ours_map[k].exp()).sum();
+        let zr: f64 = shared.iter().map(|k| ref_map[k].exp()).sum();
+        let kl: f64 = shared
+            .iter()
+            .map(|k| {
+                let p = ref_map[k].exp() / zr;
+                let q = ours_map[k].exp() / zo;
+                p * (p / q).ln()
+            })
+            .sum();
+        self.kl_sum += kl;
+        self.kl_max = self.kl_max.max(kl);
+        kl
+    }
+
+    /// The log-probability of the actual next token under each side (when both list it).
+    fn add_next(&mut self, ours: Option<&f64>, reference: Option<&f64>) {
+        match (ours, reference) {
+            (Some(x), Some(y)) => {
+                self.nll_ours -= x;
+                self.nll_ref -= y;
+                self.nll_n += 1;
+            }
+            _ => self.nll_missing += 1,
+        }
+    }
+
+    fn report(&mut self) {
+        let c = self.count as f64;
+        println!(
+            "best token agrees at {}/{} positions ({:.1}%)",
+            self.agree,
+            self.count,
+            100.0 * self.agree as f64 / c
+        );
+        println!(
+            "|difference| of the best token's log-probability: mean {:.4}, max {:.4}",
+            self.d_top_sum / c,
+            self.d_top_max
+        );
+        println!(
+            "|difference| over all shared top-20 tokens: mean {:.4}, max {:.4} ({} values)",
+            self.d_shared_sum / self.d_shared_n.max(1) as f64,
+            self.d_shared_max,
+            self.d_shared_n
+        );
+        println!(
+            "KL(reference || ours) on shared top tokens: mean {:.5}, max {:.5}",
+            self.kl_sum / c,
+            self.kl_max
+        );
+        self.report_nll();
+        self.report_bins();
+        self.report_worst();
+    }
+
+    fn report_nll(&self) {
+        let (n, missing) = (self.nll_n, self.nll_missing);
+        if n > 0 {
+            println!(
+                "mean NLL of the actual next token over {n} positions: ours {:.4}, reference {:.4} (difference {:+.4}); {missing} positions had it outside a top list",
+                self.nll_ours / n as f64,
+                self.nll_ref / n as f64,
+                (self.nll_ours - self.nll_ref) / n as f64
+            );
+        }
+    }
+
+    fn report_bins(&self) {
+        println!("by position (count, mean |d top|, mean KL, best-token agreement):");
+        for (w, s) in BINS.windows(2).zip(&self.bin_stats) {
+            if s.0 > 0 {
+                let hi = if w[1] == usize::MAX {
+                    "end".to_owned()
+                } else {
+                    (w[1] - 1).to_string()
+                };
+                println!(
+                    "  {:>3}..{:<4} n={:<4} {:.4}  {:.5}  {:.0}%",
+                    w[0],
+                    hi,
+                    s.0,
+                    s.1 / s.0 as f64,
+                    s.2 / s.0 as f64,
+                    100.0 * s.3 as f64 / s.0 as f64
+                );
+            }
+        }
+    }
+
+    fn report_worst(&mut self) {
+        self.worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let list: Vec<String> = self
+            .worst
+            .iter()
+            .take(5)
+            .map(|(d, i)| format!("pos {i}: {d:.3}"))
+            .collect();
+        println!("largest best-token differences: {}", list.join(", "));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
@@ -52,124 +232,9 @@ fn main() {
         reference.len(),
         n - skip
     );
-
-    let (mut agree, mut count) = (0usize, 0usize);
-    let (mut d_top_sum, mut d_top_max) = (0.0f64, 0.0f64);
-    let (mut d_shared_sum, mut d_shared_n, mut d_shared_max) = (0.0f64, 0usize, 0.0f64);
-    let (mut kl_sum, mut kl_max) = (0.0f64, 0.0f64);
-    let (mut nll_ours, mut nll_ref, mut nll_n, mut nll_missing) = (0.0f64, 0.0f64, 0usize, 0usize);
-    let mut worst: Vec<(f64, usize)> = Vec::new();
-    // per position bin: positions, best-token log-probability difference, KL
-    let bins = [0usize, 10, 30, 60, 100, 200, usize::MAX];
-    let mut bin_stats = vec![(0usize, 0.0f64, 0.0f64, 0usize); bins.len() - 1];
+    let mut stats = Stats::new();
     for i in skip..n {
-        let (a, b) = (&ours[i], &reference[i]);
-        count += 1;
-        if a.top[0].0 == b.top[0].0 {
-            agree += 1;
-        }
-        let d = (a.top[0].1 - b.top[0].1).abs();
-        d_top_sum += d;
-        d_top_max = d_top_max.max(d);
-        worst.push((d, i));
-        let ours_map: HashMap<u32, f64> = a.top.iter().copied().collect();
-        let ref_map: HashMap<u32, f64> = b.top.iter().copied().collect();
-        // restricted distributions over the tokens both sides list
-        let shared: Vec<u32> = ours_map
-            .keys()
-            .filter(|k| ref_map.contains_key(k))
-            .copied()
-            .collect();
-        for k in &shared {
-            let d = (ours_map[k] - ref_map[k]).abs();
-            d_shared_sum += d;
-            d_shared_n += 1;
-            d_shared_max = d_shared_max.max(d);
-        }
-        let zo: f64 = shared.iter().map(|k| ours_map[k].exp()).sum();
-        let zr: f64 = shared.iter().map(|k| ref_map[k].exp()).sum();
-        let kl: f64 = shared
-            .iter()
-            .map(|k| {
-                let p = ref_map[k].exp() / zr;
-                let q = ours_map[k].exp() / zo;
-                p * (p / q).ln()
-            })
-            .sum();
-        kl_sum += kl;
-        kl_max = kl_max.max(kl);
-        let bin = bins
-            .windows(2)
-            .position(|w| i >= w[0] && i < w[1])
-            .expect("bin");
-        bin_stats[bin].0 += 1;
-        bin_stats[bin].1 += d;
-        bin_stats[bin].2 += kl;
-        bin_stats[bin].3 += usize::from(a.top[0].0 == b.top[0].0);
-        if let Some(next) = a.next {
-            match (ours_map.get(&next), ref_map.get(&next)) {
-                (Some(x), Some(y)) => {
-                    nll_ours -= x;
-                    nll_ref -= y;
-                    nll_n += 1;
-                }
-                _ => nll_missing += 1,
-            }
-        }
+        stats.add(i, &ours[i], &reference[i]);
     }
-    let c = count as f64;
-    println!(
-        "best token agrees at {agree}/{count} positions ({:.1}%)",
-        100.0 * agree as f64 / c
-    );
-    println!(
-        "|difference| of the best token's log-probability: mean {:.4}, max {:.4}",
-        d_top_sum / c,
-        d_top_max
-    );
-    println!(
-        "|difference| over all shared top-20 tokens: mean {:.4}, max {:.4} ({} values)",
-        d_shared_sum / d_shared_n.max(1) as f64,
-        d_shared_max,
-        d_shared_n
-    );
-    println!(
-        "KL(reference || ours) on shared top tokens: mean {:.5}, max {:.5}",
-        kl_sum / c,
-        kl_max
-    );
-    if nll_n > 0 {
-        println!(
-            "mean NLL of the actual next token over {nll_n} positions: ours {:.4}, reference {:.4} (difference {:+.4}); {nll_missing} positions had it outside a top list",
-            nll_ours / nll_n as f64,
-            nll_ref / nll_n as f64,
-            (nll_ours - nll_ref) / nll_n as f64
-        );
-    }
-    println!("by position (count, mean |d top|, mean KL, best-token agreement):");
-    for (w, s) in bins.windows(2).zip(&bin_stats) {
-        if s.0 > 0 {
-            let hi = if w[1] == usize::MAX {
-                "end".to_owned()
-            } else {
-                (w[1] - 1).to_string()
-            };
-            println!(
-                "  {:>3}..{:<4} n={:<4} {:.4}  {:.5}  {:.0}%",
-                w[0],
-                hi,
-                s.0,
-                s.1 / s.0 as f64,
-                s.2 / s.0 as f64,
-                100.0 * s.3 as f64 / s.0 as f64
-            );
-        }
-    }
-    worst.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let list: Vec<String> = worst
-        .iter()
-        .take(5)
-        .map(|(d, i)| format!("pos {i}: {d:.3}"))
-        .collect();
-    println!("largest best-token differences: {}", list.join(", "));
+    stats.report();
 }

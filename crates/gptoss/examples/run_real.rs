@@ -14,15 +14,10 @@ use std::io::BufReader;
 use std::path::Path;
 use std::time::Instant;
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() < 2 {
-        eprintln!("usage: run_real <model.gguf> <ids> [new_tokens] [threads]");
-        std::process::exit(2);
-    }
-    let path = Path::new(&args[0]);
-    // `synth:N` makes a deterministic pseudo-random prompt of N ids (to time long prefills).
-    let prompt: Vec<u32> = if let Some(n) = args[1].strip_prefix("synth:") {
+/// The prompt: `synth:N` makes a deterministic pseudo-random prompt of N ids (to time long prefills), else
+/// comma separated token ids.
+fn parse_prompt(arg: &str) -> Vec<u32> {
+    if let Some(n) = arg.strip_prefix("synth:") {
         let mut s = 0x2545_F491_4F6C_DD1Du64;
         (0..n.parse::<usize>().expect("synth:N"))
             .map(|_| {
@@ -33,23 +28,17 @@ fn main() {
             })
             .collect()
     } else {
-        args[1]
-            .split(',')
+        arg.split(',')
             .map(|s| s.trim().parse().expect("token ids are integers"))
             .collect()
-    };
-    let new_tokens: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(16);
-    let threads: usize = args
-        .get(3)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+    }
+}
 
+/// Load the model; `capacity` is only reported.
+fn load_model(path: &Path, threads: usize, capacity: usize) -> Model {
     let size = std::fs::metadata(path).expect("model file").len();
-    let gguf = Gguf::read(
-        BufReader::with_capacity(1 << 20, File::open(path).expect("open")),
-        size,
-    )
-    .expect("valid GGUF");
+    let gguf =
+        Gguf::read(BufReader::with_capacity(1 << 20, File::open(path).expect("open")), size).expect("valid GGUF");
     let map = Mapping::open(path).expect("map model");
     if std::env::var_os("LELEKA_WARM").is_some() {
         let t = Instant::now();
@@ -61,87 +50,101 @@ fn main() {
     }
     let dispatch = Dispatch::from_env().expect("kernel level");
     let t0 = Instant::now();
-    let mut model =
-        Model::load(std::sync::Arc::new(map), &gguf, dispatch, threads).expect("load model");
-    if let Some(chunk) = std::env::var("LELEKA_PREFILL_CHUNK")
-        .ok()
-        .and_then(|s| s.parse().ok())
-    {
+    let mut model = Model::load(std::sync::Arc::new(map), &gguf, dispatch, threads).expect("load model");
+    if let Some(chunk) = std::env::var("LELEKA_PREFILL_CHUNK").ok().and_then(|s| s.parse().ok()) {
         model.set_prefill_chunk(chunk);
     }
     eprintln!(
-        "loaded in {:.2} s; kernels {}; {threads} threads; context capacity {}",
+        "loaded in {:.2} s; kernels {}; {threads} threads; context capacity {capacity}",
         t0.elapsed().as_secs_f64(),
         dispatch.isa(),
-        prompt.len() + new_tokens + 1
     );
+    model
+}
 
-    let mut state = State::new(&model.config, prompt.len() + new_tokens + 1);
-    let t_prefill = Instant::now();
-    let mut next = model
-        .prefill(&mut state, &prompt, 0)
-        .expect("prefill")
-        .expect("a non-empty prompt");
-    let prefill_ms = t_prefill.elapsed().as_secs_f64() * 1000.0;
-    if prompt.len() > 1 {
-        eprintln!(
-            "prefill chunk {}: {}",
-            model.prefill_chunk(),
-            state.profile.report()
-        );
-    }
-    state.profile = Default::default(); // profile the decode steps only
-
-    // Top-5 log-probabilities of the first generated position (from the last prompt token).
-    let max = state
-        .logits
-        .iter()
-        .cloned()
-        .fold(f32::NEG_INFINITY, f32::max);
-    let z: f64 = state.logits.iter().map(|l| f64::from(l - max).exp()).sum();
-    let mut order: Vec<usize> = (0..state.logits.len()).collect();
-    order.sort_by(|a, b| state.logits[*b].total_cmp(&state.logits[*a]));
-    let top: Vec<String> = order
+/// Top-5 log-probabilities (`id:logprob`) of the position the logits are for.
+fn top5(logits: &[f32]) -> Vec<String> {
+    let max = logits.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+    let z: f64 = logits.iter().map(|l| f64::from(l - max).exp()).sum();
+    let mut order: Vec<usize> = (0..logits.len()).collect();
+    order.sort_by(|a, b| logits[*b].total_cmp(&logits[*a]));
+    order
         .iter()
         .take(5)
-        .map(|i| format!("{}:{:.4}", i, f64::from(state.logits[*i] - max) - z.ln()))
-        .collect();
+        .map(|i| format!("{}:{:.4}", i, f64::from(logits[*i] - max) - z.ln()))
+        .collect()
+}
 
+/// The gap between the two largest logits.
+fn gap(logits: &[f32]) -> f32 {
+    let (mut a, mut b) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for l in logits {
+        if *l > a {
+            b = a;
+            a = *l;
+        } else if *l > b {
+            b = *l;
+        }
+    }
+    a - b
+}
+
+/// Decode greedily; the generated ids, the top1-top2 gaps and the milliseconds of every forward step.
+fn decode(
+    model: &Model,
+    state: &mut State,
+    mut next: u32,
+    (start, new_tokens): (usize, usize),
+) -> (Vec<u32>, Vec<f32>, Vec<f64>) {
     let mut out = Vec::new();
     let mut decode_ms = Vec::new();
-    let gap = |logits: &[f32]| -> f32 {
-        let (mut a, mut b) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-        for l in logits {
-            if *l > a {
-                b = a;
-                a = *l;
-            } else if *l > b {
-                b = *l;
-            }
-        }
-        a - b
-    };
     let mut margins = vec![gap(&state.logits)];
     for step in 0..new_tokens {
-        let pos = prompt.len() + step;
+        let pos = start + step;
         out.push(next);
         if out.len() == new_tokens {
             break;
         }
         let t = Instant::now();
-        next = model.forward(&mut state, next, pos).expect("forward");
+        next = model.forward(state, next, pos).expect("forward");
         margins.push(gap(&state.logits));
         decode_ms.push(t.elapsed().as_secs_f64() * 1000.0);
     }
+    (out, margins, decode_ms)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() < 2 {
+        eprintln!("usage: run_real <model.gguf> <ids> [new_tokens] [threads]");
+        std::process::exit(2);
+    }
+    let prompt = parse_prompt(&args[1]);
+    let new_tokens: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(16);
+    let threads: usize = args
+        .get(3)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let model = load_model(Path::new(&args[0]), threads, prompt.len() + new_tokens + 1);
+
+    let mut state = State::new(&model.config, prompt.len() + new_tokens + 1);
+    let t_prefill = Instant::now();
+    let next = model
+        .prefill(&mut state, &prompt, 0)
+        .expect("prefill")
+        .expect("a non-empty prompt");
+    let prefill_ms = t_prefill.elapsed().as_secs_f64() * 1000.0;
+    if prompt.len() > 1 {
+        eprintln!("prefill chunk {}: {}", model.prefill_chunk(), state.profile.report());
+    }
+    state.profile = Default::default(); // profile the decode steps only
+    let top = top5(&state.logits);
+    let (out, margins, decode_ms) = decode(&model, &mut state, next, (prompt.len(), new_tokens));
     println!("ids: {out:?}");
     if std::env::var_os("LELEKA_MARGINS").is_some() {
         println!(
             "margin top1-top2 logit gap per generated token: {}",
-            margins
-                .iter()
-                .map(|m| format!("{m:.3}"))
-                .collect::<Vec<_>>()
-                .join(" ")
+            margins.iter().map(|m| format!("{m:.3}")).collect::<Vec<_>>().join(" ")
         );
     }
     println!(
