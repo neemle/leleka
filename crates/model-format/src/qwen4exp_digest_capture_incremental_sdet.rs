@@ -73,9 +73,24 @@ fn two_spans(index: &gguf::TensorIndex) -> ProvisionalExpertSource {
 #[test]
 fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal() {
     let fixture = Fixture::new();
-    // ORIGINAL strict whole SHA/index + real FD stream FIRST, with the old
-    // zeroed destination and copy ordering, before constructing the candidate.
     let mut original = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
+    let expected = stream_expected(&mut original);
+    let index_owner = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
+    let index = index_owner.index();
+    check_chunk_widths(&fixture, index, &expected);
+    let start = index.summary.data_start;
+    let payload = &fixture.bytes[start as usize..];
+    check_partial_observation(index, (start, payload), &expected, &mut original);
+    let exact = check_exact_commitment(index, (start, payload), &expected);
+    check_discarded_captures(index, (start, payload));
+    check_crossing_snapshots(index, (start, payload), &expected, exact);
+    check_source_capability(&fixture, index, (start, payload), &expected, &mut original);
+    check_admission_limits();
+}
+
+/// ORIGINAL strict whole SHA/index + real FD stream FIRST, with the old
+/// zeroed destination and copy ordering, before constructing the candidate.
+fn stream_expected(original: &mut VerifiedGgufFile) -> Vec<Vec<u8>> {
     let extents: Vec<_> = original.index().tensors.iter().map(|tensor| tensor.bytes).collect();
     let mut expected = Vec::new();
     for (number, extent) in extents.into_iter().enumerate() {
@@ -91,12 +106,12 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
         assert_eq!(copied, zeroed.len());
         expected.push(zeroed);
     }
+    expected
+}
 
-    let index_owner = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
-    let index = index_owner.index();
-
-    // Genuine indexed spans cross one another and stream chunks. The injected
-    // snapshot is only a numeric fixture input, never a physical/model proof.
+/// Genuine indexed spans cross one another and stream chunks. The injected
+/// snapshot is only a numeric fixture input, never a physical/model proof.
+fn check_chunk_widths(fixture: &Fixture, index: &gguf::TensorIndex, expected: &[Vec<u8>]) {
     for width in [1usize, 7, 63, 64, 65, fixture.bytes.len() + 1] {
         let mut capture = two_spans(index);
         let pointers: Vec<_> =
@@ -117,16 +132,23 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
         }
         assert_eq!(capture.test_remaining_commitment().unwrap(), capacities.iter().sum::<usize>() - 160);
     }
+}
 
-    let start = index.summary.data_start;
-    let payload = &fixture.bytes[start as usize..];
+fn check_partial_observation(
+    index: &gguf::TensorIndex,
+    (start, payload): (u64, &[u8]),
+    expected: &[Vec<u8>],
+    original: &mut VerifiedGgufFile,
+) {
     let mut partial = ProvisionalExpertSource::test_incremental_cells(index);
     partial.observe(start, &payload[..31]);
     assert_eq!(partial.incremental.as_ref().unwrap().cells[0].bytes, expected[0][..31]);
     assert!(partial.test_incremental_bytes().is_none());
-    assert!(partial.test_incremental_mint(&mut original).is_err()); // len==covered isn't full
+    assert!(partial.test_incremental_mint(original).is_err()); // len==covered isn't full
+}
 
-    // Exact remaining capacity includes the other untouched span and any slack.
+/// Exact remaining capacity includes the other untouched span and any slack; returns the exact admitting snapshot.
+fn check_exact_commitment(index: &gguf::TensorIndex, (start, payload): (u64, &[u8]), expected: &[Vec<u8>]) -> usize {
     let mut admitted = two_spans(index);
     let untouched = admitted.test_remaining_commitment().unwrap();
     let headroom = usize::try_from(FUTURE_HEADROOM).unwrap();
@@ -155,8 +177,11 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
         .unwrap();
     assert_eq!(checks, 1);
     assert_eq!(admitted.incremental.as_ref().unwrap().cells[1].bytes, expected[1]);
-    drop(admitted);
+    exact
+}
 
+/// Gaps, repeats and failed snapshots discard the capture.
+fn check_discarded_captures(index: &gguf::TensorIndex, (start, payload): (u64, &[u8])) {
     for (position, selected) in [(start + 1, &payload[1..5]), (u64::MAX, &payload[..2])] {
         let mut refused = two_spans(index);
         refused.observe(position, selected);
@@ -173,6 +198,15 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     assert!(failed_snapshot.incremental.as_ref().unwrap().cells.iter().all(|cell| cell.bytes.is_empty()));
     failed_snapshot.fail(ResidentExpertSourceError::MemoryAdmission);
     assert!(failed_snapshot.test_discarded());
+}
+
+/// A snapshot that fails after the first span leaves that span written and the second untouched.
+fn check_crossing_snapshots(
+    index: &gguf::TensorIndex,
+    (start, payload): (u64, &[u8]),
+    expected: &[Vec<u8>],
+    exact: usize,
+) {
     let mut crossing = two_spans(index);
     let mut snapshots = 0;
     let later_error = crossing.test_observe_inner(start, payload, || {
@@ -185,12 +219,20 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     assert!(crossing.incremental.as_ref().unwrap().cells[1].bytes.is_empty());
     crossing.fail(ResidentExpertSourceError::MemoryAdmission);
     assert!(crossing.test_discarded()); // actual wrapper drops partial owners
+}
 
-    // Full actual source capability after complete transport only. Path aliases
-    // cannot replace the owned source; genuine foreign and size change refuse.
+/// Full actual source capability after complete transport only. Path aliases
+/// cannot replace the owned source; genuine foreign and size change refuse.
+fn check_source_capability(
+    fixture: &Fixture,
+    index: &gguf::TensorIndex,
+    (start, payload): (u64, &[u8]),
+    expected: &[Vec<u8>],
+    original: &mut VerifiedGgufFile,
+) {
     let mut full = ProvisionalExpertSource::test_incremental_cells(index);
     full.observe(start, &payload[..64]);
-    let resident = full.test_incremental_mint(&mut original).unwrap();
+    let resident = full.test_incremental_mint(original).unwrap();
     assert_eq!(&*original.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).unwrap(), &expected[0]);
     let foreign = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
     assert!(foreign.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).is_err());
@@ -203,15 +245,10 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     assert_eq!(old_error, capture_error); // deferred capture cannot outrank SHA
     std::fs::OpenOptions::new().write(true).open(&fixture.path).unwrap().set_len(1).unwrap();
     assert!(original.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).is_err());
-    drop(resident);
-    drop(foreign);
-    drop(index_owner);
-    drop(original);
-    drop(crossing);
-    drop(failed_snapshot);
-    drop(repeated);
-    drop(fixture);
+}
 
+fn check_admission_limits() {
+    let headroom = usize::try_from(FUTURE_HEADROOM).unwrap();
     let cap = usize::try_from(SOURCE_CAP).unwrap();
     assert!(capture_admit(cap, FUTURE_OWNERS, cap + FUTURE_OWNERS + headroom).is_ok());
     assert!(capture_admit(cap + 1, 0, usize::MAX).is_err());
