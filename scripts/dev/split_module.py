@@ -51,7 +51,7 @@ def path_targets():
 
 
 def process(path, target, dry_run, loaded, allow_root=False):
-    if is_root(path) and not (allow_root and path.name == "lib.rs"):
+    if is_root(path) and not (allow_root and path.name in ("lib.rs", "main.rs") or "examples" in path.parts and path.name == "main.rs"):
         return "skipped", "crate root, bin or example"
     directory = child_dir(path)
     # a file loaded through `#[path]`, or an integration test crate root (tests/foo.rs): `mod x;` would look beside it

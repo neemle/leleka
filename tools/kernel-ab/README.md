@@ -17,7 +17,7 @@ production, and Python is used offline only (`verify_manifest.py`, standard libr
 | `time_smoke.sh` | STRA-317 acceptance in one command (time, verify, A/A); last line `TIME SMOKE OK` |
 
 The `time` mode (resident / streamed regimes, clock calibration, A/A control) is STRA-317 (S0.8a2): section "Timing" below.
-The Rust half (`examples/kernel_ab.rs`, reader, comparison, alternation) is STRA-289.
+The Rust half (`examples/kernel_ab/main.rs`, reader, comparison, alternation) is STRA-289.
 
 ## Why a Makefile and not CMake
 
