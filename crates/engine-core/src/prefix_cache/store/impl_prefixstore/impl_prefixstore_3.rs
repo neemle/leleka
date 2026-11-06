@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
-
     pub(in super::super) fn enforce_budget(&mut self, fresh: u64) {
         while self.bytes() > self.cfg.budget_bytes || self.nodes.len() > self.cfg.max_nodes {
             let victim = self
@@ -44,7 +41,9 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     /// `evict`, except that blocks in `keep` stay (as orphans) when this was their last node.
     pub(in super::super) fn evict_keeping(&mut self, key: u64, keep: &HashSet<u64>) {
-        let Some(node) = self.nodes.remove(&key) else { return };
+        let Some(node) = self.nodes.remove(&key) else {
+            return;
+        };
         self.node_bytes -= node.bytes;
         self.stats.evicted += 1;
         if node.tail.is_some() {
@@ -91,8 +90,8 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.enforce_budget(0);
     }
 
-    #[cfg(test)]
-    pub(crate) fn check_invariants(&self) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn check_invariants(&self) {
         let mut refs: HashMap<u64, u32> = HashMap::new();
         let mut node_bytes = 0;
         for node in self.nodes.values() {
@@ -104,10 +103,20 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         }
         let mut block_bytes = 0;
         for (h, b) in &self.blocks {
-            assert_eq!(refs.get(h).copied().unwrap_or(0), b.refs, "refcount of a block");
-            assert!(b.refs > 0 || self.orphans.contains(h), "an unreferenced block is kept");
+            assert_eq!(
+                refs.get(h).copied().unwrap_or(0),
+                b.refs,
+                "refcount of a block"
+            );
+            assert!(
+                b.refs > 0 || self.orphans.contains(h),
+                "an unreferenced block is kept"
+            );
             block_bytes += b.bytes;
         }
-        assert_eq!((node_bytes, block_bytes), (self.node_bytes, self.block_bytes));
+        assert_eq!(
+            (node_bytes, block_bytes),
+            (self.node_bytes, self.block_bytes)
+        );
     }
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn decayed(value: f64, age: u64, half_life: f64) -> f64 {
     if value == 0.0 {
         0.0

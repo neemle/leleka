@@ -52,10 +52,7 @@ pub fn mem_available(mut meminfo: impl BufRead) -> Option<u64> {
     result
 }
 
-/// Whether `allocation` fits in `available` while leaving `floor` free.
-pub fn memory_admit(available: Option<u64>, allocation: u64, floor: u64) -> bool {
-    available.is_some_and(|available| available >= floor && allocation <= available - floor)
-}
+pub use leleka_engine_core::memory::memory_admit;
 
 /// Available host physical memory right now; `None` when unknown (any
 /// non-Linux target, unreadable or malformed `/proc/meminfo`).

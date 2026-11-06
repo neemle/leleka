@@ -13,7 +13,7 @@
 //! The payload types are the caller's (host images in production, tiny structs in the tests); the store only needs
 //! their sizes.
 
-use super::hash::{chain_step, CHAIN_SEED};
+use super::hash::{CHAIN_SEED, chain_step};
 use std::collections::{HashMap, HashSet};
 
 /// Bytes a payload pins in host memory.
@@ -183,8 +183,8 @@ pub struct PrefixStore<N, B> {
 #[cfg(test)]
 mod tests;
 
+mod decayed_fn;
 mod impl_default_for_policyparams;
 mod impl_prefixstore;
-mod decayed_fn;
 #[allow(unused_imports)]
 use decayed_fn::decayed;

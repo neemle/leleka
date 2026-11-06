@@ -1,0 +1,20 @@
+[package]
+name = "leleka-engine-core"
+version = "0.1.0"
+description = "Pure domain of the Leleka serving engine: the cross-session prefix cache, host-memory admission. No CUDA, no async runtime, no env, no filesystem, no clock."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[features]
+# Test-only helpers (store invariant checks) for the crates that drive the store in their own tests.
+testing = []
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

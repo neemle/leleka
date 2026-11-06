@@ -11,7 +11,7 @@
    "leleka-tokenizer", "leleka-gguf", "leleka-kar-codec", "leleka-experimental-ref", "leleka-cpu-sys", "leleka-cpu-kernels",
    "leleka-shm", "leleka-openvino", "leleka-memory", "leleka-gateway-text"
   ],
-  "L2": ["leleka-gateway-domain"],
+  "L2": ["leleka-gateway-domain", "leleka-engine-core"],
   "L3": [
    "leleka-libc-shim", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
    "leleka-gptoss-igpu", "leleka-gptoss-npu", "leleka-npu-service", "leleka-cpu-worker", "leleka-igpu-worker", "leleka-npu-worker",

@@ -79,7 +79,10 @@ mod tests {
     fn the_function_is_pinned() {
         // These values are the protocol: a router computes them independently.
         let tokens: Vec<i32> = (0..8).collect();
-        assert_eq!(chain(&tokens, 4), vec![0x9e7feaf140c714d6, 0xcd122713bf23558d]);
+        assert_eq!(
+            chain(&tokens, 4),
+            vec![0x9e7feaf140c714d6, 0xcd122713bf23558d]
+        );
     }
 
     #[test]

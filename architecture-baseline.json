@@ -90,7 +90,7 @@
   "crates/leleka-runtime/src/gpu_proofs/native_down_public_pair.rs": 540,
   "crates/leleka-runtime/src/model_binding/qwen4exp_kar_ple.rs": 1026,
   "crates/leleka-runtime/src/model_binding/qwen4exp_mtp.rs": 1124,
-  "crates/leleka-runtime/src/prefix_cache/store/tests.rs": 582,
+  "crates/engine-core/src/prefix_cache/store/tests.rs": 582,
   "crates/leleka-runtime/src/qwen_forward/executor_prefill_chunk/impl_qwenforward/impl_qwenforward_3.rs": 980,
   "crates/leleka-runtime/src/qwen_forward/executor_prefill_chunk/prepare_micro_ffn_rows_fn.rs": 466,
   "crates/leleka-runtime/src/qwen_forward/gr.rs": 1036,

@@ -10,7 +10,7 @@ pub mod hash;
 pub mod store;
 pub mod summary;
 
-pub use hash::{chain, chain_step, CHAIN_SEED, CHAIN_VERSION};
+pub use hash::{CHAIN_SEED, CHAIN_VERSION, chain, chain_step};
 pub use store::{ByteSize, Consider, PolicyParams, PrefixStore, Reject, Stats, StoreConfig};
 pub use summary::{PrefixMatch, PrefixSummary};
 

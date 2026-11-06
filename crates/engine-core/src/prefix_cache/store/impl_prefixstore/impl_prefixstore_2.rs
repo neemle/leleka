@@ -3,12 +3,24 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn new(cfg: StoreConfig) -> Self {
-        assert!(cfg.block_tokens > 0 && cfg.block_tokens % 4 == 0, "block_tokens must be a positive multiple of the 4-cell page");
-        Self { cfg, blocks: HashMap::new(), nodes: HashMap::new(), tails: HashMap::new(), clock: 0, now_ms: 0, node_bytes: 0, block_bytes: 0, stats: Stats::default(), orphans: HashSet::new() }
+        assert!(
+            cfg.block_tokens > 0 && cfg.block_tokens % 4 == 0,
+            "block_tokens must be a positive multiple of the 4-cell page"
+        );
+        Self {
+            cfg,
+            blocks: HashMap::new(),
+            nodes: HashMap::new(),
+            tails: HashMap::new(),
+            clock: 0,
+            now_ms: 0,
+            node_bytes: 0,
+            block_bytes: 0,
+            stats: Stats::default(),
+            orphans: HashSet::new(),
+        }
     }
     pub fn config(&self) -> &StoreConfig {
         &self.cfg
@@ -60,7 +72,12 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             return 0;
         }
         let now = self.now_ms;
-        let stale: Vec<u64> = self.nodes.iter().filter(|(_, node)| now.saturating_sub(node.last_used_ms) > limit).map(|(key, _)| *key).collect();
+        let stale: Vec<u64> = self
+            .nodes
+            .iter()
+            .filter(|(_, node)| now.saturating_sub(node.last_used_ms) > limit)
+            .map(|(key, _)| *key)
+            .collect();
         for key in &stale {
             self.evict(*key);
         }
@@ -95,7 +112,11 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn tail_of(&self, key: u64) -> Option<(&B, usize, usize)> {
         let node = self.nodes.get(&key)?;
         let tail = node.tail.as_ref()?;
-        Some((&tail.payload, node.path.len() * self.cfg.block_tokens, tail.tokens.len()))
+        Some((
+            &tail.payload,
+            node.path.len() * self.cfg.block_tokens,
+            tail.tokens.len(),
+        ))
     }
     /// The payloads of the node's blocks from block `from_block` on, with their block indices.
     pub fn blocks_from(&self, key: u64, from_block: usize) -> Option<Vec<(usize, &B)>> {
@@ -125,15 +146,26 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             }
             prev = h;
             if self.nodes.contains_key(&h) {
-                best = Some(Match { key: h, tokens: end });
+                best = Some(Match {
+                    key: h,
+                    tokens: end,
+                });
             }
             // request-end checkpoints that extend this block (the longest whose tokens are the prompt's next ones)
             if let Some(keys) = self.tails.get(&h) {
                 for key in keys {
-                    let Some(tail) = self.nodes.get(key).and_then(|n| n.tail.as_ref()) else { continue };
+                    let Some(tail) = self.nodes.get(key).and_then(|n| n.tail.as_ref()) else {
+                        continue;
+                    };
                     let upto = end + tail.tokens.len();
-                    if upto <= limit && best.is_none_or(|b| upto > b.tokens) && tokens.get(end..upto).is_some_and(|t| t == &*tail.tokens) {
-                        best = Some(Match { key: *key, tokens: upto });
+                    if upto <= limit
+                        && best.is_none_or(|b| upto > b.tokens)
+                        && tokens.get(end..upto).is_some_and(|t| t == &*tail.tokens)
+                    {
+                        best = Some(Match {
+                            key: *key,
+                            tokens: upto,
+                        });
                     }
                 }
             }
@@ -144,13 +176,20 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// The deepest node among `chain` (chain values of a prompt's blocks, from [`super::hash::chain`]): the tokens
     /// of a cached prefix of that prompt, 0 when none. Hash-only (the router's query): it cannot see collisions.
     pub fn prefix_match(&self, chain: &[u64]) -> usize {
-        chain.iter().rposition(|h| self.nodes.contains_key(h)).map_or(0, |j| (j + 1) * self.cfg.block_tokens)
+        chain
+            .iter()
+            .rposition(|h| self.nodes.contains_key(h))
+            .map_or(0, |j| (j + 1) * self.cfg.block_tokens)
     }
 
     /// Every node as `(key, tokens)`, deepest first.
     pub fn heads(&self) -> Vec<(u64, usize)> {
-        let mut heads: Vec<(u64, usize)> =
-            self.nodes.iter().filter(|(_, n)| n.tail.is_none()).map(|(k, n)| (*k, n.path.len() * self.cfg.block_tokens)).collect();
+        let mut heads: Vec<(u64, usize)> = self
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.tail.is_none())
+            .map(|(k, n)| (*k, n.path.len() * self.cfg.block_tokens))
+            .collect();
         heads.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         heads
     }
@@ -173,12 +212,16 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// Whether the node has descendants, i.e. whether histories fork below it: a system prompt shared by several
     /// sessions, or a rewritten history. (A session's own frontier has none.)
     pub fn is_branch_point(&self, key: u64) -> bool {
-        let Some(node) = self.nodes.get(&key) else { return false };
+        let Some(node) = self.nodes.get(&key) else {
+            return false;
+        };
         if node.tail.is_some() {
             return false;
         }
         let at = node.path.len() - 1;
-        self.nodes.values().any(|other| other.path.len() > node.path.len() && other.path[at] == key)
+        self.nodes
+            .values()
+            .any(|other| other.path.len() > node.path.len() && other.path[at] == key)
     }
 
     /// A request resumed from `m`. A hit on a branch point counts as evidence of sharing, a hit on a frontier as
@@ -190,7 +233,11 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     /// `record_hit` with the sharing verdict given by the caller.
     pub fn record_hit_as(&mut self, m: &Match, shared: bool) {
-        let weight = if shared { self.cfg.policy.shared_weight } else { self.cfg.policy.continuation_weight };
+        let weight = if shared {
+            self.cfg.policy.shared_weight
+        } else {
+            self.cfg.policy.continuation_weight
+        };
         let clock = self.clock;
         let half_life = self.cfg.policy.half_life;
         if let Some(node) = self.nodes.get_mut(&m.key) {
@@ -208,7 +255,11 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     pub(in super::super) fn probability(&self, node: &Node<N, B>, children: u32) -> f64 {
         let p = &self.cfg.policy;
-        let prior = if children == 0 && node.frontier { p.frontier_prior } else { 1.0 - (1.0 - p.interior_prior).powi(1 + children as i32) };
+        let prior = if children == 0 && node.frontier {
+            p.frontier_prior
+        } else {
+            1.0 - (1.0 - p.interior_prior).powi(1 + children as i32)
+        };
         let base = prior * decayed(1.0, self.clock - node.touched, p.half_life);
         let mass = decayed(node.hit_mass, self.clock - node.hit_stamp, p.half_life);
         (1.0 - (1.0 - base) * (-p.hit_gain * mass).exp()) * self.recency(node)

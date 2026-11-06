@@ -1314,6 +1314,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-engine-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "leleka-experimental-ref"
 version = "0.1.0"
 dependencies = [
@@ -1535,6 +1543,7 @@ dependencies = [
  "leleka-backend-api",
  "leleka-context",
  "leleka-cuda-driver",
+ "leleka-engine-core",
  "leleka-experimental-ref",
  "leleka-memory",
  "leleka-model-format",
