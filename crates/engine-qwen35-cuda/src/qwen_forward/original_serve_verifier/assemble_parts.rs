@@ -115,8 +115,9 @@ fn with_qsa_moe<'a, 'ctx>(
 ) -> std::result::Result<Window<'a, 'ctx>, ServeFailure> {
     let (binding, weights, geometry) = (env.binding, env.weights, &env.geometry);
     let dense = weights.dense;
+    let window = window.with_qsa(dense.original_verify_qsa(binding, geometry)?)?;
     let moe = weights.moe.original_verify_moe(binding, dense, geometry, weights.shared, weights.formats.clone())?;
-    Ok(window.with_qsa(dense.original_verify_qsa(binding, geometry)?)?.with_moe(moe)?)
+    Ok(window.with_moe(moe)?)
 }
 
 /// The aggregates of the windows T = 1..=max_t and of the commit graph.
