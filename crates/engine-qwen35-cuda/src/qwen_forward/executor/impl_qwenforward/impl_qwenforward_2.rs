@@ -110,14 +110,7 @@ impl QwenForward {
             true,
             false,
         )?;
-        Ok(TargetStepProduct {
-            binding: binding.identity(),
-            token,
-            position: pos,
-            predicted: predicted.ok_or(Error::IdentityMismatch)?,
-            streams: streams.ok_or(Error::IdentityMismatch)?,
-            origin: session.target_origin()?,
-        })
+        target_product(binding, token, pos, session, predicted, streams)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -146,12 +139,40 @@ impl QwenForward {
         if predicted.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        Ok(PrefillStepProduct {
-            binding: binding.identity(),
-            token,
-            position: pos,
-            streams: streams.ok_or(Error::IdentityMismatch)?,
-            origin: session.target_origin()?,
-        })
+        prefill_product(binding, token, pos, session, streams)
     }
+}
+
+fn target_product(
+    binding: &ModelBinding,
+    token: TokenId,
+    pos: Position,
+    session: &QwenSession<'_>,
+    predicted: Option<TokenId>,
+    streams: Option<Box<[f32]>>,
+) -> Result<TargetStepProduct> {
+    Ok(TargetStepProduct {
+        binding: binding.identity(),
+        token,
+        position: pos,
+        predicted: predicted.ok_or(Error::IdentityMismatch)?,
+        streams: streams.ok_or(Error::IdentityMismatch)?,
+        origin: session.target_origin()?,
+    })
+}
+
+fn prefill_product(
+    binding: &ModelBinding,
+    token: TokenId,
+    pos: Position,
+    session: &QwenSession<'_>,
+    streams: Option<Box<[f32]>>,
+) -> Result<PrefillStepProduct> {
+    Ok(PrefillStepProduct {
+        binding: binding.identity(),
+        token,
+        position: pos,
+        streams: streams.ok_or(Error::IdentityMismatch)?,
+        origin: session.target_origin()?,
+    })
 }

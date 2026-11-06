@@ -20,28 +20,36 @@ pub(super) fn read_layer_attention<'cache, 'ctx>(
             }
             GrStage::apply(binding, layer, txn, cache)
         }
-        1 => {
-            let previous = previous.ok_or(Error::IdentityMismatch)?;
-            let prior = txn.ple_prior()?;
-            let mut ple = diagnose(
-                ForwardPhase::Ple,
-                layer.get(),
-                txn.position(),
-                InputStage::apply_ple_cached(binding, previous, &prior, txn, cache),
-            )?;
-            ple.validate_origin(&binding.identity())?;
-            ple.identity().validate(txn.token(), txn.position(), layer)?;
-
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            if super::super::oracle_capture::enabled() {
-                super::super::oracle_capture::stage_f32(1, "ple_residual", ple.streams())?;
-            }
-            let pending = ple.take_pending()?;
-            txn.stage_ple(&prior, pending)?;
-            GrStage::read_attention_after_ple(binding, layer, &ple, txn, cache)
-        }
+        1 => read_layer_one(binding, layer, previous, txn, cache),
         _ => GrStage::read_attention(binding, layer, previous.ok_or(Error::IdentityMismatch)?, txn, cache),
     }
+}
+
+/// Layer one consumes and stages the real PLE producer before the GR attention read.
+fn read_layer_one<'cache, 'ctx>(
+    binding: &ModelBinding,
+    layer: LayerId,
+    previous: Option<&InjectedResidual>,
+    txn: &mut QwenStepTxn,
+    cache: Option<&'cache DenseWeightCache<'ctx>>,
+) -> Result<GrRead<'cache, 'ctx>> {
+    let previous = previous.ok_or(Error::IdentityMismatch)?;
+    let prior = txn.ple_prior()?;
+    let mut ple = diagnose(
+        ForwardPhase::Ple,
+        layer.get(),
+        txn.position(),
+        InputStage::apply_ple_cached(binding, previous, &prior, txn, cache),
+    )?;
+    ple.validate_origin(&binding.identity())?;
+    ple.identity().validate(txn.token(), txn.position(), layer)?;
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    if super::super::oracle_capture::enabled() {
+        super::super::oracle_capture::stage_f32(1, "ple_residual", ple.streams())?;
+    }
+    let pending = ple.take_pending()?;
+    txn.stage_ple(&prior, pending)?;
+    GrStage::read_attention_after_ple(binding, layer, &ple, txn, cache)
 }
 
 /// Mint the actual row input without performing a scalar GR read. The real
@@ -63,26 +71,36 @@ pub(super) fn prepare_layer_attention_micro(
             }
             GrStage::prepare_micro_initial(binding, layer, txn)
         }
-        1 => {
-            let previous = previous.ok_or(Error::IdentityMismatch)?;
-            let prior = txn.ple_prior()?;
-            let mut ple = diagnose(
-                ForwardPhase::Ple,
-                layer.get(),
-                txn.position(),
-                match ple_micro {
-                    Some(batch) => batch.take_ready(binding, previous, &prior, txn),
-                    None => InputStage::apply_ple_cached(binding, previous, &prior, txn, Some(cache)),
-                },
-            )?;
-            ple.validate_origin(&binding.identity())?;
-            ple.identity().validate(txn.token(), txn.position(), layer)?;
-            let pending = ple.take_pending()?;
-            txn.stage_ple(&prior, pending)?;
-            GrStage::prepare_micro_after_ple(binding, layer, &ple, txn)
-        }
+        1 => prepare_layer_one_micro(binding, layer, previous, txn, cache, ple_micro),
         _ => GrStage::prepare_micro_after_ffn(binding, layer, previous.ok_or(Error::IdentityMismatch)?, txn),
     }
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn prepare_layer_one_micro(
+    binding: &ModelBinding,
+    layer: LayerId,
+    previous: Option<&InjectedResidual>,
+    txn: &mut QwenStepTxn,
+    cache: &DenseWeightCache<'_>,
+    ple_micro: Option<&mut super::super::input::PleMicroBatchReady<'_>>,
+) -> Result<super::super::gr::GrMicroInput> {
+    let previous = previous.ok_or(Error::IdentityMismatch)?;
+    let prior = txn.ple_prior()?;
+    let mut ple = diagnose(
+        ForwardPhase::Ple,
+        layer.get(),
+        txn.position(),
+        match ple_micro {
+            Some(batch) => batch.take_ready(binding, previous, &prior, txn),
+            None => InputStage::apply_ple_cached(binding, previous, &prior, txn, Some(cache)),
+        },
+    )?;
+    ple.validate_origin(&binding.identity())?;
+    ple.identity().validate(txn.token(), txn.position(), layer)?;
+    let pending = ple.take_pending()?;
+    txn.stage_ple(&prior, pending)?;
+    GrStage::prepare_micro_after_ple(binding, layer, &ple, txn)
 }
 
 pub(super) fn validate_layer_plan(binding: &ModelBinding) -> Result<Dimension> {
