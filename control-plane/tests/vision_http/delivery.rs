@@ -34,11 +34,8 @@ async fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
-#[tokio::test]
-async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
-    let h = Harness::start("dialects", Some("ok")).await;
-
-    // Chat Completions: image_url as an object with detail, and as a bare string
+/// Chat Completions: image_url as an object with detail, and as a bare string
+async fn post_chat_pictures(h: &Harness) {
     let (status, body) = h
         .post(
             "/v1/chat/completions",
@@ -51,8 +48,10 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
         .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["choices"][0]["message"]["content"], "Hi");
+}
 
-    // Messages: base64 source
+/// Messages: base64 source
+async fn post_messages_picture(h: &Harness) {
     let (status, body) = h
         .post(
             "/v1/messages",
@@ -64,8 +63,10 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
         .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["content"][0]["text"], "Hi");
+}
 
-    // Responses: input_image
+/// Responses: input_image
+async fn post_responses_picture(h: &Harness) {
     let (status, body) = h
         .post(
             "/v1/responses",
@@ -77,16 +78,14 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
         .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["output"][0]["content"][0]["text"], "Hi");
+}
 
-    let lines = h.engine_lines();
-    let sent: Vec<&String> = lines.iter().filter(|l| l.starts_with("GENI")).collect();
-    assert_eq!(sent.len(), 3, "{lines:?}");
-    // Chat: two pictures, six rows each, in prompt order, text before them
-    let (max_new, path, ids) = geni_line(sent[0]);
+/// Chat: two pictures, six rows each, in prompt order, text before them
+fn assert_chat_geni(line: &str) {
+    let (max_new, path, ids) = geni_line(line);
     assert!(
         max_new > 0 && path.contains("/req-") && path.ends_with(".sve"),
-        "{}",
-        sent[0]
+        "{line}"
     );
     assert_eq!(pad_runs(&ids), vec![(START, 6, END), (START, 6, END)]);
     let text = String::from_utf8_lossy(
@@ -97,8 +96,11 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
     )
     .into_owned();
     assert!(text.contains("what is this?"), "{text}");
-    // Messages: the picture comes first in the user turn
-    let (_, _, ids) = geni_line(sent[1]);
+}
+
+/// Messages: the picture comes first in the user turn
+fn assert_messages_geni(line: &str) {
+    let (_, _, ids) = geni_line(line);
     assert_eq!(pad_runs(&ids), vec![(START, 6, END)]);
     let at = ids.iter().position(|id| *id == START).unwrap();
     let after = String::from_utf8_lossy(
@@ -110,6 +112,14 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
     )
     .into_owned();
     assert!(after.starts_with("and this?"), "{after}");
+}
+
+/// The three dialects reached the engine as GENI lines with their pictures.
+fn assert_geni_lines(lines: &[String]) {
+    let sent: Vec<&String> = lines.iter().filter(|l| l.starts_with("GENI")).collect();
+    assert_eq!(sent.len(), 3, "{lines:?}");
+    assert_chat_geni(sent[0]);
+    assert_messages_geni(sent[1]);
     // Responses
     let (_, _, ids) = geni_line(sent[2]);
     assert_eq!(pad_runs(&ids), vec![(START, 6, END)]);
@@ -119,9 +129,10 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
         3,
         "{lines:?}"
     );
-    // the encoder ran for three distinct pictures only (picture 1 was sent twice)
-    assert_eq!(h.lines("enc.log").len(), 3);
-    // the per-request files go with their requests
+}
+
+/// the per-request files go with their requests
+async fn wait_for_request_files_removed(h: &Harness) {
     let vision_dir = h.vision.as_ref().unwrap().dir().to_path_buf();
     wait_for("req files removed", || {
         fs::read_dir(&vision_dir)
@@ -129,21 +140,27 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
             .all(|e| !e.unwrap().file_name().to_string_lossy().starts_with("req-"))
     })
     .await;
-    // the combined file of the first request held two SVE1 records
-    let (status, _) = h.post("/v1/chat/completions", json!({"model": "strata-test", "max_tokens": 5, "messages": [{"role": "user", "content": "plain"}]})).await;
+}
+
+async fn assert_text_requests_stay_gen(h: &Harness) {
+    let body = json!({"model": "strata-test", "max_tokens": 5, "messages": [{"role": "user", "content": "plain"}]});
+    let (status, _) = h.post("/v1/chat/completions", body).await;
     assert_eq!(status, 200);
     assert!(
         h.engine_lines().last().unwrap().starts_with("GEN "),
         "text requests stay GEN"
     );
+}
 
-    // streaming Chat with a picture
+/// streaming Chat with a picture
+async fn assert_streaming_picture_reaches_the_engine(h: &Harness) {
+    let body = json!({"model": "strata-test", "max_tokens": 20, "stream": true, "messages": [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": data_url(1)}}]}]});
     let response = h
         .client
         .post(format!("{}/v1/chat/completions", h.base))
         .header("content-type", "application/json")
-        .body(json!({"model": "strata-test", "max_tokens": 20, "stream": true, "messages": [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": data_url(1)}}]}]}).to_string())
+        .body(body.to_string())
         .send()
         .await
         .unwrap();
@@ -157,6 +174,20 @@ async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
             .count()
             == 4
     );
+}
+
+#[tokio::test]
+async fn chat_messages_and_responses_pictures_reach_the_engine_as_geni() {
+    let h = Harness::start("dialects", Some("ok")).await;
+    post_chat_pictures(&h).await;
+    post_messages_picture(&h).await;
+    post_responses_picture(&h).await;
+    assert_geni_lines(&h.engine_lines());
+    // the encoder ran for three distinct pictures only (picture 1 was sent twice)
+    assert_eq!(h.lines("enc.log").len(), 3);
+    wait_for_request_files_removed(&h).await;
+    assert_text_requests_stay_gen(&h).await;
+    assert_streaming_picture_reaches_the_engine(&h).await;
 
     h.finish().await;
 }

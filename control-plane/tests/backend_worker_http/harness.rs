@@ -9,14 +9,11 @@ use std::time::Duration;
 use strata_control::app::{AppState, EngineLink, ModelView, Services, router};
 use strata_control::backend_worker::{BackendWorkerConfig, run_backend_worker};
 use strata_control::tokenizer::Tokenizer;
-use strata_control::worker::{WorkerState, WorkerStatus};
+use strata_control::worker::{Control, GenerationCommand, WorkerState, WorkerStatus};
 use tokio::sync::{RwLock, mpsc, watch};
 
-/// A tokenizer with a few merges, so that re-tokenizing a piece of text does not give the ids the
-/// whole text has (the engine never reports ids; only bytes must survive).
-pub(super) fn merging_tokenizer(dir: &std::path::Path) -> Arc<Tokenizer> {
-    let root = dir.join("tokenizer");
-    std::fs::create_dir(&root).unwrap();
+/// The byte alphabet, the specials and the merged tokens, with the vocabulary size.
+fn merging_vocabulary() -> (serde_json::Map<String, Value>, usize) {
     let mut vocabulary = serde_json::Map::new();
     for (id, ch) in strata_control::tokenizer::byte_alphabet()
         .0
@@ -35,6 +32,12 @@ pub(super) fn merging_tokenizer(dir: &std::path::Path) -> Arc<Tokenizer> {
         vocabulary.insert(token.into(), json!(next));
         next += 1;
     }
+    (vocabulary, next)
+}
+
+/// Writes the vocabulary and the merges; returns the vocabulary size.
+fn write_merging_vocabulary(root: &std::path::Path) -> usize {
+    let (vocabulary, next) = merging_vocabulary();
     std::fs::write(
         root.join("vocab.json"),
         serde_json::to_vec(&vocabulary).unwrap(),
@@ -45,6 +48,10 @@ pub(super) fn merging_tokenizer(dir: &std::path::Path) -> Arc<Tokenizer> {
         "h e\nl l\nhe ll\no k\nt o\nto o\ntoo l",
     )
     .unwrap();
+    next
+}
+
+fn write_merging_metadata(root: &std::path::Path, next: usize) {
     let mut types = vec![1u8; next];
     for t in types[256..256 + common::SPECIALS.len()].iter_mut() {
         *t = 3;
@@ -64,6 +71,15 @@ pub(super) fn merging_tokenizer(dir: &std::path::Path) -> Arc<Tokenizer> {
         .unwrap(),
     )
     .unwrap();
+}
+
+/// A tokenizer with a few merges, so that re-tokenizing a piece of text does not give the ids the
+/// whole text has (the engine never reports ids; only bytes must survive).
+pub(super) fn merging_tokenizer(dir: &std::path::Path) -> Arc<Tokenizer> {
+    let root = dir.join("tokenizer");
+    std::fs::create_dir(&root).unwrap();
+    let next = write_merging_vocabulary(&root);
+    write_merging_metadata(&root, next);
     Arc::new(Tokenizer::from_assets(&root).unwrap())
 }
 
@@ -88,6 +104,89 @@ pub(super) fn runtime_config() -> RuntimeConfig {
     }
 }
 
+fn default_worker_config(tokenizer: Arc<Tokenizer>) -> BackendWorkerConfig {
+    BackendWorkerConfig {
+        tokenizer,
+        model: ScriptedEngine::fixture_descriptor(),
+        runtime: runtime_config(),
+        max_context: 262_144,
+        max_output_tokens: 4096,
+        health_interval: Duration::from_millis(20),
+        generation_timeout: None,
+        stall_timeout: None,
+        attach_retry: Duration::from_millis(20),
+        cancel_drain_timeout: Duration::from_secs(5),
+        prefix_view: None,
+        memory_view: None,
+    }
+}
+
+type SpawnedWorker = (
+    watch::Sender<bool>,
+    mpsc::Sender<GenerationCommand>,
+    mpsc::Sender<Control>,
+    tokio::task::JoinHandle<()>,
+);
+
+/// Runs the backend worker over `engine`; returns its stop switch, its two channels and the task.
+fn spawn_worker(
+    engine: ScriptedEngine,
+    config: BackendWorkerConfig,
+    status: Arc<RwLock<WorkerStatus>>,
+) -> SpawnedWorker {
+    let (stop, stop_rx) = watch::channel(false);
+    let (requests, requests_rx) = mpsc::channel(8);
+    let (control, control_rx) = mpsc::channel(8);
+    let worker = tokio::spawn(run_backend_worker(
+        Box::new(engine),
+        config,
+        status,
+        stop_rx,
+        requests_rx,
+        control_rx,
+    ));
+    (stop, requests, control, worker)
+}
+
+fn app_state(
+    status: Arc<RwLock<WorkerStatus>>,
+    (requests, control): (mpsc::Sender<GenerationCommand>, mpsc::Sender<Control>),
+    (tokenizer, monitor): (Arc<Tokenizer>, bool),
+) -> AppState {
+    AppState {
+        engine: EngineLink {
+            worker: status,
+            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            control: Some(control),
+            ..Default::default()
+        },
+        model: ModelView {
+            name: Some("fixture".into()),
+            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                tokenizer,
+            ))),
+            ..Default::default()
+        },
+        services: Services {
+            monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(
+                monitor,
+            )),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+async fn serve(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state);
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (base, server)
+}
+
 impl Stack {
     pub(super) async fn start(name: &str) -> Self {
         Self::start_with(name, |_| {}).await
@@ -110,64 +209,15 @@ impl Stack {
         tune: impl FnOnce(&mut BackendWorkerConfig),
         monitor: bool,
     ) -> Self {
-        let dir = common::scratch(name);
-        let tokenizer = merging_tokenizer(&dir);
+        let tokenizer = merging_tokenizer(&common::scratch(name));
         let (engine, handle) = ScriptedEngine::new(ScriptedEngine::fixture_descriptor());
-        let mut config = BackendWorkerConfig {
-            tokenizer: tokenizer.clone(),
-            model: ScriptedEngine::fixture_descriptor(),
-            runtime: runtime_config(),
-            max_context: 262_144,
-            max_output_tokens: 4096,
-            health_interval: Duration::from_millis(20),
-            generation_timeout: None,
-            stall_timeout: None,
-            attach_retry: Duration::from_millis(20),
-            cancel_drain_timeout: Duration::from_secs(5),
-            prefix_view: None,
-            memory_view: None,
-        };
+        let mut config = default_worker_config(tokenizer.clone());
         tune(&mut config);
         let status = Arc::new(RwLock::new(WorkerStatus::default()));
-        let (stop, stop_rx) = watch::channel(false);
-        let (requests, requests_rx) = mpsc::channel(8);
-        let (control, control_rx) = mpsc::channel(8);
-        let worker = tokio::spawn(run_backend_worker(
-            Box::new(engine),
-            config,
-            status.clone(),
-            stop_rx,
-            requests_rx,
-            control_rx,
-        ));
-        let state = AppState {
-            engine: EngineLink {
-                worker: status.clone(),
-                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
-                control: Some(control),
-                ..Default::default()
-            },
-            model: ModelView {
-                name: Some("fixture".into()),
-                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                    tokenizer.clone(),
-                ))),
-                ..Default::default()
-            },
-            services: Services {
-                monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(
-                    monitor,
-                )),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let app = router(state.clone());
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
+        let (stop, requests, control, worker) = spawn_worker(engine, config, status.clone());
+        let channels = (requests, control);
+        let state = app_state(status.clone(), channels, (tokenizer.clone(), monitor));
+        let (base, server) = serve(state.clone()).await;
         let stack = Self {
             base,
             client: reqwest::Client::new(),

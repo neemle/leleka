@@ -8,8 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use strata_control::app::{AppState, EngineLink, ModelView, router};
+use strata_control::tokenizer::Tokenizer;
 use strata_control::vision::{Vision, VisionConfig};
-use strata_control::worker::{WorkerConfig, WorkerState, WorkerStatus, run_supervised};
+use strata_control::worker::{
+    Control, GenerationCommand, WorkerConfig, WorkerState, WorkerStatus, run_supervised,
+};
 use tokio::sync::{RwLock, mpsc, watch};
 
 pub(super) fn png(tag: u8) -> Vec<u8> {
@@ -70,6 +73,86 @@ pub(super) struct Harness {
     pub(super) client: reqwest::Client,
 }
 
+fn worker_config(dir: &Path, vision: Option<Arc<Vision>>) -> WorkerConfig {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mock_engine.sh");
+    WorkerConfig {
+        executable: engine.into_os_string(),
+        args: vec![
+            "images".into(),
+            dir.to_string_lossy().into_owned(),
+            "x".into(),
+        ],
+        startup_timeout: Duration::from_secs(10),
+        vision,
+        ..Default::default()
+    }
+}
+
+type SpawnedWorker = (
+    watch::Sender<bool>,
+    mpsc::Sender<GenerationCommand>,
+    mpsc::Sender<Control>,
+    tokio::task::JoinHandle<()>,
+);
+
+/// Runs the supervised worker; returns its stop switch, its two channels and the task.
+fn spawn_worker(config: WorkerConfig, status: Arc<RwLock<WorkerStatus>>) -> SpawnedWorker {
+    let (stop, stop_rx) = watch::channel(false);
+    let (requests, requests_rx) = mpsc::channel(4);
+    let (control, control_rx) = mpsc::channel(4);
+    let worker = tokio::spawn(run_supervised(
+        config,
+        status,
+        stop_rx,
+        requests_rx,
+        control_rx,
+    ));
+    (stop, requests, control, worker)
+}
+
+fn app_state(
+    status: Arc<RwLock<WorkerStatus>>,
+    requests: mpsc::Sender<GenerationCommand>,
+    control: mpsc::Sender<Control>,
+    (tokenizer, vision): (Arc<Tokenizer>, Option<Arc<Vision>>),
+) -> AppState {
+    AppState {
+        engine: EngineLink {
+            worker: status,
+            client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
+            control: Some(control),
+            ..Default::default()
+        },
+        model: ModelView {
+            name: Some("strata-test".into()),
+            tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
+                tokenizer,
+            ))),
+            vision: vision.map(|v| v as _),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Serves `state` on a loopback port and waits for the worker to be ready; returns the base URL and the server task.
+async fn serve_ready(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state.clone());
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while state.engine.worker.read().await.state != WorkerState::Ready {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("worker ready");
+    (base, server)
+}
+
 impl Harness {
     pub(super) async fn start(name: &str, encoder: Option<&str>) -> Self {
         let dir = scratch(name);
@@ -78,59 +161,11 @@ impl Harness {
             Some(mode) => Some(Vision::start(fake_encoder(&dir, mode)).await.unwrap()),
             None => None,
         };
-        let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mock_engine.sh");
-        let config = WorkerConfig {
-            executable: engine.into_os_string(),
-            args: vec![
-                "images".into(),
-                dir.to_string_lossy().into_owned(),
-                "x".into(),
-            ],
-            startup_timeout: Duration::from_secs(10),
-            vision: vision.clone(),
-            ..Default::default()
-        };
+        let config = worker_config(&dir, vision.clone());
         let status = Arc::new(RwLock::new(WorkerStatus::default()));
-        let (stop, stop_rx) = watch::channel(false);
-        let (requests, requests_rx) = mpsc::channel(4);
-        let (control, control_rx) = mpsc::channel(4);
-        let worker = tokio::spawn(run_supervised(
-            config,
-            status.clone(),
-            stop_rx,
-            requests_rx,
-            control_rx,
-        ));
-        let state = AppState {
-            engine: EngineLink {
-                worker: status,
-                client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
-                control: Some(control),
-                ..Default::default()
-            },
-            model: ModelView {
-                name: Some("strata-test".into()),
-                tokenizer: Some(Arc::new(strata_control::codec::qwen_codec_shared(
-                    tokenizer.clone(),
-                ))),
-                vision: vision.clone().map(|v| v as _),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let app = router(state.clone());
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while state.engine.worker.read().await.state != WorkerState::Ready {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("worker ready");
+        let (stop, requests, control, worker) = spawn_worker(config, status.clone());
+        let state = app_state(status, requests, control, (tokenizer, vision.clone()));
+        let (base, server) = serve_ready(state).await;
         Self {
             base,
             dir,

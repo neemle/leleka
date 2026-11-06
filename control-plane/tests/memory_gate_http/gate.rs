@@ -6,12 +6,8 @@ use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-#[tokio::test]
-async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still_serves() {
-    let stack = Stack::start("mg-gate").await;
-    stack.engine.push(Script::stop_with(&["ok"], usage()));
-    assert_eq!(stack.post(&request(false)).await.status(), 200);
-
+/// The first refusal: 503 with the engine report's `Retry-After` and the memory-pressure error body.
+async fn assert_reject_report_refuses(stack: &Stack) {
     stack.set_level("reject").await;
     let refused = stack.post(&request(false)).await;
     assert_eq!(refused.status(), 503);
@@ -24,8 +20,10 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
             .unwrap()
             .contains("hard floor")
     );
-    // the Chat Completions and Messages dialects get the same 503 with the same Retry-After
-    for (path, body) in [
+}
+
+fn refused_dialects() -> [(&'static str, Value); 3] {
+    [
         (
             "/v1/chat/completions",
             json!({"model": "fixture", "messages": [{"role": "user", "content": "hi"}]}),
@@ -38,7 +36,12 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
             "/v1/messages",
             json!({"model": "fixture", "max_tokens": 16, "messages": [{"role": "user", "content": "hi"}]}),
         ),
-    ] {
+    ]
+}
+
+/// The Chat Completions and Messages dialects get the same 503 with the same Retry-After
+async fn assert_dialects_refused(stack: &Stack) {
+    for (path, body) in refused_dialects() {
         let r = stack
             .client
             .post(format!("{}{path}", stack.base))
@@ -61,15 +64,24 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
             "{path} keeps Retry-After: {text}"
         );
     }
-    // streaming requests are refused up front too: a proper 503, not a 200 SSE that fails inside
-    let refused = stack.post(&request(true)).await;
-    assert_eq!(refused.status(), 503);
-    assert_eq!(
-        stack.engine.requests().len(),
-        1,
-        "a refused request never reaches the engine"
-    );
+}
 
+async fn get_json(stack: &Stack, path: &str) -> Value {
+    serde_json::from_str(
+        &stack
+            .client
+            .get(format!("{}{path}", stack.base))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+async fn assert_shed_and_normal_serve(stack: &Stack) {
     stack.set_level("shed").await;
     stack.engine.push(Script::stop_with(&["ok"], usage()));
     assert_eq!(
@@ -80,33 +92,31 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
     stack.set_level("normal").await;
     stack.engine.push(Script::stop_with(&["ok"], usage()));
     assert_eq!(stack.post(&request(false)).await.status(), 200);
+}
 
-    let status: Value = serde_json::from_str(
-        &stack
-            .client
-            .get(format!("{}/v1/status", stack.base))
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+#[tokio::test]
+async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still_serves() {
+    let stack = Stack::start("mg-gate").await;
+    stack.engine.push(Script::stop_with(&["ok"], usage()));
+    assert_eq!(stack.post(&request(false)).await.status(), 200);
+
+    assert_reject_report_refuses(&stack).await;
+    assert_dialects_refused(&stack).await;
+    // streaming requests are refused up front too: a proper 503, not a 200 SSE that fails inside
+    let refused = stack.post(&request(true)).await;
+    assert_eq!(refused.status(), 503);
+    assert_eq!(
+        stack.engine.requests().len(),
+        1,
+        "a refused request never reaches the engine"
+    );
+
+    assert_shed_and_normal_serve(&stack).await;
+
+    let status = get_json(&stack, "/v1/status").await;
     assert_eq!(status["memory"]["gate"]["level"], "normal");
     assert_eq!(status["memory"]["gate_rejections"], 5);
-    let metrics: Value = serde_json::from_str(
-        &stack
-            .client
-            .get(format!("{}/metrics", stack.base))
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let metrics = get_json(&stack, "/metrics").await;
     assert_eq!(metrics["memory"]["gate_rejections"], 5);
     stack.finish().await;
 }

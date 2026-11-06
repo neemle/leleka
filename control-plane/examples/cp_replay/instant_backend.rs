@@ -50,6 +50,51 @@ router or in the error mapping. Let me inspect both with one command and then de
     text
 }
 
+/// Stamps the arrival of the prompt and records its size, hash and (for `--verify`) text.
+fn record_request(marks: &EngineMarks, request: &GenerationRequest) {
+    marks.received.store(now_ns(), Ordering::SeqCst);
+    marks
+        .prompt_bytes
+        .store(request.prompt.len() as u64, Ordering::SeqCst);
+    marks
+        .prompt_hash
+        .store(fnv(request.prompt.as_bytes()), Ordering::SeqCst);
+    if KEEP_PROMPT.load(Ordering::Relaxed) {
+        *marks.last_prompt.lock().unwrap() = Some(request.prompt.clone());
+    }
+}
+
+/// Streams `reply` into `sink` from a thread, after the engine delay and with the gap between deltas.
+fn spawn_reply(reply: Vec<String>, marks: Arc<EngineMarks>, sink: GenerationSink, input: u64) {
+    let delay = ENGINE_DELAY_MS.load(Ordering::Relaxed);
+    let gap = DELTA_GAP_US.load(Ordering::Relaxed);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(delay));
+        for (at, piece) in reply.into_iter().enumerate() {
+            if at == 0 {
+                marks.first_delta.store(now_ns(), Ordering::SeqCst);
+            } else if gap > 0 {
+                std::thread::sleep(Duration::from_micros(gap));
+            }
+            if sink
+                .emit(GenerationEvent::TextDelta { text: piece })
+                .is_err()
+            {
+                return;
+            }
+        }
+        marks.terminal.store(now_ns(), Ordering::SeqCst);
+        let _ = sink.complete(
+            FinishReason::Stop,
+            Usage {
+                input_tokens: input,
+                output_tokens: 420,
+                reused_input_tokens: input * 97 / 100,
+            },
+        );
+    });
+}
+
 /// An engine with no latency: it records when it got the prompt and answers at once.
 pub struct InstantBackend {
     pub(super) descriptor: leleka_backend_api::ModelDescriptor,
@@ -127,47 +172,10 @@ impl Backend for InstantBackend {
         _model: &LoadedModel,
         request: GenerationRequest,
     ) -> Result<GenerationStream, BackendError> {
-        self.marks.received.store(now_ns(), Ordering::SeqCst);
-        self.marks
-            .prompt_bytes
-            .store(request.prompt.len() as u64, Ordering::SeqCst);
-        self.marks
-            .prompt_hash
-            .store(fnv(request.prompt.as_bytes()), Ordering::SeqCst);
-        if KEEP_PROMPT.load(Ordering::Relaxed) {
-            *self.marks.last_prompt.lock().unwrap() = Some(request.prompt.clone());
-        }
+        record_request(&self.marks, &request);
         let (sink, stream) = GenerationSink::channel();
-        let reply = self.reply.clone();
-        let marks = Arc::clone(&self.marks);
         let input = (request.prompt.len() / 4) as u64;
-        let delay = ENGINE_DELAY_MS.load(Ordering::Relaxed);
-        let gap = DELTA_GAP_US.load(Ordering::Relaxed);
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(delay));
-            for (at, piece) in reply.into_iter().enumerate() {
-                if at == 0 {
-                    marks.first_delta.store(now_ns(), Ordering::SeqCst);
-                } else if gap > 0 {
-                    std::thread::sleep(Duration::from_micros(gap));
-                }
-                if sink
-                    .emit(GenerationEvent::TextDelta { text: piece })
-                    .is_err()
-                {
-                    return;
-                }
-            }
-            marks.terminal.store(now_ns(), Ordering::SeqCst);
-            let _ = sink.complete(
-                FinishReason::Stop,
-                Usage {
-                    input_tokens: input,
-                    output_tokens: 420,
-                    reused_input_tokens: input * 97 / 100,
-                },
-            );
-        });
+        spawn_reply(self.reply.clone(), Arc::clone(&self.marks), sink, input);
         Ok(stream)
     }
 
