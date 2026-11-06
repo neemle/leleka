@@ -119,10 +119,13 @@ impl MtpKvPrefill {
         {
             return Err(Error::IdentityMismatch);
         }
+        Self::validate_ready_frame(original, &origin, expected)
+    }
+    fn validate_ready_frame(original: &MtpSession, origin: &TargetStepOrigin, expected: usize) -> Result<()> {
         let frame = original.kv.produced.as_ref().ok_or(Error::IdentityMismatch)?;
         original.kv.ring_validate(frame)?;
         if frame.position.get() + 1 != expected as u64
-            || !frame.origin.same_branch(&origin)
+            || !frame.origin.same_branch(origin)
             || original.target_owner.as_ref().is_none_or(|owner| !owner.same_prefix(&frame.origin))
         {
             return Err(Error::IdentityMismatch);
