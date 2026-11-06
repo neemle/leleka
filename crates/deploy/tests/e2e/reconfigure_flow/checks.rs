@@ -86,17 +86,7 @@ pub(super) fn check_persisted_numbers_survive(
     config: &RunConfig,
 ) {
     let fixture = &service.fixture;
-    assert!(
-        config.base_profile.is_some(),
-        "the unmodified profile is kept to undo the preset"
-    );
-    assert_eq!(
-        config
-            .engine_environment()
-            .get("LELEKA_ORIGINAL_SERVE_CPU_WORKERS")
-            .map(String::as_str),
-        Some("3")
-    );
+    check_base_profile_and_workers(config);
     // the API advertises the new context: its process was restarted on the same port, the gateway was not
     let strata: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(fixture.dirs.paths().strata_config()).unwrap())
@@ -109,6 +99,20 @@ pub(super) fn check_persisted_numbers_survive(
     assert_eq!(after["gateway_pid"].as_u64().unwrap(), gateway);
     assert_eq!(fixture.http_status("/ready"), 200);
     check_crash_restart_keeps_the_new_numbers(service, &after);
+}
+
+fn check_base_profile_and_workers(config: &RunConfig) {
+    assert!(
+        config.base_profile.is_some(),
+        "the unmodified profile is kept to undo the preset"
+    );
+    assert_eq!(
+        config
+            .engine_environment()
+            .get("LELEKA_ORIGINAL_SERVE_CPU_WORKERS")
+            .map(String::as_str),
+        Some("3")
+    );
 }
 
 pub(super) fn check_crash_restart_keeps_the_new_numbers(
