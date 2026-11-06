@@ -3,6 +3,101 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// A stage of the old path refused: why, and at which stage.
+type Stop = Option<(SharedTailRefusal, &'static str)>;
+/// A refusal of the Q8 activation is a stop at `stage`; any other error is an error.
+fn refused(result: Result<()>, stage: &'static str) -> Result<Stop> {
+    match result {
+        Ok(()) => Ok(None),
+        Err(Error::InvalidQ8Activation) => Ok(Some((SharedTailRefusal::InvalidQ8Activation, stage))),
+        Err(error) => Err(error),
+    }
+}
+/// Run `next` unless a stage already stopped the old path.
+fn chain(stop: Stop, next: impl FnOnce() -> Result<Stop>) -> Result<Stop> {
+    if stop.is_some() { Ok(stop) } else { next() }
+}
+/// The old path over one case: its outputs, the routes and the products read back so far.
+struct OldPath<'a, 'c, 'i> {
+    context: &'a Context<'c>,
+    inputs: &'a [DeviceBuffer<'i>; 6],
+    outputs: Vec<DeviceBuffer<'a>>,
+    route: DeviceBuffer<'a>,
+    products: Vec<Vec<u8>>,
+}
+impl OldPath<'_, '_, '_> {
+    /// The stages in the order of the old path.
+    fn stage(&mut self, index: usize, gu: SharedGuKind, down: SharedDownKind) -> Result<Stop> {
+        match index {
+            0 => self.gate(gu),
+            1 => self.up(gu),
+            2 => self.hidden(),
+            3 => self.down(down),
+            4 => self.scalar(),
+            5 => self.scaled(),
+            6 => self.route_guard(),
+            _ => self.combined(),
+        }
+    }
+    /// Read output `index` back; a nonfinite product stops the path at `stage`, a finite one is kept.
+    fn product(&mut self, index: usize, stage: &'static str) -> Result<Stop> {
+        let bytes = read(&self.outputs[index])?;
+        if !finite(&bytes) {
+            return Ok(Some((SharedTailRefusal::NonFinite, stage)));
+        }
+        self.products.push(bytes);
+        Ok(None)
+    }
+    fn gate(&mut self, gu: SharedGuKind) -> Result<Stop> {
+        let outcome = original_projection(self.context, &self.inputs[1], &self.inputs[0], &mut self.outputs[0], gu);
+        chain(refused(outcome, "gate-quant")?, || self.product(0, "gate"))
+    }
+    fn up(&mut self, gu: SharedGuKind) -> Result<Stop> {
+        let outcome = original_projection(self.context, &self.inputs[2], &self.inputs[0], &mut self.outputs[1], gu);
+        chain(refused(outcome, "up-quant")?, || self.product(1, "up"))
+    }
+    fn hidden(&mut self) -> Result<Stop> {
+        let (prefix, suffix) = self.outputs.split_at_mut(2);
+        self.context.moe_swiglu_f32(&prefix[0], &prefix[1], &mut suffix[0])?;
+        self.product(2, "hidden")
+    }
+    fn down(&mut self, down: SharedDownKind) -> Result<Stop> {
+        let (prefix, suffix) = self.outputs.split_at_mut(3);
+        let format = match down {
+            SharedDownKind::Q8_0 => DenseFormat::Q8_0,
+            SharedDownKind::Iq4Nl => DenseFormat::IQ4_NL,
+        };
+        let spec = ProjectionSpec { kind: ProjectionKind::Dense(format), rows: 2560, columns: 640 };
+        let outcome = self.context.project_q8_1(&self.inputs[3], &prefix[2], &mut suffix[0], spec);
+        chain(refused(outcome, "down-quant")?, || self.product(3, "down"))
+    }
+    fn scalar(&mut self) -> Result<Stop> {
+        self.context.moe_shared_scalar_f32_bf16(&self.inputs[0], &self.inputs[4], &mut self.outputs[4])?;
+        chain(self.product(4, "scalar")?, || {
+            let scalar = f32::from_le_bytes(self.products[4].as_chunks::<4>().0[0]);
+            Ok((!(0.0..=1.0).contains(&scalar)).then_some((SharedTailRefusal::InvalidScalar, "scalar")))
+        })
+    }
+    fn scaled(&mut self) -> Result<Stop> {
+        let (prefix, suffix) = self.outputs.split_at_mut(5);
+        self.context.moe_shared_scale_f32(&prefix[3], &prefix[4], &mut suffix[0])?;
+        self.product(5, "scaled")
+    }
+    /// The routed parts and the route weights must be finite.
+    fn route_guard(&mut self) -> Result<Stop> {
+        for (buffer, stage) in [(&self.inputs[5], "routed-parts"), (&self.route, "route-weights")] {
+            if !finite(&read(buffer)?) {
+                return Ok(Some((SharedTailRefusal::NonFinite, stage)));
+            }
+        }
+        Ok(None)
+    }
+    fn combined(&mut self) -> Result<Stop> {
+        let (prefix, suffix) = self.outputs.split_at_mut(6);
+        self.context.moe_combine_f64(&self.inputs[5], &self.route, &prefix[5], &mut suffix[0])?;
+        self.product(6, "combined")
+    }
+}
 pub(super) fn original(
     context: &Context<'_>,
     inputs: &[DeviceBuffer<'_>; 6],
@@ -16,78 +111,15 @@ pub(super) fn original(
     }
     let mut route = context.allocate(40)?;
     route.copy_from(&f32_bytes(routes.iter().copied()))?;
-    let mut products = Vec::new();
-    macro_rules! projection {
-        ($operation:expr, $stage:expr) => {
-            match $operation {
-                Ok(()) => (),
-                Err(Error::InvalidQ8Activation) => {
-                    return Ok(Oracle { products, refusal: Some((SharedTailRefusal::InvalidQ8Activation, $stage)) })
-                }
-                Err(error) => return Err(error),
-            }
-        };
-    }
-    macro_rules! product {
-        ($index:expr, $stage:expr) => {
-            let bytes = read(&outputs[$index])?;
-            if !finite(&bytes) {
-                return Ok(Oracle { products, refusal: Some((SharedTailRefusal::NonFinite, $stage)) });
-            }
-            products.push(bytes);
-        };
-    }
-    projection!(original_projection(context, &inputs[1], &inputs[0], &mut outputs[0], gu), "gate-quant");
-    product!(0, "gate");
-    projection!(original_projection(context, &inputs[2], &inputs[0], &mut outputs[1], gu), "up-quant");
-    product!(1, "up");
-    {
-        let (prefix, suffix) = outputs.split_at_mut(2);
-        context.moe_swiglu_f32(&prefix[0], &prefix[1], &mut suffix[0])?;
-    }
-    product!(2, "hidden");
-    {
-        let (prefix, suffix) = outputs.split_at_mut(3);
-        projection!(
-            context.project_q8_1(
-                &inputs[3],
-                &prefix[2],
-                &mut suffix[0],
-                ProjectionSpec {
-                    kind: ProjectionKind::Dense(match down {
-                        SharedDownKind::Q8_0 => DenseFormat::Q8_0,
-                        SharedDownKind::Iq4Nl => DenseFormat::IQ4_NL,
-                    }),
-                    rows: 2560,
-                    columns: 640,
-                }
-            ),
-            "down-quant"
-        );
-    }
-    product!(3, "down");
-    context.moe_shared_scalar_f32_bf16(&inputs[0], &inputs[4], &mut outputs[4])?;
-    product!(4, "scalar");
-    let scalar = f32::from_le_bytes(products[4].as_chunks::<4>().0[0]);
-    if !(0.0..=1.0).contains(&scalar) {
-        return Ok(Oracle { products, refusal: Some((SharedTailRefusal::InvalidScalar, "scalar")) });
-    }
-    {
-        let (prefix, suffix) = outputs.split_at_mut(5);
-        context.moe_shared_scale_f32(&prefix[3], &prefix[4], &mut suffix[0])?;
-    }
-    product!(5, "scaled");
-    for (buffer, stage) in [(&inputs[5], "routed-parts"), (&route, "route-weights")] {
-        if !finite(&read(buffer)?) {
-            return Ok(Oracle { products, refusal: Some((SharedTailRefusal::NonFinite, stage)) });
+    let mut path = OldPath { context, inputs, outputs, route, products: Vec::new() };
+    let mut refusal = None;
+    for index in 0..8 {
+        refusal = path.stage(index, gu, down)?;
+        if refusal.is_some() {
+            break;
         }
     }
-    {
-        let (prefix, suffix) = outputs.split_at_mut(6);
-        context.moe_combine_f64(&inputs[5], &route, &prefix[5], &mut suffix[0])?;
-    }
-    product!(6, "combined");
-    Ok(Oracle { products, refusal: None })
+    Ok(Oracle { products: path.products, refusal })
 }
 pub(super) fn compare(
     workspace: &mut SharedExpertWorkspace<'_>,
@@ -107,12 +139,7 @@ pub(super) fn compare(
         report.witness_errors += usize::from(completion.statuses != [0; 12]);
         report.witness_errors +=
             usize::from(!completion.scalar.is_finite() || !(0.0..=1.0).contains(&completion.scalar));
-        for (index, expected) in oracle.products.iter().enumerate() {
-            let actual = read(completion.workspace.buffer(index)?)?;
-            report.words += expected.len() / 4;
-            report.differences +=
-                expected.as_chunks::<4>().0.iter().zip(actual.as_chunks::<4>().0).filter(|(a, b)| a != b).count();
-        }
+        compare_products(&completion, oracle, report)?;
         let final_values =
             completion.into_final_values().map_err(|_| Error::InvalidDriverValue("unexpected shared-tail refusal"))?;
         report.witness_errors += usize::from(f32_bytes(final_values.iter().copied()) != oracle.products[6]);
@@ -120,6 +147,16 @@ pub(super) fn compare(
         report.witness_errors += usize::from(completion.into_final_values().is_ok());
     }
     report.witness_errors += usize::from(workspace.is_failed() || workspace.context.is_poisoned());
+    Ok(())
+}
+/// Every product of the workspace against the old one, word by word.
+fn compare_products(completion: &SharedTailCompletion<'_, '_>, oracle: &Oracle, report: &mut Report) -> Result<()> {
+    for (index, expected) in oracle.products.iter().enumerate() {
+        let actual = read(completion.workspace.buffer(index)?)?;
+        report.words += expected.len() / 4;
+        report.differences +=
+            expected.as_chunks::<4>().0.iter().zip(actual.as_chunks::<4>().0).filter(|(a, b)| a != b).count();
+    }
     Ok(())
 }
 impl<'a, 'c> RestoreHandle<'a, 'c> {

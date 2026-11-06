@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl OriginalVerifyQsaJournal (2).
 
+use super::impl_originalverifyqsajournal::{check_armed_window, image_addresses};
 #[allow(unused_imports)]
 use super::*;
 
@@ -43,54 +44,16 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         capture: &mut OriginalCapture<'_, 'ctx>,
     ) -> Result<bool> {
         self.validate_context(journal.context())?;
-        let r = self.rope;
-        if r.angles.is_some() {
+        if self.rope.angles.is_some() {
             return Ok(false);
         }
         let t = journal.geometry().max_t;
         if t == 0 || t > 8 {
             return Err(Error::InvalidQwenShape);
         }
-        let mut tail = [0u64; 12];
-        let mut dead = [0u64; 12];
-        let mut pooled = [0u64; 12];
-        let mut block_pos = [0u64; 12];
-        let mut gamma = [0u64; 12];
-        for layer in 0..12 {
-            let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            tail[layer] = i.h(1, 0, 1536)?.qwen_address();
-            dead[layer] = i.h(2, 0, 512)?.qwen_address();
-            pooled[layer] = i.h(0, 0, i.image[0].as_ref().ok_or(Error::ContextPoisoned)?.len())?.qwen_address();
-            block_pos[layer] = i.h(3, 0, 4)?.qwen_address();
-            gamma[layer] = whole(self.context, self.gamma[layer], 512)?;
-        }
-        let raw = journal.address("idx_raw_L", 0, 512)?;
-        let snap = journal.address("tail_snap", 0, 1536)?;
-        let commit = journal.address("commit", 0, (t + 2) * 4)?;
-        // affine layout: the row append of (layer, row) binds idx_raw_L + (layer * t + row) * 512 and the tail snapshot of a layer is at + layer * 1536 (checked at the far end)
-        if journal.address("idx_raw_L", (11 * t + t - 1) * 512, 512)? != raw + ((11 * t + t - 1) * 512) as u64
-            || journal.address("tail_snap", 11 * 1536, 1536)? != snap + (11 * 1536) as u64
-            || journal.address("commit", (2 + t - 1) * 4, 4)? != commit + ((2 + t - 1) * 4) as u64
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        let positions = r
-            .positions
-            .map(|b| whole(self.context, b, crate::serving_context::geometry().cells() * 12))
-            .transpose()?
-            .unwrap_or(0);
-        let pack = |a: f32, b: f32| (a.to_bits() as u64) | ((b.to_bits() as u64) << 32);
-        let mut words: Vec<u64> = Vec::with_capacity(5 * 12 + 7 + 4);
-        for v in [&tail, &dead, &pooled, &block_pos, &gamma] {
-            words.extend_from_slice(v)
-        }
-        words.extend_from_slice(&[raw, snap, commit, positions, t as u64, journal.geometry().max_cells as u64, 0]);
-        words.extend_from_slice(&[
-            pack(1e-6, r.theta_scale),
-            pack(r.freq_scale, r.corr_low),
-            pack(r.corr_high, r.ext_factor),
-            pack(r.magnitude, 0.0),
-        ]);
+        let layers = self.fused_layers()?;
+        let io = fused_io(journal, t)?;
+        let words = self.fused_words(&layers, io, (t, journal.geometry().max_cells))?;
         journal.submit_launches(
             capture,
             vec![crate::original_verify::kernels::Launch::new(
@@ -103,6 +66,47 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             )?],
         )?;
         Ok(true)
+    }
+    /// Per layer: the tail, `dead`, pooled-key and block-position addresses of its index image, and its norm weight.
+    fn fused_layers(&self) -> Result<[[u64; 12]; 5]> {
+        let mut layers = [[0u64; 12]; 5];
+        for layer in 0..12 {
+            let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            let [tail, dead, pooled, block_pos] = image_addresses(&i)?;
+            layers[0][layer] = tail;
+            layers[1][layer] = dead;
+            layers[2][layer] = pooled;
+            layers[3][layer] = block_pos;
+            layers[4][layer] = whole(self.context, self.gamma[layer], 512)?;
+        }
+        Ok(layers)
+    }
+    /// The launch words: the layer tables, the journal addresses, the positions, the sizes and the packed RoPE constants.
+    fn fused_words(&self, layers: &[[u64; 12]; 5], io: [u64; 3], (t, max_cells): (usize, usize)) -> Result<Vec<u64>> {
+        let r = self.rope;
+        let positions = self.positions_address()?;
+        let pack = |a: f32, b: f32| (a.to_bits() as u64) | ((b.to_bits() as u64) << 32);
+        let mut words: Vec<u64> = Vec::with_capacity(5 * 12 + 7 + 4);
+        for v in layers {
+            words.extend_from_slice(v)
+        }
+        words.extend_from_slice(&[io[0], io[1], io[2], positions, t as u64, max_cells as u64, 0]);
+        words.extend_from_slice(&[
+            pack(1e-6, r.theta_scale),
+            pack(r.freq_scale, r.corr_low),
+            pack(r.corr_high, r.ext_factor),
+            pack(r.magnitude, 0.0),
+        ]);
+        Ok(words)
+    }
+    /// The device address of the retained positions table, or 0 without one.
+    fn positions_address(&self) -> Result<u64> {
+        Ok(self
+            .rope
+            .positions
+            .map(|b| whole(self.context, b, crate::serving_context::geometry().cells() * 12))
+            .transpose()?
+            .unwrap_or(0))
     }
     /// Original provisional index append, row by row on the SAME captured stream.
     /// Caller records the tail snapshot before the first group's append.
@@ -132,10 +136,28 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let gamma = whole(self.context, self.gamma[layer], 512)?;
+        let commands = self.append_commands(journal, &i, (layer * t, begin..end), (commit, gamma))?;
+        journal.submit_qsa(capture, commands)
+    }
+    /// One append command per row of the layer.
+    fn append_commands(
+        &self,
+        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        i: &OriginalQsaResidentIndex<'ctx>,
+        (layer_rows, rows): (usize, std::ops::Range<usize>),
+        (commit, gamma): (bool, u64),
+    ) -> Result<Vec<Command>> {
         let mut commands = Vec::new();
-        commands.try_reserve_exact(end - begin).map_err(|_| Error::HostAllocation)?;
-        let r = self.rope;
-        let (name, cos, sin, max_pos) = match r.angles {
+        commands.try_reserve_exact(rows.len()).map_err(|_| Error::HostAllocation)?;
+        let plan = self.append_plan(gamma)?;
+        for row in rows {
+            commands.push(self.append_command(&plan, journal, i, (layer_rows + row, row), commit)?);
+        }
+        Ok(commands)
+    }
+    /// The kernel variant (analytic or table RoPE) and the fixed addresses of every row append of a layer.
+    fn append_plan(&self, gamma: u64) -> Result<AppendPlan> {
+        let (name, cos, sin, max_pos) = match self.rope.angles {
             Some((c, s, n)) => (
                 "verify_qsa_append_table",
                 whole(self.context, c, n * 128)?,
@@ -144,46 +166,49 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             ),
             None => ("verify_qsa_append_analytic", 0, 0, 0),
         };
-        let positions = r
-            .positions
-            .map(|b| whole(self.context, b, crate::serving_context::geometry().cells() * 12))
-            .transpose()?
-            .unwrap_or(0);
-        for row in begin..end {
-            commands.push(Command::new(
-                name,
-                [1, 1, 1],
-                [256, 1, 1],
-                0,
-                vec![
-                    Arg::Address(journal.address("idx_raw_L", (layer * t + row) * 512, 512)?),
-                    Arg::Address(if commit {
-                        journal.address("commit", (2 + row) * 4, 4)?
-                    } else {
-                        journal.address("step", row * 16, 4)?
-                    }),
-                    Arg::I32(0),
-                    Arg::Address(gamma),
-                    Arg::F32(1e-6),
-                    Arg::Address(i.h(1, 0, 1536)?.qwen_address()),
-                    Arg::Address(i.h(2, 0, 512)?.qwen_address()),
-                    Arg::Address(i.h(0, 0, i.image[0].as_ref().ok_or(Error::ContextPoisoned)?.len())?.qwen_address()),
-                    Arg::Address(i.h(3, 0, 4)?.qwen_address()),
-                    Arg::I32(journal.geometry().max_cells as i32),
-                    Arg::F32(r.theta_scale),
-                    Arg::F32(r.freq_scale),
-                    Arg::F32(r.corr_low),
-                    Arg::F32(r.corr_high),
-                    Arg::F32(r.ext_factor),
-                    Arg::F32(r.magnitude),
-                    Arg::Address(positions),
-                    Arg::Address(cos),
-                    Arg::Address(sin),
-                    Arg::I32(max_pos),
-                ],
-            )?);
-        }
-        journal.submit_qsa(capture, commands)
+        let positions = self.positions_address()?;
+        Ok(AppendPlan { name, gamma, positions, cos, sin, max_pos })
+    }
+    fn append_command(
+        &self,
+        plan: &AppendPlan,
+        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        i: &OriginalQsaResidentIndex<'ctx>,
+        (raw_row, row): (usize, usize),
+        commit: bool,
+    ) -> Result<Command> {
+        let raw = journal.address("idx_raw_L", raw_row * 512, 512)?;
+        let step =
+            if commit { journal.address("commit", (2 + row) * 4, 4)? } else { journal.address("step", row * 16, 4)? };
+        let [tail, dead, pooled, block_pos] = image_addresses(i)?;
+        let addresses = AppendAddresses { raw, step, tail, dead, pooled, block_pos };
+        let max_cells = journal.geometry().max_cells as i32;
+        Command::new(plan.name, [1, 1, 1], [256, 1, 1], 0, self.append_args(plan, &addresses, max_cells))
+    }
+    fn append_args(&self, plan: &AppendPlan, a: &AppendAddresses, max_cells: i32) -> Vec<Arg> {
+        let r = self.rope;
+        vec![
+            Arg::Address(a.raw),
+            Arg::Address(a.step),
+            Arg::I32(0),
+            Arg::Address(plan.gamma),
+            Arg::F32(1e-6),
+            Arg::Address(a.tail),
+            Arg::Address(a.dead),
+            Arg::Address(a.pooled),
+            Arg::Address(a.block_pos),
+            Arg::I32(max_cells),
+            Arg::F32(r.theta_scale),
+            Arg::F32(r.freq_scale),
+            Arg::F32(r.corr_low),
+            Arg::F32(r.corr_high),
+            Arg::F32(r.ext_factor),
+            Arg::F32(r.magnitude),
+            Arg::Address(plan.positions),
+            Arg::Address(plan.cos),
+            Arg::Address(plan.sin),
+            Arg::I32(plan.max_pos),
+        ]
     }
     /// Publish the K/V half of a verifier window only from the append receipts
     /// produced by the full resident QSA sequence.  This is deliberately a
@@ -196,29 +221,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     ) -> Result<()> {
         self.validate_context(self.context)?;
         workspace.validate_context(self.context)?;
-        let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        let (generation, position, rows) = bank.staged_window()?;
-        let keep = bank.staged_keep()?;
-        if !live.armed
-            || live.generation != generation
-            || live.position != position
-            || live.rows != rows
-            || keep == 0
-            || keep > rows
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        for (m, a) in self.mapped.iter().zip(appended.iter()) {
-            let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            if a.first_position() != position
-                || a.rows() != rows
-                || a.final_prefix().next_position() != position.checked_add(rows).ok_or(Error::InvalidSize)?
-            {
-                return Err(Error::InvalidQwenShape);
-            }
-            m.validate_prefix(a.final_prefix())?;
-        }
-        drop(live);
+        let keep = self.check_appended(bank, &appended)?;
         for (m, a) in self.mapped.iter().zip(appended) {
             let result = m.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?.accept_prefix(workspace, &a, keep);
             if let Err(e) = result {
@@ -228,4 +231,67 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         Ok(())
     }
+    /// The append receipts must be those of the armed window, and each journal must accept its final prefix. Returns the
+    /// number of rows to keep.
+    fn check_appended(
+        &self,
+        bank: &OriginalVerifyBank<'ctx>,
+        appended: &[OriginalQsaMappedAppend; 12],
+    ) -> Result<usize> {
+        let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let staged = bank.staged_window()?;
+        let keep = bank.staged_keep()?;
+        check_armed_window(&live, staged, keep)?;
+        for (m, a) in self.mapped.iter().zip(appended.iter()) {
+            Self::check_receipt(m, a, (staged.1, staged.2))?;
+        }
+        Ok(keep)
+    }
+    /// A receipt covers exactly the staged window, and its journal accepts the final prefix.
+    fn check_receipt(
+        m: &RefCell<OriginalQsaMappedJournal<'ctx>>,
+        a: &OriginalQsaMappedAppend,
+        (position, rows): (usize, usize),
+    ) -> Result<()> {
+        let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        if a.first_position() != position
+            || a.rows() != rows
+            || a.final_prefix().next_position() != position.checked_add(rows).ok_or(Error::InvalidSize)?
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        m.validate_prefix(a.final_prefix())
+    }
+}
+/// The journal addresses of the fused commit: the raw index rows, the tail snapshots and the commit table. Their
+/// layer and row strides are affine, so the far ends are checked against the first.
+fn fused_io(journal: &OriginalVerifyGdnJournal<'_, '_>, t: usize) -> Result<[u64; 3]> {
+    let raw = journal.address("idx_raw_L", 0, 512)?;
+    let snap = journal.address("tail_snap", 0, 1536)?;
+    let commit = journal.address("commit", 0, (t + 2) * 4)?;
+    if journal.address("idx_raw_L", (11 * t + t - 1) * 512, 512)? != raw + ((11 * t + t - 1) * 512) as u64
+        || journal.address("tail_snap", 11 * 1536, 1536)? != snap + (11 * 1536) as u64
+        || journal.address("commit", (2 + t - 1) * 4, 4)? != commit + ((2 + t - 1) * 4) as u64
+    {
+        return Err(Error::InvalidQwenShape);
+    }
+    Ok([raw, snap, commit])
+}
+/// The kernel and the addresses shared by every row append of one layer.
+struct AppendPlan {
+    name: &'static str,
+    gamma: u64,
+    positions: u64,
+    cos: u64,
+    sin: u64,
+    max_pos: i32,
+}
+/// The addresses one row append binds.
+struct AppendAddresses {
+    raw: u64,
+    step: u64,
+    tail: u64,
+    dead: u64,
+    pooled: u64,
+    block_pos: u64,
 }

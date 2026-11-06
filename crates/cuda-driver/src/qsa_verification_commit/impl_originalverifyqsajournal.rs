@@ -3,6 +3,87 @@
 #[allow(unused_imports)]
 use super::*;
 
+type Indices<'ctx> = [OriginalQsaResidentIndex<'ctx>; 12];
+/// The window the bank staged (and its keep count) must be the window armed in `live`.
+pub(super) fn check_armed_window(
+    live: &Live,
+    (generation, position, rows): (u64, usize, usize),
+    keep: usize,
+) -> Result<()> {
+    if !live.armed
+        || live.generation != generation
+        || live.position != position
+        || live.rows != rows
+        || keep == 0
+        || keep > rows
+    {
+        return Err(Error::InvalidQwenShape);
+    }
+    Ok(())
+}
+/// The tail, `dead`, pooled-key and block-position addresses of an index image.
+pub(super) fn image_addresses(i: &OriginalQsaResidentIndex<'_>) -> Result<[u64; 4]> {
+    let tail = i.h(1, 0, 1536)?.qwen_address();
+    let dead = i.h(2, 0, 512)?.qwen_address();
+    let pooled = i.h(0, 0, i.image[0].as_ref().ok_or(Error::ContextPoisoned)?.len())?.qwen_address();
+    let block_pos = i.h(3, 0, 4)?.qwen_address();
+    Ok([tail, dead, pooled, block_pos])
+}
+/// A buffer must not overlap any buffer of an index image.
+fn image_clear(buffer: &DeviceBuffer<'_>, index: &OriginalQsaResidentIndex<'_>) -> Result<()> {
+    for b in index.image.iter().flatten() {
+        if overlaps(buffer, b)? {
+            return Err(Error::OutputAliasesInput);
+        }
+    }
+    Ok(())
+}
+/// Every norm weight is a whole buffer that overlaps no index image.
+fn check_gamma<'ctx>(
+    context: &'ctx Context<'ctx>,
+    gamma: &[&DeviceBuffer<'ctx>; 12],
+    indices: &Indices<'ctx>,
+) -> Result<()> {
+    for g in gamma.iter().copied() {
+        whole(context, g, 512)?;
+        for i in indices {
+            image_clear(g, i)?;
+        }
+    }
+    Ok(())
+}
+/// The retained RoPE tables must not overlap any index image.
+fn check_rope_clear(rope: &OriginalVerifyRope<'_, '_>, indices: &Indices<'_>) -> Result<()> {
+    for b in indices.iter().flat_map(|i| i.image.iter().flatten()) {
+        if let Some(p) = rope.positions {
+            if overlaps(p, b)? {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        if let Some((cos, sin, _)) = rope.angles {
+            if overlaps(cos, b)? || overlaps(sin, b)? {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+    }
+    Ok(())
+}
+/// Every index and journal belongs to `context`, is idle and stands at `end`.
+fn check_aligned<'ctx>(
+    context: &'ctx Context<'ctx>,
+    indices: &Indices<'ctx>,
+    mapped: &[OriginalQsaMappedJournal<'ctx>; 12],
+    end: usize,
+) -> Result<()> {
+    for (i, m) in indices.iter().zip(mapped.iter()) {
+        i.validate_context(context)?;
+        m.validate_context(context)?;
+        if i.in_flight || i.unpublished || i.end != end || m.next_position() != end {
+            return Err(Error::InvalidQwenShape);
+        }
+    }
+    Ok(())
+}
 impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     pub fn new(
         context: &'ctx Context<'ctx>,
@@ -12,38 +93,10 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         rope: OriginalVerifyRope<'a, 'ctx>,
     ) -> Result<Rc<Self>> {
         let end = indices[0].next_position();
-        for (i, m) in indices.iter().zip(mapped.iter()) {
-            i.validate_context(context)?;
-            m.validate_context(context)?;
-            if i.in_flight || i.unpublished || i.end != end || m.next_position() != end {
-                return Err(Error::InvalidQwenShape);
-            }
-        }
-        for g in gamma {
-            whole(context, g, 512)?;
-            for i in &indices {
-                for b in i.image.iter().flatten() {
-                    if overlaps(g, b)? {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-            }
-        }
+        check_aligned(context, &indices, &mapped, end)?;
+        check_gamma(context, &gamma, &indices)?;
         rope.validate(context, crate::serving_context::geometry().cells())?;
-        for i in &indices {
-            for b in i.image.iter().flatten() {
-                if let Some(p) = rope.positions {
-                    if overlaps(p, b)? {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-                if let Some((cos, sin, _)) = rope.angles {
-                    if overlaps(cos, b)? || overlaps(sin, b)? {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-            }
-        }
+        check_rope_clear(&rope, &indices)?;
         Ok(Rc::new(Self {
             context,
             indices: indices.map(RefCell::new),
@@ -183,6 +236,34 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         self.indices.iter().map(|i| i.borrow().allocated_bytes()).sum::<usize>()
             + self.mapped.iter().map(|m| m.borrow().allocated_bytes()).sum::<usize>()
     }
+    /// Every index and journal is idle and stands at `position`.
+    fn check_idle_at(&self, position: usize) -> Result<()> {
+        for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
+            let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            if i.in_flight || i.unpublished || i.end != position || m.next_position() != position {
+                return Err(Error::InvalidQwenShape);
+            }
+        }
+        Ok(())
+    }
+    /// The NaN guard's undo (`discard_window`): the state a window disturbs, as it stands before this one. The device
+    /// is idle here (the previous commit was waited), so these are plain synchronous reads; off, nothing is read.
+    fn snapshot_window_state(&self) -> Result<()> {
+        if !self.snapshots.get() {
+            return Ok(());
+        }
+        let n = OriginalQsaResidentIndex::WINDOW_STATE_BYTES;
+        let mut snapshot = self.snapshot.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        snapshot.clear();
+        snapshot.try_reserve_exact(12 * n).map_err(|_| Error::HostAllocation)?;
+        snapshot.resize(12 * n, 0);
+        for (layer, i) in self.indices.iter().enumerate() {
+            let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            i.read_window_state(&mut snapshot[layer * n..(layer + 1) * n])?;
+        }
+        Ok(())
+    }
     pub(crate) fn begin_window(&self, bank: &OriginalVerifyBank<'ctx>) -> Result<()> {
         self.validate_context(self.context)?;
         bank.validate_context(self.context)?;
@@ -191,26 +272,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let (generation, position, rows) = bank.staged_window()?;
-        for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
-            let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            if i.in_flight || i.unpublished || i.end != position || m.next_position() != position {
-                return Err(Error::InvalidQwenShape);
-            }
-        }
-        // The NaN guard's undo (`discard_window`): the state a window disturbs, as it stands before this one. The device is idle here (the
-        // previous commit was waited), so these are plain synchronous reads; off, nothing is read.
-        if self.snapshots.get() {
-            let n = OriginalQsaResidentIndex::WINDOW_STATE_BYTES;
-            let mut snapshot = self.snapshot.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
-            snapshot.clear();
-            snapshot.try_reserve_exact(12 * n).map_err(|_| Error::HostAllocation)?;
-            snapshot.resize(12 * n, 0);
-            for (layer, i) in self.indices.iter().enumerate() {
-                let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-                i.read_window_state(&mut snapshot[layer * n..(layer + 1) * n])?;
-            }
-        }
+        self.check_idle_at(position)?;
+        self.snapshot_window_state()?;
         // All immutable borrows above are gone. This single-thread-affine owner
         // has no escaping RefMut; the fixed pass performs no fallible allocation.
         for i in &self.indices {

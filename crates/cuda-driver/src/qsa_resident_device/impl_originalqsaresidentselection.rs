@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl OriginalQsaResidentSelection, impl Context, impl OriginalQsaResidentPromptDevice.
 
+use super::impl_originalqsapromptdevice::lap;
 #[allow(unused_imports)]
 use super::*;
 
@@ -60,12 +61,27 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         out_kind: QsaNativeKind,
     ) -> Result<OriginalQsaMappedAppend> {
         self.validate(self.owner.context)?;
-        let t = self.rows();
         let bytes = 2560 * (6144 / 256) * native_block(out_kind);
         let weight = self.owner.own(out_weight, bytes, 2)?;
         // Real Out owner admission again; no weight identity is inferred from
         // earlier role bytes or a caller range. Runtime rechecks binding role.
         ws.reject_alias(weight, bytes)?;
+        self.reject_weight_overlap(weight, bytes)?;
+        let mut mark = crate::command_profile::enabled().then(std::time::Instant::now);
+        let appended = kv.append_resident_arena(ws, stage, prior, &self)?;
+        lap(&mut mark, 11, "kv append");
+        attention.attend_resident_arena(ws, stage, kv, appended.final_prefix(), &self)?;
+        lap(&mut mark, 12, "attend");
+        let half = self.run_gate(ws)?;
+        lap(&mut mark, 13, "gate");
+        let block = common(&self.read, S::Block, 10240)?;
+        self.owner.project(&self.read, ws, weight, Some(out_kind), 2560, 6144, half, block)?;
+        lap(&mut mark, 14, "proj out");
+        Ok(appended)
+    }
+    /// The Out weight must not overlap any buffer of the device or the chunk's working spans.
+    fn reject_weight_overlap(&self, weight: ffi::BufferHandle, bytes: usize) -> Result<()> {
+        let t = self.rows();
         for b in self
             .owner
             .index
@@ -89,23 +105,19 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         if weight.overlaps(bytes, common(&self.read, S::Block, 10240)?, t * 10240) {
             return Err(Error::OutputAliasesInput);
         }
-        let timed = crate::command_profile::enabled();
-        let mut mark = std::time::Instant::now();
-        let appended = kv.append_resident_arena(ws, stage, prior, &self)?;
-        if timed {
-            crate::command_profile::add("qsa", 11, "kv append", mark.elapsed());
-            mark = std::time::Instant::now();
-        }
-        attention.attend_resident_arena(ws, stage, kv, appended.final_prefix(), &self)?;
-        if timed {
-            crate::command_profile::add("qsa", 12, "attend", mark.elapsed());
-            mark = std::time::Instant::now();
-        }
+        Ok(())
+    }
+    /// The literal strided Qf gate; returns the FP16 half rows it wrote.
+    fn run_gate(&mut self, ws: &mut NativeBatchWorkspace<'ctx>) -> Result<ffi::BufferHandle> {
+        let t = self.rows();
         let input = arena_span(&self.read, "attn", 24576)?;
         let qf = arena_span(&self.read, "Qf", 49152)?;
         let half = arena_span(&self.read, "attn_h", 12288)?;
-        let mut args =
-            KernelArguments::new(vec![B::Address(input), B::Address(qf), B::Address(half), B::I64(t as i64)]);
+        let args = KernelArguments::new(vec![B::Address(input), B::Address(qf), B::Address(half), B::I64(t as i64)]);
+        self.launch_gate(ws, args)?;
+        Ok(half)
+    }
+    fn launch_gate(&mut self, ws: &mut NativeBatchWorkspace<'ctx>, mut args: KernelArguments) -> Result<()> {
         let context = self.owner.context;
         let blas = ws.blas()?;
         let guard = context.enter().map_err(|e| {
@@ -113,19 +125,25 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
             context.retain_driver();
             e
         })?;
-        let op = self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-            0,
-            (t * 6144).div_ceil(256) as u32,
-            256,
-            blas.stream(),
-            &mut args,
-        );
+        let blocks = (self.rows() * 6144).div_ceil(256) as u32;
+        let op =
+            self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(0, blocks, 256, blas.stream(), &mut args);
         let sync = blas.synchronize();
         let pop = guard.finish();
+        self.settle_gate(ws, (op, sync, pop), args)
+    }
+    /// Poison the context when the gate, its synchronisation or the context pop failed; the arguments are leaked then
+    /// when the device may still read them.
+    fn settle_gate(
+        &mut self,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        (op, sync, pop): (Result<()>, Result<()>, Result<()>),
+        args: KernelArguments,
+    ) -> Result<()> {
         if op.is_err() || sync.is_err() || pop.is_err() {
             self.owner.failed = true;
-            context.poison();
-            context.retain_driver()
+            self.owner.context.poison();
+            self.owner.context.retain_driver()
         }
         if sync.is_err() || pop.is_err() {
             std::mem::forget(args)
@@ -133,26 +151,8 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         let result = combine(combine(op, sync), pop);
         if result.is_err() {
             ws.mark_failed();
-            return result.map(|()| unreachable!("failed gate"));
         }
-        if timed {
-            crate::command_profile::add("qsa", 13, "gate", mark.elapsed());
-            mark = std::time::Instant::now();
-        }
-        self.owner.project(
-            &self.read,
-            ws,
-            weight,
-            Some(out_kind),
-            2560,
-            6144,
-            half,
-            common(&self.read, S::Block, 10240)?,
-        )?;
-        if timed {
-            crate::command_profile::add("qsa", 14, "proj out", mark.elapsed());
-        }
-        Ok(appended)
+        result
     }
 }
 impl<'ctx> Context<'ctx> {

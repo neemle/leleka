@@ -3,9 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// bytes, count, outputs, grid, grid_y and the integer scalar of a QSA launch.
+type QsaGeometry = ([usize; 9], usize, u16, u32, u32, Option<(u32, usize)>);
 /// Closed source-defined QSA extents. Position and selected width are the only
 /// semantic scalars; native index/launch calculations never come from callers.
 pub(in super::super) fn qsa_layout(operation: Operation, value: u32) -> Result<Layout> {
+    check_qsa_value(operation, value)?;
+    let (bytes, count, outputs, grid, grid_y, integer) = qsa_geometry(operation, value)?;
+    let flat = Layout::flat(bytes, qsa_align(operation), (count, outputs), (24, 256), (grid, 256));
+    let shared_bytes = if operation == Operation::QsaAttend { 8332 } else { 0 };
+    Ok(Layout { grid_y, integer, shared_bytes, ..flat })
+}
+fn check_qsa_value(operation: Operation, value: u32) -> Result<()> {
     if !QSA_OPERATIONS.contains(&operation) {
         return Err(Error::InvalidQwenShape);
     }
@@ -16,11 +25,17 @@ pub(in super::super) fn qsa_layout(operation: Operation, value: u32) -> Result<L
     } else if value >= crate::MAX_CONTEXT_CELLS as u32 {
         return Err(Error::InvalidQwenShape);
     }
-    let rows = value.checked_add(1).ok_or(Error::InvalidQwenShape)? / 4 + 1;
-    let pooled = usize::try_from(rows).ok().and_then(|n| n.checked_mul(512)).ok_or(Error::InvalidQwenShape)?;
-    let scores = usize::try_from(rows).ok().and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidQwenShape)?;
-    let packed = usize::try_from(value).ok().and_then(|n| n.checked_mul(1024)).ok_or(Error::InvalidQwenShape)?;
-    let (bytes, count, outputs, grid, grid_y, integer) = match operation {
+    Ok(())
+}
+fn qsa_geometry(operation: Operation, value: u32) -> Result<QsaGeometry> {
+    match qsa_plain_geometry(operation, value) {
+        Some(geometry) => Ok(geometry),
+        None => qsa_sized_geometry(operation, value),
+    }
+}
+/// The QSA launches whose extents are fixed.
+fn qsa_plain_geometry(operation: Operation, value: u32) -> Option<QsaGeometry> {
+    Some(match operation {
         Operation::QsaSplit => ([49152, 24576, 24576, 0, 0, 0, 0, 0, 0], 3, 6, 24, 1, None),
         Operation::QsaNormQ => ([24576, 1024, 24576, 0, 0, 0, 0, 0, 0], 3, 4, 24, 1, None),
         Operation::QsaNormK => ([2048, 1024, 2048, 0, 0, 0, 0, 0, 0], 3, 4, 2, 1, None),
@@ -28,14 +43,26 @@ pub(in super::super) fn qsa_layout(operation: Operation, value: u32) -> Result<L
         Operation::QsaRopeQ => ([24576, 24576, 0, 0, 0, 0, 0, 0, 0], 2, 2, 1, 24, Some((value, 1))),
         Operation::QsaRopeK => ([2048, 2048, 0, 0, 0, 0, 0, 0, 0], 2, 2, 1, 2, Some((value, 1))),
         Operation::QsaRopeIndexQ => ([2048, 2048, 0, 0, 0, 0, 0, 0, 0], 2, 2, 1, 4, Some((value, 1))),
-        Operation::QsaIndexAppend => ([512, 512, 2048, 2560, 0, 0, 0, 0, 0], 4, 8, 1, 1, Some((value, 4))),
         Operation::QsaPackKv => ([2048, 2048, 1024, 1024, 0, 0, 0, 0, 0], 4, 12, 2, 1, None),
+        Operation::QsaGate => ([24576, 24576, 24576, 0, 0, 0, 0, 0, 0], 3, 4, 24, 1, None),
+        _ => return None,
+    })
+}
+/// The QSA launches whose extents follow the position or the selected width.
+fn qsa_sized_geometry(operation: Operation, value: u32) -> Result<QsaGeometry> {
+    let rows = value.checked_add(1).ok_or(Error::InvalidQwenShape)? / 4 + 1;
+    let pooled = usize::try_from(rows).ok().and_then(|n| n.checked_mul(512)).ok_or(Error::InvalidQwenShape)?;
+    let scores = usize::try_from(rows).ok().and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidQwenShape)?;
+    let packed = usize::try_from(value).ok().and_then(|n| n.checked_mul(1024)).ok_or(Error::InvalidQwenShape)?;
+    Ok(match operation {
+        Operation::QsaIndexAppend => ([512, 512, 2048, 2560, 0, 0, 0, 0, 0], 4, 8, 1, 1, Some((value, 4))),
         Operation::QsaBlockScores => ([pooled, 512, 2048, scores, 0, 0, 0, 0, 0], 4, 8, 256, 1, Some((value, 4))),
         Operation::QsaBlockTopk => ([scores, 8204, 0, 0, 0, 0, 0, 0, 0], 2, 2, 1, 1, Some((value, 2))),
         Operation::QsaAttend => ([24576, packed, packed, 24576, 0, 0, 0, 0, 0], 4, 8, 24, 1, Some((value, 4))),
-        Operation::QsaGate => ([24576, 24576, 24576, 0, 0, 0, 0, 0, 0], 3, 4, 24, 1, None),
         _ => return Err(Error::InvalidQwenShape),
-    };
+    })
+}
+fn qsa_align(operation: Operation) -> [u64; 9] {
     let mut align = [4; 9];
     match operation {
         Operation::QsaPackKv => {
@@ -48,22 +75,7 @@ pub(in super::super) fn qsa_layout(operation: Operation, value: u32) -> Result<L
         }
         _ => (),
     }
-    Ok(Layout {
-        bytes,
-        align,
-        count,
-        outputs,
-        rows: 24,
-        columns: 256,
-        grid,
-        grid_y,
-        grid_z: 1,
-        block: 256,
-        block_y: 1,
-        projection: false,
-        integer,
-        shared_bytes: if operation == Operation::QsaAttend { 8332 } else { 0 },
-    })
+    align
 }
 
 pub(super) fn ple_layout(operation: Operation) -> Option<Layout> {
@@ -83,22 +95,7 @@ pub(super) fn ple_layout(operation: Operation) -> Option<Layout> {
         Operation::PleConv => align[2] = 2,
         _ => (),
     }
-    Some(Layout {
-        bytes,
-        align,
-        count,
-        outputs,
-        rows: 4,
-        columns: 2560,
-        grid,
-        grid_y: 1,
-        shared_bytes: 0,
-        integer: None,
-        grid_z: 1,
-        block: 256,
-        block_y: 1,
-        projection: false,
-    })
+    Some(Layout::flat(bytes, align, (count, outputs), (4, 2560), (grid, 256)))
 }
 
 pub(super) fn moe_layout(operation: Operation) -> Option<Layout> {

@@ -55,29 +55,29 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { context, status: None, module: None, functions: None, failed: false };
-        let result = (|| {
-            owner.status = Some(context.allocate(STATUS_BYTES)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                // This existing loader validates the immutable asset digest/NUL.
-                let module = context.driver.api.load_mmq_resident()?;
-                owner.module = Some(module);
-                owner.functions = Some([
-                    context.driver.api.mmq_resident_function(module, 0)?,
-                    context.driver.api.mmq_resident_function(module, 1)?,
-                ]);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            combine(load, pop)
-        })();
-        if let Err(error) = result {
+        if let Err(error) = owner.init() {
             return combine(Err(error), owner.close());
         }
         Ok(owner)
+    }
+    fn init(&mut self) -> Result<()> {
+        let context = self.context;
+        self.status = Some(context.allocate(STATUS_BYTES)?);
+        let guard = context.enter()?;
+        let load = self.load_helper();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(load, pop)
+    }
+    fn load_helper(&mut self) -> Result<()> {
+        // This existing loader validates the immutable asset digest/NUL.
+        let api = &self.context.driver.api;
+        let module = api.load_mmq_resident()?;
+        self.module = Some(module);
+        self.functions = Some([api.mmq_resident_function(module, 0)?, api.mmq_resident_function(module, 1)?]);
+        Ok(())
     }
 
     /// Actual private status allocation; no stage output is allocated here.
@@ -94,6 +94,18 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
         stage: RoutedFiniteStage,
         columns: usize,
     ) -> Result<bool> {
+        let (words, bytes, functions) = self.stage_extent(stage, columns)?;
+        let (source, status) = self.stage_handles(source_buffer, bytes)?;
+        // Stable boxed ABI arguments and owned staging precede all CUDA work.
+        let reset = ffi::MmqResidentArguments::zero(status, 1);
+        let scan = ffi::MmqResidentArguments::finite(source, status, 0, words, 0);
+        let mut staging = Vec::new();
+        staging.try_reserve_exact(STATUS_BYTES).map_err(|_| Error::HostAllocation)?;
+        staging.resize(STATUS_BYTES, 0);
+        self.run_scan((functions, status, words), (reset, scan), staging)
+    }
+    /// The word count and byte size of the stage, once the guard is healthy and loaded.
+    fn stage_extent(&self, stage: RoutedFiniteStage, columns: usize) -> Result<(u32, usize, [ffi::FunctionHandle; 2])> {
         if self.failed || self.context.is_poisoned() || self.context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -103,13 +115,17 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
         if self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
+        Ok((words, bytes, functions))
+    }
+    /// The handles of the source and the status word, once both belong to the context, have their exact sizes and
+    /// extents and do not overlap.
+    fn stage_handles(
+        &self,
+        source_buffer: &DeviceBuffer<'_>,
+        bytes: usize,
+    ) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
         let status_buffer = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
-        if !std::ptr::eq(self.context, source_buffer.context) || !std::ptr::eq(self.context, status_buffer.context) {
-            return Err(Error::ContextMismatch);
-        }
-        if source_buffer.bytes != bytes || status_buffer.bytes != STATUS_BYTES {
-            return Err(Error::InvalidProjectionShape);
-        }
+        self.check_stage_buffers(source_buffer, status_buffer, bytes)?;
         let source = source_buffer.handle.ok_or(Error::ContextPoisoned)?;
         let status = status_buffer.handle.ok_or(Error::ContextPoisoned)?;
         source.validate_projection_extent(bytes, 4)?;
@@ -117,12 +133,29 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
         if source.overlaps(bytes, status, STATUS_BYTES) {
             return Err(Error::OutputAliasesInput);
         }
-        // Stable boxed ABI arguments and owned staging precede all CUDA work.
-        let mut reset = ffi::MmqResidentArguments::zero(status, 1);
-        let mut scan = ffi::MmqResidentArguments::finite(source, status, 0, words, 0);
-        let mut staging = Vec::new();
-        staging.try_reserve_exact(STATUS_BYTES).map_err(|_| Error::HostAllocation)?;
-        staging.resize(STATUS_BYTES, 0);
+        Ok((source, status))
+    }
+    fn check_stage_buffers(
+        &self,
+        source_buffer: &DeviceBuffer<'_>,
+        status_buffer: &DeviceBuffer<'_>,
+        bytes: usize,
+    ) -> Result<()> {
+        if !std::ptr::eq(self.context, source_buffer.context) || !std::ptr::eq(self.context, status_buffer.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if source_buffer.bytes != bytes || status_buffer.bytes != STATUS_BYTES {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
+    }
+    /// Reset the status, scan the stage and read the status back, then drain.
+    fn run_scan(
+        &mut self,
+        (functions, status, words): ([ffi::FunctionHandle; 2], ffi::BufferHandle, u32),
+        (mut reset, mut scan): (ffi::MmqResidentArguments, ffi::MmqResidentArguments),
+        mut staging: Vec<u8>,
+    ) -> Result<bool> {
         let guard = self.context.enter()?;
         let mut operation = self.context.driver.api.launch_mmq_resident(functions[0], 1, &mut reset);
         if operation.is_ok() {
@@ -144,6 +177,10 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
             return combine(combine(operation, sync), pop).map(|()| false);
         }
         combine(combine(operation, sync), pop)?;
+        self.status_witness(&staging)
+    }
+    /// The status word: 0 finite, 1 nonfinite; any other value fails the guard.
+    fn status_witness(&mut self, staging: &[u8]) -> Result<bool> {
         match u32::from_le_bytes(staging.as_chunks::<4>().0[0]) {
             0 => Ok(true),
             1 => Ok(false),
