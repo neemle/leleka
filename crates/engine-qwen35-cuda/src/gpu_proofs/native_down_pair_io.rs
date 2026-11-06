@@ -139,3 +139,11 @@ pub(super) fn metadata() -> Value {
     assert_eq!(o["context_tokens"], json!(262144));
     value
 }
+/// The keys of `extra` added to the object `base`.
+pub(super) fn merged(mut base: Value, extra: Value) -> Value {
+    let (Some(target), Some(source)) = (base.as_object_mut(), extra.as_object()) else {
+        panic!("JSON objects required")
+    };
+    target.extend(source.iter().map(|(key, value)| (key.clone(), value.clone())));
+    base
+}

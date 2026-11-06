@@ -18,14 +18,6 @@ fn counters_json(c: &OwnerCounters) -> Value {
         "actual_router_scratch_rows":c.router_rows,
         "actual_router_scratch_reuses":c.router_rows.map(|rows| rows.saturating_sub(1))})
 }
-/// The keys of `extra` added to the object `base`.
-pub(super) fn merged(mut base: Value, extra: Value) -> Value {
-    let (Some(target), Some(source)) = (base.as_object_mut(), extra.as_object()) else {
-        panic!("JSON objects required")
-    };
-    target.extend(source.iter().map(|(key, value)| (key.clone(), value.clone())));
-    base
-}
 /// The witness keys of the teardown added to the object `base`.
 pub(super) fn with_counters(base: Value, td: &Teardown) -> Value {
     merged(base, counters_json(&td.head.counters))
