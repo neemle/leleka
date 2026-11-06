@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: fn project_group.
 
 #[allow(unused_imports)]
-use super::project_group_direct_fn::{
+use super::project_group_shared_fns::{
     check_group_descriptors, close_group_buffers, down_kind_format, down_outcome, gate_up_format, gate_up_plain,
     hidden_buffer, launch_down_in_workspace, launch_down_plain, prepared_refs, swiglu_into_hidden,
 };
