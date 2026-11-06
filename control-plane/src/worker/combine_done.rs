@@ -52,27 +52,11 @@ pub(super) async fn generate(
     write_frame(pipe, request.as_bytes()).await?;
     let stop_deadline = tokio::time::sleep(STOP_DRAIN_TIMEOUT);
     tokio::pin!(stop_deadline);
-    let started = command.request.obs.now();
-    let mut watch = StallWatch::new(stall_timeout);
-    let mut run = Generation::new(command, status);
+    let mut run = Generation::new(command, status, stall_timeout);
     loop {
-        let line = tokio::select! {
-            biased;
-            _ = &mut stop_deadline, if run.stopped || run.wrap_pending => {
-                return Err("engine did not terminate generation within 20 seconds of STOP".to_owned());
-            }
-            _ = run.command.result.closed(), if !run.stopped => {
-                run.client_closed(pipe, stop_deadline.as_mut()).await?;
-                continue;
-            }
-            _ = watch.ticker.tick(), if watch.dog.is_some() => {
-                watch.poll(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX))?;
-                continue;
-            }
-            line = lines.next_line() => line.map_err(|error| error.to_string())?,
-        }
-        .ok_or("engine exited before a terminal line")?;
-        watch.line_read();
+        let Some(line) = run.next_line(pipe, lines, stop_deadline.as_mut()).await? else {
+            continue;
+        };
         if run
             .on_line(&line, pipe, stop_deadline.as_mut())
             .await?

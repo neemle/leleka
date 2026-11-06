@@ -117,13 +117,18 @@ pub(super) struct Generation<'a> {
     pub(super) wrap_pending: bool,
     passes: Vec<Done>,
     pub(super) first_pass: bool,
+    watch: StallWatch,
+    started: tokio::time::Instant,
 }
 
 impl<'a> Generation<'a> {
     pub(super) fn new(
         command: &'a mut GenerationCommand,
         status: &'a RwLock<WorkerStatus>,
+        stall_timeout: Option<Duration>,
     ) -> Self {
+        let started = command.request.obs.now();
+        let watch = StallWatch::new(stall_timeout);
         // Reasoning budget: the thinking is wrapped up at the budget and generation goes on.
         let budget = command
             .request
@@ -147,7 +152,44 @@ impl<'a> Generation<'a> {
             wrap_pending: false,
             passes: Vec::new(),
             first_pass: true,
+            watch,
+            started,
         }
+    }
+
+    /// A STOP is in flight: the engine has to answer it before the deadline.
+    fn draining(&self) -> bool {
+        self.stopped || self.wrap_pending
+    }
+
+    /// The next line of the engine; `None` when the client left or the watchdog ticked instead.
+    pub(super) async fn next_line(
+        &mut self,
+        pipe: &mut ChildStdin,
+        lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+        mut deadline: Pin<&mut Sleep>,
+    ) -> Result<Option<String>, String> {
+        let line = tokio::select! {
+            biased;
+            _ = &mut deadline, if self.draining() => {
+                return Err("engine did not terminate generation within 20 seconds of STOP".to_owned());
+            }
+            _ = self.command.result.closed(), if !self.stopped => {
+                self.client_closed(pipe, deadline.as_mut()).await?;
+                return Ok(None);
+            }
+            _ = self.watch.ticker.tick(), if self.watch.dog.is_some() => {
+                let elapsed = self.started.elapsed().as_millis();
+                self.watch.poll(u64::try_from(elapsed).unwrap_or(u64::MAX))?;
+                return Ok(None);
+            }
+            line = lines.next_line() => line,
+        };
+        let line = line.map_err(|error| error.to_string()).and_then(|line| {
+            line.ok_or_else(|| "engine exited before a terminal line".to_owned())
+        })?;
+        self.watch.line_read();
+        Ok(Some(line))
     }
 
     /// The client went away: ask the engine to stop, unless a wrap-up STOP is already in flight.
@@ -178,7 +220,7 @@ impl<'a> Generation<'a> {
             }
             Some(Event::Done(done)) => return self.on_done(done, pipe).await,
             Some(Event::PromptProgress { .. }) if !self.first_pass => {}
-            Some(_) if self.stopped || self.wrap_pending => {}
+            Some(_) if self.draining() => {}
             Some(event) => self.on_event(event, pipe, deadline).await?,
             None => {}
         }
