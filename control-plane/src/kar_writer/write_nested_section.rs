@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn write_nested_section, fn validate_shape, fn validate_nested_slices, fn push_cstr, fn round_up, fn nested_layout.
+//! Moved out of the parent module by STRA-338: fn write_nested_section, fn validate_shape, fn validate_nested_slices,
+//! fn push_cstr, fn round_up, fn nested_layout.
 
 #[allow(unused_imports)]
 use super::*;

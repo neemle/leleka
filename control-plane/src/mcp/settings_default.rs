@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_Settings, impl std_fmt_Display, fn failed, fn response_result.
+//! Moved out of the parent module by STRA-338: impl Default_for_Settings, impl std_fmt_Display, fn failed, fn
+//! response_result.
 
 #[allow(unused_imports)]
 use super::*;

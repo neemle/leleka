@@ -44,8 +44,8 @@ pub struct Config {
     pub trusted_origins: Vec<String>,
     /// `api_monitor`: keep the last requests' prompts and answers in memory for `GET /api/requests` (off by default).
     pub api_monitor: bool,
-    /// EXPERIMENTAL `tool_call_recovery` (off by default): read a declared tool's call written in a drifted form as the call.
-    /// See `docs/api-contract.md`, "Tool-call recovery (experimental)".
+    /// EXPERIMENTAL `tool_call_recovery` (off by default): read a declared tool's call written in a drifted form as the
+    /// call. See `docs/api-contract.md`, "Tool-call recovery (experimental)".
     pub tool_call_recovery: bool,
     /// The `sampling` block: defaults for what a request leaves out.
     pub sampling: leleka_serving_policy::shared::ConfigSampling,

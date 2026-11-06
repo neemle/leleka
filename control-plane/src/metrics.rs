@@ -49,9 +49,9 @@ struct Inner {
     totals: Totals,
 }
 
-/// The last finished generations and the totals since the process started: the `requests`, `requests_kept` and `totals` of
-/// `GET /metrics`. Payload-free (counts and timings only). One per process: the worker status is `Copy`, so it holds a
-/// `&'static` handle, leaked once by [`History::leak`].
+/// The last finished generations and the totals since the process started: the `requests`, `requests_kept` and `totals`
+/// of `GET /metrics`. Payload-free (counts and timings only). One per process: the worker status is `Copy`, so it holds
+/// a `&'static` handle, leaked once by [`History::leak`].
 pub struct History {
     since: SystemTime,
     inner: Mutex<Inner>,
@@ -110,8 +110,8 @@ impl History {
         self.inner.lock().map_or(0, |inner| inner.kept.len())
     }
 
-    /// Newest first, at most `limit` (`None`: all). The members are the Python service's, with `null` where the engine did
-    /// not say (`reused`, `hit_rate`, the draft counters, the timings of a failed attempt).
+    /// Newest first, at most `limit` (`None`: all). The members are the Python service's, with `null` where the engine
+    /// did not say (`reused`, `hit_rate`, the draft counters, the timings of a failed attempt).
     pub fn requests(&self, limit: Option<usize>) -> Vec<Value> {
         let Ok(inner) = self.inner.lock() else {
             return Vec::new();
@@ -149,7 +149,8 @@ impl History {
             .map(|inner| inner.totals)
             .unwrap_or_default();
         json!({
-            "since": round(unix_seconds(self.since), 3), "requests": totals.requests, "prompt_tokens": totals.prompt_tokens,
+            "since": round(unix_seconds(self.since), 3), "requests": totals.requests,
+            "prompt_tokens": totals.prompt_tokens,
             "reused": totals.reused, "output_tokens": totals.output_tokens,
             "prompt_ms": round(totals.prompt_ms, 1), "decode_ms": round(totals.decode_ms, 1),
             "drafts_offered": totals.drafts_offered, "drafts_accepted": totals.drafts_accepted,
