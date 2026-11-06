@@ -109,18 +109,12 @@ impl QwenForward {
             let _ = slot.take();
         }
         prepare_micro_ffn_rows(
-            env.binding,
-            layer,
-            kind,
+            (env.binding, layer, kind),
             chunk,
-            attention,
-            projected,
-            bank,
-            gdn_device.as_mut(),
-            env.dense,
-            moe_cache,
-            env.native_prompt(),
-            cancelled,
+            (attention, projected),
+            (bank, gdn_device.as_mut()),
+            (env.dense, moe_cache),
+            (env.native_prompt(), cancelled),
         )
     }
 

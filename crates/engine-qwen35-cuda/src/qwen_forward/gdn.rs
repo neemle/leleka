@@ -32,7 +32,7 @@ pub(in crate::qwen_forward) mod chunk_device;
 #[path = "gdn_chunk_fused.rs"]
 mod chunk_fused;
 #[path = "gdn_chunk_producer.rs"]
-mod chunk_producer;
+pub(in crate::qwen_forward) mod chunk_producer;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_fused_t1_step.rs"]
 mod fused_t1_step;

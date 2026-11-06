@@ -11,6 +11,8 @@ use leleka_cuda_driver::Context;
 mod chunk_layer;
 #[path = "impl_qwenforward_3/chunk_setup.rs"]
 mod chunk_setup;
+#[path = "impl_qwenforward_3/host_attention.rs"]
+mod host_attention;
 #[path = "impl_qwenforward_3/window_attention.rs"]
 mod window_attention;
 #[path = "impl_qwenforward_3/window_experts.rs"]

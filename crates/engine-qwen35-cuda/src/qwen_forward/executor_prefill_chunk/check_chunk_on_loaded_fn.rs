@@ -1,12 +1,252 @@
 //! Moved out of the parent module by STRA-338: fn check_chunk_on_loaded.
+//!
+//! STRA-338 size: the check runs as a scalar baseline, the two cancellation checks and the chunk comparison.
+#![cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::executor::{PrefillStepProduct, TargetStepProduct};
+use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
+use crate::qwen_forward::mtp_decode::MtpDecoder;
+use crate::qwen_forward::session::ResetReplaySnapshot;
+
+const HOST_REMAINING: usize = 512 * 1024 * 1024;
+
+/// The fixed rows of the check: four tokens, the known next token and its successor.
+struct Ids {
+    ids: Vec<TokenId>,
+    next: TokenId,
+    follow: TokenId,
+    bounds: Dimension,
+}
+
+impl Ids {
+    fn new() -> Self {
+        let vocab = Dimension::new(248320).expect("vocabulary refused");
+        let bounds = crate::qwen_forward::contract::position_dimension();
+        let fixed = |n| TokenId::new(n, vocab).expect("fixed token refused");
+        let ids: Vec<_> = [0, 1, 0, 1].into_iter().map(fixed).collect();
+        let next = TokenId::new(0, vocab).expect("known next refused");
+        let follow = TokenId::new(1, vocab).expect("known successor refused");
+        Self { ids, next, follow, bounds }
+    }
+
+    fn position(&self, n: u64) -> Position {
+        Position::new(n, self.bounds).unwrap()
+    }
+}
+
+/// What the scalar path observed; the chunk path must reproduce it exactly.
+struct Baseline {
+    fresh: ResetReplaySnapshot,
+    logits: Box<[u32]>,
+    greedy: TokenId,
+    streams: Vec<u32>,
+    state: ResetReplaySnapshot,
+    draft: MtpChunkNumericSnapshot,
+    continued_state: ResetReplaySnapshot,
+    continued_draft: MtpChunkNumericSnapshot,
+}
+
+/// The loaded owners the check drives.
+struct Rig<'a, 'driver, 'x, 'y, 'k, 'd> {
+    binding: &'a ModelBinding,
+    session: &'a mut QwenSession<'driver>,
+    output: &'a OutputStage<'x, 'y>,
+    kar: &'a mut KarPleCache<'k>,
+    moe: &'a mut MoeWeightCache<'driver>,
+    dense: &'a DenseWeightCache<'d>,
+}
+
+impl Rig<'_, '_, '_, '_, '_, '_> {
+    fn snapshot(&self, what: &str) -> ResetReplaySnapshot {
+        self.session.test_reset_replay_snapshot(self.binding).expect(what)
+    }
+
+    fn prefill(&mut self, ids: &Ids, (token, n): (TokenId, u64), what: &str) -> PrefillStepProduct {
+        let position = ids.position(n);
+        let kar = Some(&mut *self.kar);
+        QwenForward::prefill_for_mtp_cached(
+            self.binding,
+            token,
+            position,
+            self.session,
+            self.output,
+            kar,
+            self.moe,
+            self.dense,
+        )
+        .expect(what)
+    }
+
+    fn step_final(&mut self, ids: &Ids) -> TargetStepProduct {
+        let (kar, moe) = (Some(&mut *self.kar), Some(&mut *self.moe));
+        let position = ids.position(3);
+        let (binding, output, dense) = (self.binding, self.output, Some(self.dense));
+        QwenForward::step_for_mtp_cached(binding, ids.ids[3], position, self.session, output, kar, moe, dense)
+            .expect("scalar final target refused")
+    }
+
+    fn prefill_chunk(
+        &mut self,
+        ids: &Ids,
+        draft: &mut MtpDecoder,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<Option<TargetStepProduct>> {
+        let kar = Some(&mut *self.kar);
+        let (binding, output, dense) = (self.binding, self.output, self.dense);
+        QwenForward::prefill_chunk_cached_joint(
+            binding,
+            &ids.ids,
+            None,
+            self.session,
+            draft,
+            output,
+            kar,
+            self.moe,
+            dense,
+            HOST_REMAINING,
+            cancelled,
+        )
+    }
+
+    /// The scalar known-next path over the first three rows and the final row, with its draft warm-ups.
+    fn scalar_baseline(&mut self, ids: &Ids) -> Baseline {
+        let fresh = self.snapshot("fresh snapshot refused");
+        assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
+        let mut draft = MtpDecoder::new(self.binding).expect("baseline draft refused");
+        self.output.test_reset_replay_record(true).expect("head observer refused");
+        for index in 0..3 {
+            let source = self.prefill(ids, (ids.ids[index], index as u64), "scalar known-next target refused");
+            let successor = ids.ids[index + 1];
+            draft
+                .warm_prefill(self.binding, self.session, &source, successor, self.moe)
+                .expect("scalar known-next warm refused");
+        }
+        let source = self.step_final(ids);
+        let logits = self.output.test_reset_replay_take_logits().expect("scalar head missing");
+        let greedy = source.predicted(self.session).expect("scalar source invalid");
+        let streams = source.streams(self.binding, ids.ids[3], ids.position(3), self.session);
+        let streams = streams.expect("scalar residual invalid").iter().map(|v| v.to_bits()).collect();
+        let state = self.snapshot("scalar state invalid");
+        let draft_snapshot = draft.test_chunk_snapshot();
+        let (continued_state, continued_draft) = self.scalar_continuation(ids, &mut draft, &source);
+        Baseline { fresh, logits, greedy, streams, state, draft: draft_snapshot, continued_state, continued_draft }
+    }
+
+    /// The retained edge of the final row and the continuation row, scalar.
+    fn scalar_continuation(
+        &mut self,
+        ids: &Ids,
+        draft: &mut MtpDecoder,
+        source: &TargetStepProduct,
+    ) -> (ResetReplaySnapshot, MtpChunkNumericSnapshot) {
+        let (binding, next) = (self.binding, ids.next);
+        draft.warm_retained(binding, self.session, source, next, self.moe).expect("scalar retained edge refused");
+        let continuation = self.prefill(ids, (next, 4), "scalar continuation refused");
+        draft
+            .warm_prefill(binding, self.session, &continuation, ids.follow, self.moe)
+            .expect("scalar continuation warm refused");
+        let state = self.snapshot("scalar continuation state invalid");
+        (state, draft.test_chunk_snapshot())
+    }
+
+    /// Cancelling at a late target row leaves the committed target and the draft untouched.
+    fn check_target_cancel(
+        &mut self,
+        ids: &Ids,
+        draft: &mut MtpDecoder,
+        (fresh, fresh_draft): (&ResetReplaySnapshot, &MtpChunkNumericSnapshot),
+    ) {
+        let mut callbacks = 0;
+        let aborted = self.prefill_chunk(ids, draft, || {
+            callbacks += 1;
+            callbacks == 16
+        });
+        assert!(matches!(aborted, Err(Error::Unsupported(Stage::Executor))), "late-row cancellation not refused");
+        let after_abort = self.snapshot("abort snapshot refused");
+        assert!(fresh.numeric_eq(&after_abort), "cancel changed committed target");
+        assert!(draft.test_chunk_eq(fresh_draft), "cancel changed committed draft");
+    }
+
+    /// Real phase-local cancellation: the second MTP callback occurs after
+    /// the first actual private draft warm. Group routing changes the number
+    /// of earlier target callbacks, so no global callback ordinal is guessed.
+    fn check_mtp_cancel(
+        &mut self,
+        ids: &Ids,
+        draft: &mut MtpDecoder,
+        (fresh, fresh_draft): (&ResetReplaySnapshot, &MtpChunkNumericSnapshot),
+    ) {
+        let mut mtp_callbacks = 0;
+        let mtp_aborted: Result<()> = (|| {
+            let (binding, output, dense) = (self.binding, self.output, self.dense);
+            let kar = Some(&mut *self.kar);
+            let tokens = &ids.ids;
+            let host = HOST_REMAINING;
+            let mut pending = QwenForward::prepare_prefill_chunk_cached(
+                binding,
+                tokens,
+                None,
+                self.session,
+                output,
+                kar,
+                self.moe,
+                dense,
+                host,
+                || false,
+            )?;
+            let _ready = draft.stage_prefill_chunk(binding, &mut pending, self.moe, &mut || {
+                mtp_callbacks += 1;
+                mtp_callbacks == 2
+            })?;
+            Err(Error::IdentityMismatch)
+        })();
+        assert!(
+            matches!(mtp_aborted, Err(Error::Unsupported(Stage::Executor))),
+            "actual MTP-row cancellation not refused"
+        );
+        let discarded =
+            self.output.test_reset_replay_take_logits().expect("computed canceled head observation missing");
+        assert_eq!(discarded.len(), 248320, "canceled full head extent changed");
+        drop(discarded);
+        assert!(fresh.numeric_eq(&self.snapshot("MTP abort target invalid")), "MTP cancel changed committed target");
+        assert!(draft.test_chunk_eq(fresh_draft), "MTP cancel changed committed draft");
+    }
+
+    /// The genuine chunk reproduces the scalar logits, greedy token, residual, state and draft exactly.
+    fn compare_chunk(&mut self, ids: &Ids, baseline: &Baseline, candidate: &mut MtpDecoder) {
+        let actual = self.prefill_chunk(ids, candidate, || false).expect("candidate chunk refused");
+        let actual = actual.expect("genuine final product missing");
+        let actual_logits = self.output.test_reset_replay_take_logits().expect("chunk head missing");
+        assert!(baseline.logits.as_ref() == actual_logits.as_ref(), "full248320 logit mismatch");
+        let greedy = actual.predicted(self.session).expect("chunk current origin invalid");
+        assert_eq!(baseline.greedy, greedy, "greedy mismatch");
+        let streams = actual.streams(self.binding, ids.ids[3], ids.position(3), self.session);
+        let streams = streams.expect("chunk residual invalid");
+        let same = baseline.streams.iter().zip(streams.iter()).all(|(a, b)| *a == b.to_bits());
+        assert!(same, "full10240 residual mismatch");
+        let state = self.snapshot("chunk state invalid");
+        assert!(baseline.state.numeric_eq(&state), "PLE/36GDN/12QSA state mismatch");
+        assert!(candidate.test_chunk_eq(&baseline.draft), "actual draft KV/residual mismatch");
+        let (binding, next) = (self.binding, ids.next);
+        candidate.validate_resume(binding, self.session, &actual, &[0, 1, 0, 1]).expect("chunk resume fence refused");
+        candidate.warm_retained(binding, self.session, &actual, next, self.moe).expect("chunk retained edge refused");
+    }
+
+    /// The continuation row after the chunk matches the scalar continuation.
+    fn compare_continuation(&mut self, ids: &Ids, baseline: &Baseline, candidate: &mut MtpDecoder) {
+        let continuation = self.prefill(ids, (ids.next, 4), "chunk continuation refused");
+        let warm = candidate.warm_prefill(self.binding, self.session, &continuation, ids.follow, self.moe);
+        warm.expect("chunk continuation warm refused");
+        let state = self.snapshot("chunk continuation invalid");
+        assert!(baseline.continued_state.numeric_eq(&state), "continued target mismatch");
+        assert!(candidate.test_chunk_eq(&baseline.continued_draft), "continued draft mismatch");
+    }
+}
 
 /// Root-only observer entry on the already loaded pinned operator. No model
 /// opening or second serving process; exact words/counts only, never tensors.
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(clippy::too_many_arguments)]
 pub(in crate::qwen_forward) fn check_chunk_on_loaded<'driver>(
     binding: &ModelBinding,
     session: &mut QwenSession<'driver>,
@@ -15,174 +255,17 @@ pub(in crate::qwen_forward) fn check_chunk_on_loaded<'driver>(
     moe: &mut MoeWeightCache<'driver>,
     dense: &DenseWeightCache<'_>,
 ) {
-    use super::super::super::mtp_decode::MtpDecoder;
-    let vocab = Dimension::new(248320).expect("vocabulary refused");
-    let bounds = crate::qwen_forward::contract::position_dimension();
-    let ids: Vec<_> = [0, 1, 0, 1].into_iter().map(|n| TokenId::new(n, vocab).expect("fixed token refused")).collect();
-    let next = TokenId::new(0, vocab).expect("known next refused");
-    let follow = TokenId::new(1, vocab).expect("known successor refused");
-    let fresh = session.test_reset_replay_snapshot(binding).expect("fresh snapshot refused");
-    assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
-    let mut scalar_draft = MtpDecoder::new(binding).expect("baseline draft refused");
-    output.test_reset_replay_record(true).expect("head observer refused");
-    for index in 0..3 {
-        let source = QwenForward::prefill_for_mtp_cached(
-            binding,
-            ids[index],
-            Position::new(index as u64, bounds).unwrap(),
-            session,
-            output,
-            Some(&mut *kar),
-            moe,
-            dense,
-        )
-        .expect("scalar known-next target refused");
-        scalar_draft
-            .warm_prefill(binding, session, &source, ids[index + 1], moe)
-            .expect("scalar known-next warm refused");
-    }
-    let source = QwenForward::step_for_mtp_cached(
-        binding,
-        ids[3],
-        Position::new(3, bounds).unwrap(),
-        session,
-        output,
-        Some(&mut *kar),
-        Some(&mut *moe),
-        Some(dense),
-    )
-    .expect("scalar final target refused");
-    let baseline_logits = output.test_reset_replay_take_logits().expect("scalar head missing");
-    let baseline_greedy = source.predicted(session).expect("scalar source invalid");
-    let baseline_streams: Vec<_> = source
-        .streams(binding, ids[3], Position::new(3, bounds).unwrap(), session)
-        .expect("scalar residual invalid")
-        .iter()
-        .map(|v| v.to_bits())
-        .collect();
-    let baseline_state = session.test_reset_replay_snapshot(binding).expect("scalar state invalid");
-    let baseline_draft = scalar_draft.test_chunk_snapshot();
-    scalar_draft.warm_retained(binding, session, &source, next, moe).expect("scalar retained edge refused");
-    let continuation = QwenForward::prefill_for_mtp_cached(
-        binding,
-        next,
-        Position::new(4, bounds).unwrap(),
-        session,
-        output,
-        Some(&mut *kar),
-        moe,
-        dense,
-    )
-    .expect("scalar continuation refused");
-    scalar_draft.warm_prefill(binding, session, &continuation, follow, moe).expect("scalar continuation warm refused");
-    let continued_state = session.test_reset_replay_snapshot(binding).expect("scalar continuation state invalid");
-    let continued_draft = scalar_draft.test_chunk_snapshot();
-    QwenForward::reset(session).expect("real owner reset refused");
-    let mut candidate_draft = MtpDecoder::new(binding).expect("candidate draft refused");
-    let fresh_draft = candidate_draft.test_chunk_snapshot();
-    let mut callbacks = 0;
-    let aborted = QwenForward::prefill_chunk_cached_joint(
-        binding,
-        &ids,
-        None,
-        session,
-        &mut candidate_draft,
-        output,
-        Some(&mut *kar),
-        moe,
-        dense,
-        512 * 1024 * 1024,
-        || {
-            callbacks += 1;
-            callbacks == 16
-        },
-    );
-    assert!(matches!(aborted, Err(Error::Unsupported(Stage::Executor))), "late-row cancellation not refused");
-    let after_abort = session.test_reset_replay_snapshot(binding).expect("abort snapshot refused");
-    assert!(fresh.numeric_eq(&after_abort), "cancel changed committed target");
-    assert!(candidate_draft.test_chunk_eq(&fresh_draft), "cancel changed committed draft");
-    // Real phase-local cancellation: the second MTP callback occurs after
-    // the first actual private draft warm. Group routing changes the number
-    // of earlier target callbacks, so no global callback ordinal is guessed.
-    let mut mtp_callbacks = 0;
-    let mtp_aborted: Result<()> = (|| {
-        let mut pending = QwenForward::prepare_prefill_chunk_cached(
-            binding,
-            &ids,
-            None,
-            session,
-            output,
-            Some(&mut *kar),
-            moe,
-            dense,
-            512 * 1024 * 1024,
-            || false,
-        )?;
-        let _ready = candidate_draft.stage_prefill_chunk(binding, &mut pending, moe, &mut || {
-            mtp_callbacks += 1;
-            mtp_callbacks == 2
-        })?;
-        Err(Error::IdentityMismatch)
-    })();
-    assert!(matches!(mtp_aborted, Err(Error::Unsupported(Stage::Executor))), "actual MTP-row cancellation not refused");
-    let discarded = output.test_reset_replay_take_logits().expect("computed canceled head observation missing");
-    assert_eq!(discarded.len(), 248320, "canceled full head extent changed");
-    drop(discarded);
-    assert!(
-        fresh.numeric_eq(&session.test_reset_replay_snapshot(binding).expect("MTP abort target invalid")),
-        "MTP cancel changed committed target"
-    );
-    assert!(candidate_draft.test_chunk_eq(&fresh_draft), "MTP cancel changed committed draft");
-    let actual = QwenForward::prefill_chunk_cached_joint(
-        binding,
-        &ids,
-        None,
-        session,
-        &mut candidate_draft,
-        output,
-        Some(&mut *kar),
-        moe,
-        dense,
-        512 * 1024 * 1024,
-        || false,
-    )
-    .expect("candidate chunk refused")
-    .expect("genuine final product missing");
-    let actual_logits = output.test_reset_replay_take_logits().expect("chunk head missing");
-    assert!(baseline_logits.as_ref() == actual_logits.as_ref(), "full248320 logit mismatch");
-    assert_eq!(baseline_greedy, actual.predicted(session).expect("chunk current origin invalid"), "greedy mismatch");
-    let actual_streams =
-        actual.streams(binding, ids[3], Position::new(3, bounds).unwrap(), session).expect("chunk residual invalid");
-    assert!(
-        baseline_streams.iter().zip(actual_streams.iter()).all(|(a, b)| *a == b.to_bits()),
-        "full10240 residual mismatch"
-    );
-    assert!(
-        baseline_state.numeric_eq(&session.test_reset_replay_snapshot(binding).expect("chunk state invalid")),
-        "PLE/36GDN/12QSA state mismatch"
-    );
-    assert!(candidate_draft.test_chunk_eq(&baseline_draft), "actual draft KV/residual mismatch");
-    candidate_draft.validate_resume(binding, session, &actual, &[0, 1, 0, 1]).expect("chunk resume fence refused");
-    candidate_draft.warm_retained(binding, session, &actual, next, moe).expect("chunk retained edge refused");
-    let continuation = QwenForward::prefill_for_mtp_cached(
-        binding,
-        next,
-        Position::new(4, bounds).unwrap(),
-        session,
-        output,
-        Some(&mut *kar),
-        moe,
-        dense,
-    )
-    .expect("chunk continuation refused");
-    candidate_draft
-        .warm_prefill(binding, session, &continuation, follow, moe)
-        .expect("chunk continuation warm refused");
-    assert!(
-        continued_state.numeric_eq(&session.test_reset_replay_snapshot(binding).expect("chunk continuation invalid")),
-        "continued target mismatch"
-    );
-    assert!(candidate_draft.test_chunk_eq(&continued_draft), "continued draft mismatch");
+    let ids = Ids::new();
+    let mut rig = Rig { binding, session, output, kar, moe, dense };
+    let baseline = rig.scalar_baseline(&ids);
+    QwenForward::reset(rig.session).expect("real owner reset refused");
+    let mut candidate = MtpDecoder::new(binding).expect("candidate draft refused");
+    let fresh_draft = candidate.test_chunk_snapshot();
+    let fresh = (&baseline.fresh, &fresh_draft);
+    rig.check_target_cancel(&ids, &mut candidate, fresh);
+    rig.check_mtp_cancel(&ids, &mut candidate, fresh);
+    rig.compare_chunk(&ids, &baseline, &mut candidate);
+    rig.compare_continuation(&ids, &baseline, &mut candidate);
     output.test_reset_replay_record(false).expect("head observer did not drain");
     eprintln!(
         "chunk numerical PASS rows=4 layers=48 PLE=1 GDN=36 QSA=12 residual_words=10240 logit_words=248320 draft_exact=true continued_exact=true cancelled_prefix_unchanged=true canceled_actual_mtp_warm=true actual_q6_attention_columns=true actual_ffn_gr_batch=true other_math_scalar=true"
