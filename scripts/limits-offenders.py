@@ -13,11 +13,16 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from limits import files, policy  # noqa: E402
 
 
+def over_any(fn):
+    return fn.fn_lines > 30 or fn.complexity > 10 or fn.nesting > 4 or fn.width > 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prefixes", nargs="+")
     parser.add_argument("--top", type=int, default=0)
     parser.add_argument("--min-lines", type=int, default=31)
+    parser.add_argument("--over", action="store_true", help="every function over ANY limit (lines, complexity, nesting, width)")
     args = parser.parse_args(argv)
     root = pathlib.Path(__file__).resolve().parent.parent
     pol = policy.load(root)
@@ -28,7 +33,8 @@ def main(argv):
             if "/target/" in rel or policy.is_test_path(rel):
                 continue
             fns, _ = files.scan_file(root, pol, rel)
-            rows += [(fn, rel) for fn in fns if not fn.test and fn.fn_lines >= args.min_lines]
+            keep = over_any if args.over else (lambda fn: fn.fn_lines >= args.min_lines)
+            rows += [(fn, rel) for fn in fns if not fn.test and keep(fn)]
     rows.sort(key=lambda row: -row[0].fn_lines)
     for fn, rel in rows[: args.top or None]:
         print(f"{fn.fn_lines:5} {fn.complexity:4} {fn.nesting:3} {fn.width:4}  {rel}:{fn.start}  {fn.key}")
