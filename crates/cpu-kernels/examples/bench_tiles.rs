@@ -73,8 +73,7 @@ fn tiled(vnni: bool, tr: usize, ta: usize) -> Variant<'static> {
         let mut sum = 0f32;
         let na = acts.ys.len();
         let rb = BLOCKS_PER_ROW * MXFP4;
-        let mut out = vec![0f32; tr * ta];
-        let mut r = lo;
+        let (mut out, mut r) = (vec![0f32; tr * ta], lo);
         while r < hi {
             let nr = tr.min(hi - r);
             let rows: Vec<&[u8]> = (0..nr)
@@ -100,21 +99,17 @@ fn tiled(vnni: bool, tr: usize, ta: usize) -> Variant<'static> {
     })
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let mib: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(768);
-    let repeats: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(9);
-    let n_acts: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
-    let row_bytes = BLOCKS_PER_ROW * MXFP4;
-    let rows = (mib << 20) / row_bytes;
-
+fn xorshift_source() -> impl FnMut() -> u32 {
     let mut state = 0x1234_5678_9ABC_DEF0u64;
-    let mut next = move || {
+    move || {
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
         (state >> 33) as u32
-    };
+    }
+}
+
+fn build_weights(rows: usize, row_bytes: usize, next: &mut impl FnMut() -> u32) -> Vec<u8> {
     let mut weights = vec![0u8; rows * row_bytes];
     for block in weights.as_chunks_mut::<MXFP4>().0.iter_mut() {
         block[0] = 112 + (next() % 16) as u8;
@@ -122,6 +117,10 @@ fn main() {
             *b = next() as u8;
         }
     }
+    weights
+}
+
+fn build_acts(n_acts: usize, next: &mut impl FnMut() -> u32) -> Acts {
     let ys: Vec<Vec<f32>> = (0..n_acts)
         .map(|_| vec![0.0625f32; BLOCKS_PER_ROW])
         .collect();
@@ -137,9 +136,10 @@ fn main() {
         .zip(&yq)
         .map(|(s, q)| sys::PreparedAct::new(s.clone(), q.clone()).unwrap())
         .collect();
-    let acts = Acts { ys, yq, prepared };
+    Acts { ys, yq, prepared }
+}
 
-    let vnni = sys::avxvnni_available();
+fn build_variants<'a>(vnni: bool, n_acts: usize) -> Vec<(String, Variant<'a>)> {
     let mut variants: Vec<(String, Variant)> = vec![(
         format!(
             "one-row q8r4, {} loop over acts",
@@ -166,52 +166,82 @@ fn main() {
         }
         variants.push((format!("tile {tr}x{ta}"), tiled(vnni, tr, ta)));
     }
+    variants
+}
+
+/// The weight GB/s of one timed run of `kernel` over `threads` threads.
+fn time_variant(kernel: &Variant, weights: &[u8], acts: &Acts, rows: usize, threads: usize) -> f64 {
+    let start = Instant::now();
+    std::thread::scope(|s| {
+        let per = rows.div_ceil(threads);
+        for t in 0..threads {
+            let (w, a) = (weights, acts);
+            s.spawn(move || {
+                let (lo, hi) = (t * per, ((t + 1) * per).min(rows));
+                std::hint::black_box(kernel(w, lo, hi, a));
+            });
+        }
+    });
+    // weight GB/s read, and block-dot rate (rows x activations x blocks)
+    weights.len() as f64 / start.elapsed().as_secs_f64() / 1e9
+}
+
+fn print_variant_row(name: &str, own: &[f64], first: &[f64]) {
+    let mut s = own.to_vec();
+    s.sort_by(|a, b| a.total_cmp(b));
+    let mut ratios: Vec<f64> = own.iter().zip(first).map(|(a, b)| a / b).collect();
+    ratios.sort_by(|a, b| a.total_cmp(b));
+    println!(
+        "{:<36} {:>7.1} GB/s   ratio {:>6.3} [{:.3} .. {:.3}]",
+        name,
+        s[s.len() / 2],
+        ratios[ratios.len() / 2],
+        ratios[0],
+        ratios[ratios.len() - 1]
+    );
+}
+
+/// Interleaved samples of every variant, in a rotating order.
+fn collect_samples(
+    variants: &[(String, Variant)],
+    (weights, acts): (&[u8], &Acts),
+    rows: usize,
+    (threads, repeats): (usize, usize),
+) -> Vec<Vec<f64>> {
+    let mut samples: Vec<Vec<f64>> = vec![Vec::new(); variants.len()];
+    for rep in 0..repeats {
+        for k in 0..variants.len() {
+            let idx = (k + rep) % variants.len();
+            samples[idx].push(time_variant(&variants[idx].1, weights, acts, rows, threads));
+        }
+    }
+    samples
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mib: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(768);
+    let repeats: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(9);
+    let n_acts: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let row_bytes = BLOCKS_PER_ROW * MXFP4;
+    let rows = (mib << 20) / row_bytes;
+
+    let mut next = xorshift_source();
+    let weights = build_weights(rows, row_bytes, &mut next);
+    let acts = build_acts(n_acts, &mut next);
+    let variants = build_variants(sys::avxvnni_available(), n_acts);
 
     println!(
         "buffer {} MiB = {rows} rows, {n_acts} activation(s); {repeats} interleaved repeats; ratios are paired against the first variant",
         weights.len() >> 20
     );
     for threads in [1usize, 10] {
-        let mut samples: Vec<Vec<f64>> = vec![Vec::new(); variants.len()];
-        for rep in 0..repeats {
-            for k in 0..variants.len() {
-                let idx = (k + rep) % variants.len();
-                let kernel = &variants[idx].1;
-                let start = Instant::now();
-                std::thread::scope(|s| {
-                    let per = rows.div_ceil(threads);
-                    for t in 0..threads {
-                        let (w, a) = (&weights, &acts);
-                        s.spawn(move || {
-                            let (lo, hi) = (t * per, ((t + 1) * per).min(rows));
-                            std::hint::black_box(kernel(w, lo, hi, a));
-                        });
-                    }
-                });
-                // weight GB/s read, and block-dot rate (rows x activations x blocks)
-                samples[idx].push(weights.len() as f64 / start.elapsed().as_secs_f64() / 1e9);
-            }
-        }
+        let samples = collect_samples(&variants, (&weights, &acts), rows, (threads, repeats));
         println!(
             "-- {threads} thread(s); weight GB/s (each byte used against {n_acts} activation(s))"
         );
         for (i, (name, _)) in variants.iter().enumerate() {
-            let mut s = samples[i].clone();
-            s.sort_by(|a, b| a.total_cmp(b));
-            let mut ratios: Vec<f64> = samples[i]
-                .iter()
-                .zip(&samples[0])
-                .map(|(a, b)| a / b)
-                .collect();
-            ratios.sort_by(|a, b| a.total_cmp(b));
-            println!(
-                "{:<36} {:>7.1} GB/s   ratio {:>6.3} [{:.3} .. {:.3}]",
-                name,
-                s[s.len() / 2],
-                ratios[ratios.len() / 2],
-                ratios[0],
-                ratios[ratios.len() - 1]
-            );
+            print_variant_row(name, &samples[i], &samples[0]);
         }
     }
 }
