@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn legacy_level, fn parse_line, fn render_entry, fn generations, fn sources_in, fn for_each_line ....
+//! Parsing and rendering one log line, the rotated generations and the entry filter.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn legacy_level(raw: &str) -> Level {

@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn status, fn reconfigure, fn down, fn find_repo.
+//! The Windows front's `status`, `reconfigure` and `down`.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) async fn status(args: &[String]) -> i32 {

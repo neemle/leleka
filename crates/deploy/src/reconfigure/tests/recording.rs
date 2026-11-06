@@ -1,6 +1,5 @@
 //! Recording the settings, the request and answer files, persisting the config and the effective summary.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn split_reconfigure, fn split_flags, fn logs_command, fn report_command, fn tests_options, fn reconfigure_command.
+//! The `logs`, `report` and `reconfigure` commands and the splitting of their flags.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The settings flags of a `reconfigure` command line: returns the other arguments (they locate the service) and the JSON

@@ -1,6 +1,5 @@
 //! Flags of every command: both forms, mistakes, defaults, presets and platform rules.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

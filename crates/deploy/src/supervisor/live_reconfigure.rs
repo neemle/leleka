@@ -1,6 +1,5 @@
 //! Applying a reconfigure request to the running service (budget changes restart only the engine).
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Supervisor {

@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Gpu, impl Facts, fn parse_nvidia_smi, fn parse_compute_capability, fn sm_from_name, fn parse_meminfo ....
+//! Parsers of what the host tools print (nvidia-smi, meminfo, mounts, loader) and the Gpu and Facts accessors.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Gpu {

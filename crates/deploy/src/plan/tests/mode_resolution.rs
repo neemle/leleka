@@ -1,6 +1,5 @@
 //! Run mode resolution.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

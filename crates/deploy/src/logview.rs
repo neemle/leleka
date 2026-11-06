@@ -85,63 +85,13 @@ pub struct ReportInputs {
 #[cfg(test)]
 mod tests;
 
-mod legacy_level_fn;
-#[allow(unused_imports)]
-pub use legacy_level_fn::for_each_line;
-#[allow(unused_imports)]
-pub use legacy_level_fn::generations;
-#[allow(unused_imports)]
-use legacy_level_fn::legacy_level;
-#[allow(unused_imports)]
-pub use legacy_level_fn::parse_line;
-#[allow(unused_imports)]
-pub use legacy_level_fn::render_entry;
-#[allow(unused_imports)]
-pub use legacy_level_fn::sources_in;
-mod collect_fn;
-#[allow(unused_imports)]
-pub use collect_fn::collect;
-#[allow(unused_imports)]
-pub use collect_fn::join_requests;
-#[allow(unused_imports)]
-use collect_fn::merge_fields;
-#[allow(unused_imports)]
-use collect_fn::number_list;
-#[allow(unused_imports)]
-pub use collect_fn::parse_since;
-#[allow(unused_imports)]
-use collect_fn::percentile;
-#[allow(unused_imports)]
-pub use collect_fn::recent_requests;
-#[allow(unused_imports)]
-pub use collect_fn::recent_requests_line;
-#[allow(unused_imports)]
-pub use collect_fn::summarize;
-mod filter_from_fn;
-#[allow(unused_imports)]
-pub use filter_from_fn::build_report;
-#[allow(unused_imports)]
-pub use filter_from_fn::filter_from;
-#[allow(unused_imports)]
-use filter_from_fn::follow;
-#[allow(unused_imports)]
-use filter_from_fn::print_entries;
-#[allow(unused_imports)]
-pub use filter_from_fn::run_logs;
-#[allow(unused_imports)]
-pub use filter_from_fn::sanitize;
-mod host_facts_fn;
-#[allow(unused_imports)]
-pub use host_facts_fn::gather_report;
-#[allow(unused_imports)]
-use host_facts_fn::host_facts;
-#[allow(unused_imports)]
-use host_facts_fn::install_summary;
-#[allow(unused_imports)]
-use host_facts_fn::register_local_secrets;
-#[allow(unused_imports)]
-pub use host_facts_fn::run_report;
-#[allow(unused_imports)]
-use host_facts_fn::service_summary;
-#[allow(unused_imports)]
-use host_facts_fn::write_report;
+mod collection;
+mod entries;
+mod logs_command;
+mod report;
+pub use collection::{
+    collect, join_requests, parse_since, recent_requests, recent_requests_line, summarize,
+};
+pub use entries::{for_each_line, generations, parse_line, render_entry, sources_in};
+pub use logs_command::{build_report, filter_from, run_logs, sanitize};
+pub use report::{gather_report, run_report};

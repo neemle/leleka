@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn tier_report_with, fn start_environment.
+//! The expert-tier report and the engine's start environment.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// [`tier_report`] with the file's state supplied by the caller (`shown` is the path to print; `state` is only called when needed).

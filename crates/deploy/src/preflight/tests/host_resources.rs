@@ -1,6 +1,5 @@
 //! Memory, disk, ports, WSL and systemd checks.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

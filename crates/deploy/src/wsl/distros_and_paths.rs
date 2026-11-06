@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn decode_console_text, fn parse_distro_list, fn pick_distro, fn to_wsl_path, fn is_drvfs, fn linux_to_unc ....
+//! WSL console text, the distribution list and the translation of paths and arguments.
 
-#[allow(unused_imports)]
 use super::*;
 
 // ---------------------------------------------------------------------------------------------------------------

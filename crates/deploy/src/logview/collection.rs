@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn collect, fn merge_fields, fn join_requests, fn recent_requests, fn percentile, fn number_list ....
+//! Collecting, joining and summarizing the log entries and request records.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The entries of the log directory that pass `filter`, oldest first, at most `filter.tail` (the newest ones).

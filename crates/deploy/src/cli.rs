@@ -271,37 +271,12 @@ const RECONFIGURE_FLAGS: &[(&str, &str)] = &[
 #[cfg(test)]
 mod tests;
 
-mod impl_reconfigureargs;
-#[allow(unused_imports)]
-use impl_reconfigureargs::api_bind;
-#[allow(unused_imports)]
-use impl_reconfigureargs::is_absolute;
-#[allow(unused_imports)]
-use impl_reconfigureargs::number;
-#[allow(unused_imports)]
-use impl_reconfigureargs::parse_flags;
-#[allow(unused_imports)]
-use impl_reconfigureargs::port;
-#[allow(unused_imports)]
-use impl_reconfigureargs::ranged;
-#[allow(unused_imports)]
-use impl_reconfigureargs::text;
-#[allow(unused_imports)]
-use impl_reconfigureargs::up_options;
-mod split_reconfigure_fn;
-#[allow(unused_imports)]
-use split_reconfigure_fn::logs_command;
-#[allow(unused_imports)]
-use split_reconfigure_fn::reconfigure_command;
-#[allow(unused_imports)]
-use split_reconfigure_fn::report_command;
-#[allow(unused_imports)]
-use split_reconfigure_fn::split_flags;
-#[allow(unused_imports)]
-pub use split_reconfigure_fn::split_reconfigure;
+mod dispatch;
+mod flag_parsing;
+mod subcommands;
+pub use dispatch::parse;
+use flag_parsing::{number, parse_flags, ranged, text, up_options};
+pub use subcommands::split_reconfigure;
 #[cfg(test)]
-#[allow(unused_imports)]
-pub(crate) use split_reconfigure_fn::tests_options;
-mod parse_fn;
-#[allow(unused_imports)]
-pub use parse_fn::parse;
+pub(crate) use subcommands::tests_options;
+use subcommands::{logs_command, reconfigure_command, report_command};

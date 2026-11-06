@@ -101,39 +101,11 @@ pub struct Planned {
 #[cfg(test)]
 mod tests;
 
-mod impl_request;
-#[allow(unused_imports)]
-pub use impl_request::apply_settings;
-#[allow(unused_imports)]
-pub use impl_request::effective;
-#[allow(unused_imports)]
-use impl_request::enable_prefix_cache;
-#[allow(unused_imports)]
-use impl_request::gpu_of;
-#[allow(unused_imports)]
-pub use impl_request::optimistic;
-#[allow(unused_imports)]
-use impl_request::setting_view;
-#[allow(unused_imports)]
-use impl_request::whole;
-mod plan_fn;
-#[allow(unused_imports)]
-pub use plan_fn::new_request_id;
-#[allow(unused_imports)]
-pub use plan_fn::persist;
-#[allow(unused_imports)]
-pub use plan_fn::persist_offline;
-#[allow(unused_imports)]
-pub use plan_fn::plan;
-#[allow(unused_imports)]
-pub use plan_fn::read_outcome;
-#[allow(unused_imports)]
-pub use plan_fn::record_settings;
-#[allow(unused_imports)]
-pub use plan_fn::take_request;
-#[allow(unused_imports)]
-use plan_fn::write_json;
-#[allow(unused_imports)]
-pub use plan_fn::write_outcome;
-#[allow(unused_imports)]
-pub use plan_fn::write_request;
+mod plan_and_persist;
+mod settings;
+pub use plan_and_persist::{
+    new_request_id, persist, persist_offline, plan, read_outcome, record_settings, take_request,
+    write_outcome, write_request,
+};
+use settings::gpu_of;
+pub use settings::{apply_settings, effective, optimistic};

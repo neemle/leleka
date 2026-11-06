@@ -1,6 +1,5 @@
 //! Stop requests (SIGTERM/SIGINT, Ctrl-C, a stop file) and the interrupt sent to a child.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn spawn_signal_task(stop: watch::Sender<bool>, run_dir: PathBuf) {

@@ -1,6 +1,5 @@
 //! Presets, the prompt chunk and the worker count that a host and a preset allow.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

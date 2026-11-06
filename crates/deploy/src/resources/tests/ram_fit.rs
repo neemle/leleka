@@ -1,6 +1,5 @@
 //! How the archive form is charged to the RAM footprint and what a small or low-RAM host falls back to.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

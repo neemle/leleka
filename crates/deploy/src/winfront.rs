@@ -32,43 +32,12 @@ struct Session {
 #[cfg(test)]
 mod tests;
 
-mod split_route_fn;
-#[allow(unused_imports)]
-pub use split_route_fn::dispatch;
-#[allow(unused_imports)]
-use split_route_fn::local_app_data;
-#[allow(unused_imports)]
-use split_route_fn::native_prepared;
-#[allow(unused_imports)]
-use split_route_fn::native_service_alive;
-#[allow(unused_imports)]
-use split_route_fn::note;
-#[allow(unused_imports)]
-use split_route_fn::open_session;
-#[allow(unused_imports)]
-use split_route_fn::service_wsl;
-#[allow(unused_imports)]
-pub use split_route_fn::split_route;
-mod impl_session;
-#[allow(unused_imports)]
-use impl_session::announce_when_ready;
-#[allow(unused_imports)]
-use impl_session::forward;
-#[allow(unused_imports)]
-use impl_session::print_windows_summary;
-#[allow(unused_imports)]
-use impl_session::wsl_route;
-#[allow(unused_imports)]
-use impl_session::wslconfig_note;
-mod status_fn;
-#[allow(unused_imports)]
-use status_fn::down;
-#[allow(unused_imports)]
-use status_fn::find_repo;
-#[allow(unused_imports)]
-use status_fn::reconfigure;
-#[allow(unused_imports)]
-use status_fn::status;
-mod doctor_fn;
-#[allow(unused_imports)]
-use doctor_fn::doctor;
+mod commands;
+mod doctor_command;
+mod routing;
+mod session;
+use commands::{down, find_repo, reconfigure, status};
+use doctor_command::doctor;
+pub use routing::{dispatch, split_route};
+use routing::{local_app_data, note, open_session};
+use session::{forward, wsl_route};

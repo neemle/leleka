@@ -1,8 +1,5 @@
 //! Sealing on a host without memfd: every operation answers that sealed archives require Linux.
 
-#[allow(unused_imports)]
-use super::*;
-
 #[cfg(not(target_os = "linux"))]
 pub fn seal_file(
     _path: &std::path::Path,

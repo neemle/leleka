@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn prepare, fn replan, fn config_of.
+//! Preparing and re-planning the steps of `up`.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {

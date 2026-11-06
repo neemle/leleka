@@ -1,6 +1,5 @@
 //! Parsers of what `leleka-cli` and the gateway print (runtime status, operation records, log tails, token rule).
 
-#[allow(unused_imports)]
 use super::*;
 
 /// `model_ready` of the runtime `id` in `leleka-cli status` output; `connected` is the second value.

@@ -1,6 +1,5 @@
 //! Sizing the resource plan from the host facts and applying a preset to a profile.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The largest prompt chunk an expert cache of this GPU budget can lend to the prompt path (measured on the 3080 laptop with the pinned Qwen3.8

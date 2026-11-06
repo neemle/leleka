@@ -1,6 +1,5 @@
 //! Starting the engine, loading the model through `leleka-cli` and recovering a dead engine.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Supervisor {

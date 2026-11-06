@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn host_facts, fn install_summary, fn service_summary, fn register_local_secrets, fn gather_report, fn run_report ....
+//! `leleka report`: host facts, install and service summaries and the report file.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn host_facts() -> Value {

@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn fetch_and_verify_model, fn ensure_kar, fn import_mtp_pack, fn find_pack_root, fn copy_dir, fn extract_tokenizer ....
+//! The model assets: shards, KAR archive, MTP pack, tokenizer and configs.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {

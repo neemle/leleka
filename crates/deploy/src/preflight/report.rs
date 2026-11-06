@@ -1,6 +1,5 @@
 //! The preflight report: its text rendering and the constructors of a check.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Report {

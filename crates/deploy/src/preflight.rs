@@ -93,5 +93,4 @@ mod service_host;
 mod wsl_filesystem;
 
 pub use evaluation::evaluate;
-#[allow(unused_imports)]
 use report::{check, gib, pass};

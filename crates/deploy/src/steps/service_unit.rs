@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn ensure_service_user, fn chown_tree, fn hand_over_to_service_user, fn systemctl, fn systemctl_query, fn install_unit ....
+//! The service user, the systemd unit, the start and the readiness wait.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[cfg(unix)]

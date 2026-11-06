@@ -1,6 +1,5 @@
 //! The process entry: environment, version text, root check and the command dispatch of `main`.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub fn env_var(name: &str) -> Option<String> {

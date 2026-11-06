@@ -1,6 +1,5 @@
 //! The status document, its phases and the health notes of the running supervisor.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Supervisor {

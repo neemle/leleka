@@ -1,6 +1,5 @@
 //! The JSON documents the service writes for the daemon and the gateway.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl RunConfig {

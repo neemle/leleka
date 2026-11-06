@@ -1,6 +1,5 @@
 //! Read the host state (installed files, service, expert profile) into the planning context.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn current_bin_dir() -> PathBuf {

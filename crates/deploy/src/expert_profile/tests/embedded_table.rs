@@ -1,6 +1,5 @@
 //! The pinned numbers and the table embedded in the binary: installed offline before any download.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

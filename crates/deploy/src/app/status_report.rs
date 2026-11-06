@@ -1,6 +1,5 @@
 //! `leleka status`: the installed scope, the supervisor document and its human rendering.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Which systemd unit of this deployment exists (system first), judged by the unit file.

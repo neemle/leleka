@@ -1,6 +1,5 @@
 //! The state of one plan step and the constructor of a step.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl StepState {

@@ -1,6 +1,5 @@
 //! The `leleka-cli` double: typed load, verify and shard fetch answers.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn cli(fake: &Path, args: &[String]) {

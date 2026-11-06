@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn doctor.
+//! `leleka doctor` on Windows.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// `leleka doctor [--assets DIR]`: everything this machine tells about the two routes, then what is missing and the one command

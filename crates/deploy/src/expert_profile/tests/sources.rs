@@ -1,6 +1,5 @@
 //! Downloads, local files and wrong files: verified, installed or refused, never deleted.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

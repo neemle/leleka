@@ -1,6 +1,5 @@
 //! The text of a plan for `--dry-run` and `preflight`.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// A human rendering of the plan, with the engine command the service will run.

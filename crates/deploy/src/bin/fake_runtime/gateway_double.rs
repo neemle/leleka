@@ -1,6 +1,5 @@
 //! The gateway and API doubles: the strata process and its HTTP readiness answers.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn strata(fake: &Path, args: &[String]) {

@@ -1,6 +1,5 @@
 //! A running supervisor with the fake runtime programs and an inherited sealed archive, and the request/answer helpers.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn request(

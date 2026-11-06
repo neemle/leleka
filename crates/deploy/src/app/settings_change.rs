@@ -1,6 +1,5 @@
 //! `leleka reconfigure`: ask the supervisor, persist the settings or restart, and render the effective values.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// `leleka reconfigure`.

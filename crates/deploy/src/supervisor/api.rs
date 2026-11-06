@@ -1,6 +1,5 @@
 //! The public API process: readiness wait, answers to the operator and restart.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Supervisor {

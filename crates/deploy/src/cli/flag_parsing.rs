@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ReconfigureArgs, fn parse_flags, fn number, fn api_bind, fn ranged, fn text ....
+//! Flag parsing shared by the commands: values, ranges, ports and the `up` options.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl ReconfigureArgs {

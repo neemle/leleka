@@ -161,15 +161,7 @@ impl ResourcePlan {
 mod tests;
 
 mod sizing;
-#[allow(unused_imports)]
-pub use sizing::apply;
-#[allow(unused_imports)]
-pub use sizing::compute;
-#[allow(unused_imports)]
-pub use sizing::prefill_capacity_for_budget;
-#[allow(unused_imports)]
-pub use sizing::with_resident_archive;
-#[allow(unused_imports)]
-pub use sizing::with_resident_bytes;
-#[allow(unused_imports)]
-pub use sizing::workstation_ram_target;
+pub use sizing::{
+    apply, compute, prefill_capacity_for_budget, with_resident_archive, with_resident_bytes,
+    workstation_ram_target,
+};

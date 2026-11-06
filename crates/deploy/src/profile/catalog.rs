@@ -1,6 +1,5 @@
 //! The built-in profiles, loading a profile file and picking the profile that fits a GPU.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Profile {

@@ -1,6 +1,5 @@
 //! Runtime settings become profile fields within the engine's ranges; invalid and unsafe values change nothing.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

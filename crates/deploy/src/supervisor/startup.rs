@@ -1,6 +1,5 @@
 //! Entry of `leleka run`: build the supervisor, seal the archive and run until a stop request.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub async fn run(options: Options) -> i32 {

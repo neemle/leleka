@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Session, fn wsl_route, fn wslconfig_note, fn forward, fn print_windows_summary, fn announce_when_ready.
+//! A session with the WSL bridge: routing a command, forwarding it and announcing readiness.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Session {

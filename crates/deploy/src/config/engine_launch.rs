@@ -1,6 +1,5 @@
 //! What the engine process is started with: arguments, verify arguments, archive argument, MTP profile and environment.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl RunConfig {

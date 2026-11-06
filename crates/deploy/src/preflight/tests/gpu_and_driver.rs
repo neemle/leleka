@@ -1,6 +1,5 @@
 //! The GPU, driver, binaries and CUDA library checks of a healthy and an unhealthy server.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

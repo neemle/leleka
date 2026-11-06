@@ -89,20 +89,9 @@ fn daemon(args: &[String]) {
     }
 }
 
-mod engine_double;
-#[allow(unused_imports)]
-use engine_double::alive;
-#[allow(unused_imports)]
-use engine_double::engine;
 mod cli_double;
-#[allow(unused_imports)]
-use cli_double::cli;
-#[allow(unused_imports)]
-use cli_double::fetch_shards;
+mod engine_double;
 mod gateway_double;
-#[allow(unused_imports)]
-use gateway_double::api;
-#[allow(unused_imports)]
-use gateway_double::respond;
-#[allow(unused_imports)]
+use cli_double::{cli, fetch_shards};
+use engine_double::{alive, engine};
 use gateway_double::strata;

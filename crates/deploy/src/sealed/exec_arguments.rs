@@ -1,6 +1,5 @@
 //! The portable parts of `leleka seal-exec`: the sparse serve extents, the argument parser and the descriptor substitution.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The page-aligned ranges of the archive file at `kar` that the serve path reads, from its header and directory (about a megabyte of

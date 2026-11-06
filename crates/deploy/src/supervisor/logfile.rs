@@ -1,6 +1,5 @@
 //! The supervisor's own log file: UTC time stamps, rotation and private (mode 0600) appends.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Seconds since the epoch.

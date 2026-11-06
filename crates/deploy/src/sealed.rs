@@ -28,7 +28,6 @@ mod linux;
 mod tests;
 
 mod exec_arguments;
-#[allow(unused_imports)]
 pub use exec_arguments::{archive_serve_extents, parse_seal_exec, substitute};
 
 #[cfg(not(target_os = "linux"))]

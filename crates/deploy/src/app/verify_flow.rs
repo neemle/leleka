@@ -1,6 +1,5 @@
 //! `leleka verify`: the quick offline check and the full verification against a running engine.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// `leleka verify`: full hashing of both shards and the archive, in parallel, against the pinned digests; renews the

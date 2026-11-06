@@ -1,6 +1,5 @@
 //! The sparse memfd form of the server profile: its pin, its RAM floor and what is serialized.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

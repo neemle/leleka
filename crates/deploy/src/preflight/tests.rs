@@ -80,5 +80,3 @@ fn level_of(report: &Report, id: &str) -> Level {
 mod gpu_and_driver;
 mod host_resources;
 mod windows_host;
-#[allow(unused_imports)]
-use windows_host::windows_laptop;

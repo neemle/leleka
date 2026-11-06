@@ -1,6 +1,5 @@
 //! The expert-profile step: its place in the plan, its states and the digest that decides a download.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

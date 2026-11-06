@@ -1,6 +1,5 @@
 //! Which steps a fresh, finished, blocked or re-verified deployment plans, and with what command.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

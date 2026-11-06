@@ -1,6 +1,5 @@
 //! The memory budget of a profile: validation, engine arguments, environment and the prefix-cache cap.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl MemoryBudget {

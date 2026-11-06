@@ -98,41 +98,16 @@ mod linux;
 #[cfg(test)]
 mod tests;
 
-mod impl_gpu;
-#[allow(unused_imports)]
-pub use impl_gpu::find_in_dirs;
-#[allow(unused_imports)]
-pub use impl_gpu::find_library;
-#[allow(unused_imports)]
-pub use impl_gpu::fs_type_for;
-#[allow(unused_imports)]
-pub use impl_gpu::is_slow_foreign_fs;
-#[allow(unused_imports)]
-pub use impl_gpu::is_wsl;
+mod parsers;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
-use impl_gpu::lab_holder_running;
-#[cfg(not(target_os = "linux"))]
-#[allow(unused_imports)]
-use impl_gpu::lab_holder_running;
-#[allow(unused_imports)]
-pub use impl_gpu::parse_cgroup_max;
-#[allow(unused_imports)]
-pub use impl_gpu::parse_compute_capability;
-#[allow(unused_imports)]
-pub use impl_gpu::parse_env_file;
-#[allow(unused_imports)]
-pub use impl_gpu::parse_meminfo;
-#[allow(unused_imports)]
-pub use impl_gpu::parse_nvidia_smi;
+use parsers::lab_holder_running;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports)]
-pub use impl_gpu::probe;
+pub use parsers::probe;
 #[cfg(windows)]
-#[allow(unused_imports)]
-pub use impl_gpu::probe;
+pub use parsers::probe;
 #[cfg(all(not(target_os = "linux"), not(windows)))]
-#[allow(unused_imports)]
-pub use impl_gpu::probe;
-#[allow(unused_imports)]
-use impl_gpu::sm_from_name;
+pub use parsers::probe;
+pub use parsers::{
+    find_in_dirs, find_library, fs_type_for, is_slow_foreign_fs, is_wsl, parse_cgroup_max,
+    parse_compute_capability, parse_env_file, parse_meminfo, parse_nvidia_smi,
+};

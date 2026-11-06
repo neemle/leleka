@@ -157,56 +157,30 @@ pub const STOP_REQUEST_FILE: &str = "stop.request";
 #[cfg(test)]
 mod tests;
 
-mod logfile;
-#[allow(unused_imports)]
-pub use logfile::format_utc;
-#[allow(unused_imports)]
-use logfile::open_log;
-#[allow(unused_imports)]
-use logfile::private_append;
-#[allow(unused_imports)]
-pub use logfile::rotate_log;
-#[allow(unused_imports)]
-use logfile::unix_now;
-#[allow(unused_imports)]
-pub use logfile::write_private;
-mod cli_output;
-#[allow(unused_imports)]
-pub use cli_output::parse_operation;
-#[allow(unused_imports)]
-pub use cli_output::parse_operation_state;
-#[allow(unused_imports)]
-pub use cli_output::parse_runtime_status;
-#[allow(unused_imports)]
-pub use cli_output::tail_of;
-#[allow(unused_imports)]
-pub use cli_output::valid_token;
-mod startup;
-#[cfg(windows)]
-#[allow(unused_imports)]
-use startup::leleka_libc_shim_dll_dirs_env;
-#[allow(unused_imports)]
-pub use startup::run;
-#[allow(unused_imports)]
-use startup::run_inner;
-mod signals;
-#[cfg(target_os = "linux")]
-#[allow(unused_imports)]
-use signals::interrupt;
-#[cfg(windows)]
-#[allow(unused_imports)]
-use signals::interrupt;
-#[cfg(not(any(target_os = "linux", windows)))]
-#[allow(unused_imports)]
-use signals::interrupt;
-#[allow(unused_imports)]
-use signals::spawn_signal_task;
-mod children;
-mod status;
-#[allow(unused_imports)]
-pub use children::own_group;
 mod api;
+mod children;
+mod cli_output;
 mod engine;
 mod live_reconfigure;
+mod logfile;
+mod signals;
 mod sparse;
+mod startup;
+mod status;
 mod supervise;
+pub use children::own_group;
+pub use cli_output::{
+    parse_operation, parse_operation_state, parse_runtime_status, tail_of, valid_token,
+};
+pub use logfile::{format_utc, rotate_log, write_private};
+use logfile::{open_log, private_append, unix_now};
+#[cfg(target_os = "linux")]
+use signals::interrupt;
+#[cfg(windows)]
+use signals::interrupt;
+#[cfg(not(any(target_os = "linux", windows)))]
+use signals::interrupt;
+use signals::spawn_signal_task;
+#[cfg(windows)]
+use startup::leleka_libc_shim_dll_dirs_env;
+pub use startup::run;

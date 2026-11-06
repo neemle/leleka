@@ -40,7 +40,7 @@
    },
    "leleka-deploy": {
     "fn_lines": 103,
-    "width": 339,
+    "width": 320,
     "complexity": 50,
     "nesting": 7
    },

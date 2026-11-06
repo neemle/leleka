@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn filter_from, fn print_entries, fn run_logs, fn follow, impl Default_for_ReportArgs, fn sanitize ....
+//! `leleka logs`: the filter, the printing, following and the redaction of a report.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub fn filter_from(args: &LogsArgs, now: u64) -> Result<Filter, String> {

@@ -1,6 +1,5 @@
 //! The memory budget in the engine arguments and environment, and the prefix-cache cap.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

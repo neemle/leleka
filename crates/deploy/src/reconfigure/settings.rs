@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Request, fn whole, fn enable_prefix_cache, fn apply_settings, fn setting_view, fn effective ....
+//! Applying runtime settings to a profile and the effective numbers in force.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Request {

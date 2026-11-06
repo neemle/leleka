@@ -1,6 +1,5 @@
 //! The sparse archive: shard stamps, the pre-verification process and the served extents.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Supervisor {

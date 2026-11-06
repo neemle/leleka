@@ -1,6 +1,5 @@
 //! The built-in profiles parse, validate and differ only where their form says so.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

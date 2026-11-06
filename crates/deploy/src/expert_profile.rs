@@ -114,27 +114,12 @@ pub struct TierReport {
 #[cfg(test)]
 mod tests;
 
-mod embedded_for_fn;
-#[allow(unused_imports)]
-use embedded_for_fn::commit;
-#[allow(unused_imports)]
-pub use embedded_for_fn::embedded_for;
-#[allow(unused_imports)]
-pub use embedded_for_fn::expected_digest;
-#[allow(unused_imports)]
-pub use embedded_for_fn::file_state;
-#[allow(unused_imports)]
-pub use embedded_for_fn::provision;
-#[allow(unused_imports)]
-pub use embedded_for_fn::sha256_hex;
-#[allow(unused_imports)]
-pub use embedded_for_fn::short_digest;
-#[allow(unused_imports)]
-pub use embedded_for_fn::tier_report;
-#[allow(unused_imports)]
-use embedded_for_fn::with_suffix;
-mod tier_report_with_fn;
-#[allow(unused_imports)]
-pub use tier_report_with_fn::start_environment;
-#[allow(unused_imports)]
-pub use tier_report_with_fn::tier_report_with;
+mod provisioning;
+mod tier_report;
+pub use provisioning::{
+    embedded_for, expected_digest, file_state, provision, sha256_hex, short_digest, tier_report,
+};
+pub use tier_report::{start_environment, tier_report_with};
+
+#[cfg(test)]
+use provisioning::with_suffix;

@@ -1,6 +1,5 @@
 //! The supervision loop of a running service and its health sampling.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Supervisor {

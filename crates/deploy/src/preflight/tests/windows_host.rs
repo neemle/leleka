@@ -1,6 +1,5 @@
 //! A native Windows laptop is judged with DLL names and without systemd or memfd.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The RTX 3080 laptop as `facts::probe` sees it natively on Windows (nvidia-smi.exe, Win32 memory, DLL search).

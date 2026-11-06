@@ -1,6 +1,5 @@
 //! Unit scope and run mode: how the mode follows from the options and the host.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl UnitScopeTag {

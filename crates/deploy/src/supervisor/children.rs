@@ -1,6 +1,5 @@
 //! Spawning, pausing and killing the child processes (gateway, engine, API).
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Windows: the long-lived children (engine, gateway, API) get their own process group, so that Ctrl-C typed in the

@@ -57,115 +57,36 @@ pub struct Changes {
 #[cfg(test)]
 mod tests;
 
-mod say_fn;
-#[allow(unused_imports)]
-pub use say_fn::binaries_state;
-#[allow(unused_imports)]
-use say_fn::binary_digest;
-#[allow(unused_imports)]
-use say_fn::cublas_file;
-#[allow(unused_imports)]
-pub use say_fn::cublas_lib_dirs;
-#[allow(unused_imports)]
-pub use say_fn::desired_ld_library_path;
-#[allow(unused_imports)]
-pub use say_fn::file_stamp;
-#[allow(unused_imports)]
-pub use say_fn::gather_fs;
-#[allow(unused_imports)]
-use say_fn::mtp_complete;
-#[allow(unused_imports)]
-pub use say_fn::probe_ready;
-#[allow(unused_imports)]
-pub use say_fn::render_configs;
-#[allow(unused_imports)]
-pub use say_fn::say;
-#[allow(unused_imports)]
-use say_fn::secrets_ok;
-#[allow(unused_imports)]
-pub use say_fn::sha256_file;
-#[allow(unused_imports)]
-pub use say_fn::stamp_current;
-#[allow(unused_imports)]
-pub use say_fn::stamp_path;
-#[allow(unused_imports)]
-use say_fn::write_stamp;
-mod probe_ready_at_fn;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::fetch_status;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::fetch_status_with_key;
-#[allow(unused_imports)]
-use probe_ready_at_fn::forward;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::install_binaries;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::make_dirs;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::probe_ready_at;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::probe_ready_with_key;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::run_tool;
-#[allow(unused_imports)]
-pub use probe_ready_at_fn::unit_text;
-mod download_small_fn;
-#[allow(unused_imports)]
-use download_small_fn::download_small;
-#[allow(unused_imports)]
-pub use download_small_fn::init_api_key;
-#[allow(unused_imports)]
-pub use download_small_fn::install_cublas;
-#[allow(unused_imports)]
-pub use download_small_fn::provision_expert_profile;
-#[allow(unused_imports)]
-pub use download_small_fn::write_secrets_and_env;
-mod fetch_and_verify_model_fn;
-#[allow(unused_imports)]
-use fetch_and_verify_model_fn::copy_dir;
-#[allow(unused_imports)]
-pub use fetch_and_verify_model_fn::ensure_kar;
-#[allow(unused_imports)]
-pub use fetch_and_verify_model_fn::extract_tokenizer;
-#[allow(unused_imports)]
-pub use fetch_and_verify_model_fn::fetch_and_verify_model;
-#[allow(unused_imports)]
-use fetch_and_verify_model_fn::find_pack_root;
-#[allow(unused_imports)]
-pub use fetch_and_verify_model_fn::import_mtp_pack;
+mod downloads;
+mod model_assets;
+mod preparation;
+mod probes_and_tools;
+mod service_unit;
+mod stamps_and_state;
+pub use downloads::{
+    init_api_key, install_cublas, provision_expert_profile, write_secrets_and_env,
+};
 #[cfg(unix)]
-#[allow(unused_imports)]
-pub use fetch_and_verify_model_fn::lookup_user;
-#[allow(unused_imports)]
-pub use fetch_and_verify_model_fn::write_configs;
-mod ensure_service_user_fn;
+pub use model_assets::lookup_user;
+pub use model_assets::{
+    ensure_kar, extract_tokenizer, fetch_and_verify_model, import_mtp_pack, write_configs,
+};
+pub use preparation::{config_of, prepare, replan};
+pub use probes_and_tools::{
+    fetch_status, fetch_status_with_key, install_binaries, make_dirs, probe_ready_at,
+    probe_ready_with_key, run_tool, unit_text,
+};
+use service_unit::kar_runs_tool;
 #[cfg(unix)]
-#[allow(unused_imports)]
-pub use ensure_service_user_fn::chown_tree;
-#[cfg(unix)]
-#[allow(unused_imports)]
-pub use ensure_service_user_fn::ensure_service_user;
-#[cfg(unix)]
-#[allow(unused_imports)]
-pub use ensure_service_user_fn::hand_over_to_service_user;
-#[allow(unused_imports)]
-pub use ensure_service_user_fn::install_unit;
-#[allow(unused_imports)]
-use ensure_service_user_fn::kar_runs_tool;
-#[allow(unused_imports)]
-use ensure_service_user_fn::log_tail;
-#[allow(unused_imports)]
-pub use ensure_service_user_fn::start_unit;
-#[allow(unused_imports)]
-use ensure_service_user_fn::systemctl;
-#[allow(unused_imports)]
-use ensure_service_user_fn::systemctl_query;
-#[allow(unused_imports)]
-pub use ensure_service_user_fn::wait_ready;
-mod prepare_fn;
-#[allow(unused_imports)]
-pub use prepare_fn::config_of;
-#[allow(unused_imports)]
-pub use prepare_fn::prepare;
-#[allow(unused_imports)]
-pub use prepare_fn::replan;
+pub use service_unit::{chown_tree, ensure_service_user, hand_over_to_service_user};
+pub use service_unit::{install_unit, start_unit, wait_ready};
+pub use stamps_and_state::{
+    binaries_state, cublas_lib_dirs, desired_ld_library_path, file_stamp, gather_fs, probe_ready,
+    render_configs, say, sha256_file, stamp_current, stamp_path,
+};
+use stamps_and_state::{mtp_complete, write_stamp};
+
+#[cfg(test)]
+use downloads::download_small;
+#[cfg(test)]
+use model_assets::find_pack_root;

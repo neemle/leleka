@@ -1,6 +1,5 @@
 //! The on/off report of the expert tier and the table the engine receives.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

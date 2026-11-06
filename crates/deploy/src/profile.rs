@@ -260,6 +260,5 @@ mod tests;
 
 mod catalog;
 mod memory_budget;
-#[allow(unused_imports)]
-pub use catalog::resolve;
 mod profile_limits;
+pub use catalog::resolve;

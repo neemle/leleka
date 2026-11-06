@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn split_route, fn local_app_data, fn note, fn native_service_alive, fn dispatch, fn native_prepared ....
+//! Which commands run natively and which are routed to WSL.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Remove `--wsl` / `--native` from `args`; the flag wins over `LELEKA_ROUTE`.

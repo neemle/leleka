@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn say, fn file_stamp, fn stamp_path, fn stamp_current, fn write_stamp, fn sha256_file ....
+//! Progress lines, file stamps, checksums and the current state of the binaries and configs.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub fn say(message: &str) {

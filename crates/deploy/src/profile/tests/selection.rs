@@ -1,6 +1,5 @@
 //! Picking a profile from the detected GPU or an explicit name.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

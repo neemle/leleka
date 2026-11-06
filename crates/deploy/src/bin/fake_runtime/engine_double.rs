@@ -1,6 +1,5 @@
 //! The `leleka-inference` double: its port, its pid file and its one-shot crash and failure switches.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) fn alive(address: &str) -> bool {

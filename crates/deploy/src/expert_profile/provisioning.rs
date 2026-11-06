@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn embedded_for, fn short_digest, fn expected_digest, fn sha256_hex, fn file_state, fn with_suffix ....
+//! Digests, file states and the provisioning of the ranked expert table.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The embedded table when it is the one with digest `expected` (a profile that pins another digest gets `None`).

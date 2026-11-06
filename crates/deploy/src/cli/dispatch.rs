@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn parse.
+//! The command line parser: picks the command and hands the rest to it.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {

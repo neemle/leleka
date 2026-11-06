@@ -1,6 +1,5 @@
 //! The `reconfigure` arguments: settings, budget, preset and persist taken out of the `up` flags.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

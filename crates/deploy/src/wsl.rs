@@ -84,31 +84,10 @@ const FIND_LELEKA: &str = r#"for c in "$1" "$HOME/.local/share/leleka/bin/leleka
 #[cfg(test)]
 mod tests;
 
-mod decode_console_text_fn;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::decode_console_text;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::is_drvfs;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::linux_to_unc;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::parse_distro_list;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::parse_size;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::pick_distro;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::to_wsl_path;
-#[allow(unused_imports)]
-pub use decode_console_text_fn::translate_args;
-mod parse_wslconfig_fn;
-#[allow(unused_imports)]
-pub use parse_wslconfig_fn::effective_wsl_memory;
-#[allow(unused_imports)]
-pub use parse_wslconfig_fn::list_distros;
-#[allow(unused_imports)]
-pub use parse_wslconfig_fn::parse_wslconfig;
-#[allow(unused_imports)]
-pub use parse_wslconfig_fn::wsl_exe;
-#[allow(unused_imports)]
-pub use parse_wslconfig_fn::wslconfig_advice;
+mod bridge;
+mod distros_and_paths;
+pub use bridge::{effective_wsl_memory, list_distros, parse_wslconfig, wsl_exe, wslconfig_advice};
+pub use distros_and_paths::{
+    decode_console_text, is_drvfs, linux_to_unc, parse_distro_list, parse_size, pick_distro,
+    to_wsl_path, translate_args,
+};

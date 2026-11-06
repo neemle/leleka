@@ -1,6 +1,5 @@
 //! What a profile needs from the host: the sealed-archive size, the free RAM floor and its validation.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Profile {

@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn parse_wslconfig, fn effective_wsl_memory, fn wslconfig_advice, impl BridgeState, fn wsl_exe, impl Bridge ....
+//! .wslconfig parsing and the WSL bridge process.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The `[wsl2]` section of `%UserProfile%\.wslconfig`.

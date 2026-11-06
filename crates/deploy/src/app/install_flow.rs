@@ -1,6 +1,5 @@
 //! `leleka up`: run the plan, then print or serialize the summary of the installed service.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub async fn up(opts: UpOptions) -> i32 {

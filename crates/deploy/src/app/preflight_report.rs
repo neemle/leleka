@@ -1,6 +1,5 @@
 //! `leleka preflight` and the sealed-archive probe: the host checks and the JSON plan.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// `leleka seal-probe FILE`: the archive copy of `leleka run` on any file, and the proof that the memfd equals the file.

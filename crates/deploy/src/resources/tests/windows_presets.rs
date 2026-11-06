@@ -1,6 +1,5 @@
 //! The Windows forms: page-locked experts from the free RAM and the workstation preset.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[test]

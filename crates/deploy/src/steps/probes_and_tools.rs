@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn probe_ready_at, fn probe_ready_with_key, fn fetch_status, fn fetch_status_with_key, fn unit_text, fn run_tool ....
+//! Readiness probes, the status fetch, unit text, tool runs and the directory and binary install.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// `GET /ready` with the key of `paths`. False on any failure (no key, nothing listening, 503).

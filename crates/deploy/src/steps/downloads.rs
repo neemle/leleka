@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn download_small, fn provision_expert_profile, fn install_cublas, fn write_secrets_and_env, fn init_api_key.
+//! The small downloads and writes of `up`: expert table, cuBLAS, secrets and the API key.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Download `url` to `part` with curl (or wget), https only, at most 1 MiB; output goes to `log`.

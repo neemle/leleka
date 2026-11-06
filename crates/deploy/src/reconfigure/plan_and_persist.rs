@@ -1,6 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn plan, fn record_settings, fn persist, fn persist_offline, fn write_json, fn write_request ....
+//! Planning a reconfigure against the host, persisting it and the request and answer files.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The new configuration for `request`, or why the host cannot take it.

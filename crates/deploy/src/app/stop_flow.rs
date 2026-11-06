@@ -1,6 +1,5 @@
 //! `leleka down`: stop the service (or the foreground supervisor) and wait for the drain.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) async fn down(opts: UpOptions) -> i32 {
