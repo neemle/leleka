@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: fn set_oracle_q8_zero, fn oracle_q8_zero_enabled, fn half, fn legacy_supported, impl Default_for_PlanarActivation, impl PlanarActivation ....
+//! Planar Q2 leaves: oracle switch, half conversion, CPU gate, activation quantizers and the row kernels.
 
 #[allow(unused_imports)]
 use super::*;
@@ -34,7 +34,8 @@ pub(in super::super) fn half(bytes: &[u8]) -> f32 {
     f32::from_bits(bits)
 }
 pub(in super::super) fn legacy_supported() -> bool {
-    /* SAFETY: CPUID is architectural on x86_64; XGETBV is only executed after the OSXSAVE bit (ecx bit 27) was verified. */
+    // SAFETY: CPUID is architectural on x86_64; XGETBV is only executed after the OSXSAVE bit (ecx bit 27) was
+    // verified.
     unsafe {
         if __cpuid(0).eax < 7 || __cpuid(1).ecx & (1 << 27) == 0 {
             return false;
@@ -51,46 +52,54 @@ impl Default for PlanarActivation {
         Self(ActQ::default())
     }
 }
+/// The input checks both quantizers make first: a whole number of 32-value chunks within H, then the AVX2 gate.
+fn admit_input(x: &[f32]) -> Result<()> {
+    if x.is_empty() || x.len() > H || x.len() % 32 != 0 {
+        return Err(Error::Shape);
+    }
+    if !super::super::rust_simd::avx2_ok() {
+        return Err(Error::Unsupported);
+    }
+    Ok(())
+}
 impl PlanarActivation {
     pub fn quantize(&mut self, x: &[f32]) -> Result<()> {
-        if x.is_empty() || x.len() > H || x.len() % 32 != 0 {
-            return Err(Error::Shape);
+        admit_input(x)?;
+        if oracle_q8_zero_enabled() {
+            self.quantize_oracle(x);
+            return Ok(());
         }
-        if !super::super::rust_simd::avx2_ok() {
+        if !legacy_supported() {
             return Err(Error::Unsupported);
         }
-        if oracle_q8_zero_enabled() {
-            let mut q = [super::super::rust_types::Q8Zero::default(); 80]; /* SAFETY: avx2_ok() above (AVX2+FMA+F16C); x.len() <= H and % 32 == 0 so x.len()/32 <= 80 = q.len(). */
-            unsafe {
-                super::super::rust_quant::q8_zero(x, &mut q[..x.len() / 32]);
-            }
-            self.0.nchunks = (x.len() / 32) as i32;
-            for (k, q) in q[..x.len() / 32].iter().enumerate() {
-                self.0.q[k * 32..k * 32 + 32].copy_from_slice(&q.qs);
-                let d = half(&q.d.to_le_bytes());
-                let s = q.qs.iter().map(|&v| v as i32).sum::<i32>();
-                self.0.scale[k] = d;
-                self.0.sum[k] = s;
-                self.0.hx[k] = d * s as f32;
-            }
-        } else {
-            if !legacy_supported() {
-                return Err(Error::Unsupported);
-            }
-            /* SAFETY: legacy_supported() above proved AVX-512 F/DQ/BW/VL (+VNNI/VBMI, XCR0); x.len() <= H, % 32 == 0 (asserted by the leaf). */
-            unsafe {
-                super::super::rust_quant::q8_one_avx512(x, &mut self.0);
-            }
+        // SAFETY: legacy_supported() above proved AVX-512 F/DQ/BW/VL (+VNNI/VBMI, XCR0); x.len() <= H, % 32 == 0
+        // (asserted by the leaf).
+        unsafe {
+            super::super::rust_quant::q8_one_avx512(x, &mut self.0);
         }
         Ok(())
     }
-    pub fn quantize_native(&mut self, x: &[f32]) -> Result<()> {
-        if x.is_empty() || x.len() > H || x.len() % 32 != 0 {
-            return Err(Error::Shape);
+    /// The oracle activation: the Q8_0 blocks of `q8_zero`, widened to the planar layout (scale, code sum, product).
+    fn quantize_oracle(&mut self, x: &[f32]) {
+        let n = x.len() / 32;
+        let mut q = [super::super::rust_types::Q8Zero::default(); 80];
+        // SAFETY: avx2_ok() by the caller (AVX2+FMA+F16C); x.len() <= H and % 32 == 0 so x.len()/32 <= 80 = q.len().
+        unsafe {
+            super::super::rust_quant::q8_zero(x, &mut q[..n]);
         }
-        if !super::super::rust_simd::avx2_ok() {
-            return Err(Error::Unsupported);
-        } /* SAFETY: avx2_ok() above; the avx512 arm additionally checks dq_ok() before its leaf. */
+        self.0.nchunks = n as i32;
+        for (k, q) in q[..n].iter().enumerate() {
+            self.0.q[k * 32..k * 32 + 32].copy_from_slice(&q.qs);
+            let d = half(&q.d.to_le_bytes());
+            let s = q.qs.iter().map(|&v| v as i32).sum::<i32>();
+            self.0.scale[k] = d;
+            self.0.sum[k] = s;
+            self.0.hx[k] = d * s as f32;
+        }
+    }
+    pub fn quantize_native(&mut self, x: &[f32]) -> Result<()> {
+        admit_input(x)?;
+        // SAFETY: avx2_ok() above; the avx512 arm additionally checks dq_ok() before its leaf.
         unsafe {
             if super::super::rust_simd::dispatch().avx512 {
                 if !super::super::rust_simd::dq_ok() {
@@ -124,8 +133,9 @@ pub(super) unsafe fn unpack32(p: *const u8) -> __m256i {
 pub(super) unsafe fn dot32(p: *const u8, q: *const i8) -> __m256i {
     unsafe { _mm256_dpbusd_epi32(_mm256_setzero_si256(), unpack32(p), _mm256_loadu_si256(q.cast())) }
 }
-// The correction `corr += d*(hx0+hx1)` is ONE fused multiply-add, as in the pinned C++ (expert.cpp row_dot line 242 and row_dot_multi line 294,
-// GCC contracts it under -mfma); a separate mul+add rounds twice (STRA-329; the same rule as rust_q2.rs, STRA-324).
+// The correction `corr += d*(hx0+hx1)` is ONE fused multiply-add, as in the pinned C++ (expert.cpp row_dot line 242 and
+// row_dot_multi line 294, GCC contracts it under -mfma); a separate mul+add rounds twice (STRA-329; the same rule as
+// rust_q2.rs, STRA-324).
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
 pub(super) unsafe fn row256(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut [f32]) {
     unsafe {
@@ -134,28 +144,41 @@ pub(super) unsafe fn row256(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut 
         assert!(scales.len() / 2 <= 40 && codes.len() >= scales.len() / 2 * 16 && a.len() <= MAX_ROWS);
         for b in 0..scales.len() / 2 {
             let d = half(&scales[b * 2..]);
-            let lo = unpack32(codes.as_ptr().add(b * 16));
-            let hi = unpack32(codes.as_ptr().add(b * 16 + 8));
+            let weights = (unpack32(codes.as_ptr().add(b * 16)), unpack32(codes.as_ptr().add(b * 16 + 8)));
             for t in 0..a.len() {
-                let x = a[t];
-                let sl = _mm256_cvtepi32_ps(_mm256_dpbusd_epi32(
-                    _mm256_setzero_si256(),
-                    lo,
-                    _mm256_loadu_si256(x.q.as_ptr().add(b * 64).cast()),
-                ));
-                let sh = _mm256_cvtepi32_ps(_mm256_dpbusd_epi32(
-                    _mm256_setzero_si256(),
-                    hi,
-                    _mm256_loadu_si256(x.q.as_ptr().add(b * 64 + 32).cast()),
-                ));
-                acc[t] = _mm256_fmadd_ps(_mm256_set1_ps(d * x.scale[b * 2]), sl, acc[t]);
-                acc[t] = _mm256_fmadd_ps(_mm256_set1_ps(d * x.scale[b * 2 + 1]), sh, acc[t]);
-                corr[t] = d.mul_add(x.hx[b * 2] + x.hx[b * 2 + 1], corr[t]);
+                (acc[t], corr[t]) = accumulate_block256(acc[t], corr[t], d, weights, a[t], b);
             }
         }
         for t in 0..a.len() {
             out[t] = hsum_original(acc[t]) - corr[t];
         }
+    }
+}
+/// One token advanced by weight block `b` (scale `d`, the two unpacked 32-code halves): the two integer dots scaled
+/// into `acc`, and the fused correction chain `corr`.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
+#[inline]
+unsafe fn accumulate_block256(
+    acc: __m256,
+    corr: f32,
+    d: f32,
+    weights: (__m256i, __m256i),
+    x: &ActQ,
+    b: usize,
+) -> (__m256, f32) {
+    // SAFETY: row256 asserted nb <= 40, so b < 40 and both 32-byte loads stay inside the 2560 of `x.q`.
+    unsafe {
+        let q = x.q.as_ptr().add(b * 64);
+        let sl =
+            _mm256_cvtepi32_ps(_mm256_dpbusd_epi32(_mm256_setzero_si256(), weights.0, _mm256_loadu_si256(q.cast())));
+        let sh = _mm256_cvtepi32_ps(_mm256_dpbusd_epi32(
+            _mm256_setzero_si256(),
+            weights.1,
+            _mm256_loadu_si256(q.add(32).cast()),
+        ));
+        let acc = _mm256_fmadd_ps(_mm256_set1_ps(d * x.scale[b * 2]), sl, acc);
+        let acc = _mm256_fmadd_ps(_mm256_set1_ps(d * x.scale[b * 2 + 1]), sh, acc);
+        (acc, d.mul_add(x.hx[b * 2] + x.hx[b * 2 + 1], corr))
     }
 }
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
@@ -165,41 +188,74 @@ pub(super) unsafe fn row512(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut 
         let mut corr = [_mm512_setzero_ps(); MAX_ROWS];
         let nb = scales.len() / 2;
         assert!(nb <= 40 && codes.len() >= nb * 16 && a.len() <= MAX_ROWS);
-        let dup = _mm512_setr_epi32(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
-        let base = _mm512_setr_epi32(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1);
         for b0 in (0..nb).step_by(8) {
             let n = (nb - b0).min(8);
-            let m8 = if n == 8 { 255 } else { (1u16 << n) - 1 } as u8;
-            let m16 = if n == 8 { 65535 } else { (1u32 << (2 * n)) - 1 } as u16;
-            let hs = _mm_maskz_loadu_epi16(m8, scales.as_ptr().add(b0 * 2).cast());
-            let ds = _mm512_castps256_ps512(_mm256_cvtph_ps(hs));
-            let dd = _mm512_maskz_mov_ps(m16, _mm512_permutexvar_ps(dup, ds));
+            let (mask, dd) = group_scales512(scales, b0, n);
             let mut p = [_mm512_setzero_ps(); MAX_ROWS];
             for t in 0..a.len() {
-                p[t] = _mm512_mul_ps(dd, _mm512_maskz_loadu_ps(m16, a[t].scale.as_ptr().add(b0 * 2)));
-                corr[t] = _mm512_fmadd_ps(dd, _mm512_maskz_loadu_ps(m16, a[t].hx.as_ptr().add(b0 * 2)), corr[t]);
+                (p[t], corr[t]) = token_scales512(dd, mask, a[t], b0, corr[t]);
             }
             for i in 0..n {
-                let b = b0 + i;
-                let q = _mm512_cvtepu16_epi64(_mm_loadu_si128(codes.as_ptr().add(b * 16).cast()));
-                let q = _mm512_and_si512(
-                    _mm512_multishift_epi64_epi8(_mm512_set1_epi64(0x0e0c0a0806040200), q),
-                    _mm512_set1_epi8(3),
-                );
+                let (q, idx) = (weights512(codes, b0 + i), block_index512(i));
                 for t in 0..a.len() {
-                    let dot = _mm512_dpbusd_epi32(
-                        _mm512_setzero_si512(),
-                        q,
-                        _mm512_loadu_si512(a[t].q.as_ptr().add(b * 64).cast()),
-                    );
-                    let s = _mm512_permutexvar_ps(_mm512_add_epi32(base, _mm512_set1_epi32((2 * i) as i32)), p[t]);
-                    acc[t] = _mm512_fmadd_ps(s, _mm512_cvtepi32_ps(dot), acc[t]);
+                    acc[t] = accumulate_block512(acc[t], idx, p[t], q, a[t], b0 + i);
                 }
             }
         }
         for t in 0..a.len() {
             out[t] = _mm512_reduce_add_ps(acc[t]) - _mm512_reduce_add_ps(corr[t]);
         }
+    }
+}
+/// The FP16 weight scales of the `n` blocks from `b0` (at most 8), each in its two lanes, and the 16-lane mask.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
+#[inline]
+unsafe fn group_scales512(scales: &[u8], b0: usize, n: usize) -> (u16, __m512) {
+    // SAFETY: row512 asserted nb <= 40; the masked load reads only the n scales (2 bytes each) from block b0.
+    unsafe {
+        let m8 = if n == 8 { 255 } else { (1u16 << n) - 1 } as u8;
+        let m16 = if n == 8 { 65535 } else { (1u32 << (2 * n)) - 1 } as u16;
+        let dup = _mm512_setr_epi32(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
+        let hs = _mm_maskz_loadu_epi16(m8, scales.as_ptr().add(b0 * 2).cast());
+        let ds = _mm512_castps256_ps512(_mm256_cvtph_ps(hs));
+        (m16, _mm512_maskz_mov_ps(m16, _mm512_permutexvar_ps(dup, ds)))
+    }
+}
+/// The per-token weight-scale products of one group (`dd * x.scale`) and the updated correction (`dd * x.hx`).
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
+#[inline]
+unsafe fn token_scales512(dd: __m512, mask: u16, x: &ActQ, b0: usize, corr: __m512) -> (__m512, __m512) {
+    // SAFETY: masked loads read only the 2 * n scale/hx entries from 2 * b0 named by the mask, inside the 80 entries.
+    unsafe {
+        let p = _mm512_mul_ps(dd, _mm512_maskz_loadu_ps(mask, x.scale.as_ptr().add(b0 * 2)));
+        (p, _mm512_fmadd_ps(dd, _mm512_maskz_loadu_ps(mask, x.hx.as_ptr().add(b0 * 2)), corr))
+    }
+}
+/// The 64 two-bit codes of block `b` as bytes 0..=3.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
+#[inline]
+unsafe fn weights512(codes: &[u8], b: usize) -> __m512i {
+    // SAFETY: row512 asserted codes.len() >= nb * 16, so the 16-byte load of block b < nb is inside `codes`.
+    unsafe {
+        let q = _mm512_cvtepu16_epi64(_mm_loadu_si128(codes.as_ptr().add(b * 16).cast()));
+        _mm512_and_si512(_mm512_multishift_epi64_epi8(_mm512_set1_epi64(0x0e0c0a0806040200), q), _mm512_set1_epi8(3))
+    }
+}
+/// The lane selector that picks the two scale lanes of the `i`-th block of a group.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
+#[inline]
+unsafe fn block_index512(i: usize) -> __m512i {
+    let base = _mm512_setr_epi32(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1);
+    _mm512_add_epi32(base, _mm512_set1_epi32((2 * i) as i32))
+}
+/// One token's accumulator advanced by block `b`: `acc + p[idx] * float(dot(codes, x.q[b*64..]))`.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
+#[inline]
+unsafe fn accumulate_block512(acc: __m512, idx: __m512i, p: __m512, q: __m512i, x: &ActQ, b: usize) -> __m512 {
+    // SAFETY: row512 asserted nb <= 40, so b < 40 and the 64-byte load stays inside the 2560 of `x.q`.
+    unsafe {
+        let dot = _mm512_dpbusd_epi32(_mm512_setzero_si512(), q, _mm512_loadu_si512(x.q.as_ptr().add(b * 64).cast()));
+        _mm512_fmadd_ps(_mm512_permutexvar_ps(idx, p), _mm512_cvtepi32_ps(dot), acc)
     }
 }
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
@@ -223,7 +279,10 @@ pub(super) unsafe fn row_oracle(codes: &[u8], scales: &[u8], a: &ActQ) -> f32 {
     }
 }
 pub(super) fn row(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut [f32], oracle: bool) {
-    /* SAFETY: private; every caller (gate_up_rows, down_rows, expert_quantized, whole_single, gate_each, down_each) first passed legacy_supported() -- directly or via ExpertPool::run, run_split and run_split_multi -- and hands 640 B/80 B (gate/up) or 160 B/20 B (down) code/scale slices, i.e. nb <= 40 (asserted in the leaves). */
+    // SAFETY: private; every caller (gate_row, up_row, down_row of gate_up_rows, down_rows, expert_quantized,
+    // whole_single, gate_each, down_each) first passed legacy_supported() -- directly or via ExpertPool::run, run_split
+    // and run_split_multi -- and hands 640 B/80 B (gate/up) or 160 B/20 B (down) code/scale slices, i.e. nb <= 40
+    // (asserted in the leaves).
     unsafe {
         if oracle {
             for t in 0..a.len() {
