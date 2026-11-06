@@ -31,9 +31,8 @@ fn synth(n: usize) -> Vec<u32> {
 /// Two-sided 95% Student t critical values for 1..=30 degrees of freedom.
 fn t95(df: usize) -> f64 {
     const T: [f64; 30] = [
-        12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160,
-        2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056,
-        2.052, 2.048, 2.045, 2.042,
+        12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
     ];
     T[df.clamp(1, 30) - 1]
 }
@@ -59,6 +58,136 @@ fn median(x: &[f64]) -> f64 {
     }
 }
 
+fn load_model(path: &Path, threads: usize) -> (Model, leleka_cpu_kernels::Isa, u64) {
+    let size = std::fs::metadata(path).expect("model file").len();
+    let gguf =
+        Gguf::read(BufReader::with_capacity(1 << 20, File::open(path).expect("open")), size).expect("valid GGUF");
+    let dispatch = Dispatch::from_env().expect("kernel level");
+    let isa = dispatch.isa();
+    let model = Model::load(
+        std::sync::Arc::new(Mapping::open(path).expect("map model")),
+        &gguf,
+        dispatch,
+        threads,
+    )
+    .expect("load model");
+    (model, isa, size)
+}
+
+fn print_header(
+    path: &Path,
+    size: u64,
+    (threads, isa): (usize, leleka_cpu_kernels::Isa),
+    (accel, batch): (&GpuPrefill, usize),
+) {
+    println!("# paired prefill A/B (warm)");
+    println!(
+        "model: {} ({} bytes, sha256 {})",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
+        size,
+        std::env::var("LELEKA_MODEL_SHA256").unwrap_or_else(|_| "not recorded".into())
+    );
+    println!(
+        "cpu: {threads} threads, kernels {isa}; gpu: {}, batch {batch}; context capacity = prompt + 1",
+        accel.adapter_name()
+    );
+    println!(
+        "date: {}  (hardware/driver/power state are not controlled; see docs/igpu-prefill.md)",
+        std::env::var("LELEKA_AB_DATE").unwrap_or_else(|_| "unrecorded".into())
+    );
+}
+
+/// One CPU prefill of `prompt` with a fresh cache: seconds and the next token.
+fn run_cpu(model: &Model, prompt: &[u32]) -> (f64, u32) {
+    let mut state = State::new(&model.config, prompt.len() + 1);
+    let t = Instant::now();
+    let r = model.prefill_reuse(&mut state, prompt).expect("cpu prefill");
+    (t.elapsed().as_secs_f64(), r.next)
+}
+
+/// One GPU prefill of `prompt` with a fresh cache: seconds and the next token.
+fn run_gpu(model: &Model, accel: &mut GpuPrefill, prompt: &[u32]) -> (f64, u32) {
+    let mut state = State::new(&model.config, prompt.len() + 1);
+    let t = Instant::now();
+    let r = model
+        .prefill_reuse_accelerated(&mut state, prompt, accel, 1, &mut |_, _| true)
+        .expect("gpu prefill")
+        .expect("not cancelled");
+    (t.elapsed().as_secs_f64(), r.next)
+}
+
+/// Warm-up: page the weights in, compile the GPU pipelines.
+fn warm_up(model: &Model, accel: &mut GpuPrefill, prompt: &[u32]) {
+    let warm_n = prompt.len().min(64);
+    let mut state = State::new(&model.config, warm_n + 1);
+    let p = &prompt[..warm_n];
+    let _ = model.prefill_reuse(&mut state, p).expect("warm cpu");
+    let mut state = State::new(&model.config, warm_n + 1);
+    let _ = model
+        .prefill_reuse_accelerated(&mut state, p, accel, 1, &mut |_, _| true)
+        .expect("warm gpu");
+}
+
+/// Alternating pairs of runs; the seconds of each path and the speed-up ratios.
+fn run_pairs(model: &Model, accel: &mut GpuPrefill, prompt: &[u32], pairs: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    println!(
+        "{:>4} {:>6} {:>10} {:>10} {:>9}  next tokens",
+        "pair", "first", "cpu s", "gpu s", "speed-up"
+    );
+    let (mut cpu_s, mut gpu_s, mut ratios) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..pairs {
+        let gpu_first = i % 2 == 1;
+        let ((c, cn), (g, gn)) = if gpu_first {
+            let g = run_gpu(model, accel, prompt);
+            let c = run_cpu(model, prompt);
+            (c, g)
+        } else {
+            let c = run_cpu(model, prompt);
+            let g = run_gpu(model, accel, prompt);
+            (c, g)
+        };
+        println!(
+            "{:>4} {:>6} {:>10.2} {:>10.2} {:>8.2}x  cpu {cn} gpu {gn}",
+            i + 1,
+            if gpu_first { "gpu" } else { "cpu" },
+            c,
+            g,
+            c / g
+        );
+        cpu_s.push(c);
+        gpu_s.push(g);
+        ratios.push(c / g);
+    }
+    (cpu_s, gpu_s, ratios)
+}
+
+fn summarise(n: usize, pairs: usize, (cpu_s, gpu_s, ratios): (&[f64], &[f64], &[f64])) {
+    for (name, x) in [("cpu", cpu_s), ("gpu", gpu_s)] {
+        let (m, sd) = mean_sd(x);
+        let mut sorted = x.to_vec();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        println!(
+            "{name}: mean {m:.2} s (sd {sd:.2}), median {:.2}, min {:.2}, max {:.2} => {:.1} tok/s at the median",
+            median(x),
+            sorted[0],
+            sorted[sorted.len() - 1],
+            n as f64 / median(x)
+        );
+    }
+    let (m, sd) = mean_sd(ratios);
+    let half = if pairs > 1 {
+        t95(pairs - 1) * sd / (pairs as f64).sqrt()
+    } else {
+        f64::NAN
+    };
+    println!(
+        "paired speed-up cpu/gpu: mean {m:.2}x, 95% CI [{:.2}, {:.2}], median {:.2}x ({pairs} pairs)",
+        m - half,
+        m + half,
+        median(ratios)
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 3 {
@@ -75,121 +204,18 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(leleka_gptoss_igpu::DEFAULT_BATCH);
     let path = Path::new(&args[0]);
-    let size = std::fs::metadata(path).expect("model file").len();
-    let gguf = Gguf::read(
-        BufReader::with_capacity(1 << 20, File::open(path).expect("open")),
-        size,
-    )
-    .expect("valid GGUF");
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let dispatch = Dispatch::from_env().expect("kernel level");
-    let isa = dispatch.isa();
-    let model = Model::load(
-        std::sync::Arc::new(Mapping::open(path).expect("map model")),
-        &gguf,
-        dispatch,
-        threads,
-    )
-    .expect("load model");
+    let (model, isa, size) = load_model(path, threads);
     let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
-    println!("# paired prefill A/B (warm)");
-    println!(
-        "model: {} ({} bytes, sha256 {})",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
-        size,
-        std::env::var("LELEKA_MODEL_SHA256").unwrap_or_else(|_| "not recorded".into())
-    );
-    println!(
-        "cpu: {threads} threads, kernels {isa}; gpu: {}, batch {batch}; context capacity = prompt + 1",
-        accel.adapter_name()
-    );
-    println!(
-        "date: {}  (hardware/driver/power state are not controlled; see docs/igpu-prefill.md)",
-        std::env::var("LELEKA_AB_DATE").unwrap_or_else(|_| "unrecorded".into())
-    );
-
+    print_header(path, size, (threads, isa), (&accel, batch));
     for n in sizes {
         let prompt = synth(n);
-        let run_cpu = |model: &Model| {
-            let mut state = State::new(&model.config, n + 1);
-            let t = Instant::now();
-            let r = model
-                .prefill_reuse(&mut state, &prompt)
-                .expect("cpu prefill");
-            (t.elapsed().as_secs_f64(), r.next)
-        };
-        let run_gpu = |model: &Model, accel: &mut GpuPrefill| {
-            let mut state = State::new(&model.config, n + 1);
-            let t = Instant::now();
-            let r = model
-                .prefill_reuse_accelerated(&mut state, &prompt, accel, 1, &mut |_, _| true)
-                .expect("gpu prefill")
-                .expect("not cancelled");
-            (t.elapsed().as_secs_f64(), r.next)
-        };
-        // warm-up: page the weights in, compile the GPU pipelines
-        let warm_n = n.min(64);
-        {
-            let mut state = State::new(&model.config, warm_n + 1);
-            let p = &prompt[..warm_n];
-            let _ = model.prefill_reuse(&mut state, p).expect("warm cpu");
-            let mut state = State::new(&model.config, warm_n + 1);
-            let _ = model
-                .prefill_reuse_accelerated(&mut state, p, &mut accel, 1, &mut |_, _| true)
-                .expect("warm gpu");
-        }
-        println!("\n## {n} prompt tokens, {pairs} pairs");
+        warm_up(&model, &mut accel, &prompt);
         println!(
-            "{:>4} {:>6} {:>10} {:>10} {:>9}  next tokens",
-            "pair", "first", "cpu s", "gpu s", "speed-up"
+            "
+## {n} prompt tokens, {pairs} pairs"
         );
-        let (mut cpu_s, mut gpu_s, mut ratios) = (Vec::new(), Vec::new(), Vec::new());
-        for i in 0..pairs {
-            let gpu_first = i % 2 == 1;
-            let ((c, cn), (g, gn)) = if gpu_first {
-                let g = run_gpu(&model, &mut accel);
-                let c = run_cpu(&model);
-                (c, g)
-            } else {
-                let c = run_cpu(&model);
-                let g = run_gpu(&model, &mut accel);
-                (c, g)
-            };
-            println!(
-                "{:>4} {:>6} {:>10.2} {:>10.2} {:>8.2}x  cpu {cn} gpu {gn}",
-                i + 1,
-                if gpu_first { "gpu" } else { "cpu" },
-                c,
-                g,
-                c / g
-            );
-            cpu_s.push(c);
-            gpu_s.push(g);
-            ratios.push(c / g);
-        }
-        for (name, x) in [("cpu", &cpu_s), ("gpu", &gpu_s)] {
-            let (m, sd) = mean_sd(x);
-            let mut sorted = x.clone();
-            sorted.sort_by(|a, b| a.total_cmp(b));
-            println!(
-                "{name}: mean {m:.2} s (sd {sd:.2}), median {:.2}, min {:.2}, max {:.2} => {:.1} tok/s at the median",
-                median(x),
-                sorted[0],
-                sorted[sorted.len() - 1],
-                n as f64 / median(x)
-            );
-        }
-        let (m, sd) = mean_sd(&ratios);
-        let half = if pairs > 1 {
-            t95(pairs - 1) * sd / (pairs as f64).sqrt()
-        } else {
-            f64::NAN
-        };
-        println!(
-            "paired speed-up cpu/gpu: mean {m:.2}x, 95% CI [{:.2}, {:.2}], median {:.2}x ({pairs} pairs)",
-            m - half,
-            m + half,
-            median(&ratios)
-        );
+        let (cpu_s, gpu_s, ratios) = run_pairs(&model, &mut accel, &prompt, pairs);
+        summarise(n, pairs, (&cpu_s, &gpu_s, &ratios));
     }
 }
