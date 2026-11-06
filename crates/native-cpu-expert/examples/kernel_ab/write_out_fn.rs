@@ -1,9 +1,10 @@
-//! Moved out of the parent module by STRA-338: fn write_out, fn compute_case, fn family_of, fn cmd_run_tree, fn sibling_idle, fn rustc_info ....
+//! Moved out of the parent module by STRA-338: fn write_out, fn compute_case, fn family_of, fn cmd_run_tree, fn
+//! sibling_idle, fn rustc_info ....
 
 #[allow(unused_imports)]
 use super::*;
 
-// ------------------------------------------------------------------------------------------------ run-tree (one fresh process)
+// ---------------------------------------------------------------------------------------- run-tree (one fresh process)
 
 pub(super) fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) -> Result<(), String> {
     let tree_id = TREES.iter().position(|t| *t == tree).ok_or("unknown tree")? as u32;
@@ -17,8 +18,8 @@ pub(super) fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) ->
     File::create(path).and_then(|mut f| f.write_all(&b)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Our kernels on one verified case through the public API: PreparedJob only for the input validation it performs, then one
-/// `compute_group` over borrowed bytes (one expert, `rows` tokens, pairs `(t, 0)`, stride 1).
+/// Our kernels on one verified case through the public API: PreparedJob only for the input validation it performs, then
+/// one `compute_group` over borrowed bytes (one expert, `rows` tokens, pairs `(t, 0)`, stride 1).
 pub(super) fn compute_case(pool: &mut DirectCpuPool, case: &CaseIn) -> Result<Vec<f32>, String> {
     let (gu, down) =
         (gate_up_row(case.header.gu).ok_or("gate/up type")?.1, down_row(case.header.down).ok_or("down type")?.1);
@@ -57,20 +58,39 @@ pub(super) fn cmd_run_tree(
     only_case: Option<&str>,
 ) -> Result<ExitCode, String> {
     let verified = verify_dir(dir).map_err(|e| e.to_string())?;
-    let previous = rust_topology::pin_current_thread(pin as i32);
-    if previous < 0 {
-        eprintln!("kernel_ab: the pin to CPU {pin} was refused; running unpinned");
-    }
+    pin_process(pin);
     let report = cpu_kernel_report();
-    for line in &report {
-        println!("REPORT {line}");
-    }
+    print_report(&report);
     let family = family_of(&report).ok_or("no process kernel family line in cpu_kernel_report")?;
     if family != tree {
         eprintln!("kernel_ab: this process runs the {family} family, not {tree}");
         return Ok(ExitCode::from(3));
     }
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let done = write_tree_outputs(&verified, tree, out, only_case)?;
+    if done == 0 {
+        return Err(format!("case {} is not in the manifest", only_case.unwrap_or("?")));
+    }
+    println!("RUN-TREE {tree} cases={done}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Pins the calling thread; a refused pin is reported and the run goes on unpinned.
+fn pin_process(pin: usize) {
+    if rust_topology::pin_current_thread(pin as i32) < 0 {
+        eprintln!("kernel_ab: the pin to CPU {pin} was refused; running unpinned");
+    }
+}
+
+fn print_report(report: &[String]) {
+    for line in report {
+        println!("REPORT {line}");
+    }
+}
+
+/// Computes the cases (all, or only `only_case`) with a one-worker pool and writes one `.out` file per case; returns
+/// how many.
+fn write_tree_outputs(verified: &Verified, tree: &str, out: &Path, only_case: Option<&str>) -> Result<usize, String> {
     let mut pool = DirectCpuPool::new(1).map_err(|e| format!("DirectCpuPool::new(1) failed: {e:?}"))?;
     let mut done = 0usize;
     for c in verified.cases.iter().filter(|c| only_case.is_none_or(|id| c.id == id)) {
@@ -79,53 +99,61 @@ pub(super) fn cmd_run_tree(
         write_out(&out.join(format!("case-{}.rust-{tree}.out", c.id)), c.rows, tree, &values)?;
         done += 1;
     }
-    if done == 0 {
-        return Err(format!("case {} is not in the manifest", only_case.unwrap_or("?")));
-    }
-    println!("RUN-TREE {tree} cases={done}");
-    Ok(ExitCode::SUCCESS)
+    Ok(done)
 }
-
 // ------------------------------------------------------------------------------------------------ compare driver
 
-/// Linux: is the SMT sibling of `cpu` idle (below 5 percent busy over 200 ms)? No sibling counts as idle. Elsewhere: false (unknown).
+/// Linux: is the SMT sibling of `cpu` idle (below 5 percent busy over 200 ms)? No sibling counts as idle. Elsewhere:
+/// false (unknown).
 pub(super) fn sibling_idle(cpu: usize) -> bool {
     if !cfg!(target_os = "linux") {
         return false;
     }
-    let Ok(list) = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")) else {
-        return false;
-    };
-    let mut siblings = Vec::new();
-    for part in list.trim().split(',') {
-        let (a, b) = part.split_once('-').unwrap_or((part, part));
-        let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) else { return false };
-        siblings.extend((a..=b).filter(|s| *s != cpu));
-    }
+    let Some(siblings) = sibling_cpus(cpu) else { return false };
     if siblings.is_empty() {
         return true;
     }
-    let sample = |cpu: usize| -> Option<(u64, u64)> {
-        let stat = fs::read_to_string("/proc/stat").ok()?;
-        let line = stat.lines().find(|l| l.starts_with(&format!("cpu{cpu} ")))?;
-        let f: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
-        let idle = f.get(3)? + f.get(4).copied().unwrap_or(0);
-        Some((f.iter().sum(), idle))
-    };
-    let before: Vec<_> = siblings.iter().map(|s| sample(*s)).collect();
+    let before: Vec<_> = siblings.iter().map(|s| jiffies_total_idle(*s)).collect();
     std::thread::sleep(std::time::Duration::from_millis(200));
-    siblings.iter().zip(before).all(|(s, b)| match (b, sample(*s)) {
+    siblings.iter().zip(before).all(|(s, b)| stayed_idle(b, jiffies_total_idle(*s)))
+}
+
+/// The other logical CPUs of the core of `cpu` from sysfs; None when the list cannot be read or parsed.
+fn sibling_cpus(cpu: usize) -> Option<Vec<usize>> {
+    let list = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")).ok()?;
+    let mut siblings = Vec::new();
+    for part in list.trim().split(',') {
+        let (a, b) = part.split_once('-').unwrap_or((part, part));
+        let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) else { return None };
+        siblings.extend((a..=b).filter(|s| *s != cpu));
+    }
+    Some(siblings)
+}
+
+/// (total, idle) jiffies of one logical CPU from /proc/stat (Linux).
+fn jiffies_total_idle(cpu: usize) -> Option<(u64, u64)> {
+    let stat = fs::read_to_string("/proc/stat").ok()?;
+    let line = stat.lines().find(|l| l.starts_with(&format!("cpu{cpu} ")))?;
+    let f: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+    let idle = f.get(3)? + f.get(4).copied().unwrap_or(0);
+    Some((f.iter().sum(), idle))
+}
+
+/// The CPU was below 5 percent busy between the two samples; a missing sample or no elapsed time is not idle.
+fn stayed_idle(before: Option<(u64, u64)>, after: Option<(u64, u64)>) -> bool {
+    match (before, after) {
         (Some(b), Some(a)) => {
             let total = a.0.saturating_sub(b.0);
             let idle = a.1.saturating_sub(b.1);
             total > 0 && (total - idle.min(total)) * 20 < total
         }
         _ => false,
-    })
+    }
 }
 
 pub(super) fn rustc_info() -> (String, String) {
-    // $RUSTC, then `rustc` on the PATH, then the rustup shim of the user (a non-login shell has no cargo bin directory on its PATH)
+    // $RUSTC, then `rustc` on the PATH, then the rustup shim of the user (a non-login shell has no cargo bin directory
+    // on its PATH)
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let shim = format!("{home}/.cargo/bin/{}", if cfg!(windows) { "rustc.exe" } else { "rustc" });
     let candidates = [std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned()), "rustc".to_owned(), shim];
@@ -174,19 +202,33 @@ pub(super) fn parse_options(args: &[String]) -> Result<Options, String> {
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let mut value = |what: &str| it.next().cloned().ok_or_else(|| format!("{what} needs a value"));
-        match a.as_str() {
-            "--out" => o.out = Some(PathBuf::from(value("--out")?)),
-            "--pin" => o.pin = value("--pin")?.parse().map_err(|_| "--pin takes a logical CPU number".to_owned())?,
-            "--machine-role" => o.machine_role = Some(value("--machine-role")?),
-            "--trees" => o.trees = value("--trees")?.split(',').map(str::to_owned).collect(),
-            "--tree" => o.tree = Some(value("--tree")?),
-            "--case" => o.case = Some(value("--case")?),
-            other => return Err(format!("unknown option {other}")),
+        if !takes_value(a) {
+            return Err(format!("unknown option {a}"));
         }
+        let value = it.next().cloned().ok_or_else(|| format!("{a} needs a value"))?;
+        set_option(&mut o, a, value)?;
     }
     if let Some(bad) = o.trees.iter().find(|t| !TREES.contains(&t.as_str())) {
         return Err(format!("unknown tree {bad} (avx512 | avx2)"));
     }
     Ok(o)
+}
+
+/// The options of `compare` / `run-tree` that carry a value.
+fn takes_value(flag: &str) -> bool {
+    matches!(flag, "--out" | "--pin" | "--machine-role" | "--trees" | "--tree" | "--case")
+}
+
+/// Stores the value of one option that takes a value (see `takes_value`).
+fn set_option(o: &mut Options, flag: &str, value: String) -> Result<(), String> {
+    match flag {
+        "--out" => o.out = Some(PathBuf::from(value)),
+        "--pin" => o.pin = value.parse().map_err(|_| "--pin takes a logical CPU number".to_owned())?,
+        "--machine-role" => o.machine_role = Some(value),
+        "--trees" => o.trees = value.split(',').map(str::to_owned).collect(),
+        "--tree" => o.tree = Some(value),
+        "--case" => o.case = Some(value),
+        other => return Err(format!("unknown option {other}")),
+    }
+    Ok(())
 }
