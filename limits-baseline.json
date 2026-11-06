@@ -44,10 +44,10 @@
     "complexity": 8
    },
    "leleka-engine-qwen35-cuda": {
-    "fn_lines": 625,
-    "width": 755,
-    "complexity": 591,
-    "nesting": 22
+    "fn_lines": 602,
+    "width": 621,
+    "complexity": 580,
+    "nesting": 19
    },
    "leleka-experimental-ref": {
     "fn_lines": 15,
@@ -118,12 +118,6 @@
     "width": 35,
     "fn_lines": 2,
     "complexity": 2
-   },
-   "leleka-model-format": {
-    "fn_lines": 69,
-    "complexity": 63,
-    "width": 69,
-    "nesting": 4
    },
    "leleka-native-cpu-expert": {
     "fn_lines": 97,
@@ -228,10 +222,10 @@
     "complexity": 1
    },
    "leleka-cuda-driver": {
-    "fn_lines": 107,
-    "complexity": 32,
-    "width": 67,
-    "nesting": 6
+    "fn_lines": 106,
+    "complexity": 31,
+    "width": 60,
+    "nesting": 5
    },
    "leleka-deploy": {
     "fn_lines": 89,
@@ -304,15 +298,15 @@
     "width": 13
    },
    "leleka-model-format": {
-    "fn_lines": 71,
-    "width": 36,
+    "fn_lines": 69,
+    "width": 25,
     "complexity": 13,
     "nesting": 4
    },
    "leleka-native-cpu-expert": {
-    "fn_lines": 45,
+    "fn_lines": 37,
     "complexity": 22,
-    "width": 146,
+    "width": 130,
     "nesting": 6
    },
    "leleka-npu-service": {
