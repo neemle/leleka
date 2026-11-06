@@ -1,7 +1,13 @@
-//! The reasoning stream splitter and the reasoning-budget plan of a request.
+//! The reasoning stream splitter (`</think>` across chunks) and the reasoning-budget plan of a request.
 
 #[allow(unused_imports)]
 use super::*;
+
+#[derive(Default)]
+pub(super) struct ReasoningStream {
+    pending: Vec<u8>,
+    pub(super) ended: bool,
+}
 
 impl ReasoningStream {
     pub(super) fn push(&mut self, bytes: &[u8]) -> String {

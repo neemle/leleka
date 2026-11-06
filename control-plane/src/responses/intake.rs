@@ -1,25 +1,93 @@
-//! Moved out of the parent module by STRA-338: fn vision_error, fn expand_images, fn prepare_input_tokens, fn count_input_tokens, fn log_generation_failure, fn debug_failed_output.
+//! Request intake: the body read as traced JSON, the decode, validation and model check of a create request, and the
+//! prompt prepared for the engine (token ids, with every picture expanded to its rows).
 
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn vision_error(error: crate::vision::VisionError) -> Box<Response> {
-    Box::new(match error {
-        crate::vision::VisionError::Invalid(message) => api_error(
+/// `Json<Value>` with the body read and parse timed as the stage `http_body_json`; same rejections.
+pub struct TracedJson(pub Json<Value>);
+
+/// A request's prompt as the engine reads it: token ids (every image already expanded to its rows) and, with
+/// pictures, the embeddings file `GENI` takes.
+pub(super) struct Prepared {
+    pub(super) token_ids: Vec<u32>,
+    /// What `token_ids` is the encoding of (absent once pictures were expanded into the ids). Control-token text inside the
+    /// messages is still marked (`LiteralMarks`); a consumer that tokenizes it again must use `Tokenizer::encode_marked`.
+    pub(super) prompt_text: Option<Arc<str>>,
+    pub(super) embeddings: Option<String>,
+    pub(super) keep: crate::vision::Keep,
+}
+
+pub(super) const IMAGE_PAD: &str = "<|image_pad|>";
+pub(super) const VISION_START: &str = "<|vision_start|>";
+
+/// The engines refuse a request unless `prompt + max_new + 8 <= context`.
+pub(super) const CONTEXT_MARGIN_TOKENS: usize = 8;
+
+impl<S: Send + Sync> axum::extract::FromRequest<S> for TracedJson {
+    type Rejection = JsonRejection;
+
+    async fn from_request(
+        request: axum::extract::Request,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let _span = crate::stage_trace::span("http_body_json");
+        Json::<Value>::from_request(request, state).await.map(Self)
+    }
+}
+
+pub(super) fn parse_request(
+    state: &AppState,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<CreateRequest, Box<Response>> {
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(error) => {
+            return Err(Box::new(api_error(
+                error.status(),
+                "invalid_request_error",
+                "invalid_json",
+                None,
+                &error.to_string(),
+            )));
+        }
+    };
+    let decode = crate::stage_trace::span("request_decode");
+    let request: CreateRequest = match serde_json::from_value(body) {
+        Ok(request) => request,
+        Err(error) => {
+            return Err(Box::new(api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "invalid_request",
+                None,
+                &error.to_string(),
+            )));
+        }
+    };
+    drop(decode);
+    let validated = crate::stage_trace::time("request_validate", || request.validate());
+    if let Err((param, message)) = validated {
+        return Err(Box::new(api_error(
             StatusCode::BAD_REQUEST,
             "invalid_request_error",
-            "invalid_image",
-            Some("input"),
-            &message,
-        ),
-        crate::vision::VisionError::Failed(message) => api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "server_error",
-            "vision_encoder_failed",
-            None,
-            &message,
-        ),
-    })
+            "invalid_request",
+            Some(param),
+            message,
+        )));
+    }
+    if state.model.name.as_ref().is_some_and(|model| {
+        model != &request.model && !state.model.aliases.contains(&request.model)
+    }) {
+        return Err(Box::new(api_error(
+            StatusCode::NOT_FOUND,
+            "invalid_request_error",
+            "model_not_found",
+            Some("model"),
+            "the requested model is not served by this runtime",
+        )));
+    }
+    Ok(request)
 }
 
 /// `Service.prepare`'s image branch: encode the pictures (in turn with the engine), then turn each
@@ -222,16 +290,4 @@ pub async fn count_input_tokens(
         .into_response(),
         Err(error) => *error,
     }
-}
-
-/// Every failed generation leaves one line in the log (the message is the one the client gets: no prompt or output text).
-/// With `STRATA_DEBUG_FAILED_OUTPUT=1` the generated text of a failed streaming tool turn is logged too: operator debugging
-/// only, because it is model output.
-pub(super) fn log_generation_failure(message: &str) {
-    crate::elog!("generation failed: {message}");
-}
-
-pub(super) fn debug_failed_output() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("STRATA_DEBUG_FAILED_OUTPUT").is_some_and(|v| v == "1"))
 }

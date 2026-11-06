@@ -1,3 +1,16 @@
+//! `/v1/responses`: the HTTP handlers of the Responses API. The pure protocol is `leleka-gateway-domain`; the children
+//! here are split by responsibility:
+//!
+//! * `route`, `create`: the create handler and its route layers;
+//! * `intake`: the body, its decode and validation, and the prompt prepared for the engine;
+//! * `render`, `reasoning`, `tool_recovery`: the prompt, the reasoning split and the tool-call reading, as wrappers over
+//!   the domain functions with the process-wide switches and the log lines;
+//! * `stream`: the server-sent-event loops (plain text, buffered, tool calls);
+//! * `history`, `history_adapter`, `resources`: the stored responses, the `ResponseStore` adapter and the retrieve,
+//!   input-items and delete routes;
+//! * `errors`: the error answers;
+//! * `harmony_prompt`: the gpt-oss system message and its date.
+
 use axum::{
     Json,
     extract::{Path, Query, RawQuery, State, rejection::JsonRejection},
@@ -40,64 +53,53 @@ use crate::prompt::{self, Message, Role};
 use serde_json::Map;
 
 static NEXT_RESPONSE_ID: AtomicU64 = AtomicU64::new(0);
-/// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at start.
-static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 mod harmony_prompt;
 pub use harmony_prompt::{PromptDate, set_prompt_date};
-const MAX_STORED_RESPONSES: usize = 64;
-const MAX_HISTORY_BYTES: usize = 128 * 1024 * 1024;
-
-#[derive(Clone, Default)]
-pub struct ResponseHistory {
-    entries: HashMap<String, Arc<StoredResponse>>,
-    order: VecDeque<String>,
-    bytes: usize,
-    store: Option<Arc<crate::history_store::Store>>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredResponse {
-    model: String,
-    transcript: Vec<Value>,
-    input_len: usize,
-    response: Value,
-    bytes: usize,
-}
-
-/// `Json<Value>` with the body read and parse timed as the stage `http_body_json`; same rejections.
-pub struct TracedJson(pub Json<Value>);
-
-/// A request's prompt as the engine reads it: token ids (every image already expanded to its rows) and, with
-/// pictures, the embeddings file `GENI` takes.
-struct Prepared {
-    token_ids: Vec<u32>,
-    /// What `token_ids` is the encoding of (absent once pictures were expanded into the ids). Control-token text inside the
-    /// messages is still marked (`LiteralMarks`); a consumer that tokenizes it again must use `Tokenizer::encode_marked`.
-    prompt_text: Option<Arc<str>>,
-    embeddings: Option<String>,
-    keep: crate::vision::Keep,
-}
-
-const IMAGE_PAD: &str = "<|image_pad|>";
-const VISION_START: &str = "<|vision_start|>";
-
-/// The engines refuse a request unless `prompt + max_new + 8 <= context`.
-const CONTEXT_MARGIN_TOKENS: usize = 8;
-
-#[derive(Default)]
-struct ReasoningStream {
-    pending: Vec<u8>,
-    ended: bool,
-}
-
+mod create;
+pub use create::create;
+mod errors;
+#[allow(unused_imports)]
+use errors::{
+    api_error, debug_failed_output, log_generation_failure, queue_error, resource_not_found,
+    vision_error,
+};
+mod history;
+pub use history::ResponseHistory;
+#[allow(unused_imports)]
+use history::{MAX_HISTORY_BYTES, MAX_STORED_RESPONSES, StoredResponse, append_input};
 mod history_adapter;
 pub use history_adapter::HistoryResponseStore;
+mod intake;
+#[allow(unused_imports)]
+use intake::{
+    CONTEXT_MARGIN_TOKENS, IMAGE_PAD, Prepared, VISION_START, expand_images, parse_request,
+    prepare_input_tokens,
+};
+pub use intake::{TracedJson, count_input_tokens};
+mod reasoning;
+#[cfg(test)]
+use reasoning::render_request_prompt;
+#[allow(unused_imports)]
+use reasoning::{ReasoningStream, reasoning_plan};
+mod render;
+use render::render_request;
+mod resources;
+#[allow(unused_imports)]
+use resources::resource_query_error;
+pub use resources::{delete, input_items, retrieve};
+mod route;
+pub use route::create_route;
 mod stream;
 pub(crate) use stream::StreamEnv;
 use stream::*;
+mod tool_recovery;
+pub use tool_recovery::set_tool_call_recovery;
+#[cfg(test)]
+use tool_recovery::{decode_generation, parse_output_items};
+#[allow(unused_imports)]
+use tool_recovery::{
+    decode_generation_with, decoded_items, log_tool_notes, parse_output_items_after, tool_options,
+};
 
 // The pure part of the protocol lives in `leleka-gateway-domain`; the old paths stay.
 pub use leleka_gateway_domain::responses::{
@@ -114,73 +116,3 @@ use leleka_gateway_domain::responses::{
 mod golden;
 #[cfg(test)]
 mod tests;
-
-mod set_tool_call_recovery_fn;
-#[allow(unused_imports)]
-use set_tool_call_recovery_fn::resource_not_found;
-#[allow(unused_imports)]
-pub use set_tool_call_recovery_fn::set_tool_call_recovery;
-#[allow(unused_imports)]
-use set_tool_call_recovery_fn::tool_options;
-mod resource_query_error_fn;
-#[allow(unused_imports)]
-use resource_query_error_fn::append_input;
-#[allow(unused_imports)]
-pub use resource_query_error_fn::delete;
-#[allow(unused_imports)]
-pub use resource_query_error_fn::input_items;
-#[allow(unused_imports)]
-use resource_query_error_fn::resource_query_error;
-#[allow(unused_imports)]
-pub use resource_query_error_fn::retrieve;
-mod impl_createrequest_2;
-#[allow(unused_imports)]
-use impl_createrequest_2::parse_request;
-mod vision_error_fn;
-#[allow(unused_imports)]
-pub use vision_error_fn::count_input_tokens;
-#[allow(unused_imports)]
-use vision_error_fn::debug_failed_output;
-#[allow(unused_imports)]
-use vision_error_fn::expand_images;
-#[allow(unused_imports)]
-use vision_error_fn::log_generation_failure;
-#[allow(unused_imports)]
-use vision_error_fn::prepare_input_tokens;
-#[allow(unused_imports)]
-use vision_error_fn::vision_error;
-mod queue_error_fn;
-#[allow(unused_imports)]
-pub use queue_error_fn::create_route;
-#[allow(unused_imports)]
-use queue_error_fn::queue_error;
-mod create_fn;
-#[allow(unused_imports)]
-pub use create_fn::create;
-mod parse_output_items_fn;
-#[cfg(test)]
-#[allow(unused_imports)]
-use parse_output_items_fn::decode_generation;
-#[allow(unused_imports)]
-use parse_output_items_fn::decode_generation_with;
-#[allow(unused_imports)]
-use parse_output_items_fn::decoded_items;
-#[allow(unused_imports)]
-use parse_output_items_fn::log_tool_notes;
-#[cfg(test)]
-#[allow(unused_imports)]
-use parse_output_items_fn::parse_output_items;
-#[allow(unused_imports)]
-use parse_output_items_fn::parse_output_items_after;
-mod impl_reasoningstream;
-#[allow(unused_imports)]
-use impl_reasoningstream::reasoning_plan;
-#[cfg(test)]
-#[allow(unused_imports)]
-use impl_reasoningstream::render_request_prompt;
-mod render_request_fn;
-#[allow(unused_imports)]
-use render_request_fn::render_request;
-mod validate_live_subset_fn;
-#[allow(unused_imports)]
-use validate_live_subset_fn::api_error;

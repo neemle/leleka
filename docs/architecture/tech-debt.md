@@ -286,3 +286,18 @@ What changed in the move, apart from `pub(super)` becoming `pub`:
   schema is validated three times per request). It moved with the function, so `process-global:leleka-gateway-domain` is
   3 and `process-global:strata-control` fell from 14 to 11 (`--allow-increase` was used for the new key only; the sum is
   unchanged). Removing it needs the memo owned by the gateway state and passed to `validate`, which changes every caller.
+
+## strata-control `responses/` (STRA-338 S6, rest)
+
+`responses.rs` is 97 lines (module list and re-exports); its children are named for what they do: `route`, `create`,
+`intake`, `render`, `reasoning`, `tool_recovery`, `stream/`, `history`, `history_adapter`, `resources`, `errors`,
+`harmony_prompt`. The text of every function is unchanged (moved only); the fields and constants that siblings read
+became `pub(super)`. Functions that still miss the limits (30 lines, complexity 10, nesting 4):
+
+| File | Function | Lines | Complexity | Removes it |
+|---|---|---|---|---|
+| `responses/create.rs` | `create` | 391 | 29 | admission, history lookup, prompt preparation, command build, buffered answer and stream start as separate functions |
+| `responses/intake.rs` | `prepare_input_tokens` | 99 | 7 | text prompt, picture expansion and context check as three functions |
+| `responses/intake.rs` | `expand_images`, `parse_request`, `count_input_tokens` | 62, 53, 34 | 2..5 | one step per function |
+| `responses/history.rs` | `StoredResponse::input_page` | 76 | 18 | cursor parsing, order and limit as helpers (nesting 6) |
+| `responses/history.rs` | `ResponseHistory::open`, `insert_with_limit` | 63, 55 | 19, 9 | snapshot decode and entry check as functions |

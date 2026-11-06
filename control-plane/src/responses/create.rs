@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: fn create.
+//! `POST /v1/responses` handler: admission, intake, history lookup, prompt, the engine command and the answer.
 
 #[allow(unused_imports)]
 use super::*;

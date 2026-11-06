@@ -1,8 +1,26 @@
-//! Reading the model's output: the wrappers that give the domain parsers the process-wide tool-call recovery flag and
-//! write the log lines for calls accepted beyond the template form.
+//! Reading tool calls out of the model's text: the process-wide switch of the experimental recovery, and the wrappers
+//! that give the domain parsers that switch and write the log lines for calls accepted beyond the template form.
 
 #[allow(unused_imports)]
 use super::*;
+
+/// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at
+/// start.
+static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Turn the experimental recovery of drifted tool-call forms on or off for the rest of the process.
+pub fn set_tool_call_recovery(on: bool) {
+    TOOL_CALL_RECOVERY.store(on, Ordering::Relaxed);
+}
+
+/// How tool calls are read: `natural_stop` as the generation ended, recovery as configured.
+pub(super) fn tool_options(natural_stop: bool) -> tool_output::Options {
+    tool_output::Options {
+        natural_stop,
+        recovery: TOOL_CALL_RECOVERY.load(Ordering::Relaxed),
+    }
+}
 
 #[cfg(test)]
 pub(super) fn parse_output_items(
