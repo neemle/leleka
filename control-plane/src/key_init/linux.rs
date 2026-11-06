@@ -158,13 +158,21 @@ fn publish(directory: &File, guard: &Temporary<'_>, name: &CString) -> Result<bo
     }
 }
 
+/// `true` when the key already exists and its directory is synchronized.
+fn settle_existing(directory: &File, name: &CString) -> Result<bool, String> {
+    if !existing(directory, name)? {
+        return Ok(false);
+    }
+    directory
+        .sync_all()
+        .map_err(|_| "key exists but directory synchronization failed")?;
+    Ok(true)
+}
+
 pub(super) fn init(path: &Path) -> Result<bool, String> {
     let directory = open_private_parent(path)?;
     let name = CString::new(path.file_name().ok_or(USAGE)?.as_bytes()).map_err(|_| USAGE)?;
-    if existing(&directory, &name)? {
-        directory
-            .sync_all()
-            .map_err(|_| "key exists but directory synchronization failed")?;
+    if settle_existing(&directory, &name)? {
         return Ok(false);
     }
     let (guard, mut file) = create_temporary(&directory)?;

@@ -28,17 +28,21 @@ fn write_sections(file: &mut File, plan: &mut Plan<'_>, consume_files: bool) -> 
     for entry in &mut plan.placed {
         entry.payload_crc32 = write_section(file, entry)?;
         if consume_files {
-            let path = match &entry.tensor.data {
-                TensorData::RawFile { path, .. } | TensorData::NestedFile { path, .. } => path,
-                _ => unreachable!(),
-            };
-            fs::remove_file(path).map_err(io_error)?;
+            consume_staged(entry)?;
         }
     }
     if file.metadata().map_err(io_error)?.len() != plan.archive_bytes {
         return Err("KAR writer produced the wrong archive length".into());
     }
     Ok(())
+}
+
+fn consume_staged(entry: &Placed<'_>) -> Result<(), String> {
+    let path = match &entry.tensor.data {
+        TensorData::RawFile { path, .. } | TensorData::NestedFile { path, .. } => path,
+        _ => unreachable!(),
+    };
+    fs::remove_file(path).map_err(io_error)
 }
 
 fn write_directory(file: &mut File, plan: &Plan<'_>) -> Result<Vec<u8>, String> {
