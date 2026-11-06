@@ -10,7 +10,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         cache: &DenseWeightCache<'ctx>,
         session: &QwenSession<'ctx>,
         empty: &QsaPrior,
-        index: OriginalQsaResidentIndex<'ctx>,
+        mut index: OriginalQsaResidentIndex<'ctx>,
         kv: OriginalQsaMappedJournal<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Self> {
@@ -18,28 +18,14 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         let origin = session.target_origin()?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
         cache.validate(binding)?;
-        if !empty.0.binding.matches(&binding.identity())
-            || empty.next_position() != 0
-            || index.next_position() != 0
-            || kv.next_position() != 0
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        check_empty(binding, empty, &index, &kv)?;
         index.validate_context(context).map_err(device_error)?;
         kv.validate_context(context).map_err(device_error)?;
         let entry = cache.qsa(binding, empty.layer().get())?;
-        let mut index = index;
         let saved = index.checkpoint(ws).map_err(device_error)?;
         let prefix = kv.empty_prefix().map_err(device_error)?;
-        let current = ResidentQsaPrior(Rc::new(Prior {
-            binding: binding.identity(),
-            owner: empty.0.owner.clone(),
-            origin,
-            layer: empty.layer(),
-            provider: entry.weights.clone(),
-            index: saved,
-            kv: prefix,
-        }));
+        let owner = empty.0.owner.clone();
+        let current = mint(binding.identity(), owner, origin, (empty.layer(), entry.weights.clone()), (saved, prefix));
         Ok(Self { context, index, kv, current })
     }
     pub(in crate::qwen_forward) fn current(&self) -> ResidentQsaPrior<'ctx> {
@@ -81,6 +67,29 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     ) -> Result<()> {
         self.kv.begin_stage_prefix(ws, stage, &prior.0.kv, read).map_err(device_error)
     }
+    /// The pre-device guards of `prepare`: the layer, the step origin, and one identity per input row.
+    fn begin_prepare(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        session: &QwenSession<'ctx>,
+        inputs: &[&InputReady],
+        prior: &ResidentQsaPrior<'ctx>,
+        read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
+    ) -> Result<(TargetStepOrigin, LayerId, Vec<TokenLayer>)> {
+        self.validate(binding, cache, session, prior)?;
+        let origin = session.target_origin()?;
+        let layer = prior.layer();
+        if inputs.is_empty()
+            || inputs.len() > 8192
+            || read.rows() != inputs.len()
+            || !read.context_matches(self.context)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        let identities = resident_identities(binding, inputs, prior, layer)?;
+        Ok((origin, layer, identities))
+    }
     pub(in crate::qwen_forward) fn prepare<'lease, 'index, 'weights, 'arena, 'loan>(
         &'index mut self,
         binding: &ModelBinding,
@@ -92,61 +101,10 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<ResidentQsaSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>> {
-        self.validate(binding, cache, session, prior)?;
-        let origin = session.target_origin()?;
-        let layer = prior.layer();
-        if inputs.is_empty()
-            || inputs.len() > 8192
-            || read.rows() != inputs.len()
-            || !read.context_matches(self.context)
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let mut identities = Vec::new();
-        identities.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
-        for (local, input) in inputs.iter().enumerate() {
-            if !input.binding_identity().matches(&binding.identity())
-                || input.position().get() != prior.next_position().checked_add(local as u64).ok_or(Error::Overflow)?
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            identities.push(TokenLayer::new(input.token(), input.position(), layer));
-        }
+        let (origin, layer, identities) = self.begin_prepare(binding, cache, session, inputs, prior, &read)?;
         let entry = cache.qsa(binding, layer.get())?;
-        for (role, n, k) in [
-            (QsaMatrixRole::K, 512, 2560),
-            (QsaMatrixRole::V, 512, 2560),
-            (QsaMatrixRole::Q, 12288, 2560),
-            (QsaMatrixRole::IndexK, 128, 2560),
-            (QsaMatrixRole::IndexQ, 512, 2560),
-            (QsaMatrixRole::Out, 2560, 6144),
-        ] {
-            if entry.weights.shape(role) != (k, n) {
-                return Err(Error::InvalidDimension);
-            }
-        }
-        let (k, kk) = cache.qsa_matrix(entry, ROLES[0])?;
-        let (v, vk) = cache.qsa_matrix(entry, ROLES[1])?;
-        let (q, qk) = cache.qsa_matrix(entry, ROLES[2])?;
-        let (ik, ikk) = cache.qsa_matrix(entry, ROLES[3])?;
-        let (iq, iqk) = cache.qsa_matrix(entry, ROLES[4])?;
-        let (out, ok) = cache.qsa_matrix(entry, ROLES[5])?;
-        if ikk != QsaMatrixKind::Bf16 || iqk != QsaMatrixKind::Bf16 {
-            return Err(Error::Unsupported(Stage::QsaIndex));
-        }
-        let selected = producer
-            .prepare(
-                read,
-                ws,
-                &mut self.index,
-                &prior.0.index,
-                OriginalQsaPromptWeights {
-                    projections: [k, v, q, ik, iq, out],
-                    kinds: [native(kk)?, native(vk)?, native(qk)?, native(ok)?],
-                    norms: cache.qsa_norms(entry)?,
-                },
-            )
-            .map_err(device_error)?;
+        let weights = resident_weights(cache, entry)?;
+        let selected = producer.prepare(read, ws, &mut self.index, &prior.0.index, weights).map_err(device_error)?;
         origin.validate(session)?;
         cache.validate(binding)?;
         Ok(ResidentQsaSelection {
@@ -226,15 +184,75 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         let kv = self.kv.rollback(ws, &prior.0.kv).map_err(device_error);
         index?;
         kv?;
-        self.current = ResidentQsaPrior(Rc::new(Prior {
-            binding: prior.0.binding.clone(),
-            owner: prior.0.owner.clone(),
-            origin,
-            layer: prior.layer(),
-            provider: prior.0.provider.clone(),
-            index: prior.0.index.clone(),
-            kv: prior.0.kv.clone(),
-        }));
+        self.current = rehome(&prior.0, origin, (prior.0.index.clone(), prior.0.kv.clone()));
         Ok(self.current.clone())
     }
+}
+
+/// The empty-lineage fence of `ResidentQsaLayer::new`: nothing has been appended yet.
+fn check_empty(
+    binding: &ModelBinding,
+    empty: &QsaPrior,
+    index: &OriginalQsaResidentIndex<'_>,
+    kv: &OriginalQsaMappedJournal<'_>,
+) -> Result<()> {
+    if !empty.0.binding.matches(&binding.identity())
+        || empty.next_position() != 0
+        || index.next_position() != 0
+        || kv.next_position() != 0
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+/// A fresh lineage witness over the given device checkpoint and mapped prefix.
+pub(super) fn mint<'ctx>(
+    binding: BindingIdentity,
+    owner: QsaOwner,
+    origin: TargetStepOrigin,
+    (layer, provider): (LayerId, Rc<QsaWeights>),
+    (index, kv): (OriginalQsaIndexCheckpoint<'ctx>, OriginalQsaMappedPrefix),
+) -> ResidentQsaPrior<'ctx> {
+    ResidentQsaPrior(Rc::new(Prior { binding, owner, origin, layer, provider, index, kv }))
+}
+/// The lineage of `base` re-homed to `origin` over the given device checkpoint and mapped prefix.
+pub(super) fn rehome<'ctx>(
+    base: &Prior<'ctx>,
+    origin: TargetStepOrigin,
+    device: (OriginalQsaIndexCheckpoint<'ctx>, OriginalQsaMappedPrefix),
+) -> ResidentQsaPrior<'ctx> {
+    let (binding, owner) = (base.binding.clone(), base.owner.clone());
+    mint(binding, owner, origin, (base.layer, base.provider.clone()), device)
+}
+/// One identity per input row, each at the position right after the prior's end.
+fn resident_identities(
+    binding: &ModelBinding,
+    inputs: &[&InputReady],
+    prior: &ResidentQsaPrior<'_>,
+    layer: LayerId,
+) -> Result<Vec<TokenLayer>> {
+    let mut identities = Vec::new();
+    identities.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
+    for (local, input) in inputs.iter().enumerate() {
+        if !input.binding_identity().matches(&binding.identity())
+            || input.position().get() != prior.next_position().checked_add(local as u64).ok_or(Error::Overflow)?
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        identities.push(TokenLayer::new(input.token(), input.position(), layer));
+    }
+    Ok(identities)
+}
+/// The projection buffers and native kinds of one layer's QSA weights; the kinds are converted after the buffers.
+fn resident_weights<'a, 'ctx>(
+    cache: &'a DenseWeightCache<'ctx>,
+    entry: &QsaResident,
+) -> Result<OriginalQsaPromptWeights<'a, 'ctx>> {
+    check_prompt_shapes(entry)?;
+    let (projections, [kk, vk, qk, ok]) = prompt_projections(cache, entry)?;
+    Ok(OriginalQsaPromptWeights {
+        projections,
+        kinds: [native(kk)?, native(vk)?, native(qk)?, native(ok)?],
+        norms: cache.qsa_norms(entry)?,
+    })
 }

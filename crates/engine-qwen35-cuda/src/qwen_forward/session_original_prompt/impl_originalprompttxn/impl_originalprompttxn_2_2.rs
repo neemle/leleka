@@ -124,6 +124,17 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         self.phase.failed.set(true);
         self.session.restore_original_checkpoint(binding, dense, layers, checkpoint)
     }
+    /// Rebind the restored draft to the target branch read back from the session; the failure, if any.
+    fn rebind_draft(
+        &self,
+        draft: &mut draft::OriginalDraftSession<'driver>,
+        prior: &draft::OriginalDraftCheckpoint,
+    ) -> Option<Error> {
+        match self.session.target_origin() {
+            Ok(actual) => draft.rebind_restored(prior, &actual).err(),
+            Err(error) => Some(error),
+        }
+    }
     /// Attempt both physical restores even if one fails. The accepted target
     /// branch is read back only after the real layer rollback; it is never
     /// inferred from a requested position or the draft's end metadata.
@@ -142,16 +153,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             first.get_or_insert(error);
         }
         if first.is_none() {
-            match self.session.target_origin() {
-                Ok(actual) => {
-                    if let Err(error) = draft.rebind_restored(prior, &actual) {
-                        first.get_or_insert(error);
-                    }
-                }
-                Err(error) => {
-                    first.get_or_insert(error);
-                }
-            }
+            first = self.rebind_draft(draft, prior);
         }
         if let Some(error) = first {
             draft.mark_failed();

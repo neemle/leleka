@@ -15,60 +15,10 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             return Err(Error::IdentityMismatch);
         }
         let tokens = source.window(binding, session.next_position, count)?;
-        for slot in 0..48 {
-            if session.qsa_layers[slot] {
-                let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
-                session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(
-                    binding,
-                    session,
-                    layer,
-                    session.next_position,
-                )?;
-                if session.qsa_states[slot].is_some() {
-                    return Err(Error::IdentityMismatch);
-                }
-            } else if session.resident_qsa_states[slot].is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-        }
-        if !(1..=8192).contains(&tokens.len())
-            || binding.layer_count() != 48
-            || !session.binding.matches(&binding.identity())
-            || session.layer_count != 48
-            || session.cuda.is_none()
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let end = session.next_position.checked_add(tokens.len() as u64).ok_or(Error::Overflow)?;
-        let limit = u64::from(binding.input_constants().context_length());
-        // A subsequent sampled token requires one remaining valid position.
-        if end >= limit {
-            return Err(Error::InvalidPosition);
-        }
-        let vocab = Dimension::new(248320)?;
-        for token in tokens {
-            if *token != TokenId::new(token.get() as u64, vocab)? {
-                return Err(Error::InvalidToken);
-            }
-        }
-        let mut owned = Vec::new();
-        owned.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
-        owned.extend_from_slice(tokens);
-        let mut inputs = Vec::new();
-        inputs.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
-        let phase = Rc::new(OriginalPromptPhase {
-            binding: binding.identity(),
-            source: Rc::clone(source),
-            origin,
-            owner: Rc::new(()),
-            phase: Cell::new(DevicePhase::Staging),
-            ple_required: session.ple_required,
-            ple_done: Cell::new(false),
-            failed: Cell::new(false),
-            rows: tokens.len(),
-            first: session.next_position,
-            end,
-        });
+        check_prompt_session(session, binding, tokens.len())?;
+        let end = prompt_end(session, binding, tokens)?;
+        let owned = owned_tokens(tokens)?;
+        let phase = Rc::new(OriginalPromptPhase::start(session, binding, (source, origin), (tokens.len(), end)));
         Ok(Self {
             predecessors: session.predecessors,
             next_ple: RefCell::new(None),
@@ -81,7 +31,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             session,
             phase,
             tokens: owned,
-            inputs,
+            inputs: reserved(tokens.len())?,
         })
     }
     pub(in super::super) fn check(&self) -> Result<()> {
@@ -164,21 +114,9 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         key.validate_initial(&self.session.binding, input)?;
         Ok(key)
     }
-    /// Actual initial input transactions only. No intermediate layer/history
-    /// is constructed by this view; each next row uses true token predecessors.
-    pub(in crate::qwen_forward) fn stage_input(
-        &mut self,
-        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<InputReady>,
-    ) -> Result<()> {
-        self.check()?;
-        if self.phase.phase.get() != DevicePhase::Staging || self.inputs.len() >= self.tokens.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        let index = self.inputs.len();
-        let token = self.tokens[index];
-        let position =
-            Position::new(self.phase.first + index as u64, crate::qwen_forward::contract::position_dimension())?;
-        let mut view = QwenSession {
+    /// The stage view of the next input row: this transaction's rolling predecessors over the session's priors.
+    fn input_view(&self, position: Position) -> QwenSession<'driver> {
+        QwenSession {
             binding: self.session.binding.clone(),
             owner: Rc::clone(&self.session.owner),
             owner_thread: self.session.owner_thread,
@@ -199,24 +137,35 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             qsa_states: self.session.qsa_states.clone(),
             state_lag: None,
             resident_qsa_states: self.session.resident_qsa_states.clone(),
-        };
+        }
+    }
+    /// Actual initial input transactions only. No intermediate layer/history
+    /// is constructed by this view; each next row uses true token predecessors.
+    pub(in crate::qwen_forward) fn stage_input(
+        &mut self,
+        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<InputReady>,
+    ) -> Result<()> {
+        self.check()?;
+        if self.phase.phase.get() != DevicePhase::Staging || self.inputs.len() >= self.tokens.len() {
+            return Err(Error::IdentityMismatch);
+        }
+        let index = self.inputs.len();
+        let token = self.tokens[index];
+        let position =
+            Position::new(self.phase.first + index as u64, crate::qwen_forward::contract::position_dimension())?;
+        let mut view = self.input_view(position);
         let operation = (|| {
             let mut step = view.begin(token, position)?;
             let input = execute(&mut step)?;
             step.stage_input(input)
         })();
-        match operation {
-            Ok(input) => {
-                self.inputs.push(input);
-                self.predecessors = [self.predecessors[1], token.get() as i32];
-                Ok(())
-            }
-            Err(error) => {
-                self.phase.failed.set(true);
-                self.session.note_mtp_failure(&error);
-                Err(error)
-            }
-        }
+        let input = operation.inspect_err(|error| {
+            self.phase.failed.set(true);
+            self.session.note_mtp_failure(error);
+        })?;
+        self.inputs.push(input);
+        self.predecessors = [self.predecessors[1], token.get() as i32];
+        Ok(())
     }
     pub(in crate::qwen_forward) fn validate_phase(&self, role: GrRole, read: bool) -> Result<()> {
         self.check()?;
@@ -238,5 +187,86 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
+    }
+}
+/// A fresh Vec with room for `count` elements, or an input allocation error.
+fn reserved<T>(count: usize) -> Result<Vec<T>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    Ok(values)
+}
+/// An owned copy of the prompt window tokens.
+fn owned_tokens(tokens: &[TokenId]) -> Result<Vec<TokenId>> {
+    let mut owned = reserved(tokens.len())?;
+    owned.extend_from_slice(tokens);
+    Ok(owned)
+}
+/// The session is a bound 48-layer device session, every QSA slot holds a resident witness valid at its
+/// position (and no non-resident state), and the window length is within the prompt bound.
+fn check_prompt_session(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -> Result<()> {
+    for slot in 0..48 {
+        if session.qsa_layers[slot] {
+            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+            session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(
+                binding,
+                session,
+                layer,
+                session.next_position,
+            )?;
+            if session.qsa_states[slot].is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+        } else if session.resident_qsa_states[slot].is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+    }
+    if !(1..=8192).contains(&count)
+        || binding.layer_count() != 48
+        || !session.binding.matches(&binding.identity())
+        || session.layer_count != 48
+        || session.cuda.is_none()
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+/// The end position of the window: one valid position must remain for a sampled token, and every token must be in
+/// the vocabulary.
+fn prompt_end(session: &QwenSession<'_>, binding: &ModelBinding, tokens: &[TokenId]) -> Result<u64> {
+    let end = session.next_position.checked_add(tokens.len() as u64).ok_or(Error::Overflow)?;
+    let limit = u64::from(binding.input_constants().context_length());
+    // A subsequent sampled token requires one remaining valid position.
+    if end >= limit {
+        return Err(Error::InvalidPosition);
+    }
+    let vocab = Dimension::new(248320)?;
+    for token in tokens {
+        if *token != TokenId::new(token.get() as u64, vocab)? {
+            return Err(Error::InvalidToken);
+        }
+    }
+    Ok(end)
+}
+impl OriginalPromptPhase {
+    /// The staging phase of a window of `rows` rows from the session's position to `end`.
+    fn start(
+        session: &QwenSession<'_>,
+        binding: &ModelBinding,
+        (source, origin): (&Rc<OriginalPromptInput>, TargetStepOrigin),
+        (rows, end): (usize, u64),
+    ) -> Self {
+        Self {
+            binding: binding.identity(),
+            source: Rc::clone(source),
+            origin,
+            owner: Rc::new(()),
+            phase: Cell::new(DevicePhase::Staging),
+            ple_required: session.ple_required,
+            ple_done: Cell::new(false),
+            failed: Cell::new(false),
+            rows,
+            first: session.next_position,
+            end,
+        }
     }
 }

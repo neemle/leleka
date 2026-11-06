@@ -52,6 +52,24 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         Ok(())
     }
 
+    /// With a device lease every GDN slot of the published state holds a prior valid at the end position.
+    fn validate_lease_gdn(&self, state: &PrefixState, end: u64, leased: bool) -> Result<()> {
+        if !leased {
+            return Ok(());
+        }
+        let end_position = Position::new(end, crate::qwen_forward::contract::position_dimension())?;
+        for slot in 0..STATE_CAPACITY {
+            if self.session.gdn_layers[slot] {
+                state.gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(
+                    &self.session.binding,
+                    &self.session.gdn_owner,
+                    LayerId::new(slot as u64, Dimension::new(48)?)?,
+                    end_position,
+                )?;
+            }
+        }
+        Ok(())
+    }
     pub(in crate::qwen_forward) fn publish_verified_joint(
         mut self,
         prefix: VerifiedTargetPrefix,
@@ -64,37 +82,34 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let source = &self.witnesses[prefix.count - 1];
         let predecessors = [row.predecessors[1], i32::try_from(row.token.get()).map_err(|_| Error::InvalidToken)?];
         let end = row.position.get().checked_add(1).ok_or(Error::Overflow)?;
-        let mut streams = Vec::new();
-        streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
-        streams.extend_from_slice(source.streams.as_ref());
-        let streams = streams.into_boxed_slice();
+        let streams = copy_streams(source)?;
         let binding = source.binding.clone();
         let token = row.token;
         let position = row.position;
         let journal = self.verification.take().ok_or(Error::IdentityMismatch)?;
         let state = journal.states.into_iter().nth(prefix.count - 1).ok_or(Error::IdentityMismatch)?;
-        if journal.device_lease.is_some() {
-            let end_position = Position::new(end, crate::qwen_forward::contract::position_dimension())?;
-            for slot in 0..STATE_CAPACITY {
-                if self.session.gdn_layers[slot] {
-                    state.gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(
-                        &self.session.binding,
-                        &self.session.gdn_owner,
-                        LayerId::new(slot as u64, Dimension::new(48)?)?,
-                        end_position,
-                    )?;
-                }
-            }
-        }
+        self.validate_lease_gdn(&state, end, journal.device_lease.is_some())?;
         // All fallible work precedes either owner mutation. Rejected tail
         // states and row witnesses are dropped; no epoch or position rewind.
-        self.session.ple_state = state.ple;
-        self.session.gdn_states = state.gdn;
-        self.session.qsa_states = state.qsa;
-        self.session.predecessors = predecessors;
-        self.session.next_position = end;
+        install_prefix(self.session, state, predecessors, end);
         draft.publish();
         let origin = super::super::super::super::checkpoint::committed_origin(self.session);
         Ok(ChunkCommit { binding, token, position, output: Some(prefix.next), streams, origin })
     }
+}
+
+/// An owned copy of the witness residual streams.
+fn copy_streams(source: &ChunkRowResidual) -> Result<Box<[f32]>> {
+    let mut streams = Vec::new();
+    streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
+    streams.extend_from_slice(source.streams.as_ref());
+    Ok(streams.into_boxed_slice())
+}
+/// The infallible owner assignments of a verified publication.
+fn install_prefix(session: &mut QwenSession<'_>, state: PrefixState, predecessors: [i32; 2], end: u64) {
+    session.ple_state = state.ple;
+    session.gdn_states = state.gdn;
+    session.qsa_states = state.qsa;
+    session.predecessors = predecessors;
+    session.next_position = end;
 }
