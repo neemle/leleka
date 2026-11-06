@@ -130,7 +130,21 @@ struct Spool<'a> {
     section_bytes: usize,
 }
 
-impl Spool<'_> {
+impl<'a> Spool<'a> {
+    fn new(
+        streamed: &'a Path,
+        source: &'a SourceIdentity<'a>,
+        path: &'a Path,
+        section_bytes: usize,
+    ) -> Self {
+        Self {
+            streamed,
+            source,
+            path,
+            section_bytes,
+        }
+    }
+
     fn assert_rejected(&self, bytes: &[u8], digest: [u8; 32], expected: &str) {
         fs::write(self.path, bytes).unwrap();
         let tensors = nested_file_tensor(self.path, self.section_bytes, digest);
@@ -153,15 +167,14 @@ fn assert_corruptions_rejected(spool: &Spool<'_>, section: &[u8], digest: [u8; 3
     spool.assert_rejected(&bytes, [0; 32], "nested section digest mismatch");
 }
 
+fn nested_source() -> SourceIdentity<'static> {
+    let digest = Sha256::digest(b"source").into();
+    identity("nested-fixture", "strata-next-test", digest, 32, 6)
+}
+
 #[test]
 fn streams_canonical_nested_section_and_rejects_corruption() {
-    let source = identity(
-        "nested-fixture",
-        "strata-next-test",
-        Sha256::digest(b"source").into(),
-        32,
-        6,
-    );
+    let source = nested_source();
     let original = tmp("strata-nested", "kar");
     let streamed = tmp("strata-nested-stream", "kar");
     let spool = tmp("strata-nested-spool", "bin");
@@ -174,20 +187,11 @@ fn streams_canonical_nested_section_and_rejects_corruption() {
     assert_native_section(&nested[0], section);
     fs::write(&spool, spool_with_prefix(section)).unwrap();
     let digest: [u8; 32] = Sha256::digest(section).into();
-    write_archive(
-        &streamed,
-        &source,
-        &nested_file_tensor(&spool, section.len(), digest),
-    )
-    .unwrap();
+    let tensors = nested_file_tensor(&spool, section.len(), digest);
+    write_archive(&streamed, &source, &tensors).unwrap();
     assert_eq!(fs::read(&streamed).unwrap(), reference);
     fs::remove_file(&streamed).unwrap();
-    let rejected = Spool {
-        streamed: &streamed,
-        source: &source,
-        path: &spool,
-        section_bytes: section.len(),
-    };
+    let rejected = Spool::new(&streamed, &source, &spool, section.len());
     assert_corruptions_rejected(&rejected, section, digest);
     fs::remove_file(original).unwrap();
     fs::remove_file(spool).unwrap();
