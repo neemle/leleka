@@ -42,21 +42,10 @@ fn mxfp4_geometry_is_17_bytes_per_32_elements() {
     assert_eq!((t.tensor_type, t.elements, t.bytes), (TensorType::Mxfp4, 256, 8 * 17));
 }
 
-#[test]
-fn every_prefix_of_a_valid_header_is_rejected_without_panic() {
-    let bytes = Builder::new()
-        .kv_str("general.architecture", "demo")
-        .kv_str_array("t", &["x", "yy"])
-        .tensor("a", &[32], 8, 0)
-        .data(64)
-        .build();
-    let full = read(&bytes).unwrap();
-    let data_offset = full.data_offset as usize;
-    // The reader needs the header content but not its alignment padding, so the first prefix that
-    // parses may be shorter than the data offset. Every shorter prefix must fail cleanly, and every
-    // longer one must give exactly the full result.
+/// The length of the shortest prefix that parses; checks every other prefix on the way.
+fn first_parsing_prefix(bytes: &[u8], full: &Gguf) -> Option<usize> {
     let mut first_ok = None;
-    for cut in 0..=data_offset {
+    for cut in 0..=full.data_offset as usize {
         match Gguf::read(&bytes[..cut], bytes.len() as u64) {
             Ok(g) => {
                 first_ok.get_or_insert(cut);
@@ -73,7 +62,23 @@ fn every_prefix_of_a_valid_header_is_rejected_without_panic() {
             }
         }
     }
-    let first_ok = first_ok.expect("the full header must parse");
+    first_ok
+}
+
+#[test]
+fn every_prefix_of_a_valid_header_is_rejected_without_panic() {
+    let bytes = Builder::new()
+        .kv_str("general.architecture", "demo")
+        .kv_str_array("t", &["x", "yy"])
+        .tensor("a", &[32], 8, 0)
+        .data(64)
+        .build();
+    let full = read(&bytes).unwrap();
+    let data_offset = full.data_offset as usize;
+    // The reader needs the header content but not its alignment padding, so the first prefix that
+    // parses may be shorter than the data offset. Every shorter prefix must fail cleanly, and every
+    // longer one must give exactly the full result.
+    let first_ok = first_parsing_prefix(&bytes, &full).expect("the full header must parse");
     assert!(
         first_ok > 100 && first_ok <= data_offset,
         "header content ends at {first_ok}"

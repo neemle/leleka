@@ -79,6 +79,24 @@ pub fn py_repr(value: &Value) -> String {
     }
 }
 
+/// One character of a `repr(str)` body quoted with `quote`.
+fn push_escaped(out: &mut String, c: char, quote: char) {
+    match c {
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        c if c == quote => {
+            out.push('\\');
+            out.push(c);
+        }
+        c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+            out.push_str(&format!("\\x{:02x}", c as u32));
+        }
+        c => out.push(c),
+    }
+}
+
 /// Python's `repr(str)`: single quotes unless the text has a single and no double quote.
 pub fn py_str_repr(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') {
@@ -89,20 +107,7 @@ pub fn py_str_repr(s: &str) -> String {
     let mut out = String::new();
     out.push(quote);
     for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\x{:02x}", c as u32));
-            }
-            c => out.push(c),
-        }
+        push_escaped(&mut out, c, quote);
     }
     out.push(quote);
     out
@@ -128,6 +133,63 @@ pub(super) fn integral(v: &Value) -> Option<i128> {
     (f.is_finite() && f.fract() == 0.0 && f.abs() < 1e18).then_some(f as i128)
 }
 
+fn set_reasoning_effort(out: &mut SharedDefaults, value: &Value) -> Result<(), String> {
+    match value.as_str() {
+        Some(e @ ("none" | "low" | "medium" | "high")) => {
+            out.reasoning_effort = Some(e.to_owned());
+            Ok(())
+        }
+        _ => Err("reasoning_effort: none, low, medium or high".into()),
+    }
+}
+
+fn set_float_ranges(out: &mut SharedDefaults, key: &str, value: &Value) -> Result<(), String> {
+    match (key, as_f64(value)) {
+        ("temperature", Some(t)) if is_number(value) && (0.0..=2.0).contains(&t) => out.temperature = Some(t),
+        ("temperature", _) => return Err("temperature: 0..2".into()),
+        (_, Some(p)) if is_number(value) && p > 0.0 && p <= 1.0 => out.top_p = Some(p),
+        _ => return Err("top_p: 0 < top_p <= 1".into()),
+    }
+    Ok(())
+}
+
+/// A positive integer that fits `u64` (`seed`, `max_tokens`).
+fn positive_u64(value: &Value) -> Option<u64> {
+    match integral(value) {
+        Some(s) if is_number(value) && s > 0 && s <= i128::from(u64::MAX) => Some(s as u64),
+        _ => None,
+    }
+}
+
+fn set_integers(out: &mut SharedDefaults, key: &str, value: &Value) -> Result<(), String> {
+    match key {
+        "top_k" => match integral(value) {
+            Some(k) if is_number(value) && (1..=64).contains(&k) => out.top_k = Some(k as i64),
+            _ => return Err("top_k: an integer 1..64".into()),
+        },
+        "seed" => out.seed = Some(positive_u64(value).ok_or("seed: a positive integer")?),
+        _ => out.max_tokens = Some(positive_u64(value).ok_or("max_tokens: a positive integer")?),
+    }
+    Ok(())
+}
+
+/// Apply one non-empty `key: value` of the defaults object.
+fn apply_default(out: &mut SharedDefaults, key: &str, value: &Value) -> Result<(), String> {
+    match key {
+        "reasoning_effort" => set_reasoning_effort(out, value),
+        "temperature" | "top_p" => set_float_ranges(out, key, value),
+        "top_k" | "seed" | "max_tokens" => set_integers(out, key, value),
+        "experimental_speed_projection" => match value.as_bool() {
+            Some(b) => {
+                out.experimental_speed_projection = Some(b);
+                Ok(())
+            }
+            None => Err("experimental_speed_projection: true or false".into()),
+        },
+        other => Err(format!("unknown setting {}", py_str_repr(other))),
+    }
+}
+
 /// `clean_shared_defaults`: `Ok` with only the known, valid keys; `Err` names the first bad one
 /// (the message the Original's `ValueError` carries).
 pub fn clean_shared_defaults(defaults: &Value) -> Result<SharedDefaults, String> {
@@ -141,45 +203,7 @@ pub fn clean_shared_defaults(defaults: &Value) -> Result<SharedDefaults, String>
         if value.is_null() || value.as_str() == Some("") {
             continue;
         }
-        match key.as_str() {
-            "reasoning_effort" => match value.as_str() {
-                Some(e @ ("none" | "low" | "medium" | "high")) => {
-                    out.reasoning_effort = Some(e.to_owned());
-                }
-                _ => return Err("reasoning_effort: none, low, medium or high".into()),
-            },
-            "temperature" => match as_f64(value) {
-                Some(t) if is_number(value) && (0.0..=2.0).contains(&t) => {
-                    out.temperature = Some(t)
-                }
-                _ => return Err("temperature: 0..2".into()),
-            },
-            "top_p" => match as_f64(value) {
-                Some(p) if is_number(value) && p > 0.0 && p <= 1.0 => out.top_p = Some(p),
-                _ => return Err("top_p: 0 < top_p <= 1".into()),
-            },
-            "top_k" => match integral(value) {
-                Some(k) if is_number(value) && (1..=64).contains(&k) => out.top_k = Some(k as i64),
-                _ => return Err("top_k: an integer 1..64".into()),
-            },
-            "seed" => match integral(value) {
-                Some(s) if is_number(value) && s > 0 && s <= i128::from(u64::MAX) => {
-                    out.seed = Some(s as u64);
-                }
-                _ => return Err("seed: a positive integer".into()),
-            },
-            "max_tokens" => match integral(value) {
-                Some(s) if is_number(value) && s > 0 && s <= i128::from(u64::MAX) => {
-                    out.max_tokens = Some(s as u64);
-                }
-                _ => return Err("max_tokens: a positive integer".into()),
-            },
-            "experimental_speed_projection" => match value.as_bool() {
-                Some(b) => out.experimental_speed_projection = Some(b),
-                None => return Err("experimental_speed_projection: true or false".into()),
-            },
-            other => return Err(format!("unknown setting {}", py_str_repr(other))),
-        }
+        apply_default(&mut out, key, value)?;
     }
     Ok(out)
 }

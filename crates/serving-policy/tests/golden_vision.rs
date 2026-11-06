@@ -3,7 +3,7 @@
 //! (`control-plane/tests/golden/gen_goldens.py vision`).
 
 use leleka_serving_policy::vision::{
-    IMAGE_PAD_ID, ImageKey, b64decode, build_positions, expand_image_pads, identity_table,
+    IMAGE_PAD_ID, ImageKey, Positions, b64decode, build_positions, expand_image_pads, identity_table,
     image_source, parse_embeddings,
 };
 use serde_json::Value;
@@ -12,6 +12,46 @@ fn unhex(text: &str) -> Vec<u8> {
     (0..text.len() / 2)
         .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
         .collect()
+}
+
+fn table_of(case: &Value) -> Vec<[i32; 3]> {
+    case["table"]
+        .as_array()
+        .unwrap()
+        .chunks(3)
+        .map(|c| [0, 1, 2].map(|i| c[i].as_i64().unwrap() as i32))
+        .collect()
+}
+
+/// Parse the embeddings file and place its rows in the prompt (the engine block's two steps).
+fn parse_and_place(file: &[u8], ids: &[i64], cells: usize, n_embd: i64) -> Result<Positions, String> {
+    if file.is_empty() {
+        // The engine could not open the file at all.
+        return Err("cannot open /nonexistent/embeddings.sve".to_owned());
+    }
+    parse_embeddings(file, n_embd)
+        .and_then(|embeddings| build_positions(ids, cells, &embeddings, n_embd, IMAGE_PAD_ID))
+}
+
+fn assert_placed(name: &str, case: &Value, positions: &Positions, want_table: &[[i32; 3]]) {
+    assert_eq!(positions.table, want_table, "{name}");
+    let want_rows: Vec<Option<usize>> = case["row_offset"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| usize::try_from(v.as_i64().unwrap()).ok())
+        .collect();
+    assert_eq!(positions.row_offset, want_rows, "{name}");
+    let want_keys: Vec<ImageKey> = case["imgs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| ImageKey {
+            start: v[0].as_i64().unwrap(),
+            hash: u64::from_str_radix(v[1].as_str().unwrap(), 16).unwrap(),
+        })
+        .collect();
+    assert_eq!(positions.images, want_keys, "{name}");
 }
 
 #[test]
@@ -34,12 +74,7 @@ fn embeddings_and_positions_equal_the_engine_block() {
             .collect();
         let file = unhex(case["file_hex"].as_str().unwrap());
         let want_error = case["ve"].as_str().unwrap();
-        let want_table: Vec<[i32; 3]> = case["table"]
-            .as_array()
-            .unwrap()
-            .chunks(3)
-            .map(|c| [0, 1, 2].map(|i| c[i].as_i64().unwrap() as i32))
-            .collect();
+        let want_table = table_of(case);
 
         // A text request (or a leftover identity) runs the block only to reset the table.
         if !geni {
@@ -49,40 +84,15 @@ fn embeddings_and_positions_equal_the_engine_block() {
             ok += 1;
             continue;
         }
-        let result = if file.is_empty() {
-            // The engine could not open the file at all.
-            Err("cannot open /nonexistent/embeddings.sve".to_owned())
-        } else {
-            parse_embeddings(&file, n_embd).and_then(|embeddings| {
-                build_positions(&ids, cells, &embeddings, n_embd, IMAGE_PAD_ID)
-                    .map(|positions| (embeddings, positions))
-            })
-        };
+        let result = parse_and_place(&file, &ids, cells, n_embd);
         match result {
             Err(message) => {
                 assert_eq!(message, want_error, "{name}");
                 errors += 1;
             }
-            Ok((_, positions)) => {
+            Ok(positions) => {
                 assert_eq!(want_error, "", "{name}");
-                assert_eq!(positions.table, want_table, "{name}");
-                let want_rows: Vec<Option<usize>> = case["row_offset"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| usize::try_from(v.as_i64().unwrap()).ok())
-                    .collect();
-                assert_eq!(positions.row_offset, want_rows, "{name}");
-                let want_keys: Vec<ImageKey> = case["imgs"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| ImageKey {
-                        start: v[0].as_i64().unwrap(),
-                        hash: u64::from_str_radix(v[1].as_str().unwrap(), 16).unwrap(),
-                    })
-                    .collect();
-                assert_eq!(positions.images, want_keys, "{name}");
+                assert_placed(name, case, &positions, &want_table);
                 ok += 1;
             }
         }
@@ -125,30 +135,50 @@ fn image_sources_equal_the_frontend() {
     }
 }
 
+fn to_u32(v: &Value) -> Vec<u32> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap() as u32)
+        .collect()
+}
+
+fn image_counts(case: &Value) -> Vec<usize> {
+    case["images"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|source| case["counts"][source.as_str().unwrap()].as_u64().unwrap() as usize)
+        .collect()
+}
+
+/// Check one expansion against the fixture; 1 when it expanded, 0 when it was an expected error.
+fn check_expansion(case: &Value, got: Result<Vec<u32>, String>) -> usize {
+    match (case.get("ids_after"), case.get("error")) {
+        (Some(after), _) => {
+            assert_eq!(got.unwrap(), to_u32(after), "{}", case["messages"]);
+            1
+        }
+        (None, Some(error)) => {
+            assert_eq!(got.unwrap_err(), error.as_str().unwrap());
+            0
+        }
+        _ => unreachable!(),
+    }
+}
+
 #[test]
 fn pad_expansion_equals_service_prepare() {
     let fixture = python();
     let mut expanded = 0;
     for case in fixture["prepare"].as_array().unwrap() {
-        let to_u32 = |v: &Value| -> Vec<u32> {
-            v.as_array()
-                .unwrap()
-                .iter()
-                .map(|x| x.as_u64().unwrap() as u32)
-                .collect()
-        };
         let ids = to_u32(&case["ids_before"]);
         if case["images"].as_array().unwrap().is_empty() {
             // No images: `prepare` leaves the prompt alone (a literal marker stays a special token).
             assert_eq!(to_u32(&case["ids_after"]), ids);
             continue;
         }
-        let counts: Vec<usize> = case["images"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|source| case["counts"][source.as_str().unwrap()].as_u64().unwrap() as usize)
-            .collect();
+        let counts = image_counts(case);
         let got = expand_image_pads(
             &ids,
             case["pad"].as_u64().unwrap() as u32,
@@ -156,14 +186,7 @@ fn pad_expansion_equals_service_prepare() {
             &to_u32(&case["literal"]),
             &counts,
         );
-        match (case.get("ids_after"), case.get("error")) {
-            (Some(after), _) => {
-                assert_eq!(got.unwrap(), to_u32(after), "{}", case["messages"]);
-                expanded += 1;
-            }
-            (None, Some(error)) => assert_eq!(got.unwrap_err(), error.as_str().unwrap()),
-            _ => unreachable!(),
-        }
+        expanded += check_expansion(case, got);
     }
     assert!(expanded >= 5);
 }

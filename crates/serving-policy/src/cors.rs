@@ -17,48 +17,52 @@ use crate::shared::py_str_repr;
 pub const DEFAULT_ALLOW_HEADERS: &str =
     "Authorization, Content-Type, x-api-key, anthropic-version, anthropic-beta";
 
+fn not_an_origin_list(key: &str) -> String {
+    format!("[strata] {key}: expected an origin or a list of origins")
+}
+
+/// The entries of the configured value (none when it is unset or empty).
+fn origin_items<'a>(value: &'a Value, key: &str) -> Result<Vec<&'a Value>, String> {
+    match value {
+        Value::Null => Ok(Vec::new()),
+        Value::String(s) if s.is_empty() => Ok(Vec::new()),
+        Value::Array(a) if a.is_empty() => Ok(Vec::new()),
+        Value::String(_) => Ok(vec![value]),
+        Value::Array(a) => Ok(a.iter().collect()),
+        _ => Err(not_an_origin_list(key)),
+    }
+}
+
+/// `scheme://host[:port]` over http or https, with no path and no wildcard.
+fn is_plain_origin(origin: &str) -> bool {
+    origin.split_once("://").is_some_and(|(scheme, rest)| {
+        matches!(scheme, "http" | "https") && !rest.is_empty() && !rest.contains('/') && !rest.contains('*')
+    })
+}
+
+/// One configured entry, normalised, or the message that stops the start.
+fn checked_origin(item: &Value, key: &str, wildcard: bool) -> Result<String, String> {
+    let Some(text) = item.as_str() else {
+        return Err(not_an_origin_list(key));
+    };
+    let origin = text.trim().trim_end_matches('/');
+    if (origin == "*" && wildcard) || is_plain_origin(origin) {
+        return Ok(origin.to_owned());
+    }
+    Err(format!(
+        "[strata] {key}: {} is not an origin like https://chat.example.com{}",
+        py_str_repr(origin),
+        if wildcard { "" } else { " (no wildcards here)" }
+    ))
+}
+
 /// `origins_of`: a config's origin list (`"https://chat.example.com"` or a list of them),
 /// `scheme://host[:port]` without a path; `"*"` only where `wildcard` allows it. `Err` is the
 /// message that stops the start.
 pub fn origins_of(value: &Value, key: &str, wildcard: bool) -> Result<Vec<String>, String> {
-    let items: Vec<&Value> = match value {
-        Value::Null => return Ok(Vec::new()),
-        Value::String(s) if s.is_empty() => return Ok(Vec::new()),
-        Value::Array(a) if a.is_empty() => return Ok(Vec::new()),
-        Value::String(_) => vec![value],
-        Value::Array(a) => a.iter().collect(),
-        _ => {
-            return Err(format!(
-                "[strata] {key}: expected an origin or a list of origins"
-            ));
-        }
-    };
     let mut out = Vec::new();
-    for item in items {
-        let Some(text) = item.as_str() else {
-            return Err(format!(
-                "[strata] {key}: expected an origin or a list of origins"
-            ));
-        };
-        let origin = text.trim().trim_end_matches('/');
-        if origin == "*" && wildcard {
-            out.push(origin.to_owned());
-            continue;
-        }
-        let valid = origin.split_once("://").is_some_and(|(scheme, rest)| {
-            matches!(scheme, "http" | "https")
-                && !rest.is_empty()
-                && !rest.contains('/')
-                && !rest.contains('*')
-        });
-        if !valid {
-            return Err(format!(
-                "[strata] {key}: {} is not an origin like https://chat.example.com{}",
-                py_str_repr(origin),
-                if wildcard { "" } else { " (no wildcards here)" }
-            ));
-        }
-        out.push(origin.to_owned());
+    for item in origin_items(value, key)? {
+        out.push(checked_origin(item, key, wildcard)?);
     }
     Ok(out)
 }
@@ -82,6 +86,19 @@ impl Cors {
         &self.origins
     }
 
+    /// The `Access-Control-Allow-Origin` value for the asking page (a `Vary` header joins `out` when
+    /// it echoes one origin); `None` when the page may not call.
+    fn allowed_origin(&self, origin: &str, out: &mut Vec<(&'static str, String)>) -> Option<String> {
+        if self.origins.iter().any(|o| o == "*") {
+            Some("*".to_owned())
+        } else if !origin.is_empty() && self.origins.iter().any(|o| o == origin) {
+            out.push(("Vary", "Origin".to_owned()));
+            Some(origin.to_owned())
+        } else {
+            None
+        }
+    }
+
     /// The response headers for `request_path` (query string allowed) when the page at `origin`
     /// asks; empty when CORS does not apply. `asked_headers` is the preflight's
     /// `Access-Control-Request-Headers`.
@@ -97,19 +114,11 @@ impl Cors {
         }
         let origin = origin.unwrap_or("").trim_end_matches('/');
         let mut out = Vec::new();
-        let allow = if self.origins.iter().any(|o| o == "*") {
-            "*".to_owned()
-        } else if !origin.is_empty() && self.origins.iter().any(|o| o == origin) {
-            out.push(("Vary", "Origin".to_owned()));
-            origin.to_owned()
-        } else {
+        let Some(allow) = self.allowed_origin(origin, &mut out) else {
             return Vec::new();
         };
         out.push(("Access-Control-Allow-Origin", allow));
-        out.push((
-            "Access-Control-Allow-Methods",
-            "GET, POST, OPTIONS".to_owned(),
-        ));
+        out.push(("Access-Control-Allow-Methods", "GET, POST, OPTIONS".to_owned()));
         // "*" does not cover Authorization, so echo what the preflight asked for.
         out.push((
             "Access-Control-Allow-Headers",
@@ -243,14 +252,15 @@ mod tests {
         );
     }
 
+    fn own_page_ok(content_type: Option<&str>, origin: Option<&str>, host: Option<&str>) -> Result<(), OwnPageError> {
+        let trusted = vec!["https://strata.example.com".to_owned()];
+        own_page("x", content_type, origin, host, &trusted)
+    }
+
     #[test]
     fn own_page_requires_json_and_a_local_or_trusted_origin() {
-        let trusted = vec!["https://strata.example.com".to_owned()];
-        let ok = |ct, origin, host| own_page("x", ct, origin, host, &trusted);
-        assert_eq!(
-            ok(Some("application/json"), None, Some("localhost:8080")),
-            Ok(())
-        );
+        let ok = own_page_ok;
+        assert_eq!(ok(Some("application/json"), None, Some("localhost:8080")), Ok(()));
         assert_eq!(
             ok(
                 Some("application/json; charset=utf-8"),
@@ -267,12 +277,13 @@ mod tests {
             ),
             Ok(())
         );
-        assert_eq!(
-            ok(Some("text/plain"), None, None),
-            Err(OwnPageError::NotJson)
-        );
+        assert_eq!(ok(Some("text/plain"), None, None), Err(OwnPageError::NotJson));
         assert_eq!(ok(None, None, None), Err(OwnPageError::NotJson));
-        let foreign = ok(
+        assert_foreign_origin_is_refused();
+    }
+
+    fn assert_foreign_origin_is_refused() {
+        let foreign = own_page_ok(
             Some("application/json"),
             Some("https://evil.example"),
             Some("localhost:8080"),
