@@ -31,9 +31,7 @@ pub fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-pub fn tokenizer(dir: &Path) -> Arc<Tokenizer> {
-    let root = dir.join("tokenizer");
-    fs::create_dir(&root).unwrap();
+fn write_vocabulary(root: &Path) {
     let mut vocabulary = Map::new();
     for (id, ch) in strata_control::tokenizer::byte_alphabet()
         .0
@@ -45,13 +43,16 @@ pub fn tokenizer(dir: &Path) -> Arc<Tokenizer> {
     for (offset, token) in SPECIALS.iter().enumerate() {
         vocabulary.insert((*token).into(), json!(256 + offset));
     }
-    let total = 256 + SPECIALS.len();
     fs::write(
         root.join("vocab.json"),
         serde_json::to_vec(&vocabulary).unwrap(),
     )
     .unwrap();
     fs::write(root.join("merges.txt"), "").unwrap();
+}
+
+fn write_token_metadata(root: &Path) {
+    let total = 256 + SPECIALS.len();
     let mut types = vec![1u8; total];
     types[256..].fill(3);
     fs::write(
@@ -69,5 +70,12 @@ pub fn tokenizer(dir: &Path) -> Arc<Tokenizer> {
         .unwrap(),
     )
     .unwrap();
+}
+
+pub fn tokenizer(dir: &Path) -> Arc<Tokenizer> {
+    let root = dir.join("tokenizer");
+    fs::create_dir(&root).unwrap();
+    write_vocabulary(&root);
+    write_token_metadata(&root);
     Arc::new(Tokenizer::from_assets(&root).unwrap())
 }

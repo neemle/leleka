@@ -42,10 +42,15 @@ fn quoted_values() -> Vec<(&'static str, String)> {
     ]
 }
 
+const CALL_HEAD: &str = concat!(
+    "<tool_call>\n<function=write>\n<parameter=path>\nprobe.txt\n</parameter>\n",
+    "<parameter=content>\n"
+);
+
+const CALL_TAIL: &str = "\n</parameter>\n</function>\n</tool_call>";
+
 fn call_text(value: &str) -> String {
-    format!(
-        "<tool_call>\n<function=write>\n<parameter=path>\nprobe.txt\n</parameter>\n<parameter=content>\n{value}\n</parameter>\n</function>\n</tool_call>"
-    )
+    format!("{CALL_HEAD}{value}{CALL_TAIL}")
 }
 
 fn only_call(segments: Vec<Segment>) -> Result<Value, String> {
@@ -61,6 +66,41 @@ fn only_call(segments: Vec<Segment>) -> Result<Value, String> {
     }
 }
 
+fn parse_whole(text: &str, tools: &[Value], options: Options) -> Result<Value, String> {
+    parse_with(text, tools, options)
+        .map(|parsed| parsed.segments)
+        .and_then(only_call)
+}
+
+/// The call text fed to the incremental parser in pieces of `size` characters.
+fn parse_streamed(
+    text: &str,
+    tools: &[Value],
+    options: Options,
+    size: usize,
+) -> Result<Value, String> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut parser = Incremental::with_options(tools, options);
+    let mut segments = Vec::new();
+    let mut failed = None;
+    for chunk in chars.chunks(size) {
+        let from = chunk[0].0;
+        let to = chunk.last().map_or(from, |(at, c)| at + c.len_utf8());
+        match parser.feed(&text[from..to]) {
+            Ok(out) => segments.extend(out),
+            Err(error) => failed = Some(error),
+        }
+    }
+    match parser.finish_after(true) {
+        Ok(out) => segments.extend(out),
+        Err(error) => failed = Some(error),
+    }
+    match failed {
+        Some(error) => Err(error),
+        None => only_call(segments),
+    }
+}
+
 /// Every value shape, whole and streamed in pieces of 1, 7 and everything: the argument is exact and no text leaks out.
 fn quoted_value_failures(recovery: bool) -> Vec<(&'static str, String)> {
     let tools = write_tool();
@@ -72,36 +112,13 @@ fn quoted_value_failures(recovery: bool) -> Vec<(&'static str, String)> {
             natural_stop: true,
             recovery,
         };
-        match parse_with(&text, &tools, options)
-            .map(|parsed| parsed.segments)
-            .and_then(only_call)
-        {
+        match parse_whole(&text, &tools, options) {
             Ok(got) if got == want => {}
             Ok(got) => failures.push((label, format!("whole: got {got}"))),
             Err(error) => failures.push((label, format!("whole: {error}"))),
         }
-        let chars: Vec<(usize, char)> = text.char_indices().collect();
-        for size in [1usize, 7, chars.len()] {
-            let mut parser = Incremental::with_options(&tools, options);
-            let mut segments = Vec::new();
-            let mut failed = None;
-            for chunk in chars.chunks(size) {
-                let from = chunk[0].0;
-                let to = chunk.last().map_or(from, |(at, c)| at + c.len_utf8());
-                match parser.feed(&text[from..to]) {
-                    Ok(out) => segments.extend(out),
-                    Err(error) => failed = Some(error),
-                }
-            }
-            match parser.finish_after(true) {
-                Ok(out) => segments.extend(out),
-                Err(error) => failed = Some(error),
-            }
-            let got = match failed {
-                Some(error) => Err(error),
-                None => only_call(segments),
-            };
-            match got {
+        for size in [1usize, 7, text.chars().count()] {
+            match parse_streamed(&text, &tools, options, size) {
                 Ok(got) if got == want => {}
                 Ok(got) => failures.push((label, format!("streamed/{size}: got {got}"))),
                 Err(error) => failures.push((label, format!("streamed/{size}: {error}"))),

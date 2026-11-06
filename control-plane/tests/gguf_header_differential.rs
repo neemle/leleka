@@ -25,6 +25,31 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// Writes the case's header plus zero payload as a GGUF file.
+fn write_case(dir: &std::path::Path, number: usize, case: &Value) -> PathBuf {
+    let mut bytes = decode_hex(case["header_hex"].as_str().unwrap());
+    bytes.resize(
+        bytes.len() + case["payload_bytes"].as_u64().unwrap() as usize,
+        0,
+    );
+    let path = dir.join(format!("case{number}.gguf"));
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn assert_tensor_matches(got: &gguf::TensorInfo, want: &Value, data_start: u64, number: usize) {
+    assert_eq!(got.name, want["name"].as_str().unwrap());
+    assert_eq!(
+        serde_json::to_value(&got.dimensions).unwrap(),
+        want["dimensions"],
+        "case {number} {}",
+        got.name
+    );
+    assert_eq!(u64::from(got.kind), want["type"].as_u64().unwrap());
+    assert_eq!(data_start + got.offset, want["offset"].as_u64().unwrap());
+    assert_eq!(got.bytes, want["bytes"].as_u64().unwrap(), "{}", got.name);
+}
+
 #[test]
 fn headers_parse_like_the_python_reader() {
     let golden = golden();
@@ -32,36 +57,18 @@ fn headers_parse_like_the_python_reader() {
     let cases = golden["cases"].as_array().unwrap();
     assert!(cases.len() >= 20);
     for (number, case) in cases.iter().enumerate() {
-        let mut bytes = decode_hex(case["header_hex"].as_str().unwrap());
-        bytes.resize(
-            bytes.len() + case["payload_bytes"].as_u64().unwrap() as usize,
-            0,
-        );
-        let path = dir.join(format!("case{number}.gguf"));
-        fs::write(&path, bytes).unwrap();
-
+        let path = write_case(&dir, number, case);
         let index = gguf::tensor_index(&path).unwrap_or_else(|e| panic!("case {number}: {e}"));
+        let data_start = index.summary.data_start;
         assert_eq!(
-            index.summary.data_start,
+            data_start,
             case["data_start"].as_u64().unwrap(),
             "case {number}"
         );
         let wanted = case["tensors"].as_array().unwrap();
         assert_eq!(index.tensors.len(), wanted.len(), "case {number}");
         for (got, want) in index.tensors.iter().zip(wanted) {
-            assert_eq!(got.name, want["name"].as_str().unwrap());
-            assert_eq!(
-                serde_json::to_value(&got.dimensions).unwrap(),
-                want["dimensions"],
-                "case {number} {}",
-                got.name
-            );
-            assert_eq!(u64::from(got.kind), want["type"].as_u64().unwrap());
-            assert_eq!(
-                index.summary.data_start + got.offset,
-                want["offset"].as_u64().unwrap()
-            );
-            assert_eq!(got.bytes, want["bytes"].as_u64().unwrap(), "{}", got.name);
+            assert_tensor_matches(got, want, data_start, number);
         }
         let metadata = gguf_json::metadata_json(gguf::metadata_entries(&path).unwrap());
         assert_eq!(metadata, case["metadata"], "case {number}");

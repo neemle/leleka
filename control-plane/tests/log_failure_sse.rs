@@ -58,26 +58,39 @@ fn sse_ends_with_response_failed_when_the_log_sink_is_gone() {
     scenario(true);
 }
 
-fn scenario(sink_gone: bool) {
-    let dir = common::scratch(if sink_gone { "log-gone" } else { "log-live" });
-    let _ = common::tokenizer(&dir);
-    // Two token ids, then a line outside the wire protocol: the supervisor logs and fails the generation.
+/// A shell engine: two token ids, then a line outside the wire protocol.
+const ENGINE_SCRIPT: &str = concat!(
+    "#!/bin/sh\nprintf 'READY 262144 stop\\n'\n",
+    "while IFS= read -r line; do\n  case \"$line\" in\n",
+    "    GEN*) printf 'T 72\\nT 105\\nNOT-A-WIRE-LINE\\n' ;;\n",
+    "    QUIT) exit 0 ;;\n  esac\ndone\n",
+);
+
+const POST_PREFIX: &str = concat!(
+    "POST /v1/responses HTTP/1.1\r\nhost: localhost\r\n",
+    "content-type: application/json\r\ncontent-length: ",
+);
+
+const POST_SUFFIX: &str = "\r\nconnection: close\r\n\r\n";
+
+fn write_engine(dir: &std::path::Path) -> std::path::PathBuf {
     let engine = dir.join("engine.sh");
-    std::fs::write(
-        &engine,
-        "#!/bin/sh\nprintf 'READY 262144 stop\\n'\nwhile IFS= read -r line; do\n  case \"$line\" in\n    GEN*) printf 'T 72\\nT 105\\nNOT-A-WIRE-LINE\\n' ;;\n    QUIT) exit 0 ;;\n  esac\ndone\n",
-    )
-    .unwrap();
+    std::fs::write(&engine, ENGINE_SCRIPT).unwrap();
     std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let port = {
-        let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        probe.local_addr().unwrap().port()
-    };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_strata-next"))
+    engine
+}
+
+fn free_port() -> u16 {
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    probe.local_addr().unwrap().port()
+}
+
+fn spawn_server(dir: &std::path::Path, engine: &std::path::Path, port: u16) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_strata-next"))
         .arg("serve")
         .env_clear()
         .env("STRATA_BIND", format!("127.0.0.1:{port}"))
-        .env("STRATA_ENGINE_EXE", &engine)
+        .env("STRATA_ENGINE_EXE", engine)
         .env("STRATA_ENGINE_ARGS_JSON", "[]")
         .env("STRATA_TOKENIZER_DIR", dir.join("tokenizer"))
         .env("STRATA_MODEL_ID", "fixture")
@@ -86,9 +99,10 @@ fn scenario(sink_gone: bool) {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let server = Server { child, port };
+        .unwrap()
+}
+
+fn wait_until_ready(port: u16) {
     let started = Instant::now();
     loop {
         if get(port, "/ready").is_some_and(|reply| reply.starts_with("HTTP/1.1 200")) {
@@ -100,22 +114,16 @@ fn scenario(sink_gone: bool) {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    // The log consumer goes away: from now on every write to stderr fails.
-    let _live_sink = if sink_gone {
-        drop(stderr);
-        None
-    } else {
-        Some(stderr)
-    };
+}
+
+/// Provokes the engine protocol failure in the middle of a streamed Responses request.
+fn post_failing_stream(port: u16) -> String {
     let body = r#"{"model":"fixture","input":"hi","stream":true,"reasoning":{"effort":"none"}}"#;
-    let reply = http(
-        port,
-        &format!(
-            "POST /v1/responses HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        ),
-    )
-    .expect("the server accepted the request");
+    let request = format!("{POST_PREFIX}{}{POST_SUFFIX}{body}", body.len());
+    http(port, &request).expect("the server accepted the request")
+}
+
+fn assert_failed_stream(reply: &str) {
     assert!(
         reply.starts_with("HTTP/1.1 200"),
         "unexpected reply: {reply}"
@@ -128,15 +136,38 @@ fn scenario(sink_gone: bool) {
         reply.contains("event: response.failed"),
         "stream ended without a terminal event after the log sink failed: {reply}"
     );
+}
+
+fn assert_alive_but_not_ready(port: u16) {
     assert!(
-        get(server.port, "/health").is_some_and(|reply| reply.starts_with("HTTP/1.1 200")),
+        get(port, "/health").is_some_and(|reply| reply.starts_with("HTTP/1.1 200")),
         "the process stopped answering after the log sink failed"
     );
     // The failed worker must also be visible: no stale readiness.
     assert!(
-        !get(server.port, "/ready").is_some_and(|reply| reply.starts_with("HTTP/1.1 200")),
+        !get(port, "/ready").is_some_and(|reply| reply.starts_with("HTTP/1.1 200")),
         "readiness stayed true with a failed worker"
     );
+}
+
+fn scenario(sink_gone: bool) {
+    let dir = common::scratch(if sink_gone { "log-gone" } else { "log-live" });
+    let _ = common::tokenizer(&dir);
+    let engine = write_engine(&dir);
+    let port = free_port();
+    let mut child = spawn_server(&dir, &engine, port);
+    let stderr = child.stderr.take().unwrap();
+    let server = Server { child, port };
+    wait_until_ready(port);
+    // The log consumer goes away: from now on every write to stderr fails.
+    let _live_sink = if sink_gone {
+        drop(stderr);
+        None
+    } else {
+        Some(stderr)
+    };
+    assert_failed_stream(&post_failing_stream(port));
+    assert_alive_but_not_ready(server.port);
 }
 
 /// `eprintln!` panics when stderr is unwritable; the serving crate logs through `elog!` instead.

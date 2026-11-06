@@ -6,26 +6,33 @@ use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
 use strata_control::worker::WorkerState;
 
-#[tokio::test]
-async fn chat_completions_stream_and_json_over_the_same_worker() {
-    let stack = Stack::start("bw-chat").await;
-    let request = |stream: bool| json!({"model": "fixture", "stream": stream, "messages": [{"role": "user", "content": "hi"}]});
+fn chat_request(stream: bool) -> Value {
+    json!({"model": "fixture", "stream": stream, "messages": [{"role": "user", "content": "hi"}]})
+}
+
+async fn assert_chat_json_answer(stack: &Stack) {
     stack
         .engine
         .push(Script::stop_with(&["hel", "lo"], usage(7, 2, 0)));
-    let (status, text) = stack.post("/v1/chat/completions", &request(false)).await;
+    let (status, text) = stack
+        .post("/v1/chat/completions", &chat_request(false))
+        .await;
     assert_eq!(status, 200, "{text}");
     let response: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(response["choices"][0]["message"]["content"], "hello");
     assert_eq!(response["choices"][0]["finish_reason"], "stop");
     assert_eq!(response["usage"]["completion_tokens"], 2);
+}
 
+async fn assert_chat_stream_ends_with_length(stack: &Stack) {
     stack.engine.push(Script::finishing(
         &["cut"],
         FinishReason::Length,
         usage(7, 1, 0),
     ));
-    let (status, text) = stack.post("/v1/chat/completions", &request(true)).await;
+    let (status, text) = stack
+        .post("/v1/chat/completions", &chat_request(true))
+        .await;
     assert_eq!(status, 200, "{text}");
     assert!(text.trim_end().ends_with("data: [DONE]"), "{text}");
     let chunks = sse_events(&text);
@@ -41,17 +48,20 @@ async fn chat_completions_stream_and_json_over_the_same_worker() {
             .collect::<Vec<_>>(),
         vec!["length"]
     );
+}
 
-    // Tool call through Chat: finish_reason tool_calls, arguments intact.
+fn lookup_tool() -> Value {
+    let key = json!({"type": "object", "properties": {"key": {"type": "string"}}});
+    json!({"type": "function", "function": {"name": "lookup", "parameters": key}})
+}
+
+/// Tool call through Chat: finish_reason tool_calls, arguments intact.
+async fn assert_chat_tool_call(stack: &Stack) {
     let markup = tool_markup("lookup", &json!({"key": "value"}));
     scripted_text(&stack.engine, &markup, 6);
-    let (status, text) = stack
-        .post(
-            "/v1/chat/completions",
-            &json!({"model": "fixture", "messages": [{"role": "user", "content": "go"}],
-                "tools": [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object", "properties": {"key": {"type": "string"}}}}}]}),
-        )
-        .await;
+    let request = json!({"model": "fixture", "messages": [{"role": "user", "content": "go"}],
+        "tools": [lookup_tool()]});
+    let (status, text) = stack.post("/v1/chat/completions", &request).await;
     assert_eq!(status, 200, "{text}");
     let response: Value = serde_json::from_str(&text).unwrap();
     let choice = &response["choices"][0];
@@ -62,10 +72,20 @@ async fn chat_completions_stream_and_json_over_the_same_worker() {
         serde_json::from_str::<Value>(call["function"]["arguments"].as_str().unwrap()).unwrap(),
         json!({"key": "value"})
     );
+}
+
+#[tokio::test]
+async fn chat_completions_stream_and_json_over_the_same_worker() {
+    let stack = Stack::start("bw-chat").await;
+    assert_chat_json_answer(&stack).await;
+    assert_chat_stream_ends_with_length(&stack).await;
+    assert_chat_tool_call(&stack).await;
 
     // An engine death in Chat is an error object plus [DONE], never a success.
     stack.engine.push(Script::dying_after(&["x"]));
-    let (_, text) = stack.post("/v1/chat/completions", &request(true)).await;
+    let (_, text) = stack
+        .post("/v1/chat/completions", &chat_request(true))
+        .await;
     assert!(text.contains("\"error\""), "{text}");
     assert!(!text.contains("\"finish_reason\":\"stop\""), "{text}");
     stack.finish().await;

@@ -62,6 +62,37 @@ fn tags_of(sources: &Value) -> Vec<String> {
         .collect()
 }
 
+/// One recorded case: its request reaches the engine as the golden prompt, and the encoder saw the golden pictures.
+/// Returns the number of lines the encoder log has afterwards.
+async fn check_case(h: &Harness, index: usize, case: &Value, encoded: usize) -> usize {
+    let mut body = case["request"].clone();
+    body["model"] = json!("strata-test");
+    body["max_tokens"] = json!(20);
+    let path = match case["dialect"].as_str().unwrap() {
+        "chat" => "/v1/chat/completions",
+        _ => "/v1/messages",
+    };
+    let (status, answer) = h.post(path, body).await;
+    assert_eq!(status, 200, "case {index}: {answer}");
+    let lines = h.engine_lines();
+    let geni: Vec<&String> = lines.iter().filter(|l| l.starts_with("GENI")).collect();
+    assert_eq!(geni.len(), index + 1, "case {index}");
+    let (_, _, ids) = geni_line(geni[index]);
+    assert_eq!(
+        prompt_of(&ids, 6),
+        case["prompt"].as_str().unwrap(),
+        "case {index}"
+    );
+    let want = tags_of(&case["images"]);
+    let log = h.lines("enc.log");
+    let got: Vec<String> = log[encoded..]
+        .iter()
+        .map(|l| l.rsplit(' ').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(got, want, "case {index}: pictures in prompt order");
+    log.len()
+}
+
 /// Every Chat and Messages request of `fixtures/golden/vision_dialects.json` (recorded from the Python handlers
 /// `openai_to_messages` / `anthropic_to_messages` and the chat template) reaches the engine as the same prompt, with
 /// the same pictures in the same order.
@@ -72,35 +103,9 @@ async fn pictures_render_and_order_like_the_python_handlers() {
     let cases = golden["cases"].as_array().unwrap();
     assert!(cases.len() >= 14);
     let h = Harness::start("golden", Some("ok")).await;
-    let (mut sent, mut encoded) = (0, 0);
+    let mut encoded = 0;
     for (index, case) in cases.iter().enumerate() {
-        let mut body = case["request"].clone();
-        body["model"] = json!("strata-test");
-        body["max_tokens"] = json!(20);
-        let path = match case["dialect"].as_str().unwrap() {
-            "chat" => "/v1/chat/completions",
-            _ => "/v1/messages",
-        };
-        let (status, answer) = h.post(path, body).await;
-        assert_eq!(status, 200, "case {index}: {answer}");
-        let lines = h.engine_lines();
-        let geni: Vec<&String> = lines.iter().filter(|l| l.starts_with("GENI")).collect();
-        assert_eq!(geni.len(), sent + 1, "case {index}");
-        sent += 1;
-        let (_, _, ids) = geni_line(geni[sent - 1]);
-        assert_eq!(
-            prompt_of(&ids, 6),
-            case["prompt"].as_str().unwrap(),
-            "case {index}"
-        );
-        let want = tags_of(&case["images"]);
-        let log = h.lines("enc.log");
-        let got: Vec<String> = log[encoded..]
-            .iter()
-            .map(|l| l.rsplit(' ').next().unwrap().to_owned())
-            .collect();
-        encoded = log.len();
-        assert_eq!(got, want, "case {index}: pictures in prompt order");
+        encoded = check_case(&h, index, case, encoded).await;
     }
     h.finish().await;
 }

@@ -27,9 +27,9 @@ async fn an_engine_that_tokenizes_the_prompt_itself_agrees_with_the_input_token_
     stack.finish().await;
 }
 
-/// Control-token text inside a message is carried to the engine as marked text and read back as ordinary text: an engine
-/// that tokenizes the string with `encode_marked` gets exactly the ids the control plane counted, and the request that
-/// quotes `</think><|im_end|>` is served instead of refused.
+/// Control-token text inside a message is carried to the engine as marked text and read back as ordinary text: an
+/// engine that tokenizes the string with `encode_marked` gets exactly the ids the control plane counted, and the
+/// request that quotes `</think><|im_end|>` is served instead of refused.
 #[tokio::test]
 async fn control_token_text_in_a_message_reaches_the_engine_marked_and_counts_the_same() {
     let stack = Stack::start("bw-marked").await;
@@ -59,21 +59,11 @@ async fn control_token_text_in_a_message_reaches_the_engine_marked_and_counts_th
     stack.finish().await;
 }
 
-/// The runtime facade caps one request's output budget. A default budget is clamped to the cap by the
-/// HTTP layer; an explicit request above the cap is refused, never silently truncated to a shorter
-/// answer than the client asked for.
-#[tokio::test]
-async fn the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_excess() {
-    let stack = Stack::start_with("bw-cap", |config| config.max_output_tokens = 1000).await;
-    stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
-    let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
-    assert_eq!(status, 200, "{text}");
-    assert_eq!(stack.engine.requests()[0].max_output_tokens, 1000);
-
+/// a client error: refused by the HTTP layer as a 400 before anything is queued (it used to surface as a 502)
+async fn assert_excess_refused(stack: &Stack) {
     let (status, text) = stack
         .post("/v1/responses", &body(json!({"max_output_tokens": 1001})))
         .await;
-    // a client error: refused by the HTTP layer as a 400 before anything is queued (it used to surface as a 502)
     assert_eq!(status, 400, "{text}");
     assert!(
         text.contains("exceeds the runtime's limit of 1000")
@@ -85,6 +75,20 @@ async fn the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_exce
         1,
         "the excess never reached the engine"
     );
+}
+
+/// The runtime facade caps one request's output budget. A default budget is clamped to the cap by the
+/// HTTP layer; an explicit request above the cap is refused, never silently truncated to a shorter
+/// answer than the client asked for.
+#[tokio::test]
+async fn the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_excess() {
+    let stack = Stack::start_with("bw-cap", |config| config.max_output_tokens = 1000).await;
+    stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
+    let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
+    assert_eq!(status, 200, "{text}");
+    assert_eq!(stack.engine.requests()[0].max_output_tokens, 1000);
+
+    assert_excess_refused(&stack).await;
 
     stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
     let (status, _) = stack

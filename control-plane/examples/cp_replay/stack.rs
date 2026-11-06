@@ -10,15 +10,9 @@ pub(super) struct Stack {
     pub(super) server: tokio::task::JoinHandle<()>,
 }
 
-pub(super) async fn start_stack<F>(tokenizer_dir: &Path, make: &F) -> Stack
-where
-    F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,
-{
-    let tokenizer = Arc::new(Tokenizer::from_assets(tokenizer_dir).expect("tokenizer assets"));
-    let marks = Arc::new(EngineMarks::default());
-    let backend = make(marks.clone()).await;
-    let config = BackendWorkerConfig {
-        tokenizer: tokenizer.clone(),
+fn worker_config(tokenizer: Arc<Tokenizer>) -> BackendWorkerConfig {
+    BackendWorkerConfig {
+        tokenizer,
         model: leleka_backend_api::scripted::ScriptedEngine::fixture_descriptor(),
         runtime: RuntimeConfig {
             load_config_version: leleka_backend_api::LOAD_CONFIG_VERSION,
@@ -35,20 +29,16 @@ where
         cancel_drain_timeout: Duration::from_secs(5),
         prefix_view: None,
         memory_view: None,
-    };
-    let status = Arc::new(RwLock::new(WorkerStatus::default()));
-    let (stop, stop_rx) = watch::channel(false);
-    let (requests, requests_rx) = mpsc::channel(8);
-    let (control, control_rx) = mpsc::channel(8);
-    let worker = tokio::spawn(run_backend_worker(
-        backend,
-        config,
-        status.clone(),
-        stop_rx,
-        requests_rx,
-        control_rx,
-    ));
-    let state = AppState {
+    }
+}
+
+fn app_state(
+    status: &Arc<RwLock<WorkerStatus>>,
+    requests: mpsc::Sender<strata_control::worker::GenerationCommand>,
+    control: mpsc::Sender<strata_control::worker::Control>,
+    tokenizer: &Arc<Tokenizer>,
+) -> AppState {
+    AppState {
         engine: EngineLink {
             worker: status.clone(),
             client: Some(strata_control::adapters::ChannelEngine::shared(requests)),
@@ -63,10 +53,13 @@ where
             ..Default::default()
         },
         ..Default::default()
-    };
+    }
+}
+
+/// Serves `app` on a loopback port; returns the address and the server task.
+async fn serve(app: axum::Router) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let app = router(state);
     let server = tokio::spawn(async move {
         use axum::serve::ListenerExt as _;
         let listener = listener.tap_io(|tcp| {
@@ -74,6 +67,10 @@ where
         });
         let _ = axum::serve(listener, app).await;
     });
+    (addr, server)
+}
+
+async fn await_ready(status: &Arc<RwLock<WorkerStatus>>) {
     tokio::time::timeout(Duration::from_secs(10), async {
         while status.read().await.state != WorkerState::Ready {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -81,6 +78,48 @@ where
     })
     .await
     .expect("worker ready");
+}
+
+type SpawnedWorker = (
+    watch::Sender<bool>,
+    mpsc::Sender<strata_control::worker::GenerationCommand>,
+    mpsc::Sender<strata_control::worker::Control>,
+    tokio::task::JoinHandle<()>,
+);
+
+/// Runs the backend worker over `backend`; returns its stop switch, its two channels and the task.
+fn spawn_worker(
+    backend: Box<dyn Backend>,
+    config: BackendWorkerConfig,
+    status: Arc<RwLock<WorkerStatus>>,
+) -> SpawnedWorker {
+    let (stop, stop_rx) = watch::channel(false);
+    let (requests, requests_rx) = mpsc::channel(8);
+    let (control, control_rx) = mpsc::channel(8);
+    let worker = tokio::spawn(run_backend_worker(
+        backend,
+        config,
+        status,
+        stop_rx,
+        requests_rx,
+        control_rx,
+    ));
+    (stop, requests, control, worker)
+}
+
+pub(super) async fn start_stack<F>(tokenizer_dir: &Path, make: &F) -> Stack
+where
+    F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,
+{
+    let tokenizer = Arc::new(Tokenizer::from_assets(tokenizer_dir).expect("tokenizer assets"));
+    let marks = Arc::new(EngineMarks::default());
+    let backend = make(marks.clone()).await;
+    let config = worker_config(tokenizer.clone());
+    let status = Arc::new(RwLock::new(WorkerStatus::default()));
+    let (stop, requests, control, worker) = spawn_worker(backend, config, status.clone());
+    let state = app_state(&status, requests, control, &tokenizer);
+    let (addr, server) = serve(router(state)).await;
+    await_ready(&status).await;
     Stack {
         addr,
         marks,

@@ -7,9 +7,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use strata_control::worker::WorkerState;
 
-#[tokio::test]
-async fn an_engine_failure_terminal_ends_the_stream_with_response_failed() {
-    let stack = Stack::start("bw-fail").await;
+/// A failure after one piece ends the stream with `response.failed` carrying the engine's message.
+async fn assert_streamed_failure_ends_with_response_failed(stack: &Stack) {
     stack.engine.push(Script::failing_after(
         &["par"],
         ErrorCode::ResourceExhausted,
@@ -29,6 +28,12 @@ async fn an_engine_failure_terminal_ends_the_stream_with_response_failed() {
             .unwrap()
             .contains("scripted engine failure")
     );
+}
+
+#[tokio::test]
+async fn an_engine_failure_terminal_ends_the_stream_with_response_failed() {
+    let stack = Stack::start("bw-fail").await;
+    assert_streamed_failure_ends_with_response_failed(&stack).await;
 
     stack.engine.push(Script::failing_after(
         &[],
@@ -91,6 +96,29 @@ async fn a_dead_engine_fails_a_buffered_request_instead_of_hanging_it() {
     stack.finish().await;
 }
 
+/// Read until the first text delta, then walk away.
+async fn read_until_first_delta(response: &mut reqwest::Response) {
+    let mut seen = String::new();
+    while !seen.contains("response.output_text.delta") {
+        let chunk = tokio::time::timeout(Duration::from_secs(10), response.chunk())
+            .await
+            .unwrap()
+            .unwrap()
+            .expect("stream ended early");
+        seen.push_str(&String::from_utf8_lossy(&chunk));
+    }
+}
+
+async fn wait_until_cancelled(stack: &Stack) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while stack.engine.is_generating() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the engine generation was cancelled");
+}
+
 #[tokio::test]
 async fn a_client_disconnect_cancels_the_engine_and_frees_it_for_the_next_request() {
     let stack = Stack::start("bw-disconnect").await;
@@ -103,24 +131,9 @@ async fn a_client_disconnect_cancels_the_engine_and_frees_it_for_the_next_reques
         .send()
         .await
         .unwrap();
-    // Read until the first text delta, then walk away.
-    let mut seen = String::new();
-    while !seen.contains("response.output_text.delta") {
-        let chunk = tokio::time::timeout(Duration::from_secs(10), response.chunk())
-            .await
-            .unwrap()
-            .unwrap()
-            .expect("stream ended early");
-        seen.push_str(&String::from_utf8_lossy(&chunk));
-    }
+    read_until_first_delta(&mut response).await;
     drop(response);
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while stack.engine.is_generating() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("the engine generation was cancelled");
+    wait_until_cancelled(&stack).await;
     assert_eq!(stack.engine.cancels().len(), 1);
     stack
         .engine

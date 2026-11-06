@@ -15,6 +15,7 @@ mod harness;
 mod monitor;
 mod prompt_limits;
 mod runtime_status;
+mod second_worker;
 mod text_answers;
 mod text_formats;
 mod tool_calls;
