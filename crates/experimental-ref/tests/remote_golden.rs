@@ -114,14 +114,17 @@ fn check_grouping(n: usize, c: &Value, d: &Dispatch) {
 }
 
 /// The packed `RemoteMeta` image and the result scatter of a launched dispatch.
-fn check_meta_and_scatter(n: usize, c: &Value, d: &Dispatch) {
-    let (n_tok, k) = (c["n_tok"].as_i64().unwrap(), c["k"].as_i64().unwrap());
+fn check_remote_meta_image(n: usize, c: &Value, d: &Dispatch) {
     // device pointers: the harness hands slot s the address 0x1_0000_0000 + s * 0x20_0000
     let ptrs: Vec<u64> = c["ptr"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap()).collect();
     let img = RemoteMeta::to_bytes(d, &|slot| 0x1_0000_0000 + slot as u64 * 0x20_0000);
     let want_ptrs: Vec<u64> = d.groups.iter().map(|x| 0x1_0000_0000 + x.slot as u64 * 0x20_0000).collect();
     assert_eq!(ptrs, want_ptrs, "case {n}: ptr");
     assert_eq!(as_i64s(&img), ints(&c["meta"]), "case {n}: meta image");
+}
+
+fn check_scatter_rows(n: usize, c: &Value, d: &Dispatch) {
+    let (n_tok, k) = (c["n_tok"].as_i64().unwrap(), c["k"].as_i64().unwrap());
     // scatter with the real row width
     let h = H;
     let compact: Vec<f32> = (0..d.dst.len() * h)
@@ -161,7 +164,8 @@ fn grouping_meta_and_scatter_match_begin_and_finish() {
         }
         launched += 1;
         groups_seen += d.groups.len();
-        check_meta_and_scatter(n, c, &d);
+        check_remote_meta_image(n, c, &d);
+        check_scatter_rows(n, c, &d);
     }
     assert!(launched > 80 && refused >= 5 && groups_seen > 150, "fixture too thin: {launched} {refused} {groups_seen}");
 }

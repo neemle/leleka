@@ -50,7 +50,8 @@ fn a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive() {
     assert_eq!(outcome.effective.as_ref().unwrap()["gpu_budget_gib"], 2.0);
     check_only_the_engine_was_replaced(fixture, (engine, gateway, api));
     check_new_engine_arguments(&service);
-    check_not_persisted_and_same_budget_is_a_noop(&service, &before);
+    check_the_budget_change_was_not_persisted(&service, &before);
+    check_the_same_budget_is_a_noop(&service);
     service.stop();
 }
 
@@ -125,7 +126,8 @@ fn settings_alone_are_recorded_and_persisted_without_a_restart() {
         "no restart"
     );
     assert_eq!(service.starts().len(), 1);
-    check_unpersisted_and_invalid_documents(&service);
+    check_an_unpersisted_document_is_not_stored(&service);
+    check_an_invalid_document_is_refused(&service);
     service.stop();
 }
 
@@ -258,7 +260,8 @@ mod checks;
 mod service;
 use checks::{
     check_failed_new_engine_restores_the_old_one, check_new_engine_arguments,
-    check_not_persisted_and_same_budget_is_a_noop, check_only_the_engine_was_replaced,
-    check_persisted_numbers_survive, check_unpersisted_and_invalid_documents,
+    check_the_budget_change_was_not_persisted, check_the_same_budget_is_a_noop,
+    check_only_the_engine_was_replaced, check_persisted_numbers_survive,
+    check_an_unpersisted_document_is_not_stored, check_an_invalid_document_is_refused,
 };
 use service::{Service, ask, request, start};

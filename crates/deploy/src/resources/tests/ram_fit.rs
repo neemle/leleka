@@ -68,10 +68,11 @@ fn a_resident_sealed_archive_is_not_charged_to_the_footprint_twice() {
         "the archive is already paid for: the engine's 54 GiB fit next to the 4 GiB target and the 2 GiB reserve"
     );
     assert!(corrected.ram_expected_free_after_bytes.is_some());
-    check_a_host_lacking_the_engine_memory_is_mapped_and_the_credit_saturates();
+    check_a_host_lacking_the_engine_memory_is_mapped();
+    check_the_resident_credit_saturates();
 }
 
-fn check_a_host_lacking_the_engine_memory_is_mapped_and_the_credit_saturates() {
+fn check_a_host_lacking_the_engine_memory_is_mapped() {
     // a host that really lacks the engine's own memory is still sent to the mapped form
     let tiny = host(32, 121, 2);
     assert!(
@@ -79,6 +80,9 @@ fn check_a_host_lacking_the_engine_memory_is_mapped_and_the_credit_saturates() {
             .mapped_resident_gib
             .is_some()
     );
+}
+
+fn check_the_resident_credit_saturates() {
     // saturating, not wrapping
     assert!(
         with_resident_archive(&host(1, 1, u64::MAX / GIB))

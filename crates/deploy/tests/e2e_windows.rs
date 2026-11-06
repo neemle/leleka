@@ -278,7 +278,8 @@ fn the_supervisor_starts_serves_status_and_reconfigure_and_stops_by_ctrl_break()
         .engine_pid()
         .expect("the engine double wrote its pid");
     assert!(alive(engine));
-    check_status_reads_the_files_and_the_api(&fixture);
+    check_status_text_output(&fixture);
+    check_status_json_output(&fixture);
     check_reconfigure_keeps_gateway_and_api_and_replaces_the_engine(&fixture, &status, engine);
     check_ctrl_break_stops_everything(&fixture, &mut supervisor);
 }

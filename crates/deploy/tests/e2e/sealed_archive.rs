@@ -41,7 +41,8 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
         s["phase"] == "ready" && s["engine_restarts"] == 1
     });
     check_both_engines_got_the_digest(&fixture, &expected);
-    check_no_archive_stamp_and_digest_logged(&fixture, &expected);
+    check_no_archive_stamp_was_recorded(&fixture);
+    check_the_digest_is_logged(&fixture, &expected);
     terminate_cleanly(&mut supervisor, &fixture);
 }
 
@@ -86,7 +87,7 @@ fn check_both_engines_got_the_digest(fixture: &Fixture, expected: &str) {
     }
 }
 
-fn check_no_archive_stamp_and_digest_logged(fixture: &Fixture, expected: &str) {
+fn check_no_archive_stamp_was_recorded(fixture: &Fixture) {
     let paths = fixture.dirs.paths();
     // and no stamp of the archive was recorded from it
     let stamps: Vec<String> = fs::read_dir(paths.stamps())
@@ -100,6 +101,9 @@ fn check_no_archive_stamp_and_digest_logged(fixture: &Fixture, expected: &str) {
         !stamps.iter().any(|name| name.starts_with("kar")),
         "{stamps:?}"
     );
+}
+
+fn check_the_digest_is_logged(fixture: &Fixture, expected: &str) {
     let log = fs::read_to_string(fixture.root.join("supervisor.out")).unwrap_or_default()
         + &fixture.logs();
     // (the sparse memfd was EXPERIMENTAL until it became the rtx5090-32g form; the digest line is the contract)
@@ -127,13 +131,11 @@ fn a_sparse_memfd_profile_starts_on_the_compiled_digest_and_refuses_when_none_is
     }
     let status =
         wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must refuse");
-    check_the_refusal_names_the_census_and_no_engine_started(&fixture, status);
+    check_the_refusal_names_the_census(&fixture, status);
+    check_no_engine_was_started(&fixture);
 }
 
-fn check_the_refusal_names_the_census_and_no_engine_started(
-    fixture: &Fixture,
-    status: std::process::ExitStatus,
-) {
+fn check_the_refusal_names_the_census(fixture: &Fixture, status: std::process::ExitStatus) {
     assert_eq!(status.code(), Some(1));
     let message = fixture.status().unwrap()["message"]
         .as_str()
@@ -143,6 +145,9 @@ fn check_the_refusal_names_the_census_and_no_engine_started(
         message.contains("kar_census") && message.contains("--hash-extents"),
         "{message}"
     );
+}
+
+fn check_no_engine_was_started(fixture: &Fixture) {
     // no engine was started
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap_or_default();
     assert_eq!(calls.matches("leleka-inference ").count(), 0, "{calls}");

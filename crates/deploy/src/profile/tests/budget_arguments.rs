@@ -25,16 +25,20 @@ fn the_builtin_profiles_carry_the_memory_budget_into_engine_arguments_and_enviro
     assert_eq!(env["LELEKA_MEMORY_SOFT_FLOOR_MIB"], "4096");
     assert_eq!(env["LELEKA_MEMORY_HARD_FLOOR_MIB"], "2048");
     assert_eq!(env["LELEKA_MEMORY_LOCK"], "try");
-    check_the_laptop_archive_is_a_file_and_every_builtin_validates();
+    check_the_laptop_archive_is_a_file();
+    check_every_builtin_validates();
 }
 
-fn check_the_laptop_archive_is_a_file_and_every_builtin_validates() {
+fn check_the_laptop_archive_is_a_file() {
     let laptop = Profile::builtin("rtx3080-16g").unwrap();
     assert_eq!(
         laptop.memory.env()["LELEKA_MEMORY_LOCK"],
         "off",
         "the laptop archive is a file, not a memfd"
     );
+}
+
+fn check_every_builtin_validates() {
     for profile in Profile::builtins() {
         profile.validate().unwrap();
     }

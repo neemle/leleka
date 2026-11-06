@@ -53,8 +53,11 @@ fn json_lines_old_supervisor_lines_and_free_text_all_parse() {
 fn rotated_generations_are_read_oldest_first_and_filters_apply() {
     let dir = scratch("gens");
     write_generations(&dir);
-    check_order_and_levels(&dir);
-    check_since_tail_and_request(&dir);
+    check_requests_come_in_time_order(&dir);
+    check_the_minimum_level_filter(&dir);
+    check_the_since_filter(&dir);
+    check_the_tail_limit(&dir);
+    check_the_request_filter(&dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -88,7 +91,7 @@ fn write_generations(dir: &Path) {
     .unwrap();
 }
 
-fn check_order_and_levels(dir: &Path) {
+fn check_requests_come_in_time_order(dir: &Path) {
     let all = collect(
         dir,
         &Filter {
@@ -106,6 +109,9 @@ fn check_order_and_levels(dir: &Path) {
         5,
         "the free-text line is kept, next to its neighbours in time"
     );
+}
+
+fn check_the_minimum_level_filter(dir: &Path) {
     let warn = collect(
         dir,
         &Filter {
@@ -119,7 +125,7 @@ fn check_order_and_levels(dir: &Path) {
     );
 }
 
-fn check_since_tail_and_request(dir: &Path) {
+fn check_the_since_filter(dir: &Path) {
     let since = parse_utc_ms("2026-11-02T09:45:00Z").unwrap();
     let recent = collect(
         dir,
@@ -133,10 +139,9 @@ fn check_since_tail_and_request(dir: &Path) {
         recent.iter().all(|e| e.ts_ms.unwrap() >= since) && recent.len() == 3,
         "{recent:?}"
     );
-    check_tail_and_request(dir);
 }
 
-fn check_tail_and_request(dir: &Path) {
+fn check_the_tail_limit(dir: &Path) {
     let tail = collect(
         dir,
         &Filter {
@@ -145,6 +150,9 @@ fn check_tail_and_request(dir: &Path) {
         },
     );
     assert_eq!(tail.len(), 2);
+}
+
+fn check_the_request_filter(dir: &Path) {
     let by_id = collect(
         dir,
         &Filter {

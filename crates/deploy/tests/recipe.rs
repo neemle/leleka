@@ -55,8 +55,10 @@ fn the_oci_recipe_is_non_root_checked_and_model_free() {
         "{health}"
     );
     check_the_model_volume_is_external_and_never_copied(&lines);
-    check_only_binaries_libraries_and_manifests_are_copied(&text, &lines);
-    check_no_secret_environment_and_the_entrypoint(&lines);
+    check_only_build_outputs_are_copied(&lines);
+    check_the_cublas_download_is_checksum_pinned(&text, &lines);
+    check_the_environment_holds_no_secret(&lines);
+    check_the_container_start_command(&lines);
 }
 
 fn check_the_model_volume_is_external_and_never_copied(lines: &[String]) {
@@ -81,11 +83,14 @@ fn check_the_model_volume_is_external_and_never_copied(lines: &[String]) {
     }
 }
 
-fn check_only_binaries_libraries_and_manifests_are_copied(text: &str, lines: &[String]) {
+fn check_only_build_outputs_are_copied(lines: &[String]) {
     // Only the binaries, the cuBLAS libraries and the manifests are copied in.
     let copies: Vec<String> = find(lines, "COPY");
     assert!(copies.iter().any(|c| c.contains("bin/ /opt/leleka/bin/")));
     assert!(copies.iter().any(|c| c.contains("--from=cublas")));
+}
+
+fn check_the_cublas_download_is_checksum_pinned(text: &str, lines: &[String]) {
     // The cuBLAS download is checksum-pinned.
     assert!(
         find(lines, "ADD")
@@ -95,7 +100,7 @@ fn check_only_binaries_libraries_and_manifests_are_copied(text: &str, lines: &[S
     assert!(text.contains("546addc4a9d82b8f23aa9ba9274b6bc0429a63008a31c759884ac24880796057"));
 }
 
-fn check_no_secret_environment_and_the_entrypoint(lines: &[String]) {
+fn check_the_environment_holds_no_secret(lines: &[String]) {
     // No secret-looking environment, no ssh keys, no package-manager network step in the runtime stage.
     for env in find(lines, "ENV") {
         assert!(
@@ -104,6 +109,9 @@ fn check_no_secret_environment_and_the_entrypoint(lines: &[String]) {
             "{env}"
         );
     }
+}
+
+fn check_the_container_start_command(lines: &[String]) {
     assert_eq!(
         find(lines, "ENTRYPOINT"),
         vec![r#"ENTRYPOINT ["/opt/leleka/bin/leleka"]"#.to_string()]

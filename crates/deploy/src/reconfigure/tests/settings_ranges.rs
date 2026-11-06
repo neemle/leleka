@@ -74,10 +74,11 @@ fn check_engine_flags(profile: Profile) {
         profile,
         BTreeMap::new(),
     );
-    check_flags_and_environment(&config);
+    check_engine_arguments(&config);
+    check_engine_environment(&config);
 }
 
-fn check_flags_and_environment(config: &RunConfig) {
+fn check_engine_arguments(config: &RunConfig) {
     let args = config.engine_args(crate::config::KarArg::Fd).join(" ");
     assert!(
         args.contains("--context-tokens 131072")
@@ -93,6 +94,9 @@ fn check_flags_and_environment(config: &RunConfig) {
         "{args}"
     );
     assert!(args.contains("--spec-min-p 0.5"), "{args}");
+}
+
+fn check_engine_environment(config: &RunConfig) {
     let env = config.engine_environment();
     assert_eq!(
         env.get("LELEKA_PREFIX_RETENTION_S").map(String::as_str),
@@ -168,7 +172,8 @@ fn refused(request: Request, facts: &Facts) -> String {
 
 #[test]
 fn unsafe_values_are_refused_by_the_planner() {
-    check_budgets_beyond_the_card_or_the_range_are_refused();
+    check_a_budget_beyond_the_card_is_refused();
+    check_a_budget_outside_the_range_is_refused();
     check_a_busy_card_is_refused_only_once_the_engine_is_stopped();
     check_the_workstation_preset_never_shrinks_silently();
     // a bad runtime setting riding along refuses the whole request
@@ -189,10 +194,13 @@ fn unsafe_values_are_refused_by_the_planner() {
     );
 }
 
-fn check_budgets_beyond_the_card_or_the_range_are_refused() {
+fn check_a_budget_beyond_the_card_is_refused() {
     // more than the card has
     let error = refused(request(Some(40), None, json!({})), &big_host());
     assert!(error.contains("does not fit the 32607 MiB"), "{error}");
+}
+
+fn check_a_budget_outside_the_range_is_refused() {
     // not a budget at all
     assert!(refused(request(Some(0), None, json!({})), &big_host()).contains("1..1024"));
     assert!(refused(request(Some(5000), None, json!({})), &big_host()).contains("1..1024"));

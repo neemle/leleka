@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn check_status_reads_the_files_and_the_api(fixture: &Fixture) {
+pub(super) fn check_status_text_output(fixture: &Fixture) {
     // `leleka status` reads the files and the API of this state directory.
     let (code, out, err) = fixture.cli(&["status"]);
     assert_eq!(code, 0, "{out}{err}");
@@ -14,6 +14,9 @@ pub(super) fn check_status_reads_the_files_and_the_api(fixture: &Fixture) {
         out.contains("engine load (idle)") && out.contains("context  0 of 8192 tokens"),
         "{out}"
     );
+}
+
+pub(super) fn check_status_json_output(fixture: &Fixture) {
     let (code, out, _) = fixture.cli(&["status", "--json"]);
     assert_eq!(code, 0);
     let document: serde_json::Value = serde_json::from_str(&out).unwrap();

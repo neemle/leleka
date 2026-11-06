@@ -39,7 +39,13 @@ fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
             "{embedded:?}"
         );
     }
-    // the offline route installs from the local file
+    check_the_offline_route_installs_from_the_local_file();
+    check_a_wrong_digest_is_blocked();
+    check_a_wrong_digest_is_replaced_on_request();
+    check_the_opt_out_is_skipped();
+}
+
+fn check_the_offline_route_installs_from_the_local_file() {
     let local = expert_step(
         &[
             "--no-fetch",
@@ -52,16 +58,18 @@ fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
         matches!(&local, StepState::Todo(why) if why.contains("/mnt/usb/expert-profile.bin")),
         "{local:?}"
     );
-    check_a_wrong_digest_is_blocked_or_replaced_and_the_opt_out_skips();
 }
 
-fn check_a_wrong_digest_is_blocked_or_replaced_and_the_opt_out_skips() {
+fn check_a_wrong_digest_is_blocked() {
     // a file with another digest is never used silently: blocked, or replaced (moved aside) on request
     let wrong = expert_step(&[], ExpertProfileState::WrongDigest);
     assert!(
         matches!(&wrong, StepState::Blocked(why) if why.contains("is not used") && why.contains("Move it aside")),
         "{wrong:?}"
     );
+}
+
+fn check_a_wrong_digest_is_replaced_on_request() {
     let replace = expert_step(
         &["--expert-profile-file", "/x/p.bin"],
         ExpertProfileState::WrongDigest,
@@ -70,6 +78,9 @@ fn check_a_wrong_digest_is_blocked_or_replaced_and_the_opt_out_skips() {
         matches!(&replace, StepState::Todo(why) if why.contains("moved aside")),
         "{replace:?}"
     );
+}
+
+fn check_the_opt_out_is_skipped() {
     // the explicit opt-out is a Skip that says OFF
     let off = expert_step(&["--no-expert-tier"], ExpertProfileState::OptedOut);
     assert!(

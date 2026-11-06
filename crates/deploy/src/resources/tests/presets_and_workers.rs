@@ -53,10 +53,11 @@ fn workers_never_exceed_the_physical_cores_but_the_hosts_where_those_are_known()
         Some(12),
         "physical cores unknown: unchanged"
     );
-    check_the_16_core_server_and_a_small_host();
+    check_the_16_core_server_is_unchanged();
+    check_a_small_host_gets_one_worker();
 }
 
-fn check_the_16_core_server_and_a_small_host() {
+fn check_the_16_core_server_is_unchanged() {
     let mut server_host = host(32, 121, 100);
     server_host.cpu_physical_cores = 16;
     assert_eq!(
@@ -64,6 +65,9 @@ fn check_the_16_core_server_and_a_small_host() {
         Some(15),
         "the 16-core server is unchanged"
     );
+}
+
+fn check_a_small_host_gets_one_worker() {
     let mut small = host(2, 16, 8);
     small.cpu_physical_cores = 1;
     assert_eq!(
