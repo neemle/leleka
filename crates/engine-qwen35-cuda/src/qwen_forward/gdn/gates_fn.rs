@@ -3,6 +3,20 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The device copies one `gates` call owns: alpha and beta always, dt and a only when no resident copy is lent.
+struct GateUploads<'a> {
+    alpha: DeviceBuffer<'a>,
+    beta: DeviceBuffer<'a>,
+    dt_owned: Option<DeviceBuffer<'a>>,
+    a_owned: Option<DeviceBuffer<'a>>,
+}
+/// The sigmoid and softplus-gate outputs, still on the device, with their downloaded values.
+struct GateOutputs<'a> {
+    gate: DeviceBuffer<'a>,
+    sigmoid: DeviceBuffer<'a>,
+    gate_values: Box<[f32]>,
+    sigmoid_values: Box<[f32]>,
+}
 pub(super) fn gates(
     context: &Context<'_>,
     alpha: &[f32],
@@ -11,6 +25,23 @@ pub(super) fn gates(
     a: &[f32],
     resident: Option<[&DeviceBuffer<'_>; 2]>,
 ) -> Result<CandidatePair> {
+    let GateUploads { alpha, beta, dt_owned, a_owned } = upload_gate_inputs(context, alpha, beta, dt, a, resident)?;
+    let dt = resident.map(|v| v[0]).or(dt_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let a = resident.map(|v| v[1]).or(a_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let GateOutputs { gate, sigmoid, gate_values, sigmoid_values } = run_gate_kernels(context, &alpha, &beta, dt, a)?;
+    release([alpha, beta, gate, sigmoid])?;
+    release_owned(dt_owned)?;
+    release_owned(a_owned)?;
+    Ok((gate_values, sigmoid_values))
+}
+fn upload_gate_inputs<'a>(
+    context: &'a Context<'_>,
+    alpha: &[f32],
+    beta: &[f32],
+    dt: &[f32],
+    a: &[f32],
+    resident: Option<[&DeviceBuffer<'_>; 2]>,
+) -> Result<GateUploads<'a>> {
     for values in [alpha, beta, dt, a] {
         validate_values(values, 48)?;
     }
@@ -18,22 +49,28 @@ pub(super) fn gates(
     let beta = upload(context, beta)?;
     let dt_owned = if resident.is_none() { Some(upload(context, dt)?) } else { None };
     let a_owned = if resident.is_none() { Some(upload(context, a)?) } else { None };
-    let dt = resident.map(|v| v[0]).or(dt_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let a = resident.map(|v| v[1]).or(a_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    Ok(GateUploads { alpha, beta, dt_owned, a_owned })
+}
+fn run_gate_kernels<'a>(
+    context: &'a Context<'_>,
+    alpha: &DeviceBuffer<'_>,
+    beta: &DeviceBuffer<'_>,
+    dt: &DeviceBuffer<'_>,
+    a: &DeviceBuffer<'_>,
+) -> Result<GateOutputs<'a>> {
     let mut gate = allocate(context, 48)?;
     let mut sigmoid = allocate(context, 48)?;
-    context.gdn_beta_sigmoid_f32(&beta, &mut sigmoid).map_err(driver_error)?;
+    context.gdn_beta_sigmoid_f32(beta, &mut sigmoid).map_err(driver_error)?;
     let sigmoid_values = download(&sigmoid, 48)?;
-    context.gdn_gate_softplus_f32(&alpha, dt, a, &mut gate).map_err(driver_error)?;
+    context.gdn_gate_softplus_f32(alpha, dt, a, &mut gate).map_err(driver_error)?;
     let gate_values = download(&gate, 48)?;
-    release([alpha, beta, gate, sigmoid])?;
-    if let Some(v) = dt_owned {
+    Ok(GateOutputs { gate, sigmoid, gate_values, sigmoid_values })
+}
+fn release_owned(buffer: Option<DeviceBuffer<'_>>) -> Result<()> {
+    if let Some(v) = buffer {
         v.release().map_err(driver_error)?;
     }
-    if let Some(v) = a_owned {
-        v.release().map_err(driver_error)?;
-    }
-    Ok((gate_values, sigmoid_values))
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)] // Source-defined immutable state and six operands.
 pub(super) fn recur(

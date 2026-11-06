@@ -51,6 +51,9 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         // that finish and always attempts cleanup on an error. Do not finish
         // twice or move the callback's source check past its coverage gate.
         self.slots[slot] = Slot::Idle { layer: Some(keys[0].layer), buffers };
+        self.settle_inner_loan(result)
+    }
+    fn settle_inner_loan<T>(&mut self, result: std::thread::Result<Result<T>>) -> Result<T> {
         match result {
             Ok(result) => {
                 let value = result?;

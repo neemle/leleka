@@ -139,6 +139,10 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         .map_err(driver_error)?;
         self.qsa_native_workspace = Some(RefCell::new(owner));
+        self.attach_native_qsa_resources(context, capacity)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn attach_native_qsa_resources(&mut self, context: &'ctx Context<'ctx>, capacity: usize) -> Result<()> {
         let owner = if capacity == 64 {
             super::super::super::qsa_native_resources::NativeQsaResources::new(context, self.mirror_failed.clone())
         } else {

@@ -3,6 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
+use leleka_cuda_driver::OriginalMtpRetainedFullWeights as FullWeights;
+
+/// Head rows, their count and the optional draft-vocabulary subset pair, as the full forward binds them.
+type HeadBinding<'ctx> = (Rc<DeviceBuffer<'ctx>>, usize, Option<(Rc<DeviceBuffer<'ctx>>, Rc<DeviceBuffer<'ctx>>)>);
+
 /// Roles the scalar prefill graphs retain, in the order the driver binds them.
 const SCALAR_PREFILL_ROLES: [(MtpRole, (MtpKind, usize, usize)); 11] = [
     (MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560)),
@@ -191,19 +196,11 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         id_vocab: usize,
         draft_head: Option<&leleka_cuda_driver::OriginalMtpDraftHead<'ctx>>,
     ) -> Result<Rc<leleka_cuda_driver::OriginalMtpRetainedFullWeights<'ctx>>> {
-        self.validate(binding, context)?;
-        if head.columns() != 2560 || id_vocab != head.vocabulary() {
-            return Err(Error::InvalidDimension);
-        }
+        self.admit_full_forward(binding, context, head, id_vocab)?;
         let roles = self.acquire_roles(binding, context, FULL_FORWARD_ROLES)?;
         let experts = self.expert_bank(binding, context)?;
-        // Literal bind: with a draft_vocab subset the draft head is the gathered
-        // rows (`dhead_`, `n_dvocab_` of them), else the native head itself.
-        let (head_weights, head_rows, subset) = match draft_head {
-            Some(draft) => (draft.rows(), draft.count(), Some(draft.subset_pair())),
-            None => (head.weights(), head.vocabulary(), None),
-        };
-        let weights = leleka_cuda_driver::OriginalMtpRetainedFullWeights::retain(
+        let (head_weights, head_rows, subset) = Self::select_head(head, draft_head);
+        let weights = FullWeights::retain(
             context,
             prefix,
             roles,
@@ -218,6 +215,30 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         .map_err(driver_error)?;
         self.validate(binding, context)?;
         Ok(Rc::new(weights))
+    }
+    /// Literal bind: with a draft_vocab subset the draft head is the gathered
+    /// rows (`dhead_`, `n_dvocab_` of them), else the native head itself.
+    fn admit_full_forward(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'ctx>,
+        head: &OriginalMtpNativeHead<'ctx>,
+        id_vocab: usize,
+    ) -> Result<()> {
+        self.validate(binding, context)?;
+        if head.columns() != 2560 || id_vocab != head.vocabulary() {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(())
+    }
+    fn select_head(
+        head: &OriginalMtpNativeHead<'ctx>,
+        draft_head: Option<&leleka_cuda_driver::OriginalMtpDraftHead<'ctx>>,
+    ) -> HeadBinding<'ctx> {
+        match draft_head {
+            Some(draft) => (draft.rows(), draft.count(), Some(draft.subset_pair())),
+            None => (head.weights(), head.vocabulary(), None),
+        }
     }
     pub(in crate::qwen_forward) fn metadata_bytes(&self) -> Result<usize> {
         self.dense

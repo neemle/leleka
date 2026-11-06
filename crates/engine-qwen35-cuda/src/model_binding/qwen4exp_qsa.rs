@@ -130,6 +130,18 @@ fn descriptor(
     }
     Ok(())
 }
+fn finish_qsa_block(
+    m: Matrix,
+    role: QsaMatrixRole,
+    count: usize,
+    row: usize,
+    bytes: Vec<u8>,
+) -> InputResult<QsaWeightBlock> {
+    for packed in bytes.chunks_exact(row) {
+        let _finite = super::decode::row(m.kind, packed, m.columns)?;
+    }
+    Ok(QsaWeightBlock { kind: kind(m.kind, role)?, columns: m.columns, rows: count, bytes: bytes.into_boxed_slice() })
+}
 fn check_qsa_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
     let t = a.topology();
     if (
@@ -250,15 +262,7 @@ impl ModelBinding {
         descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), role, m.columns, m.rows)?;
         let row = super::decode::row_bytes(m.kind, m.columns)?;
         let bytes = stream_qsa_rows(&mut a, m, first, count, row)?;
-        for packed in bytes.chunks_exact(row) {
-            let _finite = super::decode::row(m.kind, packed, m.columns)?;
-        }
-        Ok(QsaWeightBlock {
-            kind: kind(m.kind, role)?,
-            columns: m.columns,
-            rows: count,
-            bytes: bytes.into_boxed_slice(),
-        })
+        finish_qsa_block(m, role, count, row, bytes)
     }
 }
 fn block_range(first: usize, count: usize, rows: usize) -> InputResult<()> {

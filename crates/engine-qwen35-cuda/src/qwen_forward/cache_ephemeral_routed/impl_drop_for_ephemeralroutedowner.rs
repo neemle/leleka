@@ -159,11 +159,7 @@ impl<'ctx> MappedStage<'ctx> {
             return Err(Error::InputAllocation);
         }
         // Same exact Gate then Up then Down full encoded finite precedence.
-        let spans = [
-            source.mapped_span(member, ROLES[0]).map_err(binding_error)?,
-            source.mapped_span(member, ROLES[1]).map_err(binding_error)?,
-            source.mapped_span(member, ROLES[2]).map_err(binding_error)?,
-        ];
+        let spans = Self::mapped_spans(source, member)?;
         let bank = self.bank.as_ref().ok_or(Error::IdentityMismatch)?;
         if !bank.eligible(&spans) {
             return Err(Error::IdentityMismatch);
@@ -174,16 +170,21 @@ impl<'ctx> MappedStage<'ctx> {
         self.slots[slot] = MappedSlot::Pending { keys, copy };
         Ok(())
     }
-    /// Takes the Idle slot, resizes its whole buffers to the keys and hands them out for the copy.
-    fn prepare_whole(
+    fn mapped_spans(
+        source: &MoeRoutedSourceScope<'_, '_>,
+        member: usize,
+    ) -> Result<[leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3]> {
+        Ok([
+            source.mapped_span(member, ROLES[0]).map_err(binding_error)?,
+            source.mapped_span(member, ROLES[1]).map_err(binding_error)?,
+            source.mapped_span(member, ROLES[2]).map_err(binding_error)?,
+        ])
+    }
+    fn reshape_buffers(
         context: &'ctx Context<'ctx>,
-        slot: &mut MappedSlot<'ctx>,
+        buffers: &mut Buffers<'ctx>,
         keys: &[MoeWeightDescriptor; 3],
-    ) -> Result<([DeviceBuffer<'ctx>; 3], MappedExpertCopyScratch<'ctx>)> {
-        let prior = std::mem::replace(slot, MappedSlot::InUse);
-        let MappedSlot::Idle { mut buffers, mut scratch } = prior else {
-            return Err(Error::IdentityMismatch);
-        };
+    ) -> Result<()> {
         for (buffer, key) in buffers.iter_mut().zip(keys) {
             if buffer.as_ref().is_some_and(|b| b.len() != key.bytes) {
                 buffer.take().ok_or(Error::IdentityMismatch)?.release().map_err(driver_error)?;
@@ -200,6 +201,19 @@ impl<'ctx> MappedStage<'ctx> {
                 *buffer = Some(context.allocate(key.bytes).map_err(driver_error)?);
             }
         }
+        Ok(())
+    }
+    /// Takes the Idle slot, resizes its whole buffers to the keys and hands them out for the copy.
+    fn prepare_whole(
+        context: &'ctx Context<'ctx>,
+        slot: &mut MappedSlot<'ctx>,
+        keys: &[MoeWeightDescriptor; 3],
+    ) -> Result<([DeviceBuffer<'ctx>; 3], MappedExpertCopyScratch<'ctx>)> {
+        let prior = std::mem::replace(slot, MappedSlot::InUse);
+        let MappedSlot::Idle { mut buffers, mut scratch } = prior else {
+            return Err(Error::IdentityMismatch);
+        };
+        Self::reshape_buffers(context, &mut buffers, keys)?;
         let whole = [
             buffers[0].take().ok_or(Error::IdentityMismatch)?,
             buffers[1].take().ok_or(Error::IdentityMismatch)?,
@@ -255,6 +269,9 @@ impl<'ctx> MappedStage<'ctx> {
             consume(EphemeralRoutedOwner::borrow_triplet(&buffers)?, keys, source)
         }));
         self.slots[slot] = MappedSlot::Idle { buffers, scratch };
+        self.settle_loan(result)
+    }
+    fn settle_loan<T>(&mut self, result: std::thread::Result<Result<T>>) -> Result<T> {
         match result {
             Ok(value) => {
                 let value = value?;

@@ -69,18 +69,9 @@ struct PlanBudget {
 }
 
 impl PlanBudget {
-    fn new(charges: &[[usize; 3]; 48], limits: ProfileLimits) -> Result<Self> {
-        let mut totals = [0usize; LAYERS];
-        for (total, roles) in totals.iter_mut().zip(charges) {
-            if roles.contains(&0) {
-                return Err(Error::InvalidDimension);
-            }
-            *total = roles.iter().try_fold(0usize, |v, n| v.checked_add(*n)).ok_or(Error::Overflow)?;
-        }
-        let largest_triplet = *totals.iter().max().ok_or(Error::InvalidDimension)?;
-        let spill_reserve = limits.window_spill.checked_add(largest_triplet).ok_or(Error::Overflow)?;
+    fn capacity(limits: &ProfileLimits, spill_reserve: usize) -> Result<usize> {
         let external = spill_reserve.checked_add(limits.working_reserve).ok_or(Error::Overflow)?;
-        let capacity = limits
+        limits
             .main_cap
             .checked_sub(spill_reserve)
             .and_then(|main| {
@@ -91,7 +82,19 @@ impl PlanBudget {
                     .map(|typed| main.min(typed))
             })
             .and_then(|typed| limits.physical_free.checked_sub(external).map(|free| typed.min(free)))
-            .ok_or(Error::InputAllocation)?;
+            .ok_or(Error::InputAllocation)
+    }
+    fn new(charges: &[[usize; 3]; 48], limits: ProfileLimits) -> Result<Self> {
+        let mut totals = [0usize; LAYERS];
+        for (total, roles) in totals.iter_mut().zip(charges) {
+            if roles.contains(&0) {
+                return Err(Error::InvalidDimension);
+            }
+            *total = roles.iter().try_fold(0usize, |v, n| v.checked_add(*n)).ok_or(Error::Overflow)?;
+        }
+        let largest_triplet = *totals.iter().max().ok_or(Error::InvalidDimension)?;
+        let spill_reserve = limits.window_spill.checked_add(largest_triplet).ok_or(Error::Overflow)?;
+        let capacity = Self::capacity(&limits, spill_reserve)?;
         Ok(Self {
             totals,
             #[cfg(test)]
@@ -128,7 +131,7 @@ impl PrefixPlan {
         }
         Self::select_prefix(profile, &budget, selected)
     }
-    fn select_prefix(profile: &RankedProfile, budget: &PlanBudget, mut selected: Vec<bool>) -> Result<Self> {
+    fn check_selected_metadata(profile: &RankedProfile, selected: &Vec<bool>) -> Result<()> {
         if profile
             .metadata_bytes()
             .checked_add(selected.capacity() * std::mem::size_of::<bool>())
@@ -136,6 +139,10 @@ impl PrefixPlan {
         {
             return Err(Error::InputAllocation);
         }
+        Ok(())
+    }
+    fn select_prefix(profile: &RankedProfile, budget: &PlanBudget, mut selected: Vec<bool>) -> Result<Self> {
+        Self::check_selected_metadata(profile, &selected)?;
         let mut charged_bytes = 0usize;
         let mut prefix = 0;
         for &(layer, expert) in profile.ordered_pairs() {

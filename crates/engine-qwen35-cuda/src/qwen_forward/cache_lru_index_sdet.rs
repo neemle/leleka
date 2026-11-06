@@ -174,12 +174,7 @@ fn batch_refusals_are_atomic(
     let before = state(index);
     assert!(index.commit_updates(stale).is_err());
     assert_eq!(state(index), before);
-    let foreign = index.prepare_updates(&[(keys[1], 9)]).unwrap();
-    let mut other = LruIndex::new().unwrap();
-    let other_before = state(&other);
-    assert!(other.commit_updates(foreign).is_err());
-    assert_eq!(state(&other), other_before);
-    assert!(other.validate_coherence());
+    foreign_owner_commit_is_refused(index, keys);
     let stale_remove = index.prepare_updates(&[(keys[1], 9)]).unwrap();
     index.remove(keys[2]).unwrap();
     oracle.remove(&keys[2]);
@@ -187,6 +182,15 @@ fn batch_refusals_are_atomic(
     assert!(index.commit_updates(stale_remove).is_err());
     assert_eq!(state(index), before);
     assert_live(index, oracle);
+}
+
+fn foreign_owner_commit_is_refused(index: &LruIndex, keys: &[MoeWeightDescriptor; 4]) {
+    let foreign = index.prepare_updates(&[(keys[1], 9)]).unwrap();
+    let mut other = LruIndex::new().unwrap();
+    let other_before = state(&other);
+    assert!(other.commit_updates(foreign).is_err());
+    assert_eq!(state(&other), other_before);
+    assert!(other.validate_coherence());
 }
 
 fn partial_triplet_states(keys: &[MoeWeightDescriptor; 4], invalid: MoeWeightDescriptor) {

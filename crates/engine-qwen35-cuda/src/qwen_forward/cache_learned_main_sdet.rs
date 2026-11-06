@@ -40,6 +40,10 @@ fn seeded_index_matches_scan_and_stays_coherent() {
         entries.iter().filter(|(key, _)| *key != victim).min_by_key(|(_, age)| *age).map(|(key, _)| *key);
     assert_eq!(index.oldest(&[]).unwrap(), next_reference);
     assert!(index.validate_coherence());
+    seeding_a_populated_index_is_refused(&mut index, &entries);
+}
+
+fn seeding_a_populated_index_is_refused(index: &mut LruIndex, entries: &[(MoeWeightDescriptor, u64)]) {
     let before = index.oldest(&[]).unwrap();
     assert!(index.seed_existing(49, entries.iter().copied()).is_err());
     assert_eq!(index.oldest(&[]).unwrap(), before);

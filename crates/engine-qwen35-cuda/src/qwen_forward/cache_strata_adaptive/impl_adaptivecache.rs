@@ -27,13 +27,26 @@ impl<'ctx> AdaptiveCache<'ctx> {
         let largest = template.iter().try_fold(0usize, |max, keys| Ok::<_, Error>(max.max(blob_bytes(keys)?)))?;
         let spill_reserve = limits.window_spill.checked_add(largest).ok_or(Error::Overflow)?;
         let policy = AdaptivePolicy::new(profile, template, limits)?;
-        let Reserved { buffers, transfers } = Self::reserve_owners(&policy, external_metadata)?;
-        let mut owner = Self {
+        let reserved = Self::reserve_owners(&policy, external_metadata)?;
+        let mut owner = Self::unpublished(binding, context, policy, reserved);
+        if let Err(primary) = owner.preload_slots(binding, spill_reserve, shared_bytes) {
+            let _ = owner.close();
+            return Err(primary);
+        }
+        Ok(owner)
+    }
+    fn unpublished(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        policy: AdaptivePolicy,
+        reserved: Reserved<'ctx>,
+    ) -> Self {
+        Self {
             binding: binding.identity(),
             context,
             policy,
-            buffers,
-            transfers,
+            buffers: reserved.buffers,
+            transfers: reserved.transfers,
             failed: false,
             uploads: 0,
             swaps: 0,
@@ -41,12 +54,7 @@ impl<'ctx> AdaptiveCache<'ctx> {
             occurrences: 0,
             hits: 0,
             misses: 0,
-        };
-        if let Err(primary) = owner.preload_slots(binding, spill_reserve, shared_bytes) {
-            let _ = owner.close();
-            return Err(primary);
         }
-        Ok(owner)
     }
     pub(in super::super) fn validate(&self, binding: &ModelBinding) -> Result<()> {
         if self.failed || self.context.is_poisoned() {

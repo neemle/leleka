@@ -222,31 +222,40 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
         fresh: &ResetReplaySnapshot,
         fresh_draft: &MtpChunkNumericSnapshot,
     ) {
-        let mut mtp_callbacks = 0;
-        let mtp_aborted: Result<()> = (|| {
-            let mut pending = QwenForward::prepare_prefill_chunk_with_policy(
-                self.binding,
-                &self.ids,
-                None,
-                self.session,
-                self.output,
-                Some(&mut *self.kar),
-                self.moe,
-                self.dense,
-                512 * 1024 * 1024,
-                || false,
-                ChunkMoePolicy::ExperimentalResidentMmq,
-            )?;
-            let _ready = candidate_draft.stage_prefill_chunk(self.binding, &mut pending, self.moe, &mut || {
-                mtp_callbacks += 1;
-                mtp_callbacks == 2
-            })?;
-            Err(Error::IdentityMismatch)
-        })();
+        let mtp_aborted = self.staged_mtp_abort(candidate_draft);
         assert!(
             matches!(mtp_aborted, Err(Error::Unsupported(Stage::Executor))),
             "actual MTP-row cancellation not refused"
         );
+        self.check_mtp_cancel_unchanged(candidate_draft, fresh, fresh_draft);
+    }
+    fn staged_mtp_abort(&mut self, candidate_draft: &mut MtpDecoder) -> Result<()> {
+        let mut mtp_callbacks = 0;
+        let mut pending = QwenForward::prepare_prefill_chunk_with_policy(
+            self.binding,
+            &self.ids,
+            None,
+            self.session,
+            self.output,
+            Some(&mut *self.kar),
+            self.moe,
+            self.dense,
+            512 * 1024 * 1024,
+            || false,
+            ChunkMoePolicy::ExperimentalResidentMmq,
+        )?;
+        let _ready = candidate_draft.stage_prefill_chunk(self.binding, &mut pending, self.moe, &mut || {
+            mtp_callbacks += 1;
+            mtp_callbacks == 2
+        })?;
+        Err(Error::IdentityMismatch)
+    }
+    fn check_mtp_cancel_unchanged(
+        &mut self,
+        candidate_draft: &MtpDecoder,
+        fresh: &ResetReplaySnapshot,
+        fresh_draft: &MtpChunkNumericSnapshot,
+    ) {
         let discarded =
             self.output.test_reset_replay_take_logits().expect("computed canceled head observation missing");
         assert_eq!(discarded.len(), 248320, "canceled full head extent changed");
@@ -315,13 +324,12 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
         let draft = candidate_draft.test_chunk_eq(&baseline.draft);
         ChunkExact { head, residual, target, draft }
     }
-    fn candidate_continuation(
+    /// Resume fence, retained edge, one continuation step and its warm; returns the greedy token and head words.
+    pub(super) fn candidate_continuation_step(
         &mut self,
         candidate_draft: &mut MtpDecoder,
         chunk: &ChunkRun,
-        continued: &Observation,
-        exact: &ChunkExact,
-    ) -> ContinuedExact {
+    ) -> (TokenId, Box<[u32]>) {
         candidate_draft
             .validate_resume(self.binding, self.session, &chunk.product, &[0, 1, 0, 1])
             .expect("chunk resume fence refused");
@@ -334,24 +342,31 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
             .expect("chunk continuation warm refused");
         let actual_greedy = continuation.predicted(self.session).expect("candidate continuation origin invalid");
         let actual_logits = self.output.test_reset_replay_take_logits().expect("candidate continuation head missing");
+        (actual_greedy, actual_logits)
+    }
+    fn candidate_continuation(
+        &mut self,
+        candidate_draft: &mut MtpDecoder,
+        chunk: &ChunkRun,
+        continued: &Observation,
+        exact: &ChunkExact,
+    ) -> ContinuedExact {
+        let (actual_greedy, actual_logits) = self.candidate_continuation_step(candidate_draft, chunk);
         let head = continued.logits.as_ref() == actual_logits.as_ref();
         let target = continued
             .state
             .numeric_eq(&self.session.test_reset_replay_snapshot(self.binding).expect("chunk continuation invalid"));
-        eprintln!(
-            "resident MMQ model observation continuation_greedy_equal={} head_exact={} residual_exact={} \
-             target_exact={} draft_exact={} continued_head_exact={} continued_target_exact={}",
-            continued.greedy == actual_greedy,
-            exact.head,
-            exact.residual,
-            exact.target,
-            exact.draft,
-            head,
-            target
-        );
+        report_continuation(continued.greedy == actual_greedy, exact, head, target);
         assert_eq!(continued.greedy, actual_greedy, "MMQ continuation greedy mismatch");
         ContinuedExact { head, target }
     }
+}
+
+fn report_continuation(greedy_equal: bool, exact: &ChunkExact, head: bool, target: bool) {
+    eprintln!(
+        "resident MMQ model observation continuation_greedy_equal={} head_exact={} residual_exact={}          target_exact={} draft_exact={} continued_head_exact={} continued_target_exact={}",
+        greedy_equal, exact.head, exact.residual, exact.target, exact.draft, head, target
+    );
 }
 
 fn report_gate_b(exact: &ChunkExact, continued: &ContinuedExact, chunk: &ChunkRun, continued_draft_exact: bool) {

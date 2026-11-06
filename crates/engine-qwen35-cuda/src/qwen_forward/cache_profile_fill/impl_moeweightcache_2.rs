@@ -29,12 +29,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         spill: usize,
         shared: &mut cache_profile::SharedPermanentPool,
     ) -> Result<()> {
-        self.validate(binding, self.context)?;
-        crate::qwen_forward::shared_expert_workspace::validate_descriptors(&keys)?;
-        if keys.iter().any(|key| !shared.contains(*key) || self.main.contains_key(key)) {
-            return Err(Error::IdentityMismatch);
-        }
-        let (next_bytes, next_age) = self.admit_shared_quartet(&keys)?;
+        let (next_bytes, next_age) = self.admit_shared_quartet(binding, &keys, shared)?;
         let mut owned: [Option<EncodedWeight<'ctx>>; 4] = std::array::from_fn(|_| None);
         if let Err(primary) = self.upload_shared_quartet(binding, &keys, spill, next_bytes, &mut owned) {
             self.discard_owned(owned);
@@ -54,7 +49,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.counters.misses = self.counters.misses.saturating_add(4);
         Ok(())
     }
-    fn admit_shared_quartet(&self, keys: &[MoeWeightDescriptor; 4]) -> Result<(usize, u64)> {
+    fn admit_shared_quartet(
+        &self,
+        binding: &ModelBinding,
+        keys: &[MoeWeightDescriptor; 4],
+        shared: &cache_profile::SharedPermanentPool,
+    ) -> Result<(usize, u64)> {
+        self.validate(binding, self.context)?;
+        crate::qwen_forward::shared_expert_workspace::validate_descriptors(keys)?;
+        if keys.iter().any(|key| !shared.contains(*key) || self.main.contains_key(key)) {
+            return Err(Error::IdentityMismatch);
+        }
         let extra = keys.iter().try_fold(0usize, |n, key| n.checked_add(key.bytes)).ok_or(Error::Overflow)?;
         let next_bytes = self.main_bytes.checked_add(extra).ok_or(Error::Overflow)?;
         let next_age = self.age.checked_add(4).ok_or(Error::Overflow)?;
@@ -123,14 +128,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        for layer in 0..48 {
-            for key in shared.quartet(layer)? {
-                let entry = self.main.get(&key).ok_or(Error::IdentityMismatch)?;
-                if entry.charged_bytes != key.bytes || !matches!(&entry.weight, EncodedWeight::Raw(_)) {
-                    return Err(Error::IdentityMismatch);
-                }
-            }
-        }
+        self.check_shared_resident(shared)?;
         let delta = self.shared_counter_delta(shared)?;
         Ok(cache_profile::SharedPermanentWitness {
             descriptors: shared.descriptor_count(),
@@ -145,6 +143,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
             inclusive_eviction_bytes: delta[4],
             successful_bytes_reconcile: Self::traffic_reconciles(shared, &delta)?,
         })
+    }
+    fn check_shared_resident(&self, shared: &cache_profile::SharedPermanentPool) -> Result<()> {
+        for layer in 0..48 {
+            for key in shared.quartet(layer)? {
+                let entry = self.main.get(&key).ok_or(Error::IdentityMismatch)?;
+                if entry.charged_bytes != key.bytes || !matches!(&entry.weight, EncodedWeight::Raw(_)) {
+                    return Err(Error::IdentityMismatch);
+                }
+            }
+        }
+        Ok(())
     }
     fn shared_counter_delta(&self, shared: &cache_profile::SharedPermanentPool) -> Result<[u64; 5]> {
         let now = self.counters;

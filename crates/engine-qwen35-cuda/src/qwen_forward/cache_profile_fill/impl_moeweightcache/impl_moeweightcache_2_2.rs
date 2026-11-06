@@ -155,15 +155,23 @@ impl<'ctx> MoeWeightCache<'ctx> {
         pool.loaded_matrices = next_loaded;
         pool.preload_read_bytes = pool.preload_read_bytes.saturating_add(read_bytes as u64);
         pool.preload_upload_bytes = pool.preload_upload_bytes.saturating_add(extra as u64);
-        // Raw uploads already update source/upload counters; Dual uploads do not.
+        self.note_dual_traffic(&layouts, &charges, raw);
+        for (key, charge) in keys.into_iter().zip(charges) {
+            self.note_permanent_fill(key, key.bytes, charge);
+        }
+    }
+    /// Raw uploads already update source/upload counters; Dual uploads do not.
+    fn note_dual_traffic(
+        &mut self,
+        layouts: &[Option<(leleka_cuda_driver::MmqFormat, usize)>; 3],
+        charges: &[usize; 3],
+        raw: &[Box<[u8]>; 3],
+    ) {
         for i in 0..3 {
             if layouts[i].is_some() {
                 self.counters.read_bytes = self.counters.read_bytes.saturating_add(raw[i].len() as u64);
                 self.counters.upload_bytes = self.counters.upload_bytes.saturating_add(charges[i] as u64);
             }
-        }
-        for (key, charge) in keys.into_iter().zip(charges) {
-            self.note_permanent_fill(key, key.bytes, charge);
         }
     }
     #[cfg(test)]
@@ -172,20 +180,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if pool.loaded_matrices != pool.plan.prefix * 3 {
             return Err(Error::IdentityMismatch);
         }
+        let (reads, uploads) = self.witness_post_preload_pair(pool)?;
         Ok(ProfileWitness {
             main_slot_limit: pool.main_slot_limit,
             fixed_resident_upload_bytes: pool.fixed_resident_upload_bytes,
             spill_bytes: self.witness_spill_bytes(pool)?,
-            post_preload_read_bytes: Self::witness_post_preload(
-                self.counters.read_bytes,
-                pool.fixed_resident_read_bytes,
-                pool.preload_read_bytes,
-            )?,
-            post_preload_upload_bytes: Self::witness_post_preload(
-                self.counters.upload_bytes,
-                pool.fixed_resident_upload_bytes,
-                pool.preload_upload_bytes,
-            )?,
+            post_preload_read_bytes: reads,
+            post_preload_upload_bytes: uploads,
             prefix: pool.plan.prefix,
             pinned_bytes: pool.plan.charged_bytes,
             spill_reserve: pool.plan.spill_reserve,
@@ -204,6 +205,20 @@ impl<'ctx> MoeWeightCache<'ctx> {
             .checked_sub(pool.plan.charged_bytes)
             .and_then(|n| n.checked_sub(pool.shared.as_ref().map_or(0, |shared| shared.bytes)))
             .ok_or(Error::IdentityMismatch)
+    }
+    #[cfg(test)]
+    fn witness_post_preload_pair(&self, pool: &PinnedPool) -> Result<(u64, u64)> {
+        let reads = Self::witness_post_preload(
+            self.counters.read_bytes,
+            pool.fixed_resident_read_bytes,
+            pool.preload_read_bytes,
+        )?;
+        let uploads = Self::witness_post_preload(
+            self.counters.upload_bytes,
+            pool.fixed_resident_upload_bytes,
+            pool.preload_upload_bytes,
+        )?;
+        Ok((reads, uploads))
     }
     #[cfg(test)]
     fn witness_post_preload(counter: u64, fixed: u64, preload: u64) -> Result<u64> {

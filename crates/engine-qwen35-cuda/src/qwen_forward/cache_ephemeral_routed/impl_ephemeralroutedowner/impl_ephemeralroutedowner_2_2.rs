@@ -191,16 +191,24 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         };
         match observed {
             OwnedCopyPoll::Pending(copy) => self.slots[slot] = Slot::Pending { keys, copy, host_bytes },
-            OwnedCopyPoll::Complete(receipt) => {
-                if receipt.len() != 3 {
-                    return Err(Error::IdentityMismatch);
-                }
-                let (buffers, valid) = Self::unpack_pairs(receipt.into_pairs(), &keys);
-                self.slots[slot] = Slot::Completed { keys, buffers };
-                if !valid {
-                    return Err(Error::IdentityMismatch);
-                }
-            }
+            OwnedCopyPoll::Complete(receipt) => self.install_completed(slot, keys, receipt)?,
+        }
+        Ok(())
+    }
+
+    fn install_completed(
+        &mut self,
+        slot: usize,
+        keys: [MoeWeightDescriptor; 3],
+        receipt: leleka_cuda_driver::CompletedOwnedCopy<'ctx>,
+    ) -> Result<()> {
+        if receipt.len() != 3 {
+            return Err(Error::IdentityMismatch);
+        }
+        let (buffers, valid) = Self::unpack_pairs(receipt.into_pairs(), &keys);
+        self.slots[slot] = Slot::Completed { keys, buffers };
+        if !valid {
+            return Err(Error::IdentityMismatch);
         }
         Ok(())
     }

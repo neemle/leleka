@@ -43,14 +43,24 @@ impl<'ctx> MoeWeightCache<'ctx> {
             report.kept += 1;
             return Ok(());
         }
-        let mine = entry.buffer.copy_to_owned(entry.buffer.len()).map_err(driver_error)?;
-        let theirs = rt.buffer.copy_to_owned(rt.buffer.len()).map_err(driver_error)?;
-        if !dense_copies_equal((entry.kind, entry.rows, entry.columns, &mine), (rt.kind, rt.rows, rt.columns, &theirs))
-        {
+        if !Self::device_copies_equal(entry, rt)? {
             report.kept += 1;
             report.differing += 1;
             return Ok(());
         }
+        Self::adopt_rt_buffer(failed, entry, rt, report)
+    }
+    fn device_copies_equal(entry: &Dense<'ctx>, rt: &RetainedDense<'ctx>) -> Result<bool> {
+        let mine = entry.buffer.copy_to_owned(entry.buffer.len()).map_err(driver_error)?;
+        let theirs = rt.buffer.copy_to_owned(rt.buffer.len()).map_err(driver_error)?;
+        Ok(dense_copies_equal((entry.kind, entry.rows, entry.columns, &mine), (rt.kind, rt.rows, rt.columns, &theirs)))
+    }
+    fn adopt_rt_buffer(
+        failed: &Cell<bool>,
+        entry: &mut Dense<'ctx>,
+        rt: &RetainedDense<'ctx>,
+        report: &mut MtpDenseShare,
+    ) -> Result<()> {
         let old = std::mem::replace(&mut entry.buffer, Rc::clone(&rt.buffer));
         if let Ok(buffer) = Rc::try_unwrap(old) {
             report.released_bytes += buffer.len();

@@ -80,6 +80,17 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
     let (exact, actual_greedy) = run.native_exactness(&baseline, &baseline_streams, &chunk, &candidate_draft);
     let after = run.native_continuation(&mut candidate_draft, &chunk, &continued);
     run.output.test_reset_replay_record(false).expect("head observer did not drain");
+    native_report(&baseline, &continued, &chunk, &exact, actual_greedy, &after)
+}
+
+fn native_report(
+    baseline: &Observation,
+    continued: &Observation,
+    chunk: &ChunkRun,
+    exact: &ChunkExact,
+    actual_greedy: TokenId,
+    after: &NativeContinued,
+) -> NativeMmqReport {
     NativeMmqReport {
         final_head: HeadObservation::new(&baseline.logits, &chunk.logits, baseline.greedy, actual_greedy),
         continuation_head: HeadObservation::new(&continued.logits, &after.logits, continued.greedy, after.greedy),
@@ -131,18 +142,7 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
         chunk: &ChunkRun,
         continued: &Observation,
     ) -> NativeContinued {
-        candidate_draft
-            .validate_resume(self.binding, self.session, &chunk.product, &[0, 1, 0, 1])
-            .expect("chunk resume fence refused");
-        candidate_draft
-            .warm_retained(self.binding, self.session, &chunk.product, self.next, self.moe)
-            .expect("chunk retained edge refused");
-        let continuation = self.mtp_step(self.next, 4).expect("chunk continuation refused");
-        candidate_draft
-            .warm_retained(self.binding, self.session, &continuation, self.follow, self.moe)
-            .expect("chunk continuation warm refused");
-        let greedy = continuation.predicted(self.session).expect("candidate continuation origin invalid");
-        let logits = self.output.test_reset_replay_take_logits().expect("candidate continuation head missing");
+        let (greedy, logits) = self.candidate_continuation_step(candidate_draft, chunk);
         let head = continued.logits.as_ref() == logits.as_ref();
         let target = continued
             .state

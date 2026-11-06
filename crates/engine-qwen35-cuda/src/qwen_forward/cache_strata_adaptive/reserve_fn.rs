@@ -61,10 +61,8 @@ impl AdaptivePolicy {
         // borrow the unrelated padded MMQ layout's charges.
         let plan = PrefixPlan::new(profile, &charges, limits)?;
         let InitialSlots { usage, resident, slots } = Self::initial_slots_for(profile, &plan, &template)?;
-        let candidates = reserve(EXPERTS)?;
-        let victims = reserve(EXPERTS)?;
-        let ranked = reserve(CELLS)?;
-        let pending = reserve(ADAPT_SWAPS)?;
+        let (candidates, victims) = (reserve(EXPERTS)?, reserve(EXPERTS)?);
+        let (ranked, pending) = (reserve(CELLS)?, reserve(ADAPT_SWAPS)?);
         let mut owner = Self {
             usage,
             resident,
