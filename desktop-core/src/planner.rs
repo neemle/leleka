@@ -166,12 +166,7 @@ const PLAN_WARNINGS: [&str; 2] = [
 
 pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
     validate(h, r)?;
-    let kv = r
-        .kv_bytes_per_token_per_request
-        .checked_mul(r.context_tokens)
-        .and_then(|v| v.checked_mul(u64::from(r.concurrent_requests)))
-        .ok_or("KV size overflow")?;
-    let runtime = sum(&[kv, r.workspace_bytes, r.load_scratch_bytes])?;
+    let runtime = runtime_bytes(r)?;
     let host_budget = h
         .memory
         .available_bytes
@@ -193,14 +188,38 @@ pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
         None,
         false,
     )];
+    add_accelerator_candidates(&sizing, h, &mut candidates)?;
+    Ok(estimated_plan(r, candidates))
+}
+
+/// KV cache for every request at the full context, plus the workspace and the load scratch.
+fn runtime_bytes(r: &Requirements) -> Result<u64, String> {
+    let kv = r
+        .kv_bytes_per_token_per_request
+        .checked_mul(r.context_tokens)
+        .and_then(|v| v.checked_mul(u64::from(r.concurrent_requests)))
+        .ok_or("KV size overflow")?;
+    sum(&[kv, r.workspace_bytes, r.load_scratch_bytes])
+}
+
+/// One candidate per shared accelerator, and the dedicated ones through their own placements.
+fn add_accelerator_candidates(
+    sizing: &Sizing,
+    h: &Hardware,
+    candidates: &mut Vec<Candidate>,
+) -> Result<(), String> {
     for g in &h.accelerators {
         if g.memory_kind != MemoryKind::Dedicated {
             candidates.push(sizing.shared(g)?);
         } else {
-            sizing.dedicated(g, &mut candidates)?;
+            sizing.dedicated(g, candidates)?;
         }
     }
-    Ok(Plan {
+    Ok(())
+}
+
+fn estimated_plan(r: &Requirements, candidates: Vec<Candidate>) -> Plan {
+    Plan {
         schema_version: 1,
         model: r.model.clone(),
         context_tokens: r.context_tokens,
@@ -209,7 +228,7 @@ pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
         execution_compatibility: "not_validated",
         warnings: PLAN_WARNINGS.iter().map(|w| w.to_string()).collect(),
         candidates,
-    })
+    }
 }
 
 /// How a placement fits: too small beats unknown, which beats fitting the estimate.

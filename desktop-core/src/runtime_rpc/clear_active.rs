@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn clear_active, impl Drop_for_LifecycleGuard, fn close_admission, fn refresh_capabilities, fn cancel_detached, impl Drop_for_AcceptanceGuard ....
+//! Moved out of the parent module by STRA-338: fn clear_active, impl Drop_for_LifecycleGuard, fn close_admission,
+//! fn refresh_capabilities, fn cancel_detached, impl Drop_for_AcceptanceGuard ....
 
 #[allow(unused_imports)]
 use super::*;
