@@ -73,6 +73,8 @@ enum Command {
 #[path = "ple_closed_queue_gpu.rs"]
 mod gpu;
 
+#[path = "ple_closed_queue/compose_phases.rs"]
+mod compose_phases;
 #[path = "ple_closed_queue/impl_pleclosedcompletion.rs"]
 mod impl_pleclosedcompletion;
 #[path = "ple_closed_queue/impl_pleclosedqueue_2.rs"]
