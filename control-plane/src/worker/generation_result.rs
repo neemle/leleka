@@ -191,8 +191,7 @@ async fn check_free_vram(config: &WorkerConfig) -> Result<(), LoadError> {
                 "the GPU is in use by another program: {} MiB of VRAM free, the model needs {} ",
                 "(min_free_vram_mib) - it stays unloaded until that is free"
             ),
-            free,
-            config.min_free_vram_mib
+            free, config.min_free_vram_mib
         )));
     }
     Ok(())
