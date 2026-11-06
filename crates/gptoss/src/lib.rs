@@ -60,6 +60,8 @@ mod numeric_helpers;
 use numeric_helpers::{argmax, dequantize_q8_0_row, f32_to_half_bits, half_to_f32};
 mod parallel_jobs;
 use parallel_jobs::{Act, AttentionParts, Chunk, ChunkResults, MatvecJob};
+mod forward_attention;
+mod forward_moe;
 mod forward_pass;
 mod generation;
 mod parallel_region;

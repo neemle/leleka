@@ -35,6 +35,68 @@ pub(super) fn experimental_experts_used(model_value: usize) -> usize {
     n
 }
 
+/// Typed reads of the `<arch>.<key>` metadata of a gpt-oss GGUF.
+struct Keys<'a> {
+    g: &'a Gguf,
+    arch: &'a str,
+}
+
+impl Keys<'_> {
+    fn u(&self, key: &str) -> Result<usize, ModelError> {
+        let arch = self.arch;
+        self.g
+            .get_u64(&format!("{arch}.{key}"))
+            .map(|v| v as usize)
+            .ok_or_else(|| ModelError::Missing(format!("{arch}.{key}")))
+    }
+
+    fn f(&self, key: &str) -> Result<f32, ModelError> {
+        let arch = self.arch;
+        match self.g.get(&format!("{arch}.{key}")) {
+            Some(leleka_gguf::Value::F32(v)) => Ok(*v),
+            _ => Err(ModelError::Missing(format!("{arch}.{key}"))),
+        }
+    }
+
+    /// Several integer keys, read in order.
+    fn us<const N: usize>(&self, keys: [&str; N]) -> Result<[usize; N], ModelError> {
+        let mut values = [0usize; N];
+        for (value, key) in values.iter_mut().zip(keys) {
+            *value = self.u(key)?;
+        }
+        Ok(values)
+    }
+
+    /// The RoPE scaling must be YaRN; returns (head dimension, vocabulary size) after the checks that guard them.
+    fn head_dim_and_vocab(&self) -> Result<(usize, usize), ModelError> {
+        let arch = self.arch;
+        if self.g.get_str(&format!("{arch}.rope.scaling.type")) != Some("yarn") {
+            return Err(ModelError::Unsupported("rope scaling other than yarn".into()));
+        }
+        let head_dim = self.u("attention.key_length")?;
+        if self.u("attention.value_length")? != head_dim {
+            return Err(ModelError::Unsupported("key and value lengths differ".into()));
+        }
+        let vocab = self
+            .g
+            .tensor("token_embd.weight")
+            .map(|t| t.dims[1] as usize)
+            .ok_or_else(|| ModelError::Missing("token_embd.weight".into()))?;
+        Ok((head_dim, vocab))
+    }
+
+    /// The RMS-norm epsilon and the YaRN rope.
+    fn norm_and_rope(&self) -> Result<(f32, ops::Yarn), ModelError> {
+        let rms_eps = self.f("attention.layer_norm_rms_epsilon")?;
+        let yarn = ops::Yarn::gpt_oss(
+            self.f("rope.freq_base")?,
+            self.f("rope.scaling.factor")?,
+            self.u("rope.scaling.original_context_length")? as u32,
+        );
+        Ok((rms_eps, yarn))
+    }
+}
+
 impl Config {
     pub fn from_gguf(g: &Gguf) -> Result<Self, ModelError> {
         let arch = g
@@ -43,46 +105,32 @@ impl Config {
         if arch != "gpt-oss" {
             return Err(ModelError::Unsupported(format!("architecture {arch:?}")));
         }
-        let u = |key: &str| -> Result<usize, ModelError> {
-            g.get_u64(&format!("{arch}.{key}"))
-                .map(|v| v as usize)
-                .ok_or_else(|| ModelError::Missing(format!("{arch}.{key}")))
-        };
-        let f = |key: &str| -> Result<f32, ModelError> {
-            match g.get(&format!("{arch}.{key}")) {
-                Some(leleka_gguf::Value::F32(v)) => Ok(*v),
-                _ => Err(ModelError::Missing(format!("{arch}.{key}"))),
-            }
-        };
-        if g.get_str(&format!("{arch}.rope.scaling.type")) != Some("yarn") {
-            return Err(ModelError::Unsupported("rope scaling other than yarn".into()));
-        }
-        let head_dim = u("attention.key_length")?;
-        if u("attention.value_length")? != head_dim {
-            return Err(ModelError::Unsupported("key and value lengths differ".into()));
-        }
-        let vocab = g
-            .tensor("token_embd.weight")
-            .map(|t| t.dims[1] as usize)
-            .ok_or_else(|| ModelError::Missing("token_embd.weight".into()))?;
+        let k = Keys { g, arch };
+        let (head_dim, vocab) = k.head_dim_and_vocab()?;
+        let [blocks, n_embd, n_head, n_head_kv, n_expert] = k.us([
+            "block_count",
+            "embedding_length",
+            "attention.head_count",
+            "attention.head_count_kv",
+            "expert_count",
+        ])?;
+        let n_expert_used = experimental_experts_used(k.u("expert_used_count")?);
+        let [n_ff, sliding_window] = k.us(["expert_feed_forward_length", "attention.sliding_window"])?;
+        let (rms_eps, yarn) = k.norm_and_rope()?;
         Ok(Self {
-            blocks: u("block_count")?,
-            n_embd: u("embedding_length")?,
-            n_head: u("attention.head_count")?,
-            n_head_kv: u("attention.head_count_kv")?,
+            blocks,
+            n_embd,
+            n_head,
+            n_head_kv,
             head_dim,
-            n_expert: u("expert_count")?,
-            n_expert_used: experimental_experts_used(u("expert_used_count")?),
-            n_ff: u("expert_feed_forward_length")?,
-            sliding_window: u("attention.sliding_window")?,
-            rms_eps: f("attention.layer_norm_rms_epsilon")?,
-            yarn: ops::Yarn::gpt_oss(
-                f("rope.freq_base")?,
-                f("rope.scaling.factor")?,
-                u("rope.scaling.original_context_length")? as u32,
-            ),
+            n_expert,
+            n_expert_used,
+            n_ff,
+            sliding_window,
+            rms_eps,
+            yarn,
             vocab,
-            context_length: u("context_length")?,
+            context_length: k.u("context_length")?,
         })
     }
 
