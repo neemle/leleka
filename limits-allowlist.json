@@ -1292,6 +1292,1476 @@
    "owner": "STRA-338"
   },
   {
+   "path": "crates/deploy/src/app/entry.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/entry.rs",
+   "name": "main_native",
+   "fn_lines": 76,
+   "complexity": 21,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/install_flow.rs",
+   "name": "powershell_try",
+   "fn_lines": 5,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/install_flow.rs",
+   "name": "run_up",
+   "fn_lines": 67,
+   "complexity": 22,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/install_flow.rs",
+   "name": "summary",
+   "fn_lines": 86,
+   "complexity": 8,
+   "nesting": 2,
+   "width": 3,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/install_flow.rs",
+   "name": "summary_json",
+   "fn_lines": 22,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/install_flow.rs",
+   "name": "up",
+   "fn_lines": 52,
+   "complexity": 9,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/machine_tests.rs",
+   "name": "the_machine_view_names_every_figure_the_operator_asked_for",
+   "fn_lines": 31,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 4,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/machine_tests.rs",
+   "name": "the_settings_block_lists_every_member_and_the_prefix_cache_on_one_line",
+   "fn_lines": 20,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/preflight_report.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/preflight_report.rs",
+   "name": "seal_probe",
+   "fn_lines": 60,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/settings_change.rs",
+   "name": "<file>",
+   "width": 5,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/settings_change.rs",
+   "name": "ask_supervisor",
+   "fn_lines": 32,
+   "complexity": 10,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/settings_change.rs",
+   "name": "reconfigure_by_restart",
+   "fn_lines": 50,
+   "complexity": 6,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/settings_change.rs",
+   "name": "render_machine",
+   "fn_lines": 87,
+   "complexity": 5,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/settings_change.rs",
+   "name": "send_reconfigure",
+   "fn_lines": 64,
+   "complexity": 10,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/status_report.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/status_report.rs",
+   "name": "print_status",
+   "fn_lines": 45,
+   "complexity": 8,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/status_report.rs",
+   "name": "render_supervisor",
+   "fn_lines": 51,
+   "complexity": 6,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/status_report.rs",
+   "name": "status",
+   "fn_lines": 44,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/status_tests.rs",
+   "name": "the_supervisor_part_of_status_shows_age_restarts_and_a_dead_supervisor",
+   "fn_lines": 25,
+   "complexity": 5,
+   "nesting": 1,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/stop_flow.rs",
+   "name": "down",
+   "fn_lines": 38,
+   "complexity": 6,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/verify_flow.rs",
+   "name": "<file>",
+   "width": 3,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/verify_flow.rs",
+   "name": "verify",
+   "fn_lines": 124,
+   "complexity": 20,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/app/verify_flow.rs",
+   "name": "verify_quick",
+   "fn_lines": 145,
+   "complexity": 26,
+   "nesting": 3,
+   "width": 3,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/bin/fake_runtime/cli_double.rs",
+   "name": "cli",
+   "fn_lines": 57,
+   "complexity": 12,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/bin/fake_runtime/engine_double.rs",
+   "name": "engine",
+   "fn_lines": 83,
+   "complexity": 16,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/bin/fake_runtime/gateway_double.rs",
+   "name": "api",
+   "fn_lines": 33,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/bin/fake_runtime/gateway_double.rs",
+   "name": "respond",
+   "fn_lines": 74,
+   "complexity": 20,
+   "nesting": 3,
+   "width": 3,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/bin/fake_runtime/gateway_double.rs",
+   "name": "strata",
+   "fn_lines": 57,
+   "complexity": 9,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/bin/fake_runtime/main.rs",
+   "name": "main",
+   "fn_lines": 31,
+   "complexity": 5,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/cli/tests/flags.rs",
+   "name": "flags_accept_both_forms_and_reject_mistakes",
+   "fn_lines": 47,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/cli/tests/flags.rs",
+   "name": "logs_and_report_take_their_own_flags_and_the_locating_ones",
+   "fn_lines": 58,
+   "complexity": 10,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/cli/tests/flags.rs",
+   "name": "other_commands",
+   "fn_lines": 34,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/cli/tests/reconfigure_args.rs",
+   "name": "reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags",
+   "fn_lines": 47,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/cli/tests/reconfigure_args.rs",
+   "name": "reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags",
+   "fn_lines": 77,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/config/engine_launch.rs",
+   "name": "<file>",
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/config/engine_launch.rs",
+   "name": "RunConfig::engine_args",
+   "fn_lines": 71,
+   "complexity": 10,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/config/tests.rs",
+   "name": "generated_configs_are_consistent",
+   "fn_lines": 35,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/config/tests.rs",
+   "name": "server_engine_command_matches_the_documented_one",
+   "fn_lines": 14,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/expert_profile/tests/embedded_table.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/expert_profile/tests/embedded_table.rs",
+   "name": "an_embedded_table_that_fails_its_digest_falls_back_to_the_download",
+   "fn_lines": 35,
+   "complexity": 2,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/expert_profile/tests/embedded_table.rs",
+   "name": "the_embedded_table_is_installed_offline_before_any_download",
+   "fn_lines": 42,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/expert_profile/tests/report.rs",
+   "name": "the_report_says_on_with_the_digest_or_off_with_the_reason",
+   "fn_lines": 46,
+   "complexity": 9,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/expert_profile/tests/sources.rs",
+   "name": "a_download_is_verified_then_installed_and_a_present_file_is_left_alone",
+   "fn_lines": 37,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/expert_profile/tests/sources.rs",
+   "name": "a_local_file_is_installed_offline_and_a_wrong_one_is_refused",
+   "fn_lines": 60,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/facts/linux.rs",
+   "name": "probe",
+   "fn_lines": 121,
+   "complexity": 16,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/facts/windows.rs",
+   "name": "probe",
+   "fn_lines": 101,
+   "complexity": 17,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/gather_state.rs",
+   "name": "gather",
+   "fn_lines": 173,
+   "complexity": 24,
+   "nesting": 2,
+   "width": 4,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/render.rs",
+   "name": "render_plan",
+   "fn_lines": 48,
+   "complexity": 8,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests.rs",
+   "name": "context",
+   "fn_lines": 94,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests/expert_profile_steps.rs",
+   "name": "only_a_profile_with_another_digest_needs_a_download_or_a_file",
+   "fn_lines": 29,
+   "complexity": 4,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests/expert_profile_steps.rs",
+   "name": "the_expert_profile_step_covers_every_state_and_never_stays_silent",
+   "fn_lines": 47,
+   "complexity": 10,
+   "nesting": 1,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests/expert_profile_steps.rs",
+   "name": "the_gathered_environment_names_the_table_unless_the_tier_is_opted_out",
+   "fn_lines": 39,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests/install_steps.rs",
+   "name": "finished_deployment_is_done_except_nothing_to_do",
+   "fn_lines": 36,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests/install_steps.rs",
+   "name": "fresh_server_plans_every_step",
+   "fn_lines": 39,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests/install_steps.rs",
+   "name": "the_archive_step_covers_the_shards_and_trust_archive_does_not",
+   "fn_lines": 49,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/plan/tests/mode_resolution.rs",
+   "name": "mode_resolution",
+   "fn_lines": 32,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/preflight/tests/host_resources.rs",
+   "name": "an_inherited_sealed_archive_is_not_counted_twice",
+   "fn_lines": 27,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/preflight/tests/host_resources.rs",
+   "name": "laptop_under_default_wsl_memory_gets_wslconfig_advice",
+   "fn_lines": 38,
+   "complexity": 3,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/preflight/tests/windows_host.rs",
+   "name": "a_windows_laptop_is_judged_natively_with_dll_names_and_no_systemd_or_memfd",
+   "fn_lines": 48,
+   "complexity": 3,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/preflight/tests/windows_host.rs",
+   "name": "windows_laptop",
+   "fn_lines": 36,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/catalog.rs",
+   "name": "resolve",
+   "fn_lines": 38,
+   "complexity": 9,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/memory_budget.rs",
+   "name": "<file>",
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/memory_budget.rs",
+   "name": "MemoryBudget::env",
+   "fn_lines": 41,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/memory_budget.rs",
+   "name": "MemoryBudget::validate",
+   "fn_lines": 34,
+   "complexity": 15,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/profile_limits.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/profile_limits.rs",
+   "name": "Profile::validate",
+   "fn_lines": 80,
+   "complexity": 38,
+   "nesting": 2,
+   "width": 6,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/budget_arguments.rs",
+   "name": "the_5090_profile_carries_an_explicit_prefix_cap_so_freed_ram_cannot_grow_the_store",
+   "fn_lines": 38,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/budget_arguments.rs",
+   "name": "the_builtin_profiles_carry_the_memory_budget_into_engine_arguments_and_environment",
+   "fn_lines": 32,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/builtin_profiles.rs",
+   "name": "only_the_server_profile_enables_the_mtp_draft_attention_switch",
+   "fn_lines": 25,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/builtin_profiles.rs",
+   "name": "only_the_server_profile_turns_the_prompt_routing_seed_off",
+   "fn_lines": 13,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/builtin_profiles.rs",
+   "name": "the_file_variant_of_the_server_profile_differs_only_where_the_archive_form_matters",
+   "fn_lines": 71,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/builtin_profiles.rs",
+   "name": "the_gguf_ple_variant_differs_from_the_server_profile_only_in_the_ple_source",
+   "fn_lines": 64,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/sparse_memfd.rs",
+   "name": "only_the_5090_profile_uses_a_sparse_memfd_and_full_is_never_serialized",
+   "fn_lines": 35,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/profile/tests/sparse_memfd.rs",
+   "name": "the_extents_pin_is_the_compiled_one_or_an_explicit_operator_value_and_never_silent",
+   "fn_lines": 37,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/planning.rs",
+   "name": "a_budget_change_is_planned_against_the_host_and_keeps_everything_else",
+   "fn_lines": 44,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/planning.rs",
+   "name": "an_old_installation_without_a_recorded_base_cannot_undo_the_workstation_preset",
+   "fn_lines": 33,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/planning.rs",
+   "name": "the_resident_archive_is_not_charged_twice_to_the_host",
+   "fn_lines": 26,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/planning.rs",
+   "name": "the_workstation_preset_applies_and_dedicated_undoes_it",
+   "fn_lines": 43,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/recording.rs",
+   "name": "persisting_writes_a_private_config_that_reads_back_and_refreshes_the_api_context",
+   "fn_lines": 44,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/recording.rs",
+   "name": "recording_settings_updates_the_profile_and_the_base_and_lets_an_explicit_worker_count_win",
+   "fn_lines": 61,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/recording.rs",
+   "name": "the_effective_summary_names_the_numbers_in_force",
+   "fn_lines": 11,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/recording.rs",
+   "name": "the_request_and_answer_files_round_trip_and_a_request_runs_once",
+   "fn_lines": 45,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/settings_ranges.rs",
+   "name": "runtime_settings_become_profile_fields_with_the_engines_ranges",
+   "fn_lines": 84,
+   "complexity": 5,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/reconfigure/tests/settings_ranges.rs",
+   "name": "unsafe_values_are_refused_by_the_planner",
+   "fn_lines": 64,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/sizing.rs",
+   "name": "<file>",
+   "width": 7,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/sizing.rs",
+   "name": "apply",
+   "fn_lines": 70,
+   "complexity": 16,
+   "nesting": 3,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/sizing.rs",
+   "name": "compute",
+   "fn_lines": 168,
+   "complexity": 31,
+   "nesting": 4,
+   "width": 9,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/tests/presets_and_workers.rs",
+   "name": "the_prompt_chunk_follows_what_the_gpu_budget_can_lend",
+   "fn_lines": 36,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/tests/presets_and_workers.rs",
+   "name": "workers_never_exceed_the_physical_cores_but_the_hosts_where_those_are_known",
+   "fn_lines": 33,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/tests/ram_fit.rs",
+   "name": "a_resident_sealed_archive_is_not_charged_to_the_footprint_twice",
+   "fn_lines": 44,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/tests/ram_fit.rs",
+   "name": "a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credited_by_its_own_size",
+   "fn_lines": 40,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/tests/ram_fit.rs",
+   "name": "the_file_form_of_the_server_profile_is_charged_the_engine_only_not_the_archive",
+   "fn_lines": 44,
+   "complexity": 2,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/tests/windows_presets.rs",
+   "name": "the_windows_file_backed_form_sizes_its_page_locked_experts_from_the_free_ram",
+   "fn_lines": 42,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/resources/tests/windows_presets.rs",
+   "name": "the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors",
+   "fn_lines": 42,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/sealed/exec_arguments.rs",
+   "name": "<file>",
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/sealed/linux.rs",
+   "name": "<file>",
+   "width": 6,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/sealed/linux.rs",
+   "name": "seal_exec",
+   "fn_lines": 43,
+   "complexity": 9,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/sealed/linux.rs",
+   "name": "seal_ranges",
+   "fn_lines": 143,
+   "complexity": 25,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/sealed/linux/tests.rs",
+   "name": "a_sparse_seal_copies_only_the_extents_keeps_every_offset_and_leaves_holes",
+   "fn_lines": 57,
+   "complexity": 6,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/sealed/linux/tests.rs",
+   "name": "seal_is_exact_sealed_unlinked_and_cloexec",
+   "fn_lines": 31,
+   "complexity": 5,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/api.rs",
+   "name": "Supervisor::wait_api_ready",
+   "fn_lines": 41,
+   "complexity": 10,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/children.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/children.rs",
+   "name": "Supervisor::child_env",
+   "fn_lines": 35,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/children.rs",
+   "name": "Supervisor::spawn",
+   "fn_lines": 35,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/engine.rs",
+   "name": "<file>",
+   "width": 3,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/engine.rs",
+   "name": "Supervisor::load_model",
+   "fn_lines": 126,
+   "complexity": 25,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/engine.rs",
+   "name": "Supervisor::recover_engine",
+   "fn_lines": 55,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/engine.rs",
+   "name": "Supervisor::start_engine",
+   "fn_lines": 77,
+   "complexity": 19,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/engine.rs",
+   "name": "Supervisor::wait_port",
+   "fn_lines": 38,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/live_reconfigure.rs",
+   "name": "<file>",
+   "width": 4,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/live_reconfigure.rs",
+   "name": "Supervisor::reconfigure",
+   "fn_lines": 164,
+   "complexity": 21,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/logfile.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/logfile.rs",
+   "name": "Log::event",
+   "fn_lines": 31,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/signals.rs",
+   "name": "spawn_signal_task",
+   "fn_lines": 45,
+   "complexity": 11,
+   "nesting": 5,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/sparse.rs",
+   "name": "<file>",
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/sparse.rs",
+   "name": "Supervisor::sparse_pin",
+   "fn_lines": 19,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/startup.rs",
+   "name": "run_inner",
+   "fn_lines": 141,
+   "complexity": 20,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/status.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/status.rs",
+   "name": "Supervisor::write_status",
+   "fn_lines": 31,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/supervise.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/supervise.rs",
+   "name": "Supervisor::drive",
+   "fn_lines": 338,
+   "complexity": 58,
+   "nesting": 4,
+   "width": 11,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/tests.rs",
+   "name": "operation_records_are_parsed_from_the_cli_output",
+   "fn_lines": 37,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/src/supervisor/tests.rs",
+   "name": "status_parsing_matches_the_gateway_document",
+   "fn_lines": 8,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/dry_run_and_usage.rs",
+   "name": "a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it",
+   "fn_lines": 42,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/dry_run_and_usage.rs",
+   "name": "dry_run_prints_the_plan_and_changes_nothing",
+   "fn_lines": 76,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/engine_supervision.rs",
+   "name": "a_hung_engine_is_killed_and_restarted_by_the_health_check",
+   "fn_lines": 45,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/engine_supervision.rs",
+   "name": "a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone",
+   "fn_lines": 43,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/engine_supervision.rs",
+   "name": "a_refused_load_fails_fast_and_shows_the_engine_log",
+   "fn_lines": 34,
+   "complexity": 2,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/engine_supervision.rs",
+   "name": "engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end",
+   "fn_lines": 61,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/engine_supervision.rs",
+   "name": "logs_past_their_limit_are_rotated_while_the_service_runs",
+   "fn_lines": 38,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/expert_profile_install.rs",
+   "name": "first_start_installs_the_embedded_expert_profile_without_a_network",
+   "fn_lines": 52,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/expert_profile_install.rs",
+   "name": "up_installs_the_expert_profile_offline_and_reports_it",
+   "fn_lines": 143,
+   "complexity": 7,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/harness.rs",
+   "name": "Fixture::http_status",
+   "fn_lines": 14,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/harness.rs",
+   "name": "Fixture::write_state",
+   "fn_lines": 24,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/harness.rs",
+   "name": "healthy_context",
+   "fn_lines": 45,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/harness.rs",
+   "name": "up_options_with",
+   "fn_lines": 52,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/reconfigure_flow.rs",
+   "name": "a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive",
+   "fn_lines": 87,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/reconfigure_flow.rs",
+   "name": "persist_writes_the_files_and_a_crash_restart_keeps_the_new_numbers",
+   "fn_lines": 66,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/reconfigure_flow.rs",
+   "name": "settings_alone_are_recorded_and_persisted_without_a_restart",
+   "fn_lines": 53,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/reconfigure_flow.rs",
+   "name": "the_cli_asks_the_supervisor_and_prints_the_answer",
+   "fn_lines": 48,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/reconfigure_flow.rs",
+   "name": "what_the_planner_refuses_changes_nothing_and_a_failing_new_engine_restores_the_old_one",
+   "fn_lines": 69,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/sealed_archive.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/sealed_archive.rs",
+   "name": "a_sparse_memfd_profile_starts_on_the_compiled_digest_and_refuses_when_none_is_pinned",
+   "fn_lines": 39,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/sealed_archive.rs",
+   "name": "a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims_the_archive_was_verified",
+   "fn_lines": 67,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/sealed_archive.rs",
+   "name": "seal_exec_hands_the_command_a_sealed_memfd_of_the_file_and_refuses_what_it_cannot_seal",
+   "fn_lines": 65,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/supervisor_lifecycle.rs",
+   "name": "lifecycle",
+   "fn_lines": 112,
+   "complexity": 8,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/up_flow.rs",
+   "name": "trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verifies_the_shards",
+   "fn_lines": 54,
+   "complexity": 2,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/up_flow.rs",
+   "name": "up_is_idempotent_resumable_and_never_rotates_secrets",
+   "fn_lines": 122,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/verify_commands.rs",
+   "name": "a_broken_configuration_is_exit_code_two_with_a_clear_message",
+   "fn_lines": 32,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/verify_commands.rs",
+   "name": "verify_quick_reports_the_health_of_the_installation_without_reading_the_model",
+   "fn_lines": 72,
+   "complexity": 7,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/deploy/tests/e2e/verify_commands.rs",
+   "name": "verify_runs_the_engine_in_full_rehash_mode_and_reports_a_failure",
+   "fn_lines": 46,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
    "path": "desktop-core/src/bin/leleka-inference/evaluation_output.rs",
    "name": "operator_public_evaluation_output",
    "fn_lines": 42,

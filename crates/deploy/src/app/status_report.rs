@@ -1,0 +1,182 @@
+//! `leleka status`: the installed scope, the supervisor document and its human rendering.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// Which systemd unit of this deployment exists (system first), judged by the unit file.
+pub(super) fn installed_scope(paths: &crate::layout::Paths) -> Option<UnitScopeTag> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    [UnitScopeTag::System, UnitScopeTag::User]
+        .into_iter()
+        .find(|scope| {
+            crate::units::unit_path(scope.scope(), home.as_deref(), paths.unit_name())
+                .is_ok_and(|path| path.is_file())
+        })
+}
+
+/// Cheap by design (the container health check runs it every 30 s): no GPU probe, no hashing.
+pub(super) async fn status(opts: UpOptions) -> i32 {
+    let paths = opts.dirs.paths();
+    let api = crate::config::RunConfig::read(&paths.run_config())
+        .map(|config| config.ports.api)
+        .unwrap_or_else(|_| opts.ports.api.clone());
+    let status: Option<Value> = std::fs::read_to_string(paths.status_file())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok());
+    let ready = steps::probe_ready_at(&paths, &api).await;
+    let expert_tier = crate::config::RunConfig::read(&paths.run_config())
+        .ok()
+        .map(|config| crate::expert_profile::tier_report(&config, &config.dirs().assets));
+    let gateway = if ready {
+        steps::fetch_status(&paths, &api).await
+    } else {
+        None
+    };
+    let unit = match installed_scope(&paths) {
+        Some(scope) => {
+            let mut command = tokio::process::Command::new("systemctl");
+            if scope == UnitScopeTag::User {
+                command.arg("--user");
+            }
+            command.args(["is-active", paths.unit_name()]);
+            command
+                .output()
+                .await
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        }
+        None => None,
+    };
+    let requests = crate::logview::recent_requests_line(&paths.logs(), leleka_obs::now_ms());
+    print_status(
+        opts.json,
+        ready,
+        unit.map(|state| (paths.unit_name().to_owned(), state)),
+        status,
+        gateway.as_ref(),
+        expert_tier.as_ref(),
+        &paths.run_dir().display().to_string(),
+        requests.as_deref(),
+    )
+}
+
+/// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not ready.
+#[allow(clippy::too_many_arguments)]
+pub fn print_status(
+    json: bool,
+    ready: bool,
+    unit: Option<(String, String)>,
+    supervisor: Option<Value>,
+    gateway: Option<&Value>,
+    expert_tier: Option<&crate::expert_profile::TierReport>,
+    run_dir: &str,
+    requests: Option<&str>,
+) -> i32 {
+    let machine = gateway
+        .map(|g| g["machine"].clone())
+        .filter(Value::is_object);
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state), "supervisor": supervisor, "machine": machine,
+                        "prefix_cache": gateway.map(|g| g["prefix_cache"].clone()), "expert_tier": expert_tier, "requests": requests})
+            )
+            .expect("serializable")
+        );
+    } else {
+        println!("ready: {ready}");
+        if let Some((name, state)) = unit {
+            println!("systemd unit {name}: {state}");
+        }
+        match supervisor {
+            Some(s) => print!("{}", render_supervisor(&s, unix_now())),
+            None => println!("supervisor: no status file in {run_dir} (never started?)"),
+        }
+        if let Some(tier) = expert_tier {
+            println!("{}", tier.line());
+        }
+        if let Some(line) = requests {
+            println!("{line}");
+        }
+        if let Some(machine) = &machine {
+            print!("{}", render_machine(machine));
+        } else if ready {
+            println!("engine load: the engine reports no telemetry yet");
+        }
+    }
+    i32::from(!ready)
+}
+
+pub(super) fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// `3 min`, `2 h 05 min`, `4 days 3 h`: how long ago, for people.
+pub fn age_text(seconds: u64) -> String {
+    duration_text(seconds)
+}
+
+pub(super) fn duration_text(seconds: u64) -> String {
+    match seconds {
+        s if s < 120 => format!("{s} s"),
+        s if s < 7200 => format!("{} min", s / 60),
+        s if s < 172_800 => format!("{} h {:02} min", s / 3600, s % 3600 / 60),
+        s => format!("{} days {} h", s / 86_400, s % 86_400 / 3600),
+    }
+}
+
+/// The supervisor part of `leleka status`: what it does, for how long, what it restarted and why, whether it is alive.
+pub fn render_supervisor(s: &Value, now: u64) -> String {
+    let updated = s["updated_unix"].as_u64().unwrap_or(0);
+    let age = now.saturating_sub(updated);
+    let mut out = format!(
+        "supervisor: phase {} (pid {}), updated {} ({} ago)\n  {}\n",
+        s["phase"].as_str().unwrap_or("?"),
+        s["supervisor_pid"],
+        supervisor::format_utc(updated),
+        duration_text(age),
+        s["message"].as_str().unwrap_or("")
+    );
+    // The supervisor rewrites its status at least every 30 s while it lives.
+    let live = !matches!(s["phase"].as_str(), Some("stopped" | "failed"));
+    if live && age > 120 {
+        out.push_str(&format!(
+            "  WARNING: the status is {} old although the phase is {}: the supervisor is not running (crashed or killed)\n",
+            duration_text(age),
+            s["phase"].as_str().unwrap_or("?")
+        ));
+    }
+    if let Some(started) = s["started_unix"].as_u64() {
+        out.push_str(&format!(
+            "  up {}",
+            duration_text(now.saturating_sub(started))
+        ));
+        out.push_str(&format!(
+            ", engine restarts {} in total ({} in a row)",
+            s["restarts_total"].as_u64().unwrap_or(0),
+            s["engine_restarts"].as_u64().unwrap_or(0)
+        ));
+        if let (Some(at), Some(why)) = (
+            s["last_restart_unix"].as_u64(),
+            s["last_restart_reason"].as_str(),
+        ) {
+            out.push_str(&format!(
+                "\n  last restart {} ago: {why}",
+                duration_text(now.saturating_sub(at))
+            ));
+        }
+        out.push('\n');
+    } else {
+        out.push_str(&format!("  engine restarts {}\n", s["engine_restarts"]));
+    }
+    if let Some(health) = s["health"].as_str() {
+        out.push_str(&format!(
+            "  health: {health}; logs {} MiB\n",
+            s["log_bytes"].as_u64().unwrap_or(0) >> 20
+        ));
+    }
+    out
+}

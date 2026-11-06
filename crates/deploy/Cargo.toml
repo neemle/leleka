@@ -17,7 +17,7 @@ path = "src/main.rs"
 # Test double for the runtime programs; built only for the integration tests (`--features test-fakes`).
 [[bin]]
 name = "leleka-fake-runtime"
-path = "src/bin/fake_runtime.rs"
+path = "src/bin/fake_runtime/main.rs"
 required-features = ["test-fakes"]
 
 [features]

@@ -79,13 +79,19 @@ const GIB: u64 = 1 << 30;
 #[cfg(test)]
 mod tests;
 
-mod impl_report;
+mod cuda_libraries;
+mod disk;
+mod download_hints;
+mod evaluation;
+mod gpu;
+mod kar_source;
+mod memory;
+mod platform;
+mod report;
+mod resource_preset;
+mod service_host;
+mod wsl_filesystem;
+
+pub use evaluation::evaluate;
 #[allow(unused_imports)]
-use impl_report::check;
-#[allow(unused_imports)]
-use impl_report::gib;
-#[allow(unused_imports)]
-use impl_report::pass;
-mod evaluate_fn;
-#[allow(unused_imports)]
-pub use evaluate_fn::evaluate;
+use report::{check, gib, pass};

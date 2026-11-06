@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl Report, fn gib, fn check, fn pass.
+//! The preflight report: its text rendering and the constructors of a check.
 
 #[allow(unused_imports)]
 use super::*;
