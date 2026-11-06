@@ -157,6 +157,22 @@ fn compare_continuations(
     println!("continuation from gpu cache: {seq_b:?}");
 }
 
+/// Prefill on the CPU and report the time; the state and the next token.
+fn cpu_prefill(model: &Model, prompt: &[u32], capacity: usize) -> (State, u32) {
+    let mut cpu = State::new(&model.config, capacity);
+    let t = Instant::now();
+    let cpu_reuse = model.prefill_reuse(&mut cpu, prompt).expect("cpu prefill");
+    let cpu_s = t.elapsed().as_secs_f64();
+    println!(
+        "cpu prefill: {} tokens in {:.2} s ({:.1} tok/s), next {}",
+        prompt.len(),
+        cpu_s,
+        prompt.len() as f64 / cpu_s,
+        cpu_reuse.next
+    );
+    (cpu, cpu_reuse.next)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
@@ -175,18 +191,7 @@ fn main() {
         return gpu_only(&model, &prompt, capacity, batch);
     }
 
-    // CPU
-    let mut cpu = State::new(&model.config, capacity);
-    let t = Instant::now();
-    let cpu_reuse = model.prefill_reuse(&mut cpu, &prompt).expect("cpu prefill");
-    let cpu_s = t.elapsed().as_secs_f64();
-    println!(
-        "cpu prefill: {} tokens in {:.2} s ({:.1} tok/s), next {}",
-        prompt.len(),
-        cpu_s,
-        prompt.len() as f64 / cpu_s,
-        cpu_reuse.next
-    );
+    let (mut cpu, cpu_next) = cpu_prefill(&model, &prompt, capacity);
 
     // GPU
     let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
@@ -197,7 +202,7 @@ fn main() {
     );
     let (mut gpu_state, gpu_next, gpu_s) = gpu_prefill(&model, &mut accel, &prompt, capacity);
     report_gpu_prefill(&accel, prompt.len(), gpu_next, gpu_s);
-    let nexts = (cpu_reuse.next, gpu_next);
+    let nexts = (cpu_next, gpu_next);
     compare_distributions(&cpu, &gpu_state, nexts);
     compare_caches(&model, &cpu, &gpu_state, prompt.len());
     compare_continuations(&model, (&mut cpu, &mut gpu_state), nexts, (prompt.len(), decode));

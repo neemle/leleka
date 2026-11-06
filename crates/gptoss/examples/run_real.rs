@@ -113,6 +113,22 @@ fn decode(
     (out, margins, decode_ms)
 }
 
+/// Prefill the prompt; the greedy token after it and the milliseconds it took. The profile is then reset so it
+/// covers the decode steps only.
+fn timed_prefill(model: &Model, state: &mut State, prompt: &[u32]) -> (u32, f64) {
+    let t_prefill = Instant::now();
+    let next = model
+        .prefill(state, prompt, 0)
+        .expect("prefill")
+        .expect("a non-empty prompt");
+    let prefill_ms = t_prefill.elapsed().as_secs_f64() * 1000.0;
+    if prompt.len() > 1 {
+        eprintln!("prefill chunk {}: {}", model.prefill_chunk(), state.profile.report());
+    }
+    state.profile = Default::default();
+    (next, prefill_ms)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
@@ -128,19 +144,20 @@ fn main() {
     let model = load_model(Path::new(&args[0]), threads, prompt.len() + new_tokens + 1);
 
     let mut state = State::new(&model.config, prompt.len() + new_tokens + 1);
-    let t_prefill = Instant::now();
-    let next = model
-        .prefill(&mut state, &prompt, 0)
-        .expect("prefill")
-        .expect("a non-empty prompt");
-    let prefill_ms = t_prefill.elapsed().as_secs_f64() * 1000.0;
-    if prompt.len() > 1 {
-        eprintln!("prefill chunk {}: {}", model.prefill_chunk(), state.profile.report());
-    }
-    state.profile = Default::default(); // profile the decode steps only
+    let (next, prefill_ms) = timed_prefill(&model, &mut state, &prompt);
     let top = top5(&state.logits);
     let (out, margins, decode_ms) = decode(&model, &mut state, next, (prompt.len(), new_tokens));
     println!("ids: {out:?}");
+    print_summary(&state, (&top, &margins), &decode_ms, (prompt.len(), prefill_ms));
+}
+
+/// The margins (when asked for), the first position's top 5, the profile and the timing line.
+fn print_summary(
+    state: &State,
+    (top, margins): (&[String], &[f32]),
+    decode_ms: &[f64],
+    (prompt_len, prefill_ms): (usize, f64),
+) {
     if std::env::var_os("LELEKA_MARGINS").is_some() {
         println!(
             "margin top1-top2 logit gap per generated token: {}",
@@ -155,7 +172,7 @@ fn main() {
     println!("{}", state.profile.report());
     println!(
         "prefill {} tokens in {:.0} ms; decode mean {:.0} ms per token ({:.2} tokens/s) over {} tokens (cold start, uncontrolled machine)",
-        prompt.len(),
+        prompt_len,
         prefill_ms,
         mean,
         1000.0 / mean.max(1e-9),

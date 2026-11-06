@@ -54,6 +54,30 @@ fn write_position(out: &mut impl Write, logits: &[f32], (pos, next): (usize, Opt
     writeln!(out, "{{\"pos\":{pos},\"next\":{next},\"top\":[{}]}}", top.join(",")).expect("write");
 }
 
+/// Write the distribution after every prompt token, from the hidden states the accelerator left.
+fn write_from_hidden(model: &Model, state: &mut State, ids: &[u32], hidden: &[f32], (path, top_n): (&str, usize)) {
+    let e = model.config.n_embd;
+    let mut out = BufWriter::new(File::create(path).expect("output file"));
+    for pos in 0..ids.len() {
+        model
+            .next_from_hidden(state, &hidden[pos * e..(pos + 1) * e])
+            .expect("output projection");
+        write_position(&mut out, &state.logits, (pos, ids.get(pos + 1)), top_n);
+    }
+    eprintln!("wrote {} positions", ids.len());
+}
+
+/// The NPU service named on the command line.
+fn service_config(args: &[String], model: &Path) -> ServiceConfig {
+    ServiceConfig {
+        service: args[2].clone().into(),
+        openvino_root: args[1].clone().into(),
+        device: args[3].clone(),
+        model: model.to_path_buf(),
+        cache_dir: None,
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 6 {
@@ -67,15 +91,8 @@ fn main() {
     let share: f64 = args.get(7).and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_NPU_SHARE);
     let path = Path::new(&args[0]);
     let model = load_model(path, std::thread::available_parallelism().map_or(1, |n| n.get()));
-    let e = model.config.n_embd;
     let mut state = State::new(&model.config, ids.len() + 1);
-    let config = ServiceConfig {
-        service: args[2].clone().into(),
-        openvino_root: args[1].clone().into(),
-        device: args[3].clone(),
-        model: path.to_path_buf(),
-        cache_dir: None,
-    };
+    let config = service_config(&args, path);
     let npu = NpuPrefill::start(&config, leleka_gptoss_npu::DEFAULT_BATCH).expect("start the NPU service");
     let mut accel = GpuNpuPrefill::new(GpuPrefill::new().expect("a GPU"), npu)
         .with_npu_share(share)
@@ -84,12 +101,5 @@ fn main() {
         .prefill_all_hidden(&model, &mut state, &ids, 0)
         .expect("split prefill");
     eprintln!("{}", accel.timings().report());
-    let mut out = BufWriter::new(File::create(&args[5]).expect("output file"));
-    for pos in 0..ids.len() {
-        model
-            .next_from_hidden(&mut state, &hidden[pos * e..(pos + 1) * e])
-            .expect("output projection");
-        write_position(&mut out, &state.logits, (pos, ids.get(pos + 1)), top_n);
-    }
-    eprintln!("wrote {} positions", ids.len());
+    write_from_hidden(&model, &mut state, &ids, &hidden, (&args[5], top_n));
 }

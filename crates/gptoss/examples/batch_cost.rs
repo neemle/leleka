@@ -102,17 +102,13 @@ fn measure_size(
         let arm = (k + round + n) % arms.len();
         model.set_multi_activation(arms[arm]);
         state.truncate(settings.prompt_len);
-        // the pass accumulates into its profile (round 0 into a discarded one)
-        let mut warm_up = Profile::default();
-        let profile = if round > 0 {
-            &mut m.profiles[arm][n]
-        } else {
-            &mut warm_up
-        };
-        std::mem::swap(&mut state.profile, profile);
-        let t = Instant::now();
-        let bits = run_pass(model, state, &batch, settings.prompt_len);
-        let elapsed = t.elapsed();
+        let (bits, elapsed) = timed_pass(
+            model,
+            state,
+            (&batch, settings.prompt_len),
+            &mut m.profiles[arm][n],
+            round > 0,
+        );
         // both arms must give the same logits bit for bit
         match &first_arm {
             None => first_arm = Some(bits),
@@ -121,12 +117,29 @@ fn measure_size(
                 m.identical += 1;
             }
         }
-        std::mem::swap(&mut state.profile, profile);
         if round > 0 {
             // round 0 is a warm-up
             m.times[arm][n].push(elapsed.as_secs_f64() * 1000.0);
         }
     }
+}
+
+/// One timed pass; it accumulates into `profile` (into a discarded one when `measured` is false).
+fn timed_pass(
+    model: &Model,
+    state: &mut State,
+    (batch, prompt_len): (&[u32], usize),
+    profile: &mut Profile,
+    measured: bool,
+) -> (Vec<Vec<u32>>, std::time::Duration) {
+    let mut warm_up = Profile::default();
+    let profile = if measured { profile } else { &mut warm_up };
+    std::mem::swap(&mut state.profile, profile);
+    let t = Instant::now();
+    let bits = run_pass(model, state, batch, prompt_len);
+    let elapsed = t.elapsed();
+    std::mem::swap(&mut state.profile, profile);
+    (bits, elapsed)
 }
 
 fn median(v: &[f64]) -> f64 {
@@ -177,26 +190,20 @@ fn report_paired(m: &Measurements) {
     }
 }
 
-fn main() {
-    let settings = parse_settings();
-    let mut model = load_model(Path::new(&settings.path), settings.threads);
-    let prompt = ids(settings.prompt_len, 0x2545_F491_4F6C_DD1D);
-    let mut state = State::new(&model.config, settings.prompt_len + settings.max_n + 1);
+/// Prefill the prompt (untimed in the results; its time goes to standard error).
+fn warm_prefill(model: &Model, state: &mut State, prompt: &[u32], settings: &Settings) {
     let t = Instant::now();
-    model.prefill(&mut state, &prompt, 0).expect("prefill");
+    model.prefill(state, prompt, 0).expect("prefill");
     eprintln!(
         "prefill of {} tokens: {:.1} s; {} threads",
         settings.prompt_len,
         t.elapsed().as_secs_f64(),
         settings.threads
     );
-    // arm 0: one-token kernel per token, arm 1: multi-activation kernels (the default)
-    let arms: Vec<bool> = if settings.paired { vec![false, true] } else { vec![true] };
-    let mut m = Measurements {
-        times: vec![vec![Vec::new(); settings.max_n + 1]; arms.len()],
-        profiles: vec![vec![Profile::default(); settings.max_n + 1]; arms.len()],
-        identical: 0,
-    };
+}
+
+/// The warm-up round and the measured rounds; sizes are interleaved in a different order each round.
+fn run_rounds(model: &mut Model, state: &mut State, (settings, arms): (&Settings, &[bool]), m: &mut Measurements) {
     for round in 0..settings.rounds + 1 {
         let mut order: Vec<usize> = (1..=settings.max_n).collect();
         order.rotate_left(round % settings.max_n);
@@ -204,9 +211,25 @@ fn main() {
             order.reverse();
         }
         for n in order {
-            measure_size(&mut model, &mut state, (&settings, &arms), (round, n), &mut m);
+            measure_size(model, state, (settings, arms), (round, n), m);
         }
     }
+}
+
+fn main() {
+    let settings = parse_settings();
+    let mut model = load_model(Path::new(&settings.path), settings.threads);
+    let prompt = ids(settings.prompt_len, 0x2545_F491_4F6C_DD1D);
+    let mut state = State::new(&model.config, settings.prompt_len + settings.max_n + 1);
+    warm_prefill(&model, &mut state, &prompt, &settings);
+    // arm 0: one-token kernel per token, arm 1: multi-activation kernels (the default)
+    let arms: Vec<bool> = if settings.paired { vec![false, true] } else { vec![true] };
+    let mut m = Measurements {
+        times: vec![vec![Vec::new(); settings.max_n + 1]; arms.len()],
+        profiles: vec![vec![Profile::default(); settings.max_n + 1]; arms.len()],
+        identical: 0,
+    };
+    run_rounds(&mut model, &mut state, (&settings, &arms), &mut m);
     for (arm, multi) in arms.iter().enumerate() {
         report_arm(arm, *multi, &m, (settings.rounds, model.config.blocks));
     }
