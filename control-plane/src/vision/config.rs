@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl VisionConfig, impl std_fmt_Display, impl std_error_Error, impl Keep, impl PartialEq_for_Keep, impl Drop_for_TempFile.
+//! Moved out of the parent module by STRA-338: impl VisionConfig, impl std_fmt_Display, impl std_error_Error, impl
+//! Keep, impl PartialEq_for_Keep, impl Drop_for_TempFile.
 
 #[allow(unused_imports)]
 use super::*;

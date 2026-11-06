@@ -86,7 +86,7 @@ pub(super) async fn resolve_previous(
 /// The Qwen path renders through the chat template with the control-token marks and may carry pictures; the
 /// Harmony renderer of gpt-oss has no pictures.
 pub(super) fn render_prompt(
-    tokenizer: &Arc<dyn TextCodec>,
+    tokenizer: &SharedCodec,
     request: &CreateRequest,
 ) -> Result<(String, Vec<String>), Box<Response>> {
     let rendered = crate::stage_trace::time("render", || match tokenizer.family() {
@@ -112,7 +112,7 @@ pub(super) fn render_prompt(
 /// The one tokenization of a prompt, for generation and for counting: the template's own markers are special
 /// tokens, the control-token text inside the messages (marked by `render_request`) is ordinary text.
 pub(super) async fn tokenize_prompt(
-    tokenizer: Arc<dyn TextCodec>,
+    tokenizer: SharedCodec,
     prompt: String,
 ) -> Result<(Vec<u32>, String), Box<Response>> {
     let _tokenize = crate::stage_trace::span("tokenize");

@@ -55,9 +55,9 @@ pub struct Generate {
     pub keep: crate::vision::Keep,
     /// Reasoning-budget wrap-up, executed by the worker; never sent to the engine.
     pub reasoning: Option<ReasoningPlan>,
-    /// The text `token_ids` was produced from (`encode(text, true)`), when the HTTP layer still has it. A text-level engine
-    /// is sent this text after a cheap check that the ids decode to it, instead of decoding the ids and tokenizing the result
-    /// again to prove they round-trip.
+    /// The text `token_ids` was produced from (`encode(text, true)`), when the HTTP layer still has it. A text-level
+    /// engine is sent this text after a cheap check that the ids decode to it, instead of decoding the ids and
+    /// tokenizing the result again to prove they round-trip.
     pub prompt_text: Option<std::sync::Arc<str>>,
     /// The request's log record (`request_log`); empty outside the HTTP generation routes.
     pub obs: crate::request_log::ObsHandle,

@@ -2,13 +2,12 @@
 
 use super::tools::ToolStream;
 use super::*;
-use crate::codec::TokenDecoder;
 use crate::wire::Done;
 
 /// What the stream is doing between the worker's events: the published items, the pending bytes and the debug copy.
 struct ToolsRun {
     request: CreateRequest,
-    tokenizer: Arc<dyn TextCodec>,
+    tokenizer: SharedCodec,
     source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
     stream: ToolStream,
@@ -20,7 +19,7 @@ struct ToolsRun {
 
 pub(in crate::responses) fn stream_live_tools(
     request: CreateRequest,
-    tokenizer: Arc<dyn TextCodec>,
+    tokenizer: SharedCodec,
     source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
 ) -> Response {
@@ -111,7 +110,7 @@ impl ToolsRun {
     /// Decode one token and publish the segments the text it completes makes whole.
     async fn push_token(
         &mut self,
-        decoder: &mut dyn TokenDecoder,
+        decoder: DecoderRef<'_>,
         parser: &mut Incremental<'_>,
         token: u32,
     ) -> Result<(), String> {

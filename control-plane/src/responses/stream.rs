@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// A token decoder borrowed for one stream.
+type DecoderRef<'a> = &'a mut dyn crate::codec::TokenDecoder;
+
 mod buffered;
 mod text;
 mod tool_run;

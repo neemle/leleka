@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn error_body, fn reply, fn now_s, fn header_str, fn is_loaded, fn is_busy ....
+//! Moved out of the parent module by STRA-338: fn error_body, fn reply, fn now_s, fn header_str, fn is_loaded, fn
+//! is_busy ....
 
 #[allow(unused_imports)]
 use super::*;

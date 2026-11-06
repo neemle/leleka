@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn slots, fn v1_prefix_match, fn v1_status, fn status_value, fn settings_get, fn own_page_check ....
+//! Moved out of the parent module by STRA-338: fn slots, fn v1_prefix_match, fn v1_status, fn status_value, fn
+//! settings_get, fn own_page_check ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -16,25 +17,19 @@ pub async fn slots(State(state): State<AppState>) -> Response {
     )
 }
 
-/// `POST /v1/prefix_match`: how many tokens of a prompt this runtime's prefix cache holds, for a pool router.
-/// Body `{"block_hashes": ["<16 hex>", ...], "namespace": "<16 hex>"}`: the chain values of the prompt's full blocks in order
-/// (see `docs/prefix-cache.md`); `namespace` is optional. The answer comes from the engine's last summary.
+/// `POST /v1/prefix_match`: how many tokens of a prompt this runtime's prefix cache holds, for a pool router. Body
+/// `{"block_hashes": ["<16 hex>", ...], "namespace": "<16 hex>"}`: the chain values of the prompt's full blocks in
+/// order (see `docs/prefix-cache.md`); `namespace` is optional. The answer comes from the engine's last summary.
 pub async fn v1_prefix_match(State(state): State<AppState>, body: Bytes) -> Response {
     let parsed: Result<Value, _> = serde_json::from_slice(&body);
     let Ok(request) = parsed else {
-        return reply(
-            StatusCode::BAD_REQUEST,
-            json!({"error": {"message": "the body must be a JSON object", "type": "invalid_request"}}),
-        );
+        return invalid_request("the body must be a JSON object");
     };
     let hashes: Option<Vec<String>> = request["block_hashes"]
         .as_array()
         .and_then(|list| list.iter().map(|h| h.as_str().map(str::to_owned)).collect());
     let Some(hashes) = hashes else {
-        return reply(
-            StatusCode::BAD_REQUEST,
-            json!({"error": {"message": "block_hashes must be an array of hex strings", "type": "invalid_request"}}),
-        );
+        return invalid_request("block_hashes must be an array of hex strings");
     };
     match state
         .model
@@ -42,11 +37,19 @@ pub async fn v1_prefix_match(State(state): State<AppState>, body: Bytes) -> Resp
         .prefix_match(request["namespace"].as_str(), &hashes)
     {
         Ok(answer) => reply(StatusCode::OK, answer),
-        Err(error) => reply(
-            StatusCode::BAD_REQUEST,
-            json!({"error": {"message": format!("{error:?}: at most {} lowercase-hex 16-digit chain values", crate::prefix_view::MAX_HASHES), "type": "invalid_request"}}),
-        ),
+        Err(error) => invalid_request(&format!(
+            "{error:?}: at most {} lowercase-hex 16-digit chain values",
+            crate::prefix_view::MAX_HASHES
+        )),
     }
+}
+
+/// The 400 of the prefix-match route.
+fn invalid_request(message: &str) -> Response {
+    reply(
+        StatusCode::BAD_REQUEST,
+        json!({"error": {"message": message, "type": "invalid_request"}}),
+    )
 }
 
 /// `GET /v1/status`: what this server is and does, for a client that would rather ask than guess.
@@ -56,19 +59,49 @@ pub async fn v1_status(State(state): State<AppState>) -> Response {
 
 pub(super) async fn status_value(state: &AppState) -> Value {
     let worker = *state.engine.worker.read().await;
-    let lifecycle = state.lifecycle.snapshot();
-    let busy = worker.metrics.active_since.is_some();
-    let queued = lifecycle.generation_jobs.saturating_sub(usize::from(busy));
     let context = context_of(&worker);
-    let last_at = worker
-        .last_activity
-        .map(|at| now_s().saturating_sub(at.elapsed().as_secs()));
     let started = state
         .services
         .started_at
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let timings = worker.metrics.last_done.map(|done| {
+    let mut body = json!({
+        "service": "strata", "model": state.model.name,
+        "loaded": is_loaded(&worker), "auto_load": state.engine.control.is_some(),
+        "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
+                              "constrained_decoding": false, "stream_buffered": true},
+        "engine": env!("CARGO_PKG_VERSION"),
+        "started": started,
+        "uptime_s": crate::app::uptime_s(state),
+        "cache_max_tokens": context,
+        "context": {"native": context, "max_positions": context},
+        "concurrency": {"serving": 1, "requested": 1},
+        "dialects": ["/v1/chat/completions", "/v1/messages", "/v1/responses"],
+        "vision": {"enabled": state.model.vision.is_some(), "available": state.model.vision.is_some(), "error": null},
+        "activity": activity_value(state, &worker),
+        "last_timings": last_timings(&worker),
+        "machine": machine_view(&state.model.memory),
+        "memory": state.model.memory.status(),
+    });
+    add_prefix_cache(&mut body, state);
+    body
+}
+
+/// Requests started, in flight and the time of the last one.
+fn activity_value(state: &AppState, worker: &WorkerStatus) -> Value {
+    let lifecycle = state.lifecycle.snapshot();
+    let busy = worker.metrics.active_since.is_some();
+    let queued = lifecycle.generation_jobs.saturating_sub(usize::from(busy));
+    let last_at = worker
+        .last_activity
+        .map(|at| now_s().saturating_sub(at.elapsed().as_secs()));
+    json!({"requests": worker.metrics.started, "in_flight": usize::from(busy) + queued,
+           "last_request_at": last_at})
+}
+
+/// The timings of the last finished request, or null before the first one.
+fn last_timings(worker: &WorkerStatus) -> Option<Value> {
+    worker.metrics.last_done.map(|done| {
         let mut value = leleka_serving_policy::timings::request_timings(
             &leleka_serving_policy::timings::Last {
                 prompt_tokens: done.prompt_tokens,
@@ -83,32 +116,15 @@ pub(super) async fn status_value(state: &AppState) -> Value {
         );
         value["at"] = json!(now_s());
         value
-    });
-    let mut body = json!({
-        "service": "strata", "model": state.model.name,
-        "loaded": is_loaded(&worker), "auto_load": state.engine.control.is_some(),
-        "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
-                              "constrained_decoding": false, "stream_buffered": true},
-        "engine": env!("CARGO_PKG_VERSION"),
-        "started": started,
-        "uptime_s": crate::app::uptime_s(state),
-        "cache_max_tokens": context,
-        "context": {"native": context, "max_positions": context},
-        "concurrency": {"serving": 1, "requested": 1},
-        "dialects": ["/v1/chat/completions", "/v1/messages", "/v1/responses"],
-        "vision": {"enabled": state.model.vision.is_some(), "available": state.model.vision.is_some(), "error": null},
-        "activity": {"requests": worker.metrics.started, "in_flight": usize::from(busy) + queued,
-                     "last_request_at": last_at},
-        "last_timings": timings,
-        "machine": machine_view(&state.model.memory),
-        "memory": state.model.memory.status(),
-    });
-    // Present only when a prefix cache exists: the Python server's status has no such key (golden http_surface).
+    })
+}
+
+/// Present only when a prefix cache exists: the Python server's status has no such key (golden http_surface).
+fn add_prefix_cache(body: &mut Value, state: &AppState) {
     let prefix = json!(state.model.prefix_cache.status());
     if !prefix.is_null() {
         body["prefix_cache"] = prefix;
     }
-    body
 }
 
 /// `GET /settings`.

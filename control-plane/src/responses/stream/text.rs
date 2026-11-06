@@ -1,13 +1,12 @@
 //! Plain-text streaming of a Responses API generation (moved from responses.rs, STRA-338 S6).
 
 use super::*;
-use crate::codec::TokenDecoder;
 use crate::wire::Done;
 
 /// What the stream is doing between the worker's events: the client connection, the numbering and the text so far.
 struct TextRun {
     request: CreateRequest,
-    tokenizer: Arc<dyn TextCodec>,
+    tokenizer: SharedCodec,
     source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
     sender: mpsc::Sender<Value>,
@@ -22,7 +21,7 @@ struct TextRun {
 
 pub(in crate::responses) fn stream_live_text(
     request: CreateRequest,
-    tokenizer: Arc<dyn TextCodec>,
+    tokenizer: SharedCodec,
     source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
 ) -> Response {
@@ -53,7 +52,7 @@ impl TextRun {
     /// The run for a new response, the receiver its events reach the client by and the initial events to send first.
     fn start(
         request: CreateRequest,
-        tokenizer: Arc<dyn TextCodec>,
+        tokenizer: SharedCodec,
         source: mpsc::Receiver<Result<Event, String>>,
         env: StreamEnv,
     ) -> (Self, mpsc::Receiver<Value>, Vec<Value>) {
@@ -122,11 +121,7 @@ impl TextRun {
     }
 
     /// Decode one token and stream the text it completes; `Ok(false)`: the client is gone.
-    async fn push_token(
-        &mut self,
-        decoder: &mut dyn TokenDecoder,
-        token: u32,
-    ) -> Result<bool, String> {
+    async fn push_token(&mut self, decoder: DecoderRef<'_>, token: u32) -> Result<bool, String> {
         let bytes = decoder.push(token)?;
         self.pending_bytes.extend_from_slice(&bytes);
         Ok(self.send_delta(false).await)

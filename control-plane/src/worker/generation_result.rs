@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GenerationResult, impl Default_for_WorkerStatus, impl Default_for_WorkerConfig, fn reconfigure_unavailable, fn run, fn run_with_requests ....
+//! Moved out of the parent module by STRA-338: impl GenerationResult, impl Default_for_WorkerStatus,
+//! impl Default_for_WorkerConfig, fn reconfigure_unavailable, fn run, fn run_with_requests ....
 
 #[allow(unused_imports)]
 use super::*;
