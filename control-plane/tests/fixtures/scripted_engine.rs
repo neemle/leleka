@@ -9,15 +9,16 @@
 use std::io::{BufRead, Write};
 use std::sync::mpsc;
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let dir = std::path::PathBuf::from(&args[2]);
-    let stops: Vec<u32> = args[3].split(',').filter_map(|s| s.parse().ok()).collect();
-    let script: Vec<String> = std::fs::read_to_string(dir.join("script"))
+fn read_script(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("script"))
         .unwrap_or_default()
         .lines()
         .map(str::to_owned)
-        .collect();
+        .collect()
+}
+
+/// The lines the worker writes, read on a thread so that a STOP can be noticed between two tokens.
+fn spawn_stdin_reader() -> mpsc::Receiver<String> {
     let (sender, lines) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -27,6 +28,50 @@ fn main() {
             }
         }
     });
+    lines
+}
+
+fn log_request(dir: &std::path::Path, max_new: usize, prompt: &str) {
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("requests"))
+        .unwrap();
+    writeln!(log, "{max_new} {prompt}").unwrap();
+}
+
+/// Prints `T id` for the first `max_new` ids; returns how many were sent and the finish reason.
+fn play_stream(
+    out: &mut impl Write,
+    lines: &mpsc::Receiver<String>,
+    (stream, max_new): (&[u32], usize),
+    stops: &[u32],
+) -> (usize, &'static str) {
+    let (mut sent, mut finish) = (0usize, "length");
+    for id in stream.iter().take(max_new) {
+        if let Ok(next) = lines.try_recv() {
+            if next == "STOP" {
+                finish = "cancel";
+                break;
+            }
+        }
+        writeln!(out, "T {id}").unwrap();
+        out.flush().unwrap();
+        sent += 1;
+        if stops.contains(id) {
+            finish = "stop";
+            break;
+        }
+    }
+    (sent, finish)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let dir = std::path::PathBuf::from(&args[2]);
+    let stops: Vec<u32> = args[3].split(',').filter_map(|s| s.parse().ok()).collect();
+    let script = read_script(&dir);
+    let lines = spawn_stdin_reader();
     let out = std::io::stdout();
     let mut out = out.lock();
     writeln!(out, "READY 1000000 stop").unwrap();
@@ -42,33 +87,13 @@ fn main() {
         let fields: Vec<&str> = line.split(' ').collect();
         let max_new: usize = fields[1].parse().unwrap();
         let prompt = fields.last().unwrap();
-        let mut log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("requests"))
-            .unwrap();
-        writeln!(log, "{max_new} {prompt}").unwrap();
+        log_request(&dir, max_new, prompt);
         let stream: Vec<u32> = script
             .get(call)
             .map(|l| l.split(',').filter_map(|s| s.parse().ok()).collect())
             .unwrap_or_default();
         call += 1;
-        let (mut sent, mut finish) = (0usize, "length");
-        for id in stream.iter().take(max_new) {
-            if let Ok(next) = lines.try_recv() {
-                if next == "STOP" {
-                    finish = "cancel";
-                    break;
-                }
-            }
-            writeln!(out, "T {id}").unwrap();
-            out.flush().unwrap();
-            sent += 1;
-            if stops.contains(id) {
-                finish = "stop";
-                break;
-            }
-        }
+        let (sent, finish) = play_stream(&mut out, &lines, (&stream, max_new), &stops);
         let prompt_tokens = prompt.split(',').filter(|s| !s.is_empty()).count();
         writeln!(out, "DONE {sent} {prompt_tokens} 1.0 1.0 {finish}").unwrap();
         out.flush().unwrap();

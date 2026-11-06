@@ -8,6 +8,74 @@ use serde_json::{Value, json};
 const LIVE_TOOL_EPISODE: &str =
     include_str!("../../../benchmarks/fixtures/responses/live-tool-episode.json");
 
+/// The engine output the step expects: the tool markup of a call, or the answer text.
+fn step_output(expect: &Value) -> String {
+    if expect["type"] == "function_call" {
+        tool_markup(
+            expect["name"].as_str().unwrap(),
+            &expect["arguments"].clone(),
+        )
+    } else {
+        expect["text"].as_str().unwrap().to_owned()
+    }
+}
+
+/// The step's request; after the first step the input replays the user turn, the previous call and its results.
+fn step_request(step: &Value, stream: bool, previous: Option<&Value>) -> Value {
+    let mut request = step["request"].clone();
+    request["model"] = json!("fixture");
+    request["stream"] = json!(stream);
+    if let Some(call) = previous {
+        let results: Vec<Value> = step["tool_results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| {
+                json!({"type": "function_call_output", "call_id": call["call_id"], "output": result})
+            })
+            .collect();
+        let mut input = vec![
+            json!({"role": "user", "content": request["input"]}),
+            call.clone(),
+        ];
+        input.extend(results);
+        request["input"] = Value::Array(input);
+    }
+    request
+}
+
+fn completed_response(stream: bool, text: &str) -> Value {
+    if stream {
+        let events = sse_events(text);
+        assert_stream_invariants(&events);
+        assert_eq!(events.last().unwrap()["type"], "response.completed");
+        events.last().unwrap()["response"].clone()
+    } else {
+        serde_json::from_str::<Value>(text).unwrap()
+    }
+}
+
+/// Checks the response against the step's expectation; a function call is returned for the next step to replay.
+fn assert_step_response(response: &Value, expect: &Value) -> Option<Value> {
+    if expect["type"] != "function_call" {
+        assert_eq!(text_of(response), expect["text"].as_str().unwrap());
+        return None;
+    }
+    let call = response["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["type"] == "function_call")
+        .unwrap_or_else(|| panic!("no function_call in {response}"));
+    assert_eq!(call["name"], expect["name"]);
+    let arguments: Value = serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
+    assert_eq!(arguments, expect["arguments"]);
+    Some(json!({
+        "type": "function_call", "call_id": call["call_id"],
+        "name": call["name"], "arguments": call["arguments"]
+    }))
+}
+
 /// The sanitized two-step tool episode (`live-tool-episode.json`) replayed through HTTP, JSON and SSE.
 #[tokio::test]
 async fn function_tool_episode_fixture_round_trips_in_json_and_sse() {
@@ -17,63 +85,13 @@ async fn function_tool_episode_fixture_round_trips_in_json_and_sse() {
         let stack = Stack::start(&format!("bw-tools-{stream}")).await;
         let mut previous: Option<Value> = None;
         for step in steps {
-            let mut request = step["request"].clone();
-            request["model"] = json!("fixture");
-            request["stream"] = json!(stream);
+            let request = step_request(step, stream, previous.as_ref());
             let expect = &step["expect"][0];
-            let output = if expect["type"] == "function_call" {
-                tool_markup(
-                    expect["name"].as_str().unwrap(),
-                    &expect["arguments"].clone(),
-                )
-            } else {
-                expect["text"].as_str().unwrap().to_owned()
-            };
-            if let Some(call) = &previous {
-                let results: Vec<Value> = step["tool_results"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|result| {
-                        json!({"type": "function_call_output", "call_id": call["call_id"], "output": result})
-                    })
-                    .collect();
-                let mut input = vec![
-                    json!({"role": "user", "content": request["input"]}),
-                    call.clone(),
-                ];
-                input.extend(results);
-                request["input"] = Value::Array(input);
-            }
-            scripted_text(&stack.engine, &output, 7);
+            scripted_text(&stack.engine, &step_output(expect), 7);
             let (status, text) = stack.post("/v1/responses", &request).await;
             assert_eq!(status, 200, "{text}");
-            let response = if stream {
-                let events = sse_events(&text);
-                assert_stream_invariants(&events);
-                assert_eq!(events.last().unwrap()["type"], "response.completed");
-                events.last().unwrap()["response"].clone()
-            } else {
-                serde_json::from_str::<Value>(&text).unwrap()
-            };
-            if expect["type"] == "function_call" {
-                let call = response["output"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|item| item["type"] == "function_call")
-                    .unwrap_or_else(|| panic!("no function_call in {response}"));
-                assert_eq!(call["name"], expect["name"]);
-                let arguments: Value =
-                    serde_json::from_str(call["arguments"].as_str().unwrap()).unwrap();
-                assert_eq!(arguments, expect["arguments"]);
-                previous = Some(json!({
-                    "type": "function_call", "call_id": call["call_id"],
-                    "name": call["name"], "arguments": call["arguments"]
-                }));
-            } else {
-                assert_eq!(text_of(&response), expect["text"].as_str().unwrap());
-            }
+            let response = completed_response(stream, &text);
+            previous = assert_step_response(&response, expect);
         }
         // The second prompt carries the call and its output as the template renders them.
         let second = &stack.engine.requests()[1].prompt;
@@ -81,6 +99,24 @@ async fn function_tool_episode_fixture_round_trips_in_json_and_sse() {
         assert!(second.contains("<function=lookup>"), "{second}");
         stack.finish().await;
     }
+}
+
+fn custom_tool_request(stream: bool) -> Value {
+    let tool = json!({"type": "custom", "name": "run", "format": {"type": "text"}});
+    body(json!({"stream": stream, "tools": [tool]}))
+}
+
+/// The streamed custom-tool response: the deltas spell the source; returns the final response.
+fn streamed_custom_response(text: &str, source: &str) -> Value {
+    let events = sse_events(text);
+    assert_stream_invariants(&events);
+    let joined: String = events
+        .iter()
+        .filter(|e| e["type"] == "response.custom_tool_call_input.delta")
+        .map(|e| e["delta"].as_str().unwrap())
+        .collect();
+    assert_eq!(joined, source);
+    events.last().unwrap()["response"].clone()
 }
 
 #[tokio::test]
@@ -91,22 +127,11 @@ async fn a_custom_tool_call_is_returned_as_custom_tool_call_input() {
     for stream in [false, true] {
         scripted_text(&stack.engine, &markup, 5);
         let (status, text) = stack
-            .post(
-                "/v1/responses",
-                &body(json!({"stream": stream, "tools": [{"type": "custom", "name": "run", "format": {"type": "text"}}]})),
-            )
+            .post("/v1/responses", &custom_tool_request(stream))
             .await;
         assert_eq!(status, 200, "{text}");
         let response = if stream {
-            let events = sse_events(&text);
-            assert_stream_invariants(&events);
-            let joined: String = events
-                .iter()
-                .filter(|e| e["type"] == "response.custom_tool_call_input.delta")
-                .map(|e| e["delta"].as_str().unwrap())
-                .collect();
-            assert_eq!(joined, source);
-            events.last().unwrap()["response"].clone()
+            streamed_custom_response(&text, source)
         } else {
             serde_json::from_str(&text).unwrap()
         };

@@ -130,6 +130,45 @@ fn budget_lookup_matches_python() {
     }
 }
 
+/// Plays one recorded run against the port and compares the engine calls, finish, tokens and text;
+/// true when the run wrapped up.
+fn replay_case(codec: &Codec, stops: &HashSet<u32>, case: &RunCase, index: usize) -> bool {
+    let budget = if case.thinking {
+        reasoning_budget(Some(&case.sampling), &case.default).unwrap()
+    } else {
+        None
+    };
+    let mut engine = Scripted {
+        streams: case.streams.clone(),
+        calls: Vec::new(),
+    };
+    let request = RunRequest {
+        prompt: &case.prompt,
+        thinking: case.thinking,
+        budget,
+        max_new: case.max_new,
+        stop_ids: stops,
+    };
+    let cancel = case.cancel;
+    let got = run(&mut engine, codec, &request, &move || cancel).unwrap();
+    let finish = match got.finish {
+        Finish::Length => "length",
+        Finish::Stop => "stop",
+        Finish::Cancel => "cancel",
+    };
+    assert_eq!(
+        engine.calls, case.expect.calls,
+        "case {index}: engine calls"
+    );
+    assert_eq!(finish, case.expect.finish, "case {index}: finish");
+    assert_eq!(
+        got.completion_tokens, case.expect.completion_tokens,
+        "case {index}: tokens"
+    );
+    assert_eq!(got.text, case.expect.text, "case {index}: text");
+    got.wrapped_after.is_some()
+}
+
 #[test]
 fn run_matches_python() {
     let golden = golden();
@@ -140,40 +179,7 @@ fn run_matches_python() {
     let stops: HashSet<u32> = golden.stop_ids.iter().copied().collect();
     let mut wrapped = 0;
     for (index, case) in golden.run.iter().enumerate() {
-        let budget = if case.thinking {
-            reasoning_budget(Some(&case.sampling), &case.default).unwrap()
-        } else {
-            None
-        };
-        let mut engine = Scripted {
-            streams: case.streams.clone(),
-            calls: Vec::new(),
-        };
-        let request = RunRequest {
-            prompt: &case.prompt,
-            thinking: case.thinking,
-            budget,
-            max_new: case.max_new,
-            stop_ids: &stops,
-        };
-        let cancel = case.cancel;
-        let got = run(&mut engine, &codec, &request, &move || cancel).unwrap();
-        let finish = match got.finish {
-            Finish::Length => "length",
-            Finish::Stop => "stop",
-            Finish::Cancel => "cancel",
-        };
-        assert_eq!(
-            engine.calls, case.expect.calls,
-            "case {index}: engine calls"
-        );
-        assert_eq!(finish, case.expect.finish, "case {index}: finish");
-        assert_eq!(
-            got.completion_tokens, case.expect.completion_tokens,
-            "case {index}: tokens"
-        );
-        assert_eq!(got.text, case.expect.text, "case {index}: text");
-        wrapped += usize::from(got.wrapped_after.is_some());
+        wrapped += usize::from(replay_case(&codec, &stops, case, index));
     }
     assert!(
         wrapped >= 40,

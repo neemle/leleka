@@ -1,18 +1,18 @@
 //! `mtp_fetch` against a local HTTP mirror of a fake checkpoint: the behavioural spec is
 //! `engine/strata/tools/test_mtp_fetch.py` (#327), ported case for case. Nothing leaves the machine.
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     fs,
-    io::{Read, Write},
-    net::TcpListener,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-    thread,
 };
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use strata_control::mtp_fetch::{Fetcher, check_range};
+
+#[path = "mtp_fetch/mirror.rs"]
+mod mirror;
+use mirror::{Mirror, Mode, serve, span};
 
 fn shard(tensors: &[(&str, &[u8])]) -> Vec<u8> {
     let (mut header, mut data) = (serde_json::Map::new(), Vec::new());
@@ -58,128 +58,6 @@ fn hashes() -> BTreeMap<String, String> {
         ("mtp.a".to_owned(), hex::encode(Sha256::digest(&a))),
         ("mtp.b".to_owned(), hex::encode(Sha256::digest(&b))),
     ])
-}
-
-/// How the fake mirror misbehaves (the Python tests' `Mirror`).
-#[derive(Clone, Default)]
-struct Mode {
-    ignore_range: bool,
-    cut: bool,
-    /// Ranges of these tensors are returned bit-flipped.
-    wrong: HashSet<String>,
-}
-
-struct Mirror {
-    url: String,
-    mode: Arc<Mutex<Mode>>,
-    ranges: Arc<Mutex<Vec<(String, u64, u64)>>>,
-}
-
-fn span(name: &str, tensor: &str) -> Option<(u64, u64)> {
-    let raw = files().remove(name)?;
-    let n = u64::from_le_bytes(raw[..8].try_into().unwrap());
-    let header: Value = serde_json::from_slice(&raw[8..8 + n as usize]).unwrap();
-    let meta = header.get(tensor)?;
-    let (a, b) = (
-        meta["data_offsets"][0].as_u64().unwrap(),
-        meta["data_offsets"][1].as_u64().unwrap(),
-    );
-    Some((8 + n + a, 8 + n + b - 1))
-}
-
-fn serve() -> Mirror {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/", listener.local_addr().unwrap());
-    let mode = Arc::new(Mutex::new(Mode::default()));
-    let ranges = Arc::new(Mutex::new(Vec::new()));
-    let (m, r) = (mode.clone(), ranges.clone());
-    thread::spawn(move || {
-        let files = files();
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let (mode, ranges, files) = (m.clone(), r.clone(), files.clone());
-            thread::spawn(move || {
-                let mut request = Vec::new();
-                let mut buffer = [0u8; 1024];
-                while !request.ends_with(b"\r\n\r\n") {
-                    match stream.read(&mut buffer) {
-                        Ok(0) | Err(_) => return,
-                        Ok(n) => request.extend_from_slice(&buffer[..n]),
-                    }
-                }
-                let text = String::from_utf8_lossy(&request).into_owned();
-                let mut lines = text.lines();
-                let first = lines.next().unwrap_or_default();
-                let (method, path) = {
-                    let mut parts = first.split(' ');
-                    (
-                        parts.next().unwrap_or_default(),
-                        parts.next().unwrap_or_default().trim_start_matches('/'),
-                    )
-                };
-                let range = text.lines().find_map(|l| {
-                    l.to_ascii_lowercase()
-                        .strip_prefix("range: bytes=")
-                        .map(|r| {
-                            let (a, b) = r.split_once('-').unwrap();
-                            (
-                                a.trim().parse::<u64>().unwrap(),
-                                b.trim().parse::<u64>().unwrap(),
-                            )
-                        })
-                });
-                let Some(body) = files.get(path) else {
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                    );
-                    return;
-                };
-                let mode = mode.lock().unwrap().clone();
-                let respond = |stream: &mut std::net::TcpStream,
-                               status: &str,
-                               extra: &str,
-                               bytes: &[u8]| {
-                    let head = format!(
-                        "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
-                        if method == "HEAD" {
-                            body.len()
-                        } else {
-                            bytes.len()
-                        }
-                    );
-                    let _ = stream.write_all(head.as_bytes());
-                    if method != "HEAD" {
-                        let _ = stream.write_all(bytes);
-                    }
-                };
-                match range {
-                    None => respond(&mut stream, "200 OK", "", body),
-                    Some((a, b)) => {
-                        ranges.lock().unwrap().push((path.to_owned(), a, b));
-                        if mode.ignore_range {
-                            let sent = if mode.cut {
-                                &body[..(b - a + 1) as usize]
-                            } else {
-                                &body[..]
-                            };
-                            respond(&mut stream, "200 OK", "", sent);
-                        } else {
-                            let mut part = body[a as usize..=b as usize].to_vec();
-                            if ["mtp.a", "mtp.b"]
-                                .iter()
-                                .any(|t| mode.wrong.contains(*t) && span(path, t) == Some((a, b)))
-                            {
-                                part.iter_mut().for_each(|x| *x ^= 0xff);
-                            }
-                            let header = format!("Content-Range: bytes {a}-{b}/{}\r\n", body.len());
-                            respond(&mut stream, "206 Partial Content", &header, &part);
-                        }
-                    }
-                }
-            });
-        }
-    });
-    Mirror { url, mode, ranges }
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -278,14 +156,13 @@ async fn wrong_bytes_are_fetched_again_once_then_refused() {
     assert!(!out.join("tensors/mtp.b.bin").exists());
 }
 
-#[tokio::test]
-async fn an_inventory_from_another_revision_is_read_again() {
-    let mirror = serve();
-    let out = scratch("revision");
-    let f = fetcher(&mirror);
-    f.fetch(&out, None).await.unwrap();
-    let mut inventory: Value =
-        serde_json::from_slice(&fs::read(out.join("mtp-inventory.json")).unwrap()).unwrap();
+fn read_json(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+/// Rewrites the inventory as another revision's: its repo and ranges that are not this one's.
+fn age_inventory(out: &Path) {
+    let mut inventory = read_json(&out.join("mtp-inventory.json"));
     inventory["repo"] = json!("https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/");
     for row in inventory["tensors"].as_array_mut().unwrap() {
         // that revision's ranges: not this one's
@@ -297,31 +174,71 @@ async fn an_inventory_from_another_revision_is_read_again() {
         serde_json::to_vec(&inventory).unwrap(),
     )
     .unwrap();
+}
+
+/// The ranges the mirror served that were the size of a whole tensor (`a` or `b`).
+fn whole_tensor_ranges(mirror: &Mirror, sizes: (usize, usize)) -> Vec<(String, u64, u64)> {
+    let (a, b) = (sizes.0 as u64, sizes.1 as u64);
+    let ranges = mirror.ranges.lock().unwrap();
+    let whole = ranges
+        .iter()
+        .filter(|(_, s, e)| e - s + 1 == a || e - s + 1 == b);
+    whole.cloned().collect()
+}
+
+#[tokio::test]
+async fn an_inventory_from_another_revision_is_read_again() {
+    let mirror = serve();
+    let out = scratch("revision");
+    let f = fetcher(&mirror);
+    f.fetch(&out, None).await.unwrap();
+    age_inventory(&out);
     let (a, b, _) = payloads();
     fs::write(out.join("tensors/mtp.b.bin"), &b[..10]).unwrap(); // half a tensor from that revision
     mirror.ranges.lock().unwrap().clear();
     f.fetch(&out, None).await.unwrap();
-    let again: Value =
-        serde_json::from_slice(&fs::read(out.join("mtp-inventory.json")).unwrap()).unwrap();
+    let again = read_json(&out.join("mtp-inventory.json"));
     assert_eq!(again["repo"].as_str().unwrap(), mirror.url);
     assert_eq!(
         (tensor(&out, "mtp.a"), tensor(&out, "mtp.b")),
         (a.clone(), b.clone())
     );
-    let fetched: Vec<_> = mirror
-        .ranges
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(_, s, e)| e - s + 1 == a.len() as u64 || e - s + 1 == b.len() as u64)
-        .cloned()
-        .collect();
+    let fetched = whole_tensor_ranges(&mirror, (a.len(), b.len()));
     let (start, end) = span("model-2.safetensors", "mtp.b").unwrap();
     assert_eq!(
         fetched,
         [("model-2.safetensors".to_owned(), start, end)],
         "mtp.a was right and is kept; mtp.b is fetched whole"
     );
+}
+
+/// Replaces `mtp.a` with wrong bytes of the same size and sets its modification time to `mtime`.
+fn overwrite_keeping_mtime(path: &Path, mtime: std::time::SystemTime) {
+    fs::write(path, vec![9u8; 64]).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+}
+
+fn assert_verdicts_were_stamped(out: &Path) {
+    let stamps = read_json(&out.join("tensors/verified.json"));
+    assert_eq!(
+        stamps.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["mtp.a", "mtp.b"]
+    );
+}
+
+/// another revision (STRATA_MTP_REVISION): other hashes, nothing to check
+fn other_revision_fetcher(mirror: &Mirror) -> Fetcher {
+    Fetcher::new(
+        "https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/".to_owned(),
+        mirror.url.clone(),
+    )
+    .unwrap()
+    .with_hashes(hashes())
 }
 
 #[tokio::test]
@@ -331,39 +248,15 @@ async fn verify_keeps_its_verdict_and_skips_other_revisions() {
     let f = fetcher(&mirror);
     f.fetch(&out, None).await.unwrap();
     assert!(f.verify(&out).is_empty());
-    let stamps: Value =
-        serde_json::from_slice(&fs::read(out.join("tensors/verified.json")).unwrap()).unwrap();
-    assert_eq!(
-        stamps.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["mtp.a", "mtp.b"]
-    );
+    assert_verdicts_were_stamped(&out);
     // wrong bytes of the same size and mtime keep the cached verdict: nothing is hashed again
     let path = out.join("tensors/mtp.a.bin");
     let mtime = fs::metadata(&path).unwrap().modified().unwrap();
-    fs::write(&path, vec![9u8; 64]).unwrap();
-    fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(mtime)
-        .unwrap();
+    overwrite_keeping_mtime(&path, mtime);
     assert!(f.verify(&out).is_empty());
-    // another revision (STRATA_MTP_REVISION): other hashes, nothing to check
-    let other = Fetcher::new(
-        "https://huggingface.co/Qwen/Qwen3.8-Flash-Next/resolve/main/".to_owned(),
-        mirror.url.clone(),
-    )
-    .unwrap()
-    .with_hashes(hashes());
-    assert!(other.verify(&out).is_empty());
+    assert!(other_revision_fetcher(&mirror).verify(&out).is_empty());
     // a changed mtime hashes the file again
-    fs::write(&path, vec![9u8; 64]).unwrap();
-    fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(mtime + std::time::Duration::from_secs(5))
-        .unwrap();
+    overwrite_keeping_mtime(&path, mtime + std::time::Duration::from_secs(5));
     assert_eq!(f.verify(&out), ["mtp.a"]);
     assert!(f.verify(&out.join("nothing")).is_empty());
 }

@@ -1,18 +1,14 @@
 //! Codex-shaped requests: reasoning, tool choice, parallel calls and known prompt text.
 
 use crate::harness::{
-    Stack, assert_stream_invariants, body, runtime_config, scripted_text, sse_events, text_of,
-    tool_markup,
+    Stack, assert_stream_invariants, body, scripted_text, sse_events, text_of, tool_markup,
 };
+use crate::second_worker::{self, SecondWorker};
 use leleka_backend_api::Usage;
-use leleka_backend_api::scripted::{Script, ScriptedEngine, ScriptedHandle};
+use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
-use strata_control::backend_worker::{BackendWorkerConfig, run_backend_worker};
-use strata_control::tokenizer::Tokenizer;
-use strata_control::worker::{Control, GenerationCommand, WorkerState, WorkerStatus};
-use tokio::sync::{RwLock, mpsc, watch};
+use strata_control::wire::Generate;
 
 fn shell_tool() -> Value {
     let command = json!({"type": "array", "items": {"type": "string"}});
@@ -208,17 +204,10 @@ async fn codex_tool_choice_and_parallel_calls_are_enforced_on_the_generated_call
     stack.finish().await;
 }
 
-/// A backend worker over a scripted engine that always answers "ok"; the senders keep it running.
-struct OkWorker {
-    requests: mpsc::Sender<GenerationCommand>,
-    handle: ScriptedHandle,
-    _stop: watch::Sender<bool>,
-    _control: mpsc::Sender<Control>,
-}
-
-fn ok_engine() -> (ScriptedEngine, ScriptedHandle) {
-    let (engine, handle) = ScriptedEngine::new(ScriptedEngine::fixture_descriptor());
-    handle.respond_with(|_| {
+/// A second worker whose scripted engine always answers "ok".
+async fn start_ok_worker(stack: &Stack) -> SecondWorker {
+    let worker = second_worker::start(stack).await;
+    worker.handle.respond_with(|_| {
         Script::stop_with(
             &["ok"],
             Usage {
@@ -228,78 +217,20 @@ fn ok_engine() -> (ScriptedEngine, ScriptedHandle) {
             },
         )
     });
-    (engine, handle)
-}
-
-fn ok_worker_config(tokenizer: Arc<Tokenizer>) -> BackendWorkerConfig {
-    BackendWorkerConfig {
-        tokenizer,
-        model: ScriptedEngine::fixture_descriptor(),
-        runtime: runtime_config(),
-        max_context: 262_144,
-        max_output_tokens: 4096,
-        health_interval: Duration::from_millis(20),
-        generation_timeout: None,
-        stall_timeout: None,
-        attach_retry: Duration::from_millis(20),
-        cancel_drain_timeout: Duration::from_secs(1),
-        prefix_view: None,
-        memory_view: None,
-    }
-}
-
-async fn start_ok_worker(stack: &Stack) -> OkWorker {
-    let (requests, requests_rx) = mpsc::channel(1);
-    let (_control, control_rx) = mpsc::channel(1);
-    let (engine, handle) = ok_engine();
-    let status = Arc::new(RwLock::new(WorkerStatus::default()));
-    let (_stop, stop_rx) = watch::channel(false);
-    let config = ok_worker_config(stack.tokenizer.clone());
-    let engine = Box::new(engine);
-    tokio::spawn(run_backend_worker(
-        engine,
-        config,
-        status.clone(),
-        stop_rx,
-        requests_rx,
-        control_rx,
-    ));
-    while status.read().await.state != WorkerState::Ready {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    OkWorker {
-        requests,
-        handle,
-        _stop,
-        _control,
-    }
+    worker
 }
 
 /// Sends `text` as ids with an optional claim of the prompt text they came from, and waits for the answer.
-async fn ask(
-    requests: &mpsc::Sender<GenerationCommand>,
-    stack: &Stack,
-    text: &str,
-    claimed: Option<&str>,
-) {
-    use strata_control::wire::Generate;
-    use strata_control::worker::GenerationResult;
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    requests
-        .send(GenerationCommand {
-            queue: None,
-            activity: None,
-            request: Generate {
-                token_ids: stack.tokenizer.encode(text, true).unwrap(),
-                max_new: 8,
-                prompt_text: claimed.map(Arc::from),
-                ..Default::default()
-            },
-            result: GenerationResult::Buffered(sender),
-        })
+async fn ask(worker: &SecondWorker, stack: &Stack, text: &str, claimed: Option<&str>) {
+    let request = Generate {
+        token_ids: stack.tokenizer.encode(text, true).unwrap(),
+        max_new: 8,
+        prompt_text: claimed.map(Arc::from),
+        ..Default::default()
+    };
+    second_worker::submit(&worker.requests, request)
         .await
-        .unwrap();
-    receiver.await.unwrap().expect("served");
+        .expect("served");
 }
 
 #[tokio::test]
@@ -308,12 +239,12 @@ async fn a_known_prompt_text_is_sent_only_when_the_ids_decode_to_it() {
     let worker = start_ok_worker(&stack).await;
     // the text the ids were produced from: the engine gets exactly that text
     let known = "hello tool<|im_end|>\n";
-    ask(&worker.requests, &stack, known, Some(known)).await;
+    ask(&worker, &stack, known, Some(known)).await;
     // a claim the ids do not decode to is not trusted: the engine gets the text of the ids
     let claim = Some("something else entirely");
-    ask(&worker.requests, &stack, "hello tool", claim).await;
+    ask(&worker, &stack, "hello tool", claim).await;
     // no claim: the ids are decoded and checked as before
-    ask(&worker.requests, &stack, "tool hello", None).await;
+    ask(&worker, &stack, "tool hello", None).await;
     let prompts: Vec<String> = worker
         .handle
         .requests()
