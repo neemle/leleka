@@ -265,6 +265,8 @@ limits (function 30 lines, complexity 10, nesting 4, 120 columns). A line count 
 | `responses/tool_calls.rs` | `decode_generation_noted` | 72 | 8 | the two token-count loops into one helper; nesting 5 |
 | `responses/tool_calls.rs` | `parse_output_items_with` | 35 | 3 | segment to item mapping into a function |
 | `responses/effort.rs` | `reasoning_effort` | 39 | 5 | field checks and the effort table as two functions |
+| `responses/harmony_conversation.rs` | `conversation` | 142 | 22 | one function per input item kind; nesting 7 |
+| `responses/harmony_render.rs` | `instruction_texts`, `render_dated` | 43, 51 | 13, 5 | the constraint sentences and the tool list as separate functions (the sentences repeat `render.rs`; keep the two in step) |
 
 Lines wider than 120 columns remain in the `json!` bodies of `trace.rs`, in `render.rs` (string literals and a `json!`),
 and in the doc comment of `tool_schema_accepted`; they are moved text.

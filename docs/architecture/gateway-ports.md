@@ -94,6 +94,7 @@ binary to package), so it stays open.
 ordering, the Chat Completions translation and, since S21 wider, `responses/` (the `CreateRequest` type and its
 validation, the prompt rendering, the reading of tool calls and reasoning out of the model text, the response object with
 its event stream). `strata-control` keeps `responses::*` as re-exports and wrappers: the HTTP handlers, the history, the
-streaming loops, the process switches (tool-call recovery, prompt date) and the log lines stay there. What is not moved:
-the Harmony prompt (it reads the process-wide prompt date), the Messages (Anthropic) adapter, and `ReasoningStream` with
-the SSE loops.
+streaming loops, the process switches (tool-call recovery, prompt date) and the log lines stay there. The Harmony prompt
+of a gpt-oss request (`harmony_conversation`, `harmony_render`, `PromptDate`, `civil_date`) is in the domain too; only the
+process-wide prompt date, `today()` and `render(request)` (which reads them) stay in `responses/harmony_prompt.rs`, next to
+the byte-exact prompt tests. What is not moved: the Messages (Anthropic) adapter, and `ReasoningStream` with the SSE loops.

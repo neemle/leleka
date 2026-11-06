@@ -7,29 +7,44 @@
 //! developer message; reasoning of earlier turns is not replayed (the template drops it), except for a
 //! tool-call message where the template keeps it; custom tools are not supported.
 
-use leleka_harmony::{Message, RenderOptions, Role, Tool, ToolCall};
-use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::{CreateRequest, Effort, TextFormat, reasoning_effort};
-use crate::response_tools::{Catalog, alias};
+pub use leleka_gateway_domain::responses::PromptDate;
+#[cfg(test)]
+use leleka_gateway_domain::responses::render_at;
+use leleka_gateway_domain::responses::{civil_date, render_dated};
+#[cfg(test)]
+use serde_json::Value;
 
-/// What the system message says about the date (`prompt_date` in the config, `STRATA_PROMPT_DATE`).
-///
-/// The gpt-oss template writes `Current date: YYYY-MM-DD`, so the date is part of the prefix that a worker's cache
-/// is matched on: with `Utc` (the default) every cache misses after it once a day, at midnight UTC. `Fixed` pins a
-/// date, and `None` leaves the line out (experimental: the model is trained with it) for clients that give the date
-/// as a tool.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PromptDate {
-    Utc,
-    None,
-    Fixed(String),
-}
+use super::CreateRequest;
 
 static PROMPT_DATE: OnceLock<PromptDate> = OnceLock::new();
 
+/// Choose the date mode for the rest of the process (once, at start; later calls are ignored).
+pub fn set_prompt_date(mode: PromptDate) {
+    let _ = PROMPT_DATE.set(mode);
+}
+
+pub(super) fn today() -> String {
+    civil_date(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    )
+}
+
+/// Render the Harmony prompt for `request` with today's date. The special markers are written as
+/// sentinel characters, which the gpt-oss codec turns into the special tokens: text from the client can
+/// never forge a marker.
+pub(super) fn render(request: &CreateRequest) -> Result<String, String> {
+    match PROMPT_DATE.get().unwrap_or(&PromptDate::Utc) {
+        PromptDate::Utc => render_dated(request, Some(&today()), true),
+        PromptDate::Fixed(date) => render_dated(request, Some(date), true),
+        PromptDate::None => render_dated(request, None, true),
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,10 +224,3 @@ mod prompt_date_tests {
         assert_ne!(with, tomorrow);
     }
 }
-
-mod civil_date;
-#[allow(unused_imports)]
-pub use civil_date::*;
-mod conversation;
-#[allow(unused_imports)]
-pub use conversation::*;

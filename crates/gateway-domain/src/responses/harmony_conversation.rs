@@ -1,11 +1,13 @@
-//! Moved out of the parent module by STRA-338: fn conversation, fn harmony_effort, fn render_at, fn render_dated, fn render.
+//! The Responses input as Harmony messages: the conversation, the replayed reasoning and tool calls, and the effort.
 
-#[allow(unused_imports)]
-use super::*;
+use crate::responses::request::CreateRequest;
+use leleka_gateway_text::{prompt::Effort, response_tools::alias};
+use leleka_harmony::{Message, Role, ToolCall};
+use serde_json::Value;
 
 /// The conversation of `request` (without the developer message) and any instruction messages found
 /// in the input.
-pub(super) fn conversation(request: &CreateRequest) -> Result<(Vec<Message>, Vec<String>), String> {
+pub fn conversation(request: &CreateRequest) -> Result<(Vec<Message>, Vec<String>), String> {
     let mut messages = Vec::new();
     let mut instructions = Vec::new();
     if let Some(input) = request.input.as_str() {
@@ -148,7 +150,7 @@ pub(super) fn conversation(request: &CreateRequest) -> Result<(Vec<Message>, Vec
     Ok((messages, instructions))
 }
 
-pub(super) fn harmony_effort(effort: Effort) -> &'static str {
+pub fn harmony_effort(effort: Effort) -> &'static str {
     match effort {
         Effort::None | Effort::Low => "low",
         Effort::Medium => "medium",
@@ -156,76 +158,65 @@ pub(super) fn harmony_effort(effort: Effort) -> &'static str {
     }
 }
 
-/// Render the Harmony prompt for `request` as of `date` (`YYYY-MM-DD`).
-#[cfg(test)]
-pub(in super::super) fn render_at(
-    request: &CreateRequest,
-    date: &str,
-    sentinel_markers: bool,
-) -> Result<String, String> {
-    render_dated(request, Some(date), sentinel_markers)
+pub fn message_text(item: &Value) -> Result<String, String> {
+    match item.get("content") {
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(Value::Array(parts)) => {
+            let mut text = String::new();
+            for part in parts {
+                if !matches!(
+                    part.get("type").and_then(Value::as_str),
+                    Some("input_text" | "output_text")
+                ) {
+                    return Err("only text content parts are supported".into());
+                }
+                text.push_str(
+                    part.get("text")
+                        .and_then(Value::as_str)
+                        .ok_or("text part needs text")?,
+                );
+            }
+            Ok(text)
+        }
+        _ => Err("input message needs text content".into()),
+    }
 }
 
-/// As [`render_at`]; without a date the system message has no `Current date:` line.
-pub(super) fn render_dated(
-    request: &CreateRequest,
-    date: Option<&str>,
-    sentinel_markers: bool,
-) -> Result<String, String> {
-    let (mut messages, input_instructions) = conversation(request)?;
-    if !matches!(
-        messages.last().map(|m| m.role),
-        Some(Role::User | Role::Tool)
-    ) {
-        return Err("generation needs a final user message or tool output".into());
+pub fn reasoning_text(item: &Value) -> Result<String, String> {
+    if item.get("encrypted_content").is_some_and(|v| !v.is_null()) {
+        return Err("encrypted reasoning replay is not supported".into());
     }
-    let mut developer = instruction_texts(request);
-    developer.extend(input_instructions);
-    developer.retain(|text| !text.trim().is_empty());
-    if !developer.is_empty() {
-        messages.insert(0, Message::new(Role::Developer, developer.join("\n\n")));
+    let parts = item
+        .get("content")
+        .and_then(Value::as_array)
+        .ok_or("reasoning replay requires raw reasoning_text content")?;
+    let mut text = String::new();
+    for part in parts {
+        if part.get("type").and_then(Value::as_str) != Some("reasoning_text") {
+            return Err("reasoning replay requires reasoning_text parts".into());
+        }
+        text.push_str(
+            part.get("text")
+                .and_then(Value::as_str)
+                .ok_or("reasoning_text needs text")?,
+        );
     }
-    let tools: Vec<Tool> = if request.tools_disabled() {
-        Vec::new()
-    } else {
-        Catalog::new(&request.tools)?
-            .flat
+    Ok(text)
+}
+
+pub fn output_text(item: &Value) -> Result<String, String> {
+    match item.get("output") {
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(Value::Array(parts)) => Ok(parts
             .iter()
-            .map(|tool| {
-                Ok(Tool {
-                    name: tool
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .ok_or("tool needs a name")?
-                        .to_owned(),
-                    description: tool
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    parameters: tool
-                        .get("parameters")
-                        .cloned()
-                        .unwrap_or_else(|| serde_json::json!({})),
-                })
+            .map(|part| {
+                if part["type"] != "input_text" {
+                    return Err("tool output supports only input_text content parts");
+                }
+                part["text"].as_str().ok_or("tool output part needs text")
             })
-            .collect::<Result<_, &'static str>>()?
-    };
-    let mut options = RenderOptions::new(date.unwrap_or_default());
-    options.omit_date = date.is_none();
-    options.sentinel_markers = sentinel_markers;
-    options.reasoning_effort =
-        harmony_effort(reasoning_effort(request).map_err(|(_, message)| message.to_owned())?)
-            .to_owned();
-    leleka_harmony::render(&messages, &tools, &options).map_err(|e| e.to_string())
-}
-
-/// Render the Harmony prompt for `request` with today's date. The special markers are written as
-/// sentinel characters, which the gpt-oss codec turns into the special tokens: text from the client can
-/// never forge a marker.
-pub(in super::super) fn render(request: &CreateRequest) -> Result<String, String> {
-    match PROMPT_DATE.get().unwrap_or(&PromptDate::Utc) {
-        PromptDate::Utc => render_dated(request, Some(&today()), true),
-        PromptDate::Fixed(date) => render_dated(request, Some(date), true),
-        PromptDate::None => render_dated(request, None, true),
+            .collect::<Result<Vec<_>, _>>()?
+            .join("\n")),
+        _ => Err("tool output needs text or input_text parts".into()),
     }
 }

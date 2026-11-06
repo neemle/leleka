@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 jsonschema = { version = "0.58.4", default-features = false }
 leleka-gateway-text = { path = "../gateway-text" }
+leleka-harmony = { path = "../harmony" }
 leleka-sampler-ref = { path = "../sampler-ref" }
 leleka-serving-policy = { path = "../serving-policy" }
 leleka-tokenizer = { path = "../tokenizer" }
