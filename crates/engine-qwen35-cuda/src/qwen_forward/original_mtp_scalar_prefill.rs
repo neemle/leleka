@@ -134,10 +134,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         preview: &PromptDeviceFinal,
         last_next: TokenId,
     ) -> Result<Rc<OriginalPromptPhase>> {
-        self.sources.validate(binding, dense)?;
-        txn.validate_final(preview)?;
-        preview.validate_conditioning(last_next)?;
-        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
+        let phase = self.sources_phase(binding, dense, txn, preview, last_next)?;
         if !self.sources_agree(txn, preview, &phase)? {
             return Err(Error::IdentityMismatch);
         }
