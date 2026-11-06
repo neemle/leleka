@@ -66,6 +66,7 @@ pub struct Utf8Stream {
 #[cfg(test)]
 mod tests;
 
+mod build;
 mod impl_fmt_display_for;
 #[allow(unused_imports)]
 pub use impl_fmt_display_for::*;
