@@ -77,7 +77,11 @@ fn spawn_choice(
 
 /// The owner variant the selection names, with the error text for its missing ranked profile.
 fn owner_spawner(selection: &Selection) -> Option<(OwnerSpawn, &'static str)> {
-    let owners: [(bool, OwnerSpawn, &'static str); 5] = [
+    adaptive_resident_scratch_spawner(selection).or_else(|| spill_queued_spawner(selection))
+}
+
+fn adaptive_resident_scratch_spawner(selection: &Selection) -> Option<(OwnerSpawn, &'static str)> {
+    let owners: [(bool, OwnerSpawn, &'static str); 3] = [
         (
             selection.adaptive_slots,
             spawn_backend_experimental_optimized_windowed256_adaptive_slots,
@@ -93,6 +97,12 @@ fn owner_spawner(selection: &Selection) -> Option<(OwnerSpawn, &'static str)> {
             spawn_backend_experimental_optimized_windowed256_retained_scratch,
             "retained_scratch_requires_ranked_expert_profile",
         ),
+    ];
+    first_selected(owners)
+}
+
+fn spill_queued_spawner(selection: &Selection) -> Option<(OwnerSpawn, &'static str)> {
+    let owners: [(bool, OwnerSpawn, &'static str); 2] = [
         (
             selection.streamed_spill,
             spawn_backend_experimental_optimized_windowed256_streamed_spill,
@@ -104,6 +114,12 @@ fn owner_spawner(selection: &Selection) -> Option<(OwnerSpawn, &'static str)> {
             "queued_owners_require_ranked_expert_profile",
         ),
     ];
+    first_selected(owners)
+}
+
+fn first_selected<const N: usize>(
+    owners: [(bool, OwnerSpawn, &'static str); N],
+) -> Option<(OwnerSpawn, &'static str)> {
     owners
         .into_iter()
         .find(|(selected, ..)| *selected)

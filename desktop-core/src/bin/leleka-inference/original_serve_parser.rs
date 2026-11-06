@@ -82,38 +82,38 @@ impl OriginalServeParser {
     }
 
     fn apply_engine_option(&mut self, flag: &str, value: OptionValue<'_>) -> Result<bool, Fault> {
-        match flag {
-            BACKEND_MODE_FLAG => self.backend_mode(value)?,
-            ORIGINAL_PREFILL_CAPACITY_FLAG => self.prefill_capacity(value)?,
-            MTP_RT_DIR_FLAG => self.mtp_directory(value)?,
-            SPEC_MIN_P_FLAG => self.spec_min_p(value)?,
-            KV_FLAG => self.kv_format(value)?,
-            KV_RESIDENT_FLAG => self.kv_resident(value)?,
-            EXPERT_SOURCE_FLAG => self.expert_source(value)?,
+        let applied = match flag {
+            BACKEND_MODE_FLAG => self.backend_mode(value),
+            ORIGINAL_PREFILL_CAPACITY_FLAG => self.prefill_capacity(value),
+            MTP_RT_DIR_FLAG => self.mtp_directory(value),
+            SPEC_MIN_P_FLAG => self.spec_min_p(value),
+            KV_FLAG => self.kv_format(value),
+            KV_RESIDENT_FLAG => self.kv_resident(value),
+            EXPERT_SOURCE_FLAG => self.expert_source(value),
             _ => return Ok(false),
-        }
-        Ok(true)
+        };
+        applied.map(|()| true)
     }
 
     fn apply_cache_option(&mut self, flag: &str, value: OptionValue<'_>) -> Result<bool, Fault> {
-        match flag {
-            PROMPT_CACHE_FLAG => self.prompt_cache(value)?,
-            PROMPT_CACHE_EVERY_FLAG => self.prompt_cache_every(value)?,
-            PROMPT_CACHE_ROOT_FLAG => self.prompt_cache_root(value)?,
-            TURN_TOKEN_FLAG => self.turn_token(value)?,
+        let applied = match flag {
+            PROMPT_CACHE_FLAG => self.prompt_cache(value),
+            PROMPT_CACHE_EVERY_FLAG => self.prompt_cache_every(value),
+            PROMPT_CACHE_ROOT_FLAG => self.prompt_cache_root(value),
+            TURN_TOKEN_FLAG => self.turn_token(value),
             _ => return Ok(false),
-        }
-        Ok(true)
+        };
+        applied.map(|()| true)
     }
 
     fn apply_prefix_option(&mut self, flag: &str, value: OptionValue<'_>) -> Result<bool, Fault> {
-        match flag {
-            PREFIX_CACHE_MIB_FLAG => self.prefix_cache_budget(value)?,
-            PREFIX_CACHE_TAIL_FLAG => self.prefix_cache_tail(value)?,
-            PREFIX_CACHE_BLOCK_FLAG => self.prefix_cache_block(value)?,
+        let applied = match flag {
+            PREFIX_CACHE_MIB_FLAG => self.prefix_cache_budget(value),
+            PREFIX_CACHE_TAIL_FLAG => self.prefix_cache_tail(value),
+            PREFIX_CACHE_BLOCK_FLAG => self.prefix_cache_block(value),
             _ => return Ok(false),
-        }
-        Ok(true)
+        };
+        applied.map(|()| true)
     }
 
     fn backend_mode(&mut self, value: OptionValue<'_>) -> Result<(), Fault> {

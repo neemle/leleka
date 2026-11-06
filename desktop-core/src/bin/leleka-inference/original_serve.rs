@@ -76,6 +76,16 @@ mod original_serve_operator_tests {
         ])
     }
 
+    fn assert_bad_expert_sources_refused() {
+        for bad in [
+            args(&["--expert-source"]),
+            args(&["--expert-source", "copy"]),
+            args(&["--expert-source", "mapped", "--expert-source", "resident"]),
+        ] {
+            assert!(operator_original_serve(&bad).is_err(), "{bad:?}");
+        }
+    }
+
     #[test]
     fn expert_source_is_resident_by_default_and_mapped_on_request() {
         let (_, options, rest) = operator_original_serve(&args(&[])).unwrap();
@@ -103,13 +113,7 @@ mod original_serve_operator_tests {
                 "/a.json"
             ])
         );
-        for bad in [
-            args(&["--expert-source"]),
-            args(&["--expert-source", "copy"]),
-            args(&["--expert-source", "mapped", "--expert-source", "resident"]),
-        ] {
-            assert!(operator_original_serve(&bad).is_err(), "{bad:?}");
-        }
+        assert_bad_expert_sources_refused();
     }
 
     #[test]
