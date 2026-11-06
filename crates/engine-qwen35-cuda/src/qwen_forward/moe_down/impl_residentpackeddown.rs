@@ -51,36 +51,9 @@ impl<'ctx> ResidentPackedDown<'ctx> {
         copy_and_validate: impl FnOnce(&mut [(u32, &mut DeviceBuffer<'ctx>, u32)]) -> Result<()>,
     ) -> Result<()> {
         let result = (|| {
-            if !(1..=64).contains(&packets.len()) {
-                return Err(Error::InvalidDimension);
-            }
-            for (packet, slot) in packets.iter() {
-                packet.validate(scope)?;
-                if *slot >= K || packet.coverage & (1u16 << slot) != 0 {
-                    return Err(Error::IdentityMismatch);
-                }
-            }
-            {
-                let mut copies = Vec::new();
-                copies.try_reserve_exact(packets.len()).map_err(|_| Error::InputAllocation)?;
-                for (column, (packet, slot)) in packets.iter_mut().enumerate() {
-                    copies.push((
-                        u32::try_from(column).map_err(|_| Error::Overflow)?,
-                        packet.output.buffer_mut()?,
-                        u32::try_from(*slot).map_err(|_| Error::Overflow)?,
-                    ));
-                }
-                copy_and_validate(&mut copies)?;
-            }
-            // Numerical/copy completion and caller's real origin/cancellation
-            // postchecks succeeded before any selected packet gains coverage.
-            for (packet, _) in packets.iter() {
-                packet.validate(scope)?;
-            }
-            for (packet, slot) in packets.iter_mut() {
-                packet.coverage |= 1u16 << *slot;
-            }
-            Ok(())
+            Self::admit_packets(scope, packets)?;
+            Self::copy_packets(packets, copy_and_validate)?;
+            Self::publish_coverage(scope, packets)
         })();
         if result.is_err() {
             for (packet, _) in packets.iter_mut() {
@@ -89,6 +62,44 @@ impl<'ctx> ResidentPackedDown<'ctx> {
         }
         scope.record(&result);
         result
+    }
+    fn admit_packets(scope: &DownScope<'ctx>, packets: &[(&mut Self, usize)]) -> Result<()> {
+        if !(1..=64).contains(&packets.len()) {
+            return Err(Error::InvalidDimension);
+        }
+        for (packet, slot) in packets.iter() {
+            packet.validate(scope)?;
+            if *slot >= K || packet.coverage & (1u16 << slot) != 0 {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(())
+    }
+    fn copy_packets(
+        packets: &mut [(&mut Self, usize)],
+        copy_and_validate: impl FnOnce(&mut [(u32, &mut DeviceBuffer<'ctx>, u32)]) -> Result<()>,
+    ) -> Result<()> {
+        let mut copies = Vec::new();
+        copies.try_reserve_exact(packets.len()).map_err(|_| Error::InputAllocation)?;
+        for (column, (packet, slot)) in packets.iter_mut().enumerate() {
+            copies.push((
+                u32::try_from(column).map_err(|_| Error::Overflow)?,
+                packet.output.buffer_mut()?,
+                u32::try_from(*slot).map_err(|_| Error::Overflow)?,
+            ));
+        }
+        copy_and_validate(&mut copies)
+    }
+    fn publish_coverage(scope: &DownScope<'ctx>, packets: &mut [(&mut Self, usize)]) -> Result<()> {
+        // Numerical/copy completion and caller's real origin/cancellation
+        // postchecks succeeded before any selected packet gains coverage.
+        for (packet, _) in packets.iter() {
+            packet.validate(scope)?;
+        }
+        for (packet, slot) in packets.iter_mut() {
+            packet.coverage |= 1u16 << *slot;
+        }
+        Ok(())
     }
     pub(in super::super) fn combine(
         &self,
@@ -103,33 +114,7 @@ impl<'ctx> ResidentPackedDown<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if super::super::super::oracle_capture::enabled() {
-            super::super::super::oracle_capture::stage_current(
-                "routed_parts",
-                &download_f32(self.output.buffer()?, K * N)?,
-            )?;
-            super::super::super::oracle_capture::stage_current(
-                "shared_scaled",
-                &download_f32(scaled.output.buffer()?, N)?,
-            )?;
-        }
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if crate::qwen_forward::layer0_mmq_observation::enabled() {
-            crate::qwen_forward::layer0_mmq_observation::packed_shared(
-                &download_f32(self.output.buffer()?, K * N)?,
-                &download_f32(scaled.output.buffer()?, N)?,
-            )?;
-        }
-        let mut output = scope.allocate(N * 4)?;
-        let result = scope
-            .context
-            .moe_combine_f64(self.output.buffer()?, weights, scaled.output.buffer()?, output.buffer_mut()?)
-            .map_err(driver_error)
-            .and_then(|()| download_f32(output.buffer()?, N));
-        scope.record(&result);
-        let cleanup = output.close();
-        result.and_then(|values| cleanup.map(|()| values))
+        super::impl_retainedscalar::combine_routed_shared(scope, &self.output, weights, scaled)
     }
     pub(in super::super) fn close(self) -> Result<()> {
         self.output.close()

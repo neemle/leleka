@@ -108,6 +108,15 @@ impl<'ctx> DownScope<'ctx> {
         }
         let mut output = self.allocate(N * 4)?;
         let result = project(output.buffer_mut()?).and_then(|()| download_f32(output.buffer()?, N));
+        self.retain_down(output, result, selection)
+    }
+    /// Records the producer result and either retains the Down output or closes it on the primary failure.
+    fn retain_down(
+        &self,
+        output: TransportBuffer<'ctx>,
+        result: Result<Box<[f32]>>,
+        selection: DownSelection,
+    ) -> Result<RetainedDown<'ctx>> {
         self.record(&result);
         let values = match result {
             Ok(values) => values,
@@ -130,12 +139,7 @@ impl<'ctx> DownScope<'ctx> {
         row: usize,
     ) -> Result<RetainedDown<'ctx>> {
         self.check()?;
-        if !matches!(selection, DownSelection::Routed(slot) if slot < K) || !completed.matches(binding, keys) {
-            return Err(Error::IdentityMismatch);
-        }
-        let start = row.checked_mul(N).ok_or(Error::Overflow)?;
-        let end = start.checked_add(N).ok_or(Error::Overflow)?;
-        let source = completed.values().get(start..end).ok_or(Error::IdentityMismatch)?;
+        let source = completed_row_source(binding, keys, selection, completed, row)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(N * 4).map_err(|_| Error::InputAllocation)?;
         for value in source {
@@ -147,23 +151,21 @@ impl<'ctx> DownScope<'ctx> {
             return self.project(selection, |buffer| buffer.copy_from(&bytes).map_err(driver_error));
         }
         let mut output = self.allocate(N * 4)?;
-        let result = (|| {
-            output.buffer_mut()?.copy_from(&bytes).map_err(driver_error)?;
-            self.finite_stage(output.buffer()?, RoutedFiniteStage::Down, 1)?;
-            let mut values = Vec::new();
-            values.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
-            values.extend_from_slice(source);
-            Ok(values.into_boxed_slice())
-        })();
-        self.record(&result);
-        let values = match result {
-            Ok(values) => values,
-            Err(primary) => {
-                let _ = output.close();
-                return Err(primary);
-            }
-        };
-        Ok(RetainedDown { output, values, epoch: Rc::clone(&self.epoch), context: self.context, selection })
+        let result = self.upload_completed_row_checked(&mut output, &bytes, source);
+        self.retain_down(output, result, selection)
+    }
+    fn upload_completed_row_checked(
+        &self,
+        output: &mut TransportBuffer<'ctx>,
+        bytes: &[u8],
+        source: &[f32],
+    ) -> Result<Box<[f32]>> {
+        output.buffer_mut()?.copy_from(bytes).map_err(driver_error)?;
+        self.finite_stage(output.buffer()?, RoutedFiniteStage::Down, 1)?;
+        let mut values = Vec::new();
+        values.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
+        values.extend_from_slice(source);
+        Ok(values.into_boxed_slice())
     }
     /// Closed real grouped producer: validate its own bulk readback before
     /// splitting actual columns into the original selected Down owners.
@@ -174,47 +176,60 @@ impl<'ctx> DownScope<'ctx> {
         cancelled: &mut F,
     ) -> Result<Vec<RetainedDown<'ctx>>> {
         self.check()?;
-        if !(1..=64).contains(&selections.len())
-            || selections.iter().any(|s| !matches!(s, DownSelection::Routed(slot) if *slot < K))
-        {
-            return Err(Error::InvalidExpert);
-        }
+        check_grouped_selections(selections)?;
         let mut grouped = self.allocate(selections.len() * N * 4)?;
-        let result = (|| {
-            project(grouped.buffer_mut()?, cancelled)?;
-            let values = download_f32(grouped.buffer()?, selections.len() * N)?;
-            let mut outputs = Vec::new();
-            outputs.try_reserve_exact(selections.len()).map_err(|_| Error::InputAllocation)?;
-            for (index, selection) in selections.iter().copied().enumerate() {
-                if cancelled() {
-                    return Err(Error::Unsupported(super::super::Stage::Executor));
-                }
-                let mut output = self.allocate(N * 4)?;
-                let copy = self
-                    .context
-                    .copy_routed_down_column(grouped.buffer()?, selections.len(), index, output.buffer_mut()?)
-                    .map_err(driver_error);
-                self.record(&copy);
-                if let Err(primary) = copy {
-                    let _ = output.close();
-                    return Err(primary);
-                }
-                let mut actual = Vec::new();
-                actual.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
-                actual.extend_from_slice(&values[index * N..(index + 1) * N]);
-                outputs.push(RetainedDown {
-                    output,
-                    values: actual.into_boxed_slice(),
-                    epoch: Rc::clone(&self.epoch),
-                    context: self.context,
-                    selection,
-                });
-            }
-            Ok(outputs)
-        })();
+        let result = self.split_grouped_columns(&mut grouped, selections, project, cancelled);
         self.record(&result);
         let cleanup = grouped.close();
         result.and_then(|values| cleanup.map(|()| values))
+    }
+    fn split_grouped_columns<F: FnMut() -> bool>(
+        &self,
+        grouped: &mut TransportBuffer<'ctx>,
+        selections: &[DownSelection],
+        project: impl FnOnce(&mut DeviceBuffer<'ctx>, &mut F) -> Result<()>,
+        cancelled: &mut F,
+    ) -> Result<Vec<RetainedDown<'ctx>>> {
+        project(grouped.buffer_mut()?, cancelled)?;
+        let values = download_f32(grouped.buffer()?, selections.len() * N)?;
+        let mut outputs = Vec::new();
+        outputs.try_reserve_exact(selections.len()).map_err(|_| Error::InputAllocation)?;
+        for (index, selection) in selections.iter().copied().enumerate() {
+            if cancelled() {
+                return Err(Error::Unsupported(super::super::Stage::Executor));
+            }
+            outputs.push(self.split_column(grouped, &values, selections.len(), index, selection)?);
+        }
+        Ok(outputs)
+    }
+    fn split_column(
+        &self,
+        grouped: &TransportBuffer<'ctx>,
+        values: &[f32],
+        columns: usize,
+        index: usize,
+        selection: DownSelection,
+    ) -> Result<RetainedDown<'ctx>> {
+        let mut output = self.allocate(N * 4)?;
+        let copy = self
+            .context
+            .copy_routed_down_column(grouped.buffer()?, columns, index, output.buffer_mut()?)
+            .map_err(driver_error);
+        self.record(&copy);
+        if let Err(primary) = copy {
+            let _ = output.close();
+            return Err(primary);
+        }
+        let mut actual = Vec::new();
+        actual.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
+        actual.extend_from_slice(&values[index * N..(index + 1) * N]);
+        Ok(RetainedDown {
+            output,
+            values: actual.into_boxed_slice(),
+            epoch: Rc::clone(&self.epoch),
+            context: self.context,
+            selection,
+        })
     }
     /// Same completed native producer/full finite readback, retaining its one
     /// genuine grouped allocation through a private packet-copy callback.
@@ -226,24 +241,28 @@ impl<'ctx> DownScope<'ctx> {
         cancelled: &mut F,
     ) -> Result<()> {
         self.check()?;
-        if !(1..=64).contains(&selections.len())
-            || selections.iter().any(|s| !matches!(s, DownSelection::Routed(slot) if *slot < K))
-        {
-            return Err(Error::InvalidExpert);
-        }
+        check_grouped_selections(selections)?;
         let mut grouped = self.allocate(selections.len() * N * 4)?;
-        let result = (|| {
-            project(grouped.buffer_mut()?, cancelled)?;
-            // Complete original Down finite boundary precedes packet mutation.
-            self.finite_stage(grouped.buffer()?, RoutedFiniteStage::Down, selections.len())?;
-            if cancelled() {
-                return Err(Error::Unsupported(super::super::Stage::Executor));
-            }
-            copy(grouped.buffer()?, cancelled)
-        })();
+        let result = self.copy_grouped_direct(&mut grouped, selections.len(), project, copy, cancelled);
         self.record(&result);
         let cleanup = grouped.close();
         result.and(cleanup)
+    }
+    fn copy_grouped_direct<F: FnMut() -> bool>(
+        &self,
+        grouped: &mut TransportBuffer<'ctx>,
+        columns: usize,
+        project: impl FnOnce(&mut DeviceBuffer<'ctx>, &mut F) -> Result<()>,
+        copy: impl FnOnce(&DeviceBuffer<'ctx>, &mut F) -> Result<()>,
+        cancelled: &mut F,
+    ) -> Result<()> {
+        project(grouped.buffer_mut()?, cancelled)?;
+        // Complete original Down finite boundary precedes packet mutation.
+        self.finite_stage(grouped.buffer()?, RoutedFiniteStage::Down, columns)?;
+        if cancelled() {
+            return Err(Error::Unsupported(super::super::Stage::Executor));
+        }
+        copy(grouped.buffer()?, cancelled)
     }
     pub(in super::super) fn shared_scalar(
         &self,
@@ -270,4 +289,28 @@ impl<'ctx> DownScope<'ctx> {
         }
         Ok(RetainedScalar { output, epoch: Rc::clone(&self.epoch), context: self.context })
     }
+}
+
+fn check_grouped_selections(selections: &[DownSelection]) -> Result<()> {
+    if !(1..=64).contains(&selections.len())
+        || selections.iter().any(|s| !matches!(s, DownSelection::Routed(slot) if *slot < K))
+    {
+        return Err(Error::InvalidExpert);
+    }
+    Ok(())
+}
+
+fn completed_row_source<'a>(
+    binding: &crate::model_binding::qwen4exp_input::ModelBinding,
+    keys: &[crate::model_binding::qwen4exp_input::MoeWeightDescriptor; 3],
+    selection: DownSelection,
+    completed: &'a super::super::super::cpu_expert_miss::CpuMissRows,
+    row: usize,
+) -> Result<&'a [f32]> {
+    if !matches!(selection, DownSelection::Routed(slot) if slot < K) || !completed.matches(binding, keys) {
+        return Err(Error::IdentityMismatch);
+    }
+    let start = row.checked_mul(N).ok_or(Error::Overflow)?;
+    let end = start.checked_add(N).ok_or(Error::Overflow)?;
+    completed.values().get(start..end).ok_or(Error::IdentityMismatch)
 }
