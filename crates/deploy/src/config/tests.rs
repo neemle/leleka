@@ -173,6 +173,13 @@ fn generated_configs_are_consistent() {
     );
     assert_eq!(strata["runtime"]["max_context"], 262144);
     assert_eq!(strata["runtime"]["max_output_tokens"], 32768);
+    check_output_ceiling_below_a_small_context();
+    // No secret is ever part of a generated config.
+    let text = to_file_text(&strata) + &to_file_text(&daemon) + &to_file_text(&config);
+    assert!(!text.to_ascii_lowercase().contains("secret"));
+}
+
+fn check_output_ceiling_below_a_small_context() {
     // A context of 8K needs a ceiling below it, or `strata-next check-config` refuses the file (the laptop profile used to have one).
     let mut small = config_of("rtx3080-16g");
     small.profile.context_tokens = 8192;
@@ -181,9 +188,6 @@ fn generated_configs_are_consistent() {
         config_of("rtx3080-16g").strata_json()["runtime"]["max_output_tokens"],
         32768
     );
-    // No secret is ever part of a generated config.
-    let text = to_file_text(&strata) + &to_file_text(&daemon) + &to_file_text(&config);
-    assert!(!text.to_ascii_lowercase().contains("secret"));
 }
 
 #[test]

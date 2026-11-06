@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn laptop_under_default_wsl_memory_gets_wslconfig_advice() {
-    let profile = Profile::builtin("rtx3080-16g").unwrap();
+fn wsl_laptop_with_12_gib() -> Facts {
     let mut facts = server_facts();
     facts.wsl = true;
     facts.gpus[0] = Gpu {
@@ -20,6 +18,13 @@ fn laptop_under_default_wsl_memory_gets_wslconfig_advice() {
         available: 9 * GIB,
         swap_total: 0,
     };
+    facts
+}
+
+#[test]
+fn laptop_under_default_wsl_memory_gets_wslconfig_advice() {
+    let profile = Profile::builtin("rtx3080-16g").unwrap();
+    let mut facts = wsl_laptop_with_12_gib();
     let mut n = needs();
     n.binary_has_sm86 = Some(true);
     let report = evaluate(&facts, &profile, &n);

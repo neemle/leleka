@@ -56,38 +56,27 @@ fn check_fallback_drops_the_sparse_switch(sparse: &Profile, gpu: &crate::facts::
 fn a_resident_sealed_archive_is_not_charged_to_the_footprint_twice() {
     // the server with the 51.5 GiB memfd already resident: 121 GiB total, 66 GiB available (what the supervisor sees before the engine starts)
     let resident = host(32, 121, 66);
-    let charged_twice = compute(
-        &resident,
-        Some(&gpu(32607, 32100)),
-        &server(),
-        Preset::Dedicated,
-    );
+    let charged_twice = server_plan(&resident, Preset::Dedicated);
     assert!(
         charged_twice.mapped_resident_gib.is_some(),
         "without the correction the pinned form looks impossible"
     );
-    let corrected = compute(
-        &with_resident_archive(&resident),
-        Some(&gpu(32607, 32100)),
-        &server(),
-        Preset::Dedicated,
-    );
+    let corrected = server_plan(&with_resident_archive(&resident), Preset::Dedicated);
     assert_eq!(
         corrected.mapped_resident_gib, None,
         "the archive is already paid for: the engine's 54 GiB fit next to the 4 GiB target and the 2 GiB reserve"
     );
     assert!(corrected.ram_expected_free_after_bytes.is_some());
+    check_a_host_lacking_the_engine_memory_is_mapped_and_the_credit_saturates();
+}
+
+fn check_a_host_lacking_the_engine_memory_is_mapped_and_the_credit_saturates() {
     // a host that really lacks the engine's own memory is still sent to the mapped form
     let tiny = host(32, 121, 2);
     assert!(
-        compute(
-            &with_resident_archive(&tiny),
-            Some(&gpu(32607, 32100)),
-            &server(),
-            Preset::Dedicated
-        )
-        .mapped_resident_gib
-        .is_some()
+        server_plan(&with_resident_archive(&tiny), Preset::Dedicated)
+            .mapped_resident_gib
+            .is_some()
     );
     // saturating, not wrapping
     assert!(
@@ -116,18 +105,17 @@ fn the_file_form_of_the_server_profile_is_charged_the_engine_only_not_the_archiv
     assert_eq!(plan.ram_expected_free_after_bytes, Some(46 * GIB));
     // the same host is already too small for the memfd profile once it has to create the archive copy
     assert!(
-        compute(
-            &host(32, 121, 100),
-            Some(&gpu(32607, 32100)),
-            &server(),
-            Preset::Dedicated
-        )
-        .mapped_resident_gib
-        .is_some()
+        server_plan(&host(32, 121, 100), Preset::Dedicated)
+            .mapped_resident_gib
+            .is_some()
     );
+    check_a_host_that_cannot_hold_the_bank_is_mapped(&file);
+}
+
+fn check_a_host_that_cannot_hold_the_bank_is_mapped(file: &Profile) {
     // a host that cannot hold the bank is sent to the mapped form, and the warning does not claim the archive moves
     let small = host(32, 64, 50);
-    let plan = compute(&small, Some(&gpu(32607, 32100)), &file, Preset::Dedicated);
+    let plan = compute(&small, Some(&gpu(32607, 32100)), file, Preset::Dedicated);
     assert!(plan.mapped_resident_gib.is_some());
     assert!(
         plan.warnings[0].contains("the experts are served from disk")

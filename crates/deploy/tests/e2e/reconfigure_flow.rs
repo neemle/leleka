@@ -14,6 +14,16 @@ use std::{
 
 const GIB: u64 = 1 << 30;
 
+fn assert_done(fixture: &Fixture, outcome: &Outcome) {
+    assert_eq!(
+        outcome.state,
+        State::Done,
+        "{}\n{}",
+        outcome.message,
+        fixture.logs()
+    );
+}
+
 #[test]
 fn a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive() {
     let service = start("reconf-budget");
@@ -61,13 +71,7 @@ fn persist_writes_the_files_and_a_crash_restart_keeps_the_new_numbers() {
         ),
         Duration::from_secs(120),
     );
-    assert_eq!(
-        outcome.state,
-        State::Done,
-        "{}\n{}",
-        outcome.message,
-        fixture.logs()
-    );
+    assert_done(fixture, &outcome);
     assert!(outcome.persisted, "{}", outcome.message);
     let config =
         leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
@@ -78,12 +82,18 @@ fn persist_writes_the_files_and_a_crash_restart_keeps_the_new_numbers() {
     service.stop();
 }
 
-#[test]
-fn settings_alone_are_recorded_and_persisted_without_a_restart() {
-    let service = start("reconf-record");
-    let fixture = &service.fixture;
-    let engine = service.first["engine_pid"].as_u64().unwrap();
-    let outcome = ask(
+fn check_the_settings_are_in_the_persisted_config(fixture: &Fixture) {
+    let config =
+        leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
+    assert_eq!(
+        config.profile.memory.prefix_cache_tail.as_deref(),
+        Some("prompt")
+    );
+    assert_eq!(config.profile.spec_min_p, Some(0.25));
+}
+
+fn ask_to_record_settings(fixture: &Fixture) -> Outcome {
+    ask(
         fixture,
         &request(
             "record",
@@ -93,20 +103,22 @@ fn settings_alone_are_recorded_and_persisted_without_a_restart() {
             true,
         ),
         Duration::from_secs(30),
-    );
+    )
+}
+
+#[test]
+fn settings_alone_are_recorded_and_persisted_without_a_restart() {
+    let service = start("reconf-record");
+    let fixture = &service.fixture;
+    let engine = service.first["engine_pid"].as_u64().unwrap();
+    let outcome = ask_to_record_settings(fixture);
     assert_eq!(
         (outcome.state, outcome.persisted),
         (State::Done, true),
         "{}",
         outcome.message
     );
-    let config =
-        leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
-    assert_eq!(
-        config.profile.memory.prefix_cache_tail.as_deref(),
-        Some("prompt")
-    );
-    assert_eq!(config.profile.spec_min_p, Some(0.25));
+    check_the_settings_are_in_the_persisted_config(fixture);
     assert_eq!(
         fixture.status().unwrap()["engine_pid"].as_u64().unwrap(),
         engine,
@@ -122,6 +134,12 @@ fn what_the_planner_refuses_changes_nothing_and_a_failing_new_engine_restores_th
     let service = start("reconf-refuse");
     let fixture = &service.fixture;
     let engine = service.first["engine_pid"].as_u64().unwrap();
+    check_refused_requests_leave_the_engine_alone(fixture, engine);
+    check_failed_new_engine_restores_the_old_one(&service, engine);
+    service.stop();
+}
+
+fn check_refused_requests_leave_the_engine_alone(fixture: &Fixture, engine: u64) {
     // refused before the engine is touched
     let bad = ask(
         fixture,
@@ -146,28 +164,27 @@ fn what_the_planner_refuses_changes_nothing_and_a_failing_new_engine_restores_th
         "the engine was not stopped"
     );
     assert!(pid_alive(engine));
-    check_failed_new_engine_restores_the_old_one(&service, engine);
-    service.stop();
+}
+
+fn run_reconfigure(dirs: &leleka_deploy::layout::Dirs, args: &[&str]) -> std::process::Output {
+    Process::new(LELEKA)
+        .arg("reconfigure")
+        .args(args)
+        .arg("--state-dir")
+        .arg(&dirs.state)
+        .arg("--assets")
+        .arg(&dirs.assets)
+        .arg("--prefix")
+        .arg(&dirs.prefix)
+        .output()
+        .unwrap()
 }
 
 #[test]
 fn the_cli_asks_the_supervisor_and_prints_the_answer() {
     let service = start("reconf-cli");
     let dirs = service.fixture.dirs.clone();
-    let run = |args: &[&str]| {
-        Process::new(LELEKA)
-            .arg("reconfigure")
-            .args(args)
-            .arg("--state-dir")
-            .arg(&dirs.state)
-            .arg("--assets")
-            .arg(&dirs.assets)
-            .arg("--prefix")
-            .arg(&dirs.prefix)
-            .output()
-            .unwrap()
-    };
-    let output = run(&["--gpu-budget-gib", "5", "--persist"]);
+    let output = run_reconfigure(&dirs, &["--gpu-budget-gib", "5", "--persist"]);
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -181,17 +198,25 @@ fn the_cli_asks_the_supervisor_and_prints_the_answer() {
     );
     let config = leleka_deploy::config::RunConfig::read(&dirs.paths().run_config()).unwrap();
     assert_eq!(config.profile.gpu_budget_bytes, 5 * GIB);
+    check_a_refusal_is_a_nonzero_exit_with_the_reason(&dirs);
+    service.stop();
+    check_without_a_supervisor_the_restart_path_says_what_to_do(&dirs);
+}
+
+fn check_a_refusal_is_a_nonzero_exit_with_the_reason(dirs: &leleka_deploy::layout::Dirs) {
     // a refusal is a non-zero exit with the reason
-    let refused = run(&["--gpu-budget-gib", "6", "--cpu-workers", "70"]);
+    let refused = run_reconfigure(dirs, &["--gpu-budget-gib", "6", "--cpu-workers", "70"]);
     assert!(!refused.status.success());
     let text = String::from_utf8_lossy(&refused.stderr);
     assert!(
         text.contains("cpu_workers") || text.contains("1..=64") || text.contains("cpu-workers"),
         "{text}"
     );
-    service.stop();
+}
+
+fn check_without_a_supervisor_the_restart_path_says_what_to_do(dirs: &leleka_deploy::layout::Dirs) {
     // without a supervisor the restart path says what to do instead of hanging
-    let stopped = run(&["--preset", "workstation"]);
+    let stopped = run_reconfigure(dirs, &["--preset", "workstation"]);
     assert!(!stopped.status.success());
     assert!(
         String::from_utf8_lossy(&stopped.stderr).contains("no supervisor runs"),

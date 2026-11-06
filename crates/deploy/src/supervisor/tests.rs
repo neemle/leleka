@@ -38,6 +38,10 @@ fn operation_records_are_parsed_from_the_cli_output() {
         Some(3)
     );
     assert_eq!(parse_operation_state("Error: x"), None);
+    check_the_tail_of_a_log();
+}
+
+fn check_the_tail_of_a_log() {
     let dir = std::env::temp_dir().join(format!("leleka-tail-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

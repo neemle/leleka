@@ -215,6 +215,10 @@ fn since_takes_durations_and_times() {
         parse_utc_ms("2026-11-02T08:00:00Z").unwrap()
     );
     assert!(parse_since("yesterday", now).is_err());
+    check_filter_refusals(now);
+}
+
+fn check_filter_refusals(now: u64) {
     assert!(
         filter_from(
             &LogsArgs {
@@ -290,9 +294,7 @@ fn the_report_holds_no_secret_no_text_and_no_home_directory() {
     assert!(text.len() < 8 * 1024, "{} bytes", text.len());
 }
 
-#[test]
-fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
-    let dir = scratch("report");
+fn report_options_with_one_request(dir: &Path) -> crate::cli::UpOptions {
     let state = dir.join("state");
     std::fs::create_dir_all(state.join("logs")).unwrap();
     std::fs::write(
@@ -305,10 +307,16 @@ fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
     .unwrap();
     let dirs = crate::layout::Dirs {
         prefix: dir.join("prefix"),
-        state: state.clone(),
+        state,
         assets: dir.join("assets"),
     };
-    let opts = crate::cli::tests_options(dirs);
+    crate::cli::tests_options(dirs)
+}
+
+#[test]
+fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
+    let dir = scratch("report");
+    let opts = report_options_with_one_request(&dir);
     let out = dir.join("out.json");
     let without_opt_in = ReportArgs {
         out: Some(out.display().to_string()),
@@ -329,10 +337,7 @@ fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn the_status_line_summarises_the_last_quarter_hour() {
-    let dir = scratch("statusline");
-    let now = now_ms();
+fn write_three_recent_requests(dir: &Path, now: u64) {
     let line = |i: u64, fin: &str| {
         api_line(
             &format!("req-{i}"),
@@ -352,6 +357,13 @@ fn the_status_line_summarises_the_last_quarter_hour() {
         ),
     )
     .unwrap();
+}
+
+#[test]
+fn the_status_line_summarises_the_last_quarter_hour() {
+    let dir = scratch("statusline");
+    let now = now_ms();
+    write_three_recent_requests(&dir, now);
     let text = recent_requests_line(&dir, now).unwrap();
     assert!(
         text.contains("3 in the last 15 min (1 failed)")

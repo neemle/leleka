@@ -50,6 +50,10 @@ fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
         matches!(&local, StepState::Todo(why) if why.contains("/mnt/usb/expert-profile.bin")),
         "{local:?}"
     );
+    check_a_wrong_digest_is_blocked_or_replaced_and_the_opt_out_skips();
+}
+
+fn check_a_wrong_digest_is_blocked_or_replaced_and_the_opt_out_skips() {
     // a file with another digest is never used silently: blocked, or replaced (moved aside) on request
     let wrong = expert_step(&[], ExpertProfileState::WrongDigest);
     assert!(
@@ -128,8 +132,12 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
         with_tier.needs.expert_profile,
         Some(ExpertProfileState::Absent)
     );
+    check_the_opt_out_is_recorded(&gathered(&["--no-expert-tier"]));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn check_the_opt_out_is_recorded(without: &Context) {
     // The opt-out leaves the switches out and is recorded, so `status` can say "explicit opt-out".
-    let without = gathered(&["--no-expert-tier"]);
     let config = without.config.as_ref().unwrap();
     assert!(
         !config.expert_tier
@@ -141,7 +149,6 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
         without.needs.expert_profile,
         Some(ExpertProfileState::OptedOut)
     );
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

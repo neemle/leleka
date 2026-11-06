@@ -30,31 +30,39 @@ fn instructions(text: &str) -> Vec<String> {
     out
 }
 
+/// The instructions that start with `prefix`.
+fn find(lines: &[String], prefix: &str) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| l.starts_with(prefix))
+        .cloned()
+        .collect()
+}
+
 #[test]
 fn the_oci_recipe_is_non_root_checked_and_model_free() {
     let text = read("deploy/Containerfile.rust-runtime");
     let lines = instructions(&text);
-    let find = |prefix: &str| {
-        lines
-            .iter()
-            .filter(|l| l.starts_with(prefix))
-            .cloned()
-            .collect::<Vec<_>>()
-    };
     // Non-root, and the last USER wins.
     assert_eq!(
-        find("USER ").last().map(String::as_str),
+        find(&lines, "USER ").last().map(String::as_str),
         Some("USER 10001:10001")
     );
     // A health check that does not need a GPU probe.
-    let health = find("HEALTHCHECK").join(" ");
+    let health = find(&lines, "HEALTHCHECK").join(" ");
     assert!(
         health.contains("/opt/leleka/bin/leleka") && health.contains("status"),
         "{health}"
     );
+    check_the_model_volume_is_external_and_never_copied(&lines);
+    check_only_binaries_libraries_and_manifests_are_copied(&text, &lines);
+    check_no_secret_environment_and_the_entrypoint(&lines);
+}
+
+fn check_the_model_volume_is_external_and_never_copied(lines: &[String]) {
     // The model volume is external: declared, never copied.
-    assert!(find("VOLUME").join(" ").contains("/models"));
-    for copy in find("COPY").iter().chain(find("ADD").iter()) {
+    assert!(find(lines, "VOLUME").join(" ").contains("/models"));
+    for copy in find(lines, "COPY").iter().chain(find(lines, "ADD").iter()) {
         let lower = copy.to_ascii_lowercase();
         for forbidden in [
             ".gguf",
@@ -71,19 +79,25 @@ fn the_oci_recipe_is_non_root_checked_and_model_free() {
             );
         }
     }
+}
+
+fn check_only_binaries_libraries_and_manifests_are_copied(text: &str, lines: &[String]) {
     // Only the binaries, the cuBLAS libraries and the manifests are copied in.
-    let copies: Vec<String> = find("COPY");
+    let copies: Vec<String> = find(lines, "COPY");
     assert!(copies.iter().any(|c| c.contains("bin/ /opt/leleka/bin/")));
     assert!(copies.iter().any(|c| c.contains("--from=cublas")));
     // The cuBLAS download is checksum-pinned.
     assert!(
-        find("ADD")
+        find(lines, "ADD")
             .iter()
             .any(|a| a.contains("--checksum=sha256:${CUBLAS_SHA256}"))
     );
     assert!(text.contains("546addc4a9d82b8f23aa9ba9274b6bc0429a63008a31c759884ac24880796057"));
+}
+
+fn check_no_secret_environment_and_the_entrypoint(lines: &[String]) {
     // No secret-looking environment, no ssh keys, no package-manager network step in the runtime stage.
-    for env in find("ENV") {
+    for env in find(lines, "ENV") {
         assert!(
             !env.to_ascii_uppercase().contains("TOKEN")
                 && !env.to_ascii_uppercase().contains("KEY="),
@@ -91,10 +105,10 @@ fn the_oci_recipe_is_non_root_checked_and_model_free() {
         );
     }
     assert_eq!(
-        find("ENTRYPOINT"),
+        find(lines, "ENTRYPOINT"),
         vec![r#"ENTRYPOINT ["/opt/leleka/bin/leleka"]"#.to_string()]
     );
-    assert!(find("CMD").join(" ").contains("--foreground"));
+    assert!(find(lines, "CMD").join(" ").contains("--foreground"));
 }
 
 #[test]
@@ -116,7 +130,9 @@ fn the_cublas_pin_matches_the_tool_and_the_documentation() {
 #[test]
 fn the_pinned_archive_digest_of_the_stamps_is_the_one_the_engine_pins() {
     // the pin is spelled out in the pinned-profile test module, which sits in a child file of qwen4exp_kar_ple.rs
-    let engine = read("crates/engine-qwen35-cuda/src/model_binding/qwen4exp_kar_ple/pinned_profile_tests.rs");
+    let engine = read(
+        "crates/engine-qwen35-cuda/src/model_binding/qwen4exp_kar_ple/pinned_profile_tests.rs",
+    );
     assert!(
         engine.contains(leleka_deploy::profile::ARCHIVE_SHA256_HEX),
         "the archive digest the supervisor stamps differs from the engine's pin"

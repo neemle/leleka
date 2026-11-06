@@ -70,9 +70,14 @@ fn the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors()
         "the workstation floors are not lowered to the dedicated Windows values"
     );
     assert_eq!(plan.mapped_working_set_gib, Some(8));
+    check_the_applied_floors_and_working_set(&plan);
+    check_dedicated_preset_is_unchanged(&windows);
+}
+
+fn check_the_applied_floors_and_working_set(plan: &ResourcePlan) {
     let mut profile = laptop();
     let mut env = BTreeMap::new();
-    apply(&plan, &mut profile, &mut env, false);
+    apply(plan, &mut profile, &mut env, false);
     assert_eq!(
         profile.memory.soft_floor_mib,
         Some(8 * 1024),
@@ -83,7 +88,6 @@ fn the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors()
         env.get(MAPPED_WORKING_SET_ENV).map(String::as_str),
         Some("8")
     );
-    check_dedicated_preset_is_unchanged(&windows);
 }
 
 fn check_dedicated_preset_is_unchanged(windows: &Facts) {

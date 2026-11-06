@@ -210,13 +210,18 @@ mod tests {
             }
         }
         assert!(total > 50_000);
+        check_generations_hold_whole_lines_in_order(&p, policy);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    fn check_generations_hold_whole_lines_in_order(p: &Path, policy: Policy) {
         // Generations exist, are bounded, hold whole lines, and the newest generation ends before the live file starts.
-        let first = std::fs::read_to_string(generation(&p, 1)).unwrap();
+        let first = std::fs::read_to_string(generation(p, 1)).unwrap();
         assert!(first.len() as u64 <= policy.limit);
         assert!(first.lines().all(|l| l.starts_with("line ")), "{first:?}");
-        assert!(generation(&p, 2).exists());
-        assert!(!generation(&p, 3).exists());
-        let live = std::fs::read_to_string(&p).unwrap();
+        assert!(generation(p, 2).exists());
+        assert!(!generation(p, 3).exists());
+        let live = std::fs::read_to_string(p).unwrap();
         let last_of_first: u32 = first.lines().last().unwrap()[5..10].parse().unwrap();
         if let Some(first_live) = live.lines().next() {
             let n: u32 = first_live[5..10].parse().unwrap();
@@ -224,7 +229,6 @@ mod tests {
         }
         // The very last line is in the live file or the newest generation.
         assert!(live.contains("line 01999") || first.contains("line 01999"));
-        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

@@ -160,21 +160,46 @@ fn the_prefix_cache_can_be_switched_off_and_a_member_alone_turns_it_on() {
     );
 }
 
+/// The refusal `plan` gives for a request on the server configuration, the archive being resident.
+fn refused(request: Request, facts: &Facts) -> String {
+    plan(&server_config(), &request, facts, true).unwrap_err()
+}
+
 #[test]
 fn unsafe_values_are_refused_by_the_planner() {
-    let config = server_config();
-    let refused = |request: Request, facts: &Facts, resident: bool| {
-        plan(&config, &request, facts, resident).unwrap_err()
-    };
+    check_budgets_beyond_the_card_or_the_range_are_refused();
+    check_a_busy_card_is_refused_only_once_the_engine_is_stopped();
+    check_the_workstation_preset_never_shrinks_silently();
+    // a bad runtime setting riding along refuses the whole request
+    assert!(
+        refused(
+            request(Some(24), None, json!({"cpu_workers": 99})),
+            &big_host()
+        )
+        .contains("cpu_workers")
+    );
+    // a host too small to keep the sealed archive and the preset's free memory: refused rather than switched to the file form
+    let small = host(32, 64, 10, vec![gpu(32607, 32100)]);
+    let error = refused(request(None, Some(Preset::Workstation), json!({})), &small);
+    assert!(
+        error.contains("file-backed form") || error.contains("leleka up"),
+        "{error}"
+    );
+}
+
+fn check_budgets_beyond_the_card_or_the_range_are_refused() {
     // more than the card has
-    let error = refused(request(Some(40), None, json!({})), &big_host(), true);
+    let error = refused(request(Some(40), None, json!({})), &big_host());
     assert!(error.contains("does not fit the 32607 MiB"), "{error}");
     // not a budget at all
-    assert!(refused(request(Some(0), None, json!({})), &big_host(), true).contains("1..1024"));
-    assert!(refused(request(Some(5000), None, json!({})), &big_host(), true).contains("1..1024"));
+    assert!(refused(request(Some(0), None, json!({})), &big_host()).contains("1..1024"));
+    assert!(refused(request(Some(5000), None, json!({})), &big_host()).contains("1..1024"));
+}
+
+fn check_a_busy_card_is_refused_only_once_the_engine_is_stopped() {
     // another process holds the card (checked once the engine is stopped)
     let busy = host(32, 121, 100, vec![gpu(32607, 9000)]);
-    let error = refused(request(Some(24), None, json!({})), &busy, true);
+    let error = refused(request(Some(24), None, json!({})), &busy);
     assert!(
         error.contains("9000 MiB free") && error.contains("needs"),
         "{error}"
@@ -182,46 +207,24 @@ fn unsafe_values_are_refused_by_the_planner() {
     // the optimistic view, used before the engine is stopped, does not charge the engine's own VRAM
     assert!(
         plan(
-            &config,
+            &server_config(),
             &request(Some(24), None, json!({})),
             &optimistic(&busy),
             true
         )
         .is_ok()
     );
+}
+
+fn check_the_workstation_preset_never_shrinks_silently() {
     // the workstation preset on a card that is mostly taken is a problem, not a silent shrink
     let taken = host(32, 121, 100, vec![gpu(32607, 12000)]);
-    let error = refused(
-        request(None, Some(Preset::Workstation), json!({})),
-        &taken,
-        true,
-    );
+    let error = refused(request(None, Some(Preset::Workstation), json!({})), &taken);
     assert!(error.contains("workstation preset"), "{error}");
     // an explicit budget the preset cannot give
     let error = refused(
         request(Some(30), Some(Preset::Workstation), json!({})),
         &big_host(),
-        true,
     );
     assert!(error.contains("asks for more"), "{error}");
-    // a bad runtime setting riding along refuses the whole request
-    assert!(
-        refused(
-            request(Some(24), None, json!({"cpu_workers": 99})),
-            &big_host(),
-            true
-        )
-        .contains("cpu_workers")
-    );
-    // a host too small to keep the sealed archive and the preset's free memory: refused rather than switched to the file form
-    let small = host(32, 64, 10, vec![gpu(32607, 32100)]);
-    let error = refused(
-        request(None, Some(Preset::Workstation), json!({})),
-        &small,
-        true,
-    );
-    assert!(
-        error.contains("file-backed form") || error.contains("leleka up"),
-        "{error}"
-    );
 }

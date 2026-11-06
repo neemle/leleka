@@ -9,6 +9,18 @@ fn logs_and_report_take_their_own_flags_and_the_locating_ones() {
     } else {
         "/var/lib/x"
     };
+    check_logs_filters(state);
+    assert!(
+        matches!(parse_as(false, &["logs", "-f", "--source", "api"]), Ok(Command::Logs(_, l)) if l.follow && l.source.as_deref() == Some("api"))
+    );
+    assert!(parse_as(false, &["logs", "--tail", "0"]).is_err());
+    assert!(parse_as(false, &["logs", "--tail", "x"]).is_err());
+    assert!(parse_as(false, &["logs", "-f", "--request", "abcdef"]).is_err());
+    assert!(parse_as(false, &["logs", "--bogus"]).is_err());
+    check_report_flags();
+}
+
+fn check_logs_filters(state: &str) {
     let Ok(Command::Logs(options, logs)) = parse_as(
         false,
         &[
@@ -36,14 +48,6 @@ fn logs_and_report_take_their_own_flags_and_the_locating_ones() {
         (Some(20), Some("15m"), Some("warn"), Some("0b1c2d3e"))
     );
     assert_eq!(options.dirs.state, PathBuf::from(state));
-    assert!(
-        matches!(parse_as(false, &["logs", "-f", "--source", "api"]), Ok(Command::Logs(_, l)) if l.follow && l.source.as_deref() == Some("api"))
-    );
-    assert!(parse_as(false, &["logs", "--tail", "0"]).is_err());
-    assert!(parse_as(false, &["logs", "--tail", "x"]).is_err());
-    assert!(parse_as(false, &["logs", "-f", "--request", "abcdef"]).is_err());
-    assert!(parse_as(false, &["logs", "--bogus"]).is_err());
-    check_report_flags();
 }
 
 fn check_report_flags() {
@@ -132,6 +136,11 @@ fn flags_accept_both_forms_and_reject_mistakes() {
     .unwrap() else {
         panic!()
     };
+    check_both_form_values(&options);
+    check_mistakes_are_rejected();
+}
+
+fn check_both_form_values(options: &UpOptions) {
     assert_eq!(options.dirs.assets, PathBuf::from("/data/l"));
     assert_eq!(
         (
@@ -144,7 +153,6 @@ fn flags_accept_both_forms_and_reject_mistakes() {
         (1, ModeChoice::Foreground, true, true, false)
     );
     assert_eq!(options.ports.api, "127.0.0.1:9000");
-    check_mistakes_are_rejected();
 }
 
 fn check_mistakes_are_rejected() {
@@ -255,6 +263,10 @@ fn other_commands() {
     assert_eq!((config, kar_fd), (PathBuf::from("/s/leleka.json"), Some(3)));
     assert!(parse_as(false, &["run"]).is_err());
     assert!(parse_as(false, &["frobnicate"]).is_err());
+    check_exec_and_seal_commands();
+}
+
+fn check_exec_and_seal_commands() {
     assert!(matches!(
         parse_as(false, &["exec-inherit", "--", "x"]).unwrap(),
         Command::ExecInherit(_)

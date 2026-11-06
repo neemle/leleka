@@ -227,6 +227,10 @@ mod tests {
             dog.observe(at(base, 110), &metrics(true, None)),
             Verdict::Healthy
         );
+        check_the_clock_restarts_after_recovery(base, &mut dog);
+    }
+
+    fn check_the_clock_restarts_after_recovery(base: Instant, dog: &mut Watchdog) {
         // After recovery the 120 s count starts again.
         assert!(matches!(
             dog.observe(at(base, 120), &metrics(false, None)),

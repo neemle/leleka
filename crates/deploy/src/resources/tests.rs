@@ -37,6 +37,11 @@ fn laptop() -> Profile {
     Profile::builtin("rtx3080-16g").unwrap()
 }
 
+/// The plan of the full-copy server profile on the 5090 with 32100 MiB free.
+fn server_plan(facts: &Facts, preset: Preset) -> ResourcePlan {
+    compute(facts, Some(&gpu(32607, 32100)), &server(), preset)
+}
+
 mod presets_and_workers;
 mod ram_fit;
 mod windows_presets;

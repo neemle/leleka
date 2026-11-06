@@ -29,13 +29,12 @@ fn the_prompt_chunk_follows_what_the_gpu_budget_can_lend() {
     assert_eq!(apply_with(15), (Some(6144), Some(6144)));
     assert_eq!(apply_with(12), (Some(3072), Some(3072)));
     assert_eq!(apply_with(10), (Some(2048), Some(2048)));
+    check_the_server_profile_keeps_its_8192();
+}
+
+fn check_the_server_profile_keeps_its_8192() {
     let mut server = server();
-    let plan = compute(
-        &host(32, 121, 100),
-        Some(&gpu(32607, 32100)),
-        &server,
-        Preset::Dedicated,
-    );
+    let plan = server_plan(&host(32, 121, 100), Preset::Dedicated);
     apply(&plan, &mut server, &mut BTreeMap::new(), false);
     assert_eq!(server.prefill_capacity, Some(8192));
 }
@@ -54,16 +53,14 @@ fn workers_never_exceed_the_physical_cores_but_the_hosts_where_those_are_known()
         Some(12),
         "physical cores unknown: unchanged"
     );
+    check_the_16_core_server_and_a_small_host();
+}
+
+fn check_the_16_core_server_and_a_small_host() {
     let mut server_host = host(32, 121, 100);
     server_host.cpu_physical_cores = 16;
     assert_eq!(
-        compute(
-            &server_host,
-            Some(&gpu(32607, 32100)),
-            &server(),
-            Preset::Dedicated
-        )
-        .cpu_workers,
+        server_plan(&server_host, Preset::Dedicated).cpu_workers,
         Some(15),
         "the 16-core server is unchanged"
     );

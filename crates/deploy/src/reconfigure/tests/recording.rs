@@ -4,14 +4,9 @@ use super::*;
 
 #[test]
 fn recording_settings_updates_the_profile_and_the_base_and_lets_an_explicit_worker_count_win() {
-    let mut config = plan(
-        &server_config(),
-        &request(None, Some(Preset::Workstation), json!({})),
-        &big_host(),
-        true,
-    )
-    .unwrap()
-    .config;
+    let mut config = plan_on_big_host(&server_config(), None, Some(Preset::Workstation))
+        .unwrap()
+        .config;
     assert_eq!(
         config.engine_env.get(CPU_WORKERS_ENV).map(String::as_str),
         Some("15")

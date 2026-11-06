@@ -169,9 +169,6 @@ fn expert_step_tag(steps: &[Step]) -> &str {
 
 #[tokio::test]
 async fn first_start_installs_the_embedded_expert_profile_without_a_network() {
-    use leleka_deploy::expert_profile::{
-        FileState, PINNED_BYTES, PINNED_SHA256, file_state, tier_report,
-    };
     let fixture = Fixture::new("embedded");
     let bin_src = fixture.root.join("release/bin");
     fixture.install_fake_binaries(&bin_src);
@@ -198,6 +195,17 @@ async fn first_start_installs_the_embedded_expert_profile_without_a_network() {
         "{step:?}"
     );
     leleka_deploy::steps::provision_expert_profile(&ctx).unwrap();
+    check_the_table_is_installed_and_the_replan_is_done(&fixture, &ctx, &opts);
+}
+
+fn check_the_table_is_installed_and_the_replan_is_done(
+    fixture: &Fixture,
+    ctx: &Context,
+    opts: &leleka_deploy::cli::UpOptions,
+) {
+    use leleka_deploy::expert_profile::{
+        FileState, PINNED_BYTES, PINNED_SHA256, file_state, tier_report,
+    };
     let table = fixture.dirs.assets.join("data/expert-profile.bin");
     assert_eq!(file_state(&table, PINNED_SHA256), FileState::Valid);
     assert_eq!(fs::metadata(&table).unwrap().len(), PINNED_BYTES);
@@ -209,7 +217,7 @@ async fn first_start_installs_the_embedded_expert_profile_without_a_network() {
         report.line()
     );
     // Re-planned: nothing left to do.
-    let steps = plan_steps(&healthy_context(&opts), &FsState::default());
+    let steps = plan_steps(&healthy_context(opts), &FsState::default());
     assert_eq!(
         steps
             .iter()

@@ -31,6 +31,10 @@ fn reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags()
     assert_eq!(value["prefix_cache_tail"], "reply");
     assert_eq!(value["prefix_cache_mib"], "20480");
     assert_eq!(value["spec_min_p"], 0.5);
+    check_reconfigure_refusals();
+}
+
+fn check_reconfigure_refusals() {
     assert!(
         parse_as(false, &["reconfigure"])
             .unwrap_err()

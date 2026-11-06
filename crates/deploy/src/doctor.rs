@@ -271,10 +271,14 @@ mod tests {
         );
         inputs.volume_missing.clear();
         assert_eq!(next_command(&inputs), None);
+        check_route_a_findings_never_block(&mut inputs);
+    }
+
+    fn check_route_a_findings_never_block(inputs: &mut Inputs) {
         // Route A findings are reported but never block the native route.
         inputs.wsl_found = false;
-        assert_eq!(next_command(&inputs), None);
-        let findings = advise(&inputs);
+        assert_eq!(next_command(inputs), None);
+        let findings = advise(inputs);
         assert_eq!(
             findings.last().unwrap().fix.as_deref(),
             Some("wsl --install -d Ubuntu")

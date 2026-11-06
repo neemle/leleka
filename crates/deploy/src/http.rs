@@ -175,11 +175,8 @@ mod tests {
         assert!(parse_response(b"SMTP/1.0 200\r\n\r\n").is_err());
     }
 
-    #[tokio::test]
-    async fn gets_json_from_a_local_listener_and_sends_the_bearer_header() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
+    fn serve_one_ready_response(listener: TcpListener) -> tokio::task::JoinHandle<String> {
+        tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut buffer = vec![0u8; 2048];
             let count = stream.read(&mut buffer).await.unwrap();
@@ -196,7 +193,14 @@ mod tests {
                 .await
                 .unwrap();
             request
-        });
+        })
+    }
+
+    #[tokio::test]
+    async fn gets_json_from_a_local_listener_and_sends_the_bearer_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = serve_one_ready_response(listener);
         let response = get(address, "/ready", Some("tok-123"), Duration::from_secs(5))
             .await
             .unwrap();

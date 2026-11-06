@@ -27,14 +27,22 @@ fn seal_is_exact_sealed_unlinked_and_cloexec() {
         calls.last(),
         Some(&(payload.len() as u64, payload.len() as u64))
     );
+    check_a_reopened_descriptor_keeps_the_checked_properties(&sealed, &path, payload.len());
+    std::fs::remove_file(path).unwrap();
+}
+
+fn check_a_reopened_descriptor_keeps_the_checked_properties(
+    sealed: &File,
+    path: &Path,
+    length: usize,
+) {
     // A descriptor reopened through /proc keeps the properties the engine checks.
-    let number = std::os::fd::AsRawFd::as_raw_fd(&sealed) as u32;
+    let number = std::os::fd::AsRawFd::as_raw_fd(sealed) as u32;
     let reopened = open_inherited(number).unwrap();
     let meta = reopened.metadata().unwrap();
-    assert!(meta.nlink() == 0 && meta.len() == payload.len() as u64);
-    assert!(seal_file(&path, Some(1), &mut |_, _| {}).is_err());
+    assert!(meta.nlink() == 0 && meta.len() == length as u64);
+    assert!(seal_file(path, Some(1), &mut |_, _| {}).is_err());
     assert!(open_inherited(1).is_err());
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -64,20 +72,28 @@ fn blocks_bytes(f: &File) -> u64 {
     f.metadata().unwrap().blocks() * 512
 }
 
+fn sparse_test_payload(size: usize) -> Vec<u8> {
+    (0..size)
+        .map(|n| (((n / 4096) as u8).wrapping_mul(31) ^ (n as u8)) | 1)
+        .collect()
+}
+
+fn sparse_test_extents() -> [Extent; 3] {
+    [
+        Extent::new(0, 8192),
+        Extent::new(COPY_CHUNK as u64 - 4096, 3 * 4096),
+        Extent::new(COPY_CHUNK as u64 * 2 + 4096 * 3, 4096 * 2 + 77),
+    ]
+}
+
 #[test]
 fn a_sparse_seal_copies_only_the_extents_keeps_every_offset_and_leaves_holes() {
     let path = std::env::temp_dir().join(format!("leleka-sparse-{}", std::process::id()));
     // Two full chunks and a bit, so extents span and split across the 32 MiB pieces.
     let size = COPY_CHUNK * 2 + 4096 * 5 + 77;
-    let payload: Vec<u8> = (0..size)
-        .map(|n| (((n / 4096) as u8).wrapping_mul(31) ^ (n as u8)) | 1)
-        .collect();
+    let payload = sparse_test_payload(size);
     std::fs::write(&path, &payload).unwrap();
-    let extents = [
-        Extent::new(0, 8192),
-        Extent::new(COPY_CHUNK as u64 - 4096, 3 * 4096),
-        Extent::new(COPY_CHUNK as u64 * 2 + 4096 * 3, 4096 * 2 + 77),
-    ];
+    let extents = sparse_test_extents();
     let want: u64 = extents.iter().map(|e| e.len).sum();
     let mut calls = Vec::new();
     let (mut sealed, identity) = seal_extents(&path, Some(size as u64), &extents, &mut |a, b| {
@@ -95,13 +111,20 @@ fn a_sparse_seal_copies_only_the_extents_keeps_every_offset_and_leaves_holes() {
     assert!(meta.nlink() == 0 && meta.len() == size as u64);
     assert!(fcntl_get_seals(&sealed).unwrap().contains(SEALS));
     assert!(sealed.write(b"x").is_err() && sealed.set_len(1).is_err());
+    check_only_the_extents_are_allocated_and_hold_the_source_bytes(&sealed, &extents, &payload);
+    std::fs::remove_file(path).unwrap();
+}
+
+fn check_only_the_extents_are_allocated_and_hold_the_source_bytes(
+    sealed: &File,
+    extents: &[Extent],
+    payload: &[u8],
+) {
+    let size = payload.len();
     // only the extents were allocated: pages of data, no page for any hole
     let pages = |e: &Extent| (e.end().div_ceil(4096) - e.offset / 4096) * 4096;
-    assert_eq!(
-        blocks_bytes(&sealed),
-        extents.iter().map(pages).sum::<u64>()
-    );
-    assert!(blocks_bytes(&sealed) < size as u64 / 4);
+    assert_eq!(blocks_bytes(sealed), extents.iter().map(pages).sum::<u64>());
+    assert!(blocks_bytes(sealed) < size as u64 / 4);
     // extents hold the source's bytes at the same offsets; holes read as zeros
     let mut copy = vec![0u8; size];
     sealed.read_exact_at(&mut copy, 0).unwrap();
@@ -116,11 +139,7 @@ fn a_sparse_seal_copies_only_the_extents_keeps_every_offset_and_leaves_holes() {
         );
     }
     // reading the holes did not allocate them either
-    assert_eq!(
-        blocks_bytes(&sealed),
-        extents.iter().map(pages).sum::<u64>()
-    );
-    std::fs::remove_file(path).unwrap();
+    assert_eq!(blocks_bytes(sealed), extents.iter().map(pages).sum::<u64>());
 }
 
 #[test]

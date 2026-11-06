@@ -63,6 +63,20 @@ fn big_host() -> Facts {
     host(32, 121, 100, vec![gpu(32607, 32100)])
 }
 
+/// `plan` on the big server host with the archive resident, for a budget and a preset and no other setting.
+fn plan_on_big_host(
+    config: &RunConfig,
+    budget: Option<u64>,
+    preset: Option<Preset>,
+) -> Result<Planned, String> {
+    plan(
+        config,
+        &request(budget, preset, json!({})),
+        &big_host(),
+        true,
+    )
+}
+
 mod planning;
 mod recording;
 mod settings_ranges;

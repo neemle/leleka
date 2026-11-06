@@ -51,15 +51,23 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
         stderr.contains("preflight (profile rtx5090-32g)"),
         "{stderr}"
     );
+    assert_no_directory_exists(&fixture, "--dry-run created");
+    check_json_is_one_document_with_the_steps(&fixture, &bin);
+}
+
+fn assert_no_directory_exists(fixture: &Fixture, what: &str) {
     for path in [
         &fixture.dirs.assets,
         &fixture.dirs.state,
         &fixture.dirs.prefix,
     ] {
-        assert!(!path.exists(), "--dry-run created {}", path.display());
+        assert!(!path.exists(), "{what} {}", path.display());
     }
+}
+
+fn check_json_is_one_document_with_the_steps(fixture: &Fixture, bin: &std::path::Path) {
     // --json is one parseable document with the steps.
-    let output = dry_run(&fixture, &bin, &["--json"]);
+    let output = dry_run(fixture, bin, &["--json"]);
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["profile"], "rtx5090-32g");
     assert!(
@@ -71,13 +79,9 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
     );
 }
 
-#[test]
-fn a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it() {
-    let fixture = Fixture::new("preflight-fail");
-    let bin = fixture.root.join("bin");
-    fixture.install_fake_binaries(&bin);
-    // The server profile on a 16 GB card (or on a host without a GPU) cannot pass the GPU memory check.
-    let output = Process::new(LELEKA)
+/// The server profile on a 16 GB card (or on a host without a GPU) cannot pass the GPU memory check.
+fn up_with_the_server_profile(fixture: &Fixture, bin: &std::path::Path) -> std::process::Output {
+    Process::new(LELEKA)
         .args([
             "up",
             "--profile",
@@ -92,9 +96,17 @@ fn a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it() {
         .arg("--prefix")
         .arg(&fixture.dirs.prefix)
         .arg("--bin-src")
-        .arg(&bin)
+        .arg(bin)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it() {
+    let fixture = Fixture::new("preflight-fail");
+    let bin = fixture.root.join("bin");
+    fixture.install_fake_binaries(&bin);
+    let output = up_with_the_server_profile(&fixture, &bin);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -102,17 +114,7 @@ fn a_failing_preflight_stops_before_any_change_and_says_how_to_fix_it() {
         "{stderr}"
     );
     assert!(stderr.contains("nothing was changed"), "{stderr}");
-    for path in [
-        &fixture.dirs.assets,
-        &fixture.dirs.state,
-        &fixture.dirs.prefix,
-    ] {
-        assert!(
-            !path.exists(),
-            "a failed preflight created {}",
-            path.display()
-        );
-    }
+    assert_no_directory_exists(&fixture, "a failed preflight created");
 }
 
 #[test]

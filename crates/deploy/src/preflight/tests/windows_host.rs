@@ -69,6 +69,14 @@ fn a_windows_laptop_is_judged_natively_with_dll_names_and_no_systemd_or_memfd() 
     assert_eq!(level_of(&report, "platform"), Level::Pass);
     assert_eq!(level_of(&report, "gpu"), Level::Pass);
     assert_eq!(level_of(&report, "memfd"), Level::Pass);
+    check_present_dlls_pass_and_the_server_profile_needs_memfd(&mut facts, &profile, &needs);
+}
+
+fn check_present_dlls_pass_and_the_server_profile_needs_memfd(
+    facts: &mut Facts,
+    profile: &Profile,
+    needs: &Needs,
+) {
     facts.libs.insert(
         "libcublas.so.12".into(),
         Some("C:/cuda/cublas64_12.dll".into()),
@@ -81,11 +89,11 @@ fn a_windows_laptop_is_judged_natively_with_dll_names_and_no_systemd_or_memfd() 
         "libcuda.so.1".into(),
         Some("C:/Windows/System32/nvcuda.dll".into()),
     );
-    let report = evaluate(&facts, &profile, &needs);
+    let report = evaluate(facts, profile, needs);
     assert!(!report.failed(), "{}", report.render());
     // The server profile holds the archive in a sealed memfd: refused with the reason.
     let server = Profile::builtin("rtx5090-32g").unwrap();
-    let report = evaluate(&facts, &server, &needs);
+    let report = evaluate(facts, &server, needs);
     assert_eq!(level_of(&report, "memfd"), Level::Fail);
     assert!(
         report

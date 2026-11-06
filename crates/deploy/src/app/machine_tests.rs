@@ -3,18 +3,34 @@
 use super::render_machine;
 use serde_json::json;
 
+fn operator_figures() -> serde_json::Value {
+    json!({
+        "phase": "decode",
+        "gpu": {
+            "util_pct": 91, "mem_util_pct": 40, "vram_used_mib": 30000, "vram_total_mib": 32607,
+            "power_w": 480.0, "sm_clock_mhz": 2900
+        },
+        "cpu": {"cores": 32, "process_busy_cores": 7.4, "system_busy_pct": 31.0},
+        "ram": {
+            "total_mib": 122880, "available_mib": 70000, "process_rss_mib": 55000,
+            "process_pinned_mib": 3000, "swap_used_mib": 0
+        },
+        "throughput": {
+            "prefill_tok_s_last": 5050.0, "prefill_tok_s_avg": 5010.0, "prefill_tok_s_lifetime": 5030.0,
+            "decode_tok_s_last": 131.0, "decode_tok_s_avg": 129.0, "decode_tok_s_lifetime": 128.5,
+            "decode_tok_s_live": 135.2
+        },
+        "cache": {
+            "hit_ratio": 0.87, "token_hit_ratio": 0.91, "last_reused_tokens": 175104,
+            "last_prompt_tokens": 179968
+        },
+        "context": {"live_tokens": 179968, "max_tokens": 262144, "used_pct": 68.65}
+    })
+}
+
 #[test]
 fn the_machine_view_names_every_figure_the_operator_asked_for() {
-    let text = render_machine(&json!({
-        "phase": "decode",
-        "gpu": {"util_pct": 91, "mem_util_pct": 40, "vram_used_mib": 30000, "vram_total_mib": 32607, "power_w": 480.0, "sm_clock_mhz": 2900},
-        "cpu": {"cores": 32, "process_busy_cores": 7.4, "system_busy_pct": 31.0},
-        "ram": {"total_mib": 122880, "available_mib": 70000, "process_rss_mib": 55000, "process_pinned_mib": 3000, "swap_used_mib": 0},
-        "throughput": {"prefill_tok_s_last": 5050.0, "prefill_tok_s_avg": 5010.0, "prefill_tok_s_lifetime": 5030.0,
-                       "decode_tok_s_last": 131.0, "decode_tok_s_avg": 129.0, "decode_tok_s_lifetime": 128.5, "decode_tok_s_live": 135.2},
-        "cache": {"hit_ratio": 0.87, "token_hit_ratio": 0.91, "last_reused_tokens": 175104, "last_prompt_tokens": 179968},
-        "context": {"live_tokens": 179968, "max_tokens": 262144, "used_pct": 68.65}
-    }));
+    let text = render_machine(&operator_figures());
     for needle in [
         "engine load (decode)",
         "91% busy",

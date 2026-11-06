@@ -66,7 +66,15 @@ fn the_embedded_table_is_installed_offline_before_any_download() {
         provision(&request, &mut never).unwrap(),
         Outcome::AlreadyPresent
     );
-    // an explicit file wins over the embedded table
+    check_explicit_file_wins_over_the_embedded_table(&dir, &request, &mut never);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn check_explicit_file_wins_over_the_embedded_table(
+    dir: &Path,
+    request: &Request,
+    never: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+) {
     let other = dir.join("other.bin");
     std::fs::write(&other, EMBEDDED).unwrap();
     let second = dir.join("second").join("p.bin");
@@ -74,13 +82,12 @@ fn the_embedded_table_is_installed_offline_before_any_download() {
         &Request {
             dest: &second,
             local: Some(&other),
-            ..request
+            ..*request
         },
-        &mut never,
+        never,
     )
     .unwrap();
     assert!(matches!(outcome, Outcome::Installed { origin, .. } if origin.ends_with("other.bin")));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -103,21 +110,27 @@ fn an_embedded_table_that_fails_its_digest_falls_back_to_the_download() {
             moved_aside: None
         }
     );
-    // ... and without a source the failure names the embedded table
-    let _ = std::fs::remove_file(&dest);
+    check_without_a_source_the_failure_names_the_embedded_table(&request, &mut fetch);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn check_without_a_source_the_failure_names_the_embedded_table(
+    request: &Request,
+    fetch: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+) {
+    let _ = std::fs::remove_file(request.dest);
     let error = provision(
         &Request {
             sources: &[],
-            ..request
+            ..*request
         },
-        &mut fetch,
+        fetch,
     )
     .unwrap_err();
     assert!(
         error.contains("embedded") && error.contains("is not the expected"),
         "{error}"
     );
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Live check of the pinned sources (needs network and curl): `cargo test -p leleka-deploy -- --ignored pinned_sources`.
