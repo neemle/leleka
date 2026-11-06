@@ -105,23 +105,23 @@ impl MtpInput {
         if cache.has_mtp_input_workspace() {
             return Self::compute_queued(binding, session, frame, streams, &embedding, cache);
         }
-        let en = norm(context, binding, MtpRole::EmbeddingNorm, &embedding, false, cache)?;
+        Self::compute_host(binding, session, frame, (streams, &embedding), (context, cache))
+    }
+    fn compute_host(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        frame: MtpFrame,
+        (streams, embedding): (&[f32], &[f32]),
+        (context, cache): (&Context<'_>, &MoeWeightCache<'_>),
+    ) -> Result<Self> {
+        let en = norm(context, binding, MtpRole::EmbeddingNorm, embedding, false, cache)?;
         let e2 = project(context, binding, MtpRole::FcEmbedding, &en, cache)?;
         let hn = norm(context, binding, MtpRole::HiddenNorm, streams, true, cache)?;
-        let mut h2 = reserve(10240)?;
-        for chunk in hn.as_chunks::<2560>().0 {
-            h2.extend_from_slice(&project(context, binding, MtpRole::FcHidden, chunk, cache)?);
-        }
-        let hidden = upload(context, &h2)?;
-        let emb = upload(context, &e2)?;
-        let mut out = allocate(context, 10240)?;
-        context.mtp_broadcast_f32(&hidden, &emb, &mut out).map_err(driver_error)?;
-        let result = download(&out, 10240)?;
-        release([hidden, emb, out])?;
+        let h2 = project_hidden_chunks(context, binding, &hn, cache)?;
+        let result = broadcast_streams(context, &h2, &e2)?;
         frame.validate(binding, session)?;
         Ok(Self { frame, streams: result })
-    }
-    // Each role is acquired at the original stage. Scratch is exclusively
+    } // Each role is acquired at the original stage. Scratch is exclusively
     // borrowed from a separate owner while actual dense weights stay immutable.
     pub(super) fn compute_queued(
         binding: &ModelBinding,
@@ -139,50 +139,116 @@ impl MtpInput {
         let owner = cache.mtp_input_workspace_owner(binding, context)?;
         owner.with_workspace(|workspace| {
             let mut prefix = workspace.begin(embedding, streams).map_err(driver_error)?;
-            let admitted: Result<()> = (|| {
-                prefix.embedding_norm(en_weights).map_err(driver_error)?;
-                let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, MtpRole::FcEmbedding)?;
-                queued_fc_shape(kind, rows, columns)?;
-                preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
-                prefix.embedding_projection(weights).map_err(driver_error)?;
-                let hn_gamma = f32_weights(binding, MtpRole::HiddenNorm, cache)?;
-                validate_values(streams, 10240)?;
-                validate_values(&hn_gamma, 10240)?;
-                let (_, _, _, hn_weights) = cache.mtp_matrix(binding, context, MtpRole::HiddenNorm)?;
-                prefix.hidden_norm(hn_weights).map_err(driver_error)?;
-                // The original host H assembly allocation remains at its role
-                // point; this queue changes only numerical transport storage.
-                let _h2 = reserve::<f32>(10240)?;
-                for _ in 0..4 {
-                    let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, MtpRole::FcHidden)?;
-                    queued_fc_shape(kind, rows, columns)?;
-                    preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
-                    prefix.hidden_projection(weights).map_err(driver_error)?;
-                }
-                Ok(())
-            })();
-            if let Err(primary) = admitted {
-                // A fully completed earlier numerical refusal retains its old
-                // priority over a later cache/source/shape admission refusal.
-                // CUDA uncertainty keeps conservative transport precedence.
-                return match prefix.drain_prefix().map_err(driver_error)? {
-                    Some(refusal) => Err(input_refusal(refusal)),
-                    None => Err(primary),
-                };
+            if let Err(primary) = admit_queued_prefix(&mut prefix, binding, context, cache, (streams, en_weights)) {
+                return refuse_queued(prefix, primary);
             }
-            let completion = prefix.finish().map_err(driver_error)?;
-            #[cfg(test)]
-            if let Some(stage) = completion.refusal_stage() {
-                eprintln!("PUBLIC MTP input queued numeric stage={stage}");
-            }
-            let result = completion.into_streams().map_err(input_refusal)?;
-            validate_values(&result, 10240)?;
-            frame.validate(binding, session)?;
-            cache.validate(binding, context)?;
-            #[cfg(test)]
-            cache.note_mtp_input_completed();
-            Ok(Self { frame, streams: result })
+            Self::complete_queued(prefix, (binding, session, context), cache, frame)
         })
+    }
+    fn complete_queued(
+        prefix: leleka_cuda_driver::MtpInputPrefix<'_, '_>,
+        (binding, session, context): (&ModelBinding, &QwenSession<'_>, &Context<'_>),
+        cache: &MoeWeightCache<'_>,
+        frame: MtpFrame,
+    ) -> Result<Self> {
+        let completion = prefix.finish().map_err(driver_error)?;
+        #[cfg(test)]
+        if let Some(stage) = completion.refusal_stage() {
+            eprintln!("PUBLIC MTP input queued numeric stage={stage}");
+        }
+        let result = completion.into_streams().map_err(input_refusal)?;
+        validate_values(&result, 10240)?;
+        frame.validate(binding, session)?;
+        cache.validate(binding, context)?;
+        #[cfg(test)]
+        cache.note_mtp_input_completed();
+        Ok(Self { frame, streams: result })
+    }
+}
+/// The original host H assembly: the hidden stream projected in four 2560-wide chunks.
+fn project_hidden_chunks(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    hn: &[f32],
+    cache: &MoeWeightCache<'_>,
+) -> Result<Vec<f32>> {
+    let mut h2 = reserve(10240)?;
+    for chunk in hn.as_chunks::<2560>().0 {
+        h2.extend_from_slice(&project(context, binding, MtpRole::FcHidden, chunk, cache)?);
+    }
+    Ok(h2)
+}
+fn broadcast_streams(context: &Context<'_>, h2: &[f32], e2: &[f32]) -> Result<Box<[f32]>> {
+    let hidden = upload(context, h2)?;
+    let emb = upload(context, e2)?;
+    let mut out = allocate(context, 10240)?;
+    context.mtp_broadcast_f32(&hidden, &emb, &mut out).map_err(driver_error)?;
+    let result = download(&out, 10240)?;
+    release([hidden, emb, out])?;
+    Ok(result)
+}
+fn queued_embedding<'lease, 'ctx: 'lease>(
+    prefix: &mut leleka_cuda_driver::MtpInputPrefix<'lease, 'ctx>,
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    cache: &'lease MoeWeightCache<'ctx>,
+    en_weights: &'lease DeviceBuffer<'ctx>,
+) -> Result<()> {
+    prefix.embedding_norm(en_weights).map_err(driver_error)?;
+    let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, MtpRole::FcEmbedding)?;
+    queued_fc_shape(kind, rows, columns)?;
+    preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
+    prefix.embedding_projection(weights).map_err(driver_error)
+}
+fn queued_hidden_norm<'lease, 'ctx: 'lease>(
+    prefix: &mut leleka_cuda_driver::MtpInputPrefix<'lease, 'ctx>,
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    cache: &'lease MoeWeightCache<'ctx>,
+    streams: &[f32],
+) -> Result<()> {
+    let hn_gamma = f32_weights(binding, MtpRole::HiddenNorm, cache)?;
+    validate_values(streams, 10240)?;
+    validate_values(&hn_gamma, 10240)?;
+    let (_, _, _, hn_weights) = cache.mtp_matrix(binding, context, MtpRole::HiddenNorm)?;
+    prefix.hidden_norm(hn_weights).map_err(driver_error)
+}
+fn queued_hidden_projections<'lease, 'ctx: 'lease>(
+    prefix: &mut leleka_cuda_driver::MtpInputPrefix<'lease, 'ctx>,
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    cache: &'lease MoeWeightCache<'ctx>,
+) -> Result<()> {
+    // The original host H assembly allocation remains at its role
+    // point; this queue changes only numerical transport storage.
+    let _h2 = reserve::<f32>(10240)?;
+    for _ in 0..4 {
+        let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, MtpRole::FcHidden)?;
+        queued_fc_shape(kind, rows, columns)?;
+        preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
+        prefix.hidden_projection(weights).map_err(driver_error)?;
+    }
+    Ok(())
+}
+/// Every queued stage of the prefix is admitted in the original order before the prefix may finish.
+fn admit_queued_prefix<'lease, 'ctx: 'lease>(
+    prefix: &mut leleka_cuda_driver::MtpInputPrefix<'lease, 'ctx>,
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    cache: &'lease MoeWeightCache<'ctx>,
+    (streams, en_weights): (&[f32], &'lease DeviceBuffer<'ctx>),
+) -> Result<()> {
+    queued_embedding(prefix, binding, context, cache, en_weights)?;
+    queued_hidden_norm(prefix, binding, context, cache, streams)?;
+    queued_hidden_projections(prefix, binding, context, cache)
+}
+/// A fully completed earlier numerical refusal retains its old
+/// priority over a later cache/source/shape admission refusal.
+/// CUDA uncertainty keeps conservative transport precedence.
+fn refuse_queued<T>(prefix: leleka_cuda_driver::MtpInputPrefix<'_, '_>, primary: Error) -> Result<T> {
+    match prefix.drain_prefix().map_err(driver_error)? {
+        Some(refusal) => Err(input_refusal(refusal)),
+        None => Err(primary),
     }
 }
 // Only the actual loaded Q8_0 pack opts in; old BF16/unsupported paths stay None.

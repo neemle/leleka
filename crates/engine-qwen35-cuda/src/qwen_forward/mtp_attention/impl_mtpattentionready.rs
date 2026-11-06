@@ -23,6 +23,112 @@ impl MtpAttentionReady {
         self.pending
     }
 }
+fn validate_read_values(input: &MtpAttentionRead) -> Result<()> {
+    validate_values(input.mixed(), N)?;
+    validate_values(input.streams(), 4 * N)?;
+    validate_values(input.inject(), 4)
+}
+/// Every exact descriptor of the pinned pack admitted before row access/CUDA.
+fn check_roles(binding: &ModelBinding, expected: &[(MtpRole, (MtpKind, usize, usize))]) -> Result<()> {
+    let pack = binding.mtp_weights().map_err(binding_error)?;
+    for (role, expected) in expected {
+        if pack.dense_shape(binding, *role).map_err(binding_error)? != *expected {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    Ok(())
+}
+/// The K/V projections, K norm/rope and the packed half-precision cell of one row; the source K/V-before-query
+/// sequence. No indexer, sparse selection, rotation/INT8/Q4 cache, or target QSA state is substituted.
+fn packed_kv(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    input: &MtpAttentionRead,
+    (position, cache): (u32, &MoeWeightCache<'_>),
+) -> Result<PackedKv> {
+    let k = project(context, binding, MtpRole::KeyProjection, input.mixed(), cache)?;
+    let v = project(context, binding, MtpRole::ValueProjection, input.mixed(), cache)?;
+    let kgamma = f32_weights(binding, MtpRole::KeyNorm, cache)?;
+    let (_, _, _, kw) = cache.mtp_matrix(binding, context, MtpRole::KeyNorm)?;
+    let k = norm_rope(context, &k, &kgamma, kw, position, false)?;
+    pack_kv(context, &k, &v)
+}
+/// Q and its gate: the query projection split, then the Q norm/rope.
+fn query_gate(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    input: &MtpAttentionRead,
+    (position, cache): (u32, &MoeWeightCache<'_>),
+) -> Result<QGate> {
+    let full = project(context, binding, MtpRole::QueryProjection, input.mixed(), cache)?;
+    let (q, gate) = split(context, &full)?;
+    let qgamma = f32_weights(binding, MtpRole::QueryNorm, cache)?;
+    let (_, _, _, qw) = cache.mtp_matrix(binding, context, MtpRole::QueryNorm)?;
+    Ok((norm_rope(context, &q, &qgamma, qw, position, true)?, gate))
+}
+/// Frame, prior and descriptor admission, then the context and the budget of the temporary buffers.
+fn admit_run<'a, 'd>(
+    binding: &ModelBinding,
+    input: &MtpAttentionRead,
+    (draft, session): (&'a MtpSession, &'a QwenSession<'d>),
+    cache: &MoeWeightCache<'_>,
+) -> Result<(&'a DenseKv, DenseGeometry, &'a Context<'d>, bool)> {
+    input.frame().validate(binding, session)?;
+    let prior = draft.prior(input.frame())?;
+    validate_read_values(input)?;
+    let geometry = geometry(input.frame().position().get())?;
+    check_roles(
+        binding,
+        &[
+            (MtpRole::KeyProjection, (MtpKind::Q8_0, KV, N)),
+            (MtpRole::ValueProjection, (MtpKind::Q8_0, KV, N)),
+            (MtpRole::QueryProjection, (MtpKind::Q8_0, 2 * Q, N)),
+            (MtpRole::AttentionOutput, (MtpKind::Q8_0, N, Q)),
+            (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
+            (MtpRole::QueryNorm, (MtpKind::F32, 1, 256)),
+        ],
+    )?;
+    let context = session.mtp_context()?;
+    let ring_enabled = cache.has_mtp_kv_ring()?;
+    preflight(context, temporary_bytes(&geometry, ring_enabled)?)?;
+    Ok((prior, geometry, context, ring_enabled))
+}
+fn temporary_bytes(geometry: &DenseGeometry, ring_enabled: bool) -> Result<usize> {
+    if ring_enabled {
+        geometry.device_bytes.checked_sub(2 * geometry.half_bytes).ok_or(Error::Overflow)
+    } else {
+        Ok(geometry.device_bytes)
+    }
+}
+/// The host half windows of the candidate, or none when the actor's bounded ring mirrors them.
+fn host_window(
+    (binding, context, cache): (&ModelBinding, &Context<'_>, &MoeWeightCache<'_>),
+    (pending, frame, geometry): (&DenseKv, &MtpFrame, &DenseGeometry),
+    ring_enabled: bool,
+) -> Result<Option<PackedKv>> {
+    if ring_enabled {
+        cache.prepare_mtp_kv(binding, context, pending, frame)?;
+        return Ok(None);
+    }
+    let window = pending.window(frame)?;
+    validate_window(&window.0, &window.1, geometry)?;
+    Ok(Some(window))
+}
+/// Attention output through the closed AttentionOutput consumer; the gated owner is closed after use.
+fn gated_output<'ctx>(
+    context: &'ctx Context<'ctx>,
+    (binding, session, cache): (&ModelBinding, &QwenSession<'_>, &MoeWeightCache<'_>),
+    frame: &MtpFrame,
+    (attention, gate): (RetainedAttended<'ctx>, &[f32]),
+) -> Result<Box<[f32]>> {
+    let gated = MtpGated { frame: frame.clone(), numeric: gate_retained(context, attention, gate)? };
+    let result = project_attention_output(context, binding, session, &gated, cache);
+    let cleanup = gated.close();
+    let output = result?;
+    cleanup?;
+    validate_values(&output, N)?;
+    Ok(output)
+}
 impl MtpAttentionStage {
     pub(in super::super) fn run(
         binding: &ModelBinding,
@@ -32,67 +138,16 @@ impl MtpAttentionStage {
         cache: &MoeWeightCache<'_>,
         failed: Rc<Cell<bool>>,
     ) -> Result<MtpAttentionReady> {
-        input.frame().validate(binding, session)?;
-        let prior = draft.prior(input.frame())?;
-        validate_values(input.mixed(), N)?;
-        validate_values(input.streams(), 4 * N)?;
-        validate_values(input.inject(), 4)?;
-        let geometry = geometry(input.frame().position().get())?;
-        let pack = binding.mtp_weights().map_err(binding_error)?;
-        // All exact descriptors and opaque prior admitted before row access/CUDA.
-        for (role, expected) in [
-            (MtpRole::KeyProjection, (MtpKind::Q8_0, KV, N)),
-            (MtpRole::ValueProjection, (MtpKind::Q8_0, KV, N)),
-            (MtpRole::QueryProjection, (MtpKind::Q8_0, 2 * Q, N)),
-            (MtpRole::AttentionOutput, (MtpKind::Q8_0, N, Q)),
-            (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
-            (MtpRole::QueryNorm, (MtpKind::F32, 1, 256)),
-        ] {
-            if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
-                return Err(Error::InvalidDimension);
-            }
-        }
-        let context = session.mtp_context()?;
-        let ring_enabled = cache.has_mtp_kv_ring()?;
-        let temporary_bytes = if ring_enabled {
-            geometry.device_bytes.checked_sub(2 * geometry.half_bytes).ok_or(Error::Overflow)?
-        } else {
-            geometry.device_bytes
-        };
-        preflight(context, temporary_bytes)?;
-        // Preserve the source K/V-before-query sequence. No indexer, sparse
-        // selection, rotation/INT8/Q4 cache, or target QSA state is substituted.
-        let k = project(context, binding, MtpRole::KeyProjection, input.mixed(), cache)?;
-        let v = project(context, binding, MtpRole::ValueProjection, input.mixed(), cache)?;
-        let kgamma = f32_weights(binding, MtpRole::KeyNorm, cache)?;
-        let (_, _, _, kw) = cache.mtp_matrix(binding, context, MtpRole::KeyNorm)?;
-        let k = norm_rope(context, &k, &kgamma, kw, geometry.position, false)?;
-        let (key, value) = pack_kv(context, &k, &v)?;
+        let (prior, geometry, context, ring_enabled) = admit_run(binding, input, (draft, session), cache)?;
+        let (key, value) = packed_kv(context, binding, input, (geometry.position, cache))?;
         let pending = prior.append(input.frame(), key, value)?;
-        let host_window = if ring_enabled {
-            cache.prepare_mtp_kv(binding, context, &pending, input.frame())?;
-            None
-        } else {
-            let window = pending.window(input.frame())?;
-            validate_window(&window.0, &window.1, &geometry)?;
-            Some(window)
+        let window = host_window((binding, context, cache), (&pending, input.frame(), &geometry), ring_enabled)?;
+        let (q, gate) = query_gate(context, binding, input, (geometry.position, cache))?;
+        let attention = match window {
+            Some((keys, values)) => attend_retained(context, &q, &keys, &values, &geometry, failed)?,
+            None => attend_ring_retained(context, &q, &geometry, failed, binding, cache, &pending, input.frame())?,
         };
-        let full = project(context, binding, MtpRole::QueryProjection, input.mixed(), cache)?;
-        let (q, gate) = split(context, &full)?;
-        let qgamma = f32_weights(binding, MtpRole::QueryNorm, cache)?;
-        let (_, _, _, qw) = cache.mtp_matrix(binding, context, MtpRole::QueryNorm)?;
-        let q = norm_rope(context, &q, &qgamma, qw, geometry.position, true)?;
-        let attention = if let Some((keys, values)) = host_window {
-            attend_retained(context, &q, &keys, &values, &geometry, failed)?
-        } else {
-            attend_ring_retained(context, &q, &geometry, failed, binding, cache, &pending, input.frame())?
-        };
-        let gated = MtpGated { frame: input.frame().clone(), numeric: gate_retained(context, attention, &gate)? };
-        let result = project_attention_output(context, binding, session, &gated, cache);
-        let cleanup = gated.close();
-        let output = result?;
-        cleanup?;
-        validate_values(&output, N)?;
+        let output = gated_output(context, (binding, session, cache), input.frame(), (attention, &gate))?;
         input.frame().validate(binding, session)?;
         draft.prior(input.frame())?;
         let mut streams = reserve(4 * N)?;
@@ -116,28 +171,19 @@ pub(in super::super) fn produce_kv_cell(
     cache: &MoeWeightCache<'_>,
 ) -> Result<PackedKv> {
     input.frame().validate(binding, session)?;
-    validate_values(input.mixed(), N)?;
-    validate_values(input.streams(), 4 * N)?;
-    validate_values(input.inject(), 4)?;
+    validate_read_values(input)?;
     let geometry = geometry(input.frame().position().get())?;
-    let pack = binding.mtp_weights().map_err(binding_error)?;
-    for (role, expected) in [
-        (MtpRole::KeyProjection, (MtpKind::Q8_0, KV, N)),
-        (MtpRole::ValueProjection, (MtpKind::Q8_0, KV, N)),
-        (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
-    ] {
-        if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
-            return Err(Error::InvalidDimension);
-        }
-    }
+    check_roles(
+        binding,
+        &[
+            (MtpRole::KeyProjection, (MtpKind::Q8_0, KV, N)),
+            (MtpRole::ValueProjection, (MtpKind::Q8_0, KV, N)),
+            (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
+        ],
+    )?;
     let context = session.mtp_context()?;
     preflight(context, 2 * 1024 * 1024)?;
-    let k = project(context, binding, MtpRole::KeyProjection, input.mixed(), cache)?;
-    let v = project(context, binding, MtpRole::ValueProjection, input.mixed(), cache)?;
-    let kgamma = f32_weights(binding, MtpRole::KeyNorm, cache)?;
-    let (_, _, _, kw) = cache.mtp_matrix(binding, context, MtpRole::KeyNorm)?;
-    let k = norm_rope(context, &k, &kgamma, kw, geometry.position, false)?;
-    let result = pack_kv(context, &k, &v)?;
+    let result = packed_kv(context, binding, input, (geometry.position, cache))?;
     input.frame().validate(binding, session)?;
     Ok(result)
 }

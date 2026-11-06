@@ -39,6 +39,20 @@ pub(super) fn validate_window(keys: &[u8], values: &[u8], geometry: &DenseGeomet
     }
     Ok(())
 }
+fn norm_rope_launch(
+    context: &Context<'_>,
+    (x, gamma_device): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    (norm, rope): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+    (position, query): (u32, bool),
+) -> Result<Box<[f32]>> {
+    let count = if query { Q } else { KV };
+    if query { context.qsa_norm_q(x, gamma_device, norm) } else { context.qsa_norm_k(x, gamma_device, norm) }
+        .map_err(attention_driver_error)?;
+    download(norm, count)?;
+    if query { context.qsa_rope_q(norm, position, rope) } else { context.qsa_rope_k(norm, position, rope) }
+        .map_err(attention_driver_error)?;
+    download(rope, count)
+}
 pub(super) fn norm_rope(
     context: &Context<'_>,
     values: &[f32],
@@ -53,22 +67,7 @@ pub(super) fn norm_rope(
     let x = upload(context, values)?;
     let mut norm = allocate(context, count)?;
     let mut rope = allocate(context, count)?;
-    let result: Result<Box<[f32]>> = (|| {
-        if query {
-            context.qsa_norm_q(&x, gamma_device, &mut norm)
-        } else {
-            context.qsa_norm_k(&x, gamma_device, &mut norm)
-        }
-        .map_err(attention_driver_error)?;
-        download(&norm, count)?;
-        if query {
-            context.qsa_rope_q(&norm, position, &mut rope)
-        } else {
-            context.qsa_rope_k(&norm, position, &mut rope)
-        }
-        .map_err(attention_driver_error)?;
-        download(&rope, count)
-    })();
+    let result = norm_rope_launch(context, (&x, gamma_device), (&mut norm, &mut rope), (position, query));
     let cleanup = release([x, norm, rope]);
     let result = result?;
     cleanup?;
