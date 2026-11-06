@@ -45,6 +45,11 @@ impl Parsed {
     }
 }
 
+const USAGE: &str = concat!(
+    "usage: leleka-npu-service --openvino <openvino_c.dll> ",
+    "--model <gguf> --shm <file> [--device NPU]"
+);
+
 fn parse_args() -> Result<Options, String> {
     let mut args = std::env::args().skip(1);
     let mut parsed = Parsed {
@@ -147,13 +152,7 @@ fn main() -> ExitCode {
     let options = match parse_args() {
         Ok(o) => o,
         Err(m) => {
-            eprintln!(
-                concat!(
-                    "leleka-npu-service: {}\nusage: leleka-npu-service --openvino <openvino_c.dll> ",
-                    "--model <gguf> --shm <file> [--device NPU]"
-                ),
-                m
-            );
+            eprintln!("leleka-npu-service: {m}\n{USAGE}");
             return ExitCode::from(2);
         }
     };

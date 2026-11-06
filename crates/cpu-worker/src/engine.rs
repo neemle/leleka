@@ -159,12 +159,17 @@ pub struct LoadOptions<'a> {
     pub warm: bool,
 }
 
-pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
-    let size = std::fs::metadata(options.model)
+/// The header of the model file.
+fn read_gguf(path: &Path) -> Result<Gguf, String> {
+    let size = std::fs::metadata(path)
         .map_err(|e| format!("cannot read the model file: {e}"))?
         .len();
-    let file = File::open(options.model).map_err(|e| format!("cannot open the model file: {e}"))?;
-    let gguf = Gguf::read(BufReader::with_capacity(1 << 20, file), size).map_err(|e| format!("invalid GGUF: {e}"))?;
+    let file = File::open(path).map_err(|e| format!("cannot open the model file: {e}"))?;
+    Gguf::read(BufReader::with_capacity(1 << 20, file), size).map_err(|e| format!("invalid GGUF: {e}"))
+}
+
+pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
+    let gguf = read_gguf(options.model)?;
     let tokenizer = GgufBpe::from_gguf(&gguf).map_err(|e| e.to_string())?;
     let stop_tokens = stop_tokens_of(&tokenizer)?;
     let mapping = Mapping::open(options.model).map_err(|e| format!("cannot map the model: {e}"))?;

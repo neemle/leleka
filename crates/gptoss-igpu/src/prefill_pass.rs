@@ -38,12 +38,7 @@ impl GpuPrefill {
             ..Timings::default()
         };
         let n = tokens.len();
-        if n == 0 || pos0 + n > cache.capacity() {
-            return Err(ModelError::ContextFull {
-                position: pos0 + n,
-                capacity: cache.capacity(),
-            });
-        }
+        check_room(cache.capacity(), n, pos0)?;
         let inputs = upload_inputs(&self.gpu, model, tokens, pos0, self.batch)?;
         let scratch = self.scratch(model)?;
         let run = PrefillRun::new(&self.gpu, &model.config, (inputs, scratch), (pos0, n));
@@ -56,6 +51,17 @@ impl GpuPrefill {
         self.timings.total = started.elapsed();
         Ok(Some(hidden))
     }
+}
+
+/// A chunk of `n` tokens at `pos0` must be non-empty and fit the cache.
+fn check_room(capacity: usize, n: usize, pos0: usize) -> Result<(), ModelError> {
+    if n == 0 || pos0 + n > capacity {
+        return Err(ModelError::ContextFull {
+            position: pos0 + n,
+            capacity,
+        });
+    }
+    Ok(())
 }
 
 /// Two halves per word, the first in the low bits (the layout the kernels use).

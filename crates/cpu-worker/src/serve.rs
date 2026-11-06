@@ -104,12 +104,7 @@ where
 {
     let output = Arc::new(Mutex::new(output));
     write_line(&output, &protocol::ready_line(decoder.max_context()))?;
-    let control = Arc::new(Control::default());
-    let (commands, requests) = mpsc::channel::<Result<Generate, String>>();
-    let reader_control = control.clone();
-    let reader = std::thread::Builder::new()
-        .name("leleka-stdin".into())
-        .spawn(move || read_commands(input, &reader_control, commands))?;
+    let (control, requests, reader) = spawn_reader(input)?;
 
     let mut counter = 0u64;
     while let Ok(request) = requests.recv() {
@@ -130,6 +125,23 @@ where
     drop(requests);
     let _ = reader.join();
     Ok(())
+}
+
+/// The stdin reader thread with its shared state and the channel of parsed requests.
+fn spawn_reader<R: BufRead + Send + 'static>(
+    input: R,
+) -> io::Result<(
+    Arc<Control>,
+    mpsc::Receiver<Result<Generate, String>>,
+    std::thread::JoinHandle<()>,
+)> {
+    let control = Arc::new(Control::default());
+    let (commands, requests) = mpsc::channel::<Result<Generate, String>>();
+    let reader_control = control.clone();
+    let reader = std::thread::Builder::new()
+        .name("leleka-stdin".into())
+        .spawn(move || read_commands(input, &reader_control, commands))?;
+    Ok((control, requests, reader))
 }
 
 /// The stdin reader thread: commands to the generation loop, `STOP` to the running generation.
@@ -217,19 +229,36 @@ fn generate<D: Decoder, W: Write>(
         return Ok(write_line(output, &cancelled)?);
     };
     write_line(output, &protocol::reused_line(reused))?;
+    let stats = PromptStats {
+        tokens: prompt_tokens,
+        ms: prompt_ms,
+        reused,
+    };
+    decode_and_finish(decoder, request, (stop_tokens, seed), (control, output), stats)
+}
+
+/// What the prompt phase of a request cost: its tokens, the time and the tokens served from the cache.
+struct PromptStats {
+    tokens: u64,
+    ms: f64,
+    reused: usize,
+}
+
+/// Generate the tokens and end the request with its `DONE` line.
+fn decode_and_finish<D: Decoder, W: Write>(
+    decoder: &mut D,
+    request: &Generate,
+    (stop_tokens, seed): (&[u32], u64),
+    (control, output): (&Control, &Mutex<W>),
+    prompt: PromptStats,
+) -> Result<(), GenerationError> {
     let decode_started = Instant::now();
     let mut decoding = decode_loop::Decoding::new(decoder, request, seed);
     let finish = decoding.run(decoder, request, stop_tokens, (control, output))?;
     decoding.log(decode_started);
     let decode_ms = decode_started.elapsed().as_secs_f64() * 1000.0;
-    let done = protocol::done_line(
-        decoding.generated,
-        prompt_tokens,
-        prompt_ms,
-        decode_ms,
-        finish,
-        reused as u64,
-    );
+    let (generated, reused) = (decoding.generated, prompt.reused as u64);
+    let done = protocol::done_line(generated, prompt.tokens, prompt.ms, decode_ms, finish, reused);
     write_line(output, &done)?;
     Ok(())
 }

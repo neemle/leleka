@@ -90,17 +90,7 @@ pub(super) fn q_tensor(
     check_matrix_layout(name, t, kind, cols, rows)?;
     let (offset, len) = bytes_of(file.as_ref(), g, t, name)?;
     Ok(match probe_replacement(file, name, kind, (offset, len))? {
-        Some((owned, kind)) => {
-            let len = owned.len();
-            QMatrix {
-                bytes: Arc::new(owned),
-                offset: 0,
-                len,
-                rows,
-                cols,
-                kind,
-            }
-        }
+        Some((owned, kind)) => owned_matrix(owned, rows, cols, kind),
         None => QMatrix {
             bytes: file.clone(),
             offset,
@@ -110,4 +100,17 @@ pub(super) fn q_tensor(
             kind,
         },
     })
+}
+
+/// A matrix over bytes this loader made itself (a probe's replacement for the file's).
+fn owned_matrix(owned: Vec<u8>, rows: usize, cols: usize, kind: Kind) -> QMatrix {
+    let len = owned.len();
+    QMatrix {
+        bytes: Arc::new(owned),
+        offset: 0,
+        len,
+        rows,
+        cols,
+        kind,
+    }
 }

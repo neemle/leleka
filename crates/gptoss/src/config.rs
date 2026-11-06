@@ -67,6 +67,17 @@ impl Keys<'_> {
         Ok(values)
     }
 
+    /// Block count, embedding width, head counts and expert count, read in order.
+    fn core_dims(&self) -> Result<[usize; 5], ModelError> {
+        self.us([
+            "block_count",
+            "embedding_length",
+            "attention.head_count",
+            "attention.head_count_kv",
+            "expert_count",
+        ])
+    }
+
     /// The RoPE scaling must be YaRN; returns (head dimension, vocabulary size) after the checks that guard them.
     fn head_dim_and_vocab(&self) -> Result<(usize, usize), ModelError> {
         let arch = self.arch;
@@ -107,13 +118,7 @@ impl Config {
         }
         let k = Keys { g, arch };
         let (head_dim, vocab) = k.head_dim_and_vocab()?;
-        let [blocks, n_embd, n_head, n_head_kv, n_expert] = k.us([
-            "block_count",
-            "embedding_length",
-            "attention.head_count",
-            "attention.head_count_kv",
-            "expert_count",
-        ])?;
+        let [blocks, n_embd, n_head, n_head_kv, n_expert] = k.core_dims()?;
         let n_expert_used = experimental_experts_used(k.u("expert_used_count")?);
         let [n_ff, sliding_window] = k.us(["expert_feed_forward_length", "attention.sliding_window"])?;
         let (rms_eps, yarn) = k.norm_and_rope()?;

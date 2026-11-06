@@ -16,6 +16,17 @@ fn kernel_error(e: impl fmt::Display) -> ModelError {
     ModelError::Invalid(format!("kernel: {e}"))
 }
 
+/// The activations of a job as the multi-activation kernels read them.
+fn multi_refs(job: &MatvecJob) -> Vec<Q8rRef<'_>> {
+    job.acts
+        .iter()
+        .map(|a| Q8rRef {
+            scales: &a.scales,
+            quants: &a.quants,
+        })
+        .collect()
+}
+
 impl Region {
     /// One participant: claim chunks until none is left.
     fn run(&self) -> ChunkResults {
@@ -35,14 +46,8 @@ impl Region {
         let width = job.acts.len();
         // with several activations the row is decoded once for up to MULTI_MAX of them; every
         // value is bit for bit the one-activation kernel's
-        let refs: Vec<Q8rRef> = if self.multi && width > 1 {
-            job.acts
-                .iter()
-                .map(|a| Q8rRef {
-                    scales: &a.scales,
-                    quants: &a.quants,
-                })
-                .collect()
+        let refs = if self.multi && width > 1 {
+            multi_refs(job)
         } else {
             Vec::new()
         };

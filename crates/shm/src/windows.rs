@@ -76,6 +76,11 @@ fn map_read_only(file: isize) -> io::Result<ReadMap> {
             imp: Handle { mapping: 0 },
         });
     }
+    view_whole_file(file, len)
+}
+
+/// An anonymous read-only mapping object over `file` and a view of all `len` bytes of it.
+fn view_whole_file(file: isize, len: usize) -> io::Result<ReadMap> {
     // SAFETY: `file` is a valid handle; a null name creates an anonymous mapping object.
     let mapping = unsafe { CreateFileMappingW(file, std::ptr::null_mut(), PAGE_READONLY, 0, 0, std::ptr::null()) };
     if mapping == 0 {
