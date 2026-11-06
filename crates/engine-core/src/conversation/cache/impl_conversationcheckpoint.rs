@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl ConversationCheckpoint, impl ConversationKv, impl ConversationKvReuse, impl Default_for_SavedConversation, impl SavedConversation, impl ParkedConversation_for_SavedConversation ....
+//! Moved out of the parent module by STRA-338: impl ConversationCheckpoint, impl ConversationKv, impl
+//! ConversationKvReuse, impl Default_for_SavedConversation, impl SavedConversation, impl
+//! ParkedConversation_for_SavedConversation ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -107,24 +109,23 @@ where
     {
         return 0;
     }
+    if images_match(imgs, images, n) { n as i64 } else { 0 }
+}
+
+/// The images that start inside the first `n` tokens are the saved point's own, one for one; images past it are
+/// irrelevant.
+fn images_match(imgs: &[ConversationImageKey], images: &[ConversationImageKey], n: usize) -> bool {
     let mut j = 0;
     for image in images {
         if image.start >= n as i64 {
             continue;
         }
-        if j == imgs.len() {
-            return 0;
+        if j == imgs.len() || imgs[j] != *image {
+            return false;
         }
-        let saved = imgs[j];
         j += 1;
-        if saved != *image {
-            return 0;
-        }
     }
-    if j != imgs.len() {
-        return 0;
-    }
-    n as i64
+    j == imgs.len()
 }
 
 /// [`prefix_len`] over a [`ConversationCheckpoint`] (`conversation_prefix`).

@@ -26,8 +26,8 @@ pub struct AutoBudget {
 
 impl AutoBudget {
     /// The server profile: keep 4 GiB available, take 75% of the rest, never more than 96 GiB. (On the 5090 server the
-    /// sealed KAR memfd, the resident expert source and the pinned K/V leave only ~14 GiB available when the stack opens,
-    /// so a generous floor would switch the cache off exactly where it is wanted.)
+    /// sealed KAR memfd, the resident expert source and the pinned K/V leave only ~14 GiB available when the stack
+    /// opens, so a generous floor would switch the cache off exactly where it is wanted.)
     pub const fn server(mem_available: Option<u64>) -> Self {
         Self { mem_available, floor: 4 * GIB, percent: 75, cap: 96 * GIB, min_useful: GIB }
     }

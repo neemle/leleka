@@ -1,4 +1,8 @@
-//! Tests of manager_tests by topic (moved out of the test file by STRA-338): the_byte_budget_and_slot_limit_evict_oldest_first, an_incompatible_parked_image_is_discarded_and_the_request_falls_back, a_failed_restore_transfer_is_fatal_to_the_request, switching_steering_invalidates_checkpoints_and_isolates_parked_images ....
+//! Tests of manager_tests by topic (moved out of the test file by STRA-338):
+//! the_byte_budget_and_slot_limit_evict_oldest_first,
+//! an_incompatible_parked_image_is_discarded_and_the_request_falls_back,
+//! a_failed_restore_transfer_is_fatal_to_the_request,
+//! switching_steering_invalidates_checkpoints_and_isolates_parked_images ....
 
 #[allow(unused_imports)]
 use super::*;

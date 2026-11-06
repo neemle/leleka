@@ -1,4 +1,5 @@
-//! Tests of manager_tests by topic (moved out of the test file by STRA-338): random_conversation_traffic_always_resumes_into_the_exact_prefix_state.
+//! Tests of manager_tests by topic (moved out of the test file by STRA-338):
+//! random_conversation_traffic_always_resumes_into_the_exact_prefix_state.
 
 #[allow(unused_imports)]
 use super::*;

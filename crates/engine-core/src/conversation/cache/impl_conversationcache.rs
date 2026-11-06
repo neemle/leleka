@@ -3,6 +3,17 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The checkpoint with the most tokens (the first of them on a tie).
+fn deepest_key<'a>(keys: impl IntoIterator<Item = CheckpointKey<'a>>) -> Option<CheckpointKey<'a>> {
+    let mut deepest: Option<CheckpointKey<'a>> = None;
+    for key in keys {
+        if deepest.is_none_or(|d| key.ids.len() > d.ids.len()) {
+            deepest = Some(key);
+        }
+    }
+    deepest
+}
+
 impl<E: ParkedConversation> ConversationCache<E> {
     pub fn new(budget: usize, slots: usize) -> Self {
         Self {
@@ -154,12 +165,7 @@ impl<E: ParkedConversation> ConversationCache<E> {
         let mut i = 0;
         while i < self.entries.len() {
             let entry = &self.entries[i];
-            let mut deepest: Option<CheckpointKey<'_>> = None;
-            for key in entry.checkpoint_keys() {
-                if deepest.is_none_or(|d| key.ids.len() > d.ids.len()) {
-                    deepest = Some(key);
-                }
-            }
+            let deepest = deepest_key(entry.checkpoint_keys());
             let superseded = entry.cvec() == cvec && deepest.is_some_and(|d| !d.ids.is_empty() && held(&d));
             if superseded {
                 if let Some(entry) = self.entries.remove(i) {

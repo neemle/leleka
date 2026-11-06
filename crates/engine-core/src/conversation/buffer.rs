@@ -95,45 +95,56 @@ impl ConversationBuffer {
         total
     }
 
+    /// Grow to `n` bytes (more than the size): fill the spare room of the last segment, then add segments.
+    fn grow(&mut self, n: usize, value: u8) -> Result<(), TryReserveError> {
+        let growing = self.size != 0;
+        let spare = self.segments.last().map_or(0, |segment| segment.capacity() - segment.len());
+        let extend = (n - self.size).min(spare);
+        let extra = n - self.size - extend;
+        let directory = extra / SEGMENT_BYTES + usize::from(!extra.is_multiple_of(SEGMENT_BYTES));
+        self.segments.try_reserve_exact(directory)?;
+        if extend != 0 {
+            let back = self.segments.last_mut().expect("spare implies a segment");
+            let to = back.len() + extend;
+            back.resize(to, value);
+            self.size += extend;
+        }
+        while self.size < n {
+            let count = SEGMENT_BYTES.min(n - self.size);
+            let previous = self.segments.last().map_or(0, Vec::capacity);
+            let mut segment = Vec::new();
+            segment.try_reserve_exact(segment_capacity(count, previous, growing))?;
+            segment.resize(count, value);
+            self.segments.push(segment);
+            self.size += count;
+        }
+        Ok(())
+    }
+
+    /// Shrink to `n` bytes (at most the size): drop the segments past it and cut the last one.
+    fn shrink(&mut self, n: usize) {
+        while let Some(back) = self.segments.last() {
+            if self.size - back.len() < n {
+                break;
+            }
+            self.size -= back.len();
+            self.segments.pop();
+        }
+        if self.size > n {
+            let back = self.segments.last_mut().expect("excess implies a segment");
+            let to = back.len() - (self.size - n);
+            back.truncate(to);
+        }
+        self.size = n;
+    }
+
     /// Resize to `n` bytes; new bytes take `value`. Allocation failure leaves
     /// the buffer valid (possibly partially grown), never panics.
     pub fn resize(&mut self, n: usize, value: u8) -> Result<(), TryReserveError> {
         if n > self.size {
-            let growing = self.size != 0;
-            let spare = self.segments.last().map_or(0, |segment| segment.capacity() - segment.len());
-            let extend = (n - self.size).min(spare);
-            let extra = n - self.size - extend;
-            let directory = extra / SEGMENT_BYTES + usize::from(!extra.is_multiple_of(SEGMENT_BYTES));
-            self.segments.try_reserve_exact(directory)?;
-            if extend != 0 {
-                let back = self.segments.last_mut().expect("spare implies a segment");
-                let to = back.len() + extend;
-                back.resize(to, value);
-                self.size += extend;
-            }
-            while self.size < n {
-                let count = SEGMENT_BYTES.min(n - self.size);
-                let previous = self.segments.last().map_or(0, Vec::capacity);
-                let mut segment = Vec::new();
-                segment.try_reserve_exact(segment_capacity(count, previous, growing))?;
-                segment.resize(count, value);
-                self.segments.push(segment);
-                self.size += count;
-            }
+            self.grow(n, value)?;
         } else {
-            while let Some(back) = self.segments.last() {
-                if self.size - back.len() < n {
-                    break;
-                }
-                self.size -= back.len();
-                self.segments.pop();
-            }
-            if self.size > n {
-                let back = self.segments.last_mut().expect("excess implies a segment");
-                let to = back.len() - (self.size - n);
-                back.truncate(to);
-            }
-            self.size = n;
+            self.shrink(n);
         }
         Ok(())
     }

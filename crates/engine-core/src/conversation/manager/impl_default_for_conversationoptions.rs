@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_ConversationOptions, fn images_below, fn starts_with, fn is_allocation.
+//! Moved out of the parent module by STRA-338: impl Default_for_ConversationOptions, fn images_below, fn starts_with,
+//! fn is_allocation.
 
 #[allow(unused_imports)]
 use super::*;

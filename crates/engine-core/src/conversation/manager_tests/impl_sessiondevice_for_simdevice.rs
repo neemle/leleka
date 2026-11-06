@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SessionDevice_for_SimDevice, fn options, fn world, fn prompt_options, fn chat, impl World ....
+//! Moved out of the parent module by STRA-338: impl SessionDevice_for_SimDevice, fn options, fn world, fn
+//! prompt_options, fn chat, impl World ....
 
 #[allow(unused_imports)]
 use super::*;
