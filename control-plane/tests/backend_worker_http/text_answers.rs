@@ -128,11 +128,7 @@ async fn assert_length_finish_is_incomplete(stack: &Stack) {
     );
 }
 
-#[tokio::test]
-async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
-    let stack = Stack::start("bw-length").await;
-    assert_length_finish_is_incomplete(&stack).await;
-
+async fn assert_length_stream_is_incomplete(stack: &Stack) {
     stack.engine.push(Script::finishing(
         &["cut"],
         FinishReason::Length,
@@ -147,6 +143,14 @@ async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
     let events = sse_events(&text);
     assert_stream_invariants(&events);
     assert_eq!(events.last().unwrap()["type"], "response.incomplete");
+}
+
+#[tokio::test]
+async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
+    let stack = Stack::start("bw-length").await;
+    assert_length_finish_is_incomplete(&stack).await;
+
+    assert_length_stream_is_incomplete(&stack).await;
 
     // `tool_calls` from an engine carries no native calls here: tool calls come from the text.
     stack.engine.push(Script::finishing(

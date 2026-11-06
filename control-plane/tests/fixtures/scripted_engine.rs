@@ -66,6 +66,14 @@ fn play_stream(
     (sent, finish)
 }
 
+/// The ids of the `call`-th script line.
+fn script_stream(script: &[String], call: usize) -> Vec<u32> {
+    script
+        .get(call)
+        .map(|l| l.split(',').filter_map(|s| s.parse().ok()).collect())
+        .unwrap_or_default()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = std::path::PathBuf::from(&args[2]);
@@ -88,10 +96,7 @@ fn main() {
         let max_new: usize = fields[1].parse().unwrap();
         let prompt = fields.last().unwrap();
         log_request(&dir, max_new, prompt);
-        let stream: Vec<u32> = script
-            .get(call)
-            .map(|l| l.split(',').filter_map(|s| s.parse().ok()).collect())
-            .unwrap_or_default();
+        let stream = script_stream(&script, call);
         call += 1;
         let (sent, finish) = play_stream(&mut out, &lines, (&stream, max_new), &stops);
         let prompt_tokens = prompt.split(',').filter(|s| !s.is_empty()).count();

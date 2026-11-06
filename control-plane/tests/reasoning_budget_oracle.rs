@@ -130,6 +130,14 @@ fn budget_lookup_matches_python() {
     }
 }
 
+fn finish_name(finish: &Finish) -> &'static str {
+    match finish {
+        Finish::Length => "length",
+        Finish::Stop => "stop",
+        Finish::Cancel => "cancel",
+    }
+}
+
 /// Plays one recorded run against the port and compares the engine calls, finish, tokens and text;
 /// true when the run wrapped up.
 fn replay_case(codec: &Codec, stops: &HashSet<u32>, case: &RunCase, index: usize) -> bool {
@@ -151,11 +159,7 @@ fn replay_case(codec: &Codec, stops: &HashSet<u32>, case: &RunCase, index: usize
     };
     let cancel = case.cancel;
     let got = run(&mut engine, codec, &request, &move || cancel).unwrap();
-    let finish = match got.finish {
-        Finish::Length => "length",
-        Finish::Stop => "stop",
-        Finish::Cancel => "cancel",
-    };
+    let finish = finish_name(&got.finish);
     assert_eq!(
         engine.calls, case.expect.calls,
         "case {index}: engine calls"
