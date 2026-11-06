@@ -40,15 +40,15 @@ pub(super) fn project_group_direct<'ctx>(
 
 /// The identity of one direct group: one expert, its row/slot pairs and the actual row origins.
 #[derive(Clone, Copy)]
-struct DirectGroup<'a, 'ctx> {
-    context: &'ctx Context<'ctx>,
-    binding: &'a ModelBinding,
-    rows: &'a [ChunkFfnRow],
-    pairs: &'a [Pair],
-    scope: &'a DownScope<'ctx>,
-    origins: &'a [Rc<DownOrigin>],
-    weights: &'a MoeExpertWeights,
-    selection: MoeExpertSelection,
+pub(super) struct DirectGroup<'a, 'ctx> {
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) rows: &'a [ChunkFfnRow],
+    pub(super) pairs: &'a [Pair],
+    pub(super) scope: &'a DownScope<'ctx>,
+    pub(super) origins: &'a [Rc<DownOrigin>],
+    pub(super) weights: &'a MoeExpertWeights,
+    pub(super) selection: MoeExpertSelection,
 }
 
 impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
@@ -229,18 +229,7 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         // Private grouping has one pair per actual row, in ascending
         // row order. Validate all row origins before mutable loans.
         validate_packet_pairs(actual, binding, self.rows, pairs, self.origins, packets)?;
-        let mut targets = Vec::new();
-        targets.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-        let mut next = 0;
-        for (row, packet) in packets.iter_mut().enumerate() {
-            if next < pairs.len() && pairs[next].row == row {
-                targets.push((&mut packet.packet, pairs[next].slot));
-                next += 1;
-            }
-        }
-        if next != pairs.len() {
-            return Err(Error::IdentityMismatch);
-        }
+        let mut targets = packet_targets(pairs, packets)?;
         super::super::moe_down::ResidentPackedDown::copy_group_with(self.scope, &mut targets, |copies| {
             context.copy_routed_down_columns_to_slots(source, pairs.len(), copies).map_err(driver_error)?;
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -254,7 +243,7 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
 
     /// Actual immutable row/binding/selection remains current
     /// after completion, before any coverage is published.
-    fn validate_completed_rows(&self, actual: &QwenChunkTxn<'_, '_>) -> Result<()> {
+    pub(super) fn validate_completed_rows(&self, actual: &QwenChunkTxn<'_, '_>) -> Result<()> {
         let (binding, rows, origins) = (self.binding, self.rows, self.origins);
         for pair in self.pairs {
             actual.validate_ffn_row(
@@ -319,4 +308,24 @@ pub(super) fn down_format(kind: MoeMatrixKind) -> Result<RoutedFormat> {
         MoeMatrixKind::Q2_0 => RoutedFormat::Q2_0,
         _ => return Err(Error::Unsupported(Stage::MoeExpert)),
     })
+}
+
+/// One mutable packet loan per pair; the private grouping has one pair per actual row in ascending row order.
+pub(super) fn packet_targets<'p, 'ctx>(
+    pairs: &[Pair],
+    packets: &'p mut [ActualSlotPacket<'ctx>],
+) -> Result<Vec<(&'p mut super::super::moe_down::ResidentPackedDown<'ctx>, usize)>> {
+    let mut targets = Vec::new();
+    targets.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
+    let mut next = 0;
+    for (row, packet) in packets.iter_mut().enumerate() {
+        if next < pairs.len() && pairs[next].row == row {
+            targets.push((&mut packet.packet, pairs[next].slot));
+            next += 1;
+        }
+    }
+    if next != pairs.len() {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(targets)
 }
