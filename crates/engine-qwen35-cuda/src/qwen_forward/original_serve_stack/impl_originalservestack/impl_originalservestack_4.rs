@@ -8,8 +8,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     pub(in super::super) fn decode_phase(
         &mut self,
         request: &ServeRequest,
-        emit: &mut dyn FnMut(&[i32]) -> Result<()>,
-        cancel: &mut dyn FnMut() -> bool,
+        mut emit: &mut dyn FnMut(&[i32]) -> Result<()>,
+        mut cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let Self {
             binding,
@@ -160,7 +160,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             broken,
             want_tail,
         };
-        let (served, verifier, outcome) = serve_over_host(verifier, host, request, (emit, cancel), env)?;
+        let (served, verifier, outcome) = serve_over_host(verifier, host, request, (&mut emit, &mut cancel), env)?;
         let resources = DecodeResources { verifier, qsa, slots };
         teardown_decode(resources, outcome, executor, binding, context, &*dense, session, broken);
         served

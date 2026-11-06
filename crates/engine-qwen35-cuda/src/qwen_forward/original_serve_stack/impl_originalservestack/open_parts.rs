@@ -47,6 +47,11 @@ pub(super) fn check_open<'ctx>(
     if !std::ptr::eq(context, &**shared) {
         return Err(failure(Error::IdentityMismatch));
     }
+    check_model_shape(binding)
+}
+
+/// The Original serve stack serves the 48-layer model with its MTP pack only.
+fn check_model_shape(binding: &ModelBinding) -> std::result::Result<(), ServeFailure> {
     if binding.layer_count() != 48 {
         return Err(ServeFailure {
             error: Error::IdentityMismatch,
@@ -176,7 +181,7 @@ pub(super) fn open_executor<'a, 'ctx>(
     verifier_max_t: usize,
     coupled: bool,
 ) -> std::result::Result<(OriginalPromptExecutor<'ctx>, OriginalDraftSession<'ctx>), ServeFailure> {
-    let Weights { output, embedding, dense, moe, .. } = weights;
+    let Weights { output, embedding, dense, .. } = weights;
     let request = OriginalMtpRequest::ring_int8(verifier_max_t, config.capacity, coupled, MTP_RESIDENT_CELLS);
     Ok(match &config.rt_directory {
         Some(directory) => OriginalPromptExecutor::select_rt_mtp(
@@ -193,24 +198,29 @@ pub(super) fn open_executor<'a, 'ctx>(
         )
         .map_err(|e| ServeFailure { error: e.error, detail: e.message })?,
         None => {
-            let mut executor = OriginalPromptExecutor::new(
-                binding,
-                dense,
-                session,
-                context,
-                moe,
-                embedding,
-                config.capacity,
-                verifier_max_t,
-                true,
-            )
-            .map_err(at("OriginalPromptExecutor::new"))?;
-            let assembly = OriginalMtpFullOwner::assemble(binding, session, context, moe, embedding, output, &request)
-                .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
-            let draft = executor.install_full_mtp(binding, session, assembly).map_err(at("install_full_mtp"))?;
-            (executor, draft)
+            open_full_mtp_executor(binding, context, session, weights, (config.capacity, verifier_max_t), &request)?
         }
     })
+}
+
+/// The executor over the pinned pack's cache with the full MTP owner installed.
+fn open_full_mtp_executor<'a, 'ctx>(
+    binding: &'a ModelBinding,
+    context: &'ctx Context<'ctx>,
+    session: &mut QwenSession<'ctx>,
+    weights: &Weights<'ctx>,
+    sizes: (usize, usize),
+    request: &OriginalMtpRequest,
+) -> std::result::Result<(OriginalPromptExecutor<'ctx>, OriginalDraftSession<'ctx>), ServeFailure> {
+    let Weights { output, embedding, dense, moe, .. } = weights;
+    let (capacity, verifier_max_t) = sizes;
+    let mut executor =
+        OriginalPromptExecutor::new(binding, dense, session, context, moe, embedding, capacity, verifier_max_t, true)
+            .map_err(at("OriginalPromptExecutor::new"))?;
+    let assembly = OriginalMtpFullOwner::assemble(binding, session, context, moe, embedding, output, request)
+        .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
+    let draft = executor.install_full_mtp(binding, session, assembly).map_err(at("install_full_mtp"))?;
+    Ok((executor, draft))
 }
 
 /// RT-directory draft: the MTP dense roles sit twice in VRAM (this cache's pinned-pack upload and the RT bank's); merge them when proven byte-equal
@@ -259,6 +269,11 @@ pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState
     let identity = format!("qwen4exp:{PINNED_MODEL}:kv={:?}:resident={}", config.kv_format, config.kv_resident);
     let clock = config.clock.clone();
     let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity).with_clock(clock);
+    note_prefix_on(&serve, bytes, available);
+    Some(serve)
+}
+
+fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>) {
     operator_note(&format!(
         "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, host memory available {:?} MiB, namespace {}",
         serve.block_tokens(),
@@ -268,7 +283,6 @@ pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState
         available.map(|b| b >> 20),
         crate::prefix_cache::summary::hex(serve.namespace())
     ));
-    Some(serve)
 }
 
 /// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own buffers).
@@ -293,21 +307,25 @@ pub(super) fn open_expert_cache<'ctx>(
                     original_serve_residency::loan_slots(&cache, prefill_bytes(layout).map_err(at("prefill bytes"))?)
                         .map_err(at("expert-cache loan"))?;
             }
-            operator_note(&format!(
-                "expert cache {} slots ({:.2} GiB, {}), {filled} filled from the profile; the prompt path {}; GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity)",
-                cache.slots(),
-                cache.bytes() as f64 / f64::from(1u32 << 30),
-                if cache.per_layer_admission() { "per layer" } else { "global" },
-                match loan {
-                    Some(k) => format!("borrows its last {k} slots"),
-                    None => "allocates its own buffers".to_owned(),
-                }
-            ));
+            note_expert_cache(&cache, filled, loan);
             Some(cache)
         }
         None => None,
     };
     Ok((expert_cache, loan))
+}
+
+fn note_expert_cache(cache: &OriginalExpertCache<'_>, filled: usize, loan: Option<usize>) {
+    operator_note(&format!(
+        "expert cache {} slots ({:.2} GiB, {}), {filled} filled from the profile; the prompt path {}; GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity)",
+        cache.slots(),
+        cache.bytes() as f64 / f64::from(1u32 << 30),
+        if cache.per_layer_admission() { "per layer" } else { "global" },
+        match loan {
+            Some(k) => format!("borrows its last {k} slots"),
+            None => "allocates its own buffers".to_owned(),
+        }
+    ));
 }
 
 /// Smaller loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=1`), ascending by rows; empty when the ladder is off.

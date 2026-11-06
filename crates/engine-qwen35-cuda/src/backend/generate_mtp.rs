@@ -57,6 +57,27 @@ fn emit_token_text<C: Clock>(
     Ok(())
 }
 
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn adaptive_prefill_on<C: Clock>(run: &Generation<'_, '_, '_, C>) -> bool {
+    run.moe_cache.uses_strata_adaptive_experts()
+}
+
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+fn adaptive_prefill_on<C: Clock>(_run: &Generation<'_, '_, '_, C>) -> bool {
+    false
+}
+
+/// The end of the tile that starts at `position`. Keep the last known-next edge and final head in one joint tile.
+/// A completed fresh KV warmer cannot admit a second final tile.
+fn tile_end<C: Clock>(run: &Generation<'_, '_, '_, C>, span: (usize, usize), adaptive_prefill: bool) -> usize {
+    let (position, len) = span;
+    let mut end = position.saturating_add(run.prefill_tile_cap()).min(len);
+    if adaptive_prefill && len - end == 1 && end - position > 1 {
+        end -= 1;
+    }
+    end
+}
+
 /// The prompt's tiles after the retained prefix. Each tile preserves the genuine last-known-next edge. A final tile
 /// obtains its actual head product; no intermediate greedy IDs are minted.
 fn prefill_tiles<C: Clock>(
@@ -67,21 +88,13 @@ fn prefill_tiles<C: Clock>(
     state: (usize, &mut Option<TargetStepProduct>, &mut Vec<u32>),
 ) -> Result<(), GenerationFailure> {
     let (reused, latest, committed) = state;
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let adaptive_prefill = run.moe_cache.uses_strata_adaptive_experts();
-    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-    let adaptive_prefill = false;
+    let adaptive_prefill = adaptive_prefill_on(run);
     let mut position = reused;
     while position < prompt.len() {
         if run.clock.since(start) > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
-        let mut end = position.saturating_add(run.prefill_tile_cap()).min(prompt.len());
-        // Keep the last known-next edge and final head in one joint tile.
-        // A completed fresh KV warmer cannot admit a second final tile.
-        if adaptive_prefill && prompt.len() - end == 1 && end - position > 1 {
-            end -= 1;
-        }
+        let end = tile_end(run, (position, prompt.len()), adaptive_prefill);
         let next = prompt.get(end).copied();
         let product = if end - position == 1 && next.is_none() && !adaptive_prefill {
             // Other policies keep the original lone-row actual-head producer.
@@ -128,13 +141,31 @@ fn verified_window<C: Clock>(
                     || run.clock.since(start) > GENERATION_TIMEOUT
             },
         )
-        .map_err(|e| match e {
-            MtpWindowError::Cancelled if run.clock.since(start) > GENERATION_TIMEOUT => {
-                GenerationFailure::Backend(unavailable("generation deadline exceeded"))
+        .map_err(|e| window_failure(run, e, start))
+}
+
+fn window_failure<C: Clock>(run: &Generation<'_, '_, '_, C>, e: MtpWindowError, start: Instant) -> GenerationFailure {
+    match e {
+        MtpWindowError::Cancelled if run.clock.since(start) > GENERATION_TIMEOUT => {
+            GenerationFailure::Backend(unavailable("generation deadline exceeded"))
+        }
+        MtpWindowError::Cancelled => GenerationFailure::Cancelled,
+        MtpWindowError::Forward(error) => run.mtp_error(error),
+    }
+}
+
+fn observe_window<C: Clock>(run: &Generation<'_, '_, '_, C>, draft_steps: usize, tokens: &[TokenId], stopped: bool) {
+    run.observe(|r| {
+        let mut ids = [0; 4];
+        if tokens.len() <= ids.len() {
+            for (slot, token) in ids.iter_mut().zip(tokens) {
+                *slot = token.get();
             }
-            MtpWindowError::Cancelled => GenerationFailure::Cancelled,
-            MtpWindowError::Forward(error) => run.mtp_error(error),
-        })
+            r.window(draft_steps, &ids[..tokens.len()], stopped);
+        } else {
+            r.window(draft_steps, &[u32::MAX; 5], stopped);
+        }
+    });
 }
 
 /// Commit and emit the tokens of a verified window; returns the product to continue from and whether the window stopped.
@@ -156,17 +187,7 @@ fn commit_window<C: Clock>(
     }
     let draft_steps = window.draft_steps();
     let (tokens, next, stopped) = window.into_parts();
-    run.observe(|r| {
-        let mut ids = [0; 4];
-        if tokens.len() <= ids.len() {
-            for (slot, token) in ids.iter_mut().zip(&tokens) {
-                *slot = token.get();
-            }
-            r.window(draft_steps, &ids[..tokens.len()], stopped);
-        } else {
-            r.window(draft_steps, &[u32::MAX; 5], stopped);
-        }
-    });
+    observe_window(run, draft_steps, &tokens, stopped);
     if tokens.is_empty() && !stopped {
         return Err(run.mtp_error(crate::qwen_forward::contract::Error::IdentityMismatch));
     }

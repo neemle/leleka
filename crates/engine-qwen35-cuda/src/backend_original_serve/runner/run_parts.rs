@@ -6,6 +6,7 @@ use super::*;
 use leleka_backend_api::GenerationStream;
 use leleka_cuda_driver::Context;
 use std::sync::Arc;
+use std::time::Instant;
 
 type Stack<'a, 'ctx> = OriginalServeStack<'a, 'ctx>;
 
@@ -171,20 +172,25 @@ fn roll_back<'a, 'ctx>(
         }
         Err(_) => {
             env.shared.shutdown.store(true, Ordering::Release);
-            // No stack is left and none can be built here: end the process a moment after the reply goes out so that the
-            // supervisor starts a fresh engine instead of keeping a half-dead one.
-            let _ = writeln!(
-                std::io::stderr().lock(),
-                "leleka-serve: reconfigure and rollback both failed; exiting so that the supervisor restarts the engine"
-            );
-            thread::spawn(|| {
-                thread::sleep(Duration::from_secs(2));
-                std::process::exit(70);
-            });
-            return Err(unavailable("reconfigure failed and the previous settings could not be restored"));
+            return Err(exit_for_restart());
         }
     }
     Ok(())
+}
+
+/// No stack is left and none can be built here: end the process a moment after the reply goes out so that the
+/// supervisor starts a fresh engine instead of keeping a half-dead one.
+fn exit_for_restart() -> BackendError {
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "leleka-serve: reconfigure and rollback both failed; exiting so that the supervisor restarts the engine"
+    );
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(2));
+        std::process::exit(70);
+    });
+    unavailable("reconfigure failed and the previous settings could not be restored")
 }
 
 /// Close the old stack and open one with the new settings; on failure the previous settings come back and the reply is the refusal.
@@ -239,6 +245,12 @@ pub(super) fn reconfigure<'a, 'ctx>(
         }
     }
     swap_stack(env, live, (next_options, next_context))?;
+    Ok(publish_effective(env, live, started))
+}
+
+/// The new stack serves: ready again, the telemetry carries the effective settings, which are also the reply.
+fn publish_effective(env: &ReopenEnv<'_, '_, '_>, live: &Live<'_, '_, '_>, started: Instant) -> String {
+    use std::io::Write;
     env.shared.ready.store(true, Ordering::Release);
     leleka_memory::telemetry::set_context_max(u64::from(*live.context_tokens));
     let effective = crate::serve_tuning::describe(live.options, *live.context_tokens, *live.workers, None);
@@ -248,7 +260,7 @@ pub(super) fn reconfigure<'a, 'ctx>(
         "leleka-serve reconfigure done in {:.1} s",
         env.clock.since(started).as_secs_f64()
     );
-    Ok(effective.to_string())
+    effective.to_string()
 }
 
 /// What a generate command reads besides the stack: the loaded model, the tokenizer and the shared flags.
@@ -324,16 +336,19 @@ pub(super) fn serve_generate(
         return Ok(());
     }
     let Some(owner) = stack.as_mut() else {
-        let failed = GenerationTerminal::Failed {
-            code: ErrorCode::BackendUnavailable,
-            message: "Original serve stack is not available".into(),
-            retryable: false,
-        };
-        let _ = emit_terminal(&sink, failed, env.clock);
+        let _ = emit_terminal(&sink, stack_unavailable(), env.clock);
         return Ok(());
     };
     run_generation(env, owner, (&sink, &cancel), &prompt, &request);
     Ok(())
+}
+
+fn stack_unavailable() -> GenerationTerminal {
+    GenerationTerminal::Failed {
+        code: ErrorCode::BackendUnavailable,
+        message: "Original serve stack is not available".into(),
+        retryable: false,
+    }
 }
 
 /// One admitted request: the generation, its terminal event, the prefix summary and the stack's health afterwards.

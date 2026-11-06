@@ -9,8 +9,8 @@ use std::time::Instant;
 
 /// One layer group through the expert pool, with the pool's wall time in the window trace. A pool refusal is kept in
 /// `pool_error` (it is the cause; the driver error it provokes is its echo).
-pub(super) fn run_pool_group<'ctx>(
-    pool: &mut dyn OriginalServePool<'ctx>,
+pub(super) fn run_pool_group<'ctx, P: OriginalServePool<'ctx> + ?Sized>(
+    pool: &mut P,
     group: (OriginalVerifyCpuRows<'_>, &mut OriginalVerifyCpuSink<'_, 'ctx>, &mut OriginalGpuStream<'ctx>),
     pool_error: &mut Option<Error>,
 ) -> std::result::Result<(), leleka_cuda_driver::Error> {

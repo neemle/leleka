@@ -31,7 +31,7 @@ pub(super) fn serve_over_host<'a, 'ctx>(
     verifier: Verifier<'a, 'ctx>,
     host: Result<OriginalServeHost<'_, 'ctx>>,
     request: &ServeRequest,
-    channels: (&mut dyn FnMut(&[i32]) -> Result<()>, &mut dyn FnMut() -> bool),
+    channels: (&mut impl FnMut(&[i32]) -> Result<()>, &mut impl FnMut() -> bool),
     mut env: ServeEnv<'_, 'ctx>,
 ) -> std::result::Result<Served<'a, 'ctx>, SpecError> {
     let host = match host {
@@ -60,7 +60,7 @@ pub(super) fn serve_over_host<'a, 'ctx>(
 fn run_engine<P: OriginalServePort>(
     engine: &mut OriginalServeEngine<P>,
     request: &ServeRequest,
-    channels: (&mut dyn FnMut(&[i32]) -> Result<()>, &mut dyn FnMut() -> bool),
+    channels: (&mut impl FnMut(&[i32]) -> Result<()>, &mut impl FnMut() -> bool),
     env: &mut ServeEnv<'_, '_>,
 ) -> std::result::Result<ServeOutcome, SpecError> {
     let (emit, cancel) = channels;
@@ -86,17 +86,23 @@ fn run_engine<P: OriginalServePort>(
         )
     });
     drop(serve_span);
-    {
-        // the controller's round counters belong to this request in every window policy
-        let stats = controller.take_stats();
-        if super::super::super::original_spec_controller::stats_enabled() {
-            eprintln!("DBG spec-stats arm={} {}", env.arm_label, stats.line());
-        }
+    note_request_end(controller, env.arm_label, &result);
+    result
+}
+
+/// The controller's round counters belong to this request in every window policy.
+fn note_request_end(
+    controller: &mut OriginalSpecController,
+    arm_label: &str,
+    result: &std::result::Result<ServeOutcome, SpecError>,
+) {
+    let stats = controller.take_stats();
+    if super::super::super::original_spec_controller::stats_enabled() {
+        eprintln!("DBG spec-stats arm={} {}", arm_label, stats.line());
     }
-    if let Err(e) = &result {
+    if let Err(e) = result {
         crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el());
     }
-    result
 }
 
 /// After the request: the GPU profile line, then the state settle that the conversation cache or the prefix tail needs.
@@ -111,6 +117,19 @@ fn settle_served<'a, 'ctx>(
     if !gpu_profile.is_empty() {
         eprintln!("DBG verify-profile:{gpu_profile}");
     }
+    let (live, tail) = settle_wanted(host, result, env);
+    if !((result.is_ok() && env.config.settle_state) || live || tail) {
+        return;
+    }
+    settle_state_into(verifier, host, env, (live, tail));
+}
+
+/// Whether the session can be continued as is (`live`: conversation cache) and whether the prefix tail checkpoints (`tail`).
+fn settle_wanted(
+    host: &OriginalServeHost<'_, '_>,
+    result: &std::result::Result<ServeOutcome, SpecError>,
+    env: &ServeEnv<'_, '_>,
+) -> (bool, bool) {
     // conversation cache: the session can be continued as is only when the draft ring
     // stands at its position (then its recurrent state is settled to match)
     let live =
@@ -122,9 +141,17 @@ fn settle_served<'a, 'ctx>(
             "prefix tail: the draft ring is not at the session's position; no checkpoint at the end of this decode",
         );
     }
-    if !((result.is_ok() && env.config.settle_state) || live || tail) {
-        return;
-    }
+    (live, tail)
+}
+
+/// Settle the verifier's recurrent state into the session and note what the settled session is good for.
+fn settle_state_into<'a, 'ctx>(
+    verifier: &mut Verifier<'a, 'ctx>,
+    host: &mut OriginalServeHost<'_, 'ctx>,
+    env: &mut ServeEnv<'_, 'ctx>,
+    wanted: (bool, bool),
+) {
+    let (live, tail) = wanted;
     match host.settle_state(verifier) {
         Ok(()) if live => {
             if let Some(conversation) = env.conversation.as_mut() {

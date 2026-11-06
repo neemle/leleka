@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::original_serve_engine::ServeOutcome;
+use crate::qwen_forward::original_serve_residency::ResidencyStats;
 
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
 #[allow(clippy::too_many_arguments)]
@@ -145,30 +146,15 @@ fn served_outcome(
 fn report_completed(
     stack: &impl ServeDevice,
     sink: &GenerationSink,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &impl Fn() -> bool,
     clock: &impl Clock,
     request: &GenerationRequest,
     usage: &Usage,
     outcome: ServeOutcome,
 ) -> Result<(), GenerationFailure> {
     let (prompt_ms, decode_ms) = stack.last_timing();
-    leleka_memory::telemetry::request_finished(
-        usage.input_tokens,
-        usage.reused_input_tokens,
-        usage.output_tokens,
-        prompt_ms,
-        decode_ms,
-    );
     let tier_stats = stack.expert_tier_stats();
-    let tier = tier_stats.map(|s| leleka_memory::telemetry::TierCounters {
-        groups: s.groups,
-        vram_entries: s.vram_entries,
-        pcie_entries: s.pcie_entries,
-        cpu_entries: s.cpu_entries,
-        adaptations: s.adaptations,
-        swaps: s.swaps,
-    });
-    leleka_memory::telemetry::request_detail(&request.request_id, outcome.rounds as u64, tier);
+    let tier = record_request_telemetry(request, usage, (prompt_ms, decode_ms), (outcome, tier_stats));
     emit_event(sink, cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
     log_request_end(
         &request.request_id,
@@ -179,17 +165,47 @@ fn report_completed(
         outcome.rounds as u64,
         tier,
     );
+    log_legacy_outcome(stack.reused_tokens(), outcome, tier_stats);
+    Ok(())
+}
+
+/// The request's telemetry: usage and timings, then the round count and the expert tier's share of it.
+fn record_request_telemetry(
+    request: &GenerationRequest,
+    usage: &Usage,
+    timing: (f64, f64),
+    served: (ServeOutcome, Option<ResidencyStats>),
+) -> Option<leleka_memory::telemetry::TierCounters> {
+    let (prompt_ms, decode_ms) = timing;
+    let (outcome, tier_stats) = served;
+    leleka_memory::telemetry::request_finished(
+        usage.input_tokens,
+        usage.reused_input_tokens,
+        usage.output_tokens,
+        prompt_ms,
+        decode_ms,
+    );
+    let tier = tier_stats.map(|s| leleka_memory::telemetry::TierCounters {
+        groups: s.groups,
+        vram_entries: s.vram_entries,
+        pcie_entries: s.pcie_entries,
+        cpu_entries: s.cpu_entries,
+        adaptations: s.adaptations,
+        swaps: s.swaps,
+    });
+    leleka_memory::telemetry::request_detail(&request.request_id, outcome.rounds as u64, tier);
+    tier
+}
+
+/// The exact lines scripts/e2e/analyze_session.py parses.
+fn log_legacy_outcome(reused: usize, outcome: ServeOutcome, tier_stats: Option<ResidencyStats>) {
     if leleka_obs::settings().legacy {
-        // the exact lines scripts/e2e/analyze_session.py parses
         leleka_obs::legacy_line(&format!(
-            "leleka-serve request outcome=completed produced={} rounds={} reused={}",
-            outcome.produced,
-            outcome.rounds,
-            stack.reused_tokens()
+            "leleka-serve request outcome=completed produced={} rounds={} reused={reused}",
+            outcome.produced, outcome.rounds
         ));
         if let Some(stats) = tier_stats {
             leleka_obs::legacy_line(&format!("leleka-serve {}", stats.describe()));
         }
     }
-    Ok(())
 }

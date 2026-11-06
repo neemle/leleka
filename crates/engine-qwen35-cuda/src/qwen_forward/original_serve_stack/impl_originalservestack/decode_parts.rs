@@ -48,6 +48,27 @@ pub(super) struct RefillOwners<'r, 'ctx> {
     pub(super) pending: &'r mut bool,
 }
 
+impl<'ctx> RefillOwners<'_, 'ctx> {
+    /// Queued after assembly's own uploads (canonical GDN image), before the graph capture.
+    fn queue(&mut self, binding: &ModelBinding, moe: &MoeWeightCache<'ctx>) -> Result<()> {
+        if !std::mem::take(&mut *self.due) {
+            return Ok(());
+        }
+        if let Some(cache) = self.cache.as_mut() {
+            let _p = profile::span("prefill.refill");
+            original_serve_residency::refill_lent(binding, moe, cache, &mut self.residency.spans, true)?;
+            *self.pending = true;
+        }
+        Ok(())
+    }
+}
+
+fn note_window_retry(failed: usize, next: usize) {
+    operator_text(&format!(
+        "decode window graphs: out of device memory recording windows up to T={failed}; retrying with windows up to T={next}"
+    ))
+}
+
 /// Assemble the verifier over the QSA owners, repeating with the windows that fit when a graph runs out of device memory.
 pub(super) fn assemble_decode<'a, 'ctx>(
     inputs: &AssembleInputs<'_, 'a, 'ctx>,
@@ -58,33 +79,46 @@ pub(super) fn assemble_decode<'a, 'ctx>(
 ) -> std::result::Result<(usize, std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>>), SpecError> {
     let owners = executor.take_qsa_owners()?;
     let p = profile::span("decode.assemble");
-    // queued after assembly's own uploads (canonical GDN image), before the graph capture
-    let RefillOwners { due, cache, residency, pending } = refill;
-    let mut queue_refill = || -> Result<()> {
-        if !std::mem::take(&mut *due) {
-            return Ok(());
-        }
-        if let Some(cache) = cache.as_mut() {
-            let _p = profile::span("prefill.refill");
-            original_serve_residency::refill_lent(inputs.binding, moe, cache, &mut residency.spans, true)?;
-            *pending = true;
-        }
-        Ok(())
-    };
+    let mut refill = refill;
+    let mut queue_refill = || refill.queue(inputs.binding, moe);
     // A window or commit graph that does not fit in device memory costs the widest windows, not the request or the engine
     // (upstream a8c1d4b7): the assembly is repeated with the windows that fit. The owners come back from each failure.
     let mut owners_slot = Some(owners);
     let assembled = assemble_with_window_fallback(
         verifier_max_t,
         |max_t| assemble_attempt(inputs, &mut owners_slot, max_t, &mut queue_refill),
-        |failed, next| {
-            operator_text(&format!(
-                "decode window graphs: out of device memory recording windows up to T={failed}; retrying with windows up to T={next}"
-            ))
-        },
+        note_window_retry,
     );
     drop(p);
     Ok(assembled)
+}
+
+impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
+    fn assemble(
+        &self,
+        owners: QsaOwners<'ctx>,
+        max_t: usize,
+        queue_refill: &mut impl FnMut() -> Result<()>,
+    ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
+        let (binding, context, ple_history) = (self.binding, self.context, self.ple_history);
+        let (weights, output, base) = (self.weights, self.output, self.base);
+        let (rope, blobs, max_cells, pcie_mode) = (self.rope, self.blobs, self.max_cells, self.pcie_mode);
+        assemble(
+            binding,
+            weights,
+            context,
+            output,
+            base,
+            owners,
+            ple_history,
+            rope,
+            blobs,
+            max_t,
+            max_cells,
+            pcie_mode,
+            queue_refill,
+        )
+    }
 }
 
 /// One assembly attempt at `max_t`; the owners come back from a failure into `owners_slot` when a narrower window may fit.
@@ -92,7 +126,7 @@ fn assemble_attempt<'a, 'ctx>(
     inputs: &AssembleInputs<'_, 'a, 'ctx>,
     owners_slot: &mut Option<QsaOwners<'ctx>>,
     max_t: usize,
-    queue_refill: &mut dyn FnMut() -> Result<()>,
+    queue_refill: &mut impl FnMut() -> Result<()>,
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, (AssembleFailure<'ctx>, Option<usize>)> {
     let Some(owners) = owners_slot.take() else {
         return Err((
@@ -100,22 +134,7 @@ fn assemble_attempt<'a, 'ctx>(
             None,
         ));
     };
-    assemble(
-        inputs.binding,
-        inputs.weights,
-        inputs.context,
-        inputs.output,
-        inputs.base,
-        owners,
-        inputs.ple_history,
-        inputs.rope,
-        inputs.blobs,
-        max_t,
-        inputs.max_cells,
-        inputs.pcie_mode,
-        queue_refill,
-    )
-    .map_err(|mut lost| {
+    inputs.assemble(owners, max_t, queue_refill).map_err(|mut lost| {
         let cap = lost.window_cap.filter(|&cap| cap < max_t);
         if cap.is_some() {
             *owners_slot = lost.owners.take();
@@ -238,8 +257,21 @@ pub(super) fn teardown_decode<'a, 'ctx>(
     session: &mut QwenSession<'ctx>,
     broken: &mut Option<Error>,
 ) {
-    // The MTP drafter's cached round programs and staged window are bound to THIS verifier's bank: release them before the
-    // bank closes (it is shared while they live) and so the next request captures against its own bank.
+    release_mtp(executor, binding, broken);
+    // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a request
+    vram_note(context, "decode end before disassemble");
+    let p = profile::span("decode.disassemble");
+    let disassembled = disassemble(resources);
+    drop(p);
+    adopt_disassembled(disassembled, (executor, binding, dense, session), broken);
+    if outcome.is_some_and(|o| o.failed) {
+        broken.get_or_insert(Error::IdentityMismatch);
+    }
+}
+
+/// The MTP drafter's cached round programs and staged window are bound to THIS verifier's bank: release them before the
+/// bank closes (it is shared while they live) and so the next request captures against its own bank.
+fn release_mtp(executor: &mut OriginalPromptExecutor<'_>, binding: &ModelBinding, broken: &mut Option<Error>) {
     let p = profile::span("decode.release_mtp");
     let released = executor.mtp_release_verifier(binding);
     drop(p);
@@ -247,11 +279,15 @@ pub(super) fn teardown_decode<'a, 'ctx>(
         operator_line("release MTP verifier bindings", &failure(error));
         broken.get_or_insert(error);
     }
-    // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a request
-    vram_note(context, "decode end before disassemble");
-    let p = profile::span("decode.disassemble");
-    let disassembled = disassemble(resources);
-    drop(p);
+}
+
+/// The owners the disassembly gave back return to the executor; a lost one marks the stack broken.
+fn adopt_disassembled<'ctx>(
+    disassembled: std::result::Result<QsaOwners<'ctx>, ServeFailure>,
+    host: (&mut OriginalPromptExecutor<'ctx>, &ModelBinding, &DenseWeightCache<'ctx>, &mut QwenSession<'ctx>),
+    broken: &mut Option<Error>,
+) {
+    let (executor, binding, dense, session) = host;
     match disassembled {
         Ok(owners) => {
             let _p = profile::span("decode.adopt");
@@ -263,8 +299,5 @@ pub(super) fn teardown_decode<'a, 'ctx>(
             operator_line("disassemble", &lost);
             broken.get_or_insert(lost.error);
         }
-    }
-    if outcome.is_some_and(|o| o.failed) {
-        broken.get_or_insert(Error::IdentityMismatch);
     }
 }
