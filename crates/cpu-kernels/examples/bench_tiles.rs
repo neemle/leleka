@@ -232,7 +232,8 @@ fn main() {
     let variants = build_variants(sys::avxvnni_available(), n_acts);
 
     println!(
-        "buffer {} MiB = {rows} rows, {n_acts} activation(s); {repeats} interleaved repeats; ratios are paired against the first variant",
+        "buffer {} MiB = {rows} rows, {n_acts} activation(s); {repeats} interleaved repeats; ratios are paired against \
+            the first variant",
         weights.len() >> 20
     );
     for threads in [1usize, 10] {

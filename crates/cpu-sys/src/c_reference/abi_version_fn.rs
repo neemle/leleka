@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn abi_version, fn check_i8, fn check_i4, fn dot_i8i8_scalar, fn dot_i4i8_scalar, fn avxvnni_available ....
+//! Moved out of the parent module by STRA-338: fn abi_version, fn check_i8, fn check_i4, fn dot_i8i8_scalar, fn
+//! dot_i4i8_scalar, fn avxvnni_available ....
 
 #[allow(unused_imports)]
 use super::*;

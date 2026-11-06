@@ -2,7 +2,8 @@
 //! hidden states of a few tokens, multiplies them by the layer-0 value projection (Q8_0) in f64 as the reference
 //! and through the NPU service on the given devices, and prints the relative rms errors.
 //!
-//! Run: `cargo run --release -p leleka-gptoss-npu --example numerics_probe -- <model.gguf> <openvino root> <service exe> <device,device...>`
+//! Run: `cargo run --release -p leleka-gptoss-npu --example numerics_probe -- <model.gguf> <openvino root> <service
+//! exe> <device,device...>`
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::mapping::Mapping;

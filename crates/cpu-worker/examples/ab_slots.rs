@@ -153,30 +153,45 @@ fn parse_settings(args: &[String]) -> Settings {
     }
 }
 
+/// The system and developer messages every agent starts with.
+fn system_header(st: &Settings) -> String {
+    format!(
+        "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: \
+            2024-06\nCurrent date: 2026-10-17\n\nReasoning: low\n\n# Valid channels: analysis, commentary, final. \
+            Channel must be included for every message.<|end|><|start|>developer<|message|># Instructions\n\nYou are a \
+            coding agent in a Rust repository.\n{}<|end|>",
+        filler(7, st.header_chars)
+    )
+}
+
+/// The prompts of one agent, one per turn, each tokenized whole.
+fn agent_prompts(tokenizer: &GgufBpe, header: &str, a: usize, st: &Settings) -> Vec<Vec<u32>> {
+    let mut text = format!(
+        "{header}<|start|>user<|message|>Task {a}: review module number {} and report what it \
+            does.<|end|><|start|>assistant",
+        a * 7 + 3
+    );
+    (0..st.turns)
+        .map(|t| {
+            if t > 0 {
+                text.push_str(&format!(
+                    concat!(
+                        "<|channel|>final<|message|>Noted.<|end|>",
+                        "<|start|>user<|message|>{}<|end|><|start|>assistant"
+                    ),
+                    filler(100 + (a * 10 + t) as u64, st.tool_chars)
+                ));
+            }
+            tokenizer.encode(&text, true)
+        })
+        .collect()
+}
+
 /// prompts[agent][turn]: each tokenized whole, as the control plane does.
 fn build_prompts(tokenizer: &GgufBpe, st: &Settings) -> Vec<Vec<Vec<u32>>> {
-    let header = format!(
-        "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-17\n\nReasoning: low\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>developer<|message|># Instructions\n\nYou are a coding agent in a Rust repository.\n{}<|end|>",
-        filler(7, st.header_chars)
-    );
+    let header = system_header(st);
     (0..st.agents)
-        .map(|a| {
-            let mut text = format!(
-                "{header}<|start|>user<|message|>Task {a}: review module number {} and report what it does.<|end|><|start|>assistant",
-                a * 7 + 3
-            );
-            (0..st.turns)
-                .map(|t| {
-                    if t > 0 {
-                        text.push_str(&format!(
-                            "<|channel|>final<|message|>Noted.<|end|><|start|>user<|message|>{}<|end|><|start|>assistant",
-                            filler(100 + (a * 10 + t) as u64, st.tool_chars)
-                        ));
-                    }
-                    tokenizer.encode(&text, true)
-                })
-                .collect()
-        })
+        .map(|a| agent_prompts(tokenizer, &header, a, st))
         .collect()
 }
 

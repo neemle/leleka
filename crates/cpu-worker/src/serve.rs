@@ -37,7 +37,8 @@ impl DecodeTimes {
             }
         }
         format!(
-            "decode {:.0} ms = passes{passes} (tokens:count x mean ms) | sample {:.0} | write {:.0} | draft {:.0} | truncate {:.0} | other {:.0}",
+            "decode {:.0} ms = passes{passes} (tokens:count x mean ms) | sample {:.0} | write {:.0} | draft {:.0} | \
+                truncate {:.0} | other {:.0}",
             ms(total),
             ms(self.sample),
             ms(self.write),

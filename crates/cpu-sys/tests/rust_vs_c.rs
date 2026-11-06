@@ -1,5 +1,6 @@
 //! Differential test: the Rust `std::arch` kernels in `simd` must give bit-identical results to the C
-//! kernels they replace, for every instruction-set level this machine runs. Needs the c-reference`n//! feature: cargo test -p leleka-cpu-sys --features c-reference --test rust_vs_c.
+//! kernels they replace, for every instruction-set level this machine runs. Needs the c-reference`n//! feature: cargo
+//! test -p leleka-cpu-sys --features c-reference --test rust_vs_c.
 
 use leleka_cpu_sys::avx2_available;
 use leleka_cpu_sys::c_reference as c;

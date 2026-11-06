@@ -1,6 +1,7 @@
 //! The register-tiled kernels: every tile shape gives, for each (row, activation) pair, exactly the value
 //! of the 1x1 tile at the same level, and all of them stay
-//! within the float summation tolerance of the portable reference. (AVX2 and AVX-VNNI differ from each\n//! other only in float rounding: they group the integer products into lanes differently.)
+//! within the float summation tolerance of the portable reference. (AVX2 and AVX-VNNI differ from each\n//! other only
+//! in float rounding: they group the integer products into lanes differently.)
 
 use leleka_cpu_sys as sys;
 use leleka_cpu_sys::simd;

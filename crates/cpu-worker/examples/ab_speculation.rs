@@ -28,11 +28,13 @@ mod policy_replay;
 const TASKS: [(&str, &str); 4] = [
     (
         "rewrite",
-        "Rewrite the whole file with the function `sample` renamed to `draw_token` and `argmax` renamed to `best_index`. Output only the code.",
+        "Rewrite the whole file with the function `sample` renamed to `draw_token` and `argmax` renamed to \
+            `best_index`. Output only the code.",
     ),
     (
         "diff",
-        "Write a unified diff for this file that adds `#[inline]` on the line before every `pub fn`. Output only the diff.",
+        "Write a unified diff for this file that adds `#[inline]` on the line before every `pub fn`. Output only the \
+            diff.",
     ),
     (
         "json",

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Cursor, fn value, fn parse_gguf, impl Default_for_Options, fn strtol.
+//! Moved out of the parent module by STRA-338: impl Cursor, fn value, fn parse_gguf, impl Default_for_Options, fn
+//! strtol.
 
 #[allow(unused_imports)]
 use super::*;

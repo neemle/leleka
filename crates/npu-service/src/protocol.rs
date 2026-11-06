@@ -2,7 +2,8 @@
 //!
 //! Client to service: `PING`, `MM <tensor> <expert|-> <rows> <in_offset> <out_offset>`, `BATCH <n>` followed by
 //! `n` `MM` lines, `QUIT`.
-//! Service to client: `READY <device name>` once at start, then `PONG`, `OK <micros> <bucket> <shifted>` or `ERR <message>`
+//! Service to client: `READY <device name>` once at start, then `PONG`, `OK <micros> <bucket> <shifted>` or `ERR
+//! <message>`
 //! per line. Offsets are byte offsets into the shared region; activations and results are half floats.
 
 use crate::engine::{Done, Product};

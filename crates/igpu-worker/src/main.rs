@@ -30,7 +30,8 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-igpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--gpu-min-tokens N] [--gpu-batch N] [--speculate] [--cache-slots N]"
+    "usage: leleka-igpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] \
+        [--gpu-min-tokens N] [--gpu-batch N] [--speculate] [--cache-slots N]"
 }
 
 /// The options as they are read, before the required ones are checked.

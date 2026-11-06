@@ -2,7 +2,8 @@
 //! `dump_logprobs` of the CPU decoder, so `compare_logprobs` can compare it with llama.cpp's reference.
 //! Every position's hidden state comes from the GPU prefill; the output projection runs on the CPU.
 //!
-//! Run: `cargo run --release -p leleka-gptoss-igpu --example dump_logprobs_gpu -- <model.gguf> <ids.txt> <out.jsonl> [top_n] [batch]`
+//! Run: `cargo run --release -p leleka-gptoss-igpu --example dump_logprobs_gpu -- <model.gguf> <ids.txt> <out.jsonl>
+//! [top_n] [batch]`
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::mapping::Mapping;

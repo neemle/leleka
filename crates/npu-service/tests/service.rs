@@ -243,7 +243,8 @@ fn compare(env: &Env, svc: &mut Service, name: &str, expert: Option<usize>, rows
     }
     let (rel, worst, shown) = product_errors((&x, &w, &out, &shifts), (rows, n, k));
     eprintln!(
-        "{name} expert {expert:?} rows {rows}: relative rms error {rel:.2e}, worst abs {worst:.3e}, shifted columns {}, {answer}\n  error by eighth of the columns: {}",
+        "{name} expert {expert:?} rows {rows}: relative rms error {rel:.2e}, worst abs {worst:.3e}, shifted columns \
+            {}, {answer}\n  error by eighth of the columns: {}",
         shifts.iter().filter(|s| **s > 0).count(),
         shown.join(" ")
     );

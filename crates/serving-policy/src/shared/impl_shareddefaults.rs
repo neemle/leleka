@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedDefaults, fn float_value, fn py_repr, fn py_str_repr, fn is_number, fn as_f64 ....
+//! Moved out of the parent module by STRA-338: impl SharedDefaults, fn float_value, fn py_repr, fn py_str_repr, fn
+//! is_number, fn as_f64 ....
 
 #[allow(unused_imports)]
 use super::*;
