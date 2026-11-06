@@ -1292,6 +1292,103 @@
    "owner": "STRA-338"
   },
   {
+   "path": "crates/cpu-kernels/src/dispatch.rs",
+   "name": "Dispatch::with_isa",
+   "fn_lines": 73,
+   "complexity": 5,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/checks.rs",
+   "name": "check_tile",
+   "fn_lines": 16,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86/attention_kernels.rs",
+   "name": "attn_weighted_sum_avx2",
+   "fn_lines": 51,
+   "complexity": 11,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86/f16_attention_and_elementwise.rs",
+   "name": "attn_weighted_sum_f16_avx2",
+   "fn_lines": 50,
+   "complexity": 11,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86/mxfp4_q8_dots.rs",
+   "name": "dot_mxfp4_q8r4_avx2",
+   "fn_lines": 40,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86/q8_dots_and_mxfp4_tiles.rs",
+   "name": "dot_mxfp4_q8r4_avxvnni",
+   "fn_lines": 40,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86/quantize_q8_0.rs",
+   "name": "quantize_q8_0_avx2",
+   "fn_lines": 39,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86/reductions_and_int_dots.rs",
+   "name": "dot_i4i8_avxvnni",
+   "fn_lines": 47,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/cpu-sys/src/simd/x86/reductions_and_int_dots.rs",
+   "name": "dot_i8i8_avxvnni",
+   "fn_lines": 34,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
    "path": "crates/deploy/src/app/entry.rs",
    "name": "<file>",
    "width": 1,
@@ -2739,6 +2836,697 @@
    "nesting": 1,
    "width": 0,
    "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/experimental-ref/tests/emulated_kernels/cvec_reduction.rs",
+   "name": "cvec_kernel_matches_the_reduction_tree_twin",
+   "fn_lines": 106,
+   "complexity": 5,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/experimental-ref/tests/emulated_kernels/fwht_and_q4_append.rs",
+   "name": "q4_0_append_batch_and_gather_match_the_reference",
+   "fn_lines": 74,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/experimental-ref/tests/emulated_kernels/int8_and_k8v4_append.rs",
+   "name": "int8_valueonly_and_k8v4_append_and_gather_match_the_reference",
+   "fn_lines": 123,
+   "complexity": 6,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/experimental-ref/tests/emulated_kernels/kv_stream_and_keyless_routing.rs",
+   "name": "kv_stream_resolver_copy_and_ring_match_the_model",
+   "fn_lines": 103,
+   "complexity": 10,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/experimental-ref/tests/emulated_kernels/quantized_attention.rs",
+   "name": "quantized_attention_kernels_match_the_double_precision_reference",
+   "fn_lines": 143,
+   "complexity": 13,
+   "nesting": 6,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/array_arguments_and_typed_values.rs",
+   "name": "damaged_array_arguments_are_read_as_written_but_never_completed_or_pruned",
+   "fn_lines": 36,
+   "complexity": 3,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/array_arguments_and_typed_values.rs",
+   "name": "parses_typed_values_and_preserves_text_around_calls",
+   "fn_lines": 16,
+   "complexity": 1,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/bare_function_recovery.rs",
+   "name": "a_bare_function_is_a_call_only_at_a_line_start_outside_code",
+   "fn_lines": 32,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/call_terminators.rs",
+   "name": "a_missing_wrapper_close_is_confirmed_only_by_the_next_call_or_a_natural_end",
+   "fn_lines": 63,
+   "complexity": 2,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/quoted_values_and_drifted_forms.rs",
+   "name": "a_quoted_call_in_a_value_does_not_end_the_value_and_a_cut_outer_call_is_not_published",
+   "fn_lines": 35,
+   "complexity": 1,
+   "nesting": 4,
+   "width": 3,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/quoted_values_and_drifted_forms.rs",
+   "name": "drifted_forms_are_calls_only_with_recovery_and_only_for_declared_tools",
+   "fn_lines": 61,
+   "complexity": 6,
+   "nesting": 2,
+   "width": 3,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/string_unions_and_incremental_parsing.rs",
+   "name": "incremental_parser_holds_partial_markers_and_nested_tag_examples",
+   "fn_lines": 41,
+   "complexity": 5,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/string_unions_and_incremental_parsing.rs",
+   "name": "string_type_unions_preserve_raw_text_and_decode_declared_json_types",
+   "fn_lines": 37,
+   "complexity": 3,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/upstream_fixtures_and_undeclared_calls.rs",
+   "name": "a_call_without_function_close_is_read_when_the_wrapper_closes_it",
+   "fn_lines": 18,
+   "complexity": 2,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/upstream_fixtures_and_undeclared_calls.rs",
+   "name": "an_undeclared_apply_patch_call_runs_through_the_declared_shell_tool",
+   "fn_lines": 39,
+   "complexity": 1,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gateway-text/src/tool_output/tests/upstream_fixtures_and_undeclared_calls.rs",
+   "name": "parses_upstream_terminator_fixture_without_truncating_content",
+   "fn_lines": 15,
+   "complexity": 1,
+   "nesting": 4,
+   "width": 2,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/src/error.rs",
+   "name": "Display for GgufError::fmt",
+   "fn_lines": 21,
+   "complexity": 15,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/src/file.rs",
+   "name": "Gguf::read_with_limits",
+   "fn_lines": 125,
+   "complexity": 42,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/src/reader.rs",
+   "name": "Reader::value",
+   "fn_lines": 40,
+   "complexity": 35,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/src/tensor_type.rs",
+   "name": "TensorType::from_code",
+   "fn_lines": 35,
+   "complexity": 31,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/src/tensor_type.rs",
+   "name": "TensorType::geometry",
+   "fn_lines": 28,
+   "complexity": 24,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/src/tensor_type.rs",
+   "name": "TensorType::name",
+   "fn_lines": 34,
+   "complexity": 30,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/tests/synthetic/hostile_input_and_tensor_layout.rs",
+   "name": "hostile_counts_and_lengths_are_bounded_before_allocation",
+   "fn_lines": 32,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gguf/tests/synthetic/metadata_and_headers.rs",
+   "name": "every_prefix_of_a_valid_header_is_rejected_without_panic",
+   "fn_lines": 36,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss-igpu/src/prefill_pass.rs",
+   "name": "GpuPrefill::prefill_part",
+   "fn_lines": 177,
+   "complexity": 52,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss-npu/src/accelerator.rs",
+   "name": "PrefillAccelerator for NpuPrefill::admit",
+   "fn_lines": 18,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss-npu/src/expert_pass.rs",
+   "name": "NpuPrefill::experts",
+   "fn_lines": 138,
+   "complexity": 17,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss-npu/src/prefill_part_pass.rs",
+   "name": "NpuPrefill::prefill_part",
+   "fn_lines": 217,
+   "complexity": 41,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss-npu/src/service_transfers.rs",
+   "name": "NpuPrefill::product",
+   "fn_lines": 55,
+   "complexity": 13,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/config.rs",
+   "name": "Config::from_gguf",
+   "fn_lines": 49,
+   "complexity": 22,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/forward_pass.rs",
+   "name": "Model::forward_hidden",
+   "fn_lines": 290,
+   "complexity": 47,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/generation.rs",
+   "name": "Model::logits_after_each",
+   "fn_lines": 33,
+   "complexity": 6,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/model.rs",
+   "name": "Model::load",
+   "fn_lines": 41,
+   "complexity": 25,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/parallel_region.rs",
+   "name": "Model::run_region",
+   "fn_lines": 80,
+   "complexity": 19,
+   "nesting": 6,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/prefill.rs",
+   "name": "Model::prefill_reuse_accelerated",
+   "fn_lines": 32,
+   "complexity": 6,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/profile.rs",
+   "name": "Profile::report",
+   "fn_lines": 24,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/quant_probes.rs",
+   "name": "kar_roundtrip",
+   "fn_lines": 39,
+   "complexity": 10,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/tensor_loading.rs",
+   "name": "q_tensor",
+   "fn_lines": 68,
+   "complexity": 13,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/src/tests.rs",
+   "name": "the_kar_probe_loses_less_with_more_levels_and_keeps_q8_0_layout",
+   "fn_lines": 38,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/tests/synthetic_model/decoder_and_prefill.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/tests/synthetic_model/decoder_and_prefill.rs",
+   "name": "chunked_prefill_is_bit_identical_to_feeding_tokens_one_at_a_time",
+   "fn_lines": 39,
+   "complexity": 5,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/tests/synthetic_model/gguf_builder.rs",
+   "name": "build_gguf",
+   "fn_lines": 55,
+   "complexity": 6,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/tests/synthetic_model/prefix_copy.rs",
+   "name": "a_copied_prefix_continues_bit_identically_and_leaves_the_source_alone",
+   "fn_lines": 40,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/tests/synthetic_model/prefix_reuse_and_generation.rs",
+   "name": "prefix_reuse_keeps_the_common_prefix_and_matches_a_fresh_prefill_bit_for_bit",
+   "fn_lines": 47,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/tests/synthetic_model/reference_forward.rs",
+   "name": "reference_logits",
+   "fn_lines": 106,
+   "complexity": 13,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/gptoss/tests/synthetic_model/synthetic_world.rs",
+   "name": "build_world",
+   "fn_lines": 104,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/device.rs",
+   "name": "Gpu::with_tile",
+   "fn_lines": 79,
+   "complexity": 9,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/matrices_and_moe_plan.rs",
+   "name": "Gpu::plan_moe",
+   "fn_lines": 45,
+   "complexity": 8,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/matrices_and_moe_plan.rs",
+   "name": "Gpu::upload_matrix",
+   "fn_lines": 40,
+   "complexity": 8,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/recorder_attention_and_submit.rs",
+   "name": "Recorder::attention",
+   "fn_lines": 55,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/recorder_core.rs",
+   "name": "Recorder::matmul_rows",
+   "fn_lines": 54,
+   "complexity": 7,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/recorder_moe.rs",
+   "name": "Recorder::moe_matmul",
+   "fn_lines": 59,
+   "complexity": 9,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/recorder_norm_and_routing.rs",
+   "name": "Recorder::rmsnorm_quant",
+   "fn_lines": 45,
+   "complexity": 8,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/recorder_norm_and_routing.rs",
+   "name": "Recorder::router",
+   "fn_lines": 40,
+   "complexity": 8,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/recorder_norm_and_routing.rs",
+   "name": "Recorder::swiglu_quant",
+   "fn_lines": 31,
+   "complexity": 7,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/igpu/src/tests.rs",
+   "name": "threaded_repacking_equals_the_plain_definition",
+   "fn_lines": 34,
+   "complexity": 6,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/openvino/src/compile_and_infer.rs",
+   "name": "Core::compile",
+   "fn_lines": 35,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/openvino/src/library.rs",
+   "name": "OpenVino::load",
+   "fn_lines": 84,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/runtime-client/tests/grpc_backend/fixtures.rs",
+   "name": "Fake::snapshot",
+   "fn_lines": 32,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/runtime-client/tests/grpc_backend/generation.rs",
+   "name": "a_generation_sends_the_identity_and_every_sampling_field_and_maps_frames",
+   "fn_lines": 52,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/runtime-client/tests/grpc_backend/scripted_service.rs",
+   "name": "Runtime for Fake::generate",
+   "fn_lines": 50,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/shm/src/windows.rs",
+   "name": "open_read",
+   "fn_lines": 54,
+   "complexity": 7,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/bpe_merge.rs",
+   "name": "Tokenizer::bpe_heap",
+   "fn_lines": 50,
+   "complexity": 12,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/bpe_merge.rs",
+   "name": "Tokenizer::encode_plain",
+   "fn_lines": 34,
+   "complexity": 9,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/construction.rs",
+   "name": "Tokenizer::from_assets",
+   "fn_lines": 52,
+   "complexity": 23,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/construction.rs",
+   "name": "Tokenizer::from_vocabulary",
+   "fn_lines": 80,
+   "complexity": 22,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/decoding.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/encoding.rs",
+   "name": "<file>",
+   "width": 3,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/encoding.rs",
+   "name": "Tokenizer::encode_segment",
+   "fn_lines": 31,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/tokenizer/src/tests.rs",
+   "name": "qwen35_matches_oracle_ids_for_merges_unicode_and_specials",
+   "fn_lines": 74,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
    "owner": "STRA-338"
   },
   {
