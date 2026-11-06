@@ -53,3 +53,5 @@ pub(super) use impl_grmicroinput::save_micro_values;
 mod impl_grstage;
 #[path = "gr_batch_chunk/impl_grstage_2.rs"]
 mod impl_grstage_2;
+#[path = "gr_batch_chunk/inject_batch_fns.rs"]
+mod inject_batch_fns;
