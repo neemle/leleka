@@ -7,4 +7,5 @@ pub mod conversation;
 pub mod memory;
 pub mod prefix_cache;
 pub mod prompt;
+pub mod request;
 pub mod spec;

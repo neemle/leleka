@@ -14,18 +14,11 @@ use super::{
 };
 use leleka_cuda_driver::{SamplerParams, SamplerPath};
 
-/// `<|endoftext|>`: the Original's `--eos-ids` default is {248044, 248046}; the GGUF's `tokenizer.ggml.eos_token_id` is only 248046
-/// (`<|im_end|>`), so a request that stops on the metadata id alone runs on past an `<|endoftext|>` (quality gate, docs/quality-gate.md).
-pub(crate) const ENDOFTEXT_TOKEN: i32 = 248_044;
+pub(crate) use leleka_engine_core::request::{original_stop_tokens, Admission, ENDOFTEXT_TOKEN};
+pub(in crate::qwen_forward) use leleka_engine_core::request::CONTEXT_SLACK;
 
-/// The stop set of a request on the Original serve path: generate.cpp's `eos_ids` ({248044, 248046}) plus the model's own EOS id.
-pub(crate) fn original_stop_tokens(eos: u32) -> Vec<i32> {
-    let eos = eos as i32;
-    if eos == ENDOFTEXT_TOKEN { vec![eos] } else { vec![eos, ENDOFTEXT_TOKEN] }
-}
-
-/// Cells a request keeps free beyond `n + max_new`: the last verify window may overshoot by up to this.
-pub(in crate::qwen_forward) const CONTEXT_SLACK: usize = 8;
+/// How a request ended when it did not complete, over this stack's forward error.
+pub(crate) type ServeError = leleka_engine_core::request::ServeError<Error>;
 
 /// A validated request, in the closed vocabulary the owners take.
 #[derive(Clone, Debug)]
@@ -59,51 +52,9 @@ impl ServeRequest {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Admission {
-    EmptyPrompt,
-    NoOutput,
-    /// `n + max_new + 8 > max_context`, or a count that does not fit the index space.
-    Context,
-    BadToken,
-}
-
 /// Refusal before any owner is touched.
 pub(in crate::qwen_forward) fn admit(request: &ServeRequest, max_context: i64) -> Result<(), Admission> {
-    if request.prompt.is_empty() {
-        return Err(Admission::EmptyPrompt);
-    }
-    if request.max_new == 0 {
-        return Err(Admission::NoOutput);
-    }
-    if request.prompt.iter().chain(&request.eos).any(|&t| !(0..248_320).contains(&t)) {
-        return Err(Admission::BadToken);
-    }
-    let needed = request
-        .prompt
-        .len()
-        .checked_add(request.max_new)
-        .and_then(|n| n.checked_add(CONTEXT_SLACK))
-        .ok_or(Admission::Context)?;
-    if i64::try_from(needed).map_or(true, |needed| needed > max_context) {
-        return Err(Admission::Context);
-    }
-    if !request.spec_min_p.is_finite() || !(0.0..=1.0).contains(&request.spec_min_p) {
-        return Err(Admission::BadToken);
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ServeError {
-    /// Refused before any owner was touched.
-    Refused(Admission),
-    /// The caller's cancel flag ended the request (the owners were closed cleanly or will be reset).
-    Cancelled,
-    /// A forward/commit/draft failure; the next request starts from a reset.
-    Failed(Error),
-    /// The owners could not be brought back to a usable state: the stack must not serve again.
-    Broken(Error),
+    leleka_engine_core::request::admit(&request.prompt, &request.eos, request.max_new, request.spec_min_p, max_context)
 }
 
 /// What `run_request` needs from the device owners.
@@ -151,14 +102,59 @@ pub(crate) trait ServeDevice {
     fn expert_tier_stats(&self) -> Option<super::original_serve_residency::ResidencyStats>;
 }
 
-fn classify(error: SpecError) -> ServeError {
-    match error {
-        SpecError::Cancelled => ServeError::Cancelled,
-        SpecError::Forward(error) => ServeError::Failed(error),
+/// The runtime's owners seen through the pure request lifecycle of `leleka-engine-core`.
+struct Owners<'o, O>(&'o mut O);
+
+impl<O: RequestOwners> leleka_engine_core::request::Lifecycle for Owners<'_, O> {
+    type Request = ServeRequest;
+    type Error = Error;
+    type Interrupted = SpecError;
+    type Outcome = ServeOutcome;
+
+    fn admit(request: &ServeRequest, max_context: i64) -> Result<(), Admission> {
+        admit(request, max_context)
+    }
+    fn prompt_len(request: &ServeRequest) -> usize {
+        request.prompt.len()
+    }
+    fn classify(error: SpecError) -> ServeError {
+        match error {
+            SpecError::Cancelled => ServeError::Cancelled,
+            SpecError::Forward(error) => ServeError::Failed(error),
+        }
+    }
+    fn invalid_position() -> Error {
+        Error::InvalidPosition
+    }
+    fn identity_mismatch() -> Error {
+        Error::IdentityMismatch
+    }
+    fn is_fresh(&self) -> bool {
+        self.0.is_fresh()
+    }
+    fn reset(&mut self) -> Result<(), Error> {
+        self.0.reset()
+    }
+    fn resume(&mut self, request: &ServeRequest) -> Option<usize> {
+        self.0.resume(request)
+    }
+    fn prefill<C: FnMut() -> bool>(&mut self, request: &ServeRequest, resume: usize, cancel: &mut C) -> Result<(), SpecError> {
+        self.0.prefill(request, resume, cancel)
+    }
+    fn decode<E: FnMut(&[i32]) -> Result<(), Error>, C: FnMut() -> bool>(
+        &mut self,
+        request: &ServeRequest,
+        emit: &mut E,
+        cancel: &mut C,
+    ) -> Result<ServeOutcome, SpecError> {
+        self.0.decode(request, emit, cancel)
+    }
+    fn finish(&mut self, ended: Result<(), ServeError>) {
+        self.0.finish(ended);
     }
 }
 
-/// One request over the owners.
+/// One request over the owners (the sequencing is `leleka_engine_core::request::run_request`).
 pub(in crate::qwen_forward) fn run_request<O: RequestOwners>(
     owners: &mut O,
     request: &ServeRequest,
@@ -166,35 +162,10 @@ pub(in crate::qwen_forward) fn run_request<O: RequestOwners>(
     emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
     cancel: &mut dyn FnMut() -> bool,
 ) -> Result<ServeOutcome, ServeError> {
-    admit(request, max_context).map_err(ServeError::Refused)?;
-    if cancel() {
-        return Err(ServeError::Cancelled);
-    }
-    let resume = match owners.resume(request) {
-        Some(resume) => {
-            if resume >= request.prompt.len() {
-                // the last prompt token always starts the first verify window
-                owners.finish(Err(ServeError::Broken(Error::InvalidPosition)));
-                return Err(ServeError::Broken(Error::InvalidPosition));
-            }
-            resume
-        }
-        None => {
-            if !owners.is_fresh() {
-                owners.reset().map_err(ServeError::Broken)?;
-                if !owners.is_fresh() {
-                    return Err(ServeError::Broken(Error::IdentityMismatch));
-                }
-            }
-            0
-        }
-    };
-    let served = owners
-        .prefill(request, resume, cancel)
-        .and_then(|()| owners.decode(request, emit, cancel))
-        .map_err(classify);
-    owners.finish(served.as_ref().map(|_| ()).map_err(|e| *e));
-    served
+    // sized closures over the caller's trait objects: the core is generic, so no trait object is added to the lifecycle
+    let mut emit = |tokens: &[i32]| emit(tokens);
+    let mut cancel = || cancel();
+    leleka_engine_core::request::run_request(&mut Owners(owners), request, max_context, &mut emit, &mut cancel)
 }
 
 #[cfg(test)]
