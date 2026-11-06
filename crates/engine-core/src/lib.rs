@@ -4,6 +4,7 @@
 //! The modules keep the names and paths they had inside `leleka-runtime`, which re-exports them under the old paths.
 
 pub mod conversation;
+pub mod family;
 pub mod memory;
 pub mod prefix_cache;
 pub mod prompt;

@@ -1,12 +1,13 @@
 [package]
 name = "leleka-engine-core"
 version = "0.1.0"
-description = "Pure domain of the Leleka serving engine: the cross-session prefix cache, host-memory admission. No CUDA, no async runtime, no env, no filesystem, no clock."
+description = "Pure domain of the Leleka serving engine: the cross-session prefix cache, conversation policy, prompt plan, speculative-decoding policies, request lifecycle and the engine-family seam. No CUDA, no async runtime, no env, no filesystem, no clock."
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+leleka-backend-api = { path = "../backend-api" }
 serde = { version = "1", features = ["derive"] }
 
 [features]

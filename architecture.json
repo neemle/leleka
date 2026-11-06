@@ -15,7 +15,8 @@
   "L3": [
    "leleka-libc-shim", "leleka-model-format", "leleka-cuda-driver", "leleka-native-cpu-expert", "leleka-gptoss", "leleka-igpu",
    "leleka-gptoss-igpu", "leleka-gptoss-npu", "leleka-npu-service", "leleka-cpu-worker", "leleka-igpu-worker", "leleka-npu-worker",
-   "leleka-gpu-npu-worker", "leleka-offline-tools", "leleka-runtime-client"
+   "leleka-gpu-npu-worker", "leleka-offline-tools", "leleka-runtime-client",
+   "leleka-engine-fake"
   ],
   "L4": ["leleka-runtime", "strata-desktop-core", "strata-control", "leleka-deploy", "leleka-native-parity-bench"]
  },

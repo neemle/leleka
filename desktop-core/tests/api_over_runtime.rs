@@ -106,8 +106,10 @@ struct Runtime {
 
 impl Runtime {
     async fn start(address: Option<SocketAddr>) -> Self {
-        let (engine, handle) = ScriptedEngine::new(ScriptedEngine::fixture_descriptor());
-        let server = RuntimeServer::new(Box::new(engine), TOKEN.into()).unwrap();
+        let (start, handle) = leleka_engine_fake::FakeStart::fixture();
+        let engine = leleka_engine_core::family::spawn::<leleka_engine_fake::EngineFake>(start).unwrap();
+        let handle = handle.recv().unwrap();
+        let server = RuntimeServer::new(engine, TOKEN.into()).unwrap();
         let listener =
             tokio::net::TcpListener::bind(address.unwrap_or("127.0.0.1:0".parse().unwrap()))
                 .await

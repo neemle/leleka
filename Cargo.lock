@@ -1317,8 +1317,17 @@ dependencies = [
 name = "leleka-engine-core"
 version = "0.1.0"
 dependencies = [
+ "leleka-backend-api",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "leleka-engine-fake"
+version = "0.1.0"
+dependencies = [
+ "leleka-backend-api",
+ "leleka-engine-core",
 ]
 
 [[package]]
@@ -2858,6 +2867,8 @@ dependencies = [
  "hex",
  "jsonschema",
  "leleka-backend-api",
+ "leleka-engine-core",
+ "leleka-engine-fake",
  "leleka-gateway-text",
  "leleka-obs",
  "leleka-runtime",

@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 leleka-backend-api = { path = "../crates/backend-api" }
+leleka-engine-core = { path = "../crates/engine-core" }
 leleka-obs = { path = "../crates/obs" }
 leleka-runtime = { path = "../crates/leleka-runtime" }
 leleka-runtime-client = { path = "../crates/runtime-client" }
@@ -43,6 +44,7 @@ jsonschema = { version = "=0.58.5", default-features = false }
 rustix = { version = "=1.1.5", features = ["fs"] }
 
 [dev-dependencies]
+leleka-engine-fake = { path = "../crates/engine-fake" }
 # The full chain test: the real API router in front of the real RuntimeServer and a scripted engine.
 leleka-backend-api = { path = "../crates/backend-api", features = ["scripted"] }
 strata-control = { path = "../control-plane" }

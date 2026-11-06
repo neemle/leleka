@@ -1,0 +1,14 @@
+[package]
+name = "leleka-engine-fake"
+version = "0.1.0"
+description = "A scripted engine family for GPU-free tests of everything above the engine. Never a dependency of a production crate."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-backend-api = { path = "../backend-api", features = ["scripted"] }
+leleka-engine-core = { path = "../engine-core" }
+
+[lints]
+workspace = true

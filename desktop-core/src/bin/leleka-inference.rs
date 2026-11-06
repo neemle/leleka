@@ -1,8 +1,8 @@
 //! Linux CUDA inference process. Operator-owned artifact paths never enter RPCs.
 use leleka_runtime::backend::{
     InheritedKarArchive, NativeBackendConfig, OriginalServeChoice, OriginalServeMode,
-    OriginalServeOptions, RankedExpertProfileSource, original_serve_choice, set_archive_attested,
-    set_verify_stamps, spawn_backend,
+    OriginalServeOptions, Qwen35Cuda, Qwen35CudaStart, RankedExpertProfileSource, original_serve_choice,
+    set_archive_attested, set_verify_stamps,
     spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr,
     spawn_backend_experimental_optimized_windowed256,
     spawn_backend_experimental_optimized_windowed256_adaptive_slots,
@@ -10,9 +10,9 @@ use leleka_runtime::backend::{
     spawn_backend_experimental_optimized_windowed256_resident_owners,
     spawn_backend_experimental_optimized_windowed256_retained_scratch,
     spawn_backend_experimental_optimized_windowed256_streamed_spill,
-    spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots,
-    spawn_backend_original_serve, verify_sources_only,
+    spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots, verify_sources_only,
 };
+use leleka_engine_core::family::spawn;
 use std::{net::SocketAddr, path::PathBuf};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
 #[path = "../evaluation_measurement.rs"]
@@ -214,7 +214,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("leleka-inference: backend=preview ({reason})");
     }
     let backend = if matches!(choice, OriginalServeChoice::Original) {
-        spawn_backend_original_serve(config, original_options)
+        spawn::<Qwen35Cuda>(Qwen35CudaStart::OriginalServe(config, original_options))
     } else if let Some(observer) = observer {
         spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
             config,
@@ -251,7 +251,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else if experimental_integer_windowed {
         spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr(config)
     } else {
-        spawn_backend(config)
+        spawn::<Qwen35Cuda>(Qwen35CudaStart::Native(config))
     }
     .map_err(|error| {
         eprintln!("leleka-inference: {}", error.message);

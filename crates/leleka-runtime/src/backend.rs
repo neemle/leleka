@@ -62,6 +62,8 @@ mod spawn_optimized;
 pub use spawn_optimized::*;
 mod spawn_original;
 pub use spawn_original::*;
+mod family;
+pub use family::{Qwen35Cuda, Qwen35CudaStart};
 mod sources;
 pub use sources::*;
 mod proxy;
