@@ -61,50 +61,68 @@ fn oracle_bytes(kind: u32, raw: &[u8], elements: usize) -> Vec<u8> {
         .collect()
 }
 
+/// What the full-stream callback has seen so far: the bytes consumed and the size of each chunk.
+#[derive(Default)]
+struct Seen {
+    consumed: usize,
+    chunks: Vec<(usize, usize)>,
+}
+
+impl Seen {
+    /// One chunk is bounded, equals the file bytes at its offset and decodes like the C oracle.
+    fn check_chunk(&mut self, stream: &Stream, raw: &[u8], derived: &[u8]) {
+        let Stream {
+            kind,
+            elements,
+            bytes,
+            per_chunk,
+            source,
+            ..
+        } = stream;
+        assert!(raw.len() <= SOURCE_CHUNK_BYTES);
+        assert_eq!(
+            raw,
+            &source[PREFIX + self.consumed..PREFIX + self.consumed + raw.len()]
+        );
+        let expected = oracle_bytes(*kind, raw, raw.len() / bytes * *elements as usize);
+        assert_eq!(derived, expected, "kind {kind}");
+        assert!(derived.len() <= stream.derived_bytes(*per_chunk));
+        self.chunks.push((raw.len(), derived.len()));
+        self.consumed += raw.len();
+    }
+
+    /// The two chunks have the expected sizes and together cover the requested bytes.
+    fn check_totals(&self, stream: &Stream) {
+        let full = (
+            stream.per_chunk * stream.bytes,
+            stream.derived_bytes(stream.per_chunk),
+        );
+        let tail = (17 * stream.bytes, stream.derived_bytes(17));
+        assert_eq!(self.chunks, [full, tail]);
+        assert_eq!(self.consumed, stream.requested());
+    }
+}
+
 /// Every chunk is bounded, equals the file bytes at its offset and decodes like the C oracle; the receipt and the
 /// reader position are exact.
 pub(super) fn check_full_stream(stream: &Stream) {
-    let Stream {
-        kind,
-        elements,
-        bytes,
-        per_chunk,
-        blocks,
-        ..
-    } = *stream;
-    let source = &stream.source;
-    let mut cursor = Cursor::new(source);
-    let mut consumed = 0;
-    let mut chunks = Vec::new();
+    let mut cursor = Cursor::new(&stream.source);
+    let mut seen = Seen::default();
+    let requested = stream.requested() as u64;
+    let kind = stream.kind;
     let receipt = visit(
         &mut cursor,
         PREFIX as u64,
         kind,
-        stream.requested() as u64,
+        requested,
         |raw, derived| {
-            assert!(raw.len() <= SOURCE_CHUNK_BYTES);
-            assert_eq!(
-                raw,
-                &source[PREFIX + consumed..PREFIX + consumed + raw.len()]
-            );
-            let expected = oracle_bytes(kind, raw, raw.len() / bytes * elements as usize);
-            assert_eq!(derived, expected, "kind {kind}");
-            assert!(derived.len() <= stream.derived_bytes(per_chunk));
-            chunks.push((raw.len(), derived.len()));
-            consumed += raw.len();
+            seen.check_chunk(stream, raw, derived);
             Ok(())
         },
     )
     .unwrap();
-    assert_eq!(
-        chunks,
-        [
-            (per_chunk * bytes, stream.derived_bytes(per_chunk)),
-            (17 * bytes, stream.derived_bytes(17))
-        ]
-    );
-    assert_eq!(consumed, stream.requested());
-    assert_eq!(receipt, blocks as u64 * elements * 4);
+    seen.check_totals(stream);
+    assert_eq!(receipt, stream.blocks as u64 * stream.elements * 4);
     assert_eq!(cursor.position(), (PREFIX + stream.requested()) as u64);
 }
 
