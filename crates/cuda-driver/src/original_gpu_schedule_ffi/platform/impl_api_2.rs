@@ -18,27 +18,7 @@ impl Api {
         if let (true, Some(f), false) =
             (batch, self.copy_batch, self.batch_refused.load(std::sync::atomic::Ordering::Relaxed))
         {
-            let mut dsts: Vec<u64> = pieces.iter().map(|p| p.0).collect();
-            let mut srcs: Vec<u64> = pieces.iter().map(|p| p.1.as_ptr() as u64).collect();
-            let mut sizes: Vec<usize> = pieces.iter().map(|p| p.1.len()).collect();
-            // srcAccessOrder STREAM (1): the registered bank stays valid until the stream's fence
-            let mut attr = BatchAttributes { src_access_order: 1, src_loc: [0, 0], dst_loc: [0, 0], flags: 0 };
-            let mut index = 0usize;
-            // SAFETY: `dsts/srcs/sizes/attr/index` are locals alive across the call and consumed by the driver during it (CUDA copies the
-            // descriptor arrays); `count`/`numAttrs` match; the source bytes stay retained by the caller until the stream fence (srcAccessOrder STREAM).
-            let code = unsafe {
-                f(
-                    dsts.as_mut_ptr(),
-                    srcs.as_mut_ptr(),
-                    sizes.as_mut_ptr(),
-                    pieces.len(),
-                    &mut attr,
-                    &mut index,
-                    1,
-                    s as Handle,
-                )
-            };
-            if code == 0 {
+            if self.copy_h2d_batched(f, pieces, s) {
                 return Ok(());
             }
             // refused (not supported here, or an argument it does not take): never again; the plain calls below
@@ -49,6 +29,30 @@ impl Api {
             self.copy_h2d(*dst, src, s)?;
         }
         Ok(())
+    }
+    /// One `cuMemcpyBatchAsync` of every piece; whether the driver took it.
+    fn copy_h2d_batched(&self, f: CopyBatch, pieces: &[(u64, &[u8])], s: usize) -> bool {
+        let mut dsts: Vec<u64> = pieces.iter().map(|p| p.0).collect();
+        let mut srcs: Vec<u64> = pieces.iter().map(|p| p.1.as_ptr() as u64).collect();
+        let mut sizes: Vec<usize> = pieces.iter().map(|p| p.1.len()).collect();
+        // srcAccessOrder STREAM (1): the registered bank stays valid until the stream's fence
+        let mut attr = BatchAttributes { src_access_order: 1, src_loc: [0, 0], dst_loc: [0, 0], flags: 0 };
+        let mut index = 0usize;
+        // SAFETY: `dsts/srcs/sizes/attr/index` are locals alive across the call and consumed by the driver during it (CUDA copies the
+        // descriptor arrays); `count`/`numAttrs` match; the source bytes stay retained by the caller until the stream fence (srcAccessOrder STREAM).
+        let code = unsafe {
+            f(
+                dsts.as_mut_ptr(),
+                srcs.as_mut_ptr(),
+                sizes.as_mut_ptr(),
+                pieces.len(),
+                &mut attr,
+                &mut index,
+                1,
+                s as Handle,
+            )
+        };
+        code == 0
     }
     pub(crate) fn can_write_u32(&self) -> bool {
         self.write_value.is_some()

@@ -36,17 +36,7 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         formats: [MmqFormat; 3],
         sources: &[[ResidentExpertBankSpan; 3]],
     ) -> Result<()> {
-        if self.completed_experts != 0 || sources.len() != self.order.len() {
-            return Err(Error::InvalidQwenShape);
-        }
-        for (source, expert) in sources.iter().zip(&self.order) {
-            if !bank.eligible(source)
-                || source[0].expert() != *expert
-                || !matches!(source[0].role(), leleka_model_format::qwen4exp::TensorRole::Layer { layer: l, .. } if usize::from(l) == layer)
-            {
-                return Err(Error::InvalidQwenShape);
-            }
-        }
+        self.check_sources(&bank, layer, sources)?;
         self.upload_slot_table()?;
         let mut program =
             workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
@@ -63,6 +53,25 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         formats: [MmqFormat; 3],
         sources: &[[ResidentExpertBankSpan; 3]],
     ) -> Result<()> {
+        self.check_sources(bank, layer, sources)?;
+        let mut program =
+            workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
+        for group in (0..self.order.len()).step_by(16) {
+            let end = (group + 16).min(self.order.len());
+            self.mmq_group(&mut program, group..end, layer, bank, formats, sources)?;
+            program.finish_group()?;
+        }
+        program.finish()?;
+        self.completed_experts = self.order.len();
+        Ok(())
+    }
+    /// Nothing was executed yet, one source triple per routed expert, in order, all resident in `bank` and of this `layer`.
+    fn check_sources(
+        &self,
+        bank: &MappedExpertBank<'ctx>,
+        layer: usize,
+        sources: &[[ResidentExpertBankSpan; 3]],
+    ) -> Result<()> {
         if self.completed_experts != 0 || sources.len() != self.order.len() {
             return Err(Error::InvalidQwenShape);
         }
@@ -74,24 +83,25 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
                 return Err(Error::InvalidQwenShape);
             }
         }
-        let mut program =
-            workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
-        for group in (0..self.order.len()).step_by(16) {
-            let end = (group + 16).min(self.order.len());
-            for index in group..end {
-                if !program.stage_expert_from_prompt_cache(&self.read, layer, self.order[index] as usize, formats)? {
-                    program.stage_expert_retained(formats, bank, &sources[index])?;
-                }
-            }
-            {
-                let output = program.run_group()?;
-                output.copy_group_down_to_prompt(&self.read)?;
-            }
-            program.finish_group()?;
-        }
-        program.finish()?;
-        self.completed_experts = self.order.len();
         Ok(())
+    }
+    /// Stages the experts of one group and runs its grouped Down projection back into the prompt cache.
+    fn mmq_group(
+        &self,
+        program: &mut crate::OriginalMmqLayer<'_, 'ctx>,
+        experts: std::ops::Range<usize>,
+        layer: usize,
+        bank: &MappedExpertBank<'ctx>,
+        formats: [MmqFormat; 3],
+        sources: &[[ResidentExpertBankSpan; 3]],
+    ) -> Result<()> {
+        for index in experts {
+            if !program.stage_expert_from_prompt_cache(&self.read, layer, self.order[index] as usize, formats)? {
+                program.stage_expert_retained(formats, bank, &sources[index])?;
+            }
+        }
+        let output = program.run_group()?;
+        output.copy_group_down_to_prompt(&self.read)
     }
     /// The routed slot table's upload (read only by the combine kernel). The copy ring does it BEFORE its expert
     /// copies, because after the ring the chunk's expert stream has the host-to-device copy engine busy and a
@@ -130,6 +140,13 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
             return Err(Error::InvalidQwenShape);
         }
         self.upload_slot_table()?;
+        let (mut commands, bo, t) = self.combine_commands()?;
+        self.program.scan(&mut commands, bo, t * 2560, false, 0)?;
+        self.program.run(workspace, commands, &["MoE combine"])?;
+        Ok(self.read.from_completed_block())
+    }
+    /// The slot_dev weighted combine kernel; also returns its output span and the row count.
+    fn combine_commands(&self) -> Result<(Vec<Command>, BufferHandle, usize)> {
         let rows = self.read.lease();
         let t = rows.rows();
         let (slot, extent) = rows.span(PrefillPhase::Moe, "slot_dev")?;
@@ -151,9 +168,7 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
                 A::I64(t as i64),
             ],
         )?;
-        self.program.scan(&mut commands, bo, t * 2560, false, 0)?;
-        self.program.run(workspace, commands, &["MoE combine"])?;
-        Ok(self.read.from_completed_block())
+        Ok((commands, bo, t))
     }
 }
 

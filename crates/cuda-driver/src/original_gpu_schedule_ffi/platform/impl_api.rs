@@ -3,6 +3,39 @@
 #[allow(unused_imports)]
 use super::*;
 
+fn symbol(l: &Library, n: &'static CStr) -> Result<Handle> {
+    // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
+    let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
+    if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("Original schedule symbol"))) } else { Ok(p) }
+}
+/// `Api::bind`: every required symbol of the table in declaration order (the first missing one is reported), then the two
+/// optional symbols, which only ever map to `None`.
+macro_rules! api_table {
+    ($($field:ident: $name:literal as $ty:ty,)*) => {
+        fn bind(l: Library) -> Result<Self> {
+            Ok(Self {
+                // SAFETY: non-null address of the named CUDA Driver symbol; every `$ty` is that symbol's exact Linux64 C signature.
+                $($field: unsafe { std::mem::transmute::<Handle, $ty>(symbol(&l, $name)?) },)*
+                copy_batch: {
+                    // SAFETY: optional symbol; a null address is mapped to `None` below.
+                    let p = unsafe { libc::dlsym(l.0, c"cuMemcpyBatchAsync_v2".as_ptr()) };
+                    // SAFETY: non-null `cuMemcpyBatchAsync_v2` (CUDA 13 signature without `failIdx`); `CopyBatch` is that exact C signature.
+                    (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, CopyBatch>(p) })
+                },
+                write_value: {
+                    // SAFETY: optional symbol; a null address is mapped to `None` below.
+                    let p = unsafe { libc::dlsym(l.0, c"cuStreamWriteValue32_v2".as_ptr()) };
+                    // SAFETY: non-null `cuStreamWriteValue32_v2`; `WriteValue` is its exact C signature.
+                    (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, WriteValue>(p) })
+                },
+                batch_refused: std::sync::atomic::AtomicBool::new(false),
+                write_refused: std::sync::atomic::AtomicBool::new(false),
+                _library: l,
+            })
+        }
+    };
+}
+
 impl Api {
     pub(crate) fn load() -> Result<Self> {
         // SAFETY: fixed NUL-terminated library name and flags.
@@ -10,60 +43,31 @@ impl Api {
         if l.0.is_null() {
             return Err(Error::LibraryUnavailable);
         }
-        fn symbol(l: &Library, n: &'static CStr) -> Result<Handle> {
-            // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
-            let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
-            if p.is_null() {
-                Err(Error::MissingSymbol(n.to_str().unwrap_or("Original schedule symbol")))
-            } else {
-                Ok(p)
-            }
-        }
-        macro_rules! sym {
-            ($n:literal,$t:ty) => {
-                // SAFETY: non-null address of the named CUDA Driver symbol; every `$t` is that symbol's exact Linux64 C signature.
-                unsafe { std::mem::transmute::<Handle, $t>(symbol(&l, $n)?) }
-            };
-        }
-        Ok(Self {
-            create: sym!(c"cuStreamCreate", StreamCreate),
-            destroy: sym!(c"cuStreamDestroy_v2", StreamCall),
-            sync: sym!(c"cuStreamSynchronize", StreamCall),
-            query: sym!(c"cuStreamQuery", StreamCall),
-            priority: sym!(c"cuStreamGetPriority", StreamPriority),
-            wait: sym!(c"cuStreamWaitEvent", StreamWait),
-            event_create: sym!(c"cuEventCreate", EventCreate),
-            event_destroy: sym!(c"cuEventDestroy_v2", EventCall),
-            event_record: sym!(c"cuEventRecord", EventRecord),
-            event_query: sym!(c"cuEventQuery", EventCall),
-            event_sync: sym!(c"cuEventSynchronize", EventCall),
-            elapsed: sym!(c"cuEventElapsedTime", EventElapsed),
-            begin: sym!(c"cuStreamBeginCapture_v2", Begin),
-            end: sym!(c"cuStreamEndCapture", End),
-            nodes: sym!(c"cuGraphGetNodes", Nodes),
-            instantiate: sym!(c"cuGraphInstantiateWithFlags", Instantiate),
-            graph_destroy: sym!(c"cuGraphDestroy", GraphCall),
-            exec_destroy: sym!(c"cuGraphExecDestroy", GraphCall),
-            upload: sym!(c"cuGraphUpload", GraphStream),
-            launch: sym!(c"cuGraphLaunch", GraphStream),
-            copy_h2d: sym!(c"cuMemcpyHtoDAsync_v2", CopyH2d),
-            host_fn: sym!(c"cuLaunchHostFunc", LaunchHostFn),
-            copy_batch: {
-                // SAFETY: optional symbol; a null address is mapped to `None` below.
-                let p = unsafe { libc::dlsym(l.0, c"cuMemcpyBatchAsync_v2".as_ptr()) };
-                // SAFETY: non-null `cuMemcpyBatchAsync_v2` (CUDA 13 signature without `failIdx`); `CopyBatch` is that exact C signature.
-                (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, CopyBatch>(p) })
-            },
-            write_value: {
-                // SAFETY: optional symbol; a null address is mapped to `None` below.
-                let p = unsafe { libc::dlsym(l.0, c"cuStreamWriteValue32_v2".as_ptr()) };
-                // SAFETY: non-null `cuStreamWriteValue32_v2`; `WriteValue` is its exact C signature.
-                (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, WriteValue>(p) })
-            },
-            batch_refused: std::sync::atomic::AtomicBool::new(false),
-            write_refused: std::sync::atomic::AtomicBool::new(false),
-            _library: l,
-        })
+        Self::bind(l)
+    }
+    api_table! {
+        create: c"cuStreamCreate" as StreamCreate,
+        destroy: c"cuStreamDestroy_v2" as StreamCall,
+        sync: c"cuStreamSynchronize" as StreamCall,
+        query: c"cuStreamQuery" as StreamCall,
+        priority: c"cuStreamGetPriority" as StreamPriority,
+        wait: c"cuStreamWaitEvent" as StreamWait,
+        event_create: c"cuEventCreate" as EventCreate,
+        event_destroy: c"cuEventDestroy_v2" as EventCall,
+        event_record: c"cuEventRecord" as EventRecord,
+        event_query: c"cuEventQuery" as EventCall,
+        event_sync: c"cuEventSynchronize" as EventCall,
+        elapsed: c"cuEventElapsedTime" as EventElapsed,
+        begin: c"cuStreamBeginCapture_v2" as Begin,
+        end: c"cuStreamEndCapture" as End,
+        nodes: c"cuGraphGetNodes" as Nodes,
+        instantiate: c"cuGraphInstantiateWithFlags" as Instantiate,
+        graph_destroy: c"cuGraphDestroy" as GraphCall,
+        exec_destroy: c"cuGraphExecDestroy" as GraphCall,
+        upload: c"cuGraphUpload" as GraphStream,
+        launch: c"cuGraphLaunch" as GraphStream,
+        copy_h2d: c"cuMemcpyHtoDAsync_v2" as CopyH2d,
+        host_fn: c"cuLaunchHostFunc" as LaunchHostFn,
     }
     pub(crate) fn stream_create(&self, nonblocking: bool) -> Result<usize> {
         let mut s = std::ptr::null_mut();

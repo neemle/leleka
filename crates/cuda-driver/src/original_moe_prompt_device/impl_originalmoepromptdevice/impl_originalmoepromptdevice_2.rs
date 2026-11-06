@@ -21,21 +21,21 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         let mut owner =
             Self { context, capacity, status: None, scratch: None, moe: None, dequant: None, failed: false };
-        let operation = (|| {
-            owner.status = Some(context.allocate(STATUS)?);
-            owner.scratch = Some(context.allocate(SCRATCH)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                owner.moe = Some(KernelModule::load(moe, MOE_ENTRIES)?);
-                owner.dequant = Some(KernelModule::load(dq, DQ_ENTRIES)?);
-                Ok(())
-            })();
-            combine(load, guard.finish())
-        })();
-        if let Err(primary) = operation {
+        if let Err(primary) = owner.allocate_and_load(moe, dq) {
             return combine(Err(primary), owner.close_inner());
         }
         Ok(owner)
+    }
+    fn allocate_and_load(&mut self, moe: &'static [u8], dq: &'static [u8]) -> Result<()> {
+        self.status = Some(self.context.allocate(STATUS)?);
+        self.scratch = Some(self.context.allocate(SCRATCH)?);
+        let guard = self.context.enter()?;
+        let load = (|| {
+            self.moe = Some(KernelModule::load(moe, MOE_ENTRIES)?);
+            self.dequant = Some(KernelModule::load(dq, DQ_ENTRIES)?);
+            Ok(())
+        })();
+        combine(load, guard.finish())
     }
     pub fn allocated_bytes(&self) -> usize {
         self.status.as_ref().map_or(0, DeviceBuffer::len) + self.scratch.as_ref().map_or(0, DeviceBuffer::len)
@@ -66,6 +66,10 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         let h = buffer.handle.ok_or(Error::ContextPoisoned)?;
         h.validate_projection_extent(amount, 2)?;
         workspace.reject_alias(h, amount)?;
+        self.reject_overlap(rows, h, amount)?;
+        Ok(h)
+    }
+    fn reject_overlap(&self, rows: &OriginalPromptRows<'_, '_, '_>, h: BufferHandle, amount: usize) -> Result<()> {
         for b in [&self.status, &self.scratch].into_iter().flatten() {
             if h.overlaps(amount, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
                 return Err(Error::OutputAliasesInput);
@@ -85,7 +89,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        Ok(h)
+        Ok(())
     }
     pub(in super::super) fn scan(
         &self,
@@ -118,33 +122,31 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         let status = self.handle(&self.status, STATUS)?;
         let zero = blank(STATUS)?;
         let mut got = blank(STATUS)?;
+        let (outcome, retain) = self.run_device(workspace, status, &mut commands, &zero, &mut got)?;
+        if retain {
+            std::mem::forget((commands, zero, got));
+            self.context.retain_driver();
+            return outcome;
+        }
+        outcome?;
+        self.check_status(&got, labels)
+    }
+    /// The device part of `run`: zero the status words, issue the commands, drain, read the status back. Returns the combined
+    /// result and whether the driver must be retained (an unconfirmed drain leaves the host buffers referenced).
+    fn run_device(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        status: BufferHandle,
+        commands: &mut [Command],
+        zero: &[u8],
+        got: &mut [u8],
+    ) -> Result<(Result<()>, bool)> {
         let blas = workspace.blas()?;
         let guard = self.context.enter()?;
-        let mut operation = self.context.driver.api.copy_from(status, &zero);
-        if operation.is_ok() {
-            operation = self.context.driver.api.synchronize();
-        }
-        for command in &mut commands {
-            if operation.is_err() {
-                break;
-            }
-            operation = match command {
-                Command::Kernel { dequant, index, grid, args } => {
-                    let module = if *dequant { &self.dequant } else { &self.moe };
-                    module.as_ref().ok_or(Error::ContextPoisoned)?.launch(*index, *grid, 256, blas.stream(), args)
-                }
-                Command::Gemm { bf16, input, weight, output, t, n, k, beta } => {
-                    if *bf16 {
-                        blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
-                    } else {
-                        blas.gemm_f16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
-                    }
-                }
-            };
-        }
+        let mut operation = self.issue(blas, status, zero, commands);
         let wait = blas.synchronize();
         if operation.is_ok() && wait.is_ok() {
-            operation = self.context.driver.api.copy_to(status, &mut got);
+            operation = self.context.driver.api.copy_to(status, got);
         }
         let all = self.context.driver.api.synchronize();
         let pop = guard.finish();
@@ -153,12 +155,44 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
             self.context.poison();
             workspace.mark_failed();
         }
-        if wait.is_err() || all.is_err() || pop.is_err() {
-            std::mem::forget((commands, zero, got));
-            self.context.retain_driver();
-            return combine(combine(combine(operation, wait), all), pop);
+        let retain = wait.is_err() || all.is_err() || pop.is_err();
+        Ok((combine(combine(combine(operation, wait), all), pop), retain))
+    }
+    fn issue(
+        &self,
+        blas: &crate::ple_batch_ffi::Blas,
+        status: BufferHandle,
+        zero: &[u8],
+        commands: &mut [Command],
+    ) -> Result<()> {
+        let mut operation = self.context.driver.api.copy_from(status, zero);
+        if operation.is_ok() {
+            operation = self.context.driver.api.synchronize();
         }
-        combine(combine(combine(operation, wait), all), pop)?;
+        for command in commands {
+            if operation.is_err() {
+                break;
+            }
+            operation = self.launch_command(blas, command);
+        }
+        operation
+    }
+    fn launch_command(&self, blas: &crate::ple_batch_ffi::Blas, command: &mut Command) -> Result<()> {
+        match command {
+            Command::Kernel { dequant, index, grid, args } => {
+                let module = if *dequant { &self.dequant } else { &self.moe };
+                module.as_ref().ok_or(Error::ContextPoisoned)?.launch(*index, *grid, 256, blas.stream(), args)
+            }
+            Command::Gemm { bf16, input, weight, output, t, n, k, beta } => {
+                if *bf16 {
+                    blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
+                } else {
+                    blas.gemm_f16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
+                }
+            }
+        }
+    }
+    fn check_status(&mut self, got: &[u8], labels: &[&'static str]) -> Result<()> {
         for word in got.as_chunks::<4>().0 {
             if u32::from_le_bytes(*word) > 1 {
                 self.failed = true;

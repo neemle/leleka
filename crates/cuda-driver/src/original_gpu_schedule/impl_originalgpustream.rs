@@ -3,6 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod capture_phases;
+
 impl<'ctx> OriginalGpuStream<'ctx> {
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(c, self.inner.context) {
@@ -89,156 +91,20 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         body: impl FnOnce(&mut OriginalCapture<'_, 'ctx>, &mut R) -> Result<()>,
     ) -> Result<OriginalGpuGraph<'ctx, R>> {
         let started = std::time::Instant::now();
-        resources.validate_context(self.inner.context)?;
-        let h = self.inner.validate()?;
-        if h == 0 {
-            return Err(Error::InvalidQwenShape);
-        }
-        if self.inner.capture.replace(true) {
-            return Err(Error::InvalidQwenShape);
-        }
-        let mut g = OriginalGpuGraph {
-            context: self.inner.context,
-            api: self.inner.api.clone(),
-            graph: None,
-            exec: None,
-            done: None,
-            resources: Some(resources),
-            last: None,
-            launched: false,
-            nodes: None,
-            policy,
-            last_sequence: 0,
-        };
-        // SIDE_MIXER: the side streams and their events exist before the capture begins (stream / event creation is not a capture-time call)
-        let side = if policy == OriginalCapturePolicy::VerifierWindow
-            && SIDE_STREAMS_WANTED.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            match make_side(self.inner.context, &self.inner.api) {
-                Ok(side) => Some(side),
-                Err(e) => {
-                    self.inner.capture.set(false);
-                    return combine(Err(e), g.close_inner());
-                }
-            }
-        } else {
-            None
-        };
-        let begin = call(self.inner.context, &self.inner.api, |a| a.begin(h));
-        if let Err(primary) = begin {
-            self.inner.capture.set(false);
-            let dropped = side.map_or(Ok(()), |side| drop_side(self.inner.context, &self.inner.api, side));
-            return combine(combine(Err(primary), dropped), g.close_inner());
-        }
-        let guard = match self.inner.context.enter() {
-            Ok(v) => v,
-            Err(e) => {
-                poison(self.inner.context);
-                return combine(Err(e), g.close_inner());
-            }
-        };
-        // Body errors are primary, but EndCapture is always attempted before retirement.
-        let mut token = OriginalCapture { stream: &self.inner, side, target: Cell::new(None) };
-        let body_result = match g.resources.as_mut() {
-            Some(r) => body(&mut token, r),
-            None => Err(Error::ContextPoisoned),
-        };
-        let resource_result =
-            g.resources.as_ref().map_or(Err(Error::ContextPoisoned), |r| r.validate_context(self.inner.context));
-        let body_result = combine(body_result, resource_result);
-        let end = self.inner.api.end(h);
-        self.inner.capture.set(false);
-        if let Ok(graph) = end.as_ref() {
-            g.graph = Some(*graph);
-        }
-        // the side streams ran nothing (their work is in the graph); the context is entered, so the handles are destroyed here
-        let side_closed = match side {
-            Some(side) => {
-                let r = (0..2).fold(Ok(()), |r, i| {
-                    let r = combine(r, self.inner.api.event_destroy(side.fork[i]));
-                    let r = combine(r, self.inner.api.event_destroy(side.join[i]));
-                    combine(r, self.inner.api.stream_destroy(side.streams[i]))
-                });
-                token.side = None;
-                r
-            }
-            None => Ok(()),
-        };
-        let end = combine(end, side_closed);
-        let pop = guard.finish();
-        if end.is_err() || pop.is_err() {
-            poison(self.inner.context);
-            self.inner.failed.set(true);
-        }
-        let finish = combine(combine(body_result, end.map(|_| ())), pop);
-        if let Err(primary) = finish {
+        let (h, mut g) = self.open_graph(policy, resources)?;
+        if let Err(primary) = self.record_graph(h, &mut g, policy, body) {
             return combine(Err(primary), g.close_inner());
         }
         let graph = g.graph.ok_or(Error::ContextPoisoned)?;
         let captured = std::time::Instant::now();
         capture_timing::add(0, (captured - started).as_secs_f64() * 1e3);
-        if policy == OriginalCapturePolicy::Registry || crate::host_profile::enabled() {
-            let n = call(g.context, &g.api, |a| a.nodes(graph))?;
+        if let Some(n) = capture_phases::node_count(&g, graph, policy)? {
             g.nodes = Some(n);
             if n == 0 {
                 return combine(Err(Error::InvalidDriverValue("Original capture ZERO nodes")), g.close_inner());
             }
         }
-        // Instantiating needs device memory of its own; on a card filled to the limit it can be refused. That refusal is not sticky and
-        // changes no state, so it must not poison the context: the caller (the window recorder) can fall back to fewer windows.
-        let exec = call_unless(
-            g.context,
-            &g.api,
-            |a| {
-                if injected_window_oom(policy) {
-                    return Err(Error::Driver {
-                        operation: "cuGraphInstantiateWithFlags",
-                        code: CUDA_ERROR_OUT_OF_MEMORY,
-                    });
-                }
-                a.instantiate(graph)
-            },
-            is_graph_out_of_memory,
-        );
-        match exec {
-            Ok(exec) => g.exec = Some(exec),
-            Err(primary) => {
-                capture_timing::add(1, captured.elapsed().as_secs_f64() * 1e3);
-                if is_graph_out_of_memory(&primary) {
-                    eprintln!(
-                        "leleka-serve graph instantiate out of memory ({policy:?}); the context stays usable, the graph is dropped"
-                    );
-                }
-                return combine(Err(primary), g.close_inner());
-            }
-        }
-        let instantiate = call(g.context, &g.api, |a| {
-            if policy == OriginalCapturePolicy::Registry {
-                g.done = Some(a.event_create(false)?);
-            } else {
-                a.graph_destroy(graph)?;
-                g.graph = None;
-            }
-            if matches!(policy, OriginalCapturePolicy::Mtp | OriginalCapturePolicy::VerifierWindow) {
-                let upload = a.upload(g.exec.ok_or(Error::ContextPoisoned)?, h);
-                // The upload only warms the graph up (the first launch would do it): running out of memory there costs the warm-up,
-                // not the engine (upstream 2a9a67c1).
-                let upload = match upload {
-                    Err(e) if is_graph_out_of_memory(&e) => {
-                        eprintln!(
-                            "leleka-serve graph upload out of memory ({policy:?}); skipped, the first launch uploads"
-                        );
-                        Ok(())
-                    }
-                    other => other,
-                };
-                let sync = a.stream_sync(h);
-                combine(upload, sync)?;
-            }
-            Ok(())
-        });
-        capture_timing::add(1, captured.elapsed().as_secs_f64() * 1e3);
-        if let Err(primary) = instantiate {
+        if let Err(primary) = capture_phases::instantiate(&mut g, h, graph, policy, captured) {
             return combine(Err(primary), g.close_inner());
         }
         Ok(g)
