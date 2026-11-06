@@ -97,12 +97,7 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         let mut retained = self.host_bytes()?.checked_add(pair_metadata).ok_or(Error::Overflow)?;
         for (index, role) in ROLES.into_iter().enumerate() {
             let block = source.block(member, role).map_err(binding_error)?;
-            if block.bytes().len() != keys[index].bytes
-                || block.rows() != keys[index].rows
-                || block.columns() != keys[index].columns
-            {
-                return Err(Error::IdentityMismatch);
-            }
+            check_block_matches(&block, &keys[index])?;
             retained = retained.checked_add(block.bytes().len()).ok_or(Error::Overflow)?;
             if retained > HOST_LIMIT {
                 return Err(Error::InputAllocation);
@@ -279,4 +274,10 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
     pub(in super::super) fn is_healthy_cancel(&self, error: &Error, observed: bool) -> bool {
         healthy_cancel(error, observed, self.failed, self.context.is_poisoned())
     }
+}
+fn check_block_matches(block: &MoeExpertBlock, key: &MoeWeightDescriptor) -> Result<()> {
+    if block.bytes().len() != key.bytes || block.rows() != key.rows || block.columns() != key.columns {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
 }

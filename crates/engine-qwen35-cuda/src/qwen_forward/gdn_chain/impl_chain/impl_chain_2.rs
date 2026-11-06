@@ -93,15 +93,22 @@ impl<'ctx> Chain<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         validate_values(&product.values, role.count())?;
+        self.check_returning_qk(product.slot, role)?;
+        self.slot_buffer(product.slot, role)
+    }
+    fn check_returning_qk(&self, slot: usize, role: Role) -> Result<()> {
         if let Some(returning) = &self.qk_return
-            && returning.slot == product.slot
+            && returning.slot == slot
         {
             if role != Role::Qk || returning.row != self.identity || !Rc::ptr_eq(&returning.epoch, &self.epoch) {
                 return Err(Error::IdentityMismatch);
             }
             returning.owner.validate(self.context, &self.binding, &self.failed)?;
         }
-        let buffer = self.buffers.get(product.slot).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
+        Ok(())
+    }
+    fn slot_buffer(&self, slot: usize, role: Role) -> Result<&DeviceBuffer<'ctx>> {
+        let buffer = self.buffers.get(slot).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if buffer.len() != role.count() * 4 {
             return Err(Error::InvalidDimension);
         }
@@ -119,19 +126,8 @@ impl<'ctx> Chain<'ctx> {
         if product_role != role || !Rc::ptr_eq(&self.epoch, epoch) {
             return Err(Error::IdentityMismatch);
         }
-        if let Some(returning) = &self.qk_return
-            && returning.slot == slot
-        {
-            if role != Role::Qk || returning.row != self.identity || !Rc::ptr_eq(&returning.epoch, &self.epoch) {
-                return Err(Error::IdentityMismatch);
-            }
-            returning.owner.validate(self.context, &self.binding, &self.failed)?;
-        }
-        let buffer = self.buffers.get(slot).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
-        if buffer.len() != role.count() * 4 {
-            return Err(Error::InvalidDimension);
-        }
-        Ok(buffer)
+        self.check_returning_qk(slot, role)?;
+        self.slot_buffer(slot, role)
     }
     pub(in super::super::super) fn device_buffer(
         &self,

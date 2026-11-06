@@ -11,6 +11,14 @@ struct MapReservation {
     metadata_bytes: usize,
 }
 
+/// The ranked profile and the sizing inputs of one fill.
+struct ProfileFill<'a> {
+    profile_len: usize,
+    profile: &'a RankedProfile,
+    with_mtp_input: bool,
+    reusable_spill_floor: usize,
+}
+
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Private candidate only. The caller creates all eager Dense owners first.
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile(
@@ -48,8 +56,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<Self> {
         let profile = RankedProfile::parse(bytes, PROFILE_SHA)?;
         let mut cache = Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(binding, context)?;
-        let operation =
-            cache.fill_ranked_profile(binding, context, bytes.len(), &profile, with_mtp_input, reusable_spill_floor);
+        let fill = ProfileFill { profile_len: bytes.len(), profile: &profile, with_mtp_input, reusable_spill_floor };
+        let operation = cache.fill_ranked_profile(binding, context, &fill);
         if let Err(primary) = operation {
             let _ = cache.close();
             return Err(primary);
@@ -60,28 +68,30 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
-        profile_len: usize,
-        profile: &RankedProfile,
-        with_mtp_input: bool,
-        reusable_spill_floor: usize,
+        fill: &ProfileFill<'_>,
     ) -> Result<()> {
+        let (profile, reusable_spill_floor) = (fill.profile, fill.reusable_spill_floor);
         self.validate(binding, context)?;
-        if with_mtp_input {
+        if fill.with_mtp_input {
             self.admit_mtp_input_workspace(binding)?;
         }
         let (layer_keys, charges) = self.profile_layer_keys(binding)?;
         let plan = Self::profile_prefix_plan(context, profile, &charges, reusable_spill_floor)?;
-        let reservation = self.reserve_profile_map(profile, &plan, profile_len, layer_keys.capacity())?;
+        let reservation = self.reserve_profile_map(profile, &plan, fill.profile_len, layer_keys.capacity())?;
         let (expected_bytes, count) = (plan.charged_bytes, reservation.count);
         self.install_profile_pool(plan, reservation);
         self.preload_ranked_prefix(binding, profile, &layer_keys)?;
+        self.check_profile_loaded(expected_bytes, count)?;
+        self.validate(binding, context)
+    }
+    fn check_profile_loaded(&self, expected_bytes: usize, count: usize) -> Result<()> {
         if self.main_bytes != expected_bytes
             || self.spill_len()? != 0
             || self.pinned.as_ref().is_none_or(|pool| pool.loaded_matrices != count)
         {
             return Err(Error::IdentityMismatch);
         }
-        self.validate(binding, context)
+        Ok(())
     }
     /// The genuine bound tensor descriptors of every layer's first expert and their layout charges.
     fn profile_layer_keys(&self, binding: &ModelBinding) -> Result<(Vec<[MoeWeightDescriptor; 3]>, [[usize; 3]; 48])> {

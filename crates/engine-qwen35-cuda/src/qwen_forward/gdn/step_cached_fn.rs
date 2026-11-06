@@ -204,6 +204,27 @@ impl<'ctx> CachedGdn<'_, '_, '_, 'ctx> {
     }
 }
 
+fn chain_output_role(role: GdnMatrixRole) -> Result<chain::Role> {
+    Ok(match role {
+        GdnMatrixRole::Qkv => chain::Role::Qkv,
+        GdnMatrixRole::Alpha => chain::Role::Alpha,
+        GdnMatrixRole::Beta => chain::Role::BetaRaw,
+        GdnMatrixRole::Z => chain::Role::Z,
+        GdnMatrixRole::Out => return Err(Error::IdentityMismatch),
+    })
+}
+fn checked_gdn_matrix<'c, 'ctx>(
+    cache: &'c DenseWeightCache<'ctx>,
+    binding: &ModelBinding,
+    weights: &GdnWeights,
+    role: GdnMatrixRole,
+) -> Result<(&'c DeviceBuffer<'ctx>, GdnMatrixKind)> {
+    let resident = cache.gdn(binding, weights.layer())?;
+    if !std::ptr::eq(resident.weights.as_ref(), weights) {
+        return Err(Error::IdentityMismatch);
+    }
+    cache.gdn_matrix(resident, role)
+}
 #[allow(clippy::too_many_arguments)] // Explicit closed provider and current input-lease checks.
 pub(super) fn project_chain_input<'ctx>(
     chain: &mut chain::Chain<'ctx>,
@@ -215,21 +236,11 @@ pub(super) fn project_chain_input<'ctx>(
     activation: &[f32],
     cache: &DenseWeightCache<'ctx>,
 ) -> Result<chain::Product> {
-    let output_role = match role {
-        GdnMatrixRole::Qkv => chain::Role::Qkv,
-        GdnMatrixRole::Alpha => chain::Role::Alpha,
-        GdnMatrixRole::Beta => chain::Role::BetaRaw,
-        GdnMatrixRole::Z => chain::Role::Z,
-        GdnMatrixRole::Out => return Err(Error::IdentityMismatch),
-    };
+    let output_role = chain_output_role(role)?;
     let (columns, rows) = weights.shape(role);
     validate_values(activation, columns)?;
     let activation = source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
-    let resident = cache.gdn(binding, weights.layer())?;
-    if !std::ptr::eq(resident.weights.as_ref(), weights) {
-        return Err(Error::IdentityMismatch);
-    }
-    let (matrix, kind) = cache.gdn_matrix(resident, role)?;
+    let (matrix, kind) = checked_gdn_matrix(cache, binding, weights, role)?;
     let product = chain.project(matrix, kind, activation, output_role)?;
     validate_values(product.values(), rows)?;
     Ok(product)

@@ -33,16 +33,25 @@ impl LruIndex {
     #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     fn load_seed(&mut self, actual_age: u64, entries: impl Iterator<Item = (MoeWeightDescriptor, u64)>) -> Result<()> {
         for (key, age) in entries {
-            let key_slot = slot(key)?;
-            if age == 0 || age > actual_age || self.positions[key_slot] != ABSENT {
-                return Err(Error::IdentityMismatch);
-            }
-            if self.heap.len() >= self.limit || self.heap.len() >= self.heap.capacity() {
-                return Err(Error::InputAllocation);
-            }
-            self.positions[key_slot] = self.heap.len();
-            self.heap.push(Node { key, age });
+            self.seed_insert(key, age, actual_age)?;
         }
+        self.seed_finish(actual_age)
+    }
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn seed_insert(&mut self, key: MoeWeightDescriptor, age: u64, actual_age: u64) -> Result<()> {
+        let key_slot = slot(key)?;
+        if age == 0 || age > actual_age || self.positions[key_slot] != ABSENT {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.heap.len() >= self.limit || self.heap.len() >= self.heap.capacity() {
+            return Err(Error::InputAllocation);
+        }
+        self.positions[key_slot] = self.heap.len();
+        self.heap.push(Node { key, age });
+        Ok(())
+    }
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn seed_finish(&mut self, actual_age: u64) -> Result<()> {
         // In-place unstable sort allocates no auxiliary owner; values are the
         // real prior Entry ages, never reminted from iteration order.
         self.heap.sort_unstable_by_key(|node| node.age);
@@ -63,17 +72,24 @@ impl LruIndex {
         if self.heap.len() > self.limit || self.positions.len() != MAX_KEYS || self.last_age > actual_age {
             return false;
         }
+        self.positions_coherent() && self.heap_coherent()
+    }
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn positions_coherent(&self) -> bool {
         let occupied = self.positions.iter().filter(|&&p| p != ABSENT).count();
         occupied == self.heap.len()
             && self.positions.iter().enumerate().all(|(key_slot, &position)| {
                 position == ABSENT || self.heap.get(position).is_some_and(|node| slot(node.key).ok() == Some(key_slot))
             })
-            && self.heap.iter().enumerate().all(|(i, node)| {
-                node.age != 0
-                    && node.age <= self.last_age
-                    && slot(node.key).is_ok_and(|key_slot| self.positions[key_slot] == i)
-                    && (i == 0 || self.heap[(i - 1) / 2].age < node.age)
-            })
+    }
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn heap_coherent(&self) -> bool {
+        self.heap.iter().enumerate().all(|(i, node)| {
+            node.age != 0
+                && node.age <= self.last_age
+                && slot(node.key).is_ok_and(|key_slot| self.positions[key_slot] == i)
+                && (i == 0 || self.heap[(i - 1) / 2].age < node.age)
+        })
     }
     #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     pub(in super::super) fn matches_existing(

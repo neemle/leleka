@@ -107,16 +107,24 @@ impl<'ctx> DenseWeightCache<'ctx> {
             if layer.kind() != BoundLayerKind::Gdn {
                 continue;
             }
-            let resident = self.gdn(binding, layer.index())?;
-            let (alpha, alpha_kind) = self.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
-            let (beta, beta_kind) = self.gdn_matrix(resident, GdnMatrixRole::Beta)?;
-            if alpha_kind != GdnMatrixKind::Bf16 || beta_kind != GdnMatrixKind::Bf16 {
-                return Err(Error::Unsupported(super::super::super::contract::Stage::Gdn));
-            }
-            let aux = self.gdn_aux(resident)?;
-            retained.push(OriginalVerifyGdnWeights { conv: aux[0], alpha, beta, dt: aux[1], a: aux[2], norm: aux[3] });
+            retained.push(self.original_verify_gdn_layer(binding, layer.index())?);
         }
         retained.try_into().map_err(|_| Error::InvalidDimension)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn original_verify_gdn_layer<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        index: u32,
+    ) -> Result<OriginalVerifyGdnWeights<'a, 'ctx>> {
+        let resident = self.gdn(binding, index)?;
+        let (alpha, alpha_kind) = self.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
+        let (beta, beta_kind) = self.gdn_matrix(resident, GdnMatrixRole::Beta)?;
+        if alpha_kind != GdnMatrixKind::Bf16 || beta_kind != GdnMatrixKind::Bf16 {
+            return Err(Error::Unsupported(super::super::super::contract::Stage::Gdn));
+        }
+        let aux = self.gdn_aux(resident)?;
+        Ok(OriginalVerifyGdnWeights { conv: aux[0], alpha, beta, dt: aux[1], a: aux[2], norm: aux[3] })
     }
     /// The twelve QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
     /// indexer append re-normalizes each raw index key with exactly these cache allocations.

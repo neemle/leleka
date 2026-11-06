@@ -6,7 +6,8 @@ use super::*;
 #[path = "impl_adaptivecache/preload.rs"]
 mod preload;
 
-type Staged<'ctx> = (Swap, Vec<(DeviceBuffer<'ctx>, Vec<u8>)>);
+type StagedPairs<'ctx> = Vec<(DeviceBuffer<'ctx>, Vec<u8>)>;
+type Staged<'ctx> = (Swap, StagedPairs<'ctx>);
 
 /// Slot buffers and transfer queue, both reserved up front so later phases never allocate.
 struct Reserved<'ctx> {
@@ -85,6 +86,21 @@ impl<'ctx> AdaptiveCache<'ctx> {
     /// consumer. Cache hits/matrix-role callbacks must never call this method.
     pub(in super::super) fn observe_row(&mut self, binding: &ModelBinding, weights: &MoeExpertWeights) -> Result<()> {
         self.validate(binding)?;
+        let (layer, ids) = Self::routed_ids(binding, weights)?;
+        let mut hits = 0u64;
+        for &expert in &ids {
+            hits += u64::from(self.policy.resident_slot(layer, expert)?.is_some());
+        }
+        let occurrences = self.occurrences.checked_add(10).ok_or(Error::Overflow)?;
+        let next_hits = self.hits.checked_add(hits).ok_or(Error::Overflow)?;
+        let next_misses = self.misses.checked_add(10 - hits).ok_or(Error::Overflow)?;
+        self.policy.observe(layer, &ids)?;
+        self.occurrences = occurrences;
+        self.hits = next_hits;
+        self.misses = next_misses;
+        Ok(())
+    }
+    fn routed_ids(binding: &ModelBinding, weights: &MoeExpertWeights) -> Result<(u32, [u32; 10])> {
         let mut ids = [0u32; 10];
         let mut layer = None;
         for (slot, id) in ids.iter_mut().enumerate() {
@@ -98,18 +114,7 @@ impl<'ctx> AdaptiveCache<'ctx> {
             *id = key.expert.ok_or(Error::InvalidExpert)?;
         }
         let layer = layer.ok_or(Error::IdentityMismatch)?;
-        let mut hits = 0u64;
-        for &expert in &ids {
-            hits += u64::from(self.policy.resident_slot(layer, expert)?.is_some());
-        }
-        let occurrences = self.occurrences.checked_add(10).ok_or(Error::Overflow)?;
-        let next_hits = self.hits.checked_add(hits).ok_or(Error::Overflow)?;
-        let next_misses = self.misses.checked_add(10 - hits).ok_or(Error::Overflow)?;
-        self.policy.observe(layer, &ids)?;
-        self.occurrences = occurrences;
-        self.hits = next_hits;
-        self.misses = next_misses;
-        Ok(())
+        Ok((layer, ids))
     }
     /// Missing, in-flight incoming, and evicted outgoing are genuine CPU misses.
     /// This does no source read, upload, eviction, or GPU miss fill.
@@ -140,10 +145,7 @@ impl<'ctx> AdaptiveCache<'ctx> {
     /// No unsafe Send/Sync retrofit.
     /// Dedicated actual copy streams permit overlap after the method returns.
     pub(in super::super) fn completed_window(&mut self, binding: &ModelBinding) -> Result<()> {
-        self.validate(binding)?;
-        let due = self.policy.rounds.checked_add(1).ok_or(Error::Overflow)? % ADAPT_EVERY == 0;
-        self.policy.completed_window()?;
-        if !due || !self.transfers.is_empty() {
+        if !self.window_swaps_due(binding)? {
             return Ok(());
         }
         let selected: [Option<Swap>; ADAPT_SWAPS] = std::array::from_fn(|i| self.policy.ranked.get(i).copied());
@@ -152,10 +154,7 @@ impl<'ctx> AdaptiveCache<'ctx> {
         let mut staged = reserve::<Staged<'ctx>>(ADAPT_SWAPS)?;
         let mut swaps_vec = reserve::<Swap>(ADAPT_SWAPS)?;
         if let Err(primary) = self.stage_swaps(binding, selected, &mut staged, &mut swaps_vec) {
-            for (swap, pairs) in staged.drain(..) {
-                let mut owned = pairs.into_iter().map(|(buffer, _)| buffer);
-                self.buffers[swap.slot] = Some(std::array::from_fn(|_| owned.next().unwrap()));
-            }
+            self.restore_staged(&mut staged);
             return Err(primary);
         }
         if let Err(primary) = self.policy.mark_enqueued(&swaps_vec) {
@@ -164,6 +163,18 @@ impl<'ctx> AdaptiveCache<'ctx> {
             return Err(primary);
         }
         self.enqueue_staged(staged)
+    }
+    fn window_swaps_due(&mut self, binding: &ModelBinding) -> Result<bool> {
+        self.validate(binding)?;
+        let due = self.policy.rounds.checked_add(1).ok_or(Error::Overflow)? % ADAPT_EVERY == 0;
+        self.policy.completed_window()?;
+        Ok(due && self.transfers.is_empty())
+    }
+    fn restore_staged(&mut self, staged: &mut Vec<Staged<'ctx>>) {
+        for (swap, pairs) in staged.drain(..) {
+            let mut owned = pairs.into_iter().map(|(buffer, _)| buffer);
+            self.buffers[swap.slot] = Some(std::array::from_fn(|_| owned.next().unwrap()));
+        }
     }
     fn stage_swaps(
         &mut self,
@@ -174,22 +185,31 @@ impl<'ctx> AdaptiveCache<'ctx> {
     ) -> Result<()> {
         let mut staged_bytes = 0usize;
         for swap in selected.into_iter().flatten() {
-            let keys = self.policy.incoming_keys(swap)?;
-            self.revalidate_keys(binding, keys)?;
-            staged_bytes = staged_bytes.checked_add(blob_bytes(&keys)?).ok_or(Error::Overflow)?;
-            if staged_bytes > 512 * 1024 * 1024 {
-                return Err(Error::InputAllocation);
-            }
-            let raw = Self::read_incoming(binding, &keys)?;
-            let mut pairs = reserve(3)?;
-            let owned = self.buffers[swap.slot].take().ok_or(Error::IdentityMismatch)?;
-            for (buffer, bytes) in owned.into_iter().zip(raw) {
-                pairs.push((buffer, bytes));
-            }
+            let pairs = self.stage_one_swap(binding, swap, &mut staged_bytes)?;
             staged.push((swap, pairs));
             swaps_vec.push(swap);
         }
         Ok(())
+    }
+    fn stage_one_swap(
+        &mut self,
+        binding: &ModelBinding,
+        swap: Swap,
+        staged_bytes: &mut usize,
+    ) -> Result<StagedPairs<'ctx>> {
+        let keys = self.policy.incoming_keys(swap)?;
+        self.revalidate_keys(binding, keys)?;
+        *staged_bytes = staged_bytes.checked_add(blob_bytes(&keys)?).ok_or(Error::Overflow)?;
+        if *staged_bytes > 512 * 1024 * 1024 {
+            return Err(Error::InputAllocation);
+        }
+        let raw = Self::read_incoming(binding, &keys)?;
+        let mut pairs = reserve(3)?;
+        let owned = self.buffers[swap.slot].take().ok_or(Error::IdentityMismatch)?;
+        for (buffer, bytes) in owned.into_iter().zip(raw) {
+            pairs.push((buffer, bytes));
+        }
+        Ok(pairs)
     }
     fn read_incoming(binding: &ModelBinding, keys: &[MoeWeightDescriptor; 3]) -> Result<[Vec<u8>; 3]> {
         let mut raw: [Option<Vec<u8>>; 3] = std::array::from_fn(|_| None);

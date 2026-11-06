@@ -92,15 +92,17 @@ fn index(role: QsaMatrixRole) -> usize {
         QsaMatrixRole::Out => 5,
     }
 }
-fn kind(value: u32, role: QsaMatrixRole) -> InputResult<QsaMatrixKind> {
-    let permitted = match role {
+fn kind_permitted(value: u32, role: QsaMatrixRole) -> bool {
+    match role {
         QsaMatrixRole::Q => matches!(value, 12 | 13 | 14 | 23),
         QsaMatrixRole::K => matches!(value, 14 | 23),
         QsaMatrixRole::V => matches!(value, 13 | 14),
         QsaMatrixRole::IndexQ | QsaMatrixRole::IndexK => value == 30,
         QsaMatrixRole::Out => matches!(value, 12 | 14),
-    };
-    if !permitted {
+    }
+}
+fn kind(value: u32, role: QsaMatrixRole) -> InputResult<QsaMatrixKind> {
+    if !kind_permitted(value, role) {
         return Err(E::UnsupportedKind);
     }
     Ok(match value {
@@ -227,6 +229,13 @@ fn stream_qsa_rows(
     }
     Ok(bytes)
 }
+fn check_qsa_block_tensor(a: &mut Qwen4ExpArtifact, m: &Matrix, role: QsaMatrixRole) -> InputResult<()> {
+    let tensor = a.tensor(m.role).map_err(|_| E::Geometry)?;
+    if tensor.kind() != m.kind {
+        return Err(E::Geometry);
+    }
+    descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), role, m.columns, m.rows)
+}
 impl ModelBinding {
     pub(crate) fn qsa_weights(&self, layer: u32) -> InputResult<QsaWeights> {
         let bound = self.ordered_layers().get(layer as usize).ok_or(E::Range)?;
@@ -255,11 +264,7 @@ impl ModelBinding {
             block_range(first, count, m.rows)?;
         }
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let tensor = a.tensor(m.role).map_err(|_| E::Geometry)?;
-        if tensor.kind() != m.kind {
-            return Err(E::Geometry);
-        }
-        descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), role, m.columns, m.rows)?;
+        check_qsa_block_tensor(&mut a, &m, role)?;
         let row = super::decode::row_bytes(m.kind, m.columns)?;
         let bytes = stream_qsa_rows(&mut a, m, first, count, row)?;
         finish_qsa_block(m, role, count, row, bytes)

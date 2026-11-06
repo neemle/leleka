@@ -76,14 +76,7 @@ impl GdnStage {
         // Reaching here means no cache: no resident weights, no mirror, no input lease and no aux buffers.
         Self::step_uncached(binding, layer, input, prior, context)
     }
-    fn validate_step_inputs(
-        binding: &ModelBinding,
-        layer: LayerId,
-        input: &ResidualReady,
-        prior: &GdnPrior,
-        txn: &mut QwenStepTxn,
-    ) -> Result<()> {
-        txn.validate_binding(&binding.identity())?;
+    fn check_step_layer(binding: &ModelBinding, layer: LayerId, input: &ResidualReady) -> Result<()> {
         let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if expected != layer || input.identity().layer() != layer {
             return Err(Error::IdentityMismatch);
@@ -92,10 +85,37 @@ impl GdnStage {
         if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
             return Err(Error::InvalidLayer);
         }
+        Ok(())
+    }
+    fn validate_step_inputs(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &GdnPrior,
+        txn: &mut QwenStepTxn,
+    ) -> Result<()> {
+        txn.validate_binding(&binding.identity())?;
+        Self::check_step_layer(binding, layer, input)?;
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         txn.validate_gdn_prior(prior, layer)?;
         validate_values(input.mixed(), 2560)
+    }
+    fn uncached_recurrence(
+        binding: &ModelBinding,
+        weights: &GdnWeights,
+        mixed: &[f32],
+        prior: &GdnPrior,
+        context: &Context<'_>,
+    ) -> Result<(Box<[f32]>, CandidatePair)> {
+        let qkv = project(context, binding, weights, GdnMatrixRole::Qkv, mixed, None, None)?;
+        let (history, h) = convolve(context, prior.history(), &qkv, weights.conv(), None)?;
+        let qk = normalize_qk(context, &h, weights.epsilon())?;
+        let alpha = project(context, binding, weights, GdnMatrixRole::Alpha, mixed, None, None)?;
+        let beta_raw = project(context, binding, weights, GdnMatrixRole::Beta, mixed, None, None)?;
+        let (gate, beta) = gates(context, &alpha, &beta_raw, weights.dt(), weights.a(), None)?;
+        let pair = recur(context, prior.values(), &qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta)?;
+        Ok((history, pair))
     }
     fn step_uncached(
         binding: &ModelBinding,
@@ -106,13 +126,7 @@ impl GdnStage {
     ) -> Result<GdnReady> {
         let weights = std::rc::Rc::new(binding.gdn_weights(layer.get()).map_err(binding_error)?);
         let mixed = input.mixed();
-        let qkv = project(context, binding, &weights, GdnMatrixRole::Qkv, mixed, None, None)?;
-        let (history, h) = convolve(context, prior.history(), &qkv, weights.conv(), None)?;
-        let qk = normalize_qk(context, &h, weights.epsilon())?;
-        let alpha = project(context, binding, &weights, GdnMatrixRole::Alpha, mixed, None, None)?;
-        let beta_raw = project(context, binding, &weights, GdnMatrixRole::Beta, mixed, None, None)?;
-        let (gate, beta) = gates(context, &alpha, &beta_raw, weights.dt(), weights.a(), None)?;
-        let (state, readout) = recur(context, prior.values(), &qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta)?;
+        let (history, (state, readout)) = Self::uncached_recurrence(binding, &weights, mixed, prior, context)?;
         let z = project(context, binding, &weights, GdnMatrixRole::Z, mixed, None, None)?;
         let normalized = out_norm(context, &readout, &z, weights.norm(), weights.epsilon(), None)?;
         let output = project(context, binding, &weights, GdnMatrixRole::Out, &normalized, None, None)?;

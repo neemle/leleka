@@ -5,6 +5,11 @@ use super::*;
 
 /// Layouts, charges and the checked next counters of one pinned triplet upload.
 #[derive(Clone, Copy)]
+struct PinnedLayouts {
+    layouts: [Option<(leleka_cuda_driver::MmqFormat, usize)>; 3],
+    charges: [usize; 3],
+    extra: usize,
+}
 struct PinnedAdmission {
     layouts: [Option<(leleka_cuda_driver::MmqFormat, usize)>; 3],
     charges: [usize; 3],
@@ -39,10 +44,18 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if keys.iter().any(|key| !self.is_pinned(*key) || self.main.contains_key(key)) {
             return Err(Error::IdentityMismatch);
         }
+        let layouts = self.pinned_layouts(keys)?;
+        let spill = self.pinned.as_ref().ok_or(Error::IdentityMismatch)?.plan.spill_reserve;
+        self.check_pinned_room(layouts.extra, spill)?;
+        self.pinned_admission(layouts)
+    }
+    fn pinned_layouts(&self, keys: &[MoeWeightDescriptor; 3]) -> Result<PinnedLayouts> {
         let layouts = [self.weight_layout(keys[0])?, self.weight_layout(keys[1])?, self.weight_layout(keys[2])?];
         let charges = std::array::from_fn::<_, 3, _>(|i| layouts[i].map_or(keys[i].bytes, |(_, n)| n));
         let extra = charges.iter().try_fold(0usize, |n, v| n.checked_add(*v)).ok_or(Error::Overflow)?;
-        let spill = self.pinned.as_ref().ok_or(Error::IdentityMismatch)?.plan.spill_reserve;
+        Ok(PinnedLayouts { layouts, charges, extra })
+    }
+    fn check_pinned_room(&self, extra: usize, spill: usize) -> Result<()> {
         // Requery real physical room for each upload, leaving the complete spill
         // allowance and working reserve intact. No eviction of already pinned owners.
         let (free, _) = self.context.memory_info().map_err(driver_error)?;
@@ -53,6 +66,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         {
             return Err(Error::InputAllocation);
         }
+        Ok(())
+    }
+    fn pinned_admission(&self, found: PinnedLayouts) -> Result<PinnedAdmission> {
+        let PinnedLayouts { layouts, charges, extra } = found;
         let next_bytes = self.main_bytes.checked_add(extra).ok_or(Error::Overflow)?;
         let next_age = self.age.checked_add(3).ok_or(Error::Overflow)?;
         let next_loaded = self

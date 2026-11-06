@@ -8,7 +8,7 @@ use super::*;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
     /// New policy only: keep genuine preload bytes, then learn routed main residency.
-    pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent_learned_main_lru(
+    pub(crate) fn new_profile_shared_permanent_learned_main_lru(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
         bytes: &[u8],

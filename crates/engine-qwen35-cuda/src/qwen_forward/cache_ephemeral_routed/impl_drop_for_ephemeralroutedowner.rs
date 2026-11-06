@@ -150,14 +150,7 @@ impl<'ctx> MappedStage<'ctx> {
         source: &mut MoeRoutedSourceScope<'_, '_>,
         member: usize,
     ) -> Result<()> {
-        self.validate(binding, slot)?;
-        let keys = EphemeralRoutedOwner::keys(binding, source, member)?;
-        if !matches!(self.slots[slot], MappedSlot::Idle { .. }) {
-            return Err(Error::IdentityMismatch);
-        }
-        if keys.iter().zip(self.maximum).any(|(key, max)| key.bytes > max) {
-            return Err(Error::InputAllocation);
-        }
+        let keys = self.admitted_keys(binding, slot, source, member)?;
         // Same exact Gate then Up then Down full encoded finite precedence.
         let spans = Self::mapped_spans(source, member)?;
         let bank = self.bank.as_ref().ok_or(Error::IdentityMismatch)?;
@@ -169,6 +162,23 @@ impl<'ctx> MappedStage<'ctx> {
         let copy = bank.copy_triplet(spans, whole, scratch).map_err(driver_error)?;
         self.slots[slot] = MappedSlot::Pending { keys, copy };
         Ok(())
+    }
+    fn admitted_keys(
+        &self,
+        binding: &ModelBinding,
+        slot: usize,
+        source: &MoeRoutedSourceScope<'_, '_>,
+        member: usize,
+    ) -> Result<[MoeWeightDescriptor; 3]> {
+        self.validate(binding, slot)?;
+        let keys = EphemeralRoutedOwner::keys(binding, source, member)?;
+        if !matches!(self.slots[slot], MappedSlot::Idle { .. }) {
+            return Err(Error::IdentityMismatch);
+        }
+        if keys.iter().zip(self.maximum).any(|(key, max)| key.bytes > max) {
+            return Err(Error::InputAllocation);
+        }
+        Ok(keys)
     }
     fn mapped_spans(
         source: &MoeRoutedSourceScope<'_, '_>,

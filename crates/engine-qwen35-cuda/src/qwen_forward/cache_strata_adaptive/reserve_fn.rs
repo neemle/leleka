@@ -14,21 +14,21 @@ pub(super) fn cell(layer: u32, expert: u32) -> Result<usize> {
     }
     Ok(layer as usize * EXPERTS + expert as usize)
 }
+fn blob_key_identity_ok(key: &MoeWeightDescriptor, layer: u32, expert: u32, role: usize) -> bool {
+    key.layer == layer && key.expert == Some(expert) && key.role as usize == role
+}
+fn blob_key_shape_ok(key: &MoeWeightDescriptor, role: usize) -> bool {
+    let (rows, columns) = if role == 2 { (2560, 640) } else { (640, 2560) };
+    let kind_ok = if role == 2 { matches!(key.raw_kind, 20 | 42) } else { matches!(key.raw_kind, 18 | 21 | 22 | 23) };
+    (key.rows, key.columns) == (rows, columns) && key.bytes != 0 && key.bytes % 256 == 0 && kind_ok
+}
 pub(super) fn blob_bytes(keys: &[MoeWeightDescriptor; 3]) -> Result<usize> {
     let layer = keys[0].layer;
     let expert = keys[0].expert.ok_or(Error::InvalidExpert)?;
     cell(layer, expert)?;
     let mut bytes = 0usize;
     for (role, key) in keys.iter().enumerate() {
-        let (rows, columns) = if role == 2 { (2560, 640) } else { (640, 2560) };
-        if key.layer != layer
-            || key.expert != Some(expert)
-            || key.role as usize != role
-            || (key.rows, key.columns) != (rows, columns)
-            || key.bytes == 0
-            || key.bytes % 256 != 0
-            || if role == 2 { !matches!(key.raw_kind, 20 | 42) } else { !matches!(key.raw_kind, 18 | 21 | 22 | 23) }
-        {
+        if !blob_key_identity_ok(key, layer, expert, role) || !blob_key_shape_ok(key, role) {
             return Err(Error::InvalidDimension);
         }
         bytes = bytes.checked_add(key.bytes).ok_or(Error::Overflow)?;
@@ -38,6 +38,9 @@ pub(super) fn blob_bytes(keys: &[MoeWeightDescriptor; 3]) -> Result<usize> {
         return Err(Error::InvalidDimension);
     }
     Ok(bytes)
+}
+fn swaps_conflict(a: &Swap, b: &Swap) -> bool {
+    a.slot == b.slot || (a.layer == b.layer && (a.incoming == b.incoming || a.outgoing == b.outgoing))
 }
 /// Usage counters, residency map and the initial slots of the ranked prefix.
 struct InitialSlots {
@@ -255,6 +258,15 @@ impl AdaptivePolicy {
         }
         Ok(())
     }
+    fn validate_enqueue_batch(&self, swaps: &[Swap]) -> Result<()> {
+        for (index, &swap) in swaps.iter().enumerate() {
+            self.validate_swap(swap)?;
+            if swaps[..index].iter().any(|s| swaps_conflict(s, &swap)) {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(())
+    }
     /// PRIVATE adapter seam, only after the real driver took ownership of the
     /// entire selected slot batch. Incoming and outgoing both CPU until genuine
     /// event completion. Not exposed as an external launch/ready certificate.
@@ -262,15 +274,7 @@ impl AdaptivePolicy {
         if !self.pending.is_empty() || swaps.len() > ADAPT_SWAPS {
             return Err(Error::IdentityMismatch);
         }
-        for (index, &swap) in swaps.iter().enumerate() {
-            self.validate_swap(swap)?;
-            if swaps[..index].iter().any(|s| {
-                s.slot == swap.slot
-                    || (s.layer == swap.layer && (s.incoming == swap.incoming || s.outgoing == swap.outgoing))
-            }) {
-                return Err(Error::IdentityMismatch);
-            }
-        }
+        self.validate_enqueue_batch(swaps)?;
         for &swap in swaps {
             self.resident[cell(swap.layer, swap.outgoing)?] = -1;
             self.pending.push(swap);

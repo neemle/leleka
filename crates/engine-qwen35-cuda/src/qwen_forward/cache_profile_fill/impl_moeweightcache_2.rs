@@ -79,22 +79,26 @@ impl<'ctx> MoeWeightCache<'ctx> {
         // Each role keeps its complete spill/headroom admission before source
         // read or allocation; no previous permanent weight may be evicted.
         for (index, key) in keys.iter().copied().enumerate() {
-            let (free, _) = self.context.memory_info().map_err(driver_error)?;
-            let remaining =
-                keys[index..].iter().try_fold(0usize, |n, key| n.checked_add(key.bytes)).ok_or(Error::Overflow)?;
-            let required =
-                remaining.checked_add(spill).and_then(|n| n.checked_add(WORKING_RESERVE)).ok_or(Error::Overflow)?;
-            if required > free
-                || self.context.allocated_bytes().checked_add(required).is_none_or(|n| n > self.context.budget_bytes())
-                || next_bytes.checked_add(spill).is_none_or(|n| n > MAIN_LIMIT)
-            {
-                return Err(Error::InputAllocation);
-            }
+            self.check_shared_room(&keys[index..], spill, next_bytes)?;
             let raw = binding.moe_shared_preload_block(key).map_err(binding_error)?;
             if raw.len() != key.bytes {
                 return Err(Error::InvalidDimension);
             }
             owned[index] = Some(EncodedWeight::Raw(self.upload(&raw)?));
+        }
+        Ok(())
+    }
+    fn check_shared_room(&self, remaining_keys: &[MoeWeightDescriptor], spill: usize, next_bytes: usize) -> Result<()> {
+        let (free, _) = self.context.memory_info().map_err(driver_error)?;
+        let remaining =
+            remaining_keys.iter().try_fold(0usize, |n, key| n.checked_add(key.bytes)).ok_or(Error::Overflow)?;
+        let required =
+            remaining.checked_add(spill).and_then(|n| n.checked_add(WORKING_RESERVE)).ok_or(Error::Overflow)?;
+        if required > free
+            || self.context.allocated_bytes().checked_add(required).is_none_or(|n| n > self.context.budget_bytes())
+            || next_bytes.checked_add(spill).is_none_or(|n| n > MAIN_LIMIT)
+        {
+            return Err(Error::InputAllocation);
         }
         Ok(())
     }

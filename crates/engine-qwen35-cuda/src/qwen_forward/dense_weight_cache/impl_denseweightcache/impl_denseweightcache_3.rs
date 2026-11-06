@@ -3,6 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
+fn reserve_table<T>(table: &mut Vec<T>, count: usize) -> Result<()> {
+    table.try_reserve_exact(count).map_err(|_| Error::InputAllocation)
+}
+
 impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super) fn new_with_selected(
         binding: &ModelBinding,
@@ -79,21 +83,28 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     fn load_eager(&mut self, binding: &ModelBinding, selected: bool, n: usize) -> Result<()> {
         self.add_scratch_owners(binding, selected)?;
-        self.gdn.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
-        self.gdn_mirrors.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
-        self.qsa.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
-        self.gr.try_reserve_exact(n * 2 + 1).map_err(|_| Error::InputAllocation)?;
-        self.router.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
+        self.reserve_layer_tables(n)?;
         for layer in binding.ordered_layers() {
             self.add_layer(binding, layer.index(), layer.kind())?;
         }
         self.add_gr(binding, GrRole::Final)?;
         self.add_ple(binding)?;
+        self.check_mirror_bytes()?;
+        self.validate(binding)?;
+        Ok(())
+    }
+    fn reserve_layer_tables(&mut self, n: usize) -> Result<()> {
+        reserve_table(&mut self.gdn, n)?;
+        reserve_table(&mut self.gdn_mirrors, n)?;
+        reserve_table(&mut self.qsa, n)?;
+        reserve_table(&mut self.gr, n * 2 + 1)?;
+        reserve_table(&mut self.router, n)
+    }
+    fn check_mirror_bytes(&self) -> Result<()> {
         let mirror_count = self.gdn_mirrors.iter().filter(|entry| entry.is_some()).count();
         if mirror_count.checked_mul(786432 * 4) != Some(ALL_MIRROR_BYTES) {
             return Err(Error::InvalidDimension);
         }
-        self.validate(binding)?;
         Ok(())
     }
     fn add_scratch_owners(&mut self, binding: &ModelBinding, selected: bool) -> Result<()> {
@@ -127,6 +138,9 @@ impl<'ctx> DenseWeightCache<'ctx> {
         for role in [GrRole::Attention(id), GrRole::Ffn(id)] {
             self.add_gr(binding, role)?;
         }
+        self.add_router_layer(binding, id)
+    }
+    fn add_router_layer(&mut self, binding: &ModelBinding, id: u32) -> Result<()> {
         let weights = binding.moe_route_weights(id).map_err(binding_error)?;
         let block = binding.moe_route_matrix_block(&weights, 0, 512).map_err(binding_error)?;
         let index = self.add(block.bytes(), block.bytes().len())?;

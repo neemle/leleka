@@ -188,6 +188,13 @@ impl<'ctx> Chain<'ctx> {
         }
         Ok(operand)
     }
+    fn check_fused_row_inputs(&self, inputs: &FusedInputs<'_, 'ctx>) -> Result<()> {
+        self.check()?;
+        if self.verification_pool.is_none() {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(inputs.prior_history, Role::NextHistory.count())
+    }
     pub(in crate::qwen_forward::gdn) fn run_fused_verification_row(
         &mut self,
         program: &mut GdnFusedT1<'ctx>,
@@ -195,11 +202,7 @@ impl<'ctx> Chain<'ctx> {
         next_state: &DeviceBuffer<'ctx>,
         inputs: FusedInputs<'_, 'ctx>,
     ) -> Result<FusedRow> {
-        self.check()?;
-        if self.verification_pool.is_none() {
-            return Err(Error::IdentityMismatch);
-        }
-        validate_values(inputs.prior_history, Role::NextHistory.count())?;
+        self.check_fused_row_inputs(&inputs)?;
         // Product allocations first: all of them are chain slots, so any later refusal is freed by the ordinary
         // drain. The candidate history slot is seeded with the canonical prior (the Original updates it in place).
         let slots = self.reserve_fused_slots(Self::reserve_fused_verified)?;

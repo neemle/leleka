@@ -78,7 +78,7 @@ fn range(first: usize, count: usize, rows: usize) -> InputResult<()> {
     }
     Ok(())
 }
-fn admit_ple(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
+fn check_ple_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
     let t = a.topology();
     if t.ple_layers() != [1]
         || t.hc_count() != 4
@@ -88,19 +88,29 @@ fn admit_ple(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
     {
         return Err(E::Metadata);
     }
-    // Admit every descriptor before allocation or reading any payload.
+    Ok(())
+}
+fn admit_ple_matrices(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
     for r in [PleMatrixRole::Key, PleMatrixRole::Value] {
         let (r, rows) = matrix(r);
         let d = a.tensor(r).map_err(|_| E::Geometry)?;
         descriptor(d.kind(), d.dimensions(), d.byte_length(), 30, &[N as u64, rows as u64], N * rows * 2)?;
     }
+    Ok(())
+}
+fn admit_ple_norms(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
     for r in [LayerRole::PleNormKey, LayerRole::PleNormQuery, LayerRole::PleNormConv] {
         let d = a.tensor(role(r)).map_err(|_| E::Geometry)?;
         descriptor(d.kind(), d.dimensions(), d.byte_length(), 0, &[HC as u64], HC * 4)?;
     }
     let d = a.tensor(role(LayerRole::PleConv1d)).map_err(|_| E::Geometry)?;
-    descriptor(d.kind(), d.dimensions(), d.byte_length(), 1, &[4, HC as u64], HC * 4 * 2)?;
-    Ok(())
+    descriptor(d.kind(), d.dimensions(), d.byte_length(), 1, &[4, HC as u64], HC * 4 * 2)
+}
+fn admit_ple(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
+    check_ple_topology(a)?;
+    // Admit every descriptor before allocation or reading any payload.
+    admit_ple_matrices(a)?;
+    admit_ple_norms(a)
 }
 fn read_conv(a: &mut Qwen4ExpArtifact) -> InputResult<Box<[u16]>> {
     let mut conv = Vec::new();

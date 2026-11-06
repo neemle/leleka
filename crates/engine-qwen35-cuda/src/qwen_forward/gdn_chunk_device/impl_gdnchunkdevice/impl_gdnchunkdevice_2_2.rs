@@ -240,14 +240,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
     }
     pub(in super::super::super) fn finish_row(&mut self, row: GdnChunkRow, history: Box<[f32]>) -> Result<ChunkEdge> {
-        if self.failed.get() {
-            return Err(Error::CudaExecution);
-        }
-        if !self.valid || !self.inflight {
-            return Err(Error::IdentityMismatch);
-        }
-        row.validate(&self.start, self.cursor, &self.start.binding())?;
-        validate_values(&history, HISTORY_ELEMENTS)?;
+        self.check_finish_row(&row, &history)?;
         if let Some((workspace, lease)) = &self.verification {
             let proof = workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.record(
                 lease,
@@ -256,16 +249,27 @@ impl<'ctx> GdnChunkDevice<'ctx> {
                 history,
             )?;
             self.verified_rows.push(proof.clone());
-            std::mem::swap(&mut self.state, &mut self.next);
-            self.history = None;
-            self.cursor = self.cursor.checked_add(1).ok_or(Error::Overflow)?;
-            self.inflight = false;
+            self.advance_row(None)?;
             return Ok(ChunkEdge { row, verified: Some(proof) });
         }
+        self.advance_row(Some(history))?;
+        Ok(ChunkEdge { row, verified: None })
+    }
+    fn check_finish_row(&self, row: &GdnChunkRow, history: &[f32]) -> Result<()> {
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        if !self.valid || !self.inflight {
+            return Err(Error::IdentityMismatch);
+        }
+        row.validate(&self.start, self.cursor, &self.start.binding())?;
+        validate_values(history, HISTORY_ELEMENTS)
+    }
+    fn advance_row(&mut self, history: Option<Box<[f32]>>) -> Result<()> {
         std::mem::swap(&mut self.state, &mut self.next);
-        self.history = Some(history);
+        self.history = history;
         self.cursor = self.cursor.checked_add(1).ok_or(Error::Overflow)?;
         self.inflight = false;
-        Ok(ChunkEdge { row, verified: None })
+        Ok(())
     }
 }

@@ -79,23 +79,29 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         Ok(conv)
     }
+    fn add_ple_matrix(
+        &mut self,
+        binding: &ModelBinding,
+        weights: &PleWeights,
+        role: PleMatrixRole,
+        rows: usize,
+        bytes: usize,
+    ) -> Result<usize> {
+        let matrix = binding.ple_matrix_full(weights, role).map_err(binding_error)?;
+        if matrix.rows() != rows || matrix.bytes().len() != bytes {
+            return Err(Error::InvalidDimension);
+        }
+        let index = self.add(matrix.bytes(), matrix.bytes().len())?;
+        drop(matrix);
+        Ok(index)
+    }
     pub(in super::super) fn add_ple(&mut self, binding: &ModelBinding) -> Result<()> {
         let weights = Rc::new(binding.ple_weights().map_err(binding_error)?);
         // Key retains one complete immutable matrix with the same total byte
         // charge as its former 160 tiles; per-row projection math is unchanged.
-        let key_matrix = binding.ple_matrix_full(&weights, PleMatrixRole::Key).map_err(binding_error)?;
-        if key_matrix.rows() != 10240 || key_matrix.bytes().len() != 52_428_800 {
-            return Err(Error::InvalidDimension);
-        }
-        let key = self.add(key_matrix.bytes(), key_matrix.bytes().len())?;
-        drop(key_matrix);
+        let key = self.add_ple_matrix(binding, &weights, PleMatrixRole::Key, 10240, 52_428_800)?;
         // Value retains one whole immutable matrix; forty CTAs keep the original row arithmetic.
-        let value_matrix = binding.ple_matrix_full(&weights, PleMatrixRole::Value).map_err(binding_error)?;
-        if value_matrix.rows() != 2560 || value_matrix.bytes().len() != 2560 * 2560 * 2 {
-            return Err(Error::InvalidDimension);
-        }
-        let value = self.add(value_matrix.bytes(), value_matrix.bytes().len())?;
-        drop(value_matrix);
+        let value = self.add_ple_matrix(binding, &weights, PleMatrixRole::Value, 2560, 2560 * 2560 * 2)?;
         let conv = Self::ple_conv_bytes(&weights)?;
         let aux = [
             self.add_f32(weights.norm_key())?,

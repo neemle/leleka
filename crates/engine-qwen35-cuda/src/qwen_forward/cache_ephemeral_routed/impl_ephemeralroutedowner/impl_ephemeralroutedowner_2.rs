@@ -100,18 +100,7 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
             source.descriptor(member, ROLES[2]).map_err(binding_error)?,
         ];
         for (role, key) in keys.iter().enumerate() {
-            let shape = if role == 2 { (2560, 640) } else { (640, 2560) };
-            if key.layer >= 48
-                || key.layer != keys[0].layer
-                || key.expert.is_none()
-                || key.expert != keys[0].expert
-                || key.expert.is_some_and(|x| x >= 512)
-                || key.role as usize != role
-                || (key.rows, key.columns) != shape
-                || key.bytes == 0
-                || !key.bytes.is_multiple_of(256)
-                || if role == 2 { !matches!(key.raw_kind, 20 | 42) } else { !matches!(key.raw_kind, 18 | 21 | 22 | 23) }
-            {
+            if !key_identity_ok(key, &keys[0]) || !key_shape_ok(key, role) {
                 return Err(Error::IdentityMismatch);
             }
         }
@@ -172,4 +161,20 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
             Err(primary) => self.fail(primary),
         }
     }
+}
+fn key_identity_ok(key: &MoeWeightDescriptor, first: &MoeWeightDescriptor) -> bool {
+    key.layer < 48
+        && key.layer == first.layer
+        && key.expert.is_some()
+        && key.expert == first.expert
+        && !key.expert.is_some_and(|x| x >= 512)
+}
+fn key_shape_ok(key: &MoeWeightDescriptor, role: usize) -> bool {
+    let shape = if role == 2 { (2560, 640) } else { (640, 2560) };
+    let kind_ok = if role == 2 { matches!(key.raw_kind, 20 | 42) } else { matches!(key.raw_kind, 18 | 21 | 22 | 23) };
+    key.role as usize == role
+        && (key.rows, key.columns) == shape
+        && key.bytes != 0
+        && key.bytes.is_multiple_of(256)
+        && kind_ok
 }

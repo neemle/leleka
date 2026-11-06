@@ -162,8 +162,7 @@ fn resident_moe<'c>(
     context: &'c leleka_cuda_driver::Context<'_>,
     profile: &[u8],
 ) -> MoeWeightCache<'c> {
-    MoeWeightCache::
-new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent_learned_main_lru(
+    MoeWeightCache::new_profile_shared_permanent_learned_main_lru(
         binding, context, profile,
     )
     .unwrap()

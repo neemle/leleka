@@ -72,6 +72,40 @@ fn release_owned(buffer: Option<DeviceBuffer<'_>>) -> Result<()> {
     }
     Ok(())
 }
+/// The host-side operands of one recurrence step.
+struct RecurHost<'h> {
+    state: &'h [f32],
+    q: &'h [f32],
+    k: &'h [f32],
+    v: &'h [f32],
+    gate: &'h [f32],
+    beta: &'h [f32],
+}
+impl RecurHost<'_> {
+    fn validate(&self) -> Result<()> {
+        let operands = [
+            (self.state, STATE_ELEMENTS),
+            (self.q, 2048),
+            (self.k, 2048),
+            (self.v, VALUES),
+            (self.gate, 48),
+            (self.beta, 48),
+        ];
+        for (values, count) in operands {
+            validate_values(values, count)?;
+        }
+        Ok(())
+    }
+    fn upload_all<'a>(&self, context: &'a Context<'_>) -> Result<[DeviceBuffer<'a>; 6]> {
+        let state = upload(context, self.state)?;
+        let q = upload(context, self.q)?;
+        let k = upload(context, self.k)?;
+        let v = upload(context, self.v)?;
+        let gate = upload(context, self.gate)?;
+        let beta = upload(context, self.beta)?;
+        Ok([state, q, k, v, gate, beta])
+    }
+}
 #[allow(clippy::too_many_arguments)] // Source-defined immutable state and six operands.
 pub(super) fn recur(
     context: &Context<'_>,
@@ -82,15 +116,9 @@ pub(super) fn recur(
     gate: &[f32],
     beta: &[f32],
 ) -> Result<CandidatePair> {
-    for (values, count) in [(state, STATE_ELEMENTS), (q, 2048), (k, 2048), (v, VALUES), (gate, 48), (beta, 48)] {
-        validate_values(values, count)?;
-    }
-    let state = upload(context, state)?;
-    let q = upload(context, q)?;
-    let k = upload(context, k)?;
-    let v = upload(context, v)?;
-    let gate = upload(context, gate)?;
-    let beta = upload(context, beta)?;
+    let host = RecurHost { state, q, k, v, gate, beta };
+    host.validate()?;
+    let [state, q, k, v, gate, beta] = host.upload_all(context)?;
     let mut next = allocate(context, STATE_ELEMENTS)?;
     let mut output = allocate(context, VALUES)?;
     context.gdn_step_f32(&state, &q, &k, &v, &gate, &beta, &mut next, &mut output).map_err(driver_error)?;
@@ -107,21 +135,46 @@ pub(super) fn out_norm(
     epsilon: f32,
     resident: Option<&DeviceBuffer<'_>>,
 ) -> Result<Box<[f32]>> {
+    let (input, z) = upload_out_norm_inputs(context, input, z, gamma)?;
+    let owned = upload_unless_resident(context, resident, gamma)?;
+    let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let mut output = allocate(context, VALUES)?;
+    context.gdn_out_norm_f32(&input, &z, gamma, &mut output, epsilon).map_err(driver_error)?;
+    let values = download(&output, VALUES)?;
+    release_with_owned([input, z, output], owned)?;
+    Ok(values)
+}
+/// Uploads `values` only when no resident device copy is supplied.
+pub(super) fn upload_unless_resident<'a>(
+    context: &'a Context<'_>,
+    resident: Option<&DeviceBuffer<'_>>,
+    values: &[f32],
+) -> Result<Option<DeviceBuffer<'a>>> {
+    if resident.is_none() { Ok(Some(upload(context, values)?)) } else { Ok(None) }
+}
+/// Releases the operand buffers, then the optionally uploaded constant.
+pub(super) fn release_with_owned<const N: usize>(
+    buffers: [DeviceBuffer<'_>; N],
+    owned: Option<DeviceBuffer<'_>>,
+) -> Result<()> {
+    release(buffers)?;
+    if let Some(v) = owned {
+        v.release().map_err(driver_error)?;
+    }
+    Ok(())
+}
+fn upload_out_norm_inputs<'a>(
+    context: &'a Context<'_>,
+    input: &[f32],
+    z: &[f32],
+    gamma: &[f32],
+) -> Result<(DeviceBuffer<'a>, DeviceBuffer<'a>)> {
     validate_values(input, VALUES)?;
     validate_values(z, VALUES)?;
     validate_values(gamma, 128)?;
     let input = upload(context, input)?;
     let z = upload(context, z)?;
-    let owned = if resident.is_none() { Some(upload(context, gamma)?) } else { None };
-    let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let mut output = allocate(context, VALUES)?;
-    context.gdn_out_norm_f32(&input, &z, gamma, &mut output, epsilon).map_err(driver_error)?;
-    let values = download(&output, VALUES)?;
-    release([input, z, output])?;
-    if let Some(v) = owned {
-        v.release().map_err(driver_error)?;
-    }
-    Ok(values)
+    Ok((input, z))
 }
 pub(super) fn allocate<'a>(context: &'a Context<'_>, count: usize) -> Result<DeviceBuffer<'a>> {
     context.allocate(count.checked_mul(4).ok_or(Error::Overflow)?).map_err(driver_error)
