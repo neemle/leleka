@@ -89,6 +89,10 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         self.attach_stream(plan)?;
         let jobs = self.plan_host_jobs(plan)?;
         self.admit_status(plan)?;
+        self.start_jobs(jobs, plan)
+    }
+
+    fn start_jobs(&mut self, jobs: Vec<Job>, plan: &RingPlan) -> Result<()> {
         // The old input quantization/metadata upload used default stream.
         // Admit that dependency once before starting nonblocking producers.
         self.context.synchronize()?;
@@ -210,12 +214,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                 let entry =
                     stream.entry(plan.layer as u8, source.spans[0].expert()).ok_or(Error::InvalidProjectionShape)?;
                 // the stream copies exactly the bytes this span names
-                let sources = [
-                    bank.cache_source(&source.spans[0])?,
-                    bank.cache_source(&source.spans[1])?,
-                    bank.cache_source(&source.spans[2])?,
-                ];
-                if !stream.entry_matches(entry, sources) {
+                if !stream.entry_matches(entry, Self::source_pieces(bank, source.spans)?) {
                     return Err(Error::InvalidProjectionShape);
                 }
                 source.entry = Some(entry);
@@ -223,6 +222,14 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             self.streamed = true;
         }
         Ok(())
+    }
+
+    /// The gate, up and down host ranges of one expert.
+    fn source_pieces<'b>(
+        bank: &'b crate::MappedExpertBank<'ctx>,
+        spans: &[ResidentExpertBankSpan; 3],
+    ) -> Result<[&'b [u8]; 3]> {
+        Ok([bank.cache_source(&spans[0])?, bank.cache_source(&spans[1])?, bank.cache_source(&spans[2])?])
     }
 
     /// Experts not page-locked (a pageable bank) are copied by the host stager's helpers into page-locked
@@ -260,15 +267,20 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        self.status = match self.schedule.status_pool.take() {
-            Some((bytes, buffer)) if bytes >= charge => Some(buffer),
+        self.status = Some(self.status_buffer(charge)?);
+        Ok(())
+    }
+
+    /// The pooled status buffer when it is large enough, else a fresh one (the pooled one is released).
+    fn status_buffer(&mut self, charge: usize) -> Result<DeviceBuffer<'ctx>> {
+        match self.schedule.status_pool.take() {
+            Some((bytes, buffer)) if bytes >= charge => Ok(buffer),
             Some((_, other)) => {
                 other.release()?;
-                Some(context.allocate(charge.max(512))?)
+                self.context.allocate(charge.max(512))
             }
-            None => Some(context.allocate(charge.max(512))?),
-        };
-        Ok(())
+            None => self.context.allocate(charge.max(512)),
+        }
     }
 
     fn start_host_stage(&mut self, jobs: Vec<Job>, plan: &RingPlan) -> Result<()> {
@@ -295,18 +307,28 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             }
         }
         if schedule.host.is_none() {
-            let guard = context.enter()?;
-            let created = HostStage::new(blob, pageable);
-            let pop = guard.finish();
-            let host = match (created, pop) {
-                (Ok(host), Ok(())) => host,
-                (Err(e), _) | (Ok(_), Err(e)) => return Err(e),
-            };
-            for _ in 0..host.ring() {
-                schedule.host_events.push(context.original_gpu_event(OriginalEventKind::Completion)?);
-            }
-            schedule.host = Some(host);
+            Self::create_host_stage(context, schedule, blob, pageable)?;
         }
+        Ok(())
+    }
+
+    fn create_host_stage(
+        context: &'ctx Context<'ctx>,
+        schedule: &mut OriginalMmqCopySchedule<'ctx>,
+        blob: usize,
+        pageable: bool,
+    ) -> Result<()> {
+        let guard = context.enter()?;
+        let created = HostStage::new(blob, pageable);
+        let pop = guard.finish();
+        let host = match (created, pop) {
+            (Ok(host), Ok(())) => host,
+            (Err(e), _) | (Ok(_), Err(e)) => return Err(e),
+        };
+        for _ in 0..host.ring() {
+            schedule.host_events.push(context.original_gpu_event(OriginalEventKind::Completion)?);
+        }
+        schedule.host = Some(host);
         Ok(())
     }
 }

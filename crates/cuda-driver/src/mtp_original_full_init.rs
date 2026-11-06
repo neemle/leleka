@@ -33,11 +33,17 @@ impl FullGeometry {
             Some(l) => sizes.iter().try_fold(l.bytes, |a, n| a.checked_add(*n).ok_or(Error::InvalidSize))?,
             None => layout.bytes,
         };
+        Self::admit_charge(c, own_bytes)?;
+        Ok(Self { layout, original_layout, sizes })
+    }
+
+    /// The owner's bytes plus the reserve must fit the context budget and the physical free memory.
+    fn admit_charge(c: &Context<'_>, own_bytes: usize) -> Result<()> {
         let charge = own_bytes.checked_add(RESERVE_BYTES).ok_or(Error::BudgetExceeded)?;
         if c.allocated_bytes().checked_add(charge).is_none_or(|n| n > c.budget) || c.memory_info()?.0 < charge {
             return Err(Error::BudgetExceeded);
         }
-        Ok(Self { layout, original_layout, sizes })
+        Ok(())
     }
 }
 

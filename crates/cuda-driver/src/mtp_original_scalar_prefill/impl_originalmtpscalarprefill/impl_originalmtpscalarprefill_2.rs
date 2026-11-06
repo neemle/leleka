@@ -87,6 +87,26 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         prompt_cap: usize,
         exact: Option<&OriginalLayoutSetup<'ctx>>,
     ) -> Result<()> {
+        let charge = Self::admit_layout(c, max_t, prompt_cap, exact)?;
+        let required = charge.checked_add(RESERVE_BYTES).ok_or(Error::BudgetExceeded)?;
+        if c.is_poisoned() || c.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        if c.allocated_bytes().checked_add(required).is_none_or(|n| n > c.budget_bytes())
+            || c.memory_info()?.0 < required
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+
+    /// Shape and sealed-asset admission; returns the device bytes the owner will charge.
+    fn admit_layout(
+        c: &'ctx Context<'ctx>,
+        max_t: usize,
+        prompt_cap: usize,
+        exact: Option<&OriginalLayoutSetup<'ctx>>,
+    ) -> Result<usize> {
         let legacy_charge = Self::planned_device_bytes(max_t, prompt_cap)?;
         let charge = if exact.is_some() {
             legacy_charge.checked_sub(Scratch::new(max_t)?.bytes).ok_or(Error::InvalidSize)?
@@ -102,16 +122,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         if Self::scalar_assets().iter().any(|p| p.windows(8).any(|w| w == b"UNSEALED")) {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let required = charge.checked_add(RESERVE_BYTES).ok_or(Error::BudgetExceeded)?;
-        if c.is_poisoned() || c.handle.is_none() {
-            return Err(Error::ContextPoisoned);
-        }
-        if c.allocated_bytes().checked_add(required).is_none_or(|n| n > c.budget_bytes())
-            || c.memory_info()?.0 < required
-        {
-            return Err(Error::BudgetExceeded);
-        }
-        Ok(())
+        Ok(charge)
     }
 
     /// An owner with no device memory, modules or stream yet.
@@ -151,6 +162,18 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
 
     fn init_device(&mut self, c: &'ctx Context<'ctx>, exact: Option<&OriginalLayoutSetup<'ctx>>) -> Result<()> {
         self.init_modules(c)?;
+        self.init_buffers(c, exact)?;
+        self.init_mapped(c, exact)?;
+        self.graphs = Some(OriginalGraphRegistry::new(c, 2 * self.max_t)?);
+        self.pending_host.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
+        if c.memory_info()?.0 < RESERVE_BYTES {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+
+    /// The scratch bank (shared when `exact`), the record and status buffers, and the private stream.
+    fn init_buffers(&mut self, c: &'ctx Context<'ctx>, exact: Option<&OriginalLayoutSetup<'ctx>>) -> Result<()> {
         self.scratch = Some(match exact {
             Some(e) => Rc::clone(&e.bank),
             None => Rc::new(c.allocate(self.layout.bytes)?),
@@ -158,12 +181,6 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         self.records = Some(Rc::new(c.allocate(self.prompt_cap * 29 * 4)?));
         self.status = Some(Rc::new(c.allocate((self.prompt_cap.div_ceil(self.max_t) + 1) * SCALAR_FLAGS * 4)?));
         self.stream = Some(c.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
-        self.init_mapped(c, exact)?;
-        self.graphs = Some(OriginalGraphRegistry::new(c, 2 * self.max_t)?);
-        self.pending_host.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
-        if c.memory_info()?.0 < RESERVE_BYTES {
-            return Err(Error::BudgetExceeded);
-        }
         Ok(())
     }
 

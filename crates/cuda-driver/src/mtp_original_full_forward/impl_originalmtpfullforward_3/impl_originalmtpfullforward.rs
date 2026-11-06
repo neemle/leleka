@@ -32,11 +32,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let q = Self::prefix_embedding_branch(scalar, &mut cmds, &a, &wh, t)?;
         Self::prefix_hidden_branch(scalar, &mut cmds, &a, &wh, (q, t))?;
         Self::prefix_mix_and_gr(scalar, &mut cmds, &a, &wh, (t, &prefix_policy))?;
-        let (kc, vc) = Self::prefix_kv_projection(scalar, ring, &mut cmds, &a, (&wh, q, t))?;
-        for row in 0..t {
-            Self::prefix_row_commands(scalar, ring, &mut cmds, &a, (&policy.kv, &wh, kc, vc, row))?;
-        }
-        Self::prefix_publish_steps(scalar, ring, &mut cmds, (a.step, t))?;
+        Self::prefix_tail(scalar, ring, &mut cmds, &a, (&policy.kv, &wh, q, t))?;
         Ok((cmds, native_embedding))
     }
 }

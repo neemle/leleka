@@ -227,22 +227,30 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                 if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
                     continue;
                 }
-                let exact = bank.expert_pieces(layer, expert)?;
-                let slot_bytes = targets.iter().map(|t| t.1).min().unwrap_or(0);
-                // page-aligned supersets side by side at page offsets when they fit the slot (claude/ledger), else the
-                // exact pieces back to back
-                let mut entry = None;
-                if aligned_copy {
-                    entry = Self::aligned_entry(bank, (layer, expert), exact, slot_bytes)?;
-                }
-                let entry = match entry {
-                    Some(e) => e,
-                    None => Self::exact_entry((layer, expert), exact, slot_bytes)?,
-                };
-                entries.push(entry);
+                entries.push(Self::stream_entry(bank, (layer, expert), aligned_copy, targets)?);
             }
         }
         Ok(entries)
+    }
+
+    /// The entry of one expert: its page-aligned supersets side by side at page offsets when they fit the slot
+    /// (claude/ledger), else the exact pieces back to back.
+    fn stream_entry(
+        bank: &Rc<crate::MappedExpertBank<'ctx>>,
+        (layer, expert): (u8, u32),
+        aligned_copy: bool,
+        targets: &[(ffi::BufferHandle, usize)],
+    ) -> Result<StreamEntry> {
+        let exact = bank.expert_pieces(layer, expert)?;
+        let slot_bytes = targets.iter().map(|t| t.1).min().unwrap_or(0);
+        let mut entry = None;
+        if aligned_copy {
+            entry = Self::aligned_entry(bank, (layer, expert), exact, slot_bytes)?;
+        }
+        match entry {
+            Some(e) => Ok(e),
+            None => Self::exact_entry((layer, expert), exact, slot_bytes),
+        }
     }
 
     /// The expert's page-aligned supersets side by side, or none when they do not fit the slot.
@@ -328,23 +336,30 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
 
     /// Creates the `copied`, `used` and `start` event blocks (`ring` events each; timing events when the
     /// statistics are on); on failure destroys the events already created.
+    /// Pushes `count` events; with the statistics on, `copied` (first block) and `start` (third block) carry
+    /// timestamps.
+    fn create_events(
+        api: &crate::ffi::original_stager::Api,
+        events: &mut Vec<usize>,
+        (count, ring, stats): (usize, usize, bool),
+    ) -> Result<()> {
+        events.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
+        for i in 0..count {
+            events.push(if stats && (i < ring || i >= 2 * ring) {
+                api.event_create_timing()?
+            } else {
+                api.event_create()?
+            });
+        }
+        Ok(())
+    }
+
     fn stream_make_events(&self, api: &crate::ffi::original_stager::Api, ring: usize) -> Result<Vec<usize>> {
         let guard = self.context.enter()?;
         let mut events = Vec::new();
         let stats = std::env::var_os("LELEKA_PREFILL_COPY_STATS").is_some_and(|v| v == "1");
         let per_slot = if stats { 3 } else { 2 };
-        let created = (|| -> Result<()> {
-            events.try_reserve_exact(per_slot * ring).map_err(|_| Error::HostAllocation)?;
-            for i in 0..per_slot * ring {
-                // with the statistics on, `copied` (first block) and `start` (third block) carry timestamps
-                events.push(if stats && (i < ring || i >= 2 * ring) {
-                    api.event_create_timing()?
-                } else {
-                    api.event_create()?
-                });
-            }
-            Ok(())
-        })();
+        let created = Self::create_events(api, &mut events, (per_slot * ring, ring, stats));
         let pop = guard.finish();
         if let Err(primary) = combine(created, pop) {
             let guard = self.context.enter()?;

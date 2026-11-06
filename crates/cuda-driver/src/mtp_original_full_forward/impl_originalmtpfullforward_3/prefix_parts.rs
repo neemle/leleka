@@ -84,10 +84,15 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            for output in ring.buffers()?.iter().flatten() {
-                if h.overlaps(b.bytes, output.handle.ok_or(Error::ContextPoisoned)?, output.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
+            Self::prefix_reject_ring_overlap(ring, h, b.bytes)?;
+        }
+        Ok(())
+    }
+
+    fn prefix_reject_ring_overlap(ring: &MtpOriginalInt8<'ctx>, h: BufferHandle, bytes: usize) -> Result<()> {
+        for output in ring.buffers()?.iter().flatten() {
+            if h.overlaps(bytes, output.handle.ok_or(Error::ContextPoisoned)?, output.bytes) {
+                return Err(Error::OutputAliasesInput);
             }
         }
         Ok(())
@@ -182,18 +187,25 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         t: usize,
         step_row: usize,
     ) -> Result<PrefixAddrs> {
-        let rin = scalar.address(0, t * 40960)?;
-        let emb = scalar.address(2, t * 10240)?;
-        let en = scalar.address(3, t * 10240)?;
-        let e2 = scalar.address(4, t * 10240)?;
-        let hn = scalar.address(5, t * 40960)?;
-        let h2 = scalar.address(6, t * 40960)?;
-        let r = scalar.address(1, t * 40960)?;
-        let mixed = scalar.address(11, t * 10240)?;
-        let tok = scalar.address(12, t * 4)?;
+        let [rin, emb, en, e2, hn, h2, r, mixed, tok] = Self::prefix_scalar_addresses(scalar, t)?;
         let step = self.inner.address(31)? + (step_row * 16) as u64;
         let pos = self.inner.address(32)? + (step_row * 96) as u64;
         Ok(PrefixAddrs { rin, emb, en, e2, hn, h2, r, mixed, tok, step, pos })
+    }
+
+    /// `[rin, emb, en, e2, hn, h2, r, mixed, tok]` scratch addresses of the scalar owner.
+    fn prefix_scalar_addresses(scalar: &OriginalMtpScalarPrefill<'ctx>, t: usize) -> Result<[u64; 9]> {
+        Ok([
+            scalar.address(0, t * 40960)?,
+            scalar.address(2, t * 10240)?,
+            scalar.address(3, t * 10240)?,
+            scalar.address(4, t * 10240)?,
+            scalar.address(5, t * 40960)?,
+            scalar.address(6, t * 40960)?,
+            scalar.address(1, t * 40960)?,
+            scalar.address(11, t * 10240)?,
+            scalar.address(12, t * 4)?,
+        ])
     }
 
     pub(super) fn prefix_native_embedding(
@@ -213,79 +225,6 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             )?);
         }
         Ok(native_embedding)
-    }
-
-    /// Embedding row lookup of the `t` token ids into `emb`, for a device-resident embedding table.
-    pub(super) fn prefix_embedding_lookup(
-        cmds: &mut Vec<ScalarCommand>,
-        embedding: OriginalMtpEmbedding<'_, 'ctx>,
-        a: &PrefixAddrs,
-        t: usize,
-    ) -> Result<()> {
-        let eh = embedding.table.handle.ok_or(Error::ContextPoisoned)?;
-        match embedding.kind {
-            EmbeddingKind::Native { kind, row_bytes, .. } => {
-                Self::prefix_lookup_native(cmds, a, (eh.qwen_address(), kind, row_bytes), t)
-            }
-            EmbeddingKind::Compressed { bits, bias, group, codes, scales, offsets, .. } => {
-                let layout = (eh.qwen_address(), codes, if offsets { Some(scales) } else { None });
-                Self::prefix_lookup_compressed(cmds, a, (layout, bits, bias, group), t)
-            }
-        }
-    }
-
-    fn prefix_lookup_native(
-        cmds: &mut Vec<ScalarCommand>,
-        a: &PrefixAddrs,
-        (table, kind, row_bytes): (u64, i32, usize),
-        t: usize,
-    ) -> Result<()> {
-        OriginalMtpScalarPrefill::kernel(
-            cmds,
-            1,
-            0,
-            [10, t as u32, 1],
-            [32, 1, 1],
-            0,
-            vec![
-                Arg::I32(kind),
-                Arg::U64(table),
-                Arg::U64(row_bytes as u64),
-                Arg::U64(a.tok),
-                Arg::I64(2560),
-                Arg::U64(a.emb),
-            ],
-        )
-    }
-
-    /// `layout` is `(table address, code bytes, scale bytes when offsets follow)`.
-    fn prefix_lookup_compressed(
-        cmds: &mut Vec<ScalarCommand>,
-        a: &PrefixAddrs,
-        ((table, codes, offsets), bits, bias, group): ((u64, usize, Option<usize>), i32, i32, usize),
-        t: usize,
-    ) -> Result<()> {
-        OriginalMtpScalarPrefill::kernel(
-            cmds,
-            0,
-            5,
-            [10, t as u32, 1],
-            [256, 1, 1],
-            0,
-            vec![
-                Arg::U64(table),
-                Arg::U64(table + codes as u64),
-                Arg::U64(if let Some(scales) = offsets { table + (codes + scales) as u64 } else { 0 }),
-                Arg::U64(a.tok),
-                Arg::I64(2560),
-                Arg::I32(bits),
-                Arg::I32(bias),
-                Arg::I32(group as i32),
-                Arg::U64((2560 / (8 / bits)) as u64),
-                Arg::U64((2560 / group) as u64),
-                Arg::U64(a.emb),
-            ],
-        )
     }
 
     /// RMS norm of `rows` rows of `width` floats (eps 1e-6).
@@ -367,12 +306,22 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         )?;
         scalar.finite(cmds, a.r, t * 10240, group, 5)?;
         scalar.gr(cmds, t, wh, policy)?;
+        Self::prefix_gr_guards(scalar, cmds, a.mixed, t)
+    }
+
+    /// Finite guards over the GR outputs and the mixed state.
+    fn prefix_gr_guards(
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        cmds: &mut Vec<ScalarCommand>,
+        mixed: u64,
+        t: usize,
+    ) -> Result<()> {
+        let group = 0usize;
         scalar.finite(cmds, scalar.address(9, t * 16)?, t * 4, group, 6)?;
         scalar.finite(cmds, scalar.address(7, t * 40960)?, t * 10240, group, 6)?;
         scalar.finite(cmds, scalar.address(8, t * 1280)?, t * 320, group, 7)?;
         scalar.finite(cmds, scalar.address(10, t * 16)?, t * 4, group, 7)?;
-        scalar.finite(cmds, a.mixed, t * 2560, group, 8)?;
-        Ok(())
+        scalar.finite(cmds, mixed, t * 2560, group, 8)
     }
 
     /// K and V projections of the mixed state into the current KV cells; returns `(k, v)` addresses.

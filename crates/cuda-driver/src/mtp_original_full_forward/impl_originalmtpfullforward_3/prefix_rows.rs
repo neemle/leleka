@@ -1,10 +1,98 @@
-//! Per-row and closing commands of `OriginalMtpFullForward::prefix_commands`, split out by STRA-338 (size).
+//! Embedding lookup, per-row and closing commands of `OriginalMtpFullForward::prefix_commands` (STRA-338 size).
 
 use super::prefix_parts::PrefixAddrs;
 #[allow(unused_imports)]
 use super::*;
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
+    /// Embedding row lookup of the `t` token ids into `emb`, for a device-resident embedding table.
+    pub(super) fn prefix_embedding_lookup(
+        cmds: &mut Vec<ScalarCommand>,
+        embedding: OriginalMtpEmbedding<'_, 'ctx>,
+        a: &PrefixAddrs,
+        t: usize,
+    ) -> Result<()> {
+        let eh = embedding.table.handle.ok_or(Error::ContextPoisoned)?;
+        match embedding.kind {
+            EmbeddingKind::Native { kind, row_bytes, .. } => {
+                Self::prefix_lookup_native(cmds, a, (eh.qwen_address(), kind, row_bytes), t)
+            }
+            EmbeddingKind::Compressed { bits, bias, group, codes, scales, offsets, .. } => {
+                let layout = (eh.qwen_address(), codes, if offsets { Some(scales) } else { None });
+                Self::prefix_lookup_compressed(cmds, a, (layout, bits, bias, group), t)
+            }
+        }
+    }
+
+    fn prefix_lookup_native(
+        cmds: &mut Vec<ScalarCommand>,
+        a: &PrefixAddrs,
+        (table, kind, row_bytes): (u64, i32, usize),
+        t: usize,
+    ) -> Result<()> {
+        OriginalMtpScalarPrefill::kernel(
+            cmds,
+            1,
+            0,
+            [10, t as u32, 1],
+            [32, 1, 1],
+            0,
+            vec![
+                Arg::I32(kind),
+                Arg::U64(table),
+                Arg::U64(row_bytes as u64),
+                Arg::U64(a.tok),
+                Arg::I64(2560),
+                Arg::U64(a.emb),
+            ],
+        )
+    }
+
+    /// `layout` is `(table address, code bytes, scale bytes when offsets follow)`.
+    fn prefix_lookup_compressed(
+        cmds: &mut Vec<ScalarCommand>,
+        a: &PrefixAddrs,
+        ((table, codes, offsets), bits, bias, group): ((u64, usize, Option<usize>), i32, i32, usize),
+        t: usize,
+    ) -> Result<()> {
+        OriginalMtpScalarPrefill::kernel(
+            cmds,
+            0,
+            5,
+            [10, t as u32, 1],
+            [256, 1, 1],
+            0,
+            vec![
+                Arg::U64(table),
+                Arg::U64(table + codes as u64),
+                Arg::U64(if let Some(scales) = offsets { table + (codes + scales) as u64 } else { 0 }),
+                Arg::U64(a.tok),
+                Arg::I64(2560),
+                Arg::I32(bits),
+                Arg::I32(bias),
+                Arg::I32(group as i32),
+                Arg::U64((2560 / (8 / bits)) as u64),
+                Arg::U64((2560 / group) as u64),
+                Arg::U64(a.emb),
+            ],
+        )
+    }
+
+    /// K/V projection, the per-row commands and the closing step publication.
+    pub(super) fn prefix_tail(
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        cmds: &mut Vec<ScalarCommand>,
+        a: &PrefixAddrs,
+        (kv, wh, q, t): (&DraftKvPolicy, &[BufferHandle; 11], u64, usize),
+    ) -> Result<()> {
+        let (kc, vc) = Self::prefix_kv_projection(scalar, ring, cmds, a, (wh, q, t))?;
+        for row in 0..t {
+            Self::prefix_row_commands(scalar, ring, cmds, a, (kv, wh, kc, vc, row))?;
+        }
+        Self::prefix_publish_steps(scalar, ring, cmds, (a.step, t))
+    }
+
     /// Per-row K norm, K rope, and the literal step append kernel on the actual private step record.
     pub(super) fn prefix_row_commands(
         scalar: &OriginalMtpScalarPrefill<'ctx>,

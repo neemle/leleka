@@ -292,20 +292,22 @@ fn native_head_geometry(kind: u32) -> Result<(usize, usize)> {
     })
 }
 
+const HEAD_TABLES: [(u32, &[&str; HEAD_NAMES_PER_KIND]); 10] = [
+    (2, &HEAD_N2),
+    (6, &HEAD_N6),
+    (8, &HEAD_N8),
+    (20, &HEAD_N20),
+    (11, &HEAD_N11),
+    (12, &HEAD_N12),
+    (13, &HEAD_N13),
+    (14, &HEAD_N14),
+    (23, &HEAD_N23),
+    (42, &HEAD_N42),
+];
+
 fn native_kernel_name(kind: u32, t: usize, mode: usize) -> Result<&'static str> {
-    let names = match kind {
-        2 => &HEAD_N2,
-        6 => &HEAD_N6,
-        8 => &HEAD_N8,
-        20 => &HEAD_N20,
-        11 => &HEAD_N11,
-        12 => &HEAD_N12,
-        13 => &HEAD_N13,
-        14 => &HEAD_N14,
-        23 => &HEAD_N23,
-        42 => &HEAD_N42,
-        _ => return Err(Error::UnsupportedQwenOperation),
-    };
+    let names = HEAD_TABLES.iter().find(|(k, _)| *k == kind).map(|(_, names)| *names);
+    let names = names.ok_or(Error::UnsupportedQwenOperation)?;
     let index = if t == 1 { mode } else { 2 + (t - 2) * 3 + (mode - 2) };
     Ok(names[index])
 }

@@ -43,8 +43,12 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        // Require the SAME genuine producer's group spans. A different arena with
-        // identical shapes is not a substitute for this layer's affine Mixed source.
+        self.copy_ring_same_spans(read)
+    }
+
+    // Require the SAME genuine producer's group spans. A different arena with
+    // identical shapes is not a substitute for this layer's affine Mixed source.
+    fn copy_ring_same_spans(&self, read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>) -> Result<()> {
         for index in 0..TMP {
             let (a, n) = self.span(index)?;
             let (b, m) = GroupArena::span(read, index)?;
@@ -219,6 +223,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     }
 
     fn check_group_status([gu, h, q, down]: [u32; 4]) -> Result<()> {
+        Self::check_gate_up_status(gu, h)?;
+        Self::check_q8_down_status(q, down)
+    }
+
+    fn check_gate_up_status(gu: u32, h: u32) -> Result<()> {
         match gu {
             0 => {}
             1 | 3 => return Err(Error::NonFiniteMmqOutput("Gate")),
@@ -230,6 +239,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             1 => return Err(Error::NonFiniteMmqOutput("SwiGLU")),
             _ => return Err(Error::InvalidDriverValue("Original grouped finite status")),
         }
+        Ok(())
+    }
+
+    fn check_q8_down_status(q: u32, down: u32) -> Result<()> {
         match q {
             0 => {}
             1 | 3 => return Err(Error::InvalidQ8Activation),

@@ -148,6 +148,12 @@ impl<'ctx> GrNativeBatch<'ctx> {
             A::I64(t),
         ]));
         args.push(self.scan(4, 320, 1)?);
+        self.push_product_args(args, flags)
+    }
+
+    /// Arguments of the products conversion and its finite flag kernel.
+    fn push_product_args(&self, args: &mut Vec<KernelArguments>, flags: ffi::BufferHandle) -> Result<()> {
+        let t = self.tokens as i64;
         args.push(Self::args(vec![
             A::Address(self.handle(4)?),
             A::Address(self.handle(5)?),
@@ -168,6 +174,17 @@ impl<'ctx> GrNativeBatch<'ctx> {
         let t = self.tokens as i64;
         args.push(self.scan(7, 10240, 3)?);
         args.push(self.scan(12, 4, 6)?);
+        self.push_mix_kernel_args(args, w0, flags)
+    }
+
+    /// Arguments of the mix kernel; the inject arguments follow.
+    fn push_mix_kernel_args(
+        &self,
+        args: &mut Vec<KernelArguments>,
+        w0: ffi::BufferHandle,
+        flags: ffi::BufferHandle,
+    ) -> Result<()> {
+        let t = self.tokens as i64;
         args.push(Self::args(vec![
             A::Address(self.handle(0)?),
             A::Address(self.handle(1)?),
@@ -179,6 +196,17 @@ impl<'ctx> GrNativeBatch<'ctx> {
             A::Address(self.handle(11)?),
             self.low(10)?,
         ]));
+        self.push_inject_args(args, w0, flags)
+    }
+
+    /// Arguments of the inject kernel and the scan of the mixed state.
+    fn push_inject_args(
+        &self,
+        args: &mut Vec<KernelArguments>,
+        w0: ffi::BufferHandle,
+        flags: ffi::BufferHandle,
+    ) -> Result<()> {
+        let t = self.tokens as i64;
         args.push(Self::args(vec![
             A::Address(self.handle(0)?),
             A::Address(self.handle(1)?),
@@ -194,6 +222,17 @@ impl<'ctx> GrNativeBatch<'ctx> {
     /// Resets the flags, then enqueues the GR kernels and GEMMs in the literal Original order; `eligible[i]`
     /// records which stages were enqueued.
     fn native_commands(
+        &self,
+        blas: &Blas,
+        (w, flags, scalars): ([ffi::BufferHandle; 4], ffi::BufferHandle, &[f32; 3]),
+        (zero, args, eligible): (&[u8], &mut [KernelArguments], &mut [bool; 8]),
+    ) -> Result<()> {
+        self.native_commands_head(blas, (w, flags, scalars), (zero, &mut *args, &mut *eligible))?;
+        self.native_commands_tail(blas, (w, scalars), (args, eligible))
+    }
+
+    /// The flag reset, the norm and the first GEMM with its guards (stages 0..=2).
+    fn native_commands_head(
         &self,
         blas: &Blas,
         (w, flags, scalars): ([ffi::BufferHandle; 4], ffi::BufferHandle, &[f32; 3]),
@@ -220,6 +259,17 @@ impl<'ctx> GrNativeBatch<'ctx> {
         self.launch(blas, 1, self.tokens * 320, &mut args[3])?;
         self.launch(blas, 6, self.tokens * 320, &mut args[4])?;
         eligible[2] = true;
+        Ok(())
+    }
+
+    /// The remaining GEMMs and kernels (stages 3..=6) in the literal Original order.
+    fn native_commands_tail(
+        &self,
+        blas: &Blas,
+        (w, scalars): ([ffi::BufferHandle; 4], &[f32; 3]),
+        (args, eligible): (&mut [KernelArguments], &mut [bool; 8]),
+    ) -> Result<()> {
+        let (alpha, beta0, beta1) = (&scalars[0], &scalars[1], &scalars[2]);
         self.gemm(blas, 5, 6, w[2], 7, 10240, 320, alpha, beta0, beta1)?;
         self.launch(blas, 4, self.tokens * 10240, &mut args[5])?;
         eligible[3] = true;

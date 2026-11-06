@@ -77,7 +77,8 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             ]))
     }
 
-    /// The tail scratch, the extra banks and the ring state may overlap nothing but the genuinely shared scalar scratch.
+    /// The tail scratch, the extra banks and the ring state may overlap nothing but the genuinely shared scalar
+    /// scratch.
     fn program_reject_aliases(
         &self,
         scalar: &OriginalMtpScalarPrefill<'ctx>,
