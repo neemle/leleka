@@ -128,57 +128,15 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         }
         let next_position = self.position.get().checked_add(1).ok_or(Error::Overflow)?;
         let token = i32::try_from(self.token.get()).map_err(|_| Error::InvalidToken)?;
-        let next_ple = if self.session.ple_required {
-            let next = self.ple_pending.ok_or(Error::Unsupported(Stage::Input))?.into_prior();
-            if next.next_position() != next_position {
-                return Err(Error::IdentityMismatch);
-            }
-            Some(next)
-        } else {
-            if self.ple_pending.is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-            None
-        };
-        let mut next_states = self.session.gdn_states.clone();
-        for (index, pending) in self.gdn_pending.into_iter().enumerate() {
-            if self.session.gdn_layers[index] {
-                let next = pending.ok_or(Error::Unsupported(Stage::Gdn))?.into_prior();
-                if next.layer().get() as usize != index || next.next_position() != next_position {
-                    return Err(Error::IdentityMismatch);
-                }
-                next_states[index] = Some(next);
-            } else if pending.is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-        }
-        let mut next_qsa = self.session.qsa_states.clone();
-        for (index, pending) in self.qsa_pending.into_iter().enumerate() {
-            if self.session.qsa_layers[index] {
-                let next = pending.ok_or(Error::Unsupported(Stage::QsaIndex))?.into_prior();
-                if next.layer().get() as usize != index || next.next_position() != next_position {
-                    return Err(Error::IdentityMismatch);
-                }
-                next_qsa[index] = Some(next);
-            } else if pending.is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-        }
-        if self.session.layer_count > 0 {
-            if self.completed_layers != self.session.layer_count {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            match output {
-                // A token callback without a produced logits/argmax is a skipped
-                // forward (Unsupported), distinct from a wrong callback token.
-                Some(_) if !self.prefill_finished && self.forward_output.is_none() => {
-                    return Err(Error::Unsupported(Stage::Executor));
-                }
-                Some(value) if !self.prefill_finished && self.forward_output == Some(value) => {}
-                None if self.prefill_finished && self.forward_output.is_none() => {}
-                _ => return Err(Error::IdentityMismatch),
-            }
-        }
+        let next_ple = next_ple(self.session.ple_required, self.ple_pending, next_position)?;
+        let next_states = next_gdn(self.session, self.gdn_pending, next_position)?;
+        let next_qsa = next_qsa(self.session, self.qsa_pending, next_position)?;
+        check_forward_output(
+            self.session,
+            self.completed_layers,
+            (self.prefill_finished, self.forward_output),
+            output,
+        )?;
         let session = self.session;
         session.complete_cuda()?;
         session.ple_state = next_ple;
@@ -195,4 +153,80 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         }
         Ok(())
     }
+}
+
+/// The PLE prior after this step: required exactly when the session carries PLE, and at the next position.
+fn next_ple(required: bool, pending: Option<PlePending>, next_position: u64) -> Result<Option<PlePrior>> {
+    if !required {
+        return if pending.is_some() { Err(Error::IdentityMismatch) } else { Ok(None) };
+    }
+    let next = pending.ok_or(Error::Unsupported(Stage::Input))?.into_prior();
+    if next.next_position() != next_position {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(Some(next))
+}
+/// The GDN priors after this step: one per GDN layer at the next position, none for any other layer.
+fn next_gdn(
+    session: &QwenSession<'_>,
+    pending: [Option<GdnPending>; STATE_CAPACITY],
+    next_position: u64,
+) -> Result<[Option<GdnPrior>; STATE_CAPACITY]> {
+    let mut next_states = session.gdn_states.clone();
+    for (index, pending) in pending.into_iter().enumerate() {
+        if session.gdn_layers[index] {
+            let next = pending.ok_or(Error::Unsupported(Stage::Gdn))?.into_prior();
+            if next.layer().get() as usize != index || next.next_position() != next_position {
+                return Err(Error::IdentityMismatch);
+            }
+            next_states[index] = Some(next);
+        } else if pending.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+    }
+    Ok(next_states)
+}
+/// The QSA index priors after this step: one per QSA layer at the next position, none for any other layer.
+fn next_qsa(
+    session: &QwenSession<'_>,
+    pending: [Option<QsaPending>; STATE_CAPACITY],
+    next_position: u64,
+) -> Result<[Option<QsaIndexPrior>; STATE_CAPACITY]> {
+    let mut next_qsa = session.qsa_states.clone();
+    for (index, pending) in pending.into_iter().enumerate() {
+        if session.qsa_layers[index] {
+            let next = pending.ok_or(Error::Unsupported(Stage::QsaIndex))?.into_prior();
+            if next.layer().get() as usize != index || next.next_position() != next_position {
+                return Err(Error::IdentityMismatch);
+            }
+            next_qsa[index] = Some(next);
+        } else if pending.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+    }
+    Ok(next_qsa)
+}
+/// A bound session must have completed every layer, and the callback token must match the forward output.
+fn check_forward_output(
+    session: &QwenSession<'_>,
+    completed_layers: u32,
+    (prefill_finished, forward_output): (bool, Option<TokenId>),
+    output: Option<TokenId>,
+) -> Result<()> {
+    if session.layer_count > 0 {
+        if completed_layers != session.layer_count {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        match output {
+            // A token callback without a produced logits/argmax is a skipped
+            // forward (Unsupported), distinct from a wrong callback token.
+            Some(_) if !prefill_finished && forward_output.is_none() => {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            Some(value) if !prefill_finished && forward_output == Some(value) => {}
+            None if prefill_finished && forward_output.is_none() => {}
+            _ => return Err(Error::IdentityMismatch),
+        }
+    }
+    Ok(())
 }

@@ -4,8 +4,8 @@
 use super::*;
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
-    pub(in crate::qwen_forward) fn open_micro_window(&mut self, layer: LayerId) -> Result<ChunkMicroWindow> {
-        self.check()?;
+    /// A micro window opens only on an idle windowed transaction, at the cursor, for the current layer.
+    fn check_micro_open(&self, layer: LayerId) -> Result<()> {
         if self.gdn_chunk.as_ref().is_some_and(|journal| journal.start.0.layer != layer) {
             return Err(Error::IdentityMismatch);
         }
@@ -26,10 +26,20 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let first = self.micro_cursor;
+        Ok(())
+    }
+    fn micro_width(&self) -> usize {
+        #[cfg(not(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let width = 64;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let width = self.test_micro_width;
+        width
+    }
+    pub(in crate::qwen_forward) fn open_micro_window(&mut self, layer: LayerId) -> Result<ChunkMicroWindow> {
+        self.check()?;
+        self.check_micro_open(layer)?;
+        let first = self.micro_cursor;
+        let width = self.micro_width();
         if !(1..=64).contains(&width) {
             return Err(Error::IdentityMismatch);
         }
@@ -41,9 +51,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.active_micro = Some(ActiveMicroWindow { proof: Rc::clone(&proof), layer, first, end });
         Ok(ChunkMicroWindow { chunk: Rc::clone(&self.chunk), proof, layer, first, end })
     }
-    /// Consumes the exact minted capability; no next range can open early.
-    pub(in crate::qwen_forward) fn close_micro_window(&mut self, window: ChunkMicroWindow) -> Result<()> {
-        let (first, end) = self.phase_span()?;
+    /// The window is exactly the minted capability, the range is fully computed and no phase is in flight.
+    fn check_micro_close(&self, window: &ChunkMicroWindow, first: usize, end: usize) -> Result<()> {
         let active = self.active_micro.as_ref().ok_or(Error::IdentityMismatch)?;
         if !Rc::ptr_eq(&self.chunk, &window.chunk)
             || !Rc::ptr_eq(&active.proof, &window.proof)
@@ -61,6 +70,23 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    /// The infallible cursor transition after a window closed; the last window moves to the next layer.
+    fn advance_micro(&mut self, end: usize) {
+        self.active_micro = None;
+        self.micro_cursor = end;
+        if end == self.rows.len() {
+            self.next_layer += 1;
+            self.micro_cursor = 0;
+            self.next_row = 0;
+            self.attention_next = 0;
+        }
+    }
+    /// Consumes the exact minted capability; no next range can open early.
+    pub(in crate::qwen_forward) fn close_micro_window(&mut self, window: ChunkMicroWindow) -> Result<()> {
+        let (first, end) = self.phase_span()?;
+        self.check_micro_close(&window, first, end)?;
         if let Some(journal) = &self.gdn_chunk
             && (journal.start.0.layer != window.layer || journal.accepted != end)
         {
@@ -79,14 +105,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             // all capability checks, before the infallible cursor transition.
             self.test_window_journal.push((self.next_layer, first, end));
         }
-        self.active_micro = None;
-        self.micro_cursor = end;
-        if end == self.rows.len() {
-            self.next_layer += 1;
-            self.micro_cursor = 0;
-            self.next_row = 0;
-            self.attention_next = 0;
-        }
+        self.advance_micro(end);
         Ok(())
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -109,11 +128,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         &self.test_window_journal
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in crate::qwen_forward) fn test_observe_first_layer(
-        &mut self,
-        residuals: &[Option<InjectedResidual>],
-    ) -> Result<()> {
-        self.check()?;
+    fn check_first_layer(&self, residuals: &[Option<InjectedResidual>]) -> Result<()> {
         if !self.windowed
             || self.next_layer != 1
             || self.next_row != 0
@@ -125,7 +140,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let layer = LayerId::new(0, Dimension::new(48)?)?;
+        Ok(())
+    }
+    /// Every first-layer residual carries the row identity and finite streams; returns their total word count.
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn first_layer_words(&self, residuals: &[Option<InjectedResidual>], layer: LayerId) -> Result<usize> {
         let mut words = 0usize;
         for (index, residual) in residuals.iter().enumerate() {
             let residual = residual.as_ref().ok_or(Error::IdentityMismatch)?;
@@ -137,24 +156,39 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             }
             words = words.checked_add(residual.streams().len()).ok_or(Error::Overflow)?;
         }
-        let end = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+        Ok(words)
+    }
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn validate_first_layer_prior(&self, layer: LayerId, end: Position) -> Result<()> {
         if self.session.gdn_layers[0] {
             self.next_gdn[0].as_ref().ok_or(Error::IdentityMismatch)?.validate(
                 &self.session.binding,
                 &self.session.gdn_owner,
                 layer,
                 end,
-            )?;
+            )
         } else if self.session.qsa_layers[0] {
             self.next_qsa[0].as_ref().ok_or(Error::IdentityMismatch)?.validate(
                 &self.session.binding,
                 &self.session.qsa_owner,
                 layer,
                 end,
-            )?;
+            )
         } else {
-            return Err(Error::InvalidLayer);
+            Err(Error::InvalidLayer)
         }
+    }
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(in crate::qwen_forward) fn test_observe_first_layer(
+        &mut self,
+        residuals: &[Option<InjectedResidual>],
+    ) -> Result<()> {
+        self.check()?;
+        self.check_first_layer(residuals)?;
+        let layer = LayerId::new(0, Dimension::new(48)?)?;
+        let words = self.first_layer_words(residuals, layer)?;
+        let end = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+        self.validate_first_layer_prior(layer, end)?;
         self.test_partial_words = words;
         Ok(())
     }
@@ -170,11 +204,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.check()?;
         self.session.mtp_context()
     }
-    /// The genuine rolling state at this prompt micro's first causal row.
-    /// Store an actual initial empty owner once; later validation compares the
-    /// same Rc state, not a reconstructed position or a batch's final state.
+    /// The QSA slot of `layer` and the first row of the active micro window, once every phase cursor agrees.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in crate::qwen_forward) fn prompt_qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
+    fn prompt_qsa_slot(&self, layer: LayerId) -> Result<(usize, usize)> {
         let (first, end) = self.phase_span()?;
         let slot = layer.get() as usize;
         if slot >= STATE_CAPACITY
@@ -188,6 +220,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok((slot, first))
+    }
+    /// The genuine rolling state at this prompt micro's first causal row.
+    /// Store an actual initial empty owner once; later validation compares the
+    /// same Rc state, not a reconstructed position or a batch's final state.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(in crate::qwen_forward) fn prompt_qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
+        let (slot, first) = self.prompt_qsa_slot(layer)?;
         let position = self.rows.get(first).ok_or(Error::InvalidPosition)?.position;
         if self.next_qsa[slot].is_none() {
             if position.get() != 0 {
@@ -208,19 +248,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         layer: LayerId,
         kv: &leleka_cuda_driver::QsaPromptKv<'_>,
     ) -> Result<QsaIndexPrior> {
-        let (first, end) = self.phase_span()?;
-        let slot = layer.get() as usize;
-        if slot >= STATE_CAPACITY
-            || !self.session.qsa_layers[slot]
-            || self.next_layer != layer.get()
-            || self.next_row != first
-            || self.attention_layer != Some(layer)
-            || self.attention_next != end
-            || self.batch_layer.is_some()
-            || self.attention_authorized.is_some()
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        let (slot, first) = self.prompt_qsa_slot(layer)?;
         kv.validate_context(self.session.mtp_context()?)
             .map_err(super::super::super::super::qsa_index::driver_error)?;
         let position = self.rows.get(first).ok_or(Error::InvalidPosition)?.position;

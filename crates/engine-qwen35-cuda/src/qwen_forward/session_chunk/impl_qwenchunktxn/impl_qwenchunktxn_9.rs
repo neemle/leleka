@@ -10,18 +10,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         execute_head: impl FnOnce(&mut QwenStepTxn<'_, 'driver>, &InjectedResidual) -> Result<TokenId>,
     ) -> Result<()> {
         let result = self.finish_inner(residuals, execute_head);
-        if let Err(error) = &result {
-            self.session.note_mtp_failure(error);
-            self.aborted = true;
-        }
+        self.settle_failure(&result);
         result
     }
-    pub(in super::super) fn finish_inner(
-        &mut self,
-        residuals: &[Option<InjectedResidual>],
-        execute_head: impl FnOnce(&mut QwenStepTxn<'_, 'driver>, &InjectedResidual) -> Result<TokenId>,
-    ) -> Result<()> {
-        self.check()?;
+    /// Every layer of every row is complete and no phase or window is open.
+    fn check_finishable(&self, residuals: &[Option<InjectedResidual>]) -> Result<()> {
         if self.finished
             || self.next_layer != 48
             || self.next_row != 0
@@ -31,53 +24,74 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        for (index, residual) in residuals.iter().enumerate() {
-            let row = &self.rows[index];
-            let residual = residual.as_ref().ok_or(Error::Unsupported(Stage::Executor))?;
-            residual.validate_origin(&self.session.binding, GrRole::Ffn(47))?;
-            residual.identity().validate(row.token, row.position, LayerId::new(47, Dimension::new(48)?)?)?;
-            if row.completed != 48
-                || residual.streams().len() != 10240
-                || residual.streams().iter().any(|v| !v.is_finite())
-            {
-                return Err(Error::NonFinite);
+        Ok(())
+    }
+    /// The finite last-layer residual of row `index` as an owned witness of the row.
+    fn witness_for(&self, index: usize, residual: &Option<InjectedResidual>) -> Result<ChunkRowResidual> {
+        let row = &self.rows[index];
+        let residual = residual.as_ref().ok_or(Error::Unsupported(Stage::Executor))?;
+        residual.validate_origin(&self.session.binding, GrRole::Ffn(47))?;
+        residual.identity().validate(row.token, row.position, LayerId::new(47, Dimension::new(48)?)?)?;
+        if row.completed != 48 || residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite())
+        {
+            return Err(Error::NonFinite);
+        }
+        let mut streams = Vec::new();
+        streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
+        streams.extend_from_slice(residual.streams());
+        Ok(ChunkRowResidual {
+            binding: self.session.binding.clone(),
+            chunk: Rc::clone(&self.chunk),
+            origin: self.origin.clone(),
+            token: row.token,
+            position: row.position,
+            known_next: self.rows.get(index + 1).map(|r| r.token).or(self.known_next),
+            streams: Rc::new(streams.into_boxed_slice()),
+        })
+    }
+    /// Without a known next token the head runs on the last row and must produce the forward output.
+    fn run_head(
+        &mut self,
+        residuals: &[Option<InjectedResidual>],
+        execute_head: impl FnOnce(&mut QwenStepTxn<'_, 'driver>, &InjectedResidual) -> Result<TokenId>,
+    ) -> Result<()> {
+        let index = self.rows.len() - 1;
+        let mut view = self.stage_view(index)?;
+        let row = &self.rows[index];
+        let mut step = view.begin(row.token, row.position)?;
+        step.input = row.input.clone();
+        step.completed_layers = 48;
+        match execute_head(&mut step, residuals[index].as_ref().ok_or(Error::IdentityMismatch)?) {
+            Ok(output) if step.forward_output == Some(output) && !step.prefill_finished => {
+                self.output = Some(output);
+                Ok(())
             }
-            let mut streams = Vec::new();
-            streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
-            streams.extend_from_slice(residual.streams());
-            self.witnesses.push(ChunkRowResidual {
-                binding: self.session.binding.clone(),
-                chunk: Rc::clone(&self.chunk),
-                origin: self.origin.clone(),
-                token: row.token,
-                position: row.position,
-                known_next: self.rows.get(index + 1).map(|r| r.token).or(self.known_next),
-                streams: Rc::new(streams.into_boxed_slice()),
-            });
+            Ok(_) => Err(Error::IdentityMismatch),
+            Err(error) => {
+                self.session.note_mtp_failure(&error);
+                Err(error)
+            }
+        }
+    }
+    pub(in super::super) fn finish_inner(
+        &mut self,
+        residuals: &[Option<InjectedResidual>],
+        execute_head: impl FnOnce(&mut QwenStepTxn<'_, 'driver>, &InjectedResidual) -> Result<TokenId>,
+    ) -> Result<()> {
+        self.check()?;
+        self.check_finishable(residuals)?;
+        for (index, residual) in residuals.iter().enumerate() {
+            let witness = self.witness_for(index, residual)?;
+            self.witnesses.push(witness);
         }
         if self.known_next.is_none() {
-            let index = self.rows.len() - 1;
-            let mut view = self.stage_view(index)?;
-            let row = &self.rows[index];
-            let mut step = view.begin(row.token, row.position)?;
-            step.input = row.input.clone();
-            step.completed_layers = 48;
-            match execute_head(&mut step, residuals[index].as_ref().ok_or(Error::IdentityMismatch)?) {
-                Ok(output) if step.forward_output == Some(output) && !step.prefill_finished => {
-                    self.output = Some(output)
-                }
-                Ok(_) => return Err(Error::IdentityMismatch),
-                Err(error) => {
-                    self.session.note_mtp_failure(&error);
-                    return Err(error);
-                }
-            }
+            self.run_head(residuals, execute_head)?;
         }
         self.finished = true;
         Ok(())
     }
-    pub(in super::super) fn validate_publish(&self) -> Result<()> {
-        self.check()?;
+    /// The transaction finished every row and holds one validated witness per row.
+    fn check_publishable(&self) -> Result<()> {
         if !self.finished
             || self.active_micro.is_some()
             || self.micro_cursor != 0
@@ -88,6 +102,40 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::Unsupported(Stage::Executor));
         }
+        Ok(())
+    }
+    /// A GDN slot holds a prior at the end position (or a verified device state); other slots hold none.
+    fn validate_gdn_slot(&self, slot: usize, end_position: Position) -> Result<()> {
+        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        if !self.session.gdn_layers[slot] {
+            return if self.next_gdn[slot].is_some() { Err(Error::IdentityMismatch) } else { Ok(()) };
+        }
+        if self.device_gdn_lease()?.is_some() {
+            return self.validate_verification_state(self.rows.len() - 1).map(|_| ());
+        }
+        self.next_gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(
+            &self.session.binding,
+            &self.session.gdn_owner,
+            layer,
+            end_position,
+        )
+    }
+    /// A QSA slot holds an index prior at the end position; other slots hold none.
+    fn validate_qsa_slot(&self, slot: usize, end_position: Position) -> Result<()> {
+        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        if !self.session.qsa_layers[slot] {
+            return if self.next_qsa[slot].is_some() { Err(Error::IdentityMismatch) } else { Ok(()) };
+        }
+        self.next_qsa[slot].as_ref().ok_or(Error::Unsupported(Stage::QsaIndex))?.validate(
+            &self.session.binding,
+            &self.session.qsa_owner,
+            layer,
+            end_position,
+        )
+    }
+    pub(in super::super) fn validate_publish(&self) -> Result<()> {
+        self.check()?;
+        self.check_publishable()?;
         for witness in &self.witnesses {
             self.validate_row(witness)?;
         }
@@ -100,31 +148,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             )?;
         }
         for slot in 0..STATE_CAPACITY {
-            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
-            if self.session.gdn_layers[slot] {
-                if self.device_gdn_lease()?.is_some() {
-                    self.validate_verification_state(self.rows.len() - 1)?;
-                } else {
-                    self.next_gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(
-                        &self.session.binding,
-                        &self.session.gdn_owner,
-                        layer,
-                        end_position,
-                    )?;
-                }
-            } else if self.next_gdn[slot].is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-            if self.session.qsa_layers[slot] {
-                self.next_qsa[slot].as_ref().ok_or(Error::Unsupported(Stage::QsaIndex))?.validate(
-                    &self.session.binding,
-                    &self.session.qsa_owner,
-                    layer,
-                    end_position,
-                )?;
-            } else if self.next_qsa[slot].is_some() {
-                return Err(Error::IdentityMismatch);
-            }
+            self.validate_gdn_slot(slot, end_position)?;
+            self.validate_qsa_slot(slot, end_position)?;
         }
         Ok(())
     }

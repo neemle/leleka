@@ -73,7 +73,8 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             || self.first_materialized > self.snapshot.next_position()
         {
             crate::bringup_trace!(
-                "DBG draft.validate mismatch: binding_ok={} same_prefix={} snapshot_next={} target_next={} draft_origin_next={} first_materialized={}",
+                "DBG draft.validate mismatch: binding_ok={} same_prefix={} snapshot_next={} target_next={} \
+                 draft_origin_next={} first_materialized={}",
                 self.binding.matches(&binding.identity()),
                 self.origin.same_prefix(origin),
                 self.snapshot.next_position(),
@@ -141,19 +142,14 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         }
         result
     }
-    /// Literal generate.cpp ordering for a verified serve window: the target
-    /// owner has already committed `a + 1` rows, while this independent MTP
-    /// ring is still anchored at the pre-window snapshot.  A normal prompt
-    /// loan cannot express that intentional position skew, so this transition
-    /// requires both real origins explicitly.  It never advances target state.
-    pub(in crate::qwen_forward) fn with_mtp_transition_ring<R>(
-        &mut self,
+    /// The ring is healthy and bound to this binding, prefix and context, and `committed` is the current target
+    /// origin standing strictly after `before` on the same branch.
+    fn check_transition(
+        &self,
         binding: &ModelBinding,
         session: &QwenSession<'ctx>,
-        before: &TargetStepOrigin,
-        committed: &TargetStepOrigin,
-        execute: impl FnOnce(&mut MtpOriginalInt8<'ctx>, &MtpInt8Snapshot) -> Result<R>,
-    ) -> Result<R> {
+        (before, committed): (&TargetStepOrigin, &TargetStepOrigin),
+    ) -> Result<()> {
         if self.failed
             || !self.binding.matches(&binding.identity())
             || !self.origin.same_prefix(before)
@@ -170,6 +166,13 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         if committed.next_position() <= before.next_position() {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    /// Lend the ring after its context and snapshot validate; a failed ring or poisoned context marks it failed.
+    pub(super) fn run_validated_ring<R>(
+        &mut self,
+        execute: impl FnOnce(&mut MtpOriginalInt8<'ctx>, &MtpInt8Snapshot) -> Result<R>,
+    ) -> Result<R> {
         let ring = self.ring.as_mut().ok_or(Error::IdentityMismatch)?;
         ring.validate_context(self.context).map_err(draft_driver_error)?;
         ring.validate_snapshot(&self.snapshot).map_err(draft_driver_error)?;
@@ -178,6 +181,22 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             self.failed = true;
         }
         result
+    }
+    /// Literal generate.cpp ordering for a verified serve window: the target
+    /// owner has already committed `a + 1` rows, while this independent MTP
+    /// ring is still anchored at the pre-window snapshot.  A normal prompt
+    /// loan cannot express that intentional position skew, so this transition
+    /// requires both real origins explicitly.  It never advances target state.
+    pub(in crate::qwen_forward) fn with_mtp_transition_ring<R>(
+        &mut self,
+        binding: &ModelBinding,
+        session: &QwenSession<'ctx>,
+        before: &TargetStepOrigin,
+        committed: &TargetStepOrigin,
+        execute: impl FnOnce(&mut MtpOriginalInt8<'ctx>, &MtpInt8Snapshot) -> Result<R>,
+    ) -> Result<R> {
+        self.check_transition(binding, session, (before, committed))?;
+        self.run_validated_ring(execute)
     }
     /// `with_mtp_transition_ring` for a draft LAUNCHED while the verifier's commit of `prospective` is enqueued and
     /// not yet published (generate.cpp enqueues the draft behind the commit): the session still stands exactly at
@@ -203,14 +222,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         if prospective.next_position() <= before.next_position() {
             return Err(Error::IdentityMismatch);
         }
-        let ring = self.ring.as_mut().ok_or(Error::IdentityMismatch)?;
-        ring.validate_context(self.context).map_err(draft_driver_error)?;
-        ring.validate_snapshot(&self.snapshot).map_err(draft_driver_error)?;
-        let result = execute(ring, &self.snapshot);
-        if ring.is_failed() || self.context.is_poisoned() {
-            self.failed = true;
-        }
-        result
+        self.run_validated_ring(execute)
     }
     /// Rebinds only the independent MTP ring after its fully drained source
     /// draft.  The target state was committed by the verifier beforehand; this
@@ -227,19 +239,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         // speculative snapshot, so this publication must validate that new
         // physical current state directly. Re-entering the pre-graph loan
         // would incorrectly demand the old snapshot after a successful draft.
-        if self.failed
-            || !self.binding.matches(&binding.identity())
-            || !self.origin.same_prefix(before)
-            || !before.same_session(committed)
-            || !std::ptr::eq(self.context, session.mtp_context()?)
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        before.validate_projection_branch(session)?;
-        committed.validate(session)?;
-        if committed.next_position() <= before.next_position() {
-            return Err(Error::IdentityMismatch);
-        }
+        self.check_transition(binding, session, (before, committed))?;
         let ring = self.ring.as_mut().ok_or(Error::IdentityMismatch)?;
         ring.validate_context(self.context).map_err(draft_driver_error)?;
         completed.validate_current(ring).map_err(draft_driver_error)?;

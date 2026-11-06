@@ -56,6 +56,27 @@ pub(in crate::qwen_forward) fn predecessors_after(predecessors: [i32; 2], accept
 }
 
 impl<'driver> QwenSession<'driver> {
+    /// The PLE prior at `state_position`: the retained one, or the zero prior at position 0; none without PLE.
+    fn verified_ple(&self, state_position: u64) -> Result<Option<PlePrior>> {
+        if !self.ple_required {
+            return Ok(None);
+        }
+        Ok(Some(match &self.ple_state {
+            Some(prior) => prior.clone(),
+            None if state_position == 0 => PlePrior::zero(self.binding.clone(), &self.ple_owner)?,
+            None => return Err(Error::IdentityMismatch),
+        }))
+    }
+    /// The GDN prior of `slot` at `state_position`: the retained one, or the zero prior at position 0.
+    fn verified_gdn(&self, slot: usize, state_position: u64) -> Result<GdnPrior> {
+        Ok(match &self.gdn_states[slot] {
+            Some(prior) => prior.clone(),
+            None if state_position == 0 => {
+                GdnPrior::zero(self.binding.clone(), &self.gdn_owner, LayerId::new(slot as u64, Dimension::new(48)?)?)?
+            }
+            None => return Err(Error::IdentityMismatch),
+        })
+    }
     /// The current priors, for deriving the lineage after the next accepted prefix. Position 0 has no
     /// published GDN/PLE state yet; the zero priors are the genuine initial ones, as in the prompt transaction.
     pub(in crate::qwen_forward) fn original_verified_base(&self) -> Result<OriginalVerifiedBase<'driver>> {
@@ -64,28 +85,12 @@ impl<'driver> QwenSession<'driver> {
             return Err(Error::IdentityMismatch);
         }
         let state_position = self.state_lag.unwrap_or(self.next_position);
-        let ple = if self.ple_required {
-            Some(match &self.ple_state {
-                Some(prior) => prior.clone(),
-                None if state_position == 0 => PlePrior::zero(self.binding.clone(), &self.ple_owner)?,
-                None => return Err(Error::IdentityMismatch),
-            })
-        } else {
-            None
-        };
+        let ple = self.verified_ple(state_position)?;
         let mut gdn: [Option<GdnPrior>; STATE_CAPACITY] = std::array::from_fn(|_| None);
         let mut qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY] = std::array::from_fn(|_| None);
         for slot in 0..STATE_CAPACITY {
             if self.gdn_layers[slot] {
-                gdn[slot] = Some(match &self.gdn_states[slot] {
-                    Some(prior) => prior.clone(),
-                    None if state_position == 0 => GdnPrior::zero(
-                        self.binding.clone(),
-                        &self.gdn_owner,
-                        LayerId::new(slot as u64, Dimension::new(48)?)?,
-                    )?,
-                    None => return Err(Error::IdentityMismatch),
-                });
+                gdn[slot] = Some(self.verified_gdn(slot, state_position)?);
             }
             if self.qsa_layers[slot] {
                 qsa[slot] = Some(self.resident_qsa_states[slot].clone().ok_or(Error::IdentityMismatch)?);

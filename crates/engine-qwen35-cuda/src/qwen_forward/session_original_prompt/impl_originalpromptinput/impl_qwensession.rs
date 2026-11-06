@@ -3,16 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
+type RestoredLayers<'driver> = [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY];
+
 impl<'driver> QwenSession<'driver> {
-    pub(in crate::qwen_forward) fn original_checkpoint(
-        &mut self,
-        binding: &ModelBinding,
-    ) -> Result<OriginalSessionCheckpoint<'driver>> {
-        let origin = self.target_origin()?;
-        // a checkpoint of lagging recurrent priors would name a state the session does not hold
-        if !self.binding.matches(&binding.identity()) || self.layer_count != 48 || self.state_lag.is_some() {
-            return Err(Error::IdentityMismatch);
-        }
+    /// Every QSA slot holds a resident witness valid at the session position; every other slot holds none.
+    fn check_resident_states(&self, binding: &ModelBinding) -> Result<()> {
         for slot in 0..48 {
             if self.qsa_layers[slot] {
                 let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
@@ -26,6 +21,18 @@ impl<'driver> QwenSession<'driver> {
                 return Err(Error::IdentityMismatch);
             }
         }
+        Ok(())
+    }
+    pub(in crate::qwen_forward) fn original_checkpoint(
+        &mut self,
+        binding: &ModelBinding,
+    ) -> Result<OriginalSessionCheckpoint<'driver>> {
+        let origin = self.target_origin()?;
+        // a checkpoint of lagging recurrent priors would name a state the session does not hold
+        if !self.binding.matches(&binding.identity()) || self.layer_count != 48 || self.state_lag.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.check_resident_states(binding)?;
         self.complete_cuda()?;
         Ok(OriginalSessionCheckpoint {
             origin,
@@ -34,6 +41,79 @@ impl<'driver> QwenSession<'driver> {
             gdn: self.gdn_states.clone(),
             qsa: self.resident_qsa_states.clone(),
         })
+    }
+    /// The saved witnesses validate at the checkpoint position and still name the live layers' current priors.
+    fn check_restore_slots(
+        &self,
+        binding: &ModelBinding,
+        layers: &[Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
+        prior: &OriginalSessionCheckpoint<'driver>,
+    ) -> Result<()> {
+        for slot in 0..48 {
+            if self.qsa_layers[slot] {
+                let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+                let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+                saved.validate_for_session(binding, self, layer, prior.origin.next_position())?;
+                let actual = layers[slot].as_ref().ok_or(Error::IdentityMismatch)?.current();
+                if self.resident_qsa_states[slot].as_ref().is_none_or(|current| !current.same_prior(&actual)) {
+                    return Err(Error::IdentityMismatch);
+                }
+            } else if prior.qsa[slot].is_some() || layers[slot].is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(())
+    }
+    /// Roll every resident layer back to its saved witness, attempting all of them; the first failure is returned.
+    fn restore_layers(
+        &self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'driver>,
+        layers: &mut [Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
+        (prior, workspace): (
+            &OriginalSessionCheckpoint<'driver>,
+            &mut leleka_cuda_driver::NativeBatchWorkspace<'driver>,
+        ),
+    ) -> Result<(RestoredLayers<'driver>, Option<Error>)> {
+        let mut restored = std::array::from_fn(|_| None);
+        let mut first_error = None;
+        for (slot, layer) in layers.iter_mut().enumerate() {
+            if let Some(layer) = layer {
+                let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+                match layer.restore(binding, dense, self, saved, workspace) {
+                    Ok(current) => restored[slot] = Some(current),
+                    Err(error) => {
+                        first_error.get_or_insert(error);
+                    }
+                }
+            }
+        }
+        Ok((restored, first_error))
+    }
+    /// A layer failure poisons the MTP device state and is the result of the whole operation.
+    fn fail_first(&mut self, first_error: Option<Error>) -> Result<()> {
+        match first_error {
+            Some(error) => {
+                self.note_mtp_failure(&error);
+                Err(error)
+            }
+            None => Ok(()),
+        }
+    }
+    /// Every recurrent prior was just replaced: nothing lags any more, and the resident witnesses are the restored ones.
+    fn adopt_restored(
+        &mut self,
+        (next_position, predecessors): (u64, [i32; 2]),
+        (ple, gdn): (Option<PlePrior>, [Option<GdnPrior>; STATE_CAPACITY]),
+        restored: RestoredLayers<'driver>,
+    ) {
+        self.next_position = next_position;
+        self.predecessors = predecessors;
+        self.ple_state = ple;
+        self.gdn_states = gdn;
+        self.state_lag = None;
+        self.qsa_states = std::array::from_fn(|_| None);
+        self.resident_qsa_states = restored;
     }
     pub(in crate::qwen_forward) fn restore_original_checkpoint(
         &mut self,
@@ -49,19 +129,7 @@ impl<'driver> QwenSession<'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        for slot in 0..48 {
-            if self.qsa_layers[slot] {
-                let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
-                let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-                saved.validate_for_session(binding, self, layer, prior.origin.next_position())?;
-                let actual = layers[slot].as_ref().ok_or(Error::IdentityMismatch)?.current();
-                if self.resident_qsa_states[slot].as_ref().is_none_or(|current| !current.same_prior(&actual)) {
-                    return Err(Error::IdentityMismatch);
-                }
-            } else if prior.qsa[slot].is_some() || layers[slot].is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-        }
+        self.check_restore_slots(binding, layers, prior)?;
         let generation = self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
         self.complete_cuda()?;
         // Fence the rejected branch before physical rollback. A failed rollback
@@ -69,33 +137,12 @@ impl<'driver> QwenSession<'driver> {
         self.checkpoint_generation = generation;
         let context = dense.retained_context(binding, self.mtp_context()?)?;
         let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        let mut restored = std::array::from_fn(|_| None);
-        let mut first_error = None;
-        for (slot, layer) in layers.iter_mut().enumerate() {
-            if let Some(layer) = layer {
-                let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-                match layer.restore(binding, dense, self, saved, &mut workspace) {
-                    Ok(current) => restored[slot] = Some(current),
-                    Err(error) => {
-                        first_error.get_or_insert(error);
-                    }
-                }
-            }
-        }
+        let (restored, first_error) = self.restore_layers(binding, dense, layers, (prior, &mut workspace))?;
         drop(workspace);
-        if let Some(error) = first_error {
-            self.note_mtp_failure(&error);
-            return Err(error);
-        }
+        self.fail_first(first_error)?;
         self.complete_cuda()?;
-        self.next_position = prior.origin.next_position();
-        self.predecessors = prior.predecessors;
-        self.ple_state = prior.ple.clone();
-        self.gdn_states = prior.gdn.clone();
-        // every recurrent prior was just replaced from the checkpoint: nothing lags any more
-        self.state_lag = None;
-        self.qsa_states = std::array::from_fn(|_| None);
-        self.resident_qsa_states = restored;
+        let (position, predecessors) = (prior.origin.next_position(), prior.predecessors);
+        self.adopt_restored((position, predecessors), (prior.ple.clone(), prior.gdn.clone()), restored);
         Ok(())
     }
 }
@@ -174,6 +221,57 @@ impl<'driver> QwenSession<'driver> {
         }
         Ok(ParkedBlock { first_token: first, tokens, layers: out })
     }
+    /// The parked point names this session's own layers, fits the context, and every block covers the same layers.
+    fn check_import(
+        &self,
+        binding: &ModelBinding,
+        layers: &[Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
+        (parked, blocks): (&ParkedSession, &[&ParkedBlock]),
+    ) -> Result<()> {
+        self.target_origin()?;
+        if !self.binding.matches(&binding.identity())
+            || self.layer_count != 48
+            || parked.position >= u64::from(binding.input_constants().context_length())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        for slot in 0..48 {
+            let wanted = self.qsa_layers[slot];
+            if wanted != layers[slot].is_some()
+                || wanted != parked.tails[slot].is_some()
+                || blocks.iter().any(|b| b.layers[slot].is_some() != wanted)
+            {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(())
+    }
+    /// Write every layer's parked cells and re-mint its witness, attempting all of them; the first failure is returned.
+    fn import_layers(
+        &self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'driver>,
+        layers: &mut [Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
+        (parked, blocks): (&ParkedSession, &[&ParkedBlock]),
+        workspace: &mut leleka_cuda_driver::NativeBatchWorkspace<'driver>,
+    ) -> Result<(RestoredLayers<'driver>, Option<Error>)> {
+        let mut restored = std::array::from_fn(|_| None);
+        let mut first_error = None;
+        let end = usize::try_from(parked.position).map_err(|_| Error::Overflow)?;
+        for (slot, layer) in layers.iter_mut().enumerate() {
+            if let Some(layer) = layer {
+                let spans: Vec<&ParkedLayerSpan> = blocks.iter().filter_map(|b| b.layers[slot].as_ref()).collect();
+                let tail = parked.tails[slot].as_deref().ok_or(Error::IdentityMismatch)?;
+                match layer.import(binding, dense, self, tail, &spans, end, workspace) {
+                    Ok(current) => restored[slot] = Some(current),
+                    Err(error) => {
+                        first_error.get_or_insert(error);
+                    }
+                }
+            }
+        }
+        Ok((restored, first_error))
+    }
     /// Make the session and the twelve physical layers stand at `parked`, writing the cells of `blocks` (the layers'
     /// cells below the position that no block names must already hold the parked prefix; the caller knows which).
     /// Unlike `restore_original_checkpoint` this accepts a point of ANOTHER lineage, because everything a lineage
@@ -187,23 +285,7 @@ impl<'driver> QwenSession<'driver> {
         parked: &ParkedSession,
         blocks: &[&ParkedBlock],
     ) -> Result<()> {
-        let origin = self.target_origin()?;
-        if !self.binding.matches(&binding.identity())
-            || self.layer_count != 48
-            || parked.position >= u64::from(binding.input_constants().context_length())
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let _ = origin;
-        for slot in 0..48 {
-            let wanted = self.qsa_layers[slot];
-            if wanted != layers[slot].is_some()
-                || wanted != parked.tails[slot].is_some()
-                || blocks.iter().any(|b| b.layers[slot].is_some() != wanted)
-            {
-                return Err(Error::IdentityMismatch);
-            }
-        }
+        self.check_import(binding, layers, (parked, blocks))?;
         let generation = self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
         {
             let _p = super::super::super::super::original_serve_profile::span("prefix.import_sync");
@@ -215,34 +297,11 @@ impl<'driver> QwenSession<'driver> {
             let _p = super::super::super::super::original_serve_profile::span("prefix.import_workspace");
             dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?
         };
-        let mut restored = std::array::from_fn(|_| None);
-        let mut first_error = None;
-        let end = usize::try_from(parked.position).map_err(|_| Error::Overflow)?;
-        for (slot, layer) in layers.iter_mut().enumerate() {
-            if let Some(layer) = layer {
-                let spans: Vec<&ParkedLayerSpan> = blocks.iter().filter_map(|b| b.layers[slot].as_ref()).collect();
-                let tail = parked.tails[slot].as_deref().ok_or(Error::IdentityMismatch)?;
-                match layer.import(binding, dense, self, tail, &spans, end, &mut workspace) {
-                    Ok(current) => restored[slot] = Some(current),
-                    Err(error) => {
-                        first_error.get_or_insert(error);
-                    }
-                }
-            }
-        }
+        let (restored, first_error) = self.import_layers(binding, dense, layers, (parked, blocks), &mut workspace)?;
         drop(workspace);
-        if let Some(error) = first_error {
-            self.note_mtp_failure(&error);
-            return Err(error);
-        }
+        self.fail_first(first_error)?;
         self.complete_cuda()?;
-        self.next_position = parked.position;
-        self.predecessors = parked.predecessors;
-        self.ple_state = parked.ple.clone();
-        self.gdn_states = parked.gdn.clone();
-        self.state_lag = None;
-        self.qsa_states = std::array::from_fn(|_| None);
-        self.resident_qsa_states = restored;
+        self.adopt_restored((parked.position, parked.predecessors), (parked.ple.clone(), parked.gdn.clone()), restored);
         Ok(())
     }
 }

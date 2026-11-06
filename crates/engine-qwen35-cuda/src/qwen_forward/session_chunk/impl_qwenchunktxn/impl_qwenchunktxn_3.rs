@@ -57,11 +57,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.validate_row(witness)?;
         Ok(())
     }
-    pub(in crate::qwen_forward) fn validate_row<'a>(
-        &self,
-        witness: &'a ChunkRowResidual,
-    ) -> Result<(TokenId, Position, Option<TokenId>, &'a [f32])> {
-        self.check()?;
+    /// The witness belongs to this finished, non-GDN-chunk transaction and its step origin is still live.
+    fn check_witness(&self, witness: &ChunkRowResidual) -> Result<()> {
         if self.gdn_chunk.is_some()
             || !self.finished
             || !witness.binding.matches(&self.session.binding)
@@ -70,7 +67,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        witness.origin.validate(self.session)?;
+        witness.origin.validate(self.session)
+    }
+    pub(in crate::qwen_forward) fn validate_row<'a>(
+        &self,
+        witness: &'a ChunkRowResidual,
+    ) -> Result<(TokenId, Position, Option<TokenId>, &'a [f32])> {
+        self.check()?;
+        self.check_witness(witness)?;
         let index = usize::try_from(
             witness.position.get().checked_sub(self.session.next_position).ok_or(Error::InvalidPosition)?,
         )
@@ -97,8 +101,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.rows.len()
     }
 
-    pub(in crate::qwen_forward) fn begin_gdn_chunk(&mut self, layer: LayerId) -> Result<GdnChunkStart> {
-        self.check()?;
+    /// A GDN chunk begins on an idle windowed transaction at row 0 of a GDN layer; returns the layer slot.
+    fn gdn_begin_slot(&self, layer: LayerId) -> Result<usize> {
         let slot = layer.get() as usize;
         if !self.windowed
             || self.gdn_chunk.is_some()
@@ -112,13 +116,23 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let first = self.rows.first().ok_or(Error::InvalidPosition)?.position;
+        Ok(slot)
+    }
+    /// The rolling GDN state at the first row: the retained prior, or the zero state at position 0.
+    fn gdn_begin_prior(&self, slot: usize, layer: LayerId, first: Position) -> Result<GdnPrior> {
         let prior = match &self.next_gdn[slot] {
             Some(prior) => prior.clone(),
             None if first.get() == 0 => GdnPrior::zero(self.session.binding.clone(), &self.session.gdn_owner, layer)?,
             None => return Err(Error::IdentityMismatch),
         };
         prior.validate(&self.session.binding, &self.session.gdn_owner, layer, first)?;
+        Ok(prior)
+    }
+    pub(in crate::qwen_forward) fn begin_gdn_chunk(&mut self, layer: LayerId) -> Result<GdnChunkStart> {
+        self.check()?;
+        let slot = self.gdn_begin_slot(layer)?;
+        let first = self.rows.first().ok_or(Error::InvalidPosition)?.position;
+        let prior = self.gdn_begin_prior(slot, layer, first)?;
         let start = GdnChunkStart(Rc::new(GdnChunkAnchor {
             binding: self.session.binding.clone(),
             chunk: self.chunk.clone(),
@@ -132,61 +146,53 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.gdn_chunk = Some(GdnChunkJournal { start: start.clone(), accepted: 0 });
         Ok(start)
     }
+    /// Every row of the chunk completed the layer and no phase is in flight.
+    fn gdn_finish_ready(&self, journal: &GdnChunkJournal, layer: LayerId) -> bool {
+        Rc::ptr_eq(&self.chunk, &journal.start.0.chunk)
+            && self.active_micro.is_none()
+            && self.micro_cursor == 0
+            && self.next_row == 0
+            && self.next_layer == layer.get() + 1
+            && journal.accepted == self.rows.len()
+            && self.batch_layer.is_none()
+            && self.attention_layer.is_none()
+            && self.attention_authorized.is_none()
+            && self.rows.iter().all(|row| row.completed == layer.get() + 1)
+    }
+    /// The seal of the journaled chunk once every row completed the layer; otherwise the transaction aborts.
+    fn begin_gdn_finish(&mut self) -> Result<(GdnChunkSeal, LayerId)> {
+        self.check()?;
+        let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
+        let layer = journal.start.0.layer;
+        if !self.gdn_finish_ready(journal, layer) {
+            self.aborted = true;
+            return Err(Error::IdentityMismatch);
+        }
+        Ok((GdnChunkSeal { start: journal.start.clone() }, layer))
+    }
     pub(in crate::qwen_forward) fn finish_gdn_chunk<'ctx>(
         &mut self,
         owner: super::super::super::super::gdn::chunk_device::GdnChunkDevice<'ctx>,
         binding: &ModelBinding,
         cache: &super::super::super::super::dense_weight_cache::DenseWeightCache<'ctx>,
     ) -> Result<()> {
-        self.check()?;
-        let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
-        let layer = journal.start.0.layer;
-        if !Rc::ptr_eq(&self.chunk, &journal.start.0.chunk)
-            || self.active_micro.is_some()
-            || self.micro_cursor != 0
-            || self.next_row != 0
-            || self.next_layer != layer.get() + 1
-            || journal.accepted != self.rows.len()
-            || self.batch_layer.is_some()
-            || self.attention_layer.is_some()
-            || self.attention_authorized.is_some()
-            || self.rows.iter().any(|row| row.completed != layer.get() + 1)
-        {
-            self.aborted = true;
-            return Err(Error::IdentityMismatch);
+        let (seal, layer) = self.begin_gdn_finish()?;
+        // A verification finish keeps its state on the device; a plain finish yields the validated prior.
+        let finished = if owner.is_verification() {
+            owner.finish_verification(seal, binding, cache).map(|()| None)
+        } else {
+            owner.finish(seal, binding, cache).and_then(|prior| {
+                let end = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+                prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
+                Ok(Some(prior))
+            })
+        };
+        self.settle_failure(&finished);
+        if let Some(prior) = finished? {
+            self.next_gdn[layer.get() as usize] = Some(prior);
         }
-        let seal = GdnChunkSeal { start: journal.start.clone() };
-        if owner.is_verification() {
-            let result = owner.finish_verification(seal, binding, cache);
-            if let Err(error) = &result {
-                self.session.note_mtp_failure(error);
-                self.aborted = true;
-            }
-            result?;
-            self.gdn_chunk = None;
-            return Ok(());
-        }
-        let result = owner.finish(seal, binding, cache).and_then(|prior| {
-            prior.validate(
-                &self.session.binding,
-                &self.session.gdn_owner,
-                layer,
-                Position::new(self.end, crate::qwen_forward::contract::position_dimension())?,
-            )?;
-            Ok(prior)
-        });
-        match result {
-            Ok(prior) => {
-                self.next_gdn[layer.get() as usize] = Some(prior);
-                self.gdn_chunk = None;
-                Ok(())
-            }
-            Err(error) => {
-                self.session.note_mtp_failure(&error);
-                self.aborted = true;
-                Err(error)
-            }
-        }
+        self.gdn_chunk = None;
+        Ok(())
     }
     // Ephemeral, private stage view: shares real binding/Context/state owners,
     // never publishes or mints a TargetStepOrigin. Its unused layer states

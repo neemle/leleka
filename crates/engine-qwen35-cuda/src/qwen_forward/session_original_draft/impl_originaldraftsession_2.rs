@@ -23,14 +23,33 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         origin.validate(session)?;
-        let ring = self.ring.as_mut().ok_or(Error::IdentityMismatch)?;
-        ring.validate_context(self.context).map_err(draft_driver_error)?;
-        ring.validate_snapshot(&self.snapshot).map_err(draft_driver_error)?;
-        let result = execute(ring, &self.snapshot);
-        if ring.is_failed() || self.context.is_poisoned() {
-            self.failed = true;
+        self.run_validated_ring(execute)
+    }
+    /// A publication matches the completed draft: next position at the prompt end, a materialized window that
+    /// still fits, and the same owner as the retained snapshot.
+    fn check_publication(
+        &self,
+        completed: &CompletedDraftKv,
+        (start, end): (usize, usize),
+        first_materialized: usize,
+    ) -> Result<()> {
+        if completed.next_position() != end
+            || end == 0
+            || first_materialized > end.saturating_sub(leleka_cuda_driver::MTP_ORIGINAL_WINDOW)
+            || !completed.owner_id().same_owner(&self.snapshot.owner_id())
+        {
+            crate::bringup_trace!(
+                "DBG draft.prepare_publication refused: start={start} end={end} completed_next={} completed_first={} \
+                 prior_first={} prior_next={} lower={first_materialized} same_owner={}",
+                completed.next_position(),
+                completed.first_materialized(),
+                self.first_materialized,
+                self.snapshot.next_position(),
+                completed.owner_id().same_owner(&self.snapshot.owner_id())
+            );
+            return Err(Error::IdentityMismatch);
         }
-        result
+        Ok(())
     }
     pub(in super::super) fn prepare_publication<'a>(
         &'a mut self,
@@ -50,24 +69,30 @@ impl<'ctx> OriginalDraftSession<'ctx> {
             completed.first_materialized(),
             end,
         );
-        if completed.next_position() != end
-            || end == 0
-            || first_materialized > end.saturating_sub(leleka_cuda_driver::MTP_ORIGINAL_WINDOW)
-            || !completed.owner_id().same_owner(&self.snapshot.owner_id())
-        {
-            crate::bringup_trace!(
-                "DBG draft.prepare_publication refused: start={start} end={end} completed_next={} completed_first={} prior_first={} prior_next={} lower={first_materialized} same_owner={}",
-                completed.next_position(),
-                completed.first_materialized(),
-                self.first_materialized,
-                self.snapshot.next_position(),
-                completed.owner_id().same_owner(&self.snapshot.owner_id())
-            );
-            return Err(Error::IdentityMismatch);
-        }
+        self.check_publication(completed, (start, end), first_materialized)?;
         let snapshot = completed.snapshot_after(end - 1).map_err(draft_driver_error)?;
         ring.validate_snapshot(&snapshot).map_err(draft_driver_error)?;
         Ok(OriginalDraftPublication { owner: self, snapshot, first_materialized })
+    }
+    /// Roll the physical ring back to `snapshot`; an uncertain restore poisons this owner.
+    fn restore_ring(
+        &mut self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        snapshot: &MtpInt8Snapshot,
+    ) -> Result<()> {
+        let context = dense.retained_context(binding, self.context)?;
+        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        let result = self
+            .ring
+            .as_mut()
+            .ok_or(Error::IdentityMismatch)?
+            .restore(&mut workspace, snapshot)
+            .map_err(draft_driver_error);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
     }
     /// All physical restores are attempted by the coupled target owner. An
     /// uncertain ring restore poisons this owner even when target rollback works.
@@ -84,18 +109,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let context = dense.retained_context(binding, self.context)?;
-        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        let result = self
-            .ring
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .restore(&mut workspace, &prior.snapshot)
-            .map_err(draft_driver_error);
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+        self.restore_ring(binding, dense, &prior.snapshot)
     }
     /// Roll the MTP ring back to `prior` and rebind it to the (already restored) target branch. The
     /// serve host calls this for a failed round after the target side was repaired: both physical
@@ -135,18 +149,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let context = dense.retained_context(binding, self.context)?;
-        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        let result = self
-            .ring
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .restore(&mut workspace, &empty.snapshot)
-            .map_err(draft_driver_error);
-        if result.is_err() {
-            self.failed = true;
-            return result;
-        }
+        self.restore_ring(binding, dense, &empty.snapshot)?;
         self.origin = actual;
         self.snapshot = empty.snapshot.clone();
         self.first_materialized = 0;
@@ -177,18 +180,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let context = dense.retained_context(binding, self.context)?;
-        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        let result = self
-            .ring
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .restore(&mut workspace, &point.snapshot)
-            .map_err(draft_driver_error);
-        if result.is_err() {
-            self.failed = true;
-            return result;
-        }
+        self.restore_ring(binding, dense, &point.snapshot)?;
         self.origin = actual;
         self.snapshot = point.snapshot.clone();
         self.first_materialized = point.first_materialized;
