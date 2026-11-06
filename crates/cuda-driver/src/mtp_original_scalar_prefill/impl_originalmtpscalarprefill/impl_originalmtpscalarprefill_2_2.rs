@@ -160,6 +160,10 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         }
         self.reject_owner_alias(ring, h, n)?;
         ring.reject_state_alias(b)?;
+        Self::reject_pinned_alias(ring, h, n)?;
+        Ok(h)
+    }
+    fn reject_pinned_alias(ring: &MtpOriginalInt8<'_>, h: BufferHandle, n: usize) -> Result<()> {
         if !ring.fully_resident()? {
             let mapped = ring.mapped()?;
             let host = mapped.address(0, MTP_ORIGINAL_PINNED_HOST_BYTES)?;
@@ -167,7 +171,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        Ok(h)
+        Ok(())
     }
     fn reject_owner_alias(&self, ring: &MtpOriginalInt8<'_>, h: BufferHandle, n: usize) -> Result<()> {
         for own in [&self.scratch, &self.records, &self.status].into_iter().flatten() {

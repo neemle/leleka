@@ -70,6 +70,9 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
             checked(context, b, ROLE_EXTENTS[i])?;
         }
         checked(context, embedding, embedding.bytes)?;
+        Self::reject_role_alias(roles, embedding)
+    }
+    fn reject_role_alias(roles: &[Rc<DeviceBuffer<'ctx>>; 11], embedding: &Rc<DeviceBuffer<'ctx>>) -> Result<()> {
         for (i, b) in roles.iter().enumerate() {
             let h = b.handle.ok_or(Error::ContextPoisoned)?;
             for a in roles.iter().take(i).chain(std::iter::once(embedding)) {

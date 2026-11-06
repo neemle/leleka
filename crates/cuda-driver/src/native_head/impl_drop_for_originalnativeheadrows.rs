@@ -108,15 +108,7 @@ impl<'ctx> Context<'ctx> {
         vocab: usize,
         payload: &[u8],
     ) -> Result<OriginalNativeEmbed<'ctx>> {
-        geometry(n, vocab)?;
-        if !native_embed_supported(kind) {
-            return Err(Error::UnsupportedQwenOperation);
-        }
-        let row = native_head_row_bytes(kind, n)?;
-        let bytes = row.checked_mul(vocab).ok_or(Error::InvalidSize)?;
-        if payload.len() != bytes {
-            return Err(Error::ShapeMismatch { expected: bytes, actual: payload.len() });
-        }
+        let (row, bytes) = embed_payload_bytes(kind, n, vocab, payload)?;
         let ptx = iq_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let mut owner = EmbedOwned {
             context: self,
@@ -129,47 +121,66 @@ impl<'ctx> Context<'ctx> {
             row,
             failed: Cell::new(false),
         };
-        let operation = (|| {
-            let guard = self.enter()?;
-            let module = match Module::load(ptx, IQ_ENTRIES) {
-                Ok(k) => {
-                    owner.kernels = Some(k);
-                    Ok(())
-                }
-                Err(e) => Err(e),
-            };
-            let pop = guard.finish();
-            if pop.is_err() {
-                self.poison();
-                self.retain_driver();
-            }
-            combine(module, pop)?;
-            let guard = self.enter()?;
-            let mapped = MappedAllocation::new(bytes);
-            let pop = guard.finish();
-            if pop.is_err() {
-                self.poison();
-                self.retain_driver();
-            }
-            let mapped = combine(mapped, pop);
-            match mapped {
-                Ok(mut m) => {
-                    m.write(0, payload)?;
-                    owner.mapped = Some(m);
-                }
-                Err(Error::Driver { operation: "cuMemHostAlloc", .. }) => {
-                    admission(self, bytes)?;
-                    owner.device = Some(self.allocate(bytes)?);
-                    owner.device.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(payload)?;
-                    eprintln!("strata: native embedding: cannot pin {} MiB, kept in VRAM instead", bytes >> 20);
-                }
-                Err(error) => return Err(error),
-            }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
+        if let Err(primary) = owner.populate(ptx, bytes, payload) {
             return combine(Err(primary), owner.close());
         }
         Ok(OriginalNativeEmbed { inner: Rc::new(owner) })
+    }
+}
+/// Validated (row bytes, table bytes) of the native embedding payload.
+fn embed_payload_bytes(kind: u32, n: usize, vocab: usize, payload: &[u8]) -> Result<(usize, usize)> {
+    geometry(n, vocab)?;
+    if !native_embed_supported(kind) {
+        return Err(Error::UnsupportedQwenOperation);
+    }
+    let row = native_head_row_bytes(kind, n)?;
+    let bytes = row.checked_mul(vocab).ok_or(Error::InvalidSize)?;
+    if payload.len() != bytes {
+        return Err(Error::ShapeMismatch { expected: bytes, actual: payload.len() });
+    }
+    Ok((row, bytes))
+}
+impl<'ctx> EmbedOwned<'ctx> {
+    fn populate(&mut self, ptx: &'static [u8], bytes: usize, payload: &[u8]) -> Result<()> {
+        let context = self.context;
+        let guard = context.enter()?;
+        let module = match Module::load(ptx, IQ_ENTRIES) {
+            Ok(k) => {
+                self.kernels = Some(k);
+                Ok(())
+            }
+            Err(e) => Err(e),
+        };
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver();
+        }
+        combine(module, pop)?;
+        self.place_table(bytes, payload)
+    }
+    fn place_table(&mut self, bytes: usize, payload: &[u8]) -> Result<()> {
+        let context = self.context;
+        let guard = context.enter()?;
+        let mapped = MappedAllocation::new(bytes);
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver();
+        }
+        match combine(mapped, pop) {
+            Ok(mut m) => {
+                m.write(0, payload)?;
+                self.mapped = Some(m);
+            }
+            Err(Error::Driver { operation: "cuMemHostAlloc", .. }) => {
+                admission(context, bytes)?;
+                self.device = Some(context.allocate(bytes)?);
+                self.device.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(payload)?;
+                eprintln!("strata: native embedding: cannot pin {} MiB, kept in VRAM instead", bytes >> 20);
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
     }
 }

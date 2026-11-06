@@ -41,6 +41,18 @@ impl Dims {
         Ok(Self { t, tn, thc })
     }
 
+    /// All 48 role sizes, in the literal `Bump::take` order.
+    fn sizes(self) -> Result<[usize; 48]> {
+        let (head, state, attn_in, attn_out, moe, hits) =
+            (self.head()?, self.state()?, self.attn_in()?, self.attn_out()?, self.moe()?, self.hits()?);
+        let mut sizes = [0; 48];
+        let parts: [&[usize]; 6] = [&head, &state, &attn_in, &attn_out, &moe, &hits];
+        for (slot, size) in sizes.iter_mut().zip(parts.into_iter().flatten()) {
+            *slot = *size;
+        }
+        Ok(sizes)
+    }
+
     /// Roles 0..=4: tok_, step_ (2*T rows, four i32s), pos_ (2*T rows), row_, ident_.
     fn head(self) -> Result<[usize; 5]> {
         let t = self.t;
@@ -174,6 +186,17 @@ const FULL_ROLES: [Option<(usize, usize)>; 36] = [
     Some((46, 0)),
 ];
 
+/// Aligned offset of every role and the total bytes of the arena.
+fn place(sizes: &[usize; 48]) -> Result<([usize; 48], usize)> {
+    let mut offsets = [0; 48];
+    let mut bytes: usize = 0;
+    for (i, size) in sizes.iter().copied().enumerate() {
+        offsets[i] = bytes;
+        bytes = bytes.checked_add(aligned(size)?).ok_or(Error::InvalidSize)?;
+    }
+    Ok((offsets, bytes))
+}
+
 /// One owned device arena shared by the original prefix and full MTP paths.
 #[derive(Clone)]
 pub(super) struct Layout {
@@ -189,20 +212,8 @@ impl Layout {
         if !(1..=MAX_T).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
-        let d = Dims::new(t)?;
-        let (head, state, attn_in, attn_out, moe, hits) =
-            (d.head()?, d.state()?, d.attn_in()?, d.attn_out()?, d.moe()?, d.hits()?);
-        let mut sizes = [0; 48];
-        let parts: [&[usize]; 6] = [&head, &state, &attn_in, &attn_out, &moe, &hits];
-        for (slot, size) in sizes.iter_mut().zip(parts.into_iter().flatten()) {
-            *slot = *size;
-        }
-        let mut offsets = [0; 48];
-        let mut bytes: usize = 0;
-        for (i, size) in sizes.iter().copied().enumerate() {
-            offsets[i] = bytes;
-            bytes = bytes.checked_add(aligned(size)?).ok_or(Error::InvalidSize)?;
-        }
+        let sizes = Dims::new(t)?.sizes()?;
+        let (offsets, bytes) = place(&sizes)?;
         Ok(Self { t, cap: WINDOW, sizes, offsets, bytes })
     }
 

@@ -82,11 +82,20 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             return Err(Error::OutputAliasesInput);
         }
         if let Some(m) = mrope {
-            checked(context, m, plan.max_cells.checked_mul(12).ok_or(Error::InvalidSize)?)?;
-            let h = m.handle.ok_or(Error::ContextPoisoned)?;
-            if h.overlaps(m.bytes, ch, plan.shared_rope_bytes) || h.overlaps(m.bytes, sh, plan.shared_rope_bytes) {
-                return Err(Error::OutputAliasesInput);
-            }
+            Self::check_mrope(context, plan, m, [ch, sh])?;
+        }
+        Ok(())
+    }
+    fn check_mrope(
+        context: &Context<'_>,
+        plan: &OriginalMtpSessionPlan,
+        m: &Rc<DeviceBuffer<'ctx>>,
+        tables: [BufferHandle; 2],
+    ) -> Result<()> {
+        checked(context, m, plan.max_cells.checked_mul(12).ok_or(Error::InvalidSize)?)?;
+        let h = m.handle.ok_or(Error::ContextPoisoned)?;
+        if tables.iter().any(|t| h.overlaps(m.bytes, *t, plan.shared_rope_bytes)) {
+            return Err(Error::OutputAliasesInput);
         }
         Ok(())
     }
@@ -157,6 +166,18 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         positions: &Rc<DeviceBuffer<'ctx>>,
         position_offset: usize,
     ) -> Result<(BufferHandle, BufferHandle)> {
+        let (dh, ph) = self.rope_handles(data, offset, heads, positions, position_offset)?;
+        self.reject_rope_alias(dh, ph, heads)?;
+        Ok((dh, ph))
+    }
+    fn rope_handles(
+        &self,
+        data: &Rc<DeviceBuffer<'ctx>>,
+        offset: usize,
+        heads: usize,
+        positions: &Rc<DeviceBuffer<'ctx>>,
+        position_offset: usize,
+    ) -> Result<(BufferHandle, BufferHandle)> {
         self.validate_context(self.inner.context)?;
         if !matches!(heads, 2 | 24) {
             return Err(Error::InvalidProjectionShape);
@@ -169,6 +190,9 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             position_offset,
             heads * 4,
         )?;
+        Ok((dh, ph))
+    }
+    fn reject_rope_alias(&self, dh: BufferHandle, ph: BufferHandle, heads: usize) -> Result<()> {
         if dh.qwen_address() % 16 != 0 || ph.qwen_address() % 4 != 0 || dh.overlaps(heads * 256 * 4, ph, heads * 4) {
             return Err(Error::OutputAliasesInput);
         }
@@ -177,7 +201,7 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        Ok((dh, ph))
+        Ok(())
     }
     /// Device addresses of the mrope table (0 when absent) and the cos and sin tables.
     fn rope_tables(&self) -> Result<(u64, u64, u64)> {
