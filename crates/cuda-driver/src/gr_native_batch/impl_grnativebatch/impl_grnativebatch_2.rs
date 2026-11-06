@@ -71,9 +71,22 @@ impl<'ctx> GrNativeBatch<'ctx> {
     }
     fn init_resources(&mut self, streams: &[f32]) -> Result<()> {
         let context = self.context;
-        for (i, n) in BYTES.into_iter().enumerate() {
-            self.buffers[i] = Some(context.allocate(n * self.tokens)?);
+        self.allocate_buffers()?;
+        self.load_module()?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
         }
+        self.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(encode(streams)?)?;
+        Ok(())
+    }
+    fn allocate_buffers(&mut self) -> Result<()> {
+        for (i, n) in BYTES.into_iter().enumerate() {
+            self.buffers[i] = Some(self.context.allocate(n * self.tokens)?);
+        }
+        Ok(())
+    }
+    fn load_module(&mut self) -> Result<()> {
+        let context = self.context;
         let guard = context.enter()?;
         let loaded = (|| {
             self.module = Some(KernelModule::load(PTX, ENTRIES)?);
@@ -84,12 +97,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
             context.poison();
             context.retain_driver();
         }
-        combine(loaded, pop)?;
-        if context.memory_info()?.0 < RESERVE {
-            return Err(Error::BudgetExceeded);
-        }
-        self.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(encode(streams)?)?;
-        Ok(())
+        combine(loaded, pop)
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned()

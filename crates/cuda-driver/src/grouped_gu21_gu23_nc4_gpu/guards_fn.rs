@@ -236,13 +236,9 @@ fn budget_run(small: &Context<'_>, format: RoutedFormat, raw: &[u8], checks: &mu
     checks.push(small.project_routed_gate_up_columns(&w, &refs, &mut out, format) == Err(Error::BudgetExceeded));
     checks.push(read(&out)? == vec![0xa5; 5 * 2560] && small.allocated_bytes() == charge);
     drop(refs);
-    for owner in owners {
-        owner.close()?;
-    }
+    close_prepared(owners)?;
     out.release()?;
-    for input in inputs {
-        input.release()?;
-    }
+    release_inputs(inputs)?;
     w.release()
 }
 

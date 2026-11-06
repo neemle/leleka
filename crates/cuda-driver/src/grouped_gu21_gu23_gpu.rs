@@ -96,7 +96,8 @@ fn original_first_gu21_gu23_full_products_refusals_reset_and_cleanup() {
     assert_eq!(words, 4_208_640);
     assert_eq!(refusals.len(), 44);
     println!(
-        "STRA172_GROUPED_GU21_GU23 exact_words={words} guards={} \n         formats=21,23 down=20,42 T=1,2,3,4,63,64 allocated=0 no_model=true",
+        "STRA172_GROUPED_GU21_GU23 exact_words={words} guards={} \
+         formats=21,23 down=20,42 T=1,2,3,4,63,64 allocated=0 no_model=true",
         refusals.len()
     );
 }

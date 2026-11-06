@@ -188,6 +188,14 @@ fn unregister_mapping(ctx: &Context<'_>, api: &MappedApi, base_address: usize) {
     guard.finish().unwrap();
 }
 
+fn print_summary(copies: [u64; 2], trims: u64, seen_bad: u64) {
+    println!(
+        "mapped file DMA: {} copies from registered pages, {} from pageable pages, {} working-set trims, \
+         {seen_bad} mismatching pieces",
+        copies[0], copies[1], trims
+    );
+}
+
 #[test]
 #[ignore = "needs a CUDA device, 2 GiB of temp disk and about a minute"]
 fn mapped_file_dma_under_working_set_trimming_is_exact() {
@@ -206,10 +214,7 @@ fn mapped_file_dma_under_working_set_trimming_is_exact() {
     let api = register_mapping(&ctx, base_address, registered);
     let mut copier = Copier { stream, destination: &destination, device, base_address, registered };
     let (seen_bad, copies, trims) = stress(&mut copier, env_u64("MFD_SECONDS", 60));
-    println!(
-        "mapped file DMA: {} copies from registered pages, {} from pageable pages, {} working-set trims,          {seen_bad} mismatching pieces",
-        copies[0], copies[1], trims
-    );
+    print_summary(copies, trims, seen_bad);
     unregister_mapping(&ctx, &api, base_address);
     drop(copier);
     drop(destination);

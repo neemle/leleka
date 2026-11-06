@@ -65,6 +65,16 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         )?;
         let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
         self.enqueue_swiglu(b, transport, stream, (gu_source, h, nr))?;
+        self.enqueue_hidden_finite(transport, stream, (group, nr), h)?;
+        Ok(h)
+    }
+    fn enqueue_hidden_finite(
+        &self,
+        transport: &mut Transport<'ctx>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        (group, nr): (usize, u32),
+        h: ffi::BufferHandle,
+    ) -> Result<()> {
         let h_flag = transport.flag(group, 1)?;
         transport.enqueue(
             Command::Helper(
@@ -73,8 +83,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
                 ffi::MmqResidentArguments::finite(h, h_flag, 0, nr * 640, 0),
             ),
             stream,
-        )?;
-        Ok(h)
+        )
     }
     fn enqueue_swiglu(
         &self,
@@ -153,27 +162,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let b = self.bank()?;
         let plan = self.project_plan(b, format, down, width)?;
         let h = self.project_handles(&plan, (weights, packed, out), (down, width))?;
-        let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
-        transport.enqueue(
-            Command::Project(
-                plan.function,
-                l,
-                plan.grid,
-                ffi::MmqArguments::original_group(
-                    h.weights, h.packed, h.ids, h.bounds, h.out, h.tmp, l, experts, maxr, width,
-                ),
-            ),
-            stream,
-        )?;
+        let args = Self::project_arguments(&plan, &h, width);
+        transport.enqueue(Command::Project(plan.function, plan.layout, plan.grid, args), stream)?;
         if let Some(tmp) = h.tmp {
-            transport.enqueue(
-                Command::Fixup(
-                    plan.fixup,
-                    plan.grid,
-                    ffi::MmqFixupArguments::original_group(h.ids, h.bounds, h.out, tmp, l, experts, maxr, width),
-                ),
-                stream,
-            )?;
+            let args = Self::fixup_arguments(&plan, &h, tmp, width);
+            transport.enqueue(Command::Fixup(plan.fixup, plan.grid, args), stream)?;
         }
         Ok(())
     }
@@ -186,15 +179,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         formats: [MmqFormat; 3],
         host_allowance: usize,
     ) -> Result<()> {
-        if !read.context_matches(self.workspace.context)
-            || experts.len() != self.counts.len()
-            || experts.is_empty()
-            || experts.len() > 512
-            || experts.windows(2).any(|p| p[0] >= p[1])
-            || experts.iter().any(|e| *e >= 512)
-        {
-            return Err(Error::InvalidProjectionShape);
-        }
+        self.check_stream_all_request(read, experts)?;
         let transport = Transport::new(self.workspace.context, experts.len().div_ceil(16), host_allowance)?;
         let mut producer = Producer { layer: self, transport, formats, experts, layer_id: layer };
         let operation = forward.consume_layer_grouped(read.lease(), layer, experts, &mut producer);
@@ -207,6 +192,22 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         }
         let close = producer.transport.close_inner();
         combine(result, close)
+    }
+    fn check_stream_all_request(
+        &self,
+        read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
+        experts: &[u32],
+    ) -> Result<()> {
+        if !read.context_matches(self.workspace.context)
+            || experts.len() != self.counts.len()
+            || experts.is_empty()
+            || experts.len() > 512
+            || experts.windows(2).any(|p| p[0] >= p[1])
+            || experts.iter().any(|e| *e >= 512)
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
     }
     /// Wait for the stream; when every group was produced, read and interpret its four status words.
     fn drain_stream_all(

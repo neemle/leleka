@@ -86,8 +86,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         ids: Option<usize>,
     ) -> Result<()> {
         let b = self.bank()?;
-        let f = if columns == 2560 { MmqFormat::Iq3XxsGateUp } else { MmqFormat::Iq4NlDown };
-        let l = layout(f, if columns == 2560 { 1280 } else { 2560 }, tokens, 64)?;
+        let (f, rows) = Self::quantize_format(columns);
+        let l = layout(f, rows, tokens, 64)?;
         let ih = self.handle(input, 0, if ids.is_some() { b.capacity as usize * 10240 } else { l.input }, 16)?;
         let qh = self.handle(packed, 0, l.packed, 16)?;
         let mut cmds = commands()?;
@@ -100,6 +100,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let args = ffi::MmqQuantArguments::original_indexed(ih, id_handle, qh, l);
         cmds.push(QueuedCommand::Quantize(self.quantizer()?, l, args));
         self.finite(cmds, qh, l.payload / 144, true, "Q8")
+    }
+    /// The format and row count whose Q8 layout holds activations of `columns`.
+    fn quantize_format(columns: u32) -> (MmqFormat, u32) {
+        if columns == 2560 { (MmqFormat::Iq3XxsGateUp, 1280) } else { (MmqFormat::Iq4NlDown, 2560) }
     }
     pub(crate) fn quantizer(&self) -> Result<ffi::FunctionHandle> {
         self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.quantizer.ok_or(Error::ContextPoisoned)

@@ -113,24 +113,30 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         Ok(ProjectHandles { weights: wh, packed: ph, out: oh, ids, bounds, tmp })
     }
     fn project_commands(plan: &ProjectPlan, h: &ProjectHandles, width: u32) -> Result<Vec<QueuedCommand>> {
-        let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
         let mut cmds = commands()?;
         cmds.push(QueuedCommand::Project(
             plan.function,
-            l,
+            plan.layout,
             plan.grid,
-            ffi::MmqArguments::original_group(
-                h.weights, h.packed, h.ids, h.bounds, h.out, h.tmp, l, experts, maxr, width,
-            ),
+            Self::project_arguments(plan, h, width),
         ));
         if let Some(tmp) = h.tmp {
-            cmds.push(QueuedCommand::Fixup(
-                plan.fixup,
-                plan.grid,
-                ffi::MmqFixupArguments::original_group(h.ids, h.bounds, h.out, tmp, l, experts, maxr, width),
-            ));
+            cmds.push(QueuedCommand::Fixup(plan.fixup, plan.grid, Self::fixup_arguments(plan, h, tmp, width)));
         }
         Ok(cmds)
+    }
+    pub(crate) fn project_arguments(plan: &ProjectPlan, h: &ProjectHandles, width: u32) -> ffi::MmqArguments {
+        let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
+        ffi::MmqArguments::original_group(h.weights, h.packed, h.ids, h.bounds, h.out, h.tmp, l, experts, maxr, width)
+    }
+    pub(crate) fn fixup_arguments(
+        plan: &ProjectPlan,
+        h: &ProjectHandles,
+        tmp: ffi::BufferHandle,
+        width: u32,
+    ) -> ffi::MmqFixupArguments {
+        let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
+        ffi::MmqFixupArguments::original_group(h.ids, h.bounds, h.out, tmp, l, experts, maxr, width)
     }
     /// Same complete exponent scan with separate role bits. Gate outranks Up
     /// after the one successful GU/fixup drain, without introducing a D2H failure

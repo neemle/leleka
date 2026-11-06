@@ -13,24 +13,22 @@ impl OriginalMmqOutput<'_, '_, '_> {
             return Err(Error::ContextMismatch);
         }
         let (dm, extent) = read.lease().span(crate::PrefillPhase::Moe, "Dm")?;
-        let start = layer.bounds[layer.next] as usize;
-        let count = (layer.bounds[layer.next + layer.staged] - layer.bounds[layer.next]) as usize;
-        let bytes = count.checked_mul(10240).ok_or(Error::InvalidProjectionShape)?;
-        let source = layer.handle(D, 0, bytes, 4)?;
-        let destination =
-            dm.checked_subspan(extent, start.checked_mul(10240).ok_or(Error::InvalidProjectionShape)?, bytes)?;
+        let (source, destination, bytes) = layer.group_down_spans(dm, extent)?;
         if layer.arena.is_some() {
-            // The grouped Down kernel already wrote the genuine expert-order Dm span.
-            // Exact address equality is checked; no redundant DtoD copy is introduced.
-            if source.qwen_address() != destination.qwen_address() {
-                return Err(Error::InvalidProjectionShape);
-            }
-            return Ok(());
+            return Self::check_arena_destination(source, destination);
         }
         if source.overlaps(bytes, destination, bytes) {
             return Err(Error::OutputAliasesInput);
         }
         copy_and_drain(bank.context, || bank.context.driver.api.copy_original_down_group(destination, source, bytes))
+    }
+    /// The grouped Down kernel already wrote the genuine expert-order Dm span.
+    /// Exact address equality is checked; no redundant DtoD copy is introduced.
+    fn check_arena_destination(source: ffi::BufferHandle, destination: ffi::BufferHandle) -> Result<()> {
+        if source.qwen_address() != destination.qwen_address() {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
     }
 
     pub fn copy_expert_down_columns_to_slots(
@@ -82,6 +80,20 @@ fn copy_down_columns(api: &ffi::Api, handles: &[DownColumn]) -> Result<()> {
 }
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
+    /// (Down source of the group, its span in the prompt Dm arena, bytes) of the staged group.
+    fn group_down_spans(
+        &self,
+        dm: ffi::BufferHandle,
+        extent: usize,
+    ) -> Result<(ffi::BufferHandle, ffi::BufferHandle, usize)> {
+        let start = self.bounds[self.next] as usize;
+        let count = (self.bounds[self.next + self.staged] - self.bounds[self.next]) as usize;
+        let bytes = count.checked_mul(10240).ok_or(Error::InvalidProjectionShape)?;
+        let source = self.handle(D, 0, bytes, 4)?;
+        let destination =
+            dm.checked_subspan(extent, start.checked_mul(10240).ok_or(Error::InvalidProjectionShape)?, bytes)?;
+        Ok((source, destination, bytes))
+    }
     /// (whole destination, its Down slot, the column's source span) of every requested copy.
     fn down_column_handles(
         &self,

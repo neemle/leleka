@@ -224,10 +224,15 @@ impl Context<'_> {
         if output == weight || output == activation {
             return Err(Error::OutputAliasesInput);
         }
-        weight.validate_extent(extents[0]).map_err(|_| invalid.clone())?;
-        activation.validate_extent(extents[1]).map_err(|_| invalid.clone())?;
-        output.validate_extent(extents[2]).map_err(|_| invalid)?;
-        Ok([weight, activation, output])
+        let handles = [weight, activation, output];
+        Self::check_k_extents(handles, extents, invalid)?;
+        Ok(handles)
+    }
+
+    fn check_k_extents(handles: [ffi::BufferHandle; 3], extents: [usize; 3], invalid: Error) -> Result<()> {
+        handles[0].validate_extent(extents[0]).map_err(|_| invalid.clone())?;
+        handles[1].validate_extent(extents[1]).map_err(|_| invalid.clone())?;
+        handles[2].validate_extent(extents[2]).map_err(|_| invalid)
     }
 
     pub(super) fn release_quantized_temporaries<T>(

@@ -20,6 +20,18 @@ struct CoreParts {
     context: usize,
 }
 
+impl Stats {
+    /// Timing events exist only with LELEKA_PREFILL_COPY_STATS.
+    fn new(starts: Vec<usize>) -> Option<Self> {
+        (!starts.is_empty()).then(|| Self {
+            starts,
+            sampled_ns: AtomicU64::new(0),
+            sampled_bytes: AtomicU64::new(0),
+            sampled: AtomicU64::new(0),
+        })
+    }
+}
+
 impl Core {
     fn new(parts: CoreParts, layer_start: [usize; 49], (first, depth): (u8, usize)) -> Self {
         let CoreParts { api, entries, targets, copied, used, starts, copy, topup, context } = parts;
@@ -43,12 +55,7 @@ impl Core {
             calls: AtomicU64::new(0),
             bytes: AtomicU64::new(0),
             issue_ns: AtomicU64::new(0),
-            stats: (!starts.is_empty()).then(|| Stats {
-                starts,
-                sampled_ns: AtomicU64::new(0),
-                sampled_bytes: AtomicU64::new(0),
-                sampled: AtomicU64::new(0),
-            }),
+            stats: Stats::new(starts),
             jitter: AtomicU64::new(env_number("LELEKA_PREFILL_STREAM_JITTER").unwrap_or(0) as u64),
         }
     }
