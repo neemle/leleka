@@ -99,7 +99,8 @@ fn layer_reshape(n: usize, g: usize, k: usize) -> String {
     format!(
         concat!(
             "<layer id=\"8\" name=\"wr\" type=\"Reshape\" version=\"opset1\"><data special_zero=\"false\"/>",
-            "<input><port id=\"0\" precision=\"FP16\">{}</port><port id=\"1\" precision=\"I64\"><dim>2</dim></port></input>",
+            "<input><port id=\"0\" precision=\"FP16\">{}</port>",
+            "<port id=\"1\" precision=\"I64\"><dim>2</dim></port></input>",
             "<output><port id=\"2\" precision=\"FP16\">{}</port></output></layer>"
         ),
         d3(n, g, 32),

@@ -175,7 +175,8 @@ impl Stats {
         let (n, missing) = (self.nll_n, self.nll_missing);
         if n > 0 {
             println!(
-                "mean NLL of the actual next token over {n} positions: ours {:.4}, reference {:.4} (difference {:+.4}); {missing} positions had it outside a top list",
+                "mean NLL of the actual next token over {n} positions: ours {:.4}, reference {:.4} (difference {:+.4}); \
+                 {missing} positions had it outside a top list",
                 self.nll_ours / n as f64,
                 self.nll_ref / n as f64,
                 (self.nll_ours - self.nll_ref) / n as f64

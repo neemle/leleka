@@ -78,7 +78,8 @@ impl NpuPrefill {
         let worst_in = largest_magnitude(&x);
         if rel > 5e-3 || bad > 0 {
             eprintln!(
-                "shadow: {name} expert {expert:?} rows {rows}: relative rms {rel:.2e}, {bad} non-finite, max |input| {worst_in:.1}"
+                "shadow: {name} expert {expert:?} rows {rows}: relative rms {rel:.2e}, \
+                 {bad} non-finite, max |input| {worst_in:.1}"
             );
         }
         Ok(())
