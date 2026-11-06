@@ -44,6 +44,20 @@
     "complexity": 53,
     "nesting": 7
    },
+   "leleka-engine-core": {
+    "fn_lines": 40,
+    "complexity": 32,
+    "width": 57
+   },
+   "leleka-engine-fake": {
+    "width": 1
+   },
+   "leleka-engine-qwen35-cuda": {
+    "fn_lines": 593,
+    "width": 1934,
+    "complexity": 584,
+    "nesting": 30
+   },
    "leleka-experimental-ref": {
     "fn_lines": 15,
     "width": 19,
@@ -165,10 +179,7 @@
     "nesting": 2
    },
    "leleka-runtime": {
-    "fn_lines": 633,
-    "width": 1995,
-    "complexity": 616,
-    "nesting": 30
+    "width": 2
    },
    "leleka-runtime-client": {
     "fn_lines": 9,
@@ -247,6 +258,18 @@
    "leleka-deploy": {
     "fn_lines": 89,
     "width": 67
+   },
+   "leleka-engine-core": {
+    "fn_lines": 35,
+    "width": 46,
+    "complexity": 9,
+    "nesting": 1
+   },
+   "leleka-engine-qwen35-cuda": {
+    "fn_lines": 96,
+    "width": 202,
+    "complexity": 18,
+    "nesting": 5
    },
    "leleka-experimental-ref": {
     "fn_lines": 14,
@@ -331,12 +354,6 @@
    "leleka-quant-core": {
     "fn_lines": 11,
     "complexity": 1
-   },
-   "leleka-runtime": {
-    "fn_lines": 131,
-    "complexity": 27,
-    "nesting": 6,
-    "width": 250
    },
    "leleka-runtime-client": {
     "fn_lines": 9
