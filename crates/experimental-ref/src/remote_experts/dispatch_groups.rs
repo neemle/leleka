@@ -5,10 +5,10 @@
 use super::*;
 
 /// The first `slots` ranked experts that the primary does not hold and nobody has claimed, in rank order.
-pub(super) fn pick_unclaimed(
+pub(super) fn pick_unclaimed<F: Fn(i32, i32) -> bool + ?Sized>(
     ranked: &[(i32, i32)],
     (slots, layers, experts): (i32, i64, i64),
-    primary_has: &dyn Fn(i32, i32) -> bool,
+    primary_has: &F,
     claimed: &[u8],
 ) -> Vec<(i32, i32)> {
     let mut selected: Vec<(i32, i32)> = Vec::with_capacity(slots as usize);

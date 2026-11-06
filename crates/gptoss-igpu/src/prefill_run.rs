@@ -103,8 +103,8 @@ impl<'a> PrefillRun<'a> {
     pub(super) fn layers(
         &self,
         model: &Model,
-        cache: &dyn LayerCache,
-        progress: &mut dyn FnMut(f64) -> bool,
+        cache: &(impl LayerCache + ?Sized),
+        progress: &mut impl FnMut(f64) -> bool,
         timings: &mut Timings,
     ) -> Result<bool, ModelError> {
         let (gpu, blocks) = (self.gpu, self.c.blocks);
@@ -127,7 +127,7 @@ impl<'a> PrefillRun<'a> {
     }
 
     /// The earlier rows of layer `l` into the KV caches.
-    fn load_prefix(&self, cache: &dyn LayerCache, l: usize) -> Result<(), ModelError> {
+    fn load_prefix(&self, cache: &(impl LayerCache + ?Sized), l: usize) -> Result<(), ModelError> {
         if self.pos0 > 0 {
             let (k, v) = cache.prefix(l, self.pos0)?;
             self.gpu
@@ -141,7 +141,12 @@ impl<'a> PrefillRun<'a> {
     }
 
     /// The run's new keys and values of layer `l` back to `cache`.
-    fn store_layer(&self, cache: &dyn LayerCache, l: usize, timings: &mut Timings) -> Result<(), ModelError> {
+    fn store_layer(
+        &self,
+        cache: &(impl LayerCache + ?Sized),
+        l: usize,
+        timings: &mut Timings,
+    ) -> Result<(), ModelError> {
         let t3 = Instant::now();
         let kw = self.c.kv_width();
         let first = self.pos0 * kw / 2;

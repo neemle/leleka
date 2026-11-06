@@ -6,7 +6,6 @@ use super::*;
 /// One split prefill: the prompt tokens, where they are cut and what both parts read and write.
 pub(super) struct SplitJob<'a> {
     pub(super) model: &'a Model,
-    pub(super) cache: &'a dyn LayerCache,
     pub(super) tokens: &'a [u32],
     /// Tokens for the NPU part; the rest go to the GPU.
     pub(super) split: usize,
@@ -21,18 +20,14 @@ type PartOutcome = (Result<Option<Vec<f32>>, ModelError>, Duration);
 pub(super) fn run_parts(
     (npu, gpu): (&mut NpuPrefill, &mut GpuPrefill),
     job: &SplitJob<'_>,
-    (handoff, second): (&Handoff, &SecondPart<'_>),
-    progress: &mut dyn FnMut(f64) -> bool,
+    (first, second): (&FirstPart<'_>, &SecondPart<'_>),
+    progress: &mut impl FnMut(f64) -> bool,
 ) -> (PartOutcome, PartOutcome) {
-    let first = FirstPart {
-        cache: job.cache,
-        handoff,
-    };
     let stop = AtomicBool::new(false);
     // the NPU part's finished fraction, in millionths
     let npu_done = AtomicU64::new(0);
     std::thread::scope(|scope| {
-        let npu_job = scope.spawn(|| run_npu_part(npu, job, &first, &npu_done, &stop));
+        let npu_job = scope.spawn(|| run_npu_part(npu, job, first, &npu_done, &stop));
         let gpu_outcome = run_gpu_part(gpu, job, second, progress, (&npu_done, &stop));
         let npu_outcome = npu_job
             .join()
@@ -47,7 +42,7 @@ fn run_gpu_part(
     gpu: &mut GpuPrefill,
     job: &SplitJob<'_>,
     second: &SecondPart<'_>,
-    progress: &mut dyn FnMut(f64) -> bool,
+    progress: &mut impl FnMut(f64) -> bool,
     (npu_done, stop): (&AtomicU64, &AtomicBool),
 ) -> PartOutcome {
     let t = Instant::now();

@@ -266,10 +266,10 @@ fn covered_source<'a>(w: &SourceTensor<'a>, kind: u32, nbytes: u64, expected_ele
 }
 
 /// One role entry of a layer: its recorded type, length and fingerprint against the model's source projection.
-fn check_role<'a>(
+fn check_role<'a, F: Fn(u32, &str) -> Option<SourceTensor<'a>> + ?Sized>(
     r: &mut Reader<'_>,
     g: &KeylessGeometry,
-    source: &dyn Fn(u32, &str) -> Option<SourceTensor<'a>>,
+    source: &F,
     (layer, role): (u32, &'static str),
 ) -> Result<(), KeylessError> {
     let kind = r.u32()?;

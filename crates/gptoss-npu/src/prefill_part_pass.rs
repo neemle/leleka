@@ -12,7 +12,12 @@ pub(super) struct KvBuffers {
 
 impl KvBuffers {
     /// Buffers for `pos0 + n` positions of layer `l`, the first `pos0` filled from the cache.
-    fn with_prefix(cache: &dyn LayerCache, l: usize, (pos0, n): (usize, usize), kw: usize) -> Result<Self, ModelError> {
+    fn with_prefix(
+        cache: &(impl LayerCache + ?Sized),
+        l: usize,
+        (pos0, n): (usize, usize),
+        kw: usize,
+    ) -> Result<Self, ModelError> {
         let positions = pos0 + n;
         let mut kv = Self {
             kc: vec![0u16; positions * kw],
@@ -103,7 +108,7 @@ impl NpuPrefill {
     fn prefill_layer(
         &mut self,
         model: &Model,
-        cache: &dyn LayerCache,
+        cache: &(impl LayerCache + ?Sized),
         l: usize,
         (pos0, rotations): (usize, &[(f32, f32)]),
         xs: &mut [f32],

@@ -3,6 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The model file's bytes, shared by every matrix that is read in place.
+pub(super) type SharedBytes = Arc<dyn ModelBytes>;
+
 pub(super) fn bytes_of(
     file: &dyn ModelBytes,
     g: &Gguf,
@@ -40,7 +43,7 @@ pub(super) fn f32_tensor(file: &dyn ModelBytes, g: &Gguf, name: &str, expect: &[
 /// The EXPERIMENTAL quantization probes of the loader: the replacement bytes of a tensor (and their kind) when
 /// one of the probes names it; `None` leaves the tensor in the file.
 fn probe_replacement(
-    file: &Arc<dyn ModelBytes>,
+    file: &SharedBytes,
     name: &str,
     kind: Kind,
     (offset, len): (usize, usize),
@@ -79,7 +82,7 @@ fn check_matrix_layout(name: &str, t: &TensorInfo, kind: Kind, cols: usize, rows
 }
 
 pub(super) fn q_tensor(
-    file: &Arc<dyn ModelBytes>,
+    file: &SharedBytes,
     g: &Gguf,
     name: &str,
     kind: Kind,

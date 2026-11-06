@@ -17,14 +17,16 @@ pub struct Model {
 }
 
 type Biases = Arc<Vec<f32>>;
+/// The post-attention norm, router weights and router bias of a block.
+type RouterTensors = (Vec<f32>, Vec<f32>, Vec<f32>);
 
 /// The tensors of block `l`, read in the order the file is validated.
-fn load_layer(file: &Arc<dyn ModelBytes>, g: &Gguf, c: &Config, l: usize) -> Result<Layer, ModelError> {
+fn load_layer(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<Layer, ModelError> {
     let (attn_norm, [wq, wk, wv, wo]) = attention_matrices(file, g, c, l)?;
-    let ([bq, bk, bv, bo], sinks) = attention_vectors(file.as_ref(), g, c, l)?;
-    let (post_norm, router_w, router_b) = router_tensors(file.as_ref(), g, c, l)?;
+    let ([bq, bk, bv, bo], sinks) = attention_vectors(file, g, c, l)?;
+    let (post_norm, router_w, router_b) = router_tensors(file, g, c, l)?;
     let [gate, up, down] = expert_matrices(file, g, c, l)?;
-    let [gate_b, up_b, down_b] = expert_biases(file.as_ref(), g, c, l)?;
+    let [gate_b, up_b, down_b] = expert_biases(file, g, c, l)?;
     Ok(Layer {
         attn_norm,
         wq,
@@ -49,7 +51,7 @@ fn load_layer(file: &Arc<dyn ModelBytes>, g: &Gguf, c: &Config, l: usize) -> Res
 }
 
 fn attention_matrices(
-    file: &Arc<dyn ModelBytes>,
+    file: &SharedBytes,
     g: &Gguf,
     c: &Config,
     l: usize,
@@ -67,7 +69,8 @@ fn attention_matrices(
     ))
 }
 
-fn attention_vectors(f: &dyn ModelBytes, g: &Gguf, c: &Config, l: usize) -> Result<([Biases; 4], Biases), ModelError> {
+fn attention_vectors(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<([Biases; 4], Biases), ModelError> {
+    let f = file.as_ref();
     let (e, qw, kw) = (c.n_embd, c.q_width(), c.kv_width());
     let n = |s: &str| format!("blk.{l}.{s}");
     Ok((
@@ -82,11 +85,12 @@ fn attention_vectors(f: &dyn ModelBytes, g: &Gguf, c: &Config, l: usize) -> Resu
 }
 
 fn router_tensors(
-    f: &dyn ModelBytes,
+    file: &SharedBytes,
     g: &Gguf,
     c: &Config,
     l: usize,
-) -> Result<(Vec<f32>, Vec<f32>, Vec<f32>), ModelError> {
+) -> Result<RouterTensors, ModelError> {
+    let f = file.as_ref();
     let (e, ne) = (c.n_embd, c.n_expert);
     let n = |s: &str| format!("blk.{l}.{s}");
     Ok((
@@ -96,7 +100,7 @@ fn router_tensors(
     ))
 }
 
-fn expert_matrices(file: &Arc<dyn ModelBytes>, g: &Gguf, c: &Config, l: usize) -> Result<[QMatrix; 3], ModelError> {
+fn expert_matrices(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<[QMatrix; 3], ModelError> {
     let (e, ff, ne) = (c.n_embd, c.n_ff, c.n_expert);
     let n = |s: &str| format!("blk.{l}.{s}");
     Ok([
@@ -106,7 +110,8 @@ fn expert_matrices(file: &Arc<dyn ModelBytes>, g: &Gguf, c: &Config, l: usize) -
     ])
 }
 
-fn expert_biases(f: &dyn ModelBytes, g: &Gguf, c: &Config, l: usize) -> Result<[Biases; 3], ModelError> {
+fn expert_biases(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<[Biases; 3], ModelError> {
+    let f = file.as_ref();
     let (e, ff, ne) = (c.n_embd, c.n_ff, c.n_expert);
     let n = |s: &str| format!("blk.{l}.{s}");
     Ok([

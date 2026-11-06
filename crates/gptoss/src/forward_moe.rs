@@ -5,6 +5,9 @@ use super::forward_pass::Pass;
 #[allow(unused_imports)]
 use super::*;
 
+/// The quantized activation of every token and the experts (with weights) its router picked.
+type Routed = (Vec<Arc<Act>>, Vec<Vec<(usize, f32)>>);
+
 /// How the (token, slot) picks of a batch fall on the experts.
 struct Routing {
     /// (token, slot) pairs routed to each expert.
@@ -68,7 +71,7 @@ impl Model {
         layer: &Layer,
         xs: &[Vec<f32>],
         pass: &mut Pass,
-    ) -> Result<(Vec<Arc<Act>>, Vec<Vec<(usize, f32)>>), ModelError> {
+    ) -> Result<Routed, ModelError> {
         let c = &self.config;
         let mut hqs = Vec::with_capacity(pass.n);
         let mut chosen: Vec<Vec<(usize, f32)>> = Vec::with_capacity(pass.n);

@@ -5,6 +5,9 @@ use super::forward_pass::Pass;
 #[allow(unused_imports)]
 use super::*;
 
+/// The products of Wq, Wk and Wv for the batch, `[row][token]` each.
+type Qkv = (Vec<f32>, Vec<f32>, Vec<f32>);
+
 /// Everything the attention region needs, owned so the pool can run it on every participant.
 struct AttentionRegion {
     qs: Arc<Vec<f32>>,
@@ -128,7 +131,7 @@ impl Model {
         layer: &Layer,
         xs: &[Vec<f32>],
         pass: &mut Pass,
-    ) -> Result<(Vec<f32>, Vec<f32>, Vec<f32>), ModelError> {
+    ) -> Result<Qkv, ModelError> {
         let mut hqs = Vec::with_capacity(pass.n);
         for x in xs {
             ops::rms_norm(x, &layer.attn_norm, self.config.rms_eps, &mut pass.h);

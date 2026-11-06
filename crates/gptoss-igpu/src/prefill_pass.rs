@@ -28,7 +28,7 @@ impl GpuPrefill {
         cache: &dyn LayerCache,
         tokens: &[u32],
         pos0: usize,
-        progress: &mut dyn FnMut(f64) -> bool,
+        mut progress: &mut dyn FnMut(f64) -> bool,
         all_hidden: bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
         Self::check(model)?;
@@ -42,7 +42,7 @@ impl GpuPrefill {
         let inputs = upload_inputs(&self.gpu, model, tokens, pos0, self.batch)?;
         let scratch = self.scratch(model)?;
         let run = PrefillRun::new(&self.gpu, &model.config, (inputs, scratch), (pos0, n));
-        let completed = run.layers(model, cache, progress, &mut self.timings)?;
+        let completed = run.layers(model, cache, &mut progress, &mut self.timings)?;
         if !completed {
             self.timings.total = started.elapsed();
             return Ok(None);

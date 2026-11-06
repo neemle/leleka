@@ -45,7 +45,7 @@ mod weights;
 use weights::{Bias, Layer, QMatrix};
 pub use weights::{Kind, LayerView, WeightView};
 mod tensor_loading;
-use tensor_loading::{f32_tensor, q_tensor};
+use tensor_loading::{SharedBytes, f32_tensor, q_tensor};
 mod quant_probes;
 use quant_probes::{
     fake_bits_for, fake_quantize_q8_0, kar_expert_levels_for, kar_levels_for, kar_roundtrip_mxfp4, kar_roundtrip_q8_0,

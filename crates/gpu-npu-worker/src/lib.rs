@@ -211,7 +211,7 @@ impl GpuNpuPrefill {
         cache: &dyn LayerCache,
         tokens: &[u32],
         pos0: usize,
-        progress: &mut dyn FnMut(f64) -> bool,
+        mut progress: &mut dyn FnMut(f64) -> bool,
         all_hidden: bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let started = Instant::now();
@@ -224,28 +224,38 @@ impl GpuNpuPrefill {
         };
         let job = SplitJob {
             model,
-            cache,
             tokens,
             split: s,
             pos0,
             all_hidden,
         };
+        let handoff = Handoff::default();
+        let first = FirstPart {
+            cache,
+            handoff: &handoff,
+        };
+        let second = SecondPart {
+            cache,
+            handoff: &handoff,
+            waited_ns: AtomicU64::new(0),
+        };
         if s == 0 {
-            return self.run_gpu_alone(&job, progress, started);
+            return self.run_gpu_alone(&job, &second, &mut progress, started);
         }
-        self.run_split(&job, progress, started)
+        self.run_split(&job, (&first, &second), &mut progress, started)
     }
 
     /// A prompt too short to split: the GPU part takes every token.
     fn run_gpu_alone(
         &mut self,
         job: &SplitJob<'_>,
-        progress: &mut dyn FnMut(f64) -> bool,
+        second: &SecondPart<'_>,
+        progress: &mut impl FnMut(f64) -> bool,
         started: Instant,
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let out = self
             .gpu
-            .prefill_part(job.model, job.cache, job.tokens, job.pos0, progress, job.all_hidden);
+            .prefill_part(job.model, second.cache, job.tokens, job.pos0, progress, job.all_hidden);
         self.timings.gpu = started.elapsed();
         self.timings.total = self.timings.gpu;
         out
@@ -255,17 +265,12 @@ impl GpuNpuPrefill {
     fn run_split(
         &mut self,
         job: &SplitJob<'_>,
-        progress: &mut dyn FnMut(f64) -> bool,
+        (first, second): (&FirstPart<'_>, &SecondPart<'_>),
+        progress: &mut impl FnMut(f64) -> bool,
         started: Instant,
     ) -> Result<Option<Vec<f32>>, ModelError> {
-        let handoff = Handoff::default();
-        let second = SecondPart {
-            cache: job.cache,
-            handoff: &handoff,
-            waited_ns: AtomicU64::new(0),
-        };
         let ((npu_result, npu_time), (gpu_result, gpu_time)) =
-            run_parts((&mut self.npu, &mut self.gpu), job, (&handoff, &second), progress);
+            run_parts((&mut self.npu, &mut self.gpu), job, (first, second), progress);
         self.timings.npu = npu_time;
         self.timings.gpu = gpu_time;
         self.timings.gpu_wait = Duration::from_nanos(second.waited_ns.load(Ordering::Relaxed));
