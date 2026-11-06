@@ -291,5 +291,6 @@ impl PrefillAccelerator for GpuPrefill {
 mod tests;
 
 mod prefill_pass;
+mod prefill_run;
 #[cfg(test)]
 use prefill_pass::{pack_halves, unpack_halves};
