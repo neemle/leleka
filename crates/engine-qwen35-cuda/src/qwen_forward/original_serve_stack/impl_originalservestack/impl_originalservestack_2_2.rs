@@ -74,16 +74,23 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// Register the stack's allocation classes with the inventory (sizes from the owners' own formulas and counters).
     pub(in super::super) fn register_memory_classes(&self) {
-        use leleka_memory::{Space, When};
         let Some(governor) = leleka_memory::Governor::global() else { return };
         let _ = governor;
+        self.register_kv_classes();
+        self.register_device_classes();
+        self.register_tier_classes();
+        self.register_elastic_classes();
+    }
+    fn register_kv_classes(&self) {
+        use leleka_memory::{Space, When};
         if let Some(f) = self.config.kv_footprint() {
             crate::memory_governor::account(
                 "kv",
                 "host_pinned",
                 Space::HostPinned,
                 When::Startup,
-                "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)",
+                "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, \
+                 allocated at open)",
                 f.pinned_host_bytes as u64,
             );
             crate::memory_governor::account(
@@ -103,6 +110,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 f.stage_bytes as u64,
             );
         }
+    }
+    fn register_device_classes(&self) {
+        use leleka_memory::{Space, When};
         if let Ok(bytes) = prefill_bytes(self.layout) {
             crate::memory_governor::account(
                 "prefill",
@@ -117,6 +127,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 if self.loan.is_some() { 0 } else { bytes as u64 },
             );
         }
+    }
+    fn register_tier_classes(&self) {
+        use leleka_memory::{Space, When};
         if let Some(cache) = self.expert_cache.as_ref() {
             crate::memory_governor::account(
                 "expert_cache",
@@ -140,9 +153,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             "accounted_total",
             Space::Device,
             When::Lazy,
-            "sum of the context's budgeted allocations (not additive with the classes above; see the ledger for the driver-seen total)",
+            "sum of the context's budgeted allocations (not additive with the classes above; \
+             see the ledger for the driver-seen total)",
             0,
         );
+    }
+    fn register_elastic_classes(&self) {
+        use leleka_memory::{Space, When};
         if let Some(prefix) = self.prefix.as_ref() {
             crate::memory_governor::account(
                 "prefix",

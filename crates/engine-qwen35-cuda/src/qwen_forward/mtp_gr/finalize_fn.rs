@@ -3,84 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(in super::super) fn finalize(
+/// Frame, finiteness and dense-shape admission shared by the retained and the legacy final chain.
+fn admit_final_inputs(
     binding: &ModelBinding,
     block: &MtpBlock,
     input: &MtpMlpReady,
     session: &QwenSession<'_>,
-    cache: &MoeWeightCache<'_>,
-) -> Result<MtpDraftFinal> {
-    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let _owner_wall_scope =
-        crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
-    let failed = Rc::new(Cell::new(false));
-    let result = (|| {
-        let frame = input.frame().clone();
-        frame.validate(binding, session)?;
-        block.frame().validate(binding, session)?;
-        if !frame.same(block.frame()) {
-            return Err(Error::IdentityMismatch);
-        }
-        validate_values(input.streams(), STREAMS)?;
-        validate_values(input.inject(), 4)?;
-        validate_values(block.output(), N)?;
-        for (role, shape) in [
-            (MtpRole::FinalNorm, (MtpKind::F32, 1, STREAMS)),
-            (MtpRole::FinalDown, (MtpKind::Bf16, H, STREAMS)),
-            (MtpRole::FinalUp, (MtpKind::Bf16, STREAMS, H)),
-        ] {
-            admit_role(binding, role, shape)?;
-        }
-        let context = session.mtp_context()?;
-        cache.validate(binding, context)?;
-        let gamma = f32_weights(binding, MtpRole::FinalNorm, cache)?;
-        let matrix = |role, expected| {
-            let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, role)?;
-            if (kind, rows, columns) != expected {
-                return Err(Error::InvalidDimension);
-            }
-            Ok(weights)
-        };
-        let matrices = [
-            matrix(MtpRole::FinalNorm, (MtpKind::F32, 1, STREAMS))?,
-            matrix(MtpRole::FinalDown, (MtpKind::Bf16, H, STREAMS))?,
-            matrix(MtpRole::FinalUp, (MtpKind::Bf16, STREAMS, H))?,
-        ];
-        let candidate = mtp_final_transport::compose(
-            context,
-            matrices,
-            &gamma,
-            mtp_final_transport::Inputs { streams: input.streams(), block: block.output(), inject: input.inject() },
-            Rc::clone(&failed),
-        )?;
-        frame.validate(binding, session)?;
-        cache.validate(binding, context)?;
-        if !frame.same(input.frame()) || !frame.same(block.frame()) {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(MtpDraftFinal {
-            mixed: MtpFinalMixed::from_native_mixer(frame, candidate.mixed)?,
-            streams: candidate.streams,
-        })
-    })();
-    if matches!(result, Err(Error::CudaExecution)) {
-        failed.set(true);
-    }
-    if failed.get() {
-        cache.note_transport_failure();
-    }
-    result
-}
-
-// Retained unchanged numerical baseline: independent fixtures run this original
-// host transfer schedule before the new retained chain, never as fallback.
-pub(super) fn finalize_legacy(
-    binding: &ModelBinding,
-    block: &MtpBlock,
-    input: &MtpMlpReady,
-    session: &QwenSession<'_>,
-    cache: &MoeWeightCache<'_>,
-) -> Result<MtpDraftFinal> {
+) -> Result<()> {
     input.frame().validate(binding, session)?;
     block.frame().validate(binding, session)?;
     if !input.frame().same(block.frame()) {
@@ -96,11 +25,106 @@ pub(super) fn finalize_legacy(
     ] {
         admit_role(binding, role, shape)?;
     }
+    Ok(())
+}
+
+pub(in super::super) fn finalize(
+    binding: &ModelBinding,
+    block: &MtpBlock,
+    input: &MtpMlpReady,
+    session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<MtpDraftFinal> {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    let _owner_wall_scope =
+        crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
+    let failed = Rc::new(Cell::new(false));
+    let result = finalize_checked(binding, block, input, session, cache, &failed);
+    if matches!(result, Err(Error::CudaExecution)) {
+        failed.set(true);
+    }
+    if failed.get() {
+        cache.note_transport_failure();
+    }
+    result
+}
+fn finalize_checked(
+    binding: &ModelBinding,
+    block: &MtpBlock,
+    input: &MtpMlpReady,
+    session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
+    failed: &Rc<Cell<bool>>,
+) -> Result<MtpDraftFinal> {
+    let frame = input.frame().clone();
+    admit_final_inputs(binding, block, input, session)?;
+    let context = session.mtp_context()?;
+    cache.validate(binding, context)?;
+    let candidate = final_chain(context, binding, cache, (block, input), failed)?;
+    frame.validate(binding, session)?;
+    cache.validate(binding, context)?;
+    if !frame.same(input.frame()) || !frame.same(block.frame()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(MtpDraftFinal { mixed: MtpFinalMixed::from_native_mixer(frame, candidate.mixed)?, streams: candidate.streams })
+}
+fn final_matrix<'a, 'k>(
+    cache: &'a MoeWeightCache<'k>,
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    role: MtpRole,
+    expected: (MtpKind, usize, usize),
+) -> Result<&'a leleka_cuda_driver::DeviceBuffer<'k>> {
+    let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, role)?;
+    if (kind, rows, columns) != expected {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(weights)
+}
+fn final_chain(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    cache: &MoeWeightCache<'_>,
+    (block, input): (&MtpBlock, &MtpMlpReady),
+    failed: &Rc<Cell<bool>>,
+) -> Result<mtp_final_transport::Candidate> {
+    let gamma = f32_weights(binding, MtpRole::FinalNorm, cache)?;
+    let matrices = [
+        final_matrix(cache, binding, context, MtpRole::FinalNorm, (MtpKind::F32, 1, STREAMS))?,
+        final_matrix(cache, binding, context, MtpRole::FinalDown, (MtpKind::Bf16, H, STREAMS))?,
+        final_matrix(cache, binding, context, MtpRole::FinalUp, (MtpKind::Bf16, STREAMS, H))?,
+    ];
+    let inputs =
+        mtp_final_transport::Inputs { streams: input.streams(), block: block.output(), inject: input.inject() };
+    mtp_final_transport::compose(context, matrices, &gamma, inputs, Rc::clone(failed))
+}
+
+// Retained unchanged numerical baseline: independent fixtures run this original
+// host transfer schedule before the new retained chain, never as fallback.
+pub(super) fn finalize_legacy(
+    binding: &ModelBinding,
+    block: &MtpBlock,
+    input: &MtpMlpReady,
+    session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<MtpDraftFinal> {
+    admit_final_inputs(binding, block, input, session)?;
     let context = session.mtp_context()?;
     preflight(context, FINAL_PEAK)?;
     let streams = inject_residual(context, input.streams(), block.output(), input.inject())?;
+    let normalized = legacy_normalized(context, binding, cache, &streams)?;
+    let result = legacy_tail(context, binding, cache, &normalized)?;
+    input.frame().validate(binding, session)?;
+    Ok(MtpDraftFinal { mixed: MtpFinalMixed::from_native_mixer(input.frame().clone(), result)?, streams })
+}
+fn legacy_normalized(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    cache: &MoeWeightCache<'_>,
+    streams: &[f32],
+) -> Result<Box<[f32]>> {
     let gamma = f32_weights(binding, MtpRole::FinalNorm, cache)?;
-    let r = upload(context, &streams)?;
+    let r = upload(context, streams)?;
     validate_values(&gamma, STREAMS)?;
     let (_, _, _, w) = cache.mtp_matrix(binding, context, MtpRole::FinalNorm)?;
     let mut xn = allocate(context, STREAMS)?;
@@ -111,12 +135,18 @@ pub(super) fn finalize_legacy(
     let cleanup = release([r, xn]);
     let normalized = normalized?;
     cleanup?;
-    let down = project(context, binding, MtpRole::FinalDown, &normalized, cache)?;
+    Ok(normalized)
+}
+fn legacy_tail(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    cache: &MoeWeightCache<'_>,
+    normalized: &[f32],
+) -> Result<Box<[f32]>> {
+    let down = project(context, binding, MtpRole::FinalDown, normalized, cache)?;
     let activated = down_silu(context, &down)?;
     let gates = project(context, binding, MtpRole::FinalUp, &activated, cache)?;
-    let result = final_gate(context, &normalized, &gates)?;
-    input.frame().validate(binding, session)?;
-    Ok(MtpDraftFinal { mixed: MtpFinalMixed::from_native_mixer(input.frame().clone(), result)?, streams })
+    final_gate(context, normalized, &gates)
 }
 
 pub(super) fn inject_residual(

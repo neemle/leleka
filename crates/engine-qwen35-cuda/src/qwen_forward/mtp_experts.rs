@@ -45,37 +45,7 @@ impl MtpExpertStage {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Moe);
-        let result = (|| {
-            if failed.get() {
-                return Err(Error::CudaExecution);
-            }
-            input.frame().validate(binding, session)?;
-            validate_values(input.mixed(), N)?;
-            validate_values(input.streams(), 4 * N)?;
-            validate_values(input.inject(), 4)?;
-            let pack = binding.mtp_weights().map_err(binding_error)?;
-            // Admit all fixed dense roles before the first model row or CUDA call.
-            for (role, expected) in [
-                (MtpRole::Router, (MtpKind::Bf16, 512, N)),
-                (MtpRole::SharedGate, (MtpKind::Q8_0, FF, N)),
-                (MtpRole::SharedUp, (MtpKind::Q8_0, FF, N)),
-                (MtpRole::SharedDown, (MtpKind::Q8_0, N, FF)),
-                (MtpRole::SharedScalar, (MtpKind::Bf16, 1, N)),
-            ] {
-                if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
-                    return Err(Error::InvalidDimension);
-                }
-            }
-            let context = session.mtp_context()?;
-            preflight(context, DEVICE_PEAK)?;
-            let logits = project(context, binding, MtpRole::Router, input.mixed(), cache)?;
-            validate_values(&logits, 512)?;
-            let (ids, weights) = route(context, &logits)?;
-            let output = compose_bound(context, binding, input, session, ids, weights, cache, Rc::clone(&failed))?;
-            validate_values(&output, N)?;
-            input.frame().validate(binding, session)?;
-            Ok(MtpBlock { frame: input.frame().clone(), output })
-        })();
+        let result = Self::run_checked(binding, input, session, cache, &failed);
         if matches!(result, Err(Error::CudaExecution)) {
             failed.set(true);
         }
@@ -83,6 +53,125 @@ impl MtpExpertStage {
             cache.note_transport_failure();
         }
         result
+    }
+    fn run_checked(
+        binding: &ModelBinding,
+        input: &MtpMlpReady,
+        session: &QwenSession<'_>,
+        cache: &MoeWeightCache<'_>,
+        failed: &Rc<Cell<bool>>,
+    ) -> Result<MtpBlock> {
+        if failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        admit_input(binding, input, session)?;
+        let context = session.mtp_context()?;
+        preflight(context, DEVICE_PEAK)?;
+        let (ids, weights) = route_mixed(context, binding, input, cache)?;
+        let output = compose_bound(context, binding, input, session, ids, weights, cache, Rc::clone(failed))?;
+        validate_values(&output, N)?;
+        input.frame().validate(binding, session)?;
+        Ok(MtpBlock { frame: input.frame().clone(), output })
+    }
+}
+fn admit_input(binding: &ModelBinding, input: &MtpMlpReady, session: &QwenSession<'_>) -> Result<()> {
+    input.frame().validate(binding, session)?;
+    validate_values(input.mixed(), N)?;
+    validate_values(input.streams(), 4 * N)?;
+    validate_values(input.inject(), 4)?;
+    let pack = binding.mtp_weights().map_err(binding_error)?;
+    // Admit all fixed dense roles before the first model row or CUDA call.
+    for (role, expected) in [
+        (MtpRole::Router, (MtpKind::Bf16, 512, N)),
+        (MtpRole::SharedGate, (MtpKind::Q8_0, FF, N)),
+        (MtpRole::SharedUp, (MtpKind::Q8_0, FF, N)),
+        (MtpRole::SharedDown, (MtpKind::Q8_0, N, FF)),
+        (MtpRole::SharedScalar, (MtpKind::Bf16, 1, N)),
+    ] {
+        if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    Ok(())
+}
+fn route_mixed(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    input: &MtpMlpReady,
+    cache: &MoeWeightCache<'_>,
+) -> Result<([u32; K], [f32; K])> {
+    let logits = project(context, binding, MtpRole::Router, input.mixed(), cache)?;
+    validate_values(&logits, 512)?;
+    route(context, &logits)
+}
+/// The model-side handles one MTP expert invocation runs against.
+#[derive(Clone, Copy)]
+struct Bound<'a, 'c, 's, 'k> {
+    context: &'a Context<'c>,
+    binding: &'a ModelBinding,
+    session: &'a QwenSession<'s>,
+    cache: &'a MoeWeightCache<'k>,
+}
+/// The device-side expert bank and the four dense shared-expert matrices.
+struct BoundWeights<'a, 'k> {
+    bank: &'a DeviceBuffer<'k>,
+    shared: [&'a DeviceBuffer<'k>; 4],
+}
+impl<'a, 'k> Bound<'a, '_, '_, 'k> {
+    fn admit(&self, frame: &MtpFrame) -> Result<()> {
+        frame.validate(self.binding, self.session)?;
+        if !std::ptr::eq(self.context, self.session.mtp_context()?) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    fn matrix(&self, role: MtpRole, expected: (MtpKind, usize, usize)) -> Result<&'a DeviceBuffer<'k>> {
+        let (kind, rows, columns, weights) = self.cache.mtp_matrix(self.binding, self.context, role)?;
+        if (kind, rows, columns) != expected {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(weights)
+    }
+    fn weights(&self) -> Result<BoundWeights<'a, 'k>> {
+        self.cache.validate(self.binding, self.context)?;
+        let bank = self.cache.mtp_bank(self.binding, self.context)?;
+        let shared = [
+            self.matrix(MtpRole::SharedGate, (MtpKind::Q8_0, FF, N))?,
+            self.matrix(MtpRole::SharedUp, (MtpKind::Q8_0, FF, N))?,
+            self.matrix(MtpRole::SharedDown, (MtpKind::Q8_0, N, FF))?,
+            self.matrix(MtpRole::SharedScalar, (MtpKind::Bf16, 1, N))?,
+        ];
+        Ok(BoundWeights { bank, shared })
+    }
+    fn compose(
+        &self,
+        frame: &MtpFrame,
+        input: &MtpMlpReady,
+        weights: BoundWeights<'_, '_>,
+        picks: ([u32; K], [f32; K]),
+        failed: Rc<Cell<bool>>,
+    ) -> Result<Box<[f32]>> {
+        let (ids, route_weights) = picks;
+        let BoundWeights { bank, shared } = weights;
+        if self.cache.requires_iq3_mmq_admission() {
+            let (binding, context, session) = (self.binding, self.context, self.session);
+            let mixed = input.mixed();
+            let cache = self.cache;
+            cache.compose_fixed_mtp_experts(
+                binding,
+                context,
+                frame,
+                session,
+                bank,
+                shared,
+                mixed,
+                ids,
+                route_weights,
+                failed,
+            )
+        } else {
+            mtp_expert_transport::compose(self.context, bank, shared, input.mixed(), ids, route_weights, failed)
+        }
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -98,42 +187,10 @@ fn compose_bound(
 ) -> Result<Box<[f32]>> {
     // Only this current frame-bound invocation can supply the numeric helper.
     // No device product escapes to a later draft position or rollback epoch.
+    let call = Bound { context, binding, session, cache };
     let frame = input.frame().clone();
-    frame.validate(binding, session)?;
-    if !std::ptr::eq(context, session.mtp_context()?) {
-        return Err(Error::IdentityMismatch);
-    }
-    cache.validate(binding, context)?;
-    let bank = cache.mtp_bank(binding, context)?;
-    let matrix = |role, expected| {
-        let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, role)?;
-        if (kind, rows, columns) != expected {
-            return Err(Error::InvalidDimension);
-        }
-        Ok(weights)
-    };
-    let shared = [
-        matrix(MtpRole::SharedGate, (MtpKind::Q8_0, FF, N))?,
-        matrix(MtpRole::SharedUp, (MtpKind::Q8_0, FF, N))?,
-        matrix(MtpRole::SharedDown, (MtpKind::Q8_0, N, FF))?,
-        matrix(MtpRole::SharedScalar, (MtpKind::Bf16, 1, N))?,
-    ];
-    let values = if cache.requires_iq3_mmq_admission() {
-        cache.compose_fixed_mtp_experts(
-            binding,
-            context,
-            &frame,
-            session,
-            bank,
-            shared,
-            input.mixed(),
-            ids,
-            weights,
-            failed,
-        )?
-    } else {
-        mtp_expert_transport::compose(context, bank, shared, input.mixed(), ids, weights, failed)?
-    };
+    call.admit(&frame)?;
+    let values = call.compose(&frame, input, call.weights()?, (ids, weights), failed)?;
     frame.validate(binding, session)?;
     if !frame.same(input.frame()) {
         return Err(Error::IdentityMismatch);
@@ -186,6 +243,17 @@ fn compose(
     weights: [f32; K],
     cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
+    let parts = routed_parts(context, binding, x, ids, cache)?;
+    let shared = shared(context, binding, mixed, x, cache)?;
+    combine_uploaded(context, &parts, &weights, &shared)
+}
+fn routed_parts(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    x: &DeviceBuffer<'_>,
+    ids: [u32; K],
+    cache: &MoeWeightCache<'_>,
+) -> Result<Vec<f32>> {
     let mut q = context.allocate(2720).map_err(moe_driver_error)?;
     let mut scales = allocate(context, 80)?;
     context.mtp_quantize_scaled_2560(x, &mut q, &mut scales).map_err(moe_driver_error)?;
@@ -197,10 +265,12 @@ fn compose(
         parts.extend_from_slice(&values);
     }
     release([q, scales])?;
-    let shared = shared(context, binding, mixed, x, cache)?;
-    let parts = upload(context, &parts)?;
-    let weights = upload(context, &weights)?;
-    let shared = upload(context, &shared)?;
+    Ok(parts)
+}
+fn combine_uploaded(context: &Context<'_>, parts: &[f32], weights: &[f32], shared: &[f32]) -> Result<Box<[f32]>> {
+    let parts = upload(context, parts)?;
+    let weights = upload(context, weights)?;
+    let shared = upload(context, shared)?;
     let mut out = allocate(context, N)?;
     let result: Result<Box<[f32]>> = (|| {
         // Original default DOUBLE ordered combine; parts remain router-slot order.
@@ -221,6 +291,16 @@ fn routed(
     cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
     let bank = cache.mtp_bank(binding, context)?;
+    let hidden = routed_hidden(context, bank, expert, q, scales)?;
+    routed_down(context, bank, expert, hidden)
+}
+fn routed_hidden<'a>(
+    context: &'a Context<'_>,
+    bank: &DeviceBuffer<'_>,
+    expert: u32,
+    q: &DeviceBuffer<'_>,
+    scales: &DeviceBuffer<'_>,
+) -> Result<DeviceBuffer<'a>> {
     let mut gateup = allocate(context, 2 * FF)?;
     let result = context
         .mtp_s2_gate_up_full(bank, expert, q, scales, &mut gateup)
@@ -231,6 +311,14 @@ fn routed(
     context.mtp_swiglu_640(&gateup, &mut hidden).map_err(moe_driver_error)?;
     download(&hidden, FF)?;
     gateup.release().map_err(moe_driver_error)?;
+    Ok(hidden)
+}
+fn routed_down(
+    context: &Context<'_>,
+    bank: &DeviceBuffer<'_>,
+    expert: u32,
+    hidden: DeviceBuffer<'_>,
+) -> Result<Box<[f32]>> {
     let mut q = context.allocate(680).map_err(moe_driver_error)?;
     let mut scales = allocate(context, 20)?;
     context.mtp_quantize_scaled_640(&hidden, &mut q, &mut scales).map_err(moe_driver_error)?;
@@ -253,14 +341,7 @@ fn shared(
     x: &DeviceBuffer<'_>,
     cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
-    let gate = project(context, binding, MtpRole::SharedGate, mixed, cache)?;
-    let up = project(context, binding, MtpRole::SharedUp, mixed, cache)?;
-    let gate = upload(context, &gate)?;
-    let up = upload(context, &up)?;
-    let mut hidden = allocate(context, FF)?;
-    context.moe_swiglu_f32(&gate, &up, &mut hidden).map_err(moe_driver_error)?;
-    let hidden_values = download(&hidden, FF)?;
-    release([gate, up, hidden])?;
+    let hidden_values = shared_hidden(context, binding, mixed, cache)?;
     let shared = project(context, binding, MtpRole::SharedDown, &hidden_values, cache)?;
     let (_, _, _, scalar_weights) = cache.mtp_matrix(binding, context, MtpRole::SharedScalar)?;
     let shared = upload(context, &shared)?;
@@ -270,6 +351,25 @@ fn shared(
     if !(0.0..=1.0).contains(&scalar_value[0]) {
         return Err(Error::NonFinite);
     }
+    scale_shared(context, shared, scalar)
+}
+fn shared_hidden(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    mixed: &[f32],
+    cache: &MoeWeightCache<'_>,
+) -> Result<Box<[f32]>> {
+    let gate = project(context, binding, MtpRole::SharedGate, mixed, cache)?;
+    let up = project(context, binding, MtpRole::SharedUp, mixed, cache)?;
+    let gate = upload(context, &gate)?;
+    let up = upload(context, &up)?;
+    let mut hidden = allocate(context, FF)?;
+    context.moe_swiglu_f32(&gate, &up, &mut hidden).map_err(moe_driver_error)?;
+    let hidden_values = download(&hidden, FF)?;
+    release([gate, up, hidden])?;
+    Ok(hidden_values)
+}
+fn scale_shared(context: &Context<'_>, shared: DeviceBuffer<'_>, scalar: DeviceBuffer<'_>) -> Result<Box<[f32]>> {
     let mut scaled = allocate(context, N)?;
     let result: Result<Box<[f32]>> = (|| {
         context.moe_shared_scale_f32(&shared, &scalar, &mut scaled).map_err(moe_driver_error)?;

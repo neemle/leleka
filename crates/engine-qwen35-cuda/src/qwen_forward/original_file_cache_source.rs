@@ -68,6 +68,24 @@ impl<'ctx> OriginalFileCacheSource<'ctx> {
         remaining_host_allowance: usize,
     ) -> Result<usize> {
         self.validate(binding, self.context)?;
+        let filled = self.fill_ranked(binding, cache, profile, remaining_host_allowance)?;
+        if filled > 0 {
+            let &(layer, expert) = profile.pairs().first().ok_or(Error::IdentityMismatch)?;
+            let slot = usize::try_from(cache.slot_of(usize::from(layer), usize::from(expert)))
+                .map_err(|_| Error::IdentityMismatch)?;
+            let blob = self.blob(binding, usize::from(layer), usize::from(expert), remaining_host_allowance)?;
+            cache.verify_file_slot(slot, &blob).map_err(driver)?;
+        }
+        self.validate(binding, self.context)?;
+        Ok(filled)
+    }
+    fn fill_ranked(
+        &self,
+        binding: &ModelBinding,
+        cache: &mut OriginalExpertCache<'ctx>,
+        profile: &OriginalRankedExperts,
+        remaining_host_allowance: usize,
+    ) -> Result<usize> {
         let per_layer = cache.per_layer_admission();
         let want = if per_layer { profile.pairs().len() } else { profile.pairs().len().min(cache.slots()) };
         let mut filled = 0usize;
@@ -79,21 +97,14 @@ impl<'ctx> OriginalFileCacheSource<'ctx> {
                 }
                 break;
             }
-            let allowance = remaining_host_allowance
-                .checked_sub(cache.pending_file_host_bytes().map_err(driver)?)
-                .ok_or(Error::InputAllocation)?;
-            let blob = self.blob(binding, usize::from(layer), usize::from(expert), allowance)?;
-            cache.fill_file_slot_blocking(slot as usize, blob).map_err(driver)?;
+            self.issue_one(
+                binding,
+                cache,
+                (usize::from(layer), usize::from(expert), slot as usize),
+                (remaining_host_allowance, true),
+            )?;
             filled += 1;
         }
-        if filled > 0 {
-            let &(layer, expert) = profile.pairs().first().ok_or(Error::IdentityMismatch)?;
-            let slot = usize::try_from(cache.slot_of(usize::from(layer), usize::from(expert)))
-                .map_err(|_| Error::IdentityMismatch)?;
-            let blob = self.blob(binding, usize::from(layer), usize::from(expert), remaining_host_allowance)?;
-            cache.verify_file_slot(slot, &blob).map_err(driver)?;
-        }
-        self.validate(binding, self.context)?;
         Ok(filled)
     }
     /// Original lent entries are visited in logical layer/expert order; their
@@ -117,20 +128,30 @@ impl<'ctx> OriginalFileCacheSource<'ctx> {
                 if cache.needs_refill(slot as usize).map_err(driver)? != Some((layer, expert)) {
                     continue;
                 }
-                let allowance = remaining_host_allowance
-                    .checked_sub(cache.pending_file_host_bytes().map_err(driver)?)
-                    .ok_or(Error::InputAllocation)?;
-                let blob = self.blob(binding, layer, expert, allowance)?;
-                if blocking {
-                    cache.fill_file_slot_blocking(slot as usize, blob).map_err(driver)?;
-                } else {
-                    cache.fill_file_slot_queued(slot as usize, blob).map_err(driver)?;
-                }
+                self.issue_one(binding, cache, (layer, expert, slot as usize), (remaining_host_allowance, blocking))?;
                 filled += 1;
             }
         }
         self.validate(binding, self.context)?;
         Ok(filled)
+    }
+    fn issue_one(
+        &self,
+        binding: &ModelBinding,
+        cache: &mut OriginalExpertCache<'ctx>,
+        (layer, expert, slot): (usize, usize, usize),
+        (remaining_host_allowance, blocking): (usize, bool),
+    ) -> Result<()> {
+        let allowance = remaining_host_allowance
+            .checked_sub(cache.pending_file_host_bytes().map_err(driver)?)
+            .ok_or(Error::InputAllocation)?;
+        let blob = self.blob(binding, layer, expert, allowance)?;
+        if blocking {
+            cache.fill_file_slot_blocking(slot, blob).map_err(driver)?;
+        } else {
+            cache.fill_file_slot_queued(slot, blob).map_err(driver)?;
+        }
+        Ok(())
     }
     pub(crate) fn refill_wait(&self, binding: &ModelBinding, cache: &mut OriginalExpertCache<'ctx>) -> Result<()> {
         self.validate(binding, self.context)?;

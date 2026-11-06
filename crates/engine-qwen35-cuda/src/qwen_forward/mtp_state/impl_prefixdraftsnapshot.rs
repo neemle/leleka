@@ -36,26 +36,9 @@ impl MtpSession {
         current: &MtpFrame,
     ) -> Result<PrefixDraftSnapshot> {
         self.validate_frame(current)?;
-        if !self.binding.matches(&binding.identity())
-            || !self.kv.binding.matches(&self.binding)
-            || !Rc::ptr_eq(&self.kv.owner, &self.epoch)
-            || self.kv.next_position != self.next_position
-            || self.next_position == 0
-            || self.next_position > crate::qwen_forward::contract::serving_cells()
-            || self.target_owner.as_ref().is_none_or(|old| !old.same_session(&current.origin))
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        self.admit_snapshot_owner(binding, current)?;
         let produced = self.kv.produced.as_ref().ok_or(Error::IdentityMismatch)?;
-        if !produced.binding.matches(&self.binding)
-            || !Rc::ptr_eq(&produced.epoch, &self.epoch)
-            || produced.generation != self.epoch.get()
-            || !produced.origin.same_session(&current.origin)
-            || produced.position.get().checked_add(1) != Some(self.next_position)
-            || produced.depth != 0
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        self.admit_snapshot_frame(produced, current)?;
         // This window validates every actual immutable FP16 cell and complete extent.
         let (keys, values) = self.kv.window(produced)?;
         let residual = self.residual.as_ref().ok_or(Error::IdentityMismatch)?;
@@ -70,6 +53,31 @@ impl MtpSession {
             values,
             residual: residual.iter().map(|value| value.to_bits()).collect(),
         })
+    }
+    fn admit_snapshot_owner(&self, binding: &ModelBinding, current: &MtpFrame) -> Result<()> {
+        if !self.binding.matches(&binding.identity())
+            || !self.kv.binding.matches(&self.binding)
+            || !Rc::ptr_eq(&self.kv.owner, &self.epoch)
+            || self.kv.next_position != self.next_position
+            || self.next_position == 0
+            || self.next_position > crate::qwen_forward::contract::serving_cells()
+            || self.target_owner.as_ref().is_none_or(|old| !old.same_session(&current.origin))
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    fn admit_snapshot_frame(&self, produced: &MtpFrame, current: &MtpFrame) -> Result<()> {
+        if !produced.binding.matches(&self.binding)
+            || !Rc::ptr_eq(&produced.epoch, &self.epoch)
+            || produced.generation != self.epoch.get()
+            || !produced.origin.same_session(&current.origin)
+            || produced.position.get().checked_add(1) != Some(self.next_position)
+            || produced.depth != 0
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
     }
 }
 

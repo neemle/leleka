@@ -227,11 +227,38 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         policy: &OriginalMtpFullPolicy,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<OriginalLaunchedMtpDraft> {
+        self.admit_launch(&window, &selection, min_p)?;
+        let prospective = self.launch_origin(session, &window, &before, accepted_row)?;
+        before.validate(session)?;
+        let actor = self.checked_mtp_actor(binding)?;
+        draft.with_mtp_launch_ring(binding, session, &before, &prospective, |ring, prior| {
+            actor
+                .launch_draft_from_verifier(ring, prior, window, selection, accepted_row, min_p, policy, after)
+                .map_err(driver_error)
+        })?;
+        Ok(OriginalLaunchedMtpDraft { binding: binding.identity(), before, prospective })
+    }
+    fn admit_launch(
+        &self,
+        window: &OriginalVerifyWindow<'ctx>,
+        selection: &NativeHeadSelection,
+        min_p: f32,
+    ) -> Result<()> {
         window.validate_context(self.context).map_err(driver_error)?;
-        window.validate_selection(&selection).map_err(driver_error)?;
+        window.validate_selection(selection).map_err(driver_error)?;
         if !min_p.is_finite() {
             return Err(Error::InvalidDimension);
         }
+        Ok(())
+    }
+    /// The origin the enqueued commit will publish, after the window and the session agree on where it stands.
+    fn launch_origin(
+        &self,
+        session: &QwenSession<'ctx>,
+        window: &OriginalVerifyWindow<'ctx>,
+        before: &TargetStepOrigin,
+        accepted_row: usize,
+    ) -> Result<TargetStepOrigin> {
         let first = u64::try_from(window.first_position()).map_err(|_| Error::Overflow)?;
         let prospective = session.original_origin_after(accepted_row.checked_add(1).ok_or(Error::Overflow)?)?;
         let expected = first.checked_add(accepted_row as u64).and_then(|n| n.checked_add(1)).ok_or(Error::Overflow)?;
@@ -242,17 +269,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        before.validate(session)?;
-        let actor = self.mtp_actor(binding)?;
-        if actor.settings().max_drafts() < 0 {
-            return Err(Error::InvalidDimension);
-        }
-        draft.with_mtp_launch_ring(binding, session, &before, &prospective, |ring, prior| {
-            actor
-                .launch_draft_from_verifier(ring, prior, window, selection, accepted_row, min_p, policy, after)
-                .map_err(driver_error)
-        })?;
-        Ok(OriginalLaunchedMtpDraft { binding: binding.identity(), before, prospective })
+        Ok(prospective)
     }
     /// The second half of `launch_committing_mtp`, after the commit was published: the session must hold exactly the
     /// launched draft's prospective origin. Then the completion is published to the ring as `draft_committed_mtp` does.
@@ -295,10 +312,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if !min_p.is_finite() {
             return Err(Error::InvalidDimension);
         }
-        let actor = self.mtp_actor(binding)?;
-        if actor.settings().max_drafts() < 0 {
-            return Err(Error::InvalidDimension);
-        }
+        let actor = self.checked_mtp_actor(binding)?;
         let completed =
             draft.with_mtp_transition_ring(binding, session, &receipt.before, &receipt.committed, |ring, prior| {
                 actor
@@ -313,13 +327,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
                     )
                     .map_err(driver_error)
             })?;
-        draft.publish_mtp_completion(binding, session, &receipt.before, &receipt.committed, &completed)?;
-        Ok(OriginalMtpDraftReceipt {
-            binding: binding.identity(),
-            context: self.context,
-            origin: receipt.committed,
-            completed,
-        })
+        self.publish_draft_receipt(binding, session, draft, (&receipt.before, receipt.committed), completed)
     }
     /// generate.cpp `mtp.draft_first(o.spec, ss.R, x, p - 1, drafts, ...)`: the
     /// first round after the prompt, from the single-row verifier window of the
@@ -340,23 +348,34 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if !min_p.is_finite() || receipt.accepted_row != 0 || receipt.window.rows() != 1 {
             return Err(Error::InvalidDimension);
         }
-        let actor = self.mtp_actor(binding)?;
-        if actor.settings().max_drafts() < 0 {
-            return Err(Error::InvalidDimension);
-        }
+        let actor = self.checked_mtp_actor(binding)?;
         let completed =
             draft.with_mtp_transition_ring(binding, session, &receipt.before, &receipt.committed, |ring, prior| {
                 actor
                     .draft_first_from_verifier(ring, prior, receipt.window, receipt.selection, rows, min_p, policy)
                     .map_err(driver_error)
             })?;
-        draft.publish_mtp_completion(binding, session, &receipt.before, &receipt.committed, &completed)?;
-        Ok(OriginalMtpDraftReceipt {
-            binding: binding.identity(),
-            context: self.context,
-            origin: receipt.committed,
-            completed,
-        })
+        self.publish_draft_receipt(binding, session, draft, (&receipt.before, receipt.committed), completed)
+    }
+    /// The loaded actor, refused when its draft cap was never configured.
+    fn checked_mtp_actor(&mut self, binding: &ModelBinding) -> Result<&mut leleka_cuda_driver::OriginalMtpActor<'ctx>> {
+        let actor = self.mtp_actor(binding)?;
+        if actor.settings().max_drafts() < 0 {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(actor)
+    }
+    /// Publishes the completed draft to the ring and seals it into the receipt of the committed origin.
+    fn publish_draft_receipt(
+        &self,
+        binding: &ModelBinding,
+        session: &QwenSession<'ctx>,
+        draft: &mut OriginalDraftSession<'ctx>,
+        (before, committed): (&TargetStepOrigin, TargetStepOrigin),
+        completed: CompletedOriginalMtpDraft<'ctx>,
+    ) -> Result<OriginalMtpDraftReceipt<'ctx>> {
+        draft.publish_mtp_completion(binding, session, before, &committed, &completed)?;
+        Ok(OriginalMtpDraftReceipt { binding: binding.identity(), context: self.context, origin: committed, completed })
     }
     /// `mtp.set_draft_sampling(req_sp)` (a no-op unless coupled setup succeeded).
     pub(in crate::qwen_forward) fn set_mtp_draft_sampling(

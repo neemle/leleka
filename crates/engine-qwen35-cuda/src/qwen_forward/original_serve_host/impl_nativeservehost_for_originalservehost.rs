@@ -76,45 +76,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let origin_after = self.session.original_origin_after(committed.len())?;
         let witnesses = self.session.original_qsa_witnesses()?;
         drop(p);
-        let mut next: [Option<_>; 48] = std::array::from_fn(|_| None);
-        {
-            let p = profile::span("publish.workspace");
-            let mut workspace =
-                self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
-            drop(p);
-            // The twelve index checkpoints in one batch after the commit event (one stream drain, pooled buffers),
-            // or one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
-            let p = profile::span("publish.index_checkpoint");
-            let mut batched = if serial_publish() {
-                None
-            } else {
-                Some(verifier.checkpoint_committed_qsa_all(&mut workspace).map_err(|e| driver_error(&e))?.map(Some))
-            };
-            drop(p);
-            for (journal_layer, &slot) in self.slots.iter().enumerate() {
-                let prior = witnesses[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-                let p = profile::span("publish.index_checkpoint");
-                let index = match batched.as_mut() {
-                    Some(all) => all[journal_layer].take().ok_or(Error::IdentityMismatch)?,
-                    None => verifier
-                        .with_committed_qsa(journal_layer, |index| index.checkpoint(&mut workspace))
-                        .map_err(|e| driver_error(&e))?,
-                };
-                drop(p);
-                let p = profile::span("publish.kv_prefix");
-                let kv = self.qsa.committed_mapped_prefix(journal_layer).map_err(|e| driver_error(&e))?;
-                drop(p);
-                next[slot] = Some(prior.advanced(origin_after.clone(), index, kv)?);
-            }
-        }
-        let p = profile::span("publish.session");
-        if serial_publish() {
-            self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
-        } else {
-            // fenced: the commit event was waited and the batched witness checkpoints drained above
-            self.session.publish_original_verified_rows_fenced(committed, self.ledger.limit(), next)?;
-        }
-        drop(p);
+        let next = self.checkpoint_rows(verifier, &origin_after, &witnesses)?;
+        self.publish_to_session(committed, next)?;
         self.ledger.published(position, committed)
     }
 
@@ -156,13 +119,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         min_p: f32,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
-        let before = self.window_origin.take().ok_or(Error::IdentityMismatch)?;
-        let first = u64::try_from(position).map_err(|_| Error::InvalidPosition)?;
-        if before.next_position() != first {
-            return Err(Error::IdentityMismatch);
-        }
-        // The actor drafts the chain length it is configured with: the request's cap, or the adaptive window's plan for this round.
-        self.apply_draft_cap(max_drafts)?;
+        let before = self.admit_draft_origin(position, max_drafts)?;
         let p = profile::span("draft.receipt");
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
             self.binding,
@@ -177,14 +134,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let _p = profile::span("draft.drafter");
         let drafted =
             self.executor.draft_committed_mtp(self.binding, self.session, self.draft, receipt, min_p, self.policy)?;
-        let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
-            + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
-        Ok(DraftCompletion {
-            ids: drafted.ids().to_vec(),
-            probabilities: drafted.probabilities().to_vec(),
-            first_cell,
-            accepted_row: drafted.accepted_row(),
-        })
+        Self::completion_of(&drafted)
     }
     fn launch_draft(
         &mut self,
@@ -199,13 +149,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         if self.launched.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let before = self.window_origin.take().ok_or(Error::IdentityMismatch)?;
-        let first = u64::try_from(position).map_err(|_| Error::InvalidPosition)?;
-        if before.next_position() != first {
-            return Err(Error::IdentityMismatch);
-        }
-        // The actor drafts the chain length it is configured with: the request's cap, or the adaptive window's plan for this round.
-        self.apply_draft_cap(max_drafts)?;
+        let before = self.admit_draft_origin(position, max_drafts)?;
         let launched = self.executor.launch_committing_mtp(
             self.binding,
             self.session,

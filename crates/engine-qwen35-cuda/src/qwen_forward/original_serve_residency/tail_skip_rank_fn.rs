@@ -136,72 +136,94 @@ impl ExpertTierConfig {
     }
     /// The same switches read from `env`.
     pub(crate) fn from_source(env: &impl EnvSource) -> Result<Self> {
-        let var = |name: &str| env.get(&format!("LELEKA_ORIGINAL_SERVE_{name}"));
         let mut config = Self::off();
-        if let Some(v) = var("EXPERT_SLOTS") {
-            config.slots = if v == "auto" { -1 } else { v.parse().map_err(|_| Error::InvalidDimension)? };
+        config.read_placement(env)?;
+        config.read_pcie(env)?;
+        config.read_adaptation(env)?;
+        config.read_seed(env)?;
+        config.read_seed_shape(env)?;
+        config.validate()?;
+        Ok(config)
+    }
+    fn read_placement(&mut self, env: &impl EnvSource) -> Result<()> {
+        if let Some(v) = serve_var(env, "EXPERT_SLOTS") {
+            self.slots = if v == "auto" { -1 } else { v.parse().map_err(|_| Error::InvalidDimension)? };
         }
-        config.profile = env.get_os("LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE").map(PathBuf::from);
-        if let Some(v) = var("EXPERT_PER_LAYER") {
-            config.per_layer = matches!(v.as_str(), "yes" | "1" | "on");
+        self.profile = env.get_os("LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE").map(PathBuf::from);
+        if let Some(v) = serve_var(env, "EXPERT_PER_LAYER") {
+            self.per_layer = matches!(v.as_str(), "yes" | "1" | "on");
         }
-        let number = |name: &str, into: &mut usize| -> Result<()> {
-            if let Some(v) = var(name) {
-                *into = v.parse().map_err(|_| Error::InvalidDimension)?;
-            }
-            Ok(())
-        };
-        number("VRAM_RESERVE_MIB", &mut config.reserve_mib)?;
-        number("DECODE_RESERVE_MIB", &mut config.decode_reserve_mib)?;
-        if let Some(v) = var("PCIE_FRAC") {
-            config.pcie_frac = v.parse().map_err(|_| Error::InvalidDimension)?;
-            config.pcie_frac_set = true;
+        read_number(env, "VRAM_RESERVE_MIB", &mut self.reserve_mib)?;
+        read_number(env, "DECODE_RESERVE_MIB", &mut self.decode_reserve_mib)
+    }
+    fn read_pcie(&mut self, env: &impl EnvSource) -> Result<()> {
+        if let Some(v) = serve_var(env, "PCIE_FRAC") {
+            self.pcie_frac = v.parse().map_err(|_| Error::InvalidDimension)?;
+            self.pcie_frac_set = true;
         }
-        if let Some(v) = var("PCIE_MODE") {
-            config.pcie_mode = match v.as_str() {
+        if let Some(v) = serve_var(env, "PCIE_MODE") {
+            self.pcie_mode = match v.as_str() {
                 "auto" => PcieMode::Auto,
                 "dma" => PcieMode::Dma,
                 "kernel" => PcieMode::Kernel,
                 _ => return Err(Error::InvalidDimension),
             };
         }
-        if let Some(v) = var("ADAPT_EVERY") {
-            config.adapt_every = v.parse().map_err(|_| Error::InvalidDimension)?;
+        Ok(())
+    }
+    fn read_adaptation(&mut self, env: &impl EnvSource) -> Result<()> {
+        if let Some(v) = serve_var(env, "ADAPT_EVERY") {
+            self.adapt_every = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
-        if let Some(v) = var("ADAPT_SWAPS") {
-            config.adapt_swaps = v.parse().map_err(|_| Error::InvalidDimension)?;
+        if let Some(v) = serve_var(env, "ADAPT_SWAPS") {
+            self.adapt_swaps = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
-        if let Some(v) = var("PREFILL_BORROW") {
-            config.prefill_borrow = !matches!(v.as_str(), "no" | "0" | "off");
+        if let Some(v) = serve_var(env, "PREFILL_BORROW") {
+            self.prefill_borrow = !matches!(v.as_str(), "no" | "0" | "off");
         }
-        if let Some(v) = var("RESIDENT_BUDGET_GIB") {
-            config.resident_budget_gib = v.parse().map_err(|_| Error::InvalidDimension)?;
+        if let Some(v) = serve_var(env, "RESIDENT_BUDGET_GIB") {
+            self.resident_budget_gib = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
+        Ok(())
+    }
+    fn read_seed(&mut self, env: &impl EnvSource) -> Result<()> {
         // Default ON (operator decision: long-running agent sessions; a fresh process starts from the prompt's own
         // routing). `LELEKA_ORIGINAL_SERVE_SEED=off` restores the plain profile start.
-        config.seed_swaps = super::super::original_serve_seed::DEFAULT_SEED_SWAPS;
-        if let Some(v) = var("SEED") {
-            config.seed_swaps = match v.as_str() {
+        self.seed_swaps = super::super::original_serve_seed::DEFAULT_SEED_SWAPS;
+        if let Some(v) = serve_var(env, "SEED") {
+            self.seed_swaps = match v.as_str() {
                 "off" | "no" | "0" => 0,
                 "on" | "yes" => super::super::original_serve_seed::DEFAULT_SEED_SWAPS,
                 n => n.parse().map_err(|_| Error::InvalidDimension)?,
             };
         }
-        if let Some(v) = var("SEED_KEEP") {
-            config.seed_keep = v.parse().map_err(|_| Error::InvalidDimension)?;
-        }
-        if let Some(v) = var("SEED_USAGE") {
-            config.seed_usage = v.parse().map_err(|_| Error::InvalidDimension)?;
-        }
-        if let Some(v) = var("SEED_DECAY") {
-            config.seed_decay = v.parse().map_err(|_| Error::InvalidDimension)?;
-        }
-        if let Some(v) = var("SEED_MAX_ROWS") {
-            config.seed_max_rows = v.parse().map_err(|_| Error::InvalidDimension)?;
-        }
-        config.validate()?;
-        Ok(config)
+        Ok(())
     }
+    fn read_seed_shape(&mut self, env: &impl EnvSource) -> Result<()> {
+        if let Some(v) = serve_var(env, "SEED_KEEP") {
+            self.seed_keep = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = serve_var(env, "SEED_USAGE") {
+            self.seed_usage = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = serve_var(env, "SEED_DECAY") {
+            self.seed_decay = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = serve_var(env, "SEED_MAX_ROWS") {
+            self.seed_max_rows = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        Ok(())
+    }
+}
+/// `LELEKA_ORIGINAL_SERVE_<name>` read from `env`.
+fn serve_var(env: &impl EnvSource, name: &str) -> Option<String> {
+    env.get(&format!("LELEKA_ORIGINAL_SERVE_{name}"))
+}
+fn read_number(env: &impl EnvSource, name: &str, into: &mut usize) -> Result<()> {
+    if let Some(v) = serve_var(env, name) {
+        *into = v.parse().map_err(|_| Error::InvalidDimension)?;
+    }
+    Ok(())
 }
 
 /// expert_source.cpp `expert_pool_dispatch_multi`, the GPU share: `ids` are the group's `rows * k` routed

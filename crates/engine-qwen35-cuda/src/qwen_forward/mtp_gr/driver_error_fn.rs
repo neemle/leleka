@@ -103,17 +103,34 @@ pub(super) fn admit_role(binding: &ModelBinding, role: MtpRole, expected: (MtpKi
     Ok(())
 }
 
-pub(super) fn fused(
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    streams: &[f32],
-    read: Read<'_>,
-    cache: &MoeWeightCache<'_>,
-) -> Result<Candidate> {
-    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let _owner_wall_scope =
-        crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
-    validate_values(streams, STREAMS)?;
+type Dev<'a, 'k> = &'a leleka_cuda_driver::DeviceBuffer<'k>;
+/// The four resident dense matrices one fused read launches against.
+struct FusedWeights<'a, 'k> {
+    norm: Dev<'a, 'k>,
+    down: Dev<'a, 'k>,
+    up: Dev<'a, 'k>,
+    weights: Dev<'a, 'k>,
+}
+/// Per-call device scratch of the fused read; released together with the residual input.
+struct FusedScratch<'a> {
+    lo: leleka_cuda_driver::DeviceBuffer<'a>,
+    rs: leleka_cuda_driver::DeviceBuffer<'a>,
+    injection: leleka_cuda_driver::DeviceBuffer<'a>,
+    mixed: leleka_cuda_driver::DeviceBuffer<'a>,
+}
+impl<'a> FusedScratch<'a> {
+    fn new(context: &'a Context<'_>) -> Result<Self> {
+        let lo = allocate(context, H)?;
+        let rs = allocate(context, 4)?;
+        let injection = allocate(context, 4)?;
+        let mixed = allocate(context, N)?;
+        Ok(Self { lo, rs, injection, mixed })
+    }
+    fn release_with(self, r: leleka_cuda_driver::DeviceBuffer<'a>) -> Result<()> {
+        release([r, self.lo, self.rs, self.injection, self.mixed])
+    }
+}
+fn fused_roles(binding: &ModelBinding, read: &Read<'_>) -> Result<[MtpRole; 4]> {
     let roles = match read {
         Read::Attention => {
             [MtpRole::AttentionNorm, MtpRole::AttentionDown, MtpRole::AttentionUp, MtpRole::AttentionInject]
@@ -128,50 +145,89 @@ pub(super) fn fused(
     ]) {
         admit_role(binding, role, shape)?;
     }
-    preflight(context, FUSED_PEAK)?;
-    let r = upload(context, streams)?;
+    Ok(roles)
+}
+fn fused_weights<'a, 'k>(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    roles: [MtpRole; 4],
+    cache: &'a MoeWeightCache<'k>,
+) -> Result<FusedWeights<'a, 'k>> {
     let (_, _, _, norm) = cache.mtp_matrix(binding, context, roles[0])?;
     let (_, _, _, down) = cache.mtp_matrix(binding, context, roles[1])?;
     let (_, _, _, up) = cache.mtp_matrix(binding, context, roles[2])?;
     let (_, _, _, weights) = cache.mtp_matrix(binding, context, roles[3])?;
-    let mut lo = allocate(context, H)?;
-    let mut rs = allocate(context, 4)?;
-    let mut injection = allocate(context, 4)?;
-    let mut mixed = allocate(context, N)?;
+    Ok(FusedWeights { norm, down, up, weights })
+}
+
+pub(super) fn fused(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    streams: &[f32],
+    read: Read<'_>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<Candidate> {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    let _owner_wall_scope =
+        crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
+    validate_values(streams, STREAMS)?;
+    let roles = fused_roles(binding, &read)?;
+    preflight(context, FUSED_PEAK)?;
+    let r = upload(context, streams)?;
+    let weights = fused_weights(context, binding, roles, cache)?;
+    let mut scratch = FusedScratch::new(context)?;
     let result = match read {
-        Read::Attention => (|| {
-            context
-                .mtp_gr_attention_down(&r, norm, down, weights, &mut lo, &mut rs, &mut injection)
-                .map_err(driver_error)?;
-            // Validate every completed component before the up entry consumes it.
-            let _ = download(&lo, H)?;
-            let _ = download(&rs, 4)?;
-            let inject = download(&injection, 4)?;
-            context.mtp_gr_attention_up(&r, norm, up, &lo, &rs, &mut mixed).map_err(driver_error)?;
-            let mut retained = reserve(STREAMS)?;
-            retained.extend_from_slice(streams);
-            Ok(Candidate { streams: retained.into_boxed_slice(), mixed: download(&mixed, N)?, inject })
-        })(),
-        Read::Mlp { block, inject } => {
-            let bo = upload(context, block)?;
-            let previous = upload(context, inject)?;
-            let mut out = allocate(context, STREAMS)?;
-            let result = (|| {
-                context
-                    .mtp_gr_mlp_down(&r, &bo, &previous, norm, down, weights, &mut lo, &mut rs, &mut injection)
-                    .map_err(driver_error)?;
-                let _ = download(&lo, H)?;
-                let _ = download(&rs, 4)?;
-                let inject = download(&injection, 4)?;
-                context
-                    .mtp_gr_mlp_up(&r, &bo, &previous, norm, up, &lo, &rs, &mut out, &mut mixed)
-                    .map_err(driver_error)?;
-                Ok(Candidate { streams: download(&out, STREAMS)?, mixed: download(&mixed, N)?, inject })
-            })();
-            let cleanup = release([bo, previous, out]);
-            result.and_then(|value| cleanup.map(|()| value))
-        }
+        Read::Attention => fused_attention(context, &weights, &mut scratch, &r, streams),
+        Read::Mlp { block, inject } => fused_mlp(context, &weights, &mut scratch, &r, (block, inject)),
     };
-    let cleanup = release([r, lo, rs, injection, mixed]);
+    let cleanup = scratch.release_with(r);
     result.and_then(|value| cleanup.map(|()| value))
+}
+fn fused_attention(
+    context: &Context<'_>,
+    w: &FusedWeights<'_, '_>,
+    scratch: &mut FusedScratch<'_>,
+    r: &leleka_cuda_driver::DeviceBuffer<'_>,
+    streams: &[f32],
+) -> Result<Candidate> {
+    let FusedScratch { lo, rs, injection, mixed } = scratch;
+    context.mtp_gr_attention_down(r, w.norm, w.down, w.weights, lo, rs, injection).map_err(driver_error)?;
+    // Validate every completed component before the up entry consumes it.
+    let _ = download(lo, H)?;
+    let _ = download(rs, 4)?;
+    let inject = download(injection, 4)?;
+    context.mtp_gr_attention_up(r, w.norm, w.up, lo, rs, mixed).map_err(driver_error)?;
+    let mut retained = reserve(STREAMS)?;
+    retained.extend_from_slice(streams);
+    Ok(Candidate { streams: retained.into_boxed_slice(), mixed: download(mixed, N)?, inject })
+}
+fn fused_mlp(
+    context: &Context<'_>,
+    w: &FusedWeights<'_, '_>,
+    scratch: &mut FusedScratch<'_>,
+    r: &leleka_cuda_driver::DeviceBuffer<'_>,
+    (block, inject): (&[f32], &[f32]),
+) -> Result<Candidate> {
+    let bo = upload(context, block)?;
+    let previous = upload(context, inject)?;
+    let mut out = allocate(context, STREAMS)?;
+    let result = fused_mlp_run(context, w, scratch, r, [&bo, &previous], &mut out);
+    let cleanup = release([bo, previous, out]);
+    result.and_then(|value| cleanup.map(|()| value))
+}
+fn fused_mlp_run(
+    context: &Context<'_>,
+    w: &FusedWeights<'_, '_>,
+    scratch: &mut FusedScratch<'_>,
+    r: &leleka_cuda_driver::DeviceBuffer<'_>,
+    [bo, previous]: [&leleka_cuda_driver::DeviceBuffer<'_>; 2],
+    out: &mut leleka_cuda_driver::DeviceBuffer<'_>,
+) -> Result<Candidate> {
+    let FusedScratch { lo, rs, injection, mixed } = scratch;
+    context.mtp_gr_mlp_down(r, bo, previous, w.norm, w.down, w.weights, lo, rs, injection).map_err(driver_error)?;
+    let _ = download(lo, H)?;
+    let _ = download(rs, 4)?;
+    let inject = download(injection, 4)?;
+    context.mtp_gr_mlp_up(r, bo, previous, w.norm, w.up, lo, rs, out, mixed).map_err(driver_error)?;
+    Ok(Candidate { streams: download(out, STREAMS)?, mixed: download(mixed, N)?, inject })
 }
