@@ -25,6 +25,23 @@ impl<'ctx> MoeWeightCache<'ctx> {
             binding_error(e)
         })?;
         crate::bringup_trace!("DBG arena: members ok ({})", members.len());
+        let workspace = Self::arena_workspace(context, capacity)?;
+        let mut cache = Self::assemble_mmq_with_mtp_experts(binding, context, workspace, mtp_pack_experts)
+            .inspect_err(|e| {
+                crate::bringup_trace!("DBG arena assemble_mmq err: {e:?}");
+            })?;
+        crate::bringup_trace!("DBG arena: assemble_mmq ok");
+        cache.original_prompt_mmq = true;
+        cache.mmq_policy = MmqRoutingPolicy::NativeIntegerIq3;
+        if let Err(primary) = cache.attach_arena_owners(binding, context, options, capacity, lease, members) {
+            let _ = cache.close();
+            return Err(primary);
+        }
+        Ok(cache)
+    }
+
+    /// The original-formats integer MMQ workspace with its expert group arena enabled.
+    fn arena_workspace(context: &'ctx Context<'ctx>, capacity: u32) -> Result<MmqWorkspace<'ctx>> {
         let mut workspace = context.native_integer_iq3_mmq_original_formats_workspace().map_err(|e| {
             crate::bringup_trace!("DBG arena step 1 driver err: {e:?}");
             driver_error(e)
@@ -34,68 +51,51 @@ impl<'ctx> MoeWeightCache<'ctx> {
             return Err(driver_error(primary));
         }
         crate::bringup_trace!("DBG arena: workspace+group arena ok");
-        let mut cache = match Self::assemble_mmq_with_mtp_experts(binding, context, workspace, mtp_pack_experts) {
-            Ok(c) => c,
-            Err(e) => {
-                crate::bringup_trace!("DBG arena assemble_mmq err: {e:?}");
-                return Err(e);
-            }
-        };
-        crate::bringup_trace!("DBG arena: assemble_mmq ok");
-        cache.original_prompt_mmq = true;
-        cache.mmq_policy = MmqRoutingPolicy::NativeIntegerIq3;
-        let result = (|| {
-            // Create persistent actual streams/events before model cache fills.
-            // Slot count comes from the same options used to carve the arena.
-            cache.original_copy_schedule = Some(
-                context
-                    .original_mmq_copy_schedule(options.original_ring_slots().map_err(|e| {
-                        crate::bringup_trace!("DBG arena step 2 driver err: {e:?}");
-                        driver_error(e)
-                    })?)
-                    .map_err(|e| {
-                        crate::bringup_trace!("DBG arena step 3 driver err: {e:?}");
-                        driver_error(e)
-                    })?,
-            );
-            cache.original_prompt_device =
-                Some(context.original_moe_prompt_device(capacity as usize).map_err(|e| {
-                    crate::bringup_trace!("DBG arena step 4 driver err: {e:?}");
-                    driver_error(e)
-                })?);
-            cache.original_expert_bank = Some(Rc::new(context.mapped_expert_bank(lease, members).map_err(|e| {
-                crate::bringup_trace!("DBG arena step 5 driver err: {e:?}");
-                driver_error(e)
-            })?));
-            let schedule = cache.original_copy_schedule.as_ref().ok_or(Error::IdentityMismatch)?;
-            let bank = cache.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?;
-            cache.original_prompt_metadata_bytes = schedule
-                .metadata_bytes()
-                .map_err(|e| {
-                    crate::bringup_trace!("DBG arena step 6 driver err: {e:?}");
-                    driver_error(e)
-                })?
-                .checked_add(bank.metadata_bytes())
-                .and_then(|n| n.checked_add(leleka_cuda_driver::OriginalPromptLeaseIdentity::metadata_bytes()))
-                .ok_or(Error::Overflow)?;
-            if cache.original_prompt_metadata_bytes > 16 << 20 {
-                return Err(Error::InputAllocation);
-            }
-            crate::bringup_trace!("DBG arena: schedule/device/bank ok");
-            cache.room(0).map_err(|e| {
-                crate::bringup_trace!("DBG arena room err: {e:?}");
-                e
-            })?;
-            cache.validate(binding, context).map_err(|e| {
-                crate::bringup_trace!("DBG arena validate err: {e:?}");
-                e
-            })
-        })();
-        if let Err(primary) = result {
-            let _ = cache.close();
-            return Err(primary);
+        Ok(workspace)
+    }
+
+    /// The copy schedule, prompt device and registered bank, then the metadata charge, room and validation.
+    fn attach_arena_owners(
+        &mut self,
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        options: leleka_cuda_driver::PrefillLayoutOptions,
+        capacity: u32,
+        lease: leleka_model_format::qwen4exp::ResidentExpertBankLease,
+        members: Vec<leleka_model_format::qwen4exp::ResidentExpertBankMember>,
+    ) -> Result<()> {
+        // Create persistent actual streams/events before model cache fills.
+        // Slot count comes from the same options used to carve the arena.
+        let slots = options.original_ring_slots().map_err(|e| arena_driver_error(2, e))?;
+        self.original_copy_schedule =
+            Some(context.original_mmq_copy_schedule(slots).map_err(|e| arena_driver_error(3, e))?);
+        let device = context.original_moe_prompt_device(capacity as usize).map_err(|e| arena_driver_error(4, e))?;
+        self.original_prompt_device = Some(device);
+        let bank = context.mapped_expert_bank(lease, members).map_err(|e| arena_driver_error(5, e))?;
+        self.original_expert_bank = Some(Rc::new(bank));
+        self.charge_prompt_metadata()?;
+        crate::bringup_trace!("DBG arena: schedule/device/bank ok");
+        self.room(0).inspect_err(|e| {
+            crate::bringup_trace!("DBG arena room err: {e:?}");
+        })?;
+        self.validate(binding, context).inspect_err(|e| {
+            crate::bringup_trace!("DBG arena validate err: {e:?}");
+        })
+    }
+
+    fn charge_prompt_metadata(&mut self) -> Result<()> {
+        let schedule = self.original_copy_schedule.as_ref().ok_or(Error::IdentityMismatch)?;
+        let bank = self.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?;
+        self.original_prompt_metadata_bytes = schedule
+            .metadata_bytes()
+            .map_err(|e| arena_driver_error(6, e))?
+            .checked_add(bank.metadata_bytes())
+            .and_then(|n| n.checked_add(leleka_cuda_driver::OriginalPromptLeaseIdentity::metadata_bytes()))
+            .ok_or(Error::Overflow)?;
+        if self.original_prompt_metadata_bytes > 16 << 20 {
+            return Err(Error::InputAllocation);
         }
-        Ok(cache)
+        Ok(())
     }
 
     /// Start (`true`: zeroed counts) or stop collecting the prompt chunks' routed rows per (layer, expert).
@@ -137,34 +137,36 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let bound = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
         let members = [(&bound, 0)];
         binding.with_moe_routed_source(&members, binding_error, |source| {
-            let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
-            let operation = (|| {
-                source.validate_binding(binding).map_err(binding_error)?;
-                for role in roles {
-                    let key = source.descriptor(0, role).map_err(binding_error)?;
-                    if key.layer != layer || key.expert != Some(expert) {
-                        return Err(Error::IdentityMismatch);
-                    }
-                }
-                let spans = [
-                    source.mapped_span(0, roles[0]).map_err(binding_error)?,
-                    source.mapped_span(0, roles[1]).map_err(binding_error)?,
-                    source.mapped_span(0, roles[2]).map_err(binding_error)?,
-                ];
-                if !bank.eligible(&spans) {
-                    return Err(Error::IdentityMismatch);
-                }
-                Ok(spans)
-            })();
+            let operation = Self::expert_source_spans(binding, bank, source, layer, expert);
             let finish = source.finish().map_err(binding_error);
-            match operation {
-                Err(e) => Err(e),
-                Ok(v) => {
-                    finish?;
-                    Ok(v)
-                }
-            }
+            operation.and_then(|spans| finish.map(|()| spans))
         })
+    }
+
+    fn expert_source_spans(
+        binding: &ModelBinding,
+        bank: &leleka_cuda_driver::MappedExpertBank<'ctx>,
+        source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+        layer: u32,
+        expert: u32,
+    ) -> Result<[ResidentExpertBankSpan; 3]> {
+        let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
+        source.validate_binding(binding).map_err(binding_error)?;
+        for role in roles {
+            let key = source.descriptor(0, role).map_err(binding_error)?;
+            if key.layer != layer || key.expert != Some(expert) {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        let spans = [
+            source.mapped_span(0, roles[0]).map_err(binding_error)?,
+            source.mapped_span(0, roles[1]).map_err(binding_error)?,
+            source.mapped_span(0, roles[2]).map_err(binding_error)?,
+        ];
+        if !bank.eligible(&spans) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(spans)
     }
 
     /// Resolve genuine whole shared G/U/D/scalar buffers before lending any of
@@ -179,30 +181,53 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
-        let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
-        let keys = [
-            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[0]).map_err(binding_error)?,
-            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[1]).map_err(binding_error)?,
-            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[2]).map_err(binding_error)?,
-            binding.moe_shared_scalar_descriptor(&weights).map_err(binding_error)?,
-        ];
-        crate::qwen_forward::shared_expert_workspace::validate_descriptors(&keys)?;
-        if keys.iter().any(|key| key.layer != layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
+        let keys = shared_descriptors(binding, &weights, layer)?;
         for (i, key) in keys.iter().enumerate() {
-            let _ = self.main_entry_protected(*key, &keys, || {
-                if i == 3 {
-                    binding.moe_shared_scalar(&weights).map_err(binding_error)
-                } else {
-                    Ok(binding
-                        .moe_expert_block(&weights, MoeExpertSelection::Shared, roles[i], 0, key.rows)
-                        .map_err(binding_error)?
-                        .into_bytes())
-                }
-            })?;
+            let _ = self.main_entry_protected(*key, &keys, || shared_bytes(binding, &weights, i, key))?;
         }
         self.room_protected(0, &keys)?;
         Ok(keys)
     }
+}
+
+fn arena_driver_error(step: u8, error: leleka_cuda_driver::Error) -> Error {
+    crate::bringup_trace!("DBG arena step {step} driver err: {error:?}");
+    driver_error(error)
+}
+
+/// The shared Gate/Up/Down descriptors and the scalar gate of one layer, all bound to that layer.
+fn shared_descriptors(
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    layer: LayerId,
+) -> Result<[MoeWeightDescriptor; 4]> {
+    let shared = MoeExpertSelection::Shared;
+    let keys = [
+        binding.moe_weight_descriptor(weights, shared, MoeMatrixRole::Gate).map_err(binding_error)?,
+        binding.moe_weight_descriptor(weights, shared, MoeMatrixRole::Up).map_err(binding_error)?,
+        binding.moe_weight_descriptor(weights, shared, MoeMatrixRole::Down).map_err(binding_error)?,
+        binding.moe_shared_scalar_descriptor(weights).map_err(binding_error)?,
+    ];
+    crate::qwen_forward::shared_expert_workspace::validate_descriptors(&keys)?;
+    if keys.iter().any(|key| key.layer != layer.get()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(keys)
+}
+
+/// The host bytes of shared matrix `index` (the scalar gate is index 3).
+fn shared_bytes(
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    index: usize,
+    key: &MoeWeightDescriptor,
+) -> Result<Box<[u8]>> {
+    if index == 3 {
+        return binding.moe_shared_scalar(weights).map_err(binding_error);
+    }
+    let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
+    Ok(binding
+        .moe_expert_block(weights, MoeExpertSelection::Shared, roles[index], 0, key.rows)
+        .map_err(binding_error)?
+        .into_bytes())
 }

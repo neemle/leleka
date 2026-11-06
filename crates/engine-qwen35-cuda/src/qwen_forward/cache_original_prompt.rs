@@ -25,3 +25,5 @@ pub(crate) use prompt_stream_settings_fn::span_cache_enabled;
 mod impl_moeweightcache;
 #[path = "cache_original_prompt/impl_moeweightcache_2.rs"]
 mod impl_moeweightcache_2;
+#[path = "cache_original_prompt/prompt_layer_fns.rs"]
+mod prompt_layer_fns;
