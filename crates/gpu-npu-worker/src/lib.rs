@@ -223,93 +223,38 @@ impl GpuNpuPrefill {
             ..SplitTimings::default()
         };
         if s == 0 {
-            let out = self
-                .gpu
-                .prefill_part(model, cache, tokens, pos0, progress, all_hidden);
+            let out = self.gpu.prefill_part(model, cache, tokens, pos0, progress, all_hidden);
             self.timings.gpu = started.elapsed();
             self.timings.total = self.timings.gpu;
             return out;
         }
         let handoff = Handoff::default();
-        let first = FirstPart {
-            cache,
-            handoff: &handoff,
-        };
         let second = SecondPart {
             cache,
             handoff: &handoff,
             waited_ns: AtomicU64::new(0),
         };
-        let stop = AtomicBool::new(false);
-        // the NPU part's finished fraction, in millionths
-        let npu_done = AtomicU64::new(0);
-        let (npu, gpu) = (&mut self.npu, &mut self.gpu);
-        let (npu_result, npu_time, gpu_result, gpu_time) = std::thread::scope(|scope| {
-            let npu_job = scope.spawn(|| {
-                let t = Instant::now();
-                let result = npu.prefill_part(
-                    model,
-                    &first,
-                    &tokens[..s],
-                    pos0,
-                    &mut |fraction| {
-                        npu_done.store((fraction * 1e6) as u64, Ordering::Relaxed);
-                        !stop.load(Ordering::Relaxed)
-                    },
-                    all_hidden,
-                );
-                if !matches!(result, Ok(Some(_))) {
-                    handoff.abandon();
-                }
-                (result, t.elapsed())
-            });
-            let t = Instant::now();
-            let gpu_result = gpu.prefill_part(
-                model,
-                &second,
-                &tokens[s..],
-                pos0 + s,
-                &mut |fraction| {
-                    let npu_fraction = npu_done.load(Ordering::Relaxed) as f64 / 1e6;
-                    let go_on = progress(fraction.min(npu_fraction));
-                    if !go_on {
-                        stop.store(true, Ordering::Relaxed);
-                    }
-                    go_on
-                },
-                all_hidden,
-            );
-            let gpu_time = t.elapsed();
-            if !matches!(gpu_result, Ok(Some(_))) {
-                stop.store(true, Ordering::Relaxed);
-            }
-            let (npu_result, npu_time) = npu_job.join().unwrap_or_else(|_| {
-                (
-                    Err(ModelError::Invalid("the NPU part panicked".into())),
-                    Duration::ZERO,
-                )
-            });
-            (npu_result, npu_time, gpu_result, gpu_time)
-        });
+        let job = SplitJob {
+            model,
+            cache,
+            tokens,
+            split: s,
+            pos0,
+            all_hidden,
+        };
+        let ((npu_result, npu_time), (gpu_result, gpu_time)) =
+            run_parts((&mut self.npu, &mut self.gpu), &job, (&handoff, &second), progress);
         self.timings.npu = npu_time;
         self.timings.gpu = gpu_time;
         self.timings.gpu_wait = Duration::from_nanos(second.waited_ns.load(Ordering::Relaxed));
         self.timings.total = started.elapsed();
         // an NPU failure is the cause when the GPU part stopped waiting for it
-        let npu_hidden = npu_result?;
-        let gpu_hidden = gpu_result?;
-        let (Some(npu_hidden), Some(gpu_hidden)) = (npu_hidden, gpu_hidden) else {
-            return Ok(None);
-        };
-        Ok(Some(if all_hidden {
-            let mut all = npu_hidden;
-            all.extend(gpu_hidden);
-            all
-        } else {
-            gpu_hidden
-        }))
+        join_hidden(npu_result?, gpu_result?, all_hidden)
     }
 }
+
+mod split_run;
+use split_run::{SplitJob, join_hidden, run_parts};
 
 impl PrefillAccelerator for GpuNpuPrefill {
     fn prefill(
