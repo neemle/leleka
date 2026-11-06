@@ -51,6 +51,22 @@ pub(super) fn verify_derived(
     Ok(summary)
 }
 
+/// Little-endian 16-bit weights: `f16` for kind 1, `bf16` for kind 30.
+fn decode_16_bit(kind: u32, raw: &[u8]) -> Vec<f32> {
+    raw.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let bits = u16::from_le_bytes(*pair);
+            if kind == 1 {
+                kar_codec::f16_bits_to_f32(bits)
+            } else {
+                f32::from_bits(u32::from(bits) << 16)
+            }
+        })
+        .collect()
+}
+
 pub(super) fn decode_source_tensor(
     kind: u32,
     raw: &[u8],
@@ -63,19 +79,7 @@ pub(super) fn decode_source_tensor(
             .iter()
             .map(|chunk| f32::from_le_bytes(*chunk))
             .collect(),
-        1 | 30 => raw
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| {
-                let bits = u16::from_le_bytes(*pair);
-                if kind == 1 {
-                    kar_codec::f16_bits_to_f32(bits)
-                } else {
-                    f32::from_bits(u32::from(bits) << 16)
-                }
-            })
-            .collect(),
+        1 | 30 => decode_16_bit(kind, raw),
         21 => {
             let mut values = vec![0.0f32; elements];
             iq3_s::decode_into(raw, &mut values)?;
@@ -104,7 +108,13 @@ pub(super) fn provenance_value(
     archive_digest: [u8; 32],
 ) -> serde_json::Value {
     match identity {
-        DerivedIdentity::Iq3(identity) => serde_json::json!({
+        DerivedIdentity::Iq3(identity) => iq3_provenance(identity, archive_digest),
+        DerivedIdentity::Mixed(identity) => mixed_provenance(identity, archive_digest),
+    }
+}
+
+fn iq3_provenance(identity: &derived_iq3::Identity, archive_digest: [u8; 32]) -> serde_json::Value {
+    serde_json::json!({
         "schema": "strata-next/iq3-preview-provenance-v1",
         "derivation": "strata-next/iq3_s-to-f32-le-v1",
         "original_gguf_sha256": hex::encode(identity.gguf_sha256),
@@ -118,24 +128,29 @@ pub(super) fn provenance_value(
             "iq3_sha256": hex::encode(tensor.iq3_sha256),
             "f32_sha256": hex::encode(tensor.f32_sha256),
         })).collect::<Vec<_>>(),
-        }),
-        DerivedIdentity::Mixed(identity) => serde_json::json!({
-            "schema": "strata-next/mixed-preview-provenance-v1",
-            "derivation": "strata-next/gguf-mixed-to-f32-le-v1",
-            "original_gguf_sha256": hex::encode(identity.gguf_sha256),
-            "derived_f32_sha256": hex::encode(identity.derived_sha256),
-            "derived_f32_bytes": identity.derived_bytes,
-            "archive_sha256": hex::encode(archive_digest),
-            "tensors": identity.tensors.iter().map(|tensor| serde_json::json!({
-                "name": tensor.name,
-                "source_kind": tensor.source_kind,
-                "source_sha256": hex::encode(tensor.source_sha256),
-                "derived_offset": tensor.derived_offset,
-                "derived_bytes": tensor.derived_bytes,
-                "f32_sha256": hex::encode(tensor.f32_sha256),
-            })).collect::<Vec<_>>(),
-        }),
-    }
+    })
+}
+
+fn mixed_provenance(
+    identity: &derived_mixed::Identity,
+    archive_digest: [u8; 32],
+) -> serde_json::Value {
+    serde_json::json!({
+        "schema": "strata-next/mixed-preview-provenance-v1",
+        "derivation": "strata-next/gguf-mixed-to-f32-le-v1",
+        "original_gguf_sha256": hex::encode(identity.gguf_sha256),
+        "derived_f32_sha256": hex::encode(identity.derived_sha256),
+        "derived_f32_bytes": identity.derived_bytes,
+        "archive_sha256": hex::encode(archive_digest),
+        "tensors": identity.tensors.iter().map(|tensor| serde_json::json!({
+            "name": tensor.name,
+            "source_kind": tensor.source_kind,
+            "source_sha256": hex::encode(tensor.source_sha256),
+            "derived_offset": tensor.derived_offset,
+            "derived_bytes": tensor.derived_bytes,
+            "f32_sha256": hex::encode(tensor.f32_sha256),
+        })).collect::<Vec<_>>(),
+    })
 }
 
 pub(super) fn sharded_provenance_value(

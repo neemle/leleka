@@ -308,13 +308,8 @@ async fn interrupted_upstream_is_error_not_end_and_quarantines() {
 async fn harness_http_to_grpc_to_worker_preserves_stream_and_auth() {
     let (_fake, g) = fake(SSE, false).await;
     let node = server(Some(g)).await;
-    let proxy = strata_desktop_core::node_proxy::Proxy::connect(node.address, TOKEN.into())
-        .await
-        .unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move { axum::serve(listener, proxy.router()).await.unwrap() });
-    let _proxy = Server { address, task };
+    let proxy = serve_proxy(&node).await;
+    let address = proxy.address;
     let client = reqwest::Client::new();
     let url = format!("http://{address}/v1/responses");
     assert_eq!(
@@ -379,4 +374,15 @@ async fn disconnect_releases_transport_count_but_does_not_reuse_unconfirmed_work
     assert!(
         matches!(second.message().await.unwrap().unwrap().payload,Some(response_frame::Payload::Headers(h)) if h.status==504)
     );
+}
+
+/// An HTTP proxy in front of `node`, speaking gRPC to it with the test credential.
+async fn serve_proxy(node: &Server) -> Server {
+    let proxy = strata_desktop_core::node_proxy::Proxy::connect(node.address, TOKEN.into())
+        .await
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, proxy.router()).await.unwrap() });
+    Server { address, task }
 }

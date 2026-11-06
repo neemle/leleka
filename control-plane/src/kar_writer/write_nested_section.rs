@@ -107,6 +107,19 @@ pub(super) fn validate_shape(tensor: &Tensor<'_>) -> Result<u64, String> {
     Ok(n)
 }
 
+/// Level `i` of the books holds `2^(i+1)` finite f16 entries.
+fn validate_books(name: &str, books: &[&[u16]]) -> Result<(), String> {
+    for (index, book) in books.iter().enumerate() {
+        if book.len() != 1usize << (index + 1) {
+            return Err(format!("{name}: level book size mismatch"));
+        }
+        if book.iter().any(|bits| bits & 0x7c00 == 0x7c00) {
+            return Err(format!("{name}: non-finite f16 codebook"));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate_nested_slices(
     name: &str,
     layout: &NestedLayout,
@@ -124,14 +137,7 @@ pub(super) fn validate_nested_slices(
     if scales.iter().any(|bits| bits & 0x7c00 == 0x7c00) {
         return Err(format!("{name}: non-finite f16 scale"));
     }
-    for (index, book) in books.iter().enumerate() {
-        if book.len() != 1usize << (index + 1) {
-            return Err(format!("{name}: level book size mismatch"));
-        }
-        if book.iter().any(|bits| bits & 0x7c00 == 0x7c00) {
-            return Err(format!("{name}: non-finite f16 codebook"));
-        }
-    }
+    validate_books(name, books)?;
     if planes
         .iter()
         .any(|plane| plane.len() as u64 != layout.n_padded / 32)

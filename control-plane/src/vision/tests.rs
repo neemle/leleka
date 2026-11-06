@@ -139,34 +139,37 @@ async fn sources_load_like_the_python_server() {
     assert_eq!(Vision::normalize(png(3)).unwrap(), png(3));
 }
 
+/// Answer two requests with a PNG (200, then 404) and return the `user-agent` line of each.
+async fn serve_pictures(listener: tokio::net::TcpListener) -> Vec<String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut agents = Vec::new();
+    for status in ["200 OK", "404 Not Found"] {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buffer = vec![0u8; 4096];
+        let n = socket.read(&mut buffer).await.unwrap();
+        agents.push(
+            String::from_utf8_lossy(&buffer[..n])
+                .lines()
+                .find(|l| l.to_ascii_lowercase().starts_with("user-agent"))
+                .unwrap_or("")
+                .to_owned(),
+        );
+        let body = png(9);
+        let head = format!(
+            "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        );
+        socket.write_all(head.as_bytes()).await.unwrap();
+        socket.write_all(&body).await.unwrap();
+    }
+    agents
+}
+
 #[tokio::test]
 async fn http_images_are_fetched_with_the_strata_agent() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/pic.png", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
-        let mut agents = Vec::new();
-        for status in ["200 OK", "404 Not Found"] {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut buffer = vec![0u8; 4096];
-            let n = socket.read(&mut buffer).await.unwrap();
-            agents.push(
-                String::from_utf8_lossy(&buffer[..n])
-                    .lines()
-                    .find(|l| l.to_ascii_lowercase().starts_with("user-agent"))
-                    .unwrap_or("")
-                    .to_owned(),
-            );
-            let body = png(9);
-            let head = format!(
-                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                body.len()
-            );
-            socket.write_all(head.as_bytes()).await.unwrap();
-            socket.write_all(&body).await.unwrap();
-        }
-        agents
-    });
+    let server = tokio::spawn(serve_pictures(listener));
     assert_eq!(Vision::load(&url).await.unwrap(), png(9));
     assert!(matches!(Vision::load(&url).await, Err(VisionError::Invalid(m)) if m.contains("404")));
     assert!(server.await.unwrap().iter().all(|a| a.ends_with("strata")));

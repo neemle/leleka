@@ -25,6 +25,30 @@ pub(super) struct StoredResponse {
     pub(super) bytes: usize,
 }
 
+/// The transcript a response continues from (its input items, then its output items) and the length of the input part.
+fn transcript_of(input: &Value, response: &Value) -> (Vec<Value>, usize) {
+    let mut transcript = Vec::new();
+    append_input(&mut transcript, input);
+    let input_len = transcript.len();
+    if let Some(items) = response["output"].as_array() {
+        transcript.extend(items.iter().cloned());
+    }
+    (transcript, input_len)
+}
+
+/// The bytes a stored response takes: its serialized transcript plus its serialized body.
+fn stored_size(transcript: &[Value], response: &Value) -> Result<usize, &'static str> {
+    serde_json::to_vec(transcript)
+        .map_err(|_| "response transcript cannot be serialized")?
+        .len()
+        .checked_add(
+            serde_json::to_vec(response)
+                .map_err(|_| "response cannot be serialized")?
+                .len(),
+        )
+        .ok_or("response storage size overflow")
+}
+
 impl ResponseHistory {
     /// Call before worker acquisition/start. Payloads are never included in errors.
     pub fn open(directory: Option<&std::path::Path>) -> Result<Self, &'static str> {
@@ -154,27 +178,41 @@ impl ResponseHistory {
         if response["id"] != id || response["model"] != model {
             return Err("stored response identity mismatch");
         }
-        let mut transcript = Vec::new();
-        append_input(&mut transcript, input);
-        let input_len = transcript.len();
-        if let Some(items) = response["output"].as_array() {
-            transcript.extend(items.iter().cloned());
-        }
-        let bytes = serde_json::to_vec(&transcript)
-            .map_err(|_| "response transcript cannot be serialized")?
-            .len()
-            .checked_add(
-                serde_json::to_vec(response)
-                    .map_err(|_| "response cannot be serialized")?
-                    .len(),
-            )
-            .ok_or("response storage size overflow")?;
+        let parts = transcript_of(input, response);
+        let bytes = stored_size(&parts.0, response)?;
         if bytes > limit {
             return Err("response and transcript exceed the in-memory history limit");
         }
         if self.entries.contains_key(id) {
             return Err("response ID already exists in history");
         }
+        self.make_room(bytes, limit);
+        self.store(id, (model, response), parts, bytes);
+        Ok(())
+    }
+
+    /// Add the response `id` (its model and body, its transcript and the input length) as the newest one.
+    fn store(
+        &mut self,
+        id: &str,
+        (model, response): (&str, &Value),
+        (transcript, input_len): (Vec<Value>, usize),
+        bytes: usize,
+    ) {
+        self.bytes += bytes;
+        self.order.push_back(id.to_owned());
+        let entry = StoredResponse {
+            model: model.to_owned(),
+            transcript,
+            input_len,
+            response: response.clone(),
+            bytes,
+        };
+        self.entries.insert(id.to_owned(), Arc::new(entry));
+    }
+
+    /// Drop the oldest responses until one more of `bytes` fits under the count and byte limits.
+    fn make_room(&mut self, bytes: usize, limit: usize) {
         while self.entries.len() >= MAX_STORED_RESPONSES || self.bytes.saturating_add(bytes) > limit
         {
             let Some(oldest) = self.order.pop_front() else {
@@ -184,19 +222,6 @@ impl ResponseHistory {
                 self.bytes -= removed.bytes;
             }
         }
-        self.bytes += bytes;
-        self.order.push_back(id.to_owned());
-        self.entries.insert(
-            id.to_owned(),
-            Arc::new(StoredResponse {
-                model: model.to_owned(),
-                transcript,
-                input_len,
-                response: response.clone(),
-                bytes,
-            }),
-        );
-        Ok(())
     }
 
     pub(super) fn delete_committed(&mut self, id: &str) -> Result<bool, &'static str> {

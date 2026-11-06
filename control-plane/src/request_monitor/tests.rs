@@ -36,11 +36,17 @@ fn chat_anthropic_and_responses_streams_are_read() {
     r.absorb_event(&json!({"choices": [{"delta": {"content": "Hel"}}]}));
     assert_eq!(r.state, "generating");
     assert!(r.first_token_s.is_some());
-    r.absorb_event(&json!({"choices": [{"delta": {"content": "lo", "reasoning_content": "think"}}], "usage": {"completion_tokens": 2}}));
+    r.absorb_event(&json!({
+        "choices": [{"delta": {"content": "lo", "reasoning_content": "think"}}],
+        "usage": {"completion_tokens": 2}
+    }));
     r.absorb_event(
         &json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "!"}}),
     );
-    r.absorb_event(&json!({"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "+"}}));
+    r.absorb_event(&json!({
+        "type": "content_block_delta",
+        "delta": {"type": "thinking_delta", "thinking": "+"}
+    }));
     r.absorb_event(&json!({"type": "response.output_text.delta", "delta": "?"}));
     r.absorb_event(&json!({"type": "response.reasoning_text.delta", "delta": "-"}));
     assert_eq!(
@@ -48,15 +54,28 @@ fn chat_anthropic_and_responses_streams_are_read() {
         ("Hello!?", "think+-")
     );
     assert_eq!(r.usage, Some(json!({"completion_tokens": 2})));
-    r.absorb_event(&json!({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}}));
+    usage_and_failure_events_are_read(&mut r);
+}
+
+fn usage_and_failure_events_are_read(r: &mut Record) {
+    r.absorb_event(&json!({
+        "type": "message_start",
+        "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}
+    }));
     r.absorb_event(&json!({"type": "message_delta", "usage": {"output_tokens": 7}}));
     assert_eq!(
         r.usage,
         Some(json!({"input_tokens": 9, "output_tokens": 7}))
     );
-    r.absorb_event(&json!({"type": "response.completed", "response": {"usage": {"input_tokens": 3, "output_tokens": 4, "total_tokens": 7}}}));
+    r.absorb_event(&json!({
+        "type": "response.completed",
+        "response": {"usage": {"input_tokens": 3, "output_tokens": 4, "total_tokens": 7}}
+    }));
     assert_eq!(r.usage.as_ref().unwrap()["total_tokens"], 7);
-    r.absorb_event(&json!({"type": "response.failed", "response": {"error": {"message": "boom"}}}));
+    r.absorb_event(&json!({
+        "type": "response.failed",
+        "response": {"error": {"message": "boom"}}
+    }));
     assert_eq!(r.error, Some(json!({"message": "boom"})));
     r.settle(None);
     assert_eq!(r.state, "error");

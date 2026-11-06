@@ -158,24 +158,27 @@ pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
             "Requirements must describe runtime allocations; compressed file size is insufficient. Recheck available memory before load.".into()], candidates})
 }
 
-#[allow(clippy::too_many_arguments)]
-fn candidate(
-    device: &str,
-    placement: &str,
-    percent: u32,
-    host_peak: u64,
-    device_peak: u64,
-    host_budget: Option<u64>,
-    device_budget: Option<u64>,
+/// How a placement fits: too small beats unknown, which beats fitting the estimate.
+fn fit_name(insufficient: bool, unknown: bool) -> &'static str {
+    if insufficient {
+        "insufficient"
+    } else if unknown {
+        "unknown"
+    } else {
+        "fits_estimate"
+    }
+}
+
+/// What the budgets say about a placement: the reasons, whether a budget is unknown and whether one is too small.
+/// The device budget counts only when the placement needs a device.
+fn budget_findings(
+    needs: [(&str, u64, Option<u64>); 2],
     needs_device: bool,
-) -> Candidate {
+) -> (Vec<String>, bool, bool) {
     let mut reasons = Vec::new();
     let mut unknown = false;
     let mut insufficient = false;
-    for (label, needed, budget) in [
-        ("host", host_peak, host_budget),
-        ("device", device_peak, device_budget),
-    ] {
+    for (label, needed, budget) in needs {
         if label == "device" && !needs_device {
             continue;
         }
@@ -191,6 +194,24 @@ fn candidate(
             _ => {}
         }
     }
+    (reasons, unknown, insufficient)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn candidate(
+    device: &str,
+    placement: &str,
+    percent: u32,
+    host_peak: u64,
+    device_peak: u64,
+    host_budget: Option<u64>,
+    device_budget: Option<u64>,
+    needs_device: bool,
+) -> Candidate {
+    let (reasons, unknown, insufficient) = budget_findings(
+        [("host", host_peak, host_budget), ("device", device_peak, device_budget)],
+        needs_device,
+    );
     Candidate {
         device: device.into(),
         placement: placement.into(),
@@ -199,14 +220,7 @@ fn candidate(
         device_peak_bytes: device_peak,
         host_budget_bytes: host_budget,
         device_budget_bytes: device_budget,
-        fit: if insufficient {
-            "insufficient"
-        } else if unknown {
-            "unknown"
-        } else {
-            "fits_estimate"
-        }
-        .into(),
+        fit: fit_name(insufficient, unknown).into(),
         reasons,
     }
 }

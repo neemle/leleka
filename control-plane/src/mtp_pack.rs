@@ -111,11 +111,8 @@ fn regular(path: &Path) -> Result<File, &'static str> {
     Ok(file)
 }
 
-pub fn check(directory: &Path) -> Result<(), &'static str> {
-    let meta = fs::symlink_metadata(directory).map_err(|_| "MTP runtime directory is absent")?;
-    if !meta.is_dir() || meta.file_type().is_symlink() {
-        return Err("MTP pack must be a directory, not a symlink");
-    }
+/// The text of `dense.txt`, which must be a regular UTF-8 file of at most `INDEX_LIMIT` bytes.
+fn read_index(directory: &Path) -> Result<String, &'static str> {
     let index = regular(&directory.join("dense.txt"))?;
     if index
         .metadata()
@@ -133,6 +130,15 @@ pub fn check(directory: &Path) -> Result<(), &'static str> {
     if text.len() as u64 > INDEX_LIMIT {
         return Err("MTP index exceeds 64 KiB limit");
     }
+    Ok(text)
+}
+
+pub fn check(directory: &Path) -> Result<(), &'static str> {
+    let meta = fs::symlink_metadata(directory).map_err(|_| "MTP runtime directory is absent")?;
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return Err("MTP pack must be a directory, not a symlink");
+    }
+    let text = read_index(directory)?;
     let dense = regular(&directory.join("dense.bin"))?
         .metadata()
         .map_err(|_| "cannot inspect MTP dense file")?

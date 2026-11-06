@@ -185,15 +185,15 @@
     "width": 2
    },
    "strata-control": {
-    "fn_lines": 187,
-    "complexity": 135,
-    "width": 199,
+    "fn_lines": 146,
+    "complexity": 122,
+    "width": 185,
     "nesting": 17
    },
    "strata-desktop-core": {
-    "fn_lines": 81,
-    "complexity": 59,
-    "width": 54,
+    "fn_lines": 62,
+    "complexity": 56,
+    "width": 52,
     "nesting": 6
    }
   },
@@ -348,15 +348,15 @@
     "width": 1
    },
    "strata-control": {
-    "fn_lines": 214,
+    "fn_lines": 194,
     "complexity": 17,
-    "width": 133,
+    "width": 131,
     "nesting": 30
    },
    "strata-desktop-core": {
-    "fn_lines": 65,
-    "width": 30,
+    "fn_lines": 63,
     "complexity": 3,
+    "width": 27,
     "nesting": 3
    }
   }

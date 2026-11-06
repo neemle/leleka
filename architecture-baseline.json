@@ -5,16 +5,6 @@
   "forbidden-dep leleka-memory windows-sys"
  ],
  "oversize": {
-  "control-plane/examples/cp_replay.rs": 953,
-  "control-plane/src/ggml_bridge/tests.rs": 1286,
-  "control-plane/src/gguf_f32_stream/tests.rs": 909,
-  "control-plane/src/prepare_preview/tests.rs": 808,
-  "control-plane/src/responses/tests.rs": 2972,
-  "control-plane/tests/backend_worker_http.rs": 1846,
-  "control-plane/tests/mcp_hub.rs": 447,
-  "control-plane/tests/memory_gate_http.rs": 471,
-  "control-plane/tests/tool_corpus.rs": 464,
-  "control-plane/tests/vision_http.rs": 608,
   "crates/backend-api/src/lib.rs": 756,
   "crates/cpu-kernels/src/lib.rs": 464,
   "crates/cpu-sys/src/lib.rs": 1007,
@@ -50,16 +40,7 @@
   "crates/quant-core/src/iq2s_grid.rs": 1032,
   "crates/runtime-client/tests/grpc_backend.rs": 689,
   "crates/shm/src/lib.rs": 432,
-  "crates/tokenizer/src/lib.rs": 840,
-  "desktop-core/src/bin/leleka-inference.rs": 1487,
-  "desktop-core/src/runtime_rpc/impl_proto_runtime_server_runtime.rs": 463,
-  "desktop-core/src/runtime_rpc/tests.rs": 628,
-  "desktop-core/tests/api_over_runtime.rs": 646,
-  "desktop-core/tests/gateway.rs": 403,
-  "desktop-core/tests/managed_worker.rs": 500,
-  "desktop-core/tests/native_tools_retry_sdet.rs": 552,
-  "desktop-core/tests/native_tools_sdet.rs": 543,
-  "desktop-core/tests/runtime_gateway_sdet.rs": 563
+  "crates/tokenizer/src/lib.rs": 840
  },
  "source": {
   "dyn-trait:leleka-backend-api": 1,

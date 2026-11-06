@@ -43,6 +43,22 @@ impl Profile {
         crate::service_install::control(&args).await
     }
 }
+/// `--from` and `--to`, when given, are 1..64 ASCII letters, digits, dashes or underscores.
+fn check_profile_ids(values: &BTreeMap<String, String>) -> Result<(), String> {
+    for key in ["--from", "--to"] {
+        let Some(id) = values.get(key) else { continue };
+        if id.is_empty()
+            || id.len() > 64
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        {
+            return Err("profile IDs need 1..64 ASCII letters, digits, dash or underscore".into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn arguments(args: &[String]) -> Result<BTreeMap<String, String>, String> {
     let mut values = BTreeMap::new();
     let mut iter = args.iter();
@@ -66,17 +82,7 @@ pub(super) fn arguments(args: &[String]) -> Result<BTreeMap<String, String>, Str
     {
         return Err(USAGE.into());
     }
-    for key in ["--from", "--to"] {
-        let Some(id) = values.get(key) else { continue };
-        if id.is_empty()
-            || id.len() > 64
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        {
-            return Err("profile IDs need 1..64 ASCII letters, digits, dash or underscore".into());
-        }
-    }
+    check_profile_ids(&values)?;
     if values.get("--from") == values.get("--to") {
         return Err("switch needs distinct previous and target profiles".into());
     }
@@ -119,6 +125,35 @@ pub(super) async fn discover(catalog: &Catalog) -> Result<Option<(String, u32)>,
 }
 
 #[cfg(unix)]
+/// A profile is eligible for automatic selection: absolute key file, valid readiness, and a unit and config of its
+/// own on the same loopback origin as `target`.
+fn check_auto_profile<'a>(
+    profile: &'a Profile,
+    target: &Profile,
+    units: &mut std::collections::BTreeSet<&'a String>,
+    paths: &mut std::collections::BTreeSet<PathBuf>,
+) -> Result<(), String> {
+    if profile.key_file.as_ref().is_some_and(|k| !k.is_absolute()) {
+        return Err("catalog key_file paths must be absolute".into());
+    }
+    let _ = crate::wait_ready::Waiter::new(&profile.readiness())?;
+    if !units.insert(&profile.unit)
+        || !paths.insert(
+            profile
+                .config
+                .canonicalize()
+                .map_err(|_| "cannot resolve catalog config")?,
+        )
+        || reqwest::Url::parse(&profile.url).ok() != reqwest::Url::parse(&target.url).ok()
+    {
+        return Err(
+            "automatic selection needs distinct units/configs sharing one loopback origin".into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 pub(super) fn validate_auto(
     catalog: &Catalog,
     target: &Profile,
@@ -128,30 +163,15 @@ pub(super) fn validate_auto(
     let mut paths = BTreeSet::new();
     let mut digests = BTreeMap::new();
     for (id, profile) in &catalog.profiles {
-        if profile.key_file.as_ref().is_some_and(|k| !k.is_absolute()) {
-            return Err("catalog key_file paths must be absolute".into());
-        }
-        let _ = crate::wait_ready::Waiter::new(&profile.readiness())?;
-        if !units.insert(&profile.unit)
-            || !paths.insert(
-                profile
-                    .config
-                    .canonicalize()
-                    .map_err(|_| "cannot resolve catalog config")?,
-            )
-            || reqwest::Url::parse(&profile.url).ok() != reqwest::Url::parse(&target.url).ok()
-        {
-            return Err(
-                "automatic selection needs distinct units/configs sharing one loopback origin"
-                    .into(),
-            );
-        }
+        check_auto_profile(profile, target, &mut units, &mut paths)?;
         digests.insert(id.clone(), storage::digest(&profile.config)?);
     }
     Ok(digests)
 }
 
-pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String> {
+#[cfg(unix)]
+/// The `provision --defer-memory-check` command for `profile`, with every `STRATA_` variable of this process removed.
+fn provision_command(profile: &Profile) -> Result<tokio::process::Command, String> {
     use std::process::Stdio;
     let mut command = tokio::process::Command::new(
         std::env::current_exe().map_err(|_| "cannot locate native executable")?,
@@ -171,6 +191,12 @@ pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String
             command.env_remove(key);
         }
     }
+    Ok(command)
+}
+
+#[cfg(unix)]
+pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String> {
+    let mut command = provision_command(profile)?;
     let mut child = command
         .spawn()
         .map_err(|_| "cannot start target provision")?;

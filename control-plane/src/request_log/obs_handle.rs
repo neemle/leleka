@@ -213,6 +213,11 @@ impl Registry {
         if r.restart {
             self.restarts.fetch_add(1, Ordering::Relaxed);
         }
+        self.observe_timings(r);
+    }
+
+    /// The latency, size and throughput histograms of one finished request.
+    fn observe_timings(&self, r: &Record) {
         self.duration.observe(r.total_ms as f64 / 1000.0);
         if let Some(q) = r.queue_ms {
             self.queue.observe(q as f64 / 1000.0);

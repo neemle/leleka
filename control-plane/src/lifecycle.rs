@@ -135,30 +135,33 @@ impl Drop for Guard {
     }
 }
 
+/// The 503 of a draining runtime and the 429 of a full one.
+fn refusal_response(refusal: AdmissionError) -> Response {
+    match refusal {
+        AdmissionError::Draining => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":{
+                "type":"server_error", "code":"runtime_draining",
+                "message":"Runtime is draining; new inference requests are not accepted"
+            }})),
+        )
+            .into_response(),
+        AdmissionError::Overloaded => (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(RETRY_AFTER, "1")],
+            Json(json!({"error":{
+                "type":"server_error", "code":"runtime_overloaded",
+                "message":"Runtime request capacity is full; retry later"
+            }})),
+        )
+            .into_response(),
+    }
+}
+
 pub async fn admit(State(lifecycle): State<Lifecycle>, request: Request, next: Next) -> Response {
     let guard = match lifecycle.admit() {
         Ok(guard) => guard,
-        Err(AdmissionError::Draining) => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"error":{
-                    "type":"server_error", "code":"runtime_draining",
-                    "message":"Runtime is draining; new inference requests are not accepted"
-                }})),
-            )
-                .into_response();
-        }
-        Err(AdmissionError::Overloaded) => {
-            return (
-                StatusCode::TOO_MANY_REQUESTS,
-                [(RETRY_AFTER, "1")],
-                Json(json!({"error":{
-                    "type":"server_error", "code":"runtime_overloaded",
-                    "message":"Runtime request capacity is full; retry later"
-                }})),
-            )
-                .into_response();
-        }
+        Err(refusal) => return refusal_response(refusal),
     };
     let response = next.run(request).await;
     let (parts, body) = response.into_parts();
@@ -231,14 +234,24 @@ mod tests {
 
     #[test]
     fn concurrent_admission_reserves_capacity_and_releases_on_drop() {
-        use std::{sync::Barrier, thread};
         assert!(Lifecycle::new(0).is_err());
         assert!(Lifecycle::new(257).is_err());
         assert!(Lifecycle::new(256).is_ok());
         let lifecycle = Lifecycle::new(3).unwrap();
+        assert_eq!(admit_from_32_threads(&lifecycle), 3);
+        assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
+        let _request = lifecycle.admit().unwrap();
+        lifecycle.set_draining(true);
+        assert!(matches!(lifecycle.admit(), Err(AdmissionError::Draining)));
+    }
+
+    /// 32 threads admit at once; each holds its guard until every attempt is done and sees the full count.
+    /// Returns how many were admitted.
+    fn admit_from_32_threads(lifecycle: &Lifecycle) -> usize {
+        use std::{sync::Barrier, thread};
         let start = Arc::new(Barrier::new(32));
         let reserved = Arc::new(Barrier::new(32));
-        let results = thread::scope(|scope| {
+        thread::scope(|scope| {
             let handles: Vec<_> = (0..32)
                 .map(|_| {
                     let lifecycle = lifecycle.clone();
@@ -260,12 +273,7 @@ mod tests {
                 .map(|h| h.join().unwrap())
                 .filter(|ok| *ok)
                 .count()
-        });
-        assert_eq!(results, 3);
-        assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
-        let _request = lifecycle.admit().unwrap();
-        lifecycle.set_draining(true);
-        assert!(matches!(lifecycle.admit(), Err(AdmissionError::Draining)));
+        })
     }
     impl futures_core::Stream for Frames {
         type Item = Result<Frame<Bytes>, Infallible>;

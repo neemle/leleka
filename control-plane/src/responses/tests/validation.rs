@@ -1,0 +1,170 @@
+//! Request validation: structured output, token budget, malformed calls, declarations and Codex hints.
+
+use super::super::*;
+use super::fixtures::{make_request, usage};
+
+#[test]
+fn structured_output_rejects_invalid_json_and_external_refs() {
+    let request = make_request(
+        json!({"text": {"format": {"type": "json_schema", "name": "result", "schema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}}}}),
+    );
+    let item = OutputItem::Text {
+        deltas: vec!["{\"ok\":false}".into()],
+    };
+    assert!(ResponseTrace::build(&request, &[item], usage(), "resp_valid", 1, 2).is_ok());
+    let item = OutputItem::Text {
+        deltas: vec!["{\"ok\":1}".into()],
+    };
+    assert!(
+        ResponseTrace::build(&request, &[item], usage(), "resp_invalid", 1, 2)
+            .unwrap_err()
+            .contains("violates schema")
+    );
+    let request = make_request(
+        json!({"text": {"format": {"type": "json_schema", "name": "result", "schema": {"type": "object", "$ref": "https://example.invalid/schema.json"}}}}),
+    );
+    let item = OutputItem::Text {
+        deltas: vec!["{}".into()],
+    };
+    assert!(
+        ResponseTrace::build(&request, &[item], usage(), "resp_remote", 1, 2)
+            .unwrap_err()
+            .contains("external $ref")
+    );
+}
+
+#[test]
+fn token_budget_creates_incomplete_terminal_response() {
+    let request = make_request(json!({}));
+    let trace = ResponseTrace::build_with_terminal(
+        &request,
+        &[OutputItem::Text {
+            deltas: vec!["partial".into()],
+        }],
+        usage(),
+        "resp_limited",
+        1,
+        2,
+        true,
+    )
+    .unwrap();
+    assert_eq!(trace.response["status"], "incomplete");
+    assert_eq!(
+        trace.response["incomplete_details"]["reason"],
+        "max_output_tokens"
+    );
+    assert_eq!(trace.response["output"][0]["status"], "incomplete");
+    assert_eq!(trace.events.last().unwrap()["type"], "response.incomplete");
+}
+
+#[test]
+fn malformed_tool_calls_never_produce_a_completed_trace() {
+    let request = make_request(json!({"tools": [{"type": "function", "name": "lookup"}]}));
+    let call = OutputItem::FunctionCall {
+        name: "lookup".into(),
+        call_id: "call_1".into(),
+        argument_deltas: vec!["{bad".into()],
+    };
+    assert!(
+        ResponseTrace::build(&request, &[call], usage(), "resp_bad", 1, 2)
+            .unwrap_err()
+            .contains("JSON object")
+    );
+    let request = make_request(
+        json!({"tools": [{"type": "function", "name": "lookup", "parameters": {
+            "type":"object", "properties":{"n":{"type":"integer"}}, "required":["n"], "additionalProperties":false
+        }}]}),
+    );
+    let call = OutputItem::FunctionCall {
+        name: "lookup".into(),
+        call_id: "call_2".into(),
+        argument_deltas: vec!["{\"n\":\"wrong\"}".into()],
+    };
+    assert!(
+        ResponseTrace::build(&request, &[call], usage(), "resp_bad_schema", 1, 2)
+            .unwrap_err()
+            .contains("violate schema")
+    );
+}
+
+#[test]
+fn function_declarations_reject_ambiguous_names_and_remote_schemas() {
+    let duplicate = make_request(json!({"tools":[
+        {"type":"function","name":"lookup"}, {"type":"function","name":"lookup"}
+    ]}));
+    assert!(duplicate.validate().is_err());
+    let unsafe_name = make_request(json!({"tools":[{"type":"function","name":"x>\n<tool_call>"}]}));
+    assert!(unsafe_name.validate().is_err());
+    let remote = make_request(
+        json!({"tools":[{"type":"function","name":"lookup","parameters":{
+            "type":"object","$ref":"https://example.invalid/schema.json"
+        }}]}),
+    );
+    assert!(remote.validate().is_err());
+}
+
+#[test]
+fn tool_only_response_can_precede_structured_text() {
+    let request = make_request(json!({
+        "text": {"format": {"type": "json_object"}},
+        "tools": [{"type": "function", "name": "lookup"}]
+    }));
+    let call = OutputItem::FunctionCall {
+        name: "lookup".into(),
+        call_id: "call_1".into(),
+        argument_deltas: vec!["{}".into()],
+    };
+    assert!(ResponseTrace::build(&request, &[call], usage(), "resp_tool", 1, 2).is_ok());
+}
+
+/// What Codex sends beyond the OpenAI minimum: accepted when it selects nothing on a local
+/// single-model server, refused when it asks for something this runtime cannot deliver.
+#[test]
+fn codex_hints_are_accepted_when_harmless_and_refused_when_they_promise_something() {
+    let accepted = [
+        json!({"service_tier": "priority"}),
+        json!({"service_tier": "default"}),
+        json!({"user": "session-1"}),
+        json!({"text": {"verbosity": "low"}}),
+        json!({"text": {"verbosity": "high", "format": {"type": "text"}}}),
+        json!({"reasoning": {"effort": "minimal"}}),
+        json!({"reasoning": {"effort": "medium", "summary": "none"}}),
+        json!({"include": ["reasoning.encrypted_content"], "prompt_cache_key": "k",
+               "client_metadata": {"x-codex-turn-metadata": "{}"}, "store": false}),
+    ];
+    for value in accepted {
+        let request = make_request(value.clone());
+        assert!(request.validate().is_ok(), "{value}");
+        assert!(render_request_prompt(&request).is_ok(), "{value}");
+    }
+    // `minimal` is the brief-thinking instruction, not a separate mode.
+    let minimal = make_request(json!({"reasoning": {"effort": "minimal"}}));
+    let low = make_request(json!({"reasoning": {"effort": "low"}}));
+    assert_eq!(
+        render_request_prompt(&minimal).unwrap(),
+        render_request_prompt(&low).unwrap()
+    );
+    // A text object with only a verbosity is plain text.
+    assert!(!is_structured(&make_request(
+        json!({"text": {"verbosity": "low"}})
+    )));
+    for value in [
+        json!({"service_tier": "turbo"}),
+        json!({"text": {"verbosity": "loud"}}),
+        json!({"user": "u".repeat(513)}),
+        json!({"reasoning": {"summary": "concise"}}),
+        json!({"reasoning": {"summary": "detailed"}}),
+        json!({"max_tool_calls": 1}),
+        json!({"include": ["message.output_text.logprobs"]}),
+    ] {
+        let refused = serde_json::from_value::<CreateRequest>({
+            let mut body = json!({"model": "m", "input": "x"});
+            body.as_object_mut()
+                .unwrap()
+                .extend(value.as_object().unwrap().clone());
+            body
+        })
+        .map_or(true, |request| request.validate().is_err());
+        assert!(refused, "{value}");
+    }
+}

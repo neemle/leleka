@@ -90,15 +90,7 @@ impl Generate {
     }
 
     pub fn line(&self) -> Result<String, &'static str> {
-        if self.token_ids.is_empty() || self.max_new == 0 {
-            return Err("GEN needs prompt tokens and a positive max_new");
-        }
-        // The engine reads the first whitespace-delimited token without `=` as the path.
-        if self.embeddings.as_ref().is_some_and(|path| {
-            path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '=')
-        }) {
-            return Err("GENI embeddings path must be nonempty, without whitespace or '='");
-        }
+        self.check_inputs()?;
         let keys = self
             .sampling
             .gen_keys()
@@ -114,14 +106,33 @@ impl Generate {
             line.push_str(path);
         }
         line.push(' ');
+        self.push_token_ids(&mut line);
+        line.push('\n');
+        Ok(line)
+    }
+
+    /// The prompt must have tokens and a budget, and a GENI embeddings path must be one plain word.
+    fn check_inputs(&self) -> Result<(), &'static str> {
+        if self.token_ids.is_empty() || self.max_new == 0 {
+            return Err("GEN needs prompt tokens and a positive max_new");
+        }
+        // The engine reads the first whitespace-delimited token without `=` as the path.
+        if self.embeddings.as_ref().is_some_and(|path| {
+            path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '=')
+        }) {
+            return Err("GENI embeddings path must be nonempty, without whitespace or '='");
+        }
+        Ok(())
+    }
+
+    /// The prompt token ids, comma separated.
+    fn push_token_ids(&self, line: &mut String) {
         for (index, id) in self.token_ids.iter().enumerate() {
             if index > 0 {
                 line.push(',');
             }
             line.push_str(&id.to_string());
         }
-        line.push('\n');
-        Ok(line)
     }
 }
 
@@ -174,6 +185,34 @@ mod tests {
         }
     }
 
+    /// The `Generate` that one case of the golden fixture describes.
+    fn generate_of_case(case: &serde_json::Value) -> Generate {
+        let sampling = &case["sampling"];
+        let tune = sampling.get("strata_tune").map(|t| EngineTune {
+            pcie_frac: t.get("pcie_frac").and_then(serde_json::Value::as_f64),
+            spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
+        });
+        Generate {
+            token_ids: case["token_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as u32)
+                .collect(),
+            max_new: case["max_new"].as_u64().unwrap() as u32,
+            sampling: sampling_of(sampling),
+            tune,
+            cvec: sampling
+                .get("experimental_speed_projection")
+                .and_then(serde_json::Value::as_bool),
+            embeddings: case["embeddings"].as_str().map(str::to_owned),
+            keep: Default::default(),
+            reasoning: None,
+            prompt_text: None,
+            obs: Default::default(),
+        }
+    }
+
     /// Every GEN/GENI line equals what the Original's `StrataEngine.generate` writes to the pipe
     /// (fixture from `tests/golden/gen_goldens.py`, which runs that real code with a fake pipe).
     #[test]
@@ -183,30 +222,7 @@ mod tests {
         let cases = fixture["cases"].as_array().unwrap();
         assert!(cases.len() >= 60);
         for case in cases {
-            let sampling = &case["sampling"];
-            let tune = sampling.get("strata_tune").map(|t| EngineTune {
-                pcie_frac: t.get("pcie_frac").and_then(serde_json::Value::as_f64),
-                spec_min_p: t.get("spec_min_p").and_then(serde_json::Value::as_f64),
-            });
-            let request = Generate {
-                token_ids: case["token_ids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| v.as_u64().unwrap() as u32)
-                    .collect(),
-                max_new: case["max_new"].as_u64().unwrap() as u32,
-                sampling: sampling_of(sampling),
-                tune,
-                cvec: sampling
-                    .get("experimental_speed_projection")
-                    .and_then(serde_json::Value::as_bool),
-                embeddings: case["embeddings"].as_str().map(str::to_owned),
-                keep: Default::default(),
-                reasoning: None,
-                prompt_text: None,
-                obs: Default::default(),
-            };
+            let request = generate_of_case(case);
             assert_eq!(
                 request.line().unwrap(),
                 case["line"].as_str().unwrap(),

@@ -26,6 +26,25 @@ pub struct Config {
     pub remote_port: u16,
     pub max_connections: usize,
 }
+/// The `ssh` options of a forward-only tunnel: no multiplexing, no X11, fail when the forward cannot be set up.
+const TUNNEL_OPTIONS: [&str; 15] = [
+    "-o",
+    "ControlMaster=no",
+    "-o",
+    "ControlPath=none",
+    "-o",
+    "ControlPersist=no",
+    "-o",
+    "ForwardX11=no",
+    "-o",
+    "ExitOnForwardFailure=yes",
+    "-o",
+    "ServerAliveInterval=10",
+    "-o",
+    "ServerAliveCountMax=3",
+    "-W",
+];
+
 impl Config {
     pub fn arguments(&self) -> Result<Vec<String>, String> {
         if self.schema_version != 1
@@ -37,27 +56,7 @@ impl Config {
         }
         let mut args = self.ssh.arguments()?;
         args.truncate(args.len() - 4); // remove -- host sh -s; no remote shell command
-        args.extend(
-            [
-                "-o",
-                "ControlMaster=no",
-                "-o",
-                "ControlPath=none",
-                "-o",
-                "ControlPersist=no",
-                "-o",
-                "ForwardX11=no",
-                "-o",
-                "ExitOnForwardFailure=yes",
-                "-o",
-                "ServerAliveInterval=10",
-                "-o",
-                "ServerAliveCountMax=3",
-                "-W",
-            ]
-            .into_iter()
-            .map(str::to_owned),
-        );
+        args.extend(TUNNEL_OPTIONS.into_iter().map(str::to_owned));
         args.extend([
             format!("127.0.0.1:{}", self.remote_port),
             "--".into(),

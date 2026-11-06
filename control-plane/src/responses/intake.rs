@@ -257,6 +257,17 @@ pub(super) async fn prepare_input_tokens(
     expand_images(state, qwen, token_ids, &images).await
 }
 
+/// The answer when no tokenizer is configured, so input tokens cannot be counted.
+fn counting_unavailable() -> Response {
+    api_error(
+        StatusCode::NOT_IMPLEMENTED,
+        "server_error",
+        "inference_adapter_missing",
+        None,
+        "configure tokenizer_dir to enable input token counting",
+    )
+}
+
 pub async fn count_input_tokens(
     State(state): State<AppState>,
     body: Result<Json<Value>, JsonRejection>,
@@ -275,13 +286,7 @@ pub async fn count_input_tokens(
         );
     }
     let Some(tokenizer) = &state.model.tokenizer else {
-        return api_error(
-            StatusCode::NOT_IMPLEMENTED,
-            "server_error",
-            "inference_adapter_missing",
-            None,
-            "configure tokenizer_dir to enable input token counting",
-        );
+        return counting_unavailable();
     };
     match prepare_input_tokens(&state, &mut request, tokenizer.clone(), false).await {
         Ok(prepared) => Json(

@@ -127,6 +127,31 @@ fn choose(
         policy,
     })
 }
+/// The devices `nvidia-smi` lists: at most 8 KiB of output, a successful exit and valid UTF-8.
+async fn read_devices(child: &mut tokio::process::Child) -> Result<Vec<Device>, String> {
+    let mut bytes = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or("GPU query stdout unavailable")?
+        .take(8193)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| "GPU query read failed")?;
+    if bytes.len() > 8192 {
+        return Err("GPU inventory exceeds 8 KiB".to_owned());
+    }
+    if !child
+        .wait()
+        .await
+        .map_err(|_| "GPU query wait failed")?
+        .success()
+    {
+        return Err("GPU memory query failed".into());
+    }
+    parse(std::str::from_utf8(&bytes).map_err(|_| "GPU inventory is not UTF-8")?)
+}
+
 async fn inventory() -> Result<Vec<Device>, String> {
     if !cfg!(target_os = "linux") {
         return Err("cuda_memory requires Linux".into());
@@ -142,30 +167,7 @@ async fn inventory() -> Result<Vec<Device>, String> {
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| "cannot query GPU memory; make nvidia-smi available")?;
-    let result = timeout(Duration::from_secs(5), async {
-        let mut bytes = Vec::new();
-        child
-            .stdout
-            .take()
-            .ok_or("GPU query stdout unavailable")?
-            .take(8193)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|_| "GPU query read failed")?;
-        if bytes.len() > 8192 {
-            return Err("GPU inventory exceeds 8 KiB".to_owned());
-        }
-        if !child
-            .wait()
-            .await
-            .map_err(|_| "GPU query wait failed")?
-            .success()
-        {
-            return Err("GPU memory query failed".into());
-        }
-        parse(std::str::from_utf8(&bytes).map_err(|_| "GPU inventory is not UTF-8")?)
-    })
-    .await;
+    let result = timeout(Duration::from_secs(5), read_devices(&mut child)).await;
     match result {
         Ok(Ok(devices)) => Ok(devices),
         result => {

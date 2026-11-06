@@ -190,9 +190,7 @@ fn write_group(
 ) -> Result<(), String> {
     let mut normalized = [0.0f32; 32];
     let scale = kar_codec::normalize_group_into(weights, &mut normalized)?;
-    scales
-        .write_all(&scale.to_le_bytes())
-        .map_err(|error| error.to_string())?;
+    write_bytes(scales, &scale.to_le_bytes())?;
     let mut words = [0u32; 8];
     let final_book = calibration.books.last().ok_or("missing KAR codebook")?;
     let rounded_scale = kar_codec::f16_bits_to_f32(scale);
@@ -206,17 +204,29 @@ fn write_group(
         }
         if let Some(original) = weights.get(position) {
             let rebuilt = kar_codec::f16_bits_to_f32(final_book[index]) * rounded_scale;
-            let delta = f64::from(*original) - f64::from(rebuilt);
-            *error_sum += delta * delta;
-            *reference_sum += f64::from(*original).powi(2);
+            accumulate_error(f64::from(*original), f64::from(rebuilt), error_sum, reference_sum);
         }
     }
+    write_plane_words(planes, words)
+}
+
+/// Add one weight's squared reconstruction error and squared magnitude to the running sums.
+fn accumulate_error(original: f64, rebuilt: f64, error_sum: &mut f64, reference_sum: &mut f64) {
+    let delta = original - rebuilt;
+    *error_sum += delta * delta;
+    *reference_sum += original.powi(2);
+}
+
+/// One 32-bit word per level plane, little endian.
+fn write_plane_words(planes: &mut [BufWriter<File>], words: [u32; 8]) -> Result<(), String> {
     for (writer, word) in planes.iter_mut().zip(words) {
-        writer
-            .write_all(&word.to_le_bytes())
-            .map_err(|error| error.to_string())?;
+        write_bytes(writer, &word.to_le_bytes())?;
     }
     Ok(())
+}
+
+fn write_bytes(writer: &mut BufWriter<File>, bytes: &[u8]) -> Result<(), String> {
+    writer.write_all(bytes).map_err(|error| error.to_string())
 }
 
 fn writer_at(path: &Path, offset: u64) -> Result<BufWriter<File>, String> {

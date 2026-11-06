@@ -197,6 +197,32 @@ pub fn token_rate(tokens: u64, milliseconds: f64) -> Option<f64> {
     (milliseconds > 0.0 && rate.is_finite()).then_some(rate)
 }
 
+/// The name a finished generation is counted and reported under.
+fn finish_name(finish: Finish) -> &'static str {
+    match finish {
+        Finish::Stop => "stop",
+        Finish::Length => "length",
+        Finish::Cancel => "cancel",
+    }
+}
+
+/// What the status endpoint reports about the last finished generation.
+fn summary_of(done: &Done) -> GenerationSummary {
+    GenerationSummary {
+        generated_tokens: done.generated,
+        prompt_tokens: done.prompt_tokens,
+        prefill_ms: done.prompt_ms,
+        decode_ms: done.decode_ms,
+        decode_tokens_per_second: token_rate(done.generated, done.decode_ms),
+        finish: finish_name(done.finish),
+        reused_tokens: done.reused,
+        drafts_accepted: done.drafts_accepted,
+        drafts_offered: done.drafts_offered,
+        expert_hits: done.expert_hits,
+        expert_lookups: done.expert_lookups,
+    }
+}
+
 impl GenerationMetrics {
     /// Metrics that also list settled generations in a process-wide [`History`].
     pub fn with_history() -> Self {
@@ -245,11 +271,7 @@ impl GenerationMetrics {
             if disconnected {
                 "disconnect"
             } else {
-                match done.finish {
-                    Finish::Stop => "stop",
-                    Finish::Length => "length",
-                    Finish::Cancel => "cancel",
-                }
+                finish_name(done.finish)
             },
             Some(done),
         );
@@ -263,23 +285,7 @@ impl GenerationMetrics {
         // Parser rejects negative/nonfinite individual timings; cap sum overflow.
         self.done_decode_ms = (self.done_decode_ms + done.decode_ms).min(f64::MAX);
         self.done_prefill_ms = (self.done_prefill_ms + done.prompt_ms).min(f64::MAX);
-        self.last_done = Some(GenerationSummary {
-            generated_tokens: done.generated,
-            prompt_tokens: done.prompt_tokens,
-            prefill_ms: done.prompt_ms,
-            decode_ms: done.decode_ms,
-            decode_tokens_per_second: token_rate(done.generated, done.decode_ms),
-            finish: match done.finish {
-                Finish::Stop => "stop",
-                Finish::Length => "length",
-                Finish::Cancel => "cancel",
-            },
-            reused_tokens: done.reused,
-            drafts_accepted: done.drafts_accepted,
-            drafts_offered: done.drafts_offered,
-            expert_hits: done.expert_hits,
-            expert_lookups: done.expert_lookups,
-        });
+        self.last_done = Some(summary_of(done));
     }
 }
 

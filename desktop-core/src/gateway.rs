@@ -81,9 +81,9 @@ struct Terminal {
 mod secret;
 #[allow(unused_imports)]
 pub use secret::*;
-mod impl_drop_for_inflight;
+mod in_flight;
 #[allow(unused_imports)]
-pub use impl_drop_for_inflight::*;
+pub use in_flight::*;
 mod responses;
 #[allow(unused_imports)]
 pub use responses::*;

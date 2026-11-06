@@ -307,6 +307,19 @@ async fn manifest_rejects_path_traversal() {
     fs::remove_file(path).await.unwrap();
 }
 
+fn secret_request(client: &Client, url: &str) -> reqwest::Request {
+    let file = ModelFile {
+        name: "model.gguf".into(),
+        url: url.into(),
+        size: 1,
+        sha256: "0".repeat(64),
+    };
+    model_request(client, &file, 3, Some("test-secret"))
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
 #[test]
 fn hub_token_is_only_attached_to_exact_https_host() {
     let client = Client::new();
@@ -319,16 +332,7 @@ fn hub_token_is_only_attached_to_exact_https_host() {
         ("https://example.com/model.gguf", false),
         ("http://localhost/model.gguf", false),
     ] {
-        let file = ModelFile {
-            name: "model.gguf".into(),
-            url: url.into(),
-            size: 1,
-            sha256: "0".repeat(64),
-        };
-        let request = model_request(&client, &file, 3, Some("test-secret"))
-            .unwrap()
-            .build()
-            .unwrap();
+        let request = secret_request(&client, url);
         assert_eq!(
             request
                 .headers()

@@ -61,6 +61,13 @@ pub fn class_of_status(status: u16) -> &'static str {
     }
 }
 
+/// The serving profile named by `LELEKA_PROFILE`, when it is set and not empty.
+fn profile_from_env() -> Option<String> {
+    std::env::var("LELEKA_PROFILE")
+        .ok()
+        .filter(|p| !p.is_empty())
+}
+
 impl ReqCtx {
     pub fn new(
         id: String,
@@ -77,9 +84,7 @@ impl ReqCtx {
                 endpoint,
                 stream: None,
                 model,
-                profile: std::env::var("LELEKA_PROFILE")
-                    .ok()
-                    .filter(|p| !p.is_empty()),
+                profile: profile_from_env(),
                 admitted: clock.now(),
                 engine_start: None,
                 first_token: None,

@@ -29,7 +29,11 @@ mod tests {
         let above_midpoint = 1.0 + 2f64.powi(-11) + 2f64.powi(-40);
         assert_eq!(f32_to_f16_bits(above_midpoint as f32), 0x3c00);
         assert_eq!(f64_to_f16_bits(above_midpoint), 0x3c01);
-        // Independent Python struct.pack('<e') oracle, seeded f32 bit samples.
+        assert_python_oracle_samples();
+    }
+
+    /// Independent Python struct.pack('<e') oracle, seeded f32 bit samples.
+    fn assert_python_oracle_samples() {
         for (float_bits, half_bits) in [
             (0xb148_141c, 0x8000),
             (0x4198_4a5a, 0x4cc2),

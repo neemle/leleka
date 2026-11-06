@@ -1,11 +1,12 @@
-//! `control-plane/examples/cp_replay.rs` with the real gRPC hop: the instant engine sits behind the real `RuntimeServer` and the
-//! control plane reaches it through `GrpcBackend` (snapshot RPC, a ~600 KB prompt string over HTTP/2, the event stream back), so
-//! the gap between the in-process and the gRPC run is the contract's transport and server-side handling, not the engine.
+//! `control-plane/examples/cp_replay/main.rs` with the real gRPC hop: the instant engine sits behind the real
+//! `RuntimeServer` and the control plane reaches it through `GrpcBackend` (snapshot RPC, a ~600 KB prompt string over
+//! HTTP/2, the event stream back), so the gap between the in-process and the gRPC run is the contract's transport and
+//! server-side handling, not the engine.
 //!
 //! ```text
 //! cargo run --release -p strata-desktop-core --example cp_replay_grpc -- TOKENIZER_DIR SESSION.json [same options]
 //! ```
-#[path = "../../control-plane/examples/cp_replay.rs"]
+#[path = "../../control-plane/examples/cp_replay/main.rs"]
 #[allow(dead_code)]
 mod replay;
 

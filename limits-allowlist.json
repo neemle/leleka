@@ -1,4 +1,1955 @@
 {
  "_comment": "Functions that may miss a limit of scripts/check-limits.py because they were moved verbatim from legacy code. Every recorded number may only fall; an entry whose function is back within the limits is stale and must go (scripts/check-limits.py --update-baseline). New entries: --allowlist-add --reason ... --owner ...",
- "functions": []
+ "functions": [
+  {
+   "path": "control-plane/examples/cp_replay/client.rs",
+   "name": "request",
+   "fn_lines": 125,
+   "complexity": 22,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/instant_backend.rs",
+   "name": "<file>",
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/instant_backend.rs",
+   "name": "Backend for InstantBackend::start_generation",
+   "fn_lines": 48,
+   "complexity": 6,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/instant_backend.rs",
+   "name": "reply_text",
+   "fn_lines": 11,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 4,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/live.rs",
+   "name": "<file>",
+   "width": 3,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/live.rs",
+   "name": "live",
+   "fn_lines": 71,
+   "complexity": 7,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/main.rs",
+   "name": "<file>",
+   "width": 9,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/main.rs",
+   "name": "run",
+   "fn_lines": 156,
+   "complexity": 19,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/stack.rs",
+   "name": "start_stack",
+   "fn_lines": 79,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/verify.rs",
+   "name": "<file>",
+   "width": 3,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/examples/cp_replay/verify.rs",
+   "name": "verify",
+   "fn_lines": 85,
+   "complexity": 8,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/iq2s_iq3xxs.rs",
+   "name": "pinned_c_iq2s_iq3xxs_complete_grid_sign_and_mask_bytes_match_port_provenance",
+   "fn_lines": 35,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/iq2s_iq3xxs.rs",
+   "name": "pinned_ggml_iq2s_iq3xxs_aligned_unaligned_bulk_and_shape_sentinels_match",
+   "fn_lines": 36,
+   "complexity": 7,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/iq2s_iq3xxs.rs",
+   "name": "pinned_ggml_iq2s_iq3xxs_all_grid_sign_subscale_positions_match_c_bits",
+   "fn_lines": 58,
+   "complexity": 13,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/iq3.rs",
+   "name": "pinned_ggml_iq3_matches_rust_bits_for_every_finite_fp16_scale",
+   "fn_lines": 42,
+   "complexity": 8,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/iq4.rs",
+   "name": "pinned_ggml_iq4_matches_rust_bits_for_every_finite_fp16_scale",
+   "fn_lines": 38,
+   "complexity": 6,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/iq4.rs",
+   "name": "pinned_ggml_iq4_nonfinite_classification_matches_rust_without_refusal",
+   "fn_lines": 33,
+   "complexity": 8,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/k_quants.rs",
+   "name": "pinned_ggml_q4_q5_k_aligned_unaligned_bulk_and_shape_contracts_match_rust",
+   "fn_lines": 55,
+   "complexity": 9,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/k_quants.rs",
+   "name": "pinned_ggml_q4_q5_k_nonfinite_scale_roles_and_joint_edges_preserve_c_values",
+   "fn_lines": 34,
+   "complexity": 8,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/k_quants.rs",
+   "name": "pinned_ggml_q4_q5_k_packed_fields_and_subscale_positions_match_rust_bits",
+   "fn_lines": 67,
+   "complexity": 16,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/q6_q2.rs",
+   "name": "pinned_ggml_q6_q2_aligned_unaligned_bulk_and_shape_sentinels_match",
+   "fn_lines": 37,
+   "complexity": 6,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/q6_q2.rs",
+   "name": "pinned_ggml_q6_q2_raw_fields_cover_all_bytes_and_q2_consecutive_codes",
+   "fn_lines": 38,
+   "complexity": 10,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/q8_iq4xs.rs",
+   "name": "pinned_ggml_iq4xs_matches_rust_bits_for_every_finite_scale_subscale_and_codepoint",
+   "fn_lines": 53,
+   "complexity": 8,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/q8_iq4xs.rs",
+   "name": "pinned_ggml_iq4xs_nonfinite_and_zero_subscale_match_rust_classification_and_inf_signs",
+   "fn_lines": 37,
+   "complexity": 9,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/q8_iq4xs.rs",
+   "name": "pinned_ggml_q8_and_iq4xs_unaligned_batches_match_rust_bits",
+   "fn_lines": 35,
+   "complexity": 6,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/ggml_bridge/tests/q8_iq4xs.rs",
+   "name": "pinned_ggml_q8_matches_rust_bits_for_every_finite_scale_and_signed_codepoint",
+   "fn_lines": 34,
+   "complexity": 7,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/iq2s_iq3xxs.rs",
+   "name": "iq2s_iq3xxs_streams_preserve_bounded_c_bytes_offsets_receipts_and_failure_semantics",
+   "fn_lines": 133,
+   "complexity": 9,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/iq2s_iq3xxs.rs",
+   "name": "iq2s_iq3xxs_streams_preserve_nonfinite_signed_zero_and_zero_packed_fields",
+   "fn_lines": 38,
+   "complexity": 8,
+   "nesting": 6,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/iq3_iq4.rs",
+   "name": "iq4_stream_preserves_existing_nonfinite_classification_and_infinity_signs",
+   "fn_lines": 36,
+   "complexity": 5,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/iq3_iq4.rs",
+   "name": "iq4_stream_spans_chunks_with_exact_c_parity_and_source_offsets",
+   "fn_lines": 59,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/k_quants.rs",
+   "name": "q4_q5_k_streams_preserve_both_nonfinite_scale_roles_and_zero_packed_fields",
+   "fn_lines": 45,
+   "complexity": 9,
+   "nesting": 7,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/k_quants.rs",
+   "name": "q4_q5_k_streams_preserve_bounded_c_bytes_offsets_receipts_and_failure_semantics",
+   "fn_lines": 133,
+   "complexity": 9,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/q6_q2.rs",
+   "name": "q6_q2_streams_preserve_bounded_c_bytes_offsets_receipts_and_failure_semantics",
+   "fn_lines": 133,
+   "complexity": 10,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/q6_q2.rs",
+   "name": "q6_q2_streams_preserve_nonfinite_headers_and_zero_factors",
+   "fn_lines": 48,
+   "complexity": 13,
+   "nesting": 6,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/q8_iq4xs.rs",
+   "name": "q8_and_iq4xs_streams_preserve_bounded_c_bytes_offsets_and_receipts",
+   "fn_lines": 98,
+   "complexity": 4,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/gguf_f32_stream/tests/q8_iq4xs.rs",
+   "name": "q8_and_iq4xs_streams_preserve_nonfinite_classification_and_infinity_bits",
+   "fn_lines": 31,
+   "complexity": 6,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/convert.rs",
+   "name": "converts_two_small_f32_gguf_tensors_and_rejects_duplicate_output",
+   "fn_lines": 68,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/overlay.rs",
+   "name": "selected_overlay_reconstructs_source_and_cleans_staging",
+   "fn_lines": 94,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/overlay.rs",
+   "name": "streamed_preparation_keeps_unsplittable_tensors_exact",
+   "fn_lines": 50,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/ple_partition.rs",
+   "name": "ple_partition_policy_is_versioned_and_verified",
+   "fn_lines": 116,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/sharded.rs",
+   "name": "prepares_and_verifies_manifest_pinned_sharded_preview",
+   "fn_lines": 137,
+   "complexity": 5,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/sharded.rs",
+   "name": "streamed_sharded_archive_roundtrips_partitioned_tensor_records",
+   "fn_lines": 76,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/source_kinds.rs",
+   "name": "prepares_and_verifies_mixed_preview_with_each_source_kind",
+   "fn_lines": 61,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/prepare_preview/tests/source_kinds.rs",
+   "name": "prepares_iq3_preview_with_virtual_f32_source_and_provenance",
+   "fn_lines": 85,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/control_tokens.rs",
+   "name": "control_token_text_in_tool_traffic_and_tool_descriptions_is_ordinary_text",
+   "fn_lines": 31,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/control_tokens.rs",
+   "name": "the_token_count_and_the_generation_prompt_use_the_same_encoding",
+   "fn_lines": 39,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/control_tokens.rs",
+   "name": "tool_conversation",
+   "fn_lines": 14,
+   "complexity": 1,
+   "nesting": 5,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/custom_tools.rs",
+   "name": "console_envelope_namespaced_calls_preserve_identity_and_replay",
+   "fn_lines": 54,
+   "complexity": 4,
+   "nesting": 6,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/custom_tools.rs",
+   "name": "custom_live_stream_emits_plain_input_before_done_and_preserves_terminal",
+   "fn_lines": 72,
+   "complexity": 7,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/custom_tools.rs",
+   "name": "custom_text_tools_preserve_input_events_namespaces_and_replay",
+   "fn_lines": 51,
+   "complexity": 3,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/custom_tools.rs",
+   "name": "custom_tools_fail_closed_on_grammar_bad_envelopes_and_mixed_output_kinds",
+   "fn_lines": 34,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/fixtures.rs",
+   "name": "test_tokenizer",
+   "fn_lines": 47,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/history.rs",
+   "name": "durable_history_roundtrip_delete_eviction_and_faults",
+   "fn_lines": 88,
+   "complexity": 3,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/input_items.rs",
+   "name": "input_items_paginate_without_mutating_prompt_history",
+   "fn_lines": 65,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/live_endpoint.rs",
+   "name": "nonstreaming_tool_call_keeps_typed_arguments",
+   "fn_lines": 51,
+   "complexity": 1,
+   "nesting": 5,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/live_endpoint.rs",
+   "name": "nullable_tool_arguments_agree_across_json_and_live_sse",
+   "fn_lines": 137,
+   "complexity": 20,
+   "nesting": 9,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/live_endpoint.rs",
+   "name": "streaming_endpoint_sends_text_before_done_and_finishes_in_order",
+   "fn_lines": 83,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/live_tools.rs",
+   "name": "live_tool_stream_emits_validated_call_before_done",
+   "fn_lines": 73,
+   "complexity": 6,
+   "nesting": 5,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/live_tools.rs",
+   "name": "live_tool_stream_rejects_schema_violation_before_call_events",
+   "fn_lines": 52,
+   "complexity": 3,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/live_tools.rs",
+   "name": "unfinished_live_tool_call_fails_without_publishing_arguments",
+   "fn_lines": 38,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/reasoning.rs",
+   "name": "a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the_call",
+   "fn_lines": 62,
+   "complexity": 3,
+   "nesting": 5,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/reasoning_live.rs",
+   "name": "live_reasoning_routes_separate_content_usage_tools_and_structured_output",
+   "fn_lines": 161,
+   "complexity": 19,
+   "nesting": 7,
+   "width": 3,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/reasoning_live.rs",
+   "name": "reasoning_replay_preserves_tool_context_and_rejects_opaque_substitution",
+   "fn_lines": 42,
+   "complexity": 1,
+   "nesting": 3,
+   "width": 3,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/reasoning_live.rs",
+   "name": "reasoning_stream_publishes_thought_before_done_and_keeps_final_separate",
+   "fn_lines": 51,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/sampling.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/sampling.rs",
+   "name": "captured_generate",
+   "fn_lines": 66,
+   "complexity": 6,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/sampling.rs",
+   "name": "reasoning_budget_reaches_the_worker_only_when_thinking_is_on",
+   "fn_lines": 47,
+   "complexity": 2,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/sampling.rs",
+   "name": "server_defaults_fill_what_the_request_leaves_out",
+   "fn_lines": 43,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/stateless_replay.rs",
+   "name": "endpoint_accepts_stateless_function_result_replay",
+   "fn_lines": 54,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/stateless_replay.rs",
+   "name": "replay_preserves_text_and_tool_arguments_and_terminates",
+   "fn_lines": 42,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/stateless_replay.rs",
+   "name": "stored_response_id_replays_function_and_custom_calls_into_next_prompt",
+   "fn_lines": 97,
+   "complexity": 11,
+   "nesting": 7,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/stream_termination.rs",
+   "name": "disconnected_sse_cancels_idle_text_and_tool_sources",
+   "fn_lines": 34,
+   "complexity": 8,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/stream_termination.rs",
+   "name": "token_budget_terminates_live_stream_as_incomplete",
+   "fn_lines": 35,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/structured_output.rs",
+   "name": "invalid_structured_schema_is_rejected_before_worker_admission",
+   "fn_lines": 9,
+   "complexity": 2,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/structured_output.rs",
+   "name": "structured_live_routes_validate_text_and_preserve_tools_and_length",
+   "fn_lines": 121,
+   "complexity": 13,
+   "nesting": 8,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/structured_output.rs",
+   "name": "structured_stream_waits_for_done_before_publishing_json",
+   "fn_lines": 46,
+   "complexity": 4,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/text_preview.rs",
+   "name": "text_preview_encodes_prompt_and_returns_live_worker_tokens",
+   "fn_lines": 75,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/tool_policy.rs",
+   "name": "allowed_tools_preserves_catalog_and_history_but_gates_new_calls",
+   "fn_lines": 49,
+   "complexity": 3,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/tool_policy.rs",
+   "name": "tool_policies_preserve_prompt_history_and_reject_excess_calls",
+   "fn_lines": 109,
+   "complexity": 3,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/tool_replay.rs",
+   "name": "<file>",
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/tool_replay.rs",
+   "name": "console_late_approval_instructions_retain_authority_and_content",
+   "fn_lines": 39,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/tool_replay.rs",
+   "name": "console_tool_catalog_rejects_collisions_and_unknown_features",
+   "fn_lines": 18,
+   "complexity": 2,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/tool_replay.rs",
+   "name": "replayed_call_arguments_keep_the_order_the_client_wrote",
+   "fn_lines": 12,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/validation.rs",
+   "name": "codex_hints_are_accepted_when_harmless_and_refused_when_they_promise_something",
+   "fn_lines": 48,
+   "complexity": 3,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/validation.rs",
+   "name": "malformed_tool_calls_never_produce_a_completed_trace",
+   "fn_lines": 28,
+   "complexity": 1,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/src/responses/tests/validation.rs",
+   "name": "structured_output_rejects_invalid_json_and_external_refs",
+   "fn_lines": 28,
+   "complexity": 1,
+   "nesting": 6,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/codex.rs",
+   "name": "a_codex_shaped_request_streams_reasoning_and_a_tool_call_and_replays_statelessly",
+   "fn_lines": 96,
+   "complexity": 1,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/codex.rs",
+   "name": "a_known_prompt_text_is_sent_only_when_the_ids_decode_to_it",
+   "fn_lines": 75,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/codex.rs",
+   "name": "codex_tool_choice_and_parallel_calls_are_enforced_on_the_generated_calls",
+   "fn_lines": 77,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/codex.rs",
+   "name": "shell_tool",
+   "fn_lines": 6,
+   "complexity": 1,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/engine_failures.rs",
+   "name": "a_client_disconnect_cancels_the_engine_and_frees_it_for_the_next_request",
+   "fn_lines": 40,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/engine_failures.rs",
+   "name": "an_engine_failure_terminal_ends_the_stream_with_response_failed",
+   "fn_lines": 37,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/harness.rs",
+   "name": "Stack::start_full",
+   "fn_lines": 77,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/harness.rs",
+   "name": "merging_tokenizer",
+   "fn_lines": 52,
+   "complexity": 5,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/monitor.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/monitor.rs",
+   "name": "engine_telemetry",
+   "fn_lines": 15,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 3,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/monitor.rs",
+   "name": "metrics_carry_the_python_monitor_members_and_a_prometheus_view",
+   "fn_lines": 107,
+   "complexity": 5,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/monitor.rs",
+   "name": "the_request_monitor_is_off_by_default_and_keeps_nothing",
+   "fn_lines": 17,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/monitor.rs",
+   "name": "the_request_monitor_records_prompts_answers_and_usage_in_the_three_dialects",
+   "fn_lines": 121,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/prompt_limits.rs",
+   "name": "<file>",
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/prompt_limits.rs",
+   "name": "the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_excess",
+   "fn_lines": 31,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/runtime_status.rs",
+   "name": "chat_completions_stream_and_json_over_the_same_worker",
+   "fn_lines": 63,
+   "complexity": 1,
+   "nesting": 6,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/text_answers.rs",
+   "name": "a_stop_literal_ends_the_text_cancels_the_engine_and_never_reaches_the_client",
+   "fn_lines": 40,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/text_answers.rs",
+   "name": "length_finish_is_incomplete_and_tool_calls_reason_is_a_stop",
+   "fn_lines": 47,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/text_answers.rs",
+   "name": "non_streaming_text_carries_the_rendered_prompt_and_engine_usage",
+   "fn_lines": 42,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/text_formats.rs",
+   "name": "a_prompt_that_is_not_the_canonical_encoding_is_refused",
+   "fn_lines": 60,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/text_formats.rs",
+   "name": "text_format_json_schema_accepts_valid_and_fails_invalid_output",
+   "fn_lines": 47,
+   "complexity": 4,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/text_formats.rs",
+   "name": "text_the_contract_cannot_carry_is_refused_not_dropped",
+   "fn_lines": 38,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/tool_calls.rs",
+   "name": "a_custom_tool_call_is_returned_as_custom_tool_call_input",
+   "fn_lines": 37,
+   "complexity": 3,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/tool_calls.rs",
+   "name": "an_invalid_tool_call_never_becomes_a_successful_function_call",
+   "fn_lines": 25,
+   "complexity": 1,
+   "nesting": 3,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/backend_worker_http/tool_calls.rs",
+   "name": "function_tool_episode_fixture_round_trips_in_json_and_sse",
+   "fn_lines": 72,
+   "complexity": 7,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/mcp_hub/http_and_config.rs",
+   "name": "config_accepts_both_spellings_and_checks_every_entry",
+   "fn_lines": 35,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/mcp_hub/http_and_config.rs",
+   "name": "get_mcp_reports_the_hub_or_an_empty_list",
+   "fn_lines": 38,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/mcp_hub/http_and_config.rs",
+   "name": "streamable_http_servers_answer_as_json_or_as_an_event_stream",
+   "fn_lines": 66,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/mcp_hub/stdio_servers.rs",
+   "name": "a_server_that_dies_mid_call_is_started_again_by_the_next_call",
+   "fn_lines": 31,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/mcp_hub/stdio_servers.rs",
+   "name": "stdio_servers_list_call_and_fail_like_the_python_hub",
+   "fn_lines": 176,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/memory_gate_http/gate.rs",
+   "name": "a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still_serves",
+   "fn_lines": 103,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/memory_gate_http/gate.rs",
+   "name": "an_engine_side_refusal_is_the_same_503_with_the_engines_retry_after",
+   "fn_lines": 17,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/memory_gate_http/harness.rs",
+   "name": "Stack::start",
+   "fn_lines": 78,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/memory_gate_http/harness.rs",
+   "name": "report",
+   "fn_lines": 8,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/memory_gate_http/main.rs",
+   "name": "<file>",
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/memory_gate_http/soak.rs",
+   "name": "soak_mixed_requests_with_pressure_flips_keep_threads_descriptors_and_memory_flat",
+   "fn_lines": 117,
+   "complexity": 19,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/tool_corpus/corpus.rs",
+   "name": "specimens",
+   "fn_lines": 32,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/tool_corpus/main.rs",
+   "name": "<file>",
+   "width": 5,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/tool_corpus/quoted_values.rs",
+   "name": "call_text",
+   "fn_lines": 5,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/tool_corpus/quoted_values.rs",
+   "name": "quoted_value_failures",
+   "fn_lines": 48,
+   "complexity": 13,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/vision_http/delivery.rs",
+   "name": "chat_messages_and_responses_pictures_reach_the_engine_as_geni",
+   "fn_lines": 125,
+   "complexity": 4,
+   "nesting": 4,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/vision_http/encoder.rs",
+   "name": "pictures_need_the_encoder_and_a_readable_image",
+   "fn_lines": 64,
+   "complexity": 3,
+   "nesting": 5,
+   "width": 6,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/vision_http/encoder.rs",
+   "name": "token_counters_do_not_start_the_encoder_and_count_one_pad_per_picture",
+   "fn_lines": 29,
+   "complexity": 1,
+   "nesting": 5,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/vision_http/encoder.rs",
+   "name": "unload_stops_the_encoder_and_the_next_request_starts_it_before_the_engine",
+   "fn_lines": 26,
+   "complexity": 1,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/vision_http/harness.rs",
+   "name": "Harness::start",
+   "fn_lines": 70,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "control-plane/tests/vision_http/rendering.rs",
+   "name": "pictures_render_and_order_like_the_python_handlers",
+   "fn_lines": 38,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/evaluation_output.rs",
+   "name": "operator_public_evaluation_output",
+   "fn_lines": 42,
+   "complexity": 8,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/execution.rs",
+   "name": "operator_optimized_execution",
+   "fn_lines": 50,
+   "complexity": 16,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/execution.rs",
+   "name": "optimized_operator_tests::optimized_profile_is_closed_at_tuple_boundaries_and_does_not_select_old_sources",
+   "fn_lines": 56,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/execution.rs",
+   "name": "queued_owner_operator_tests::queued_owner_selection_requires_profile_and_refuses_conflicts_without_scanning_operands",
+   "fn_lines": 51,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/main.rs",
+   "name": "main",
+   "fn_lines": 213,
+   "complexity": 87,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/original_serve.rs",
+   "name": "operator_original_serve",
+   "fn_lines": 156,
+   "complexity": 66,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/original_serve.rs",
+   "name": "original_serve_operator_tests::expert_source_is_resident_by_default_and_mapped_on_request",
+   "fn_lines": 42,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/original_serve.rs",
+   "name": "original_serve_operator_tests::the_four_options_are_consumed_and_everything_else_passes_through_unchanged",
+   "fn_lines": 57,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/retained_scratch.rs",
+   "name": "retained_scratch_operator_tests::retained_scratch_selection_preserves_opaque_values_and_refuses_mixed_modes",
+   "fn_lines": 40,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/sources.rs",
+   "name": "inherited_source_tests::inherited_kar_pair_is_bounded_exclusive_and_keeps_mtp_independent",
+   "fn_lines": 57,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/sources.rs",
+   "name": "inherited_source_tests::read_only_file_form_is_exclusive_with_the_fd_and_the_staged_forms",
+   "fn_lines": 34,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/sources.rs",
+   "name": "operator_sources",
+   "fn_lines": 24,
+   "complexity": 11,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/sources.rs",
+   "name": "operator_sources_with_inherited",
+   "fn_lines": 50,
+   "complexity": 18,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/bin/leleka-inference/streamed_spill.rs",
+   "name": "streamed_spill_operator_tests::streamed_selection_refuses_conflicts_and_does_not_scan_source_values",
+   "fn_lines": 38,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/generate_rpc.rs",
+   "name": "RuntimeServer::handle_generate",
+   "fn_lines": 124,
+   "complexity": 22,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/model_rpc.rs",
+   "name": "RuntimeServer::handle_load",
+   "fn_lines": 84,
+   "complexity": 16,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/model_rpc.rs",
+   "name": "RuntimeServer::handle_reconfigure",
+   "fn_lines": 54,
+   "complexity": 17,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/model_rpc.rs",
+   "name": "RuntimeServer::handle_unload",
+   "fn_lines": 63,
+   "complexity": 13,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/session_rpc.rs",
+   "name": "RuntimeServer::handle_cancel",
+   "fn_lines": 29,
+   "complexity": 11,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/session_rpc.rs",
+   "name": "RuntimeServer::handle_watch",
+   "fn_lines": 38,
+   "complexity": 10,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/tests/auth_and_capacity.rs",
+   "name": "runtime_rpc_auth_epoch_bounds_and_operation_capacity",
+   "fn_lines": 139,
+   "complexity": 5,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/tests/fixtures.rs",
+   "name": "Backend for Mock::start_generation",
+   "fn_lines": 35,
+   "complexity": 5,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/tests/fixtures.rs",
+   "name": "fixture",
+   "fn_lines": 34,
+   "complexity": 1,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/tests/lifecycle.rs",
+   "name": "lifecycle_guard_ends_only_its_own_unresolved_operation",
+   "fn_lines": 66,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/tests/lifecycle.rs",
+   "name": "runtime_rpc_accepted_identity_stays_fenced_while_a_full_ledger_rolls_over",
+   "fn_lines": 42,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/tests/lifecycle.rs",
+   "name": "runtime_rpc_disconnect_cancels_and_missing_terminal_closes_admission",
+   "fn_lines": 58,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/src/runtime_rpc/tests/load_dedup.rs",
+   "name": "runtime_rpc_load_dedup_preserves_mode_and_generation_order",
+   "fn_lines": 97,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/api_over_runtime/engine_loss.rs",
+   "name": "a_client_disconnect_cancels_through_grpc_and_the_next_request_is_served",
+   "fn_lines": 42,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/api_over_runtime/harness.rs",
+   "name": "Stack::start",
+   "fn_lines": 66,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/api_over_runtime/harness.rs",
+   "name": "tokenizer",
+   "fn_lines": 41,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/api_over_runtime/scale_and_prefix.rs",
+   "name": "the_engines_prefix_summary_reaches_v1_status_and_answers_prefix_match",
+   "fn_lines": 70,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/api_over_runtime/streaming.rs",
+   "name": "length_tool_call_and_stop_marker_over_real_grpc",
+   "fn_lines": 68,
+   "complexity": 1,
+   "nesting": 5,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/api_over_runtime/streaming.rs",
+   "name": "responses_over_real_grpc_stream_and_complete_with_the_engines_usage",
+   "fn_lines": 43,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/gateway/failures.rs",
+   "name": "auth_capabilities_and_queue_saturation_fail_explicitly",
+   "fn_lines": 62,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/gateway/failures.rs",
+   "name": "client_disconnect_quarantines_worker_until_verified_recovery",
+   "fn_lines": 43,
+   "complexity": 3,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/gateway/failures.rs",
+   "name": "interrupted_upstream_is_quarantined_without_stalling_other_nodes",
+   "fn_lines": 41,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/gateway/harness.rs",
+   "name": "config",
+   "fn_lines": 37,
+   "complexity": 1,
+   "nesting": 0,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/gateway/routing.rs",
+   "name": "fragmented_sse_tool_arguments_are_byte_identical",
+   "fn_lines": 34,
+   "complexity": 1,
+   "nesting": 3,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/gateway/routing.rs",
+   "name": "three_http_requests_overlap_fourth_queues_and_affinity_is_preserved",
+   "fn_lines": 83,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/managed_worker/lifecycle.rs",
+   "name": "grpc_owned_start_stop_and_exact_response",
+   "fn_lines": 120,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/managed_worker/main.rs",
+   "name": "fixture",
+   "fn_lines": 56,
+   "complexity": 3,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/managed_worker/stop_and_cli.rs",
+   "name": "cli_profile_start_status_stop_and_node_drop_cleanup",
+   "fn_lines": 118,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/managed_worker/stop_and_cli.rs",
+   "name": "stop_timeout_does_not_kill_active_request",
+   "fn_lines": 62,
+   "complexity": 5,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_retry_sdet/harness.rs",
+   "name": "Backend for Synthetic::start_generation",
+   "fn_lines": 66,
+   "complexity": 10,
+   "nesting": 4,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_retry_sdet/harness.rs",
+   "name": "Fixture::load",
+   "fn_lines": 38,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_retry_sdet/harness.rs",
+   "name": "Fixture::new",
+   "fn_lines": 47,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_retry_sdet/harness.rs",
+   "name": "Fixture::response",
+   "fn_lines": 5,
+   "complexity": 1,
+   "nesting": 5,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_retry_sdet/retry.rs",
+   "name": "completed_invalid_then_valid_uses_two_fresh_ids_one_public_response",
+   "fn_lines": 63,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/calls_and_history.rs",
+   "name": "exact_call_result_ids_type_and_order_gate_continuation",
+   "fn_lines": 21,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/calls_and_history.rs",
+   "name": "namespaced_custom_regex_restores_exact_identity_and_input",
+   "fn_lines": 43,
+   "complexity": 2,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/declarations.rs",
+   "name": "declarations_are_bounded_unique_and_closed_before_render",
+   "fn_lines": 35,
+   "complexity": 3,
+   "nesting": 2,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/declarations.rs",
+   "name": "no_tool_prompt_retains_literal_template_bytes",
+   "fn_lines": 11,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/declarations.rs",
+   "name": "schema_local_refs_work_and_all_external_reference_forms_refuse",
+   "fn_lines": 34,
+   "complexity": 3,
+   "nesting": 6,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/declarations.rs",
+   "name": "schema_required_additional_and_nullable_values_are_independent",
+   "fn_lines": 44,
+   "complexity": 3,
+   "nesting": 4,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/publisher.rs",
+   "name": "published_standard_output_replays_exact_call_identity_with_result",
+   "fn_lines": 27,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/publisher.rs",
+   "name": "publisher_indices_sequence_ids_and_deltas_have_one_terminal",
+   "fn_lines": 71,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/native_tools_sdet/publisher.rs",
+   "name": "publisher_invalid_late_item_reason_usage_and_bounds_are_atomic",
+   "fn_lines": 67,
+   "complexity": 4,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/dispatch_faults.rs",
+   "name": "accepted_faults_missing_terminal_and_tool_reason_fail_without_retry",
+   "fn_lines": 33,
+   "complexity": 4,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/dispatch_faults.rs",
+   "name": "lost_acknowledgement_withdraws_readiness_without_replay",
+   "fn_lines": 33,
+   "complexity": 5,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/harness.rs",
+   "name": "Backend for LiteralBackend::start_generation",
+   "fn_lines": 57,
+   "complexity": 11,
+   "nesting": 3,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/harness.rs",
+   "name": "Fixture::native",
+   "fn_lines": 7,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/harness.rs",
+   "name": "Fixture::new",
+   "fn_lines": 56,
+   "complexity": 2,
+   "nesting": 2,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/harness.rs",
+   "name": "Fixture::response",
+   "fn_lines": 3,
+   "complexity": 1,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/lifecycle.rs",
+   "name": "completed_unload_duplicate_returns_retained_outcome_without_reexecution",
+   "fn_lines": 20,
+   "complexity": 2,
+   "nesting": 1,
+   "width": 1,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/text_flow.rs",
+   "name": "actual_http2_text_maps_single_ordered_sse_terminal",
+   "fn_lines": 35,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 0,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "desktop-core/tests/runtime_gateway_sdet/text_flow.rs",
+   "name": "catalog_auth_explicit_load_refusal_preserves_other_members",
+   "fn_lines": 35,
+   "complexity": 3,
+   "nesting": 1,
+   "width": 2,
+   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
+   "owner": "STRA-338"
+  }
+ ]
 }

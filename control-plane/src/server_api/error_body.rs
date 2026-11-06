@@ -209,22 +209,24 @@ pub async fn props(State(state): State<AppState>, request: Request) -> Response 
             error_body(None, "the engine is not running"),
         );
     }
+    reply(StatusCode::OK, props_document(&state, &worker))
+}
+
+/// The llama.cpp-style `/props` document for a loaded or unloaded engine.
+fn props_document(state: &AppState, worker: &WorkerStatus) -> Value {
     let merged = state.services.settings.merged();
     let shared = state.services.settings.shared();
-    reply(
-        StatusCode::OK,
-        json!({
-            "default_generation_settings": {
-                "n_ctx": context_of(&worker),
-                "params": merged.props_params(&shared),
-            },
-            "total_slots": 1,
-            "model_alias": state.model.name,
-            "chat_template": state.model.chat_template.as_deref().unwrap_or(DEFAULT_CHAT_TEMPLATE),
-            "modalities": {"vision": state.model.vision.is_some()},
-            "models_autoload": state.engine.control.is_some(),
-            "is_sleeping": !is_loaded(&worker),
-            "build_info": format!("Strata Next {}", env!("CARGO_PKG_VERSION")),
-        }),
-    )
+    json!({
+        "default_generation_settings": {
+            "n_ctx": context_of(worker),
+            "params": merged.props_params(&shared),
+        },
+        "total_slots": 1,
+        "model_alias": state.model.name,
+        "chat_template": state.model.chat_template.as_deref().unwrap_or(DEFAULT_CHAT_TEMPLATE),
+        "modalities": {"vision": state.model.vision.is_some()},
+        "models_autoload": state.engine.control.is_some(),
+        "is_sleeping": !is_loaded(worker),
+        "build_info": format!("Strata Next {}", env!("CARGO_PKG_VERSION")),
+    })
 }

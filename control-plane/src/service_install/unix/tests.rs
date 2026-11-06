@@ -2,16 +2,21 @@
 
 use super::*;
 use std::os::unix::fs::{PermissionsExt, symlink};
-#[test]
-fn atomic_reuse_and_conflicts_preserve_bytes() {
-    let root = std::env::temp_dir().join(format!(
-        "strata-unit-test-{}-{}",
+/// A directory name under the temp dir that no other test or process uses.
+fn unique_test_root(prefix: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "{prefix}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos()
-    ));
+    ))
+}
+
+#[test]
+fn atomic_reuse_and_conflicts_preserve_bytes() {
+    let root = unique_test_root("strata-unit-test");
     let name = "strata-next-test.service";
     assert!(publish(&root, name, b"one").unwrap());
     let path = root.join(name);
@@ -64,14 +69,7 @@ fn manager_status_is_limited_and_strict() {
 
 #[test]
 fn activation_link_conflicts_are_preserved() {
-    let root = std::env::temp_dir().join(format!(
-        "strata-activation-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let root = unique_test_root("strata-activation");
     let name = "strata-next-activation.service";
     publish(&root, name, b"owned unit").unwrap();
     let path = root.join(name);

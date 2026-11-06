@@ -126,6 +126,37 @@ impl Pool {
         }))))
     }
 
+    /// Queue a request for one of the `eligible` workers and return its lease (worker not yet assigned).
+    fn enqueue(
+        &self,
+        eligible: Vec<usize>,
+        deadline: Instant,
+        tx: oneshot::Sender<Result<usize, AdmissionError>>,
+    ) -> Result<Lease, AdmissionError> {
+        let mut s = self.0.lock().unwrap();
+        if eligible.is_empty() || eligible.iter().any(|i| *i >= s.workers.len()) {
+            return Err(AdmissionError::Invalid);
+        }
+        s.dispatch();
+        if s.pending.len() >= s.queue_limit {
+            return Err(AdmissionError::Full);
+        }
+        let id = s.next_id.checked_add(1).ok_or(AdmissionError::Closed)?;
+        s.next_id = id;
+        s.pending.push_back(Pending {
+            id,
+            eligible,
+            deadline,
+            tx,
+        });
+        s.dispatch();
+        Ok(Lease {
+            pool: self.clone(),
+            id,
+            worker: 0,
+        })
+    }
+
     pub async fn acquire(
         &self,
         eligible: Vec<usize>,
@@ -135,30 +166,7 @@ impl Pool {
             .checked_add(wait)
             .ok_or(AdmissionError::Invalid)?;
         let (tx, rx) = oneshot::channel();
-        let mut lease = {
-            let mut s = self.0.lock().unwrap();
-            if eligible.is_empty() || eligible.iter().any(|i| *i >= s.workers.len()) {
-                return Err(AdmissionError::Invalid);
-            }
-            s.dispatch();
-            if s.pending.len() >= s.queue_limit {
-                return Err(AdmissionError::Full);
-            }
-            let id = s.next_id.checked_add(1).ok_or(AdmissionError::Closed)?;
-            s.next_id = id;
-            s.pending.push_back(Pending {
-                id,
-                eligible,
-                deadline,
-                tx,
-            });
-            s.dispatch();
-            Lease {
-                pool: self.clone(),
-                id,
-                worker: 0,
-            }
-        };
+        let mut lease = self.enqueue(eligible, deadline, tx)?;
         // The guard exists before the first await, including the dispatch/cancel race.
         let worker = tokio::time::timeout_at(deadline, rx)
             .await

@@ -9,21 +9,27 @@ impl Drop for Vision {
     }
 }
 
-pub(super) async fn fetch(url: &str) -> Result<Vec<u8>, VisionError> {
-    let fail = |e: &dyn std::fmt::Display| {
-        VisionError::Invalid(format!("the image could not be fetched ({e})"))
-    };
+fn fail(e: &dyn std::fmt::Display) -> VisionError {
+    VisionError::Invalid(format!("the image could not be fetched ({e})"))
+}
+
+/// An HTTPS client that trusts exactly the bundled web roots.
+fn fetch_client() -> Result<reqwest::Client, VisionError> {
     let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
         .iter()
         .map(|der| reqwest::Certificate::from_der(der.as_ref()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| fail(&e))?;
-    let client = reqwest::Client::builder()
+    reqwest::Client::builder()
         .tls_certs_only(roots)
         .timeout(FETCH_TIMEOUT)
         .user_agent("strata")
         .build()
-        .map_err(|e| fail(&e))?;
+        .map_err(|e| fail(&e))
+}
+
+pub(super) async fn fetch(url: &str) -> Result<Vec<u8>, VisionError> {
+    let client = fetch_client()?;
     let mut response = client
         .get(url)
         .send()

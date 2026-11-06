@@ -172,6 +172,27 @@ pub fn decode_tensor_range(
     decode_tensor_inner(path, name, level, start, Some(count))
 }
 
+/// The row length of a record that the CUDA row gather can read: compressed, divisible by 32, at most a million.
+fn gather_row_length(record: &TensorSource) -> Result<usize, String> {
+    let row_len = usize::try_from(
+        *record
+            .dimensions
+            .first()
+            .ok_or("KAR tensor has no dimensions")?,
+    )
+    .map_err(|_| "KAR row length is too large")?;
+    if record.storage_class != 0
+        || row_len == 0
+        || !row_len.is_multiple_of(32)
+        || row_len > 1_000_000
+    {
+        return Err("CUDA row gather requires a compressed record with a row length divisible by 32 \
+            and at most one million values"
+            .into());
+    }
+    Ok(row_len)
+}
+
 /// CPU parity oracle for one CUDA row-gather request. The entire archive is
 /// verified before the bounded row is decoded.
 pub fn decode_tensor_row(
@@ -185,20 +206,7 @@ pub fn decode_tensor_row(
         .iter()
         .find(|record| record.name == name)
         .ok_or_else(|| format!("KAR tensor not found: {name}"))?;
-    let row_len = usize::try_from(
-        *record
-            .dimensions
-            .first()
-            .ok_or("KAR tensor has no dimensions")?,
-    )
-    .map_err(|_| "KAR row length is too large")?;
-    if record.storage_class != 0
-        || row_len == 0
-        || !row_len.is_multiple_of(32)
-        || row_len > 1_000_000
-    {
-        return Err("CUDA row gather requires a compressed record with a row length divisible by 32 and at most one million values".into());
-    }
+    let row_len = gather_row_length(record)?;
     let start = (row_id as usize)
         .checked_mul(row_len)
         .ok_or("KAR row offset overflow")?;

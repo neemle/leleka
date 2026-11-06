@@ -48,35 +48,37 @@ impl Profile {
     }
     pub fn gateway(&self, token: String) -> Result<Gateway, String> {
         self.validate()?;
-        let gateway = Gateway::with_token(
-            gateway::Config {
-                schema_version: 1,
-                listen: SocketAddr::new(IpAddr::from([127, 0, 0, 1]), 0),
-                token_env: "UNUSED".into(),
-                queue_limit: 16,
-                queue_timeout_ms: 1000,
-                request_timeout_ms: 3600000,
-                groups: vec![gateway::Group {
-                    id: self.id.clone(),
-                    slots: 1,
-                    available_bytes: 1,
-                }],
-                deployments: vec![gateway::Deployment {
-                    id: self.id.clone(),
-                    model: self.model.clone(),
-                    endpoint: format!("http://{}", self.endpoint),
-                    token_env: None,
-                    group: self.id.clone(),
-                    slots: 1,
-                    request_bytes: 1,
-                    capabilities: self.capabilities.clone(),
-                }],
-                aliases: BTreeMap::new(),
-            },
-            token,
-        )?;
+        let gateway = Gateway::with_token(self.gateway_config(), token)?;
         gateway.set_managed_ready(false);
         Ok(gateway)
+    }
+
+    /// The one-group, one-deployment gateway configuration of this worker profile.
+    fn gateway_config(&self) -> gateway::Config {
+        gateway::Config {
+            schema_version: 1,
+            listen: SocketAddr::new(IpAddr::from([127, 0, 0, 1]), 0),
+            token_env: "UNUSED".into(),
+            queue_limit: 16,
+            queue_timeout_ms: 1000,
+            request_timeout_ms: 3600000,
+            groups: vec![gateway::Group {
+                id: self.id.clone(),
+                slots: 1,
+                available_bytes: 1,
+            }],
+            deployments: vec![gateway::Deployment {
+                id: self.id.clone(),
+                model: self.model.clone(),
+                endpoint: format!("http://{}", self.endpoint),
+                token_env: None,
+                group: self.id.clone(),
+                slots: 1,
+                request_bytes: 1,
+                capabilities: self.capabilities.clone(),
+            }],
+            aliases: BTreeMap::new(),
+        }
     }
 }
 impl Drop for Owner {
@@ -84,6 +86,31 @@ impl Drop for Owner {
         self.task.abort();
     }
 }
+/// The journal at `path` and the entries it holds; without a path there is no journal and no entry.
+fn open_journal(
+    path: Option<&std::path::Path>,
+    profile: &Profile,
+) -> Result<(Option<Journal>, Entries), String> {
+    match path {
+        Some(path) => {
+            let (journal, entries) = Journal::open(path, profile)?;
+            Ok((Some(journal), entries))
+        }
+        None => Ok((None, Entries::new())),
+    }
+}
+
+/// The state of a worker that has not been started.
+fn stopped_state(profile: &Profile) -> WorkerState {
+    WorkerState {
+        profile_id: profile.id.clone(),
+        model: profile.model.clone(),
+        phase: "stopped".into(),
+        pid: 0,
+        reason: String::new(),
+    }
+}
+
 impl Manager {
     pub fn new(profile: Profile, gateway: Gateway) -> Result<Self, String> {
         Self::with_journal(profile, gateway, None)
@@ -95,20 +122,9 @@ impl Manager {
     ) -> Result<Self, String> {
         profile.validate()?;
         gateway.set_managed_ready(false);
-        let (journal, entries) = if let Some(path) = path {
-            let (j, e) = Journal::open(path, &profile)?;
-            (Some(j), e)
-        } else {
-            (None, Entries::new())
-        };
+        let (journal, entries) = open_journal(path, &profile)?;
         let blocked = entries.values().any(|(_, r)| r.status == "indeterminate");
-        let (state_tx, state) = watch::channel(WorkerState {
-            profile_id: profile.id.clone(),
-            model: profile.model.clone(),
-            phase: "stopped".into(),
-            pid: 0,
-            reason: String::new(),
-        });
+        let (state_tx, state) = watch::channel(stopped_state(&profile));
         let records = Arc::new(Mutex::new(History {
             entries,
             journal,

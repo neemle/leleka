@@ -14,8 +14,8 @@ fn timing() -> Timing {
         retry_max: Duration::from_millis(100),
     }
 }
-async fn launch(address: SocketAddr) -> (Child, SocketAddr) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_strata-desktop"))
+fn spawn_node(address: SocketAddr) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_strata-desktop"))
         .args([
             "node",
             "--listen",
@@ -28,7 +28,11 @@ async fn launch(address: SocketAddr) -> (Child, SocketAddr) {
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .unwrap();
+        .unwrap()
+}
+
+async fn launch(address: SocketAddr) -> (Child, SocketAddr) {
+    let mut child = spawn_node(address);
     let mut line = String::new();
     tokio::time::timeout(
         Duration::from_secs(3),

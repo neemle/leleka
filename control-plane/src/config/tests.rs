@@ -16,6 +16,12 @@ fn load(dir: &Path, value: serde_json::Value) -> Result<Config, String> {
     Config::load_with_path(Some(&path)).map_err(|e| e.to_string())
 }
 
+/// A GGUF string: its length as a little-endian u64, then its bytes.
+fn push_string(bytes: &mut Vec<u8>, text: &[u8]) {
+    bytes.extend_from_slice(&(text.len() as u64).to_le_bytes());
+    bytes.extend_from_slice(text);
+}
+
 fn control_vector_file(
     dir: &Path,
     name: &str,
@@ -27,15 +33,10 @@ fn control_vector_file(
     bytes.extend_from_slice(&3u32.to_le_bytes());
     bytes.extend_from_slice(&1u64.to_le_bytes());
     bytes.extend_from_slice(&1u64.to_le_bytes());
-    let key = b"general.architecture";
-    bytes.extend_from_slice(&(key.len() as u64).to_le_bytes());
-    bytes.extend_from_slice(key);
+    push_string(&mut bytes, b"general.architecture");
     bytes.extend_from_slice(&8u32.to_le_bytes());
-    bytes.extend_from_slice(&(architecture.len() as u64).to_le_bytes());
-    bytes.extend_from_slice(architecture.as_bytes());
-    let tensor = b"direction.1";
-    bytes.extend_from_slice(&(tensor.len() as u64).to_le_bytes());
-    bytes.extend_from_slice(tensor);
+    push_string(&mut bytes, architecture.as_bytes());
+    push_string(&mut bytes, b"direction.1");
     bytes.extend_from_slice(&1u32.to_le_bytes());
     bytes.extend_from_slice(&elements.to_le_bytes());
     bytes.extend_from_slice(&kind.to_le_bytes());

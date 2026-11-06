@@ -2,6 +2,16 @@
 
 use super::*;
 
+async fn assert_context_survives_unload(worker: &Supervised) {
+    let status = worker.status.read().await;
+    assert_eq!(status.max_context, None);
+    assert_eq!(
+        status.known_max_context,
+        Some(4096),
+        "the last context survives an unload"
+    );
+}
+
 #[tokio::test]
 async fn unload_stops_the_engine_and_the_next_command_loads_it_again() {
     use leleka_serving_policy::idle::Outcome;
@@ -13,15 +23,7 @@ async fn unload_stops_the_engine_and_the_next_command_loads_it_again() {
     assert_eq!(worker.status.read().await.known_max_context, Some(4096));
     assert_eq!(worker.unload(None).await, Outcome::Unloaded);
     wait_for(&worker.status, WorkerState::Unloaded).await;
-    {
-        let status = worker.status.read().await;
-        assert_eq!(status.max_context, None);
-        assert_eq!(
-            status.known_max_context,
-            Some(4096),
-            "the last context survives an unload"
-        );
-    }
+    assert_context_survives_unload(&worker).await;
     assert_eq!(
         lines_of(&dir.join("quits")),
         1,
