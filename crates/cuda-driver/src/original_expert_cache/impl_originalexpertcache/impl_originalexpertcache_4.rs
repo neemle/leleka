@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl OriginalExpertCache (4).
 
+use super::impl_originalexpertcache_2::span_layer;
 #[allow(unused_imports)]
 use super::*;
 
@@ -13,33 +14,37 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         spans: &[ResidentExpertBankSpan; 3],
     ) -> Result<()> {
         self.sync_queued()?;
+        self.check_verify(slot, bank, spans)?;
+        let count = spans.iter().try_fold(0usize, |n, s| n.checked_add(s.bytes().len()).ok_or(Error::InvalidSize))?;
+        let (handle, capacity) = self.slot_handle(slot)?;
+        let handle = handle.checked_subspan(capacity, 0, count)?;
+        let got = self.read_slot_back(handle, count)?;
+        self.compare_spans(slot, bank, spans, &got)
+    }
+    fn check_verify(
+        &self,
+        slot: usize,
+        bank: &MappedExpertBank<'ctx>,
+        spans: &[ResidentExpertBankSpan; 3],
+    ) -> Result<()> {
         if !bank.cache_context_matches(self.context) || !bank.eligible(spans) {
             return Err(Error::ContextMismatch);
         }
-        let layer = match spans[0].role() {
-            TensorRole::Layer { layer, .. } => usize::from(layer),
-            _ => return Err(Error::InvalidSize),
-        };
+        let layer = span_layer(spans)?;
         if self.owners.get(slot).copied().flatten() != Some((layer, spans[0].expert() as usize))
             || self.states.get(slot) != Some(&State::Filled)
         {
             return Err(Error::InvalidSize);
         }
-        let count = spans.iter().try_fold(0usize, |n, s| n.checked_add(s.bytes().len()).ok_or(Error::InvalidSize))?;
-        let (handle, capacity) = self.slot_handle(slot)?;
-        let handle = handle.checked_subspan(capacity, 0, count)?;
-        let mut got = Vec::new();
-        got.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
-        got.resize(count, 0);
-        let guard = self.context.enter()?;
-        let copy = self.context.driver.api.copy_to(handle, &mut got);
-        let sync = self.context.driver.api.synchronize();
-        if sync.is_err() {
-            self.poison();
-            std::mem::forget(got);
-            return combine(combine(copy, sync), guard.finish());
-        }
-        combine(combine(copy, sync), guard.finish())?;
+        Ok(())
+    }
+    fn compare_spans(
+        &mut self,
+        slot: usize,
+        bank: &MappedExpertBank<'ctx>,
+        spans: &[ResidentExpertBankSpan; 3],
+        got: &[u8],
+    ) -> Result<()> {
         let mut offset = 0;
         for span in spans {
             let source = bank.cache_source(span)?;
@@ -127,18 +132,30 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let drain = self.sync_queued();
         if drain.is_err() || self.context.is_poisoned() {
             self.poison();
-            std::mem::forget(std::mem::take(&mut self.pending));
-            std::mem::forget(std::mem::take(&mut self.swap_sources));
-            if let Some(buffer) = self.buffer.take() {
-                std::mem::forget(buffer);
-            }
-            if let Some(api) = self.api.take() {
-                std::mem::forget(api);
-            }
+            self.leak_all();
             return drain.and(Err(Error::ContextPoisoned));
         }
         self.failed = true;
         self.pending.clear();
+        // An outer error is a failed context entry, which skips the buffer release exactly as before.
+        let released = self.release_streams()?;
+        let released = combine(released, self.buffer.take().ok_or(Error::ContextPoisoned)?.release());
+        self.api.take();
+        released
+    }
+    /// An uncertain context never frees: every retained owner and the driver table are leaked.
+    fn leak_all(&mut self) {
+        std::mem::forget(std::mem::take(&mut self.pending));
+        std::mem::forget(std::mem::take(&mut self.swap_sources));
+        if let Some(buffer) = self.buffer.take() {
+            std::mem::forget(buffer);
+        }
+        if let Some(api) = self.api.take() {
+            std::mem::forget(api);
+        }
+    }
+    /// Destroys the adaptive and fill streams and the swap event; the outer error is a failed context entry.
+    fn release_streams(&mut self) -> Result<Result<()>> {
         let mut released = Ok(());
         if self.swap_event.is_some() || self.swap_stream.is_some() || self.fill_stream.is_some() {
             let guard = self.context.enter()?;
@@ -155,8 +172,6 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             }
             released = combine(released, guard.finish());
         }
-        let released = combine(released, self.buffer.take().ok_or(Error::ContextPoisoned)?.release());
-        self.api.take();
-        released
+        Ok(released)
     }
 }

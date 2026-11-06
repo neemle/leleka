@@ -182,32 +182,50 @@ impl OriginalExpertSlots {
         lend_percent: usize,
         mut needed: impl FnMut(usize) -> Result<usize>,
     ) -> Result<Option<(usize, usize)>> {
-        let fits = |k: usize, percent: bool| -> Result<bool> {
-            let keep = k.checked_add(128).ok_or(Error::InvalidSize)? <= self.slots;
-            let ratio = !percent
-                || k.checked_mul(100).ok_or(Error::InvalidSize)?
-                    <= lend_percent.checked_mul(self.slots).ok_or(Error::InvalidSize)?;
-            Ok(keep && ratio)
-        };
         if auto {
-            for capacity in [32768, 16384, 8192, 6144, 4096, 3072, 2048, 1024, 512, 256] {
-                if capacity > 8192 && (capacity > auto_max || capacity > context) {
-                    continue;
-                }
-                let k = self.lend_slots(needed(capacity)?)?;
-                if fits(k, true)? {
-                    return Ok(Some((capacity, k)));
-                }
-            }
+            self.choose_auto_loan(auto_max, context, lend_percent, &mut needed)
         } else {
-            let mut capacity = requested;
-            while capacity >= 256 {
-                let k = self.lend_slots(needed(capacity)?)?;
-                if fits(k, false)? {
-                    return Ok(Some((capacity, k)));
-                }
-                capacity /= 2;
+            self.choose_fixed_loan(requested, lend_percent, &mut needed)
+        }
+    }
+    fn loan_fits(&self, k: usize, percent: bool, lend_percent: usize) -> Result<bool> {
+        let keep = k.checked_add(128).ok_or(Error::InvalidSize)? <= self.slots;
+        let ratio = !percent
+            || k.checked_mul(100).ok_or(Error::InvalidSize)?
+                <= lend_percent.checked_mul(self.slots).ok_or(Error::InvalidSize)?;
+        Ok(keep && ratio)
+    }
+    fn choose_auto_loan(
+        &self,
+        auto_max: usize,
+        context: usize,
+        lend_percent: usize,
+        needed: &mut impl FnMut(usize) -> Result<usize>,
+    ) -> Result<Option<(usize, usize)>> {
+        for capacity in [32768, 16384, 8192, 6144, 4096, 3072, 2048, 1024, 512, 256] {
+            if capacity > 8192 && (capacity > auto_max || capacity > context) {
+                continue;
             }
+            let k = self.lend_slots(needed(capacity)?)?;
+            if self.loan_fits(k, true, lend_percent)? {
+                return Ok(Some((capacity, k)));
+            }
+        }
+        Ok(None)
+    }
+    fn choose_fixed_loan(
+        &self,
+        requested: usize,
+        lend_percent: usize,
+        needed: &mut impl FnMut(usize) -> Result<usize>,
+    ) -> Result<Option<(usize, usize)>> {
+        let mut capacity = requested;
+        while capacity >= 256 {
+            let k = self.lend_slots(needed(capacity)?)?;
+            if self.loan_fits(k, false, lend_percent)? {
+                return Ok(Some((capacity, k)));
+            }
+            capacity /= 2;
         }
         Ok(None)
     }

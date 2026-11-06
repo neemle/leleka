@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl OriginalExpertCache (2).
 
+use super::impl_originalexpertcache_2::{check_total, span_layer};
 #[allow(unused_imports)]
 use super::*;
 
@@ -161,68 +162,13 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         spans: [ResidentExpertBankSpan; 3],
         own_stream: bool,
     ) -> Result<()> {
-        self.ensure_live()?;
-        if self.file_source_digest.is_some() {
-            return Err(Error::InvalidSize);
-        }
-        if !bank.cache_context_matches(self.context) {
-            return Err(Error::ContextMismatch);
-        }
-        if !bank.eligible(&spans) {
-            return Err(Error::InvalidSize);
-        }
-        let layer = match spans[0].role() {
-            TensorRole::Layer { layer, .. } => usize::from(layer),
-            _ => return Err(Error::InvalidSize),
-        };
-        if self.owners.get(slot).copied().flatten() != Some((layer, spans[0].expert() as usize)) {
-            return Err(Error::InvalidSize);
-        }
-        if self.states.get(slot) == Some(&State::Queued) {
-            return Err(Error::InvalidSize);
-        }
-        let (handle, capacity) = self.slot_handle(slot)?;
-        let mut total = 0usize;
-        for span in &spans {
-            bank.cache_source(span)?;
-            total = total.checked_add(span.bytes().len()).ok_or(Error::InvalidSize)?;
-        }
-        if total > capacity {
-            return Err(Error::ShapeMismatch { expected: capacity, actual: total });
-        }
+        let (handle, capacity) = self.check_fill(slot, &bank, &spans)?;
         self.pending.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         let next_fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
         // Retain the real Arc/Rc-backed registered source BEFORE any enqueue.
         self.pending.push(RetainedFill::Mapped { bank, spans });
         let guard = self.context.enter()?;
-        let operation = (|| {
-            let RetainedFill::Mapped { bank, spans } = self.pending.last().ok_or(Error::ContextPoisoned)? else {
-                return Err(Error::InvalidSize);
-            };
-            let stream = if own_stream {
-                if self.fill_stream.is_none() {
-                    self.fill_stream = Some(self.api.as_ref().ok_or(Error::ContextPoisoned)?.create_stream()?);
-                }
-                self.fill_stream.ok_or(Error::ContextPoisoned)?
-            } else {
-                api::Stream(0)
-            };
-            let mut offset = 0usize;
-            for span in spans {
-                let source = bank.cache_source(span)?;
-                for (at, bytes) in bank.copy_pieces(source) {
-                    let destination = handle.checked_subspan(capacity, offset + at, bytes)?;
-                    self.attempted = true;
-                    self.api.as_ref().ok_or(Error::ContextPoisoned)?.copy(
-                        destination.qwen_address(),
-                        &source[at..at + bytes],
-                        stream,
-                    )?;
-                }
-                offset += source.len();
-            }
-            Ok(())
-        })();
+        let operation = self.copy_pending_fill(handle, capacity, own_stream);
         let result = combine(operation, guard.finish());
         if result.is_err() {
             self.poison();
@@ -231,5 +177,70 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.states[slot] = State::Queued;
         self.fills = next_fills;
         Ok(())
+    }
+    fn check_fill(
+        &self,
+        slot: usize,
+        bank: &Rc<MappedExpertBank<'ctx>>,
+        spans: &[ResidentExpertBankSpan; 3],
+    ) -> Result<(ffi::BufferHandle, usize)> {
+        self.ensure_live()?;
+        let layer = self.fill_layer(bank, spans)?;
+        if self.owners.get(slot).copied().flatten() != Some((layer, spans[0].expert() as usize)) {
+            return Err(Error::InvalidSize);
+        }
+        if self.states.get(slot) == Some(&State::Queued) {
+            return Err(Error::InvalidSize);
+        }
+        let (handle, capacity) = self.slot_handle(slot)?;
+        check_total(bank, spans, capacity)?;
+        Ok((handle, capacity))
+    }
+    fn fill_layer(&self, bank: &Rc<MappedExpertBank<'ctx>>, spans: &[ResidentExpertBankSpan; 3]) -> Result<usize> {
+        if self.file_source_digest.is_some() {
+            return Err(Error::InvalidSize);
+        }
+        if !bank.cache_context_matches(self.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if !bank.eligible(spans) {
+            return Err(Error::InvalidSize);
+        }
+        span_layer(spans)
+    }
+    fn copy_pending_fill(&mut self, handle: ffi::BufferHandle, capacity: usize, own_stream: bool) -> Result<()> {
+        let RetainedFill::Mapped { bank, spans } = self.pending.last().ok_or(Error::ContextPoisoned)? else {
+            return Err(Error::InvalidSize);
+        };
+        let stream = Self::fill_stream_for(self.api.as_ref(), &mut self.fill_stream, own_stream)?;
+        let mut offset = 0usize;
+        for span in spans {
+            let source = bank.cache_source(span)?;
+            for (at, bytes) in bank.copy_pieces(source) {
+                let destination = handle.checked_subspan(capacity, offset + at, bytes)?;
+                self.attempted = true;
+                self.api.as_ref().ok_or(Error::ContextPoisoned)?.copy(
+                    destination.qwen_address(),
+                    &source[at..at + bytes],
+                    stream,
+                )?;
+            }
+            offset += source.len();
+        }
+        Ok(())
+    }
+    /// The default stream, or the cache's own non-blocking fill stream (created on first use).
+    fn fill_stream_for(
+        api: Option<&api::AsyncApi>,
+        fill_stream: &mut Option<api::Stream>,
+        own_stream: bool,
+    ) -> Result<api::Stream> {
+        if !own_stream {
+            return Ok(api::Stream(0));
+        }
+        if fill_stream.is_none() {
+            *fill_stream = Some(api.ok_or(Error::ContextPoisoned)?.create_stream()?);
+        }
+        fill_stream.ok_or(Error::ContextPoisoned)
     }
 }

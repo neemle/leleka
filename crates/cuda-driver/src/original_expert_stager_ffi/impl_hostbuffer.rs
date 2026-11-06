@@ -64,46 +64,49 @@ impl CopyJob {
         Ok(())
     }
 }
+/// Maps the whole admitted file read-only; the mapping is retained by the Source through all workers and DMA.
+#[cfg(unix)]
+fn map_readonly(owner: &leleka_model_format::qwen4exp::FileExpertSourceLease, bytes: usize) -> Result<*mut c_void> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: actual admitted regular-file FD/extent, retained by Source through
+    // all workers and DMA. Published stable-source contract forbids in-place writes.
+    // Audit RISK: a file truncated after the `validate_current` checks faults (SIGBUS) on the
+    // missing pages; this is the same contract as `VerifiedGgufFile`, not detectable here.
+    let ptr = unsafe {
+        libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ, libc::MAP_SHARED, owner.file().as_raw_fd(), 0)
+    };
+    if ptr == libc::MAP_FAILED {
+        return Err(Error::HostAllocation);
+    }
+    if ptr.is_null() {
+        // SAFETY: `ptr` is the mapping (at address 0) that `mmap` just returned, `bytes` the length mapped; nothing
+        // references it yet.
+        unsafe {
+            libc::munmap(ptr, bytes);
+        }
+        return Err(Error::InvalidSize);
+    }
+    Ok(ptr)
+}
+/// Windows: a read-only view of the whole file (CreateFileMapping + MapViewOfFile); the same contract as the Linux mmap.
+#[cfg(windows)]
+fn map_readonly(owner: &leleka_model_format::qwen4exp::FileExpertSourceLease, bytes: usize) -> Result<*mut c_void> {
+    use std::os::windows::io::AsRawHandle;
+    // SAFETY: the admitted regular-file handle, retained by Source through all workers and DMA.
+    let ptr = unsafe { libc::map_file_readonly(owner.file().as_raw_handle().cast(), 0, bytes) };
+    if ptr.is_null() {
+        return Err(Error::HostAllocation);
+    }
+    Ok(ptr)
+}
 impl ExpertFileMap {
     pub(crate) fn open(owner: &leleka_model_format::qwen4exp::FileExpertSourceLease) -> Result<Self> {
-        #[cfg(unix)]
-        use std::os::fd::AsRawFd;
         owner.validate_current().map_err(|_| Error::InvalidSize)?;
         let bytes = usize::try_from(owner.indexed_bytes()).map_err(|_| Error::InvalidSize)?;
         if bytes == 0 {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: actual admitted regular-file FD/extent, retained by Source through
-        // all workers and DMA. Published stable-source contract forbids in-place writes.
-        // Audit RISK: a file truncated after the `validate_current` checks faults (SIGBUS) on the
-        // missing pages; this is the same contract as `VerifiedGgufFile`, not detectable here.
-        #[cfg(unix)]
-        let ptr = unsafe {
-            libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ, libc::MAP_SHARED, owner.file().as_raw_fd(), 0)
-        };
-        #[cfg(unix)]
-        if ptr == libc::MAP_FAILED {
-            return Err(Error::HostAllocation);
-        }
-        // Windows: a read-only view of the whole file (CreateFileMapping + MapViewOfFile); the same contract as the Linux mmap above.
-        #[cfg(windows)]
-        let ptr = {
-            use std::os::windows::io::AsRawHandle;
-            // SAFETY: the admitted regular-file handle, retained by Source through all workers and DMA.
-            unsafe { libc::map_file_readonly(owner.file().as_raw_handle().cast(), 0, bytes) }
-        };
-        #[cfg(windows)]
-        if ptr.is_null() {
-            return Err(Error::HostAllocation);
-        }
-        #[cfg(unix)]
-        if ptr.is_null() {
-            // SAFETY: `ptr` is the mapping (at address 0) that `mmap` just returned, `bytes` the length mapped; nothing references it yet.
-            unsafe {
-                libc::munmap(ptr, bytes);
-            }
-            return Err(Error::InvalidSize);
-        }
+        let ptr = map_readonly(owner, bytes)?;
         let map = Self { address: ptr as usize, bytes };
         owner.validate_current().map_err(|_| Error::InvalidSize)?;
         Ok(map)
