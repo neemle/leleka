@@ -16,6 +16,16 @@ impl PleClosedCompletion<'_, '_> {
         Ok((self.streams, self.history))
     }
 }
+/// The queue's charge plus the reserve must fit the context budget and the free device memory.
+fn check_charge(context: &Context<'_>) -> Result<()> {
+    let required = CHARGE.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+    if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
+        || context.memory_info()?.0 < required
+    {
+        return Err(Error::BudgetExceeded);
+    }
+    Ok(())
+}
 impl Context<'_> {
     pub fn ple_closed_queue(&self) -> Result<PleClosedQueue<'_>> {
         PleClosedQueue::new(self)
@@ -29,55 +39,48 @@ impl<'ctx> PleClosedQueue<'ctx> {
         for operation in OPS {
             qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?.validate(operation)?;
         }
-        let required = CHARGE.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
-            || context.memory_info()?.0 < required
-        {
-            return Err(Error::BudgetExceeded);
-        }
-        let mut owner = Self {
-            context,
-            buffers: std::array::from_fn(|_| None),
-            module: None,
-            functions: None,
-            finite: None,
-            failed: false,
-        };
-        let operation = (|| {
-            for (i, bytes) in SIZES.into_iter().enumerate() {
-                owner.buffers[i] = Some(context.allocate(bytes)?);
-            }
-            let guard = context.enter()?;
-            let load = (|| {
-                let mut functions = [None; 6];
-                for (i, operation) in OPS.into_iter().enumerate() {
-                    let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
-                    functions[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
-                }
-                owner.functions = Some(functions.map(|f| f.expect("six admitted original PLE operators")));
-                let module = context.driver.api.load_mmq_resident()?;
-                owner.module = Some(module);
-                owner.finite = Some([
-                    context.driver.api.mmq_resident_function(module, 0)?,
-                    context.driver.api.mmq_resident_function(module, 1)?,
-                ]);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            combine(load, pop)?;
-            owner.handles()?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(error) = operation {
+        check_charge(context)?;
+        let buffers = std::array::from_fn(|_| None);
+        let mut owner = Self { context, buffers, module: None, functions: None, finite: None, failed: false };
+        if let Err(error) = owner.init_resources() {
             return combine(Err(error), owner.close());
         }
         Ok(owner)
+    }
+    /// Allocates every buffer, registers the operators and loads the finite kernels under the context guard.
+    fn init_resources(&mut self) -> Result<()> {
+        let context = self.context;
+        for (i, bytes) in SIZES.into_iter().enumerate() {
+            self.buffers[i] = Some(context.allocate(bytes)?);
+        }
+        let guard = context.enter()?;
+        let load = self.load_kernels();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(load, pop)?;
+        self.handles()?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_kernels(&mut self) -> Result<()> {
+        let context = self.context;
+        let mut functions = [None; 6];
+        for (i, operation) in OPS.into_iter().enumerate() {
+            let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
+            functions[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
+        }
+        self.functions = Some(functions.map(|f| f.expect("six admitted original PLE operators")));
+        let module = context.driver.api.load_mmq_resident()?;
+        self.module = Some(module);
+        self.finite = Some([
+            context.driver.api.mmq_resident_function(module, 0)?,
+            context.driver.api.mmq_resident_function(module, 1)?,
+        ]);
+        Ok(())
     }
     pub fn validate_context(&self, context: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(self.context, context) {
@@ -101,26 +104,30 @@ impl<'ctx> PleClosedQueue<'ctx> {
         let first = self.buffer(0)?.handle.ok_or(Error::ContextPoisoned)?;
         let mut handles = [first; 14];
         for (i, bytes) in SIZES.into_iter().enumerate() {
-            let buffer = self.buffer(i)?;
-            if !std::ptr::eq(buffer.context, self.context) {
-                return Err(Error::ContextMismatch);
-            }
-            if buffer.bytes != bytes {
-                return Err(Error::InvalidQwenShape);
-            }
-            let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
-            handle.validate_projection_extent(bytes, 4)?;
-            for (j, other) in handles.iter().take(i).enumerate() {
-                if handle.overlaps(bytes, *other, SIZES[j]) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            handles[i] = handle;
+            handles[i] = self.checked_buffer(i, bytes, &handles)?;
         }
         if self.context.allocated_bytes() > self.context.budget {
             return Err(Error::BudgetExceeded);
         }
         Ok(handles)
+    }
+    /// Buffer `i` must belong to this context, have exactly `bytes` and overlap no earlier buffer.
+    fn checked_buffer(&self, i: usize, bytes: usize, handles: &[ffi::BufferHandle; 14]) -> Result<ffi::BufferHandle> {
+        let buffer = self.buffer(i)?;
+        if !std::ptr::eq(buffer.context, self.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if buffer.bytes != bytes {
+            return Err(Error::InvalidQwenShape);
+        }
+        let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
+        handle.validate_projection_extent(bytes, 4)?;
+        for (j, other) in handles.iter().take(i).enumerate() {
+            if handle.overlaps(bytes, *other, SIZES[j]) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(handle)
     }
     pub(super) fn weight(&self, weight: &DeviceBuffer<'_>, bytes: usize, alignment: u64) -> Result<()> {
         if !std::ptr::eq(weight.context, self.context) {

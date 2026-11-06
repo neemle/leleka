@@ -3,6 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
+pub(super) const GR_READ_ORDER: [usize; 7] = [0, 1, 2, 3, 6, 4, 5];
+pub(super) const GR_READ_NAMES: [&str; 8] = [
+    "GR native norm",
+    "GR native down",
+    "GR native silu",
+    "GR native up",
+    "GR native products",
+    "GR native mixed",
+    "GR native inject",
+    "GR native candidate",
+];
+
 /// Spans, weights and scalars every command of one GR read shares.
 pub(super) struct GrReadPlan {
     h: [BufferHandle; 15],
@@ -21,6 +33,17 @@ impl GrReadPlan {
         low_half: bool,
     ) -> Self {
         Self { h, w, flags, t, low_half }
+    }
+
+    /// All commands of one GR read: norm, projections, mix.
+    pub(super) fn commands(&self, epsilon: f32, normed: bool) -> Result<Vec<C>> {
+        let mut v = Vec::new();
+        v.try_reserve_exact(20).map_err(|_| Error::HostAllocation)?;
+        let fused = fused_scans();
+        self.push_norm(&mut v, epsilon, normed, fused);
+        self.push_projections(&mut v, fused);
+        self.push_mix(&mut v, fused);
+        Ok(v)
     }
 
     fn low(&self, i: usize) -> A {

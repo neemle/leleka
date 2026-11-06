@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::CurrentGuard;
 
 type Primary = Vec<(i32, i32, usize)>;
 
@@ -20,6 +21,32 @@ pub(super) fn poison_parts(failed: &mut bool, context: &Context<'_>) {
     *failed = true;
     context.poison();
     context.retain_driver();
+}
+
+/// The arena allocation failed: leave the context, and poison it on a driver error or a failed pop.
+pub(super) fn alloc_failed(
+    failed: &mut bool,
+    context: &Context<'_>,
+    guard: CurrentGuard<'_, '_>,
+    primary: Error,
+) -> Result<()> {
+    let pop = guard.finish();
+    if matches!(primary, Error::Driver { .. }) || pop.is_err() {
+        poison_parts(failed, context);
+    }
+    combine(Err(primary), pop)
+}
+
+/// The context pop failed, so the arena may still be in use by the device: poison and leak it.
+pub(super) fn leak_arena(
+    failed: &mut bool,
+    context: &Context<'_>,
+    arena: abi::Arena,
+    result: Result<()>,
+) -> Result<()> {
+    poison_parts(failed, context);
+    std::mem::forget(arena);
+    result
 }
 
 /// Closes a half-built arena after its fill failed, returning the fill error combined with the cleanup result.
@@ -273,17 +300,10 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         headroom: usize,
     ) -> Result<usize> {
         let stack = abi::worker_stack_bytes()?;
-        let prospective_meta = self
-            .metadata_bytes()?
-            .checked_add(
-                layout.offsets.capacity() * size_of::<usize>()
-                    + 2 * primary.capacity() * size_of::<(i32, i32, usize)>()
-                    + slot_bytes.capacity() * size_of::<usize>()
-                    + N * (size_of::<abi::Copy>() + size_of::<u8>() + size_of::<usize>())
-                    + LAYERS * size_of::<Vec<abi::Copy>>()
-                    + 5 * size_of::<thread::ScopedJoinHandle<'_, ()>>(),
-            )
-            .ok_or(Error::BudgetExceeded)?;
+        let bookkeeping = layout.offsets.capacity() * size_of::<usize>()
+            + 2 * primary.capacity() * size_of::<(i32, i32, usize)>()
+            + slot_bytes.capacity() * size_of::<usize>();
+        let prospective_meta = self.prospective_meta(bookkeeping)?;
         let bytes = layout.bytes;
         if prospective_meta > META_CAP
             || bytes.checked_add(prospective_meta).is_none_or(|n| n > SOURCE_CAP)
@@ -296,6 +316,26 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         Ok(stack)
+    }
+
+    /// The source metadata plus the build's own bookkeeping and the worker tables.
+    fn prospective_meta(&self, bookkeeping: usize) -> Result<usize> {
+        self.metadata_bytes()?
+            .checked_add(
+                bookkeeping
+                    + N * (size_of::<abi::Copy>() + size_of::<u8>() + size_of::<usize>())
+                    + LAYERS * size_of::<Vec<abi::Copy>>()
+                    + 5 * size_of::<thread::ScopedJoinHandle<'_, ()>>(),
+            )
+            .ok_or(Error::BudgetExceeded)
+    }
+
+    /// Takes the filled arena and its layout into the source.
+    pub(super) fn commit_arena(&mut self, arena: abi::Arena, layout: Layout, slots: usize) {
+        self.arena = Some(arena);
+        self.offsets = layout.offsets;
+        self.ready = true;
+        self.lent_slots = if layout.lend.is_some() { slots - layout.keep_from } else { 0 };
     }
 
     /// Pins the arena as asked, then copies every planned expert from the mapped source with worker threads.

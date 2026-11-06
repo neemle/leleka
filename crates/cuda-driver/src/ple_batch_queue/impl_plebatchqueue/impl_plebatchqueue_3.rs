@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::CurrentGuard;
 
 impl<'ctx> PleBatchQueue<'ctx> {
     pub fn close(mut self) -> Result<()> {
@@ -12,49 +13,16 @@ impl<'ctx> PleBatchQueue<'ctx> {
         let mut result = Ok(());
         // No queued commands survive a successful compose. A poisoned owner
         // retains vendor/kernel/whole banks and the Driver instead of freeing.
-        let guard = if self.context.is_poisoned() {
-            None
-        } else {
-            match self.context.enter() {
-                Ok(g) => Some(g),
-                Err(e) => {
-                    self.context.poisoned.set(true);
-                    result = Err(e);
-                    None
-                }
-            }
-        };
+        let guard = self.close_guard(&mut result);
         for module in [self.pack_module.take(), self.module.take()].into_iter().flatten() {
-            let close = if self.context.is_poisoned() {
-                std::mem::forget(module);
-                Err(Error::ContextPoisoned)
-            } else {
-                module.close()
-            };
-            if close.is_err() {
-                self.context.poisoned.set(true);
-            }
-            result = combine(result, close);
+            result = combine(result, close_or_leak(self.context, module, |m| m.close()));
         }
         if let Some(g) = guard {
-            let pop = g.finish();
-            if pop.is_err() {
-                self.context.poisoned.set(true);
-            }
-            result = combine(result, pop);
+            result = combine(result, poison_on_error(self.context, g.finish()));
         }
         for slot in &mut self.buffers {
             if let Some(b) = slot.take() {
-                let close = if self.context.is_poisoned() {
-                    std::mem::forget(b);
-                    Err(Error::ContextPoisoned)
-                } else {
-                    b.release()
-                };
-                if close.is_err() {
-                    self.context.poisoned.set(true);
-                }
-                result = combine(result, close);
+                result = combine(result, close_or_leak(self.context, b, |b| b.release()));
             }
         }
         if self.context.is_poisoned() {
@@ -62,4 +30,34 @@ impl<'ctx> PleBatchQueue<'ctx> {
         }
         result
     }
+    /// Enters the context for the module closes, unless it is already poisoned; an enter failure poisons it.
+    fn close_guard(&self, result: &mut Result<()>) -> Option<CurrentGuard<'ctx, 'ctx>> {
+        if self.context.is_poisoned() {
+            return None;
+        }
+        match self.context.enter() {
+            Ok(g) => Some(g),
+            Err(e) => {
+                self.context.poisoned.set(true);
+                *result = Err(e);
+                None
+            }
+        }
+    }
+}
+
+/// Closes an owner, or leaks it when the context is poisoned; a failed close poisons the context.
+fn close_or_leak<T>(context: &Context<'_>, owner: T, close: impl FnOnce(T) -> Result<()>) -> Result<()> {
+    if context.is_poisoned() {
+        std::mem::forget(owner);
+        return Err(Error::ContextPoisoned);
+    }
+    poison_on_error(context, close(owner))
+}
+
+fn poison_on_error(context: &Context<'_>, r: Result<()>) -> Result<()> {
+    if r.is_err() {
+        context.poisoned.set(true);
+    }
+    r
 }
