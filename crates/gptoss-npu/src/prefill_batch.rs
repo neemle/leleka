@@ -211,32 +211,16 @@ fn attend_item(
     scores: &mut Vec<f32>,
 ) -> (usize, usize, Vec<f32>) {
     let c = ctx.c;
-    let (hd, qw, kw) = (c.head_dim, c.q_width(), c.kv_width());
+    let (hd, kw) = (c.head_dim, c.kv_width());
     let group = c.n_head / c.n_head_kv;
     let (t, kvh) = (item / c.n_head_kv, item % c.n_head_kv);
-    let pos = ctx.pos0 + b0 + t;
-    let window = ctx.window();
-    let first = if window != 0 {
-        (pos + 1).saturating_sub(window)
-    } else {
-        0
-    };
-    let attended = pos + 1 - first;
+    let (first, attended) = ctx.attended(ctx.pos0 + b0 + t);
     scores.resize(group * attended, 0.0);
     let mut out = vec![0.0f32; group * hd];
     let start = first * kw + kvh * hd;
-    let qs = t * qw + kvh * group * hd;
     ops::attend_group_with_sink(
-        ops::Group {
-            queries: &q[qs..qs + group * hd],
-            sinks: &ctx.view.sinks[kvh * group..(kvh + 1) * group],
-            scale: 1.0 / (hd as f32).sqrt(),
-        },
-        ops::KvRows {
-            keys: &kv.kc[start..],
-            values: &kv.vc[start..],
-            stride: kw,
-        },
+        query_group(ctx, q, t, kvh),
+        kv_rows(kv, start, kw),
         attended,
         &ctx.dispatch,
         scores,
@@ -244,4 +228,25 @@ fn attend_item(
     )
     .expect("attention kernel");
     (t, kvh, out)
+}
+
+/// The query heads of KV head `kvh` for batch row `t`, which are adjacent in `q`, with their sinks.
+fn query_group<'a>(ctx: &'a LayerCtx<'_>, q: &'a [f32], t: usize, kvh: usize) -> ops::Group<'a> {
+    let c = ctx.c;
+    let (hd, group) = (c.head_dim, c.n_head / c.n_head_kv);
+    let qs = t * c.q_width() + kvh * group * hd;
+    ops::Group {
+        queries: &q[qs..qs + group * hd],
+        sinks: &ctx.view.sinks[kvh * group..(kvh + 1) * group],
+        scale: 1.0 / (hd as f32).sqrt(),
+    }
+}
+
+/// The cached keys and values from position offset `start`.
+fn kv_rows(kv: &KvBuffers, start: usize, stride: usize) -> ops::KvRows<'_> {
+    ops::KvRows {
+        keys: &kv.kc[start..],
+        values: &kv.vc[start..],
+        stride,
+    }
 }

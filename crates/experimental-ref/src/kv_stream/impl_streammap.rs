@@ -84,7 +84,7 @@ impl StreamMap {
         self.add_u64(8, 1);
     }
 
-    /// 1. hits take this epoch and their reference bit; a missing block is claimed exactly once (-1 -> -2).
+    /// Step 1: hits take this epoch and their reference bit; a missing block is claimed exactly once (-1 -> -2).
     /// Returns the number of lookups and the claimed blocks in lookup order.
     fn claim_misses(
         &mut self,
@@ -127,8 +127,8 @@ impl StreamMap {
         Ok(false)
     }
 
-    /// 2. one victim per miss: a clock sweep from the hand. A slot this call uses (stamp == epoch) is never
-    ///    taken; a referenced one loses its bit as the hand passes it and is taken on the next pass.
+    /// Step 2: one victim per miss, a clock sweep from the hand. A slot this call uses (stamp == epoch) is never
+    /// taken; a referenced one loses its bit as the hand passes it and is taken on the next pass.
     /// Returns the final hand and how many victims were found.
     fn sweep_victims(&mut self, need: usize, epoch: i32) -> (usize, usize) {
         let n = self.n_slots();
@@ -169,7 +169,7 @@ impl StreamMap {
         (total.min(want), cut)
     }
 
-    /// 3. re-point the table; the copy kernel fills the slots.
+    /// Step 3: re-point the table; the copy kernel fills the slots.
     fn place_misses(&mut self, need: usize, placed: usize, epoch: i32) {
         for k in 0..need {
             let b = self.miss_block[k] as usize;

@@ -105,6 +105,9 @@ fn read_activations(shm: &Shared, profile: &mut Profile, p: &Product, buffer: &m
     Ok(())
 }
 
+/// The successor product's pair and plan, when it has one.
+type Upcoming<'w> = Option<(usize, Plan<'w>)>;
+
 /// The slot pair of the product and, when it has a successor, the successor's pair and plan (compiling graphs
 /// the first time); the slot for this product, expanding synchronously if nobody prefetched it.
 fn choose_slots<'w>(
@@ -113,7 +116,7 @@ fn choose_slots<'w>(
     profile: &mut Profile,
     (list, i): (&[Product], usize),
     cur: &Plan<'_>,
-) -> Result<(usize, usize, Option<(usize, Plan<'w>)>), String> {
+) -> Result<(usize, usize, Upcoming<'w>), String> {
     let lap = Instant::now();
     let ci = runtime.pair(cur.key)?;
     let next = list.get(i + 1).and_then(|np| plan(weights, np).ok());

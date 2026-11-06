@@ -155,6 +155,17 @@ impl LayerCtx<'_> {
         }
     }
 
+    /// The first attended position and the number of attended positions for a token at `pos`.
+    pub(super) fn attended(&self, pos: usize) -> (usize, usize) {
+        let window = self.window();
+        let first = if window != 0 {
+            (pos + 1).saturating_sub(window)
+        } else {
+            0
+        };
+        (first, pos + 1 - first)
+    }
+
     /// Rotate every head of the `width`-wide rows of a batch that starts at row `b0` of the chunk.
     pub(super) fn rotate(&self, data: &mut [f32], width: usize, b0: usize) {
         let (hd, half_hd) = (self.c.head_dim, self.c.head_dim / 2);

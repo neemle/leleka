@@ -259,7 +259,7 @@ fn covered_source<'a>(w: &SourceTensor<'a>, kind: u32, nbytes: u64, expected_ele
         return None;
     }
     let (block_elements, block_bytes) = block_geometry(kind)?;
-    if expected_elements % block_elements != 0 || nbytes != expected_elements / block_elements * block_bytes {
+    if !expected_elements.is_multiple_of(block_elements) || nbytes != expected_elements / block_elements * block_bytes {
         return None;
     }
     w.data.get(..nbytes as usize)

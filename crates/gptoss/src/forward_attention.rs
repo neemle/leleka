@@ -46,24 +46,12 @@ impl AttentionRegion {
     ) -> Result<(usize, usize, Vec<f32>), ModelError> {
         let (group, hd, kw) = (self.group, self.head_dim, self.kv_width);
         let (t, kvh) = (item / self.n_head_kv, item % self.n_head_kv);
-        let pos = self.pos0 + t;
-        let first = if self.sliding {
-            (pos + 1).saturating_sub(self.window)
-        } else {
-            0
-        };
-        let attended = pos + 1 - first;
+        let (first, attended) = self.attended_range(t);
         scores.resize(group * attended, 0.0f32);
         let mut out = vec![0.0f32; group * hd];
         let start = first * kw + kvh * hd;
-        // the query heads kvh * group .. (kvh + 1) * group are adjacent in `qs`
-        let query_start = t * self.q_width + kvh * group * hd;
         ops::attend_group_with_sink(
-            ops::Group {
-                queries: &self.qs[query_start..query_start + group * hd],
-                sinks: &self.sinks[kvh * group..(kvh + 1) * group],
-                scale: 1.0 / (hd as f32).sqrt(),
-            },
+            self.query_group(t, kvh),
             ops::KvRows {
                 keys: &kc[start..],
                 values: &vc[start..],
@@ -76,6 +64,28 @@ impl AttentionRegion {
         )
         .map_err(|e| ModelError::Invalid(format!("attention kernel: {e}")))?;
         Ok((t, kvh, out))
+    }
+
+    /// The first attended position and the number of attended positions of token `t`.
+    fn attended_range(&self, t: usize) -> (usize, usize) {
+        let pos = self.pos0 + t;
+        let first = if self.sliding {
+            (pos + 1).saturating_sub(self.window)
+        } else {
+            0
+        };
+        (first, pos + 1 - first)
+    }
+
+    /// The query heads of KV head `kvh` for token `t`, which are adjacent in `qs`, with their sinks.
+    fn query_group(&self, t: usize, kvh: usize) -> ops::Group<'_> {
+        let (group, hd) = (self.group, self.head_dim);
+        let query_start = t * self.q_width + kvh * group * hd;
+        ops::Group {
+            queries: &self.qs[query_start..query_start + group * hd],
+            sinks: &self.sinks[kvh * group..(kvh + 1) * group],
+            scale: 1.0 / (hd as f32).sqrt(),
+        }
     }
 }
 
@@ -180,17 +190,10 @@ impl Model {
             .map_err(|e| ModelError::Invalid(format!("cache conversion: {e}")))
     }
 
-    /// Region 2: attention, one work item per (token, KV head); the query heads that share a KV head are
-    /// computed together. Returns the attention output of every token.
-    fn attention_region(
-        &self,
-        state: &State,
-        l: usize,
-        pass: &Pass,
-        qs: Vec<f32>,
-    ) -> Result<Vec<Vec<f32>>, ModelError> {
+    /// The attention region of layer `l` for the batch, owning what every participant reads.
+    fn attention_job(&self, state: &State, l: usize, pass: &Pass, qs: Vec<f32>) -> AttentionRegion {
         let c = &self.config;
-        let region = AttentionRegion {
+        AttentionRegion {
             qs: Arc::new(qs),
             kc: state.k[l].clone(),
             vc: state.v[l].clone(),
@@ -205,7 +208,20 @@ impl Model {
             kv_width: c.kv_width(),
             q_width: c.q_width(),
             dispatch: self.dispatch,
-        };
+        }
+    }
+
+    /// Region 2: attention, one work item per (token, KV head); the query heads that share a KV head are
+    /// computed together. Returns the attention output of every token.
+    fn attention_region(
+        &self,
+        state: &State,
+        l: usize,
+        pass: &Pass,
+        qs: Vec<f32>,
+    ) -> Result<Vec<Vec<f32>>, ModelError> {
+        let c = &self.config;
+        let region = self.attention_job(state, l, pass, qs);
         let span = region.group * c.head_dim;
         let parts: Vec<AttentionParts> = self.pool.broadcast(move |_| region.run());
         let mut attns = vec![vec![0.0f32; c.q_width()]; pass.n];
