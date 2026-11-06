@@ -1,5 +1,7 @@
 # Gateway ports (STRA-338 S16)
 
+The layers, the engine-side ports and the architecture gates are on `hexagonal.md`; this page is the gateway half.
+
 The HTTP/Responses gateway (`strata-control`, binary `strata-next`) talks to everything outside the request through five
 small traits in `control-plane/src/ports/`. `AppState` holds `Arc<dyn Port>` (type aliases `SharedClock`,
 `SharedEngine`, `SharedResponseStore`, `SharedToolHub`, `SharedVisionEncoder`), never a concrete adapter. The real

@@ -1,12 +1,17 @@
 # Architecture tech debt (STRA-367)
 
 Debt that a hexagonal step moved but did not remove. A line here names the file, the limit it misses, and what
-removes it. The size and ratchet numbers themselves live in `architecture-baseline.json`.
+removes it. The size and ratchet numbers themselves live in `architecture-baseline.json`; the overview is `hexagonal.md`.
 
 Limits for new and changed code: function at most 30 lines, cyclomatic complexity at most 10, nesting at most 4,
 line at most 120 columns, file at most 400 lines.
 
-## crates/leleka-runtime `backend/` (STRA-338 S5a, S5b)
+Crate names after S22: the sections below that say `leleka-runtime` describe code that now lives in `crates/engine-qwen35-cuda` (package
+`leleka-engine-qwen35-cuda`); `leleka-runtime` is a one-line facade. The sections keep the wording they had when they were written, paths such as
+`backend/` and `settings/` are relative to the new crate, and the ratchet keys read `...:leleka-engine-qwen35-cuda`. The layers, the ports and the
+numbers after S22 are on `docs/architecture/hexagonal.md`; the S19 to S22 section below says what the engine recut moved and what it left.
+
+## crates/engine-qwen35-cuda `backend/` (formerly leleka-runtime; STRA-338 S5a, S5b)
 
 `backend.rs` (3797 lines) is a parent of 258 lines plus responsibility-named children. `serve_load` is decomposed
 into `load.rs` (the order of the phases) and `load_admit`, `load_sources`, `load_identity`, `load_bind`, `load_cuda`,
@@ -17,7 +22,7 @@ limits except the one line named first. What was moved verbatim in S5a and is st
 | Where | Misses | Removed by |
 | --- | --- | --- |
 | `load_moe_gates.rs`, the `learned_main_lru` constructor call | one line of 127 columns: the method name of `MoeWeightCache` is 119 characters | renaming the constructor in `qwen_forward/moe_weight_cache` (its own step) |
-| `generate_mtp.rs` `generate_mtp_resume` | 250 lines, complexity 44 | splitting the MTP window loop into phases (engine-core step; GPU identity and A/B gates apply) |
+| `generate_mtp.rs` `generate_mtp_resume` | 250 lines, complexity 44 | splitting the MTP window loop into phases (still open after S19: the loop holds CUDA owners and stayed in the adapter; GPU identity and A/B gates apply) |
 | `generate.rs` `prefill_chunk`, `generate`, `step`, `target_step` | 90, 60, 55, 34 lines; complexity 14 and 10 | same step as above |
 | `spawn.rs` `spawn_backend_configured` | 100 lines; recomputes the policy flags that `PolicyFlags::of` now owns | use `PolicyFlags::of`, split the owner hand-over |
 | `spawn_optimized.rs` | seven factories of 32 to 39 lines repeating one precondition block | one `OptimizedSelection` check shared by the factories |
@@ -34,7 +39,7 @@ Process-wide state and reads that the policy file `architecture.json` counts and
 `qwen_forward/moe_weight_cache.rs` gained three `pub(crate) use` lines (`AdaptiveWitness`, `LearnedMainWitness`,
 `SharedPermanentWitness`) so the witness gates in `load_moe_gates.rs` can name the types; no code changed there.
 
-## crates/leleka-runtime `settings/` (STRA-338 S13)
+## crates/engine-qwen35-cuda `settings/` (formerly leleka-runtime; STRA-338 S13)
 
 Production code in leleka-runtime no longer calls `std::env`. `settings.rs` holds the port (`EnvSource`, with the
 `ProcessEnv` adapter and the `MapEnv` fixture) and `Settings`: the operator namespace (`LELEKA_*`, `STRATA_*`) is
@@ -42,7 +47,7 @@ captured once, the plain switches and numbers are typed fields of five topic str
 `kv`, `diagnostics`), and the parsers that report errors (conversation cache, PLE reader, expert tier, memory
 governor, the speculative engine, adaptive config, NaN guard, sampler path) read the capture through
 `Settings::env()`. Each topic has golden tests with a `MapEnv` (`settings/*_tests.rs`, `tier_env_tests.rs`,
-`original_serve_engine/env_tests.rs`). The `env-read:leleka-runtime` ratchet is 1: `ProcessEnv::get_os` is the only
+`original_serve_engine/env_tests.rs`). The `env-read:leleka-engine-qwen35-cuda` ratchet (`env-read:leleka-runtime` when this was written) is 1: `ProcessEnv::get_os` is the only
 `std::env::var_os` left (`vars_os` in `entries_with_prefix` does not match the pattern). The ratchets now count
 production code only: a file declared under a test cfg, and everything it declares, is skipped.
 
@@ -50,7 +55,7 @@ What is still outside the port, and why:
 
 | Where | What | Removed by |
 | --- | --- | --- |
-| `settings::process()` | one `OnceLock<Settings>`: leaf code (the nine `driver_error` functions, the GDN/prefill switches, the serve loop traces) cannot take a parameter without threading it through hundreds of `map_err(driver_error)` calls; `LoadEnv::settings` carries it on the load path, the rest asks `process()` | injecting the settings (and the clock, S14) into the executors and the stack when the engine core is extracted (S19) |
+| `settings::process()` | one `OnceLock<Settings>`: leaf code (the nine `driver_error` functions, the GDN/prefill switches, the serve loop traces) cannot take a parameter without threading it through hundreds of `map_err(driver_error)` calls; `LoadEnv::settings` carries it on the load path, the rest asks `process()` | injecting the settings (and the clock, S14) into the executors and the stack. S19 extracted the pure policy only and `engine-core` takes no `Settings`, so this is still open |
 | `leleka-cuda-driver` (76 reads, 96 keys) | the driver parses its own options (`OriginalStagerOptions`, `OriginalResidentOptions`, the draft vocabulary, `logpos_topk_from_environment` and others); runtime never calls them, the driver does | a settings crate below the driver (L1) that both crates use, then the same capture-and-topic move |
 | `leleka-native-cpu-expert` (19), `leleka-gptoss` (6), `leleka-model-format` (5), `leleka-libc-shim` (4), `leleka-memory` (3), `leleka-deploy` (41), `strata-control` (19), `strata-desktop-core` (15) and the other CPU/iGPU/NPU crates | same pattern in their own crates; deploy sets the child's environment on purpose | follow-up steps per crate, after the settings crate exists |
 | `memory_governor`, `ResidentPolicy::from_environment` | public or crate-wide entry points keep their signature and read `settings::process().env()` | callers pass the capture once the load path owns a `Settings` reference everywhere |
@@ -117,7 +122,7 @@ Where it is injected:
 
 Still on `std::time::Instant` on purpose: the per-window and per-miss timers of the CPU expert pool, lookahead,
 residency lag and the verify engine, the prefill/GDN profile spans, `owner_wall_profile` (diagnostics inside the
-decode loop, one reading per kernel or per miss: a clock parameter there is the engine-core step, S19); `load_clock.rs`
+decode loop, one reading per kernel or per miss: a clock parameter there is a later step: S19 extracted the pure policy only and `engine-core` has no clock); `load_clock.rs`
 (a process-wide lap printer behind a `Mutex`); `DBG_T0` (debug trace epoch); `open_tier_fn` (one startup log line);
 `smi::query` (a subprocess wait loop, real I/O). The gateway and control-plane crates keep their own sites for the
 gateway track.
@@ -137,7 +142,7 @@ Process globals: `GPU_ORDINAL` is gone (the ordinal travels in `Run`, the value 
 `Shared` would make concurrent backends independent, which is a behaviour change for a process that hosts two),
 `INSTANCE` (the owner id counter that `spawn_backend_configured` draws from; it needs a spawner object that the callers
 do not have), `Governor::global()` (about twenty calls in the runtime; they need a memory handle on the stack, the
-conversation manager and the prefix cache, the same S19 move as `settings::process()`), `serving_cells()` (30 reads of
+conversation manager and the prefix cache, the same open move as `settings::process()`, which S19 did not make), `serving_cells()` (30 reads of
 one validated constant), the two `std::cell::OnceCell` fields (per-instance lazy cells that the pattern also matches),
 `NO_TRIM_FILE`, `heap::OFF` and `TUNING` (environment caches that belong to the Settings follow-up).
 
@@ -146,7 +151,7 @@ leleka-obs 0 -> 3 for the three adapters), `process-global` 267 -> 265, `dyn-tra
 touched that were already over the limits and are not made worse: `Governor::with_parts` (35 lines, the old `new` had
 34), `seed_residency` (34, as before), `guard_archive_extents`,
 `residency_tick`, `telemetry::render`, the Original serve `generate` and `run`, `decode_phase`, `OriginalServeStack::open`.
-Follow-ups: thread one clock and one memory handle through the engine core when it is extracted (S19), after which
+Follow-ups: thread one clock and one memory handle through the engine stack (S19 extracted the pure policy only, so this is still open), after which
 `StackConfig::clock` and `LoadEnv::clock` become the generic parameter of the stack; a settings crate for the
 environment caches above; `RECONFIGURING` and `INSTANCE` with a spawner object.
 
@@ -208,6 +213,12 @@ of sharing it (see "What the fake mirrors").
 | NaN guard retry, adaptive window, the `broken` poison of the stack | `Script` has no non-finite output, `FakeStack` has no `mark_broken` | `Script::nonfinite_round`, then the stack's `broken` once the owners are behind a trait |
 | telemetry and the `PREVIOUS_TIER` static written by `generate` | process-wide, tests assert nothing on them | S19: pass a request sink to `generate` |
 | `generate` (about 140 lines), `OriginalServeStack::open` | unchanged | S19 |
+
+**Status after S19e, S20 and S22.** The design below was not carried out as drawn. S19e moved the sequencing of one request into
+`leleka-engine-core::request` (`Lifecycle`, `run_request`, generic); the adapter's `RequestOwners` reach it through the wrapper struct `Owners`
+(`original_serve_request.rs`). `PromptDevice`, `DecodeDevice`, `read_prompt` and `decode_request` do not exist in the code, `prefill_actions` and
+`decode_phase` are still methods of `OriginalServeStack`, and `FakeStack` still mirrors them (`lifecycle_fake/stack.rs`), so the gaps in the table
+above are open. The design text is kept as the plan for that step.
 
 **S19 design: one generic lifecycle for the stack and the fake.** Move the glue out of `OriginalServeStack` into
 `qwen_forward/original_serve_lifecycle.rs`, generic over the device (monomorphised, called once per request or per
@@ -329,6 +340,52 @@ files under `/mnt/c` fail with "size changed after verification" on the S15 tip 
 clippy on both crates reports nothing in the new or changed files; the architecture gate reports 0 errors and no ratchet
 moved (`dyn-trait` unchanged: the port is generic); no `unsafe` was added (the only mapping owner stays `FileSpan`).
 Functions touched and already over the limits, not made worse: `verify_sources_parallel` (42 lines, not edited).
+
+## Engine core, family seam and adapter crate (STRA-338 S19 to S22)
+
+Layer picture, ports and numbers: `docs/architecture/hexagonal.md`. This section records what each step moved, what it left, and why.
+
+**What moved to `leleka-engine-core` (L2; depends on `leleka-backend-api` and `serde` only).** Each step is one commit; the old paths
+are re-exported by the adapter (`pub use leleka_engine_core::...` in `crates/engine-qwen35-cuda/src/lib.rs` and `crates/engine-qwen35-cuda/src/conversation/mod.rs`).
+
+| Step | Commit | Module in `engine-core` | Left in the adapter |
+|---|---|---|---|
+| S19a | `38eb771a4` | `prefix_cache` (hash chain, budget, store, summary), `memory` (pure admission, `memory_admit`) | `PrefixServe` and `PrefixDevice` (`qwen_forward/original_serve_prefix`): they drive the CUDA state |
+| S19b | `d717c6977` | `prompt` (`PromptPlan`, `PromptOptions`) | the serving-context cell bound is a separate constructor the adapter calls (it needs `leleka-context`) |
+| S19c | `93afb07bf` | `conversation` (cache, manager, snapshot, kv, state, model, binding, retention) | the CUDA-owner bindings (`conversation/original.rs`, `conversation/resident`) |
+| S19d | `8987e9ab0` | `spec` (draft policy, adaptive window policy) | `LELEKA_SPEC_*` parsing (a free function reading `Settings`), the controller and the device round |
+| S19e | `58e3d864e` | `request` (`admit`, the stop set, `ServeError<E>`, `Lifecycle`, `run_request`) | `RequestOwners` and the `Owners` wrapper that implements `Lifecycle` over them |
+| S20 | `e049e24fe` | `family` (`EngineFamily`, `spawn::<F>`) | `Qwen35Cuda` (`backend/family.rs`) wraps `spawn_backend` and `spawn_backend_original_serve` |
+
+**Why the rest stayed in `leleka-engine-qwen35-cuda`.** It holds CUDA owners and the owner thread (`backend/`, `qwen_forward/`), reads the process
+environment through `Settings`, uses `Instant::now()` (17 sites) and process globals (59), includes files with `#[path]` (100), and calls the
+driver, the model-format reader and the native CPU expert. None of that can be in a crate that is built and tested without a GPU. The fake lifecycle
+device (`lifecycle_fake`, S15) keeps mirroring the glue `prefill_actions` and `decode_phase`.
+
+**What S19 did not do.** `settings::process()` (a `OnceLock<Settings>` read by leaf code), `Governor::global()`, `RECONFIGURING`, `INSTANCE`,
+`StackConfig::clock` and `LoadEnv::clock` are all still in the adapter, and `engine-core` takes no `Settings`, clock or memory handle. The S13 and S14
+follow-ups that said "when the engine core is extracted (S19)" are therefore open. `generate_mtp_resume` (250 lines, complexity 44) and `generate`
+did not move either.
+
+**The `dyn-trait` increase of S20 (+4).** The commit message of `e049e24fe` says the ratchets were raised by the `Box<dyn Backend>` signatures of the
+seam; the baseline diff of that commit shows `dyn-trait:leleka-engine-core` 17 to 19, `dyn-trait:leleka-engine-fake` 0 to 1 and
+`dyn-trait:leleka-runtime` 51 to 52. The four lines are `EngineFamily::spawn` and the free function `spawn<F>` in `crates/engine-core/src/family.rs`,
+`EngineFake::spawn`, and `Qwen35Cuda::spawn`. The same commit raised the size baseline of `desktop-core/tests/api_over_runtime.rs` from 644 to 646
+lines (the "2 test lines": the full-chain test starts its engine through `spawn::<EngineFake>`); that is a size entry, not a `dyn` count. `Backend`
+is the trait object the process already had at its boundary: `RuntimeServer` holds `Box<dyn api::Backend>` (`desktop-core/src/runtime_rpc.rs`) and the
+existing `spawn_backend*` factories return it. Its methods are request-level and the tokens travel in the returned stream, so the seam adds no
+dynamic dispatch per round or per token; the four lines are signatures. S22 renamed the five ratchet keys of `leleka-runtime` to `leleka-engine-qwen35-cuda` with the
+same values (`dyn-trait` 52, `env-read` 1, `instant-now` 17, `path-include` 100, `process-global` 59).
+
+**Found after S22 and fixed in S26 (docs and scripts only).** `scripts/ci-coverage.json` named neither the three engine crates nor
+`leleka-gateway-domain`, so `scripts/check-ci-coverage.py` failed on the S22 tip; `scripts/chain/build_rt.sh`, `scripts/decode-sm120/build_rt.sh` and
+`scripts/profile/build_rt.sh` still looked for a test binary called `leleka_runtime-<hash>`; the bring-up scripts (`remote_sync.sh`, `regress_3080.sh`,
+`run_gpu_smokes.sh`, `linux-tests/run.sh`) and the smoke inventory (`smoke_inventory.py`, `smoke-groups.json`) named `leleka-runtime`, whose lib target
+has no tests since S22. Several documented commands did too (`docs/memory-safety.md`, `docs/original-serve.md`, `docs/windows.md`,
+`docs/prefix-cache.md`, `docs/gpu-bringup.md`). Left on purpose: dated measurement records (`docs/ci-audit.md`, `docs/experiments/`,
+`docs/prefill-throughput.md`, `docs/rope-and-memory-plan.md`, `docs/sampler-reference.md`, `docs/memory-safety-unsafe.md`, `docs/port-remaining.md` section 8)
+and the doc comments in `crates/` (`crates/engine-core/src/family.rs` names `leleka_runtime::backend::Qwen35Cuda`; the `#[ignore]` text of
+`crates/engine-core/src/prefix_cache/store/tests.rs` gives `-p leleka-runtime`). Those are code and stay for a code step.
 
 ## leleka-gateway-domain `responses/` (STRA-338 S21, wider scope)
 

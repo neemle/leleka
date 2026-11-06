@@ -28,6 +28,7 @@ reference (the "Original"); the product is the Rust/CUDA port of its Original mo
   (CUDA Driver API, sealed PTX, NVML sampler), `crates/leleka-memory` (memory governor, pressure gate, telemetry), `desktop-core` and
   `crates/runtime-client` (the gRPC contract between the engine process and the gateway), `control-plane` (HTTP/Responses gateway), `crates/deploy`
   (the `leleka` binary: `up/run/status/verify`, memory profiles, resource presets).
+* The layers (L0 to L4), the ports, how to add an engine family and what the architecture gates check: `docs/architecture/hexagonal.md`.
 * Measured on an RTX 5090 server with real Codex CLI sessions (`docs/e2e-run.md`, `docs/ledger.md`, `docs/quality-gate.md`, `docs/prefix-cache.md`,
   `docs/deploy.md`, `docs/roofline.md`); the RTX 3080 laptop is a secondary, experimental target (`docs/laptop-profile.md`).
 * The port is complete for the 5090 serve path; open work is listed in `docs/port-remaining.md` and the ledger.
