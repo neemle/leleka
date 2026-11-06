@@ -127,14 +127,15 @@ where
     Ok(())
 }
 
-/// The stdin reader thread with its shared state and the channel of parsed requests.
-fn spawn_reader<R: BufRead + Send + 'static>(
-    input: R,
-) -> io::Result<(
+/// The stdin reader thread's shared state, the channel of parsed requests and the thread.
+type Reader = (
     Arc<Control>,
     mpsc::Receiver<Result<Generate, String>>,
     std::thread::JoinHandle<()>,
-)> {
+);
+
+/// The stdin reader thread with its shared state and the channel of parsed requests.
+fn spawn_reader<R: BufRead + Send + 'static>(input: R) -> io::Result<Reader> {
     let control = Arc::new(Control::default());
     let (commands, requests) = mpsc::channel::<Result<Generate, String>>();
     let reader_control = control.clone();

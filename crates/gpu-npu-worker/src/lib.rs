@@ -38,6 +38,15 @@ pub struct SplitTimings {
 }
 
 impl SplitTimings {
+    /// Timings of nothing yet for a prompt of `n` tokens cut after `npu_tokens` of them.
+    fn cut_at(npu_tokens: usize, n: usize) -> Self {
+        Self {
+            npu_tokens,
+            gpu_tokens: n - npu_tokens,
+            ..Self::default()
+        }
+    }
+
     pub fn report(&self) -> String {
         let s = |d: Duration| d.as_secs_f64();
         format!(
@@ -217,18 +226,8 @@ impl GpuNpuPrefill {
         let started = Instant::now();
         let n = tokens.len();
         let s = self.npu_tokens(n);
-        self.timings = SplitTimings {
-            npu_tokens: s,
-            gpu_tokens: n - s,
-            ..SplitTimings::default()
-        };
-        let job = SplitJob {
-            model,
-            tokens,
-            split: s,
-            pos0,
-            all_hidden,
-        };
+        self.timings = SplitTimings::cut_at(s, n);
+        let job = SplitJob::new(model, tokens, (s, pos0), all_hidden);
         let handoff = Handoff::default();
         let first = FirstPart {
             cache,

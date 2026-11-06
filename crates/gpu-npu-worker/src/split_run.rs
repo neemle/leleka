@@ -13,6 +13,19 @@ pub(super) struct SplitJob<'a> {
     pub(super) all_hidden: bool,
 }
 
+impl<'a> SplitJob<'a> {
+    /// A job cutting `tokens` after `split` of them, the first at position `pos0`.
+    pub(super) fn new(model: &'a Model, tokens: &'a [u32], (split, pos0): (usize, usize), all_hidden: bool) -> Self {
+        Self {
+            model,
+            tokens,
+            split,
+            pos0,
+            all_hidden,
+        }
+    }
+}
+
 /// What one part of a split prefill returns, and how long it took.
 type PartOutcome = (Result<Option<Vec<f32>>, ModelError>, Duration);
 

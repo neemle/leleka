@@ -88,7 +88,7 @@ fn project_qkv_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize,
 fn attention_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h: &[f64]) -> Vec<f64> {
     let q = project_qkv_ref(layer, cache, l, pos, h);
     let mut attn = vec![0.0f64; QW];
-    let first = if l % 2 == 0 {
+    let first = if l.is_multiple_of(2) {
         (pos + 1).saturating_sub(WINDOW)
     } else {
         0
