@@ -144,10 +144,8 @@ pub(super) fn open_with_retry<'ctx>(
         if !retry.auto || attempt - failed >= 6 {
             return Ok(Some(keep(cache, retry)));
         }
-        match squeeze(context, retry, &mut plan, cache, &mut zero_reads)? {
-            Settled::Keep(cache) => return Ok(Some(keep(cache, retry))),
-            Settled::Retry => {}
-            Settled::Nothing => return Ok(None),
+        if let Some(done) = squeeze(context, retry, &mut plan, cache, &mut zero_reads)?.finish(retry) {
+            return Ok(done);
         }
     }
     unreachable!()
@@ -173,6 +171,17 @@ fn try_open<'ctx>(
 /// In auto mode a refused cache is retried at three quarters of its size, at most eight times.
 fn shrink_after_refusal(retry: &Retry, plan: &mut Plan, failed: usize) -> Result<bool> {
     Ok(retry.auto && failed < 8 && plan.shrink_to(plan.bytes()? / 4 * 3)?)
+}
+
+impl<'ctx> Settled<'ctx> {
+    /// `Some(result)` ends the retry; `None` goes round again with the shrunk plan.
+    fn finish(self, retry: &Retry) -> Option<Option<OriginalExpertCache<'ctx>>> {
+        match self {
+            Settled::Keep(cache) => Some(Some(keep(cache, retry))),
+            Settled::Retry => None,
+            Settled::Nothing => Some(None),
+        }
+    }
 }
 
 fn keep<'ctx>(mut cache: OriginalExpertCache<'ctx>, retry: &Retry) -> OriginalExpertCache<'ctx> {

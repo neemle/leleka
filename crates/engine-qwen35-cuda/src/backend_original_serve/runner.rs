@@ -115,8 +115,6 @@ mod generate_fn;
 pub(in super::super) use generate_fn::generate;
 #[path = "runner/run_parts.rs"]
 mod run_parts;
-#[cfg(target_os = "linux")]
-use run_parts::drop_model_page_cache;
 #[allow(unused_imports)]
 use run_parts::{
     GenerateEnv, abandon_stack, close_context, close_stack, open_run_stack, publish_open, serve_generate, sweep_idle,
