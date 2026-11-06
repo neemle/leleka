@@ -28,10 +28,10 @@
     "width": 6
    },
    "leleka-cuda-driver": {
-    "fn_lines": 675,
+    "fn_lines": 671,
     "width": 820,
     "complexity": 661,
-    "nesting": 30
+    "nesting": 27
    },
    "leleka-deploy": {
     "fn_lines": 105,
@@ -44,10 +44,10 @@
     "complexity": 8
    },
    "leleka-engine-qwen35-cuda": {
-    "fn_lines": 602,
-    "width": 621,
-    "complexity": 580,
-    "nesting": 19
+    "fn_lines": 568,
+    "width": 618,
+    "complexity": 571,
+    "nesting": 18
    },
    "leleka-experimental-ref": {
     "fn_lines": 15,
@@ -238,8 +238,8 @@
     "nesting": 1
    },
    "leleka-engine-qwen35-cuda": {
-    "fn_lines": 75,
-    "width": 76,
+    "fn_lines": 76,
+    "width": 77,
     "complexity": 12,
     "nesting": 6
    },

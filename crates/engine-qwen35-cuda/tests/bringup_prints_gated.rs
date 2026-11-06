@@ -106,10 +106,20 @@ fn descend(gated: &mut Vec<PathBuf>) {
         let lines: Vec<&str> = text.lines().collect();
         for (index, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
-            let declared = trimmed.strip_prefix("pub(crate) mod ").or_else(|| trimmed.strip_prefix("pub(super) mod ")).or_else(|| trimmed.strip_prefix("pub mod ")).or_else(|| trimmed.strip_prefix("mod "));
+            let declared = trimmed
+                .strip_prefix("pub(crate) mod ")
+                .or_else(|| trimmed.strip_prefix("pub(super) mod "))
+                .or_else(|| trimmed.strip_prefix("pub mod "))
+                .or_else(|| trimmed.strip_prefix("mod "));
             let Some(name) = declared.and_then(|rest| rest.strip_suffix(';')) else { continue };
-            let mut candidates = vec![own.join(format!("{name}.rs")), own.join(name).join("mod.rs"), dir.join(format!("{name}.rs"))];
-            if let Some(path) = lines[..index].iter().rev().take(3).find_map(|l| l.trim().strip_prefix("#[path = \"").and_then(|r| r.split('"').next())) {
+            let mut candidates =
+                vec![own.join(format!("{name}.rs")), own.join(name).join("mod.rs"), dir.join(format!("{name}.rs"))];
+            if let Some(path) = lines[..index]
+                .iter()
+                .rev()
+                .take(3)
+                .find_map(|l| l.trim().strip_prefix("#[path = \"").and_then(|r| r.split('"').next()))
+            {
                 candidates.push(dir.join(path));
             }
             for candidate in candidates {
