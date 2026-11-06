@@ -338,6 +338,17 @@ enum QueuedQkv<'ctx> {
     Host(chain::Product),
     Retained(RetainedRow<'ctx>),
 }
+impl<'ctx> QueuedQkv<'ctx> {
+    fn as_input(&self) -> Result<chain::QkvInput<'_, 'ctx>> {
+        Ok(match self {
+            QueuedQkv::Host(product) => chain::QkvInput::Host(product),
+            QueuedQkv::Retained(row) => {
+                let (buffer, row) = row.parts()?;
+                chain::QkvInput::Columns { buffer, row }
+            }
+        })
+    }
+}
 // The row's operands in the order the queued drain consumes them.
 struct QueuedOperands<'ctx> {
     qkv: QueuedQkv<'ctx>,
@@ -413,17 +424,12 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
         operands: &QueuedOperands<'ctx>,
     ) -> Result<chain::QueuedRow> {
         let (state, next_state) = owner.queue_operands(row)?;
+        let qkv = operands.qkv.as_input()?;
         chain.run_row_queue(
             queue,
             chain::QueueInputs {
                 history: &operands.history,
-                qkv: match &operands.qkv {
-                    QueuedQkv::Host(product) => chain::QkvInput::Host(product),
-                    QueuedQkv::Retained(row) => {
-                        let (buffer, row) = row.parts()?;
-                        chain::QkvInput::Columns { buffer, row }
-                    }
-                },
+                qkv,
                 alpha: &operands.alpha,
                 beta_raw: &operands.beta_raw,
                 z: &operands.z,

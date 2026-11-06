@@ -11,102 +11,42 @@ impl<'ctx> GdnStateMirror<'ctx> {
         txn: &super::super::super::QwenStepTxn<'_, '_>,
         inputs: super::super::super::chain::ScalarRecurrenceBorrow<'_, 'ctx>,
     ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
-        let (scope, [qk, h, gate, beta]) =
-            inputs.into_parts(self.context, &self.binding, &self.failed, prior, identity, txn)?;
-        if self.failed.get() {
-            return Err(Error::CudaExecution);
-        }
-        if !prior.mirror_admits(&self.binding, self.layer) {
-            return Err(Error::IdentityMismatch);
-        }
+        let (scope, products) = inputs.into_parts(self.context, &self.binding, &self.failed, prior, identity, txn)?;
+        self.admit_prior(prior)?;
         validate_values(prior.values(), STATE_ELEMENTS)?;
-        let resident = self.buffer.as_ref().ok_or(Error::CudaExecution)?;
-        if resident.len() != MIRROR_BYTES {
-            return Err(Error::InvalidDimension);
-        }
-        preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
-        let hit = self.key.as_ref().is_some_and(|key| key.matches(prior));
-        #[cfg(test)]
-        if hit {
-            self.hits += 1;
-        } else {
-            self.misses += 1;
-        }
+        let hit = self.admit_resident(prior)?;
         let mut temporary = Vec::new();
         temporary.try_reserve_exact(1).map_err(|_| Error::InputAllocation)?;
         let mut next = None;
         let mut output = None;
-        let operation = (|| -> Result<super::super::super::CandidatePair> {
-            // A rollback/reset miss uploads canonical host bytes into a
-            // transient prior; it never changes the identity of the mirror.
-            if !hit {
-                temporary.push(upload_checked(self.context, prior.values(), &self.failed)?);
-            }
-            next = Some(allocate(self.context, STATE_ELEMENTS)?);
-            output = Some(allocate(self.context, VALUES)?);
-            let state = if hit { resident } else { &temporary[0] };
-            self.context
-                .gdn_step_from_products_f32(
-                    state,
-                    qk,
-                    h,
-                    gate,
-                    beta,
-                    next.as_mut().ok_or(Error::IdentityMismatch)?,
-                    output.as_mut().ok_or(Error::IdentityMismatch)?,
-                )
-                .map_err(driver_error)?;
-            Ok((
-                download(next.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?,
-                download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?,
-            ))
-        })();
-        let mut cleanup = None;
-        for buffer in temporary {
-            if let Err(error) = buffer.release() {
-                self.failed.set(true);
-                cleanup.get_or_insert(driver_error(error));
-            }
-        }
-        let result = match operation {
-            Err(primary) => Err(primary),
-            Ok(values) => cleanup.map_or(Ok(values), Err),
-        };
-        match result {
-            Ok((state, readout)) => Ok((
-                MirrorReadout {
-                    context: self.context,
-                    source: prior.clone(),
-                    identity: Some(identity),
-                    scope: Some(scope),
-                    buffer: output.take(),
-                    values: Some(readout),
-                    failed: self.failed.clone(),
-                },
-                MirrorNext {
-                    context: self.context,
-                    source: prior.clone(),
-                    buffer: next.take().ok_or(Error::IdentityMismatch)?,
-                    values: state,
-                },
-            )),
-            Err(primary) => {
-                if primary == Error::CudaExecution {
-                    self.failed.set(true);
-                }
-                if let Some(buffer) = next
-                    && buffer.release().is_err()
-                {
-                    self.failed.set(true);
-                }
-                if let Some(buffer) = output
-                    && buffer.release().is_err()
-                {
-                    self.failed.set(true);
-                }
-                Err(primary)
-            }
-        }
+        let operation = self.step_products(prior, hit, products, &mut temporary, (&mut next, &mut output));
+        self.settle_step(prior, (Some(identity), Some(scope)), operation, temporary, next, output)
+    }
+
+    fn step_products(
+        &self,
+        prior: &GdnPrior,
+        hit: bool,
+        [qk, h, gate, beta]: [&DeviceBuffer<'ctx>; 4],
+        temporary: &mut Vec<DeviceBuffer<'ctx>>,
+        (next, output): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
+    ) -> Result<super::super::super::CandidatePair> {
+        self.upload_prior_on_miss(prior, hit, temporary)?;
+        *next = Some(allocate(self.context, STATE_ELEMENTS)?);
+        *output = Some(allocate(self.context, VALUES)?);
+        let state = if hit { self.resident_buffer()? } else { &temporary[0] };
+        self.context
+            .gdn_step_from_products_f32(
+                state,
+                qk,
+                h,
+                gate,
+                beta,
+                next.as_mut().ok_or(Error::IdentityMismatch)?,
+                output.as_mut().ok_or(Error::IdentityMismatch)?,
+            )
+            .map_err(driver_error)?;
+        Self::read_step(next, output)
     }
 
     pub(in super::super::super) fn publish(
@@ -116,21 +56,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         history: Box<[f32]>,
     ) -> Result<GdnPending> {
         let MirrorNext { context, source, buffer, values } = next;
-        let admitted = (|| -> Result<(GdnStateKey, GdnPending)> {
-            if self.failed.get() {
-                return Err(Error::CudaExecution);
-            }
-            if !std::ptr::eq(self.context, context)
-                || buffer.len() != MIRROR_BYTES
-                || !source.mirror_admits(&self.binding, self.layer)
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            // Only this producer owns the values downloaded from this exact
-            // candidate buffer. A caller cannot pair it with another payload.
-            let pending = GdnPending::new(&source, identity, values, history)?;
-            Ok((pending.mirror_next(&source)?.mirror_key(), pending))
-        })();
+        let admitted = self.admit_publish(context, &buffer, &source, identity, (values, history));
         let (key, pending) = match admitted {
             Ok(value) => value,
             Err(primary) => {
@@ -138,7 +64,35 @@ impl<'ctx> GdnStateMirror<'ctx> {
                 return Err(primary);
             }
         };
-        // Never publish a hit key until replacement cleanup succeeded.
+        self.replace_buffer(buffer, key)?;
+        Ok(pending)
+    }
+
+    fn admit_publish(
+        &self,
+        context: &Context<'_>,
+        buffer: &DeviceBuffer<'ctx>,
+        source: &GdnPrior,
+        identity: TokenLayer,
+        (values, history): (Box<[f32]>, Box<[f32]>),
+    ) -> Result<(GdnStateKey, GdnPending)> {
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        if !std::ptr::eq(self.context, context)
+            || buffer.len() != MIRROR_BYTES
+            || !source.mirror_admits(&self.binding, self.layer)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        // Only this producer owns the values downloaded from this exact
+        // candidate buffer. A caller cannot pair it with another payload.
+        let pending = GdnPending::new(source, identity, values, history)?;
+        Ok((pending.mirror_next(source)?.mirror_key(), pending))
+    }
+
+    // Never publish a hit key until replacement cleanup succeeded.
+    fn replace_buffer(&mut self, buffer: DeviceBuffer<'ctx>, key: GdnStateKey) -> Result<()> {
         self.key = None;
         let old = match self.buffer.take() {
             Some(old) => old,
@@ -155,7 +109,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         }
         self.buffer = Some(buffer);
         self.key = Some(key);
-        Ok(pending)
+        Ok(())
     }
 
     /// The device image of `prior` when this mirror holds exactly that state (identity of the producing state, never a

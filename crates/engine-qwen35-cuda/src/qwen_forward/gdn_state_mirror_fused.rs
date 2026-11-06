@@ -16,43 +16,47 @@ impl<'ctx> GdnStateMirror<'ctx> {
         prior: &GdnPrior,
         run: impl FnOnce(Option<&DeviceBuffer<'ctx>>, &DeviceBuffer<'ctx>) -> Result<(R, Box<[f32]>)>,
     ) -> Result<(R, MirrorNext<'ctx>)> {
-        if self.failed.get() {
-            return Err(Error::CudaExecution);
-        }
-        if !prior.mirror_admits(&self.binding, self.layer) {
-            return Err(Error::IdentityMismatch);
-        }
+        self.admit_prior(prior)?;
         validate_values(prior.values(), STATE_ELEMENTS)?;
-        let resident = self.buffer.as_ref().ok_or(Error::CudaExecution)?;
-        if resident.len() != MIRROR_BYTES {
-            return Err(Error::InvalidDimension);
-        }
-        preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
-        let hit = self.key.as_ref().is_some_and(|key| key.matches(prior));
-        #[cfg(test)]
-        if hit {
-            self.hits += 1;
-        } else {
-            self.misses += 1;
-        }
+        let hit = self.admit_resident(prior)?;
         let mut next = allocate(self.context, STATE_ELEMENTS)?;
-        let operation = (|| -> Result<(R, Box<[f32]>)> {
-            if !hit {
-                let mut bytes = Vec::new();
-                bytes.try_reserve_exact(MIRROR_BYTES).map_err(|_| Error::InputAllocation)?;
-                for value in prior.values() {
-                    bytes.extend_from_slice(&value.to_le_bytes());
-                }
-                if let Err(error) = next.copy_from(&bytes) {
-                    let primary = driver_error(error);
-                    if primary == Error::CudaExecution {
-                        self.failed.set(true);
-                    }
-                    return Err(primary);
-                }
+        let operation = self.run_candidate(prior, hit, &mut next, run);
+        self.wrap_candidate(prior, next, operation)
+    }
+    fn run_candidate<R>(
+        &self,
+        prior: &GdnPrior,
+        hit: bool,
+        next: &mut DeviceBuffer<'ctx>,
+        run: impl FnOnce(Option<&DeviceBuffer<'ctx>>, &DeviceBuffer<'ctx>) -> Result<(R, Box<[f32]>)>,
+    ) -> Result<(R, Box<[f32]>)> {
+        if !hit {
+            self.seed_candidate(prior, next)?;
+        }
+        run(if hit { Some(self.resident_buffer()?) } else { None }, next)
+    }
+    // A miss/rollback/reset: the canonical host prior bytes go into the candidate.
+    fn seed_candidate(&self, prior: &GdnPrior, next: &mut DeviceBuffer<'ctx>) -> Result<()> {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(MIRROR_BYTES).map_err(|_| Error::InputAllocation)?;
+        for value in prior.values() {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        if let Err(error) = next.copy_from(&bytes) {
+            let primary = driver_error(error);
+            if primary == Error::CudaExecution {
+                self.failed.set(true);
             }
-            run(if hit { Some(resident) } else { None }, &next)
-        })();
+            return Err(primary);
+        }
+        Ok(())
+    }
+    fn wrap_candidate<R>(
+        &self,
+        prior: &GdnPrior,
+        next: DeviceBuffer<'ctx>,
+        operation: Result<(R, Box<[f32]>)>,
+    ) -> Result<(R, MirrorNext<'ctx>)> {
         match operation {
             Ok((value, state)) => {
                 if state.len() != STATE_ELEMENTS {

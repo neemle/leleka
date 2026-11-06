@@ -157,7 +157,24 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
         let (state, next) = owner.native_fused_operands(row)?;
         let mut program = program.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         program.validate_context(self.context).map_err(driver_error)?;
-        let inputs = FusedInputs {
+        let inputs = self.fused_inputs(owner, operands)?;
+        if owner.is_verification() {
+            let produced = chain.run_fused_verification_row(&mut program, Some(state), next, inputs)?;
+            return Ok((produced.next_history, produced.normalized));
+        }
+        // The real ordinary chunk retains its canonical state and
+        // separate candidate. Original T1 arithmetic and complete
+        // state/history finite readbacks remain in this old producer.
+        let (produced, state_values) = chain.run_fused_row(&mut program, Some(state), next, inputs)?;
+        drop(state_values);
+        Ok((produced.next_history, produced.normalized))
+    }
+    fn fused_inputs<'o>(
+        &'o self,
+        owner: &'o chunk_device::GdnChunkDevice<'ctx>,
+        operands: &'o FusedOperands<'o, 'ctx>,
+    ) -> Result<FusedInputs<'o, 'ctx>> {
+        Ok(FusedInputs {
             qkv: &operands.qkv,
             z: &operands.z,
             prior_history: owner.history()?,
@@ -169,16 +186,6 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
             a: self.aux[2],
             gamma: self.aux[3],
             epsilon: self.weights.epsilon(),
-        };
-        if owner.is_verification() {
-            let produced = chain.run_fused_verification_row(&mut program, Some(state), next, inputs)?;
-            return Ok((produced.next_history, produced.normalized));
-        }
-        // The real ordinary chunk retains its canonical state and
-        // separate candidate. Original T1 arithmetic and complete
-        // state/history finite readbacks remain in this old producer.
-        let (produced, state_values) = chain.run_fused_row(&mut program, Some(state), next, inputs)?;
-        drop(state_values);
-        Ok((produced.next_history, produced.normalized))
+        })
     }
 }
