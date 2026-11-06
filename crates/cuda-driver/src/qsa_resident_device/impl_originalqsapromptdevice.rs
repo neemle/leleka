@@ -3,6 +3,43 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The spans the resident index program reads and writes for one chunk.
+struct ResidentSpans {
+    out: [ffi::BufferHandle; 5],
+    raw: ffi::BufferHandle,
+    qfull: ffi::BufferHandle,
+    iq: ffi::BufferHandle,
+}
+/// One resident index run: the first position, the row count and the norm weights.
+struct ResidentJob {
+    p: usize,
+    p0: u32,
+    t: usize,
+    gamma: [ffi::BufferHandle; 4],
+    spans: ResidentSpans,
+}
+/// Charge the time since `mark` to the `index` entry of the QSA command profile and restart the clock (a no-op when
+/// profiling is off, when `mark` is `None`).
+pub(super) fn lap(mark: &mut Option<std::time::Instant>, index: usize, label: &'static str) {
+    if let Some(at) = mark {
+        crate::command_profile::add("qsa", index, label, at.elapsed());
+        *at = std::time::Instant::now();
+    }
+}
+impl ResidentJob {
+    /// Run the index program in the resident image; the owner stays in flight and unpublished.
+    fn run_index<'ctx>(
+        &self,
+        resident: &mut OriginalQsaResidentIndex<'ctx>,
+        index: &mut QsaPromptIndexWorkspace<'ctx>,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<()> {
+        resident.in_flight = true;
+        resident.unpublished = true;
+        let (s, t) = (&self.spans, self.t as u32);
+        resident.placed(index, |w| w.run_resident_arena(self.p0, t, s.raw, s.qfull, s.iq, self.gamma, s.out, ws, false))
+    }
+}
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare_resident<'lease, 'index, 'weights, 'arena, 'loan>(
@@ -13,6 +50,25 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         prior: &OriginalQsaIndexCheckpoint<'ctx>,
         weights: OriginalQsaPromptWeights<'weights, 'ctx>,
     ) -> Result<OriginalQsaResidentSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>> {
+        let (p, p0, t) = self.resident_bounds(&read, resident, prior)?;
+        let start = resident.checkpoint(ws)?;
+        let raw_rows = self.context.allocate(t * 512)?;
+        let (w, gamma) = self.admit(&read, &weights, ws)?;
+        let mut mark = self.project_resident(&read, ws, &w, &weights)?;
+        let job = ResidentJob { p, p0, t, gamma, spans: self.run_spans(&read, t)? };
+        let raw_rows = self.run_resident(resident, ws, &job, (&start, raw_rows), &mut mark)?;
+        let gamma = weights.norms[3];
+        let batch = OriginalQsaIndexBatch { owner: resident, start, raw: Some(raw_rows), gamma, rows: t };
+        Ok(OriginalQsaResidentSelection { owner: self, read, p0, batch })
+    }
+    /// The first position `p`, its `u32` form and the row count `t` of a resident chunk, once the index, the chunk and the
+    /// device budget admit it.
+    fn resident_bounds(
+        &self,
+        read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
+        resident: &OriginalQsaResidentIndex<'ctx>,
+        prior: &OriginalQsaIndexCheckpoint<'ctx>,
+    ) -> Result<(usize, u32, usize)> {
         resident.validate_checkpoint(prior)?;
         if resident.in_flight
             || resident.unpublished
@@ -30,94 +86,99 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         if p.checked_add(t).is_none_or(|end| end > crate::serving_context::geometry().cells()) {
             return Err(Error::InvalidQwenShape);
         }
+        self.admit_budget(t)?;
+        Ok((p, p0, t))
+    }
+    fn admit_budget(&self, t: usize) -> Result<()> {
         let needed = (t * 512).checked_add(2564 + RESERVE).ok_or(Error::BudgetExceeded)?;
         if self.context.allocated_bytes().checked_add(needed).is_none_or(|x| x > self.context.budget_bytes())
             || self.context.memory_info()?.0 < needed
         {
             return Err(Error::BudgetExceeded);
         }
-        let start = resident.checkpoint(ws)?;
-        let raw_rows = self.context.allocate(t * 512)?;
-        let (w, gamma) = self.admit(&read, &weights, ws)?;
-        let half = common(&read, S::MixedHalf, 5120)?;
-        let high = common(&read, S::MixedHigh, 5120)?;
-        let timed = crate::command_profile::enabled();
-        let mut mark = std::time::Instant::now();
+        Ok(())
+    }
+    /// The five projections of a resident chunk; the clock of the command profile (`None` when it is off) after them.
+    fn project_resident(
+        &mut self,
+        read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        w: &[ffi::BufferHandle; 6],
+        weights: &OriginalQsaPromptWeights<'_, 'ctx>,
+    ) -> Result<Option<std::time::Instant>> {
+        let half = common(read, S::MixedHalf, 5120)?;
+        let high = common(read, S::MixedHigh, 5120)?;
+        let mut mark = crate::command_profile::enabled().then(std::time::Instant::now);
         for (i, name, n) in [(0, "Kc", 512), (1, "Vc", 512), (2, "Qf", 12288), (3, "idx_raw", 128), (4, "q_idx", 512)] {
-            self.project(
-                &read,
-                ws,
-                w[i],
-                if i < 3 { Some(weights.kinds[i]) } else { None },
-                n,
-                2560,
-                if i < 3 { half } else { high },
-                arena_span(&read, name, n * 4)?,
-            )?;
-            if timed {
-                crate::command_profile::add(
-                    "qsa",
-                    i + 1,
-                    ["proj K", "proj V", "proj Q", "proj idxK", "proj idxQ"][i],
-                    mark.elapsed(),
-                );
-                mark = std::time::Instant::now();
-            }
+            let kind = if i < 3 { Some(weights.kinds[i]) } else { None };
+            let x = if i < 3 { half } else { high };
+            self.project(read, ws, w[i], kind, n, 2560, x, arena_span(read, name, n * 4)?)?;
+            lap(&mut mark, i + 1, ["proj K", "proj V", "proj Q", "proj idxK", "proj idxQ"][i]);
         }
+        Ok(mark)
+    }
+    fn run_spans(&self, read: &OriginalDeviceGrRead<'_, '_, 'ctx>, t: usize) -> Result<ResidentSpans> {
         let steps = self
             .own(self.steps.as_ref().ok_or(Error::ContextPoisoned)?, self.capacity * 16, 4)?
             .checked_subspan(self.capacity * 16, 0, t * 16)?;
         let out = [
-            arena_span(&read, "Kc", 2048)?,
-            arena_span(&read, "Vc", 2048)?,
-            arena_span(&read, "q", 24576)?,
-            arena_span(&read, "sel_ids", CAP * 4)?,
+            arena_span(read, "Kc", 2048)?,
+            arena_span(read, "Vc", 2048)?,
+            arena_span(read, "q", 24576)?,
+            arena_span(read, "sel_ids", CAP * 4)?,
             steps,
         ];
-        let raw = arena_span(&read, "idx_raw", 512)?;
-        let qfull = arena_span(&read, "Qf", 49152)?;
-        let iq = arena_span(&read, "q_idx", 2048)?;
+        let raw = arena_span(read, "idx_raw", 512)?;
+        let qfull = arena_span(read, "Qf", 49152)?;
+        let iq = arena_span(read, "q_idx", 2048)?;
+        Ok(ResidentSpans { out, raw, qfull, iq })
+    }
+    /// Run the index program, then copy the raw rows into the retained buffer. A failure of either puts the private image
+    /// back to `start`.
+    fn run_resident(
+        &mut self,
+        resident: &mut OriginalQsaResidentIndex<'ctx>,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        job: &ResidentJob,
+        (start, raw_rows): (&OriginalQsaIndexCheckpoint<'ctx>, DeviceBuffer<'ctx>),
+        mark: &mut Option<std::time::Instant>,
+    ) -> Result<DeviceBuffer<'ctx>> {
         let index = self.index.as_mut().ok_or(Error::ContextPoisoned)?;
-        resident.in_flight = true;
-        resident.unpublished = true;
-        let operation =
-            resident.placed(index, |w| w.run_resident_arena(p0, t as u32, raw, qfull, iq, gamma, out, ws, false));
-        if timed {
-            crate::command_profile::add("qsa", 6, "index+norm+rope run", mark.elapsed());
-            mark = std::time::Instant::now();
-        }
-        if let Err(primary) = operation {
-            let cleanup = resident.restore_private(ws, &start);
-            if cleanup.is_ok() {
-                resident.in_flight = false;
+        let operation = job.run_index(resident, index, ws);
+        lap(mark, 6, "index+norm+rope run");
+        let copied = match operation {
+            Ok(()) => {
+                let retained = raw_rows.handle.ok_or(Error::ContextPoisoned)?;
+                resident.copy_ranges(ws, &[(job.spans.raw, retained, job.t * 512)])
             }
-            if self.context.is_poisoned() {
-                std::mem::forget(raw_rows)
-            } else {
-                drop(raw_rows)
-            }
-            return combine(Err(primary), cleanup);
+            Err(primary) => Err(primary),
+        };
+        if let Err(primary) = copied {
+            return self.abort_resident(resident, ws, start, raw_rows, primary);
         }
-        let retained = raw_rows.handle.ok_or(Error::ContextPoisoned)?;
-        if let Err(primary) = resident.copy_ranges(ws, &[(raw, retained, t * 512)]) {
-            let cleanup = resident.restore_private(ws, &start);
-            if cleanup.is_ok() {
-                resident.in_flight = false;
-            }
-            if self.context.is_poisoned() {
-                std::mem::forget(raw_rows)
-            } else {
-                drop(raw_rows)
-            }
-            return combine(Err(primary), cleanup);
+        lap(mark, 7, "copy raw rows");
+        resident.provisional_end(job.p + job.t);
+        Ok(raw_rows)
+    }
+    /// Put the private image back to `start` after `primary`; the raw rows are leaked on a poisoned context.
+    fn abort_resident<T>(
+        &self,
+        resident: &mut OriginalQsaResidentIndex<'ctx>,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        start: &OriginalQsaIndexCheckpoint<'ctx>,
+        raw_rows: DeviceBuffer<'ctx>,
+        primary: Error,
+    ) -> Result<T> {
+        let cleanup = resident.restore_private(ws, start);
+        if cleanup.is_ok() {
+            resident.in_flight = false;
         }
-        if timed {
-            crate::command_profile::add("qsa", 7, "copy raw rows", mark.elapsed());
+        if self.context.is_poisoned() {
+            std::mem::forget(raw_rows)
+        } else {
+            drop(raw_rows)
         }
-        resident.provisional_end(p + t);
-        let batch =
-            OriginalQsaIndexBatch { owner: resident, start, raw: Some(raw_rows), gamma: weights.norms[3], rows: t };
-        Ok(OriginalQsaResidentSelection { owner: self, read, p0, batch })
+        combine(Err(primary), cleanup)
     }
 }
 impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
@@ -166,37 +227,42 @@ pub(crate) fn kv_stage_spans_of(
     read: &OriginalDeviceGrRead<'_, '_, '_>,
     rows: usize,
 ) -> Result<[ffi::BufferHandle; 4]> {
-    {
-        let mut spans = Vec::new();
-        spans.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
-        let runs = crate::serving_context::geometry().stage_runs().map_err(|_| Error::InvalidSize)?;
-        for (name, bytes) in
-            [("kv_k_q", runs[0]), ("kv_v_q", runs[1]), ("kv_k_scale", runs[2]), ("kv_v_scale", runs[3])]
-        {
-            let (h, n) = read.lease().span(PrefillPhase::Common, name)?;
-            if n != bytes {
-                return Err(Error::InvalidQwenShape);
-            }
-            h.validate_projection_extent(n, 256)?;
-            for (old, size) in &spans {
-                if h.overlaps(n, *old, *size) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            for (q, nq) in [
-                (arena_span(read, "Kc", 2048)?, rows * 2048),
-                (arena_span(read, "Vc", 2048)?, rows * 2048),
-                (arena_span(read, "q", 24576)?, rows * 24576),
-                (arena_span(read, "sel_ids", CAP * 4)?, rows * CAP * 4),
-                (arena_span(read, "attn", 24576)?, rows * 24576),
-                (common(read, S::Block, 10240)?, rows * 10240),
-            ] {
-                if h.overlaps(n, q, nq) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            spans.push((h, n));
+    let mut spans = Vec::new();
+    spans.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
+    let runs = crate::serving_context::geometry().stage_runs().map_err(|_| Error::InvalidSize)?;
+    for (name, bytes) in [("kv_k_q", runs[0]), ("kv_v_q", runs[1]), ("kv_k_scale", runs[2]), ("kv_v_scale", runs[3])] {
+        let (h, n) = read.lease().span(PrefillPhase::Common, name)?;
+        if n != bytes {
+            return Err(Error::InvalidQwenShape);
         }
-        Ok([spans[0].0, spans[1].0, spans[2].0, spans[3].0])
+        h.validate_projection_extent(n, 256)?;
+        for (old, size) in &spans {
+            if h.overlaps(n, *old, *size) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        stage_clear_of_working(read, rows, (h, n))?;
+        spans.push((h, n));
     }
+    Ok([spans[0].0, spans[1].0, spans[2].0, spans[3].0])
+}
+/// A KV stage span must not overlap the working spans of the chunk.
+fn stage_clear_of_working(
+    read: &OriginalDeviceGrRead<'_, '_, '_>,
+    rows: usize,
+    (h, n): (ffi::BufferHandle, usize),
+) -> Result<()> {
+    for (q, nq) in [
+        (arena_span(read, "Kc", 2048)?, rows * 2048),
+        (arena_span(read, "Vc", 2048)?, rows * 2048),
+        (arena_span(read, "q", 24576)?, rows * 24576),
+        (arena_span(read, "sel_ids", CAP * 4)?, rows * CAP * 4),
+        (arena_span(read, "attn", 24576)?, rows * 24576),
+        (common(read, S::Block, 10240)?, rows * 10240),
+    ] {
+        if h.overlaps(n, q, nq) {
+            return Err(Error::OutputAliasesInput);
+        }
+    }
+    Ok(())
 }
