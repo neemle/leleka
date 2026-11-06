@@ -1,16 +1,16 @@
 //! Choose and start the engine: the Original serve path, or one of the experimental owners.
 
 use super::*;
-use leleka_backend_api::{Backend, BackendError};
+use leleka_backend_api::BackendError;
 use leleka_runtime::backend::EvaluationObserver;
 
-type Spawned = Result<Box<dyn Backend>, BackendError>;
+type Spawned = Result<Box<dyn leleka_backend_api::Backend>, BackendError>;
 type OwnerSpawn = fn(NativeBackendConfig, RankedExpertProfileSource) -> Spawned;
 
 const ADAPTIVE_SLOTS_PROFILE_FAULT: &str = "adaptive_slots_requires_ranked_expert_profile";
 
 /// Resolve the serve mode and start the engine; the transport stays closed for model admission.
-pub(super) fn start_backend(operator: Operator) -> Result<Box<dyn Backend>, Failure> {
+pub(super) fn start_backend(operator: Operator) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
     let Operator {
         config,
         requested_mode,

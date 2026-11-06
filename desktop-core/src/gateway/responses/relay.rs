@@ -1,4 +1,7 @@
 //! The response body of the pool gateway: relay a stream with its terminal tracking, or buffer a bounded body.
+// The error value is the finished HTTP response: it is returned as it is, so it is large by design.
+#![allow(clippy::result_large_err)]
+
 
 #[allow(unused_imports)]
 use super::*;

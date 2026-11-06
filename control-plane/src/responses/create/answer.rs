@@ -1,4 +1,7 @@
 //! The engine command and the answer: submit the generation, then stream it or collect, decode, store and return it.
+// The error value is the finished HTTP response: the handler returns it as it is, so it is large by design.
+#![allow(clippy::result_large_err)]
+
 
 use super::*;
 use crate::{ports::engine::SharedEngine, wire::Done};

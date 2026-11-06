@@ -88,6 +88,7 @@ fn worker_gone() -> Response {
 }
 
 /// The request body of a reconfigure: a JSON object of settings, or the 400 that says so.
+#[allow(clippy::result_large_err)] // the error is the finished 400 response
 fn parse_settings(body: &[u8]) -> Result<Value, Response> {
     let parsed: Result<Value, _> = serde_json::from_slice(body);
     match parsed {

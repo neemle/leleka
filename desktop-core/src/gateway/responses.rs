@@ -1,4 +1,7 @@
 //! Moved out of the parent module by STRA-338: fn responses, fn serve.
+// The error value is the finished HTTP response: it is returned as it is, so it is large by design.
+#![allow(clippy::result_large_err)]
+
 
 #[allow(unused_imports)]
 use super::*;

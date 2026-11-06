@@ -1,5 +1,4 @@
 //! Linux CUDA inference process. Operator-owned artifact paths never enter RPCs.
-use leleka_backend_api::Backend;
 use leleka_runtime::backend::{
     InheritedKarArchive, NativeBackendConfig, spawn_backend_observed,
     spawn_backend_observed_native_integer_iq3_windowed256_retained_gr,
@@ -124,7 +123,7 @@ fn native_config(
 }
 
 /// Start the engine with the observer of the evaluation policy named by the environment.
-fn spawn_observed(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Failure> {
+fn spawn_observed(config: NativeBackendConfig) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
     let policy = evaluation_measurement::EvaluationPolicy::from_environment()?;
     let observer = evaluation_measurement::observer(policy)?;
     let backend = match policy {
@@ -145,7 +144,7 @@ fn spawn_observed(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Failu
 }
 
 async fn serve(
-    backend: Box<dyn Backend>,
+    backend: Box<dyn leleka_backend_api::Backend>,
     token: String,
     address: SocketAddr,
 ) -> Result<(), Failure> {

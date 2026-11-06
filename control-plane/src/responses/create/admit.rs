@@ -1,5 +1,8 @@
 //! The checks and the preparation in front of the engine command: readiness, the adapters, the features and sampling a
 //! family can serve, the context budget and the `Generate` itself.
+// The error value is the finished HTTP response: the handler returns it as it is, so it is large by design.
+#![allow(clippy::result_large_err)]
+
 
 use super::*;
 

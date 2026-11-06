@@ -1,4 +1,7 @@
 //! `POST /v1/responses` handler: admission, intake, history lookup, prompt, the engine command and the answer.
+// The error value is the finished HTTP response: the handler returns it as it is, so it is large by design.
+#![allow(clippy::result_large_err)]
+
 
 #[allow(unused_imports)]
 use super::*;

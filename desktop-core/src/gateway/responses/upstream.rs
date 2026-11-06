@@ -1,4 +1,7 @@
 //! The upstream call of the pool gateway: send the request, classify the answer, set the response headers.
+// The error value is the finished HTTP response: it is returned as it is, so it is large by design.
+#![allow(clippy::result_large_err)]
+
 
 #[allow(unused_imports)]
 use super::*;
