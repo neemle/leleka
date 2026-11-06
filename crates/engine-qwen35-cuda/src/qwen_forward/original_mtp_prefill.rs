@@ -170,6 +170,36 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     }
 }
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
+    /// The ten MTP pack matrices of the draft prefill, each checked against the pack's kind and shape.
+    fn prefill_weights<'m>(
+        &self,
+        binding: &ModelBinding,
+        mtp: &'m MoeWeightCache<'ctx>,
+    ) -> Result<OriginalMtpPrefillWeights<'m, 'ctx>> {
+        let context = self.sources.context;
+        // Exact Original acquisition order, authentic pack descriptor checks.
+        let matrix = |role, expected| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
+            let (kind, rows, columns, buffer) = mtp.mtp_matrix(binding, context, role)?;
+            if (kind, rows, columns) != expected {
+                return Err(Error::InvalidDimension);
+            }
+            Ok(buffer)
+        };
+        Ok(OriginalMtpPrefillWeights {
+            embedding_norm: matrix(MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560))?,
+            embedding_fc: matrix(MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560))?,
+            hidden_norm: matrix(MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240))?,
+            hidden_fc: matrix(MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560))?,
+            gr_norm: matrix(MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240))?,
+            gr_down: matrix(MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240))?,
+            gr_up: matrix(MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320))?,
+            key: matrix(MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560))?,
+            value: matrix(MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560))?,
+            key_norm: matrix(MtpRole::KeyNorm, (MtpKind::F32, 1, 256))?,
+        })
+    }
+}
+impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// Called after the genuine all-row conditioning phase while its physical R
     /// loan survives. `last_next` must match that phase's known next prompt ID.
     /// Original Prefill neither invokes the output head nor samples this ID.
@@ -193,44 +223,13 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     ) -> Result<OriginalPromptDraftOutcome> {
         let phase = self.check_final_sources(binding, dense, txn, preview, last_next)?;
         let next = self.shifted_next_ids(txn, last_next)?;
-        let context = self.sources.context;
-        // Exact Original acquisition order, authentic pack descriptor checks.
-        let matrix = |role, expected| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
-            let (kind, rows, columns, buffer) = mtp.mtp_matrix(binding, context, role)?;
-            if (kind, rows, columns) != expected {
-                return Err(Error::InvalidDimension);
-            }
-            Ok(buffer)
-        };
-        let weights = OriginalMtpPrefillWeights {
-            embedding_norm: matrix(MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560))?,
-            embedding_fc: matrix(MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560))?,
-            hidden_norm: matrix(MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240))?,
-            hidden_fc: matrix(MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560))?,
-            gr_norm: matrix(MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240))?,
-            gr_down: matrix(MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240))?,
-            gr_up: matrix(MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320))?,
-            key: matrix(MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560))?,
-            value: matrix(MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560))?,
-            key_norm: matrix(MtpRole::KeyNorm, (MtpKind::F32, 1, 256))?,
-        };
+        let weights = self.prefill_weights(binding, mtp)?;
+        let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
         // Input/draft host policy and all ten immutable device loans are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let result = producer
-            .record(
-                &mut self.device,
-                workspace,
-                ring,
-                prior,
-                &next,
-                usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?,
-                first_needed,
-                weights,
-                embedding,
-                policy,
-                cancelled,
-            )
-            .map_err(micro_driver_error)?;
+        #[rustfmt::skip]
+        let result = producer.record(&mut self.device, workspace, ring, prior, &next, start, first_needed, weights,
+            embedding, policy, cancelled).map_err(micro_driver_error)?;
         self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
     }
 }

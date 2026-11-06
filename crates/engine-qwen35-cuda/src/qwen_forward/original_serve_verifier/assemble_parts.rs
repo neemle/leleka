@@ -201,3 +201,23 @@ pub(super) fn capture_verifier<'a, 'ctx>(
     };
     record_windows(verifier, aggregates, shape, window_cap)
 }
+
+impl<'x, 'a, 'ctx> RecordEnv<'x, 'a, 'ctx> {
+    /// The recording inputs of one assembly over the journal `qsa`.
+    pub(super) fn new(
+        inputs: &AssembleInputs<'x, 'a, 'ctx>,
+        geometry: OriginalVerifyGeometry,
+        qsa: &'x Qsa<'a, 'ctx>,
+    ) -> Self {
+        Self {
+            binding: inputs.binding,
+            context: inputs.context,
+            weights: inputs.weights,
+            output: inputs.output,
+            ple_history: inputs.ple_history,
+            blobs: inputs.blobs,
+            geometry,
+            qsa,
+        }
+    }
+}

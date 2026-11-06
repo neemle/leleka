@@ -26,24 +26,13 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     ) -> Result<OriginalPromptDraftOutcome> {
         let phase = self.check_scalar_sources(binding, dense, txn, preview, last_next)?;
         let next = self.shifted_next_ids(txn, last_next)?;
-        let context = self.sources.context;
-        check_retained_matrices(binding, mtp, context, &retained)?;
+        check_retained_matrices(binding, mtp, self.sources.context, &retained)?;
+        let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
         // Input/draft host policy and all eleven immutable device owners are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let result = producer
-            .record_scalar_prefill(
-                &mut self.device,
-                workspace,
-                ring,
-                prior,
-                &next,
-                usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?,
-                first_needed,
-                retained,
-                policy,
-                cancelled,
-            )
-            .map_err(micro_driver_error)?;
+        #[rustfmt::skip]
+        let result = producer.record_scalar_prefill(&mut self.device, workspace, ring, prior, &next, start, first_needed,
+            retained, policy, cancelled).map_err(micro_driver_error)?;
         self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
     }
 }

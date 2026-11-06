@@ -37,7 +37,7 @@ use super::{
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_seed::{self, SeedReport},
     original_serve_verifier::{
-        AssembleFailure, DecodeResources, PLE_HISTORY_BYTES, ServeFailure, VerifyWeights, assemble,
+        AssembleFailure, AssembleInputs, DecodeResources, PLE_HISTORY_BYTES, ServeFailure, VerifyWeights,
         assemble_with_window_fallback, disassemble, seed_ple_history,
     },
     original_spec_controller::{OriginalSpecController, SpecError},
