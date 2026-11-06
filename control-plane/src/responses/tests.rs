@@ -8,6 +8,7 @@ mod input_items;
 mod live;
 mod live_endpoint;
 mod live_tools;
+mod output_golden;
 mod reasoning;
 mod reasoning_live;
 mod sampling;

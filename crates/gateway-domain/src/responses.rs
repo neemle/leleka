@@ -23,8 +23,6 @@ pub use prompt_date::{PromptDate, civil_date};
 pub use render::render_request_with;
 pub use request::{CreateRequest, TextFormat, TextOptions};
 pub use schema::{reject_remote_refs, tool_schema_accepted};
-pub use tool_calls::{
-    DecodedGeneration, decode_generation_noted, flat_tools, parse_output_items_with,
-};
+pub use tool_calls::{flat_tools, parse_output_items_with};
 pub use trace::{ResponseTrace, text_part};
 pub use validate::{validate_live_subset, validate_text_format};

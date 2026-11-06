@@ -1,6 +1,6 @@
 //! What the request asks of the model's reasoning, and which sampler fields a model family cannot carry.
 
-use crate::codec::Family;
+use crate::codec::TextCodec;
 use crate::responses::request::{CreateRequest, TextFormat};
 use leleka_gateway_text::prompt::Effort;
 use serde_json::Value;
@@ -56,9 +56,9 @@ fn effort_level(effort: Option<&Value>) -> Result<Effort, (&'static str, &'stati
     }
 }
 
-/// Whether the output starts inside a reasoning block that ends with `</think>`. gpt-oss always reasons.
-pub fn reasoning_enabled(request: &CreateRequest, family: Family) -> bool {
-    family == Family::GptOss || reasoning_effort(request).is_ok_and(|effort| effort != Effort::None)
+/// Whether the output starts inside a reasoning block that ends with `</think>`. A model that always reasons does.
+pub fn reasoning_enabled<C: TextCodec + ?Sized>(request: &CreateRequest, codec: &C) -> bool {
+    codec.always_reasons() || reasoning_effort(request).is_ok_and(|effort| effort != Effort::None)
 }
 
 /// The first sampler the request sets that the gpt-oss worker's `GEN` line cannot carry.

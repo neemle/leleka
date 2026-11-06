@@ -3,7 +3,7 @@
 One page: the layers, the ports, how to add an engine family, what the gates check, and what the verification asked for.
 Every statement was read from the code, `architecture.json`, `architecture-baseline.json` or the commits it names.
 Detail pages: `gateway-ports.md` (the five gateway ports), `tech-debt.md` (what a step moved but did not fix),
-`../experiments/stra-338-gateway-track.md` (the gateway track report).
+`output-event.md` (the canonical model output of the gateway, S23), `../experiments/stra-338-gateway-track.md` (the gateway track report).
 
 ## Layers
 
@@ -15,7 +15,7 @@ Inside L3 a crate may use another L3 crate only through an edge listed in `adapt
 |---|---|---|
 | L0 contract | wire and trait contracts | `leleka-backend-api` (the `Backend` trait), `leleka-worker-protocol` |
 | L1 leaf libraries | pure or std-only libraries | `leleka-obs` (`Clock`), `leleka-memory` (`MemoryPressure`), `leleka-context`, `leleka-sampler-ref`, `leleka-quant-core`, `leleka-serving-policy`, `leleka-harmony`, `leleka-tokenizer`, `leleka-gguf`, `leleka-kar-codec`, `leleka-experimental-ref`, `leleka-cpu-sys`, `leleka-cpu-kernels`, `leleka-shm`, `leleka-openvino`, `leleka-gateway-text` |
-| L2 domain | pure domain of one side | `leleka-engine-core` (prefix cache, conversation policy, prompt plan, speculative-decoding policies, request lifecycle, `EngineFamily`), `leleka-gateway-domain` (sampling, reasoning budget, codec, Responses and Messages protocol) |
+| L2 domain | pure domain of one side | `leleka-engine-core` (prefix cache, conversation policy, prompt plan, speculative-decoding policies, request lifecycle, `EngineFamily`), `leleka-gateway-domain` (sampling, reasoning budget, codec, `OutputEvent` and the output decoders, Responses and Messages protocol) |
 | L3 adapters | OS, device, process and file access | engine: `leleka-engine-qwen35-cuda`, `leleka-engine-fake`, `leleka-cuda-driver`, `leleka-model-format` (`WeightSource`), `leleka-native-cpu-expert`, `leleka-libc-shim`; gpt-oss workers: `leleka-gptoss`, `leleka-gptoss-igpu`, `leleka-gptoss-npu`, `leleka-cpu-worker`, `leleka-igpu-worker`, `leleka-npu-worker`, `leleka-gpu-npu-worker`, `leleka-npu-service`, `leleka-igpu`; also `leleka-offline-tools`, `leleka-runtime-client` (gRPC client) |
 | L4 hosts | composition roots and facades | `leleka-runtime` (facade), `strata-desktop-core` (the `leleka-inference` binary), `strata-control` (gateway, binary `strata-next`), `leleka-deploy` (the `leleka` binary), `leleka-native-parity-bench` |
 
@@ -90,6 +90,7 @@ is the composition root of the gateway process (`serve()` in `control-plane/src/
 | EngineFamily + `spawn::<F>` | `leleka_engine_core::family::{EngineFamily, spawn}`; families `Qwen35Cuda` and `EngineFake` | `F` is generic; the result is `Box<dyn Backend>` | the root is monomorphised over the family; the trait object is the process boundary |
 | Backend | `leleka_backend_api::Backend` (`crates/backend-api/src/lib.rs`) | `Box<dyn Backend>` in `RuntimeServer` (`desktop-core`) | methods are request-level (`load`, `start_generation`, `cancel`, `unload`, reports); tokens travel in the `GenerationStream` |
 | Gateway ports | `EngineClient`, `ResponseStore`, `Clock`, `ToolHub`, `VisionEncoder` (`control-plane/src/ports/`) | `Arc<dyn Port>` in `AppState`, boxed futures | called once per request or per process; streaming loops read the plain `mpsc` receiver |
+| OutputDecoder | `leleka_gateway_domain::output::{OutputDecoder, OutputEvent}`, made by `TextCodec::output_decoder` (`output-event.md`) | enum over the families (`Qwen`, `Harmony`); no virtual call per token | one decoder per generation; the adapters of the families produce the canonical `OutputEvent` that the Responses answers consume |
 
 Inside the Qwen3.5 adapter there are three more device traits, all crate-private: `RequestOwners` (admission to finish), `PrefixDevice`
 (the prefix cache) and `OriginalServePort` (the verify round). The rule behind the table is the `dyn-trait` pattern in

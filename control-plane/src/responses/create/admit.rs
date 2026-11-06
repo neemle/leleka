@@ -60,23 +60,23 @@ pub(super) fn check_live_features(
             message,
         ));
     }
-    if tokenizer.family() == Family::GptOss {
-        // The gpt-oss CPU worker's `GEN` line takes temperature, top_p and seed only. An explicit request for a
-        // sampler it does not have is a client error; defaults from the config or the shared settings are dropped.
+    if let Some(limit) = tokenizer.sampling_limit() {
+        // The worker of some families takes few samplers. An explicit request for one it does not have is a client
+        // error; defaults from the config or the shared settings are dropped.
         if let Some(param) = unsupported_gptoss_sampling(&request.sampling()) {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 "invalid_request_error",
                 "unsupported_parameter",
                 Some(param),
-                "the gpt-oss family supports temperature, top_p and seed only",
+                limit,
             ));
         }
     }
     Ok(())
 }
 
-/// The server's sampling defaults, minus the samplers the gpt-oss worker does not have.
+/// The server's sampling defaults, minus the samplers the model's worker does not have.
 pub(super) fn apply_sampling_defaults(
     state: &AppState,
     request: &mut CreateRequest,
@@ -86,7 +86,7 @@ pub(super) fn apply_sampling_defaults(
         &state.services.settings.merged(),
         &state.services.settings.shared(),
     );
-    if tokenizer.family() == Family::GptOss {
+    if tokenizer.sampling_limit().is_some() {
         request.top_k = None;
         request.min_p = None;
         request.repetition_penalty = None;
