@@ -81,12 +81,18 @@ predicate and does not mutate or compute, a test is setup, action and assertion 
   probe script of `desktop-core/src/remote.rs` is a raw string; its `nvidia-smi` line is continued with a shell backslash
   (the same command, not the same bytes).
 * Single responsibility (review of pass 1): about 50 two-action test helpers split (for example `assert_response_status` and
-  `assert_response_headers`); `check_*` functions that mutated or computed became a predicate plus an explicit step
-  (`trace_items::check_call` / `record_call_id`, `verify_still_attached` over `check_snapshot_is_attached`,
-  `catalog_changed_during_cold_preparation` / `abort_cold_preparation`, `check_context_budget` returning nothing); decision
-  apart from execution in `runtime_rpc` (`judge_load`, `admit_generation`), the backend worker (`fail_start`,
-  `served_after_refusal`, `judge_request`), `harmony`, `gateway-text` and `gptoss` (`softmax_scores_in_place` says it rewrites
+  `assert_response_headers`). `check_*` functions that mutated, computed or did I/O were made predicates or renamed for what
+  they do. Pure predicates (take `&self` or plain values, no I/O, return `Result<(), _>`): `trace_items::check_call`,
+  `check_snapshot_is_attached`, `check_context_budget`, `check_pool_bounds`, `check_workers_fit_their_group`, the per-field
+  `CreateRequest::check_*` of `gateway-domain/src/responses/validate.rs`. Renamed because they act: `cancel_stalled_generation`
+  (was `check_stall`), `probe_host` (`check_host`), `fail_if_api_exited` and `fail_if_engine_exited` (they reap a child),
+  `read_assistant_text`, `detach_if_unattached` (an RPC, then it detaches), `abort_cold_preparation` (journal write);
+  `record_call_id` was split out of `check_call`. Decision apart from execution in `runtime_rpc` (`judge_load`,
+  `admit_generation`), the backend worker (`count_failed_start`, `served_after_refusal`, `judge_request`,
+  `report_stopping`, `report_engine_lost`), `harmony`, `gateway-text` and `gptoss` (`softmax_scores_in_place` says it rewrites
   the scores; `rotate_queries` is pure and `store_rotated_kv` writes the cache; arithmetic and attributes unchanged).
+  The three `Supervisor` types are now `AttachLoop` (`backend_worker/attach.rs`), `SessionSupervisor`
+  (`worker/run_supervised.rs`) and `ServiceSupervisor` (`leleka-deploy`).
 * Regression of pass 1 fixed: `spawn_engine` turned a spawn error into `StartupFailed` with `map_err`, which cannot await, so
   the status stayed `Starting`; the original set `Failed` first. Restored, with the test
   `a_failed_engine_spawn_marks_the_worker_failed`.
@@ -131,7 +137,12 @@ wrapped. `limits-baseline.json` and `architecture-baseline.json` were regenerate
   (allowlist entry, owner STRA-338).
 * `leleka-deploy/src/cli.rs` `USAGE` (33 lines over 120 columns): the `--help` text is user-visible and
   `scripts/release/package-5090.sh` parses it by line.
-* The three `Supervisor` types are not renamed (`AttachLoop`, `SessionSupervisor`, `ServiceSupervisor`).
+* Open (single responsibility, not done): `check_*` that still do I/O or take `&mut self` and are not renamed:
+  `check_free_vram` (reads the GPU), `check_unit_not_failed`, `check_load_not_failed` and `check_load_progress` (call the CLI),
+  `check_discovery`, `RuntimeGeneration::check_frame` (advances the sequence state). Names that are composers or return a decision
+  together with an effect: `become_ready` (flag, log line, status, answers to waiting loads), `store_rotated_kv` (rotates K and writes the
+  cache), `pin_engine_gpu` (rechecks the GPU, pins it and records `Failed` on refusal), `measure_checked_call`
+  (validates one call item and returns its size), `encode_bounded_frame` (returns the frame and whether it was replaced).
 
 ## Kernels
 
