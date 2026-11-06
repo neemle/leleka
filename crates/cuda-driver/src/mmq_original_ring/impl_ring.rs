@@ -9,3 +9,5 @@ mod impl_ring_2;
 mod impl_ring_2_2;
 #[path = "impl_ring/impl_ring_3.rs"]
 mod impl_ring_3;
+mod ring_init;
+use ring_init::RingPlan;

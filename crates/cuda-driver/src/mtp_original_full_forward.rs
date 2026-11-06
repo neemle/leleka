@@ -250,6 +250,7 @@ mod impl_fullowned;
 mod impl_originalmtpfullforward;
 #[path = "mtp_original_full_forward/impl_originalmtpretainedprefix.rs"]
 mod impl_originalmtpretainedprefix;
+mod mtp_original_full_init;
 #[path = "mtp_original_full_forward/validate_scalar_prefix_fn.rs"]
 mod validate_scalar_prefix_fn;
 #[allow(unused_imports)]
