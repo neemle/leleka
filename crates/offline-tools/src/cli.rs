@@ -32,6 +32,74 @@ impl<'a> Flags<'a> {
     }
 }
 
+/// The traces of `make-profile`: everything that is not a flag or a flag's value.
+fn make_profile_traces(rest: &[String]) -> Result<Vec<PathBuf>> {
+    let mut traces: Vec<PathBuf> = Vec::new();
+    let mut skip = false;
+    for arg in rest {
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        match arg.as_str() {
+            "--base" | "--out" | "--n-expert" => skip = true,
+            "--no-base" => {}
+            flag if flag.starts_with("--") => {
+                return Err(format!("unknown option {flag}").into());
+            }
+            trace => traces.push(trace.into()),
+        }
+    }
+    Ok(traces)
+}
+
+fn run_draft_vocab(flags: &Flags) -> Result<String> {
+    let base = flags.value("--base")?.map(Path::new);
+    let out = flags.value("--out")?.map(Path::new);
+    draft_vocab::run(&draft_vocab::Options {
+        gguf: Path::new(flags.required("--gguf")?),
+        base,
+        add: flags.value("--add")?.unwrap_or(""),
+        out,
+        stats: flags.has("--stats"),
+    })
+}
+
+fn run_make_profile(flags: &Flags, rest: &[String]) -> Result<String> {
+    let traces = make_profile_traces(rest)?;
+    let trace_refs: Vec<&Path> = traces.iter().map(PathBuf::as_path).collect();
+    let base = match (flags.value("--base")?, flags.has("--no-base")) {
+        (Some(_), true) => return Err("--base and --no-base are exclusive".into()),
+        (Some(path), false) => Some(Path::new(path)),
+        (None, true) => None,
+        (None, false) => return Err("give --base PROFILE.bin or --no-base".into()),
+    };
+    let n_expert = match flags.value("--n-expert")? {
+        Some(n) => n.parse()?,
+        None => make_profile::N_EXPERT,
+    };
+    make_profile::run(&make_profile::Options {
+        traces: &trace_refs,
+        base,
+        out: Path::new(flags.required("--out")?),
+        n_expert,
+    })
+}
+
+fn run_mtp_rt(flags: &Flags) -> Result<String> {
+    let geometry = mtp_rt::Geometry {
+        n_expert: match flags.value("--n-expert")? {
+            Some(n) => n.parse()?,
+            None => mtp_rt::NE,
+        },
+        ..Default::default()
+    };
+    mtp_rt::run(
+        Path::new(flags.required("--gguf")?),
+        Path::new(flags.required("--out")?),
+        &geometry,
+    )
+}
+
 pub fn run(args: &[String]) -> Result<String> {
     let [command, rest @ ..] = args else {
         return Err(format!("usage: strata-next {USAGE}").into());
@@ -46,66 +114,9 @@ pub fn run(args: &[String]) -> Result<String> {
             Path::new(flags.required("--model")?),
             Path::new(flags.required("--out")?),
         ),
-        "draft-vocab" => {
-            let base = flags.value("--base")?.map(Path::new);
-            let out = flags.value("--out")?.map(Path::new);
-            draft_vocab::run(&draft_vocab::Options {
-                gguf: Path::new(flags.required("--gguf")?),
-                base,
-                add: flags.value("--add")?.unwrap_or(""),
-                out,
-                stats: flags.has("--stats"),
-            })
-        }
-        "make-profile" => {
-            // positional arguments are the traces: everything that is not a flag or a flag's value
-            let mut traces: Vec<PathBuf> = Vec::new();
-            let mut skip = false;
-            for arg in rest {
-                if std::mem::take(&mut skip) {
-                    continue;
-                }
-                match arg.as_str() {
-                    "--base" | "--out" | "--n-expert" => skip = true,
-                    "--no-base" => {}
-                    flag if flag.starts_with("--") => {
-                        return Err(format!("unknown option {flag}").into());
-                    }
-                    trace => traces.push(trace.into()),
-                }
-            }
-            let trace_refs: Vec<&Path> = traces.iter().map(PathBuf::as_path).collect();
-            let base = match (flags.value("--base")?, flags.has("--no-base")) {
-                (Some(_), true) => return Err("--base and --no-base are exclusive".into()),
-                (Some(path), false) => Some(Path::new(path)),
-                (None, true) => None,
-                (None, false) => return Err("give --base PROFILE.bin or --no-base".into()),
-            };
-            let n_expert = match flags.value("--n-expert")? {
-                Some(n) => n.parse()?,
-                None => make_profile::N_EXPERT,
-            };
-            make_profile::run(&make_profile::Options {
-                traces: &trace_refs,
-                base,
-                out: Path::new(flags.required("--out")?),
-                n_expert,
-            })
-        }
-        "mtp-rt" => {
-            let geometry = mtp_rt::Geometry {
-                n_expert: match flags.value("--n-expert")? {
-                    Some(n) => n.parse()?,
-                    None => mtp_rt::NE,
-                },
-                ..Default::default()
-            };
-            mtp_rt::run(
-                Path::new(flags.required("--gguf")?),
-                Path::new(flags.required("--out")?),
-                &geometry,
-            )
-        }
+        "draft-vocab" => run_draft_vocab(&flags),
+        "make-profile" => run_make_profile(&flags, rest),
+        "mtp-rt" => run_mtp_rt(&flags),
         other => {
             Err(format!("unknown tools subcommand {other}; usage: strata-next {USAGE}").into())
         }

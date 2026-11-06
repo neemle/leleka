@@ -67,9 +67,37 @@ fn publish(part: &Path, out: &Path, expected: u64) -> Result<()> {
     Ok(())
 }
 
-/// `embd_bf16_pack.py`: `token_embd.weight` `[n_embd, n_vocab]` BF16 as shipped.
-pub fn embd_bf16_pack(model: &Path, out: &Path) -> Result<String> {
-    let map = weight_map(model)?;
+type WeightMap = serde_json::Map<String, Value>;
+
+fn model_source(model: &Path) -> &str {
+    model
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+}
+
+/// Writes `head` and then the payload (`copy`) to the `.part` file and publishes it when it is `head + payload` long.
+fn write_published(
+    out: &Path,
+    head: &[u8],
+    payload: u64,
+    copy: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<()> {
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    let part = part_path(out);
+    {
+        let mut writer = File::create(&part)?;
+        writer.write_all(head)?;
+        copy(&mut writer)?;
+        writer.sync_all()?;
+    }
+    publish(&part, out, head.len() as u64 + payload)
+}
+
+/// The name of the one text embedding tensor of the checkpoint.
+fn embd_tensor_name(model: &Path, map: &WeightMap) -> Result<String> {
     let names: Vec<&String> = map
         .keys()
         .filter(|n| {
@@ -83,7 +111,13 @@ pub fn embd_bf16_pack(model: &Path, out: &Path) -> Result<String> {
         )
         .into());
     }
-    let name = names[0];
+    Ok(names[0].clone())
+}
+
+/// `embd_bf16_pack.py`: `token_embd.weight` `[n_embd, n_vocab]` BF16 as shipped.
+pub fn embd_bf16_pack(model: &Path, out: &Path) -> Result<String> {
+    let map = weight_map(model)?;
+    let name = &embd_tensor_name(model, &map)?;
     let shard = shard_file(model, &map, name)?;
     let (header, base) = safetensors::header(&shard)?;
     let t = safetensors::tensor(&header, name)?;
@@ -95,27 +129,13 @@ pub fn embd_bf16_pack(model: &Path, out: &Path) -> Result<String> {
     if t.end - t.start != n {
         return Err(format!("{name}: data size does not match its shape").into());
     }
-    let source = model
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
     let kvs = [
         kv_string("general.architecture", "strata-embd"),
         kv_string("general.name", "token embedding, BF16 as shipped"),
-        kv_string("strata.embd.source", source),
+        kv_string("strata.embd.source", model_source(model)),
     ];
     let head = one_tensor_header(&kvs, "token_embd.weight", [dim, vocab], GGML_TYPE_BF16);
-    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent)?;
-    }
-    let part = part_path(out);
-    {
-        let mut writer = File::create(&part)?;
-        writer.write_all(&head)?;
-        copy_range(&shard, base + t.start, n, &mut writer)?;
-        writer.sync_all()?;
-    }
-    publish(&part, out, head.len() as u64 + n)?;
+    write_published(out, &head, n, |writer| copy_range(&shard, base + t.start, n, writer))?;
     Ok(format!(
         "{name}: {vocab} x {dim} BF16; wrote {} (header {} B)",
         out.display(),
@@ -123,10 +143,8 @@ pub fn embd_bf16_pack(model: &Path, out: &Path) -> Result<String> {
     ))
 }
 
-/// `ple_fp8_pack.py`: `per_layer_token_embd.weight` `[dim, rows]` as I8 holding the FP8 E4M3 bytes, with
-/// `strata.ple.format` and the BF16 `weight_scale` as an F32 KV.
-pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
-    let map = weight_map(model)?;
+/// The numbered n-gram shard tensors and the name of the weight_scale tensor.
+fn ple_shard_names(model: &Path, map: &WeightMap) -> Result<(std::collections::BTreeMap<u64, String>, String)> {
     let mut shards = std::collections::BTreeMap::new();
     let mut scale_name = None;
     for name in map.keys() {
@@ -155,9 +173,14 @@ pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
         )
         .into());
     }
-    let scale_file = shard_file(model, &map, &scale_name)?;
+    Ok((shards, scale_name))
+}
+
+/// The BF16 scalar `weight_scale` as f32.
+fn ple_scale(model: &Path, map: &WeightMap, scale_name: &str) -> Result<f32> {
+    let scale_file = shard_file(model, map, scale_name)?;
     let (header, base) = safetensors::header(&scale_file)?;
-    let t = safetensors::tensor(&header, &scale_name)?;
+    let t = safetensors::tensor(&header, scale_name)?;
     if t.dtype != "BF16" || !(t.shape == [1] || t.shape.is_empty()) {
         return Err(format!("unexpected weight_scale: {} {:?}", t.dtype, t.shape).into());
     }
@@ -165,11 +188,18 @@ pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
     let mut f = File::open(&scale_file)?;
     f.seek(SeekFrom::Start(base + t.start))?;
     f.read_exact(&mut bits)?;
-    let scale = f32::from_bits(u32::from(u16::from_le_bytes(bits)) << 16);
+    Ok(f32::from_bits(u32::from(u16::from_le_bytes(bits)) << 16))
+}
 
+/// Every shard as (file, data offset, bytes), with the total rows and the common width.
+fn ple_parts(
+    model: &Path,
+    map: &WeightMap,
+    shards: &std::collections::BTreeMap<u64, String>,
+) -> Result<(Vec<(PathBuf, u64, u64)>, u64, u64)> {
     let (mut parts, mut rows, mut dim) = (Vec::new(), 0u64, None);
     for name in shards.values() {
-        let file = shard_file(model, &map, name)?;
+        let file = shard_file(model, map, name)?;
         let (header, base) = safetensors::header(&file)?;
         let t = safetensors::tensor(&header, name)?;
         if t.dtype != "F8_E4M3" || t.shape.len() != 2 {
@@ -186,17 +216,22 @@ pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
         parts.push((file, base + t.start, t.shape[0] * width));
         rows += t.shape[0];
     }
-    let dim = dim.unwrap_or(0);
-    let source = model
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
+    Ok((parts, rows, dim.unwrap_or(0)))
+}
+
+/// `ple_fp8_pack.py`: `per_layer_token_embd.weight` `[dim, rows]` as I8 holding the FP8 E4M3 bytes, with
+/// `strata.ple.format` and the BF16 `weight_scale` as an F32 KV.
+pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
+    let map = weight_map(model)?;
+    let (shards, scale_name) = ple_shard_names(model, &map)?;
+    let scale = ple_scale(model, &map, &scale_name)?;
+    let (parts, rows, dim) = ple_parts(model, &map, &shards)?;
     let kvs = [
         kv_string("general.architecture", "strata-ple"),
         kv_string("general.name", "PLE n-gram table, FP8 E4M3 as shipped"),
         kv_string("strata.ple.format", "f8_e4m3"),
         kv_f32("strata.ple.scale", scale),
-        kv_string("strata.ple.source", source),
+        kv_string("strata.ple.source", model_source(model)),
     ];
     let head = one_tensor_header(
         &kvs,
@@ -204,19 +239,12 @@ pub fn ple_fp8_pack(model: &Path, out: &Path) -> Result<String> {
         [dim, rows],
         GGML_TYPE_I8,
     );
-    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent)?;
-    }
-    let part = part_path(out);
-    {
-        let mut writer = File::create(&part)?;
-        writer.write_all(&head)?;
+    write_published(out, &head, rows * dim, |writer| {
         for (file, offset, n) in &parts {
-            copy_range(file, *offset, *n, &mut writer)?;
+            copy_range(file, *offset, *n, writer)?;
         }
-        writer.sync_all()?;
-    }
-    publish(&part, out, head.len() as u64 + rows * dim)?;
+        Ok(())
+    })?;
     Ok(format!(
         "{} shards, {rows} rows x {dim} FP8; wrote {} (header {} B)",
         parts.len(),
