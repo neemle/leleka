@@ -5,7 +5,7 @@
 use super::super::original_serve_pool::window_trace;
 #[allow(unused_imports)]
 use super::*;
-use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
+use leleka_cuda_driver::{NativeHeadSampling, OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use std::time::Instant;
 
 /// One layer group through the expert pool, with the pool's wall time in the window trace. A pool refusal is kept in
@@ -43,7 +43,115 @@ pub(super) fn report_window(window_clock: Option<Instant>, ple_ms: Option<f64>, 
     }
 }
 
+/// The cells the verify step fills besides its result.
+struct Cells<'c> {
+    pool_error: &'c mut Option<Error>,
+    driver_failure: &'c mut Option<ServeFailure>,
+    verifier_ms: &'c mut f64,
+}
+
+/// Run the window over the sampled head and the expert pool; a driver failure is kept with its class returned.
+fn verify_sampled<'ctx, R, P>(
+    verifier: &mut OriginalVerifier<'ctx, R>,
+    window: (usize, &[i32], Option<&[f32]>),
+    staged: (NativeHeadSampling<'_, 'ctx>, &mut P),
+    cells: Cells<'_>,
+) -> Result<OriginalVerifyWindowResult>
+where
+    R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
+    P: OriginalServePool<'ctx> + ?Sized,
+{
+    let (first, inputs, ple) = window;
+    let (sampling, pool) = staged;
+    let _p = profile::span("window.verifier");
+    let verifier_clock = window_trace::now();
+    let ran = verifier.run(inputs, first, ple, sampling, |rows, sink, copy| {
+        run_pool_group(&mut *pool, (rows, sink, copy), &mut *cells.pool_error)
+    });
+    if let Some(c) = verifier_clock {
+        *cells.verifier_ms = c.elapsed().as_secs_f64() * 1e3;
+    }
+    ran.map_err(|error| {
+        let failure = ServeFailure::from(error);
+        let class = failure.error;
+        *cells.driver_failure = Some(failure);
+        class
+    })
+}
+
+/// What running one window produced: its result, the causes of a failure and the verifier's wall time.
+pub(super) struct WindowRun {
+    result: Result<OriginalVerifyWindowResult>,
+    pool_error: Option<Error>,
+    driver_failure: Option<ServeFailure>,
+    pub(super) verifier_ms: f64,
+}
+
 impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
+    /// The penalty history samples the window's rows, and inside it the verifier runs the window over the expert pool.
+    pub(super) fn sample_and_verify<R>(
+        &mut self,
+        verifier: &mut OriginalVerifier<'ctx, R>,
+        rows: (usize, &[i32], &[i32]),
+        staged: (&TargetStepOrigin, Option<&[f32]>),
+    ) -> WindowRun
+    where
+        R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
+    {
+        let (first, inputs, consumed) = rows;
+        let (origin, ple) = staged;
+        let mut history_span = profile::span("window.history");
+        let (params, path, enabled) = (self.sampling.params, self.sampling.path, self.sampling.enabled());
+        let mut run = WindowRun {
+            result: Err(Error::IdentityMismatch),
+            pool_error: None,
+            driver_failure: None,
+            verifier_ms: 0.0,
+        };
+        let Self { binding, session, history, pool, ledger, .. } = &mut *self;
+        let ledger = &*ledger;
+        let (pool_error, driver_failure, verifier_ms) =
+            (&mut run.pool_error, &mut run.driver_failure, &mut run.verifier_ms);
+        run.result = history.with_sampling(
+            binding,
+            &**session,
+            origin,
+            consumed,
+            inputs,
+            params,
+            path,
+            enabled,
+            || if ledger.agrees_with(consumed) { Ok(()) } else { Err(Error::IdentityMismatch) },
+            |sampling| {
+                history_span.stop();
+                let cells = Cells { pool_error, driver_failure, verifier_ms };
+                verify_sampled(verifier, (first, inputs, ple), (sampling, &mut **pool), cells)
+            },
+        );
+        run
+    }
+
+    /// A good window is remembered by its origin; a failed one names the pool refusal that caused it (the driver error it
+    /// provoked is its echo).
+    pub(super) fn finish_window(
+        &mut self,
+        ran: WindowRun,
+        origin: TargetStepOrigin,
+    ) -> Result<OriginalVerifyWindowResult> {
+        match ran.result {
+            Ok(window) => {
+                self.window_origin = Some(origin);
+                Ok(window)
+            }
+            Err(error) => {
+                if let Some(failure) = ran.driver_failure.as_ref() {
+                    operator_line("window", failure);
+                }
+                Err(ran.pool_error.unwrap_or(error))
+            }
+        }
+    }
+
     /// The window's per-layer-input rows for `inputs`, when the model needs them.
     pub(super) fn window_ple(&mut self, inputs: &[i32]) -> Result<Option<Vec<f32>>> {
         if !self.session.original_ple_required() {

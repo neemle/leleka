@@ -337,15 +337,26 @@ fn step<C: Clock>(
     let spec = window_spec(run, lim, d.count)?;
     let window = verified_window(run, &mut d.decoder, product, spec, lim.start)?;
     let (next, stopped) = commit_window(run, window, &mut d.utf8, (&mut d.committed, &mut d.count))?;
+    Ok(after_window(run, d, lim, (next, stopped)))
+}
+
+/// After a committed window: the budget may be spent, or the window may have ended on the EOS.
+fn after_window<C: Clock>(
+    run: &Generation<'_, '_, '_, C>,
+    d: &mut Decoding,
+    lim: &Limits,
+    window: (TargetStepProduct, bool),
+) -> Step {
+    let (next, stopped) = window;
     if d.count == u64::from(lim.max) {
-        return Ok(Step::Done(FinishReason::Length, next));
+        return Step::Done(FinishReason::Length, next);
     }
     if stopped {
         run.observe(|r| r.token(lim.eos.get()));
         d.count += 1; // Authoritative EOS, as in the ordinary mode.
-        return Ok(Step::Done(FinishReason::Stop, next));
+        return Step::Done(FinishReason::Stop, next);
     }
-    Ok(Step::Next(next))
+    Step::Next(next)
 }
 
 /// The decoder with the whole prompt read: resumed or fresh, its retained edge warmed, the prompt tiles run and the
