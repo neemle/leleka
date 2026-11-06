@@ -63,8 +63,8 @@ pub struct Settings {
     pub format: Format,
     /// `LELEKA_LOG_DEBUG`: debug level on, and the *length* of redacted text values is logged.
     pub debug: bool,
-    /// `LELEKA_LOG_LEGACY=1`: the lab's unstructured lines exactly as before (no JSON, no sampling) for the scripts that
-    /// parse them; the secret scrub still applies.
+    /// `LELEKA_LOG_LEGACY=1`: the lab's unstructured lines exactly as before (no JSON, no sampling) for the scripts
+    /// that parse them; the secret scrub still applies.
     pub legacy: bool,
 }
 
@@ -83,7 +83,8 @@ pub struct FileSink {
     file: Mutex<Option<std::fs::File>>,
 }
 
-/// `warn!`-style free text through the legacy path, keyed by the call site: `obs_msg!(Level::Info, "api", "fmt {}", x)`.
+/// `warn!`-style free text through the legacy path, keyed by the call site: `obs_msg!(Level::Info, "api", "fmt {}",
+/// x)`.
 #[macro_export]
 macro_rules! obs_msg {
     ($level:expr, $comp:expr, $($arg:tt)*) => {{

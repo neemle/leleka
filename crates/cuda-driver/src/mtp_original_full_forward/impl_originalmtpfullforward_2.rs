@@ -9,3 +9,5 @@ mod impl_originalmtpfullforward;
 mod impl_originalmtpfullforward_2_2;
 #[path = "impl_originalmtpfullforward_2/impl_originalmtpfullforward_3.rs"]
 mod impl_originalmtpfullforward_3;
+#[path = "impl_originalmtpfullforward_2/impl_originalmtpfullforward_4.rs"]
+mod impl_originalmtpfullforward_4;

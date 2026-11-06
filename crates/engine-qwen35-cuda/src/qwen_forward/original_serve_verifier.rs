@@ -224,20 +224,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     }
     // Everything that can be refused WITHOUT consuming the owners is checked first.
     let p = super::original_serve_profile::span("assemble.prepare");
-    let prepare = (|| -> std::result::Result<_, ServeFailure> {
-        let geometry = verify_geometry(max_t, max_cells, blobs)?;
-        blobs.layout()?;
-        let priors = gdn_layer_priors(binding, base)?;
-        let states: [&[f32]; 36] = std::array::from_fn(|i| priors[i].values());
-        let histories: [&[f32]; 36] = std::array::from_fn(|i| priors[i].history());
-        let canonical = context.original_verify_canonical_gdn(states, histories)?;
-        // PLE history: the seeded device image the commit graph keeps current.
-        if base.ple.is_none() || ple_history.len() != PLE_HISTORY_BYTES {
-            return Err(Error::InvalidDimension.into());
-        }
-        let gamma = dense.original_verify_qsa_gamma(binding)?;
-        Ok((geometry, canonical, gamma))
-    })();
+    let prepare = prepare_assembly(binding, dense, context, base, ple_history, (max_t, max_cells, blobs));
     drop(p);
     let (geometry, mut canonical, gamma) = match prepare {
         Ok(parts) => parts,
@@ -248,88 +235,14 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         drop(canonical);
         return Err(AssembleFailure { failure: error.into(), owners: Some(owners), window_cap: None });
     }
-    // ---- from here the owners move into the journal
-    let mut slots = Vec::new();
-    let mut indices = Vec::new();
-    let mut mapped = Vec::new();
-    for (slot, owner) in owners.into_iter().enumerate() {
-        if let Some((index, kv)) = owner {
-            slots.push(slot);
-            indices.push(index);
-            mapped.push(kv);
-        }
-    }
-    let slots: [usize; 12] = slots.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    let indices: [OriginalQsaResidentIndex<'ctx>; 12] =
-        indices.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    let mapped: [OriginalQsaMappedJournal<'ctx>; 12] =
-        mapped.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
+    let (slots, indices, mapped) = split_owners(owners)?;
     let p = super::original_serve_profile::span("assemble.qsa_journal");
     let qsa = OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope.verify_rope())
         .map_err(AssembleFailure::lost)?;
     drop(p);
     let mut window_cap = None;
-    let recorded = (|| -> std::result::Result<_, ServeFailure> {
-        let p = super::original_serve_profile::span("assemble.verifier_new");
-        let mut verifier = OriginalVerifier::<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>::new(context, geometry)?;
-        drop(p);
-        let p = super::original_serve_profile::span("assemble.aggregates");
-        let built = (|| -> std::result::Result<(Vec<Option<OriginalVerifyWindowResources<'a, 'ctx>>>, OriginalVerifyWindowResources<'a, 'ctx>), ServeFailure> {
-            let mut windows = Vec::new();
-            windows.try_reserve_exact(max_t).map_err(|_| Error::InputAllocation)?;
-            let mut aggregate = |t: usize| -> std::result::Result<OriginalVerifyWindowResources<'a, 'ctx>, ServeFailure> {
-                let gdn_weights = dense.original_verify_gdn_weights(binding)?;
-                let journal = verifier.bank()?.gdn_journal(&mut canonical, gdn_weights, Some(ple_history))?;
-                let head = output.rows(binding, t)?;
-                let resources = OriginalVerifyResources::new(context, journal, Rc::clone(&qsa), head)?;
-                let embed = output.embedding(binding)?.rows(t)?;
-                let window = OriginalVerifyWindowResources::new(context, resources, embed, blobs.layout()?, t)?
-                    .with_projections(dense.original_verify_projections(binding, &geometry)?)?
-                    .with_gr(dense.original_verify_gr(binding, weights.ple_scratch, ple_history)?)?
-                    .with_qsa(dense.original_verify_qsa(binding, &geometry)?)?
-                    .with_moe(weights.moe.original_verify_moe(binding, dense, &geometry, weights.shared, weights.formats.clone())?)?;
-                Ok(window)
-            };
-            for t in 1..=max_t {
-                windows.push(Some(aggregate(t)?));
-            }
-            let commit = aggregate(max_t)?;
-            Ok((windows, commit))
-        })();
-        drop(p);
-        let (mut windows, commit) = match built {
-            Ok(parts) => parts,
-            Err(failure) => {
-                let _ = verifier.close();
-                return Err(failure);
-            }
-        };
-        let _ = leleka_cuda_driver::original_capture_timing::take();
-        let _p = super::original_serve_profile::span("assemble.record_all");
-        // `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
-        let mut policy = OriginalVerifyWindowPolicy::mode17();
-        policy.pcie_mode = pcie_mode;
-        // docs/upstream-port-plan.md row 2.5: the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+, the driver
-        // turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
-        policy.qsa.cluster_topk = leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT);
-        let recorded = verifier.record_all(
-            policy,
-            |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
-            commit,
-        );
-        let (capture_ms, instantiate_ms, modules_ms) = leleka_cuda_driver::original_capture_timing::take();
-        super::original_serve_profile::add("record.capture", capture_ms);
-        super::original_serve_profile::add("record.instantiate", instantiate_ms);
-        super::original_serve_profile::add("record.modules", modules_ms);
-        if let Err(error) = recorded {
-            // dropping the unused aggregates and closing the verifier releases every journal reference
-            drop(windows);
-            let _ = verifier.close();
-            window_cap = window_cap_after(&error, max_t);
-            return Err(error.into());
-        }
-        Ok(verifier)
-    })();
+    let env = RecordEnv { binding, context, weights, output, ple_history, blobs, geometry, qsa: &qsa };
+    let recorded = capture_verifier(&env, &mut canonical, (max_t, pcie_mode), &mut window_cap);
     drop(canonical);
     match recorded {
         Ok(verifier) => Ok(DecodeResources { verifier, qsa, slots }),
@@ -384,6 +297,9 @@ fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize;
     }
     Some(owners)
 }
+
+mod assemble_parts;
+use assemble_parts::{RecordEnv, capture_verifier, prepare_assembly, split_owners};
 
 #[cfg(test)]
 mod tests;

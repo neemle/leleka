@@ -155,8 +155,8 @@ pub struct EffectiveContext {
     pub notes: Vec<String>,
 }
 
-/// Derive the effective configuration or refuse. Pure; evaluates the same arithmetic as `strata-plan`.
-pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyError> {
+/// Refuse a request that cannot be served before any arithmetic runs.
+fn check_request(req: &ContextRequest) -> Result<(), PolicyError> {
     if req.slots == 0 {
         return Err(PolicyError::ZeroSlots);
     }
@@ -169,12 +169,19 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
     if req.kv_format.is_experimental() && !req.allow_experimental {
         return Err(PolicyError::ExperimentalKvFormat(req.kv_format));
     }
-    let mut notes = Vec::new();
+    Ok(())
+}
 
-    // ---- rope: setup.py chooses (method, factor) for the context actually served, generate.cpp resolves
-    let trained = if req.model_rope.orig_ctx >= 1.0 { req.model_rope.orig_ctx as u64 } else { TRAINED_CONTEXT };
-    let setup =
-        setup_resolve_rope(req.ctx_per_slot, req.rope_scaling, req.rope_scale, trained).map_err(PolicyError::Setup)?;
+/// The rope configuration chosen for the context actually served, and the size of its shared table.
+struct RopeChoice {
+    rope: RopeScaling,
+    active: bool,
+    rows: u64,
+    bytes: u64,
+}
+
+/// The knobs with the method and factor `setup.py` chose written over them.
+fn knobs_for(req: &ContextRequest, setup: Option<(RopeScalingType, f64)>) -> RopeKnobs {
     let mut knobs = req.rope_knobs;
     match setup {
         Some((kind, scale)) => {
@@ -187,10 +194,19 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
             knobs.rope_scale = req.rope_scale.unwrap_or(0.0);
         }
     }
+    knobs
+}
+
+/// setup.py chooses (method, factor) for the context actually served, generate.cpp resolves.
+fn choose_rope(req: &ContextRequest, notes: &mut Vec<String>) -> Result<RopeChoice, PolicyError> {
+    let trained = if req.model_rope.orig_ctx >= 1.0 { req.model_rope.orig_ctx as u64 } else { TRAINED_CONTEXT };
+    let setup =
+        setup_resolve_rope(req.ctx_per_slot, req.rope_scaling, req.rope_scale, trained).map_err(PolicyError::Setup)?;
+    let knobs = knobs_for(req, setup);
     let resolved = resolve_rope_scaling(&knobs, &req.model_rope).map_err(PolicyError::Rope)?;
     let rope = resolved.scaling;
-    let rope_active = rope.kind != RopeScalingType::None;
-    if rope_active {
+    let active = rope.kind != RopeScalingType::None;
+    if active {
         notes.push(format!(
             "rope scaling {} factor {} for {} positions per slot (trained {})",
             rope.kind.name(),
@@ -202,57 +218,71 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
     if resolved.inert_knobs_ignored {
         notes.push("rope scaling is none: the scaling knobs have no effect".into());
     }
-    let rope_rows = req.ctx_per_slot;
-    let rope_bytes = rope_table_bytes(ROPE_N_ROT, rope_rows as usize).ok_or(PolicyError::Plan(PlanError::Overflow))?;
+    let rows = req.ctx_per_slot;
+    let bytes = rope_table_bytes(ROPE_N_ROT, rows as usize).ok_or(PolicyError::Plan(PlanError::Overflow))?;
+    Ok(RopeChoice { rope, active, rows, bytes })
+}
 
-    // ---- admission: strata-plan arithmetic over slots * ctx
+/// What the planner admitted: the strata-plan arithmetic over `slots * ctx`.
+struct Admission {
+    total_cells: u64,
+    state_per_slot: u64,
+    plan: Plan,
+    per_token: u64,
+    per_slot: u64,
+    engine_estimate: EngineResidentEstimate,
+    exceeds: bool,
+}
+
+const ADVISORY_EXCEEDS_POOL: &str = "advisory: the engine's own KV/indexer/rope allocation formulas exceed the planner \
+     pool even though the planner admitted it (plan.hpp counts the indexer key store at 32 B per token and layer; \
+     layer.cpp allocates fp32)";
+
+fn admit(req: &ContextRequest, rope_active: bool, notes: &mut Vec<String>) -> Result<Admission, PolicyError> {
     let g = &req.geometry;
-    let state_per_slot = match req.vram.state_bytes_per_slot {
-        Some(s) => s,
-        None => state_bytes(g).map_err(PolicyError::Plan)?,
-    };
-    let total_cells = req.slots.checked_mul(req.ctx_per_slot).ok_or(PolicyError::Plan(PlanError::Overflow))?;
-    let state_total = req.slots.checked_mul(state_per_slot).ok_or(PolicyError::Plan(PlanError::Overflow))?;
+    let overflow = || PolicyError::Plan(PlanError::Overflow);
+    let state_per_slot = req.vram.state_bytes_per_slot.map_or_else(|| state_bytes(g), Ok).map_err(PolicyError::Plan)?;
+    let total_cells = req.slots.checked_mul(req.ctx_per_slot).ok_or_else(overflow)?;
+    let state_total = req.slots.checked_mul(state_per_slot).ok_or_else(overflow)?;
     let costs = Costs { state_bytes: state_total, ..req.vram.costs };
     let pool = cli_pool(req.vram.free_vram_bytes, &costs).map_err(PolicyError::Plan)?;
     let plan = make_plan_with_format(total_cells, g, req.kv_format, &costs, pool).map_err(PolicyError::Plan)?;
     let per_token = kv_bytes_per_token(g, req.kv_format).map_err(PolicyError::Plan)?;
-    let per_slot = per_token.checked_mul(req.ctx_per_slot).ok_or(PolicyError::Plan(PlanError::Overflow))?;
-    let engine_estimate = engine_resident_estimate(
-        g,
-        req.kv_format,
-        req.slots,
-        req.ctx_per_slot,
-        rope_active.then_some(ROPE_N_ROT as u64),
-    )
-    .map_err(PolicyError::Plan)?;
+    let per_slot = per_token.checked_mul(req.ctx_per_slot).ok_or_else(overflow)?;
+    let rope_rot = rope_active.then_some(ROPE_N_ROT as u64);
+    let engine_estimate =
+        engine_resident_estimate(g, req.kv_format, req.slots, req.ctx_per_slot, rope_rot).map_err(PolicyError::Plan)?;
     let exceeds = engine_estimate.total > pool;
     if exceeds {
-        notes.push(
-            "advisory: the engine's own KV/indexer/rope allocation formulas exceed the planner pool \
-             even though the planner admitted it (plan.hpp counts the indexer key store at 32 B per \
-             token and layer; layer.cpp allocates fp32)"
-                .into(),
-        );
+        notes.push(ADVISORY_EXCEEDS_POOL.into());
     }
+    Ok(Admission { total_cells, state_per_slot, plan, per_token, per_slot, engine_estimate, exceeds })
+}
+
+/// Derive the effective configuration or refuse. Pure; evaluates the same arithmetic as `strata-plan`.
+pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyError> {
+    check_request(req)?;
+    let mut notes = Vec::new();
+    let r = choose_rope(req, &mut notes)?;
+    let a = admit(req, r.active, &mut notes)?;
     if req.kv_format.is_experimental() {
         notes.push("experimental KV format enabled explicitly; no default and no quality claim".into());
     }
     Ok(EffectiveContext {
         slots: req.slots,
         ctx_per_slot: req.ctx_per_slot,
-        total_cells,
+        total_cells: a.total_cells,
         kv_format: req.kv_format,
-        rope,
-        rope_active,
-        rope_table_rows: rope_rows,
-        rope_table_bytes: rope_bytes,
-        kv_bytes_per_token: per_token,
-        kv_bytes_per_slot: per_slot,
-        state_bytes_per_slot: state_per_slot,
-        plan,
-        engine_estimate,
-        engine_estimate_exceeds_pool: exceeds,
+        rope: r.rope,
+        rope_active: r.active,
+        rope_table_rows: r.rows,
+        rope_table_bytes: r.bytes,
+        kv_bytes_per_token: a.per_token,
+        kv_bytes_per_slot: a.per_slot,
+        state_bytes_per_slot: a.state_per_slot,
+        plan: a.plan,
+        engine_estimate: a.engine_estimate,
+        engine_estimate_exceeds_pool: a.exceeds,
         notes,
     })
 }

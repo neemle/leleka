@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn hash, fn pat, fn pattern, fn idx, impl SimDevice, impl StateMemory_for_SimDevice.
+//! Moved out of the parent module by STRA-338: fn hash, fn pat, fn pattern, fn idx, impl SimDevice, impl
+//! StateMemory_for_SimDevice.
 
 #[allow(unused_imports)]
 use super::*;

@@ -13,3 +13,9 @@ mod impl_originalmtpprefill_3;
 mod impl_originalmtpprefill_4;
 #[path = "impl_originalmtpprefill/impl_originalmtpprefill_5.rs"]
 mod impl_originalmtpprefill_5;
+#[path = "impl_originalmtpprefill/impl_originalmtpprefill_6.rs"]
+mod impl_originalmtpprefill_6;
+#[path = "impl_originalmtpprefill/impl_originalmtpprefill_7.rs"]
+mod impl_originalmtpprefill_7;
+#[allow(unused_imports)]
+use impl_originalmtpprefill_7::{Admit, Block, Call, GrBufs, PageRuns, Stage, Staged, WEIGHT_EXTENTS};

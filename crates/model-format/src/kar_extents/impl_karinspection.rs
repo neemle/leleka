@@ -42,28 +42,7 @@ impl KarInspection {
     pub fn census(&self, part_names: &[&str]) -> Result<KarCensus, KarError> {
         let serve = self.serve_reads(part_names)?;
         let nested = self.nested_records()?;
-        let mut records = Vec::with_capacity(self.sources.len());
-        for source in &self.sources {
-            let ple = serve.parts.iter().find(|p| p.name == source.name);
-            let stored = nested.iter().find(|n| n.name == source.name).map(|n| n.planes_stored);
-            let class = match (ple.is_some(), source.storage_class) {
-                (true, _) => RecordClass::PleRows,
-                (false, 0) => RecordClass::NestedUnread,
-                (false, _) => RecordClass::RawUnread,
-            };
-            let section = Extent::new(source.section_offset, source.section_bytes);
-            records.push(CensusRecord {
-                name: source.name.clone(),
-                class,
-                dimensions: source.dimensions.clone(),
-                dtype: source.dtype,
-                n_elements: source.n_elements,
-                planes_stored: stored,
-                section,
-                exact_read_bytes: extents_overlap(&serve.exact, section.offset, section.len),
-                extent_bytes: extents_overlap(&serve.extents, section.offset, section.len),
-            });
-        }
+        let records = self.sources.iter().map(|source| census_record(source, &serve, &nested)).collect();
         Ok(KarCensus {
             archive_bytes: self.summary.archive_bytes,
             payload_offset: self.payload_offset,
@@ -71,6 +50,29 @@ impl KarInspection {
             metadata_extent_bytes: extents_overlap(&serve.extents, 0, serve.metadata.len),
             serve,
         })
+    }
+}
+
+/// The census line of one directory record.
+fn census_record(source: &KarTensorSource, serve: &ServeReads, nested: &[KarNestedRecord]) -> CensusRecord {
+    let ple = serve.parts.iter().find(|p| p.name == source.name);
+    let stored = nested.iter().find(|n| n.name == source.name).map(|n| n.planes_stored);
+    let class = match (ple.is_some(), source.storage_class) {
+        (true, _) => RecordClass::PleRows,
+        (false, 0) => RecordClass::NestedUnread,
+        (false, _) => RecordClass::RawUnread,
+    };
+    let section = Extent::new(source.section_offset, source.section_bytes);
+    CensusRecord {
+        name: source.name.clone(),
+        class,
+        dimensions: source.dimensions.clone(),
+        dtype: source.dtype,
+        n_elements: source.n_elements,
+        planes_stored: stored,
+        section,
+        exact_read_bytes: extents_overlap(&serve.exact, section.offset, section.len),
+        extent_bytes: extents_overlap(&serve.extents, section.offset, section.len),
     }
 }
 
@@ -104,8 +106,6 @@ impl KarCensus {
 
     /// Render the report. `all_records` lists every record (otherwise only the totals and the PLE partitions).
     pub fn render(&self, all_records: bool) -> String {
-        let gib = |b: u64| b as f64 / (1u64 << 30) as f64;
-        let pct = |part: u64, whole: u64| 100.0 * part as f64 / whole.max(1) as f64;
         let mut out = String::new();
         let _ = writeln!(out, "archive_bytes={}", self.archive_bytes);
         let _ = writeln!(out, "tensor_records={}", self.records.len());
@@ -115,34 +115,54 @@ impl KarCensus {
             self.payload_offset, self.payload_offset, self.metadata_extent_bytes
         );
         if all_records {
+            self.render_all_records(&mut out);
+        } else {
+            self.render_ple_records(&mut out);
+        }
+        self.render_totals(&mut out);
+        self.render_serve_reads(&mut out);
+        self.render_unread(&mut out);
+        let _ = writeln!(out, "ple_rows_expected={PLE_ROWS}");
+        let _ = writeln!(out, "ple_rows_found={}", self.serve.parts.iter().map(|p| p.rows).sum::<u64>());
+        out
+    }
+
+    fn render_all_records(&self, out: &mut String) {
+        let _ = writeln!(
+            out,
+            concat!(
+                "\n# index  class                section_offset   section_bytes  elements  planes  read_exact  ",
+                "in_sparse_copy  name  dims"
+            )
+        );
+        for (i, r) in self.records.iter().enumerate() {
             let _ = writeln!(
                 out,
-                "\n# index  class                section_offset   section_bytes  elements  planes  read_exact  in_sparse_copy  name  dims"
+                "{i:>5}  {:<20} {:>16} {:>15} {:>14} {:>6} {:>12} {:>14}  {}  {:?}",
+                r.class.label(),
+                r.section.offset,
+                r.section.len,
+                r.n_elements,
+                r.planes_stored.map_or("raw".to_owned(), |p| p.to_string()),
+                r.exact_read_bytes,
+                r.extent_bytes,
+                r.name,
+                r.dimensions
             );
-            for (i, r) in self.records.iter().enumerate() {
-                let _ = writeln!(
-                    out,
-                    "{i:>5}  {:<20} {:>16} {:>15} {:>14} {:>6} {:>12} {:>14}  {}  {:?}",
-                    r.class.label(),
-                    r.section.offset,
-                    r.section.len,
-                    r.n_elements,
-                    r.planes_stored.map_or("raw".to_owned(), |p| p.to_string()),
-                    r.exact_read_bytes,
-                    r.extent_bytes,
-                    r.name,
-                    r.dimensions
-                );
-            }
-        } else {
-            for (i, r) in self.records.iter().enumerate().filter(|(_, r)| r.class == RecordClass::PleRows) {
-                let _ = writeln!(
-                    out,
-                    "ple record {i}: {} section [{}, +{}) read_exact={} in_sparse_copy={}",
-                    r.name, r.section.offset, r.section.len, r.exact_read_bytes, r.extent_bytes
-                );
-            }
         }
+    }
+
+    fn render_ple_records(&self, out: &mut String) {
+        for (i, r) in self.records.iter().enumerate().filter(|(_, r)| r.class == RecordClass::PleRows) {
+            let _ = writeln!(
+                out,
+                "ple record {i}: {} section [{}, +{}) read_exact={} in_sparse_copy={}",
+                r.name, r.section.offset, r.section.len, r.exact_read_bytes, r.extent_bytes
+            );
+        }
+    }
+
+    fn render_totals(&self, out: &mut String) {
         let _ = writeln!(out, "\n# totals per kind");
         let _ = writeln!(
             out,
@@ -161,22 +181,11 @@ impl KarCensus {
                 t.extent_bytes
             );
         }
+    }
+
+    fn render_serve_reads(&self, out: &mut String) {
         let _ = writeln!(out, "\n# serve path reads (derived from the same geometry as read_rows_chunk)");
-        for p in &self.serve.parts {
-            let _ = writeln!(
-                out,
-                "part {}: rows={} scales=[{}, +{}) plane0=[{}, +{}) plane1=[{}, +{}) book=[{}, +8)",
-                p.name,
-                p.rows,
-                p.scales.offset,
-                p.scales.len,
-                p.planes[0].offset,
-                p.planes[0].len,
-                p.planes[1].offset,
-                p.planes[1].len,
-                p.book.offset
-            );
-        }
+        self.render_parts(out);
         let exact = self.serve.exact_bytes();
         let ext = self.serve.extent_bytes();
         let _ = writeln!(
@@ -192,6 +201,27 @@ impl KarCensus {
             pct(ext, self.archive_bytes),
             self.serve.extents.len()
         );
+    }
+
+    fn render_parts(&self, out: &mut String) {
+        for p in &self.serve.parts {
+            let _ = writeln!(
+                out,
+                "part {}: rows={} scales=[{}, +{}) plane0=[{}, +{}) plane1=[{}, +{}) book=[{}, +8)",
+                p.name,
+                p.rows,
+                p.scales.offset,
+                p.scales.len,
+                p.planes[0].offset,
+                p.planes[0].len,
+                p.planes[1].offset,
+                p.planes[1].len,
+                p.book.offset
+            );
+        }
+    }
+
+    fn render_unread(&self, out: &mut String) {
         let unread = self.unread_extent_bytes();
         let _ = writeln!(
             out,
@@ -216,8 +246,13 @@ impl KarCensus {
                 pct(first.section.offset, self.archive_bytes)
             );
         }
-        let _ = writeln!(out, "ple_rows_expected={PLE_ROWS}");
-        let _ = writeln!(out, "ple_rows_found={}", self.serve.parts.iter().map(|p| p.rows).sum::<u64>());
-        out
     }
+}
+
+fn gib(bytes: u64) -> f64 {
+    bytes as f64 / (1u64 << 30) as f64
+}
+
+fn pct(part: u64, whole: u64) -> f64 {
+    100.0 * part as f64 / whole.max(1) as f64
 }

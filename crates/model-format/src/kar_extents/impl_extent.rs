@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Extent, fn extents_bytes, fn normalize_extents, fn extents_cover, fn extents_overlap, fn digest_extents_with ....
+//! Moved out of the parent module by STRA-338: impl Extent, fn extents_bytes, fn normalize_extents, fn extents_cover,
+//! fn extents_overlap, fn digest_extents_with ....
 
 #[allow(unused_imports)]
 use super::*;

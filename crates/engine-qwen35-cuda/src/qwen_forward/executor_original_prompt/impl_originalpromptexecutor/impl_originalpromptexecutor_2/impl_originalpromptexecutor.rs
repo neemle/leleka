@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::NativeBatchWorkspace;
 
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Eager model/session owners precede expert prefix planning. The twelve
@@ -35,6 +36,23 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         max_t: usize,
         fused: bool,
     ) -> Result<Self> {
+        Self::check_construction(binding, dense, session, context, (capacity, max_t))?;
+        let mut owner = Self::empty(binding, context, (capacity, max_t, fused));
+        let result = owner.build_owners(binding, (dense, session), retained, embedding);
+        if let Err(primary) = result {
+            let _ = owner.close_inner();
+            return Err(primary);
+        }
+        Ok(owner)
+    }
+
+    fn check_construction(
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        session: &QwenSession<'ctx>,
+        context: &'ctx Context<'ctx>,
+        (capacity, max_t): (usize, usize),
+    ) -> Result<()> {
         if binding.layer_count() != 48
             || !(1..=8192).contains(&capacity)
             || !(1..=8).contains(&max_t)
@@ -43,7 +61,16 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let mut owner = Self {
+        Ok(())
+    }
+
+    /// An executor that owns nothing yet; `build_owners` fills it in.
+    fn empty(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        (capacity, max_t, fused): (usize, usize, bool),
+    ) -> Self {
+        Self {
             context,
             binding: binding.identity(),
             capacity,
@@ -61,51 +88,83 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             max_t,
             layers: std::array::from_fn(|_| None),
             failed: false,
-        };
-        let result = (|| {
-            owner.prompt = Some(
-                context
-                    .original_prompt_device(capacity, PleBf16Mode::HighOnly, GrNativeProfile::HighOnly)
-                    .map_err(driver_error)?,
-            );
-            owner.gdn =
-                Some(context.original_gdn_prompt_device(capacity, GrNativeProfile::HighOnly).map_err(driver_error)?);
-            owner.qsa = Some(
-                context
-                    .original_qsa_resident_prompt_device(capacity, QsaNativePacking::HighOnly)
-                    .map_err(driver_error)?,
-            );
-            owner.transport = Some(context.original_qsa_resident_transport().map_err(driver_error)?);
-            owner.attention = Some(context.original_qsa_resident_attention(capacity).map_err(driver_error)?);
-            owner.mtp_prefill = Some(context.original_mtp_prefill().map_err(driver_error)?);
-            owner.mtp_scalar_weights = Some(retained.scalar_prefill_weights(binding, context, embedding)?);
-            owner.mtp_weights = Some(retained);
-            owner.mtp_scalar = Some(context.original_mtp_scalar_prefill(max_t, capacity).map_err(driver_error)?);
-            let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-            for layer in binding.ordered_layers() {
-                if layer.kind() == BoundLayerKind::Qsa {
-                    let id = LayerId::new(layer.index() as u64, Dimension::new(48)?)?;
-                    let empty = session.original_qsa_seed(binding, id)?;
-                    let index = context.original_qsa_resident_index().map_err(driver_error)?;
-                    let kv = context
-                        .qsa_prompt_kv()
-                        .map_err(driver_error)?
-                        .into_original_mapped_journal()
-                        .map_err(driver_error)?;
-                    owner.layers[layer.index() as usize] =
-                        Some(ResidentQsaLayer::new(binding, dense, session, &empty, index, kv, &mut workspace)?);
-                }
-            }
-            drop(workspace);
-            let priors = std::array::from_fn(|slot| owner.layers[slot].as_ref().map(ResidentQsaLayer::current));
-            session.install_original_qsa_seed_set(binding, priors)?;
-            Ok(())
-        })();
-        if let Err(primary) = result {
-            let _ = owner.close_inner();
-            return Err(primary);
         }
-        Ok(owner)
+    }
+
+    /// Every device owner of the executor, then the twelve resident QSA layers and their seed set.
+    fn build_owners(
+        &mut self,
+        binding: &ModelBinding,
+        (dense, session): (&DenseWeightCache<'ctx>, &mut QwenSession<'ctx>),
+        retained: RetainedOriginalMtpWeights<'ctx>,
+        embedding: &OriginalPromptEmbedding<'ctx>,
+    ) -> Result<()> {
+        self.build_prompt_devices()?;
+        self.retain_mtp(binding, retained, embedding)?;
+        self.build_qsa_layers(binding, dense, session)
+    }
+
+    fn build_prompt_devices(&mut self) -> Result<()> {
+        let (context, capacity) = (self.context, self.capacity);
+        let prompt = context.original_prompt_device(capacity, PleBf16Mode::HighOnly, GrNativeProfile::HighOnly);
+        self.prompt = Some(prompt.map_err(driver_error)?);
+        let gdn = context.original_gdn_prompt_device(capacity, GrNativeProfile::HighOnly);
+        self.gdn = Some(gdn.map_err(driver_error)?);
+        let qsa = context.original_qsa_resident_prompt_device(capacity, QsaNativePacking::HighOnly);
+        self.qsa = Some(qsa.map_err(driver_error)?);
+        self.transport = Some(context.original_qsa_resident_transport().map_err(driver_error)?);
+        self.attention = Some(context.original_qsa_resident_attention(capacity).map_err(driver_error)?);
+        self.mtp_prefill = Some(context.original_mtp_prefill().map_err(driver_error)?);
+        Ok(())
+    }
+
+    fn retain_mtp(
+        &mut self,
+        binding: &ModelBinding,
+        retained: RetainedOriginalMtpWeights<'ctx>,
+        embedding: &OriginalPromptEmbedding<'ctx>,
+    ) -> Result<()> {
+        let (context, capacity, max_t) = (self.context, self.capacity, self.max_t);
+        self.mtp_scalar_weights = Some(retained.scalar_prefill_weights(binding, context, embedding)?);
+        self.mtp_weights = Some(retained);
+        self.mtp_scalar = Some(context.original_mtp_scalar_prefill(max_t, capacity).map_err(driver_error)?);
+        Ok(())
+    }
+
+    fn build_qsa_layers(
+        &mut self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        session: &mut QwenSession<'ctx>,
+    ) -> Result<()> {
+        let context = self.context;
+        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        for layer in binding.ordered_layers() {
+            if layer.kind() == BoundLayerKind::Qsa {
+                let resident =
+                    Self::resident_layer(binding, (dense, session), (layer.index(), context), &mut workspace);
+                self.layers[layer.index() as usize] = Some(resident?);
+            }
+        }
+        drop(workspace);
+        let priors = std::array::from_fn(|slot| self.layers[slot].as_ref().map(ResidentQsaLayer::current));
+        session.install_original_qsa_seed_set(binding, priors)?;
+        Ok(())
+    }
+
+    /// One resident QSA layer: the seed of the session, a fresh index and an original mapped K/V journal.
+    fn resident_layer(
+        binding: &ModelBinding,
+        (dense, session): (&DenseWeightCache<'ctx>, &mut QwenSession<'ctx>),
+        (index, context): (u32, &'ctx Context<'ctx>),
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<ResidentQsaLayer<'ctx>> {
+        let id = LayerId::new(index as u64, Dimension::new(48)?)?;
+        let empty = session.original_qsa_seed(binding, id)?;
+        let resident_index = context.original_qsa_resident_index().map_err(driver_error)?;
+        let kv = context.qsa_prompt_kv().map_err(driver_error)?.into_original_mapped_journal();
+        let kv = kv.map_err(driver_error)?;
+        ResidentQsaLayer::new(binding, dense, session, &empty, resident_index, kv, workspace)
     }
     /// The immutable MTP roles this executor retains (the RT bank's on the product path).
     pub(in crate::qwen_forward) fn retained_mtp_weights(&self) -> Option<&RetainedOriginalMtpWeights<'ctx>> {
@@ -160,34 +219,28 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if !(1..=8).contains(&request.max_t) || request.prompt_capacity != capacity || binding.layer_count() != 48 {
             return Err(Error::IdentityMismatch.into());
         }
+        let retained = Self::load_rt_retained(binding, context, rt_directory)?;
+        let (shared, max_t) = (retained.clone(), request.max_t);
+        let mut executor =
+            Self::new_with_mtp_weights(binding, dense, session, context, shared, embedding, capacity, max_t, fused)?;
+        let dir = rt_directory;
+        let assembly =
+            OriginalMtpFullOwner::assemble_rt(binding, session, context, &retained, embedding, output, request, dir)?;
+        let draft = executor.install_full_mtp(binding, session, assembly)?;
+        Ok((executor, draft))
+    }
+    /// The retained roles of the Original-literal RT directory bank.
+    fn load_rt_retained(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        rt_directory: &std::path::Path,
+    ) -> std::result::Result<RetainedOriginalMtpWeights<'ctx>, OriginalMtpLoadError> {
         let bank = context.original_mtp_rt_bank(rt_directory, binding.expert_count() as usize)?;
         let retained = RetainedOriginalMtpWeights::from_rt_bank(binding, context, &bank)?;
         // The bank object is only a loader receipt: every allocation it holds is
         // shared with (or retained alongside) `retained`.
         drop(bank);
-        let mut executor = Self::new_with_mtp_weights(
-            binding,
-            dense,
-            session,
-            context,
-            retained.clone(),
-            embedding,
-            capacity,
-            request.max_t,
-            fused,
-        )?;
-        let assembly = OriginalMtpFullOwner::assemble_rt(
-            binding,
-            session,
-            context,
-            &retained,
-            embedding,
-            output,
-            request,
-            rt_directory,
-        )?;
-        let draft = executor.install_full_mtp(binding, session, assembly)?;
-        Ok((executor, draft))
+        Ok(retained)
     }
     /// The loaded `MtpDrafter` of this executor.  The caller still borrows the
     /// ring through the draft session (`with_pending_ring`,

@@ -197,34 +197,17 @@ impl QsaDesc {
     /// authoritative copy (`resident == false`, host pools when streamed) or
     /// the VRAM slots (`resident == true`).
     pub fn pools(&self, resident: bool) -> [bool; 5] {
-        let host = self.kv_mode != 0 && !resident;
-        let h = &self.host;
+        let from_host = self.kv_mode != 0 && !resident;
+        let (h, pick) = (&self.host, |host: bool, own: bool| if from_host { host } else { own });
         if self.kv_hybrid {
             [self.k_q, self.v_q4, self.k_scale, false, self.idx_pooled]
         } else if self.kv_q4 {
-            [
-                if host { h.k_q4 } else { self.k_q4 },
-                if host { h.v_q4 } else { self.v_q4 },
-                false,
-                false,
-                self.idx_pooled,
-            ]
+            [pick(h.k_q4, self.k_q4), pick(h.v_q4, self.v_q4), false, false, self.idx_pooled]
         } else if self.kv_int8 {
-            [
-                if host { h.k_q } else { self.k_q },
-                if host { h.v_q } else { self.v_q },
-                if host { h.k_scale } else { self.k_scale },
-                if host { h.v_scale } else { self.v_scale },
-                self.idx_pooled,
-            ]
+            let (k, v) = (pick(h.k_q, self.k_q), pick(h.v_q, self.v_q));
+            [k, v, pick(h.k_scale, self.k_scale), pick(h.v_scale, self.v_scale), self.idx_pooled]
         } else {
-            [
-                if host { h.k_pool } else { self.k_pool },
-                if host { h.v_pool } else { self.v_pool },
-                false,
-                false,
-                self.idx_pooled,
-            ]
+            [pick(h.k_pool, self.k_pool), pick(h.v_pool, self.v_pool), false, false, self.idx_pooled]
         }
     }
 }

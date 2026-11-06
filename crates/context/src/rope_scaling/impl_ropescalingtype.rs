@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RopeScalingType, impl Default_for_RopeKernelArgs, impl RopeScalingError, impl fmt_Display_for, impl std_error_Error, impl Default_for_RopeScaling ....
+//! Moved out of the parent module by STRA-338: impl RopeScalingType, impl Default_for_RopeKernelArgs, impl
+//! RopeScalingError, impl fmt_Display_for, impl std_error_Error, impl Default_for_RopeScaling ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -115,41 +116,35 @@ impl RopeScaling {
     /// `rope_scaling_invalid`: the one validity rule. Every value is tested with `is_finite` first so a NaN
     /// cannot slip through a range comparison.
     pub fn validate(&self) -> Result<(), RopeScalingError> {
-        if !self.freq_base.is_finite() || self.freq_base <= 1.0 {
+        if not_ok(self.freq_base, |x| x > 1.0) {
             return Err(RopeScalingError::FreqBase);
         }
         if self.kind == RopeScalingType::None {
             return Ok(());
         }
-        if !self.factor.is_finite() || self.factor < 1.0 {
-            return Err(RopeScalingError::Factor);
-        }
-        if !self.freq_scale_in.is_finite() || self.freq_scale_in < 0.0 {
-            return Err(RopeScalingError::FreqScaleIn);
-        }
-        let fs = self.freq_scale();
-        if !fs.is_finite() || fs <= 0.0 {
-            return Err(RopeScalingError::ResolvedFreqScale);
-        }
-        if !self.orig_ctx.is_finite() || self.orig_ctx < 1.0 {
-            return Err(RopeScalingError::OrigCtx);
-        }
-        if !self.ext_factor.is_finite() || self.ext_factor < 0.0 {
-            return Err(RopeScalingError::ExtFactor);
-        }
-        if !self.attn_factor.is_finite() || self.attn_factor <= 0.0 {
-            return Err(RopeScalingError::AttnFactor);
-        }
-        if !self.beta_fast.is_finite() || self.beta_fast <= 0.0 || !self.beta_slow.is_finite() || self.beta_slow <= 0.0
-        {
-            return Err(RopeScalingError::Betas);
-        }
-        let ms = self.mscale();
-        if !ms.is_finite() || ms <= 0.0 {
-            return Err(RopeScalingError::Mscale);
-        }
-        Ok(())
+        self.validate_scaled()
     }
+
+    /// The rules of a scaled configuration, the first miss in the order of the Original.
+    fn validate_scaled(&self) -> Result<(), RopeScalingError> {
+        let (fs, ms) = (self.freq_scale(), self.mscale());
+        let misses = [
+            (not_ok(self.factor, |x| x >= 1.0), RopeScalingError::Factor),
+            (not_ok(self.freq_scale_in, |x| x >= 0.0), RopeScalingError::FreqScaleIn),
+            (not_ok(fs, |x| x > 0.0), RopeScalingError::ResolvedFreqScale),
+            (not_ok(self.orig_ctx, |x| x >= 1.0), RopeScalingError::OrigCtx),
+            (not_ok(self.ext_factor, |x| x >= 0.0), RopeScalingError::ExtFactor),
+            (not_ok(self.attn_factor, |x| x > 0.0), RopeScalingError::AttnFactor),
+            (not_ok(self.beta_fast, |x| x > 0.0) || not_ok(self.beta_slow, |x| x > 0.0), RopeScalingError::Betas),
+            (not_ok(ms, |x| x > 0.0), RopeScalingError::Mscale),
+        ];
+        misses.into_iter().find(|(missed, _)| *missed).map_or(Ok(()), |(_, error)| Err(error))
+    }
+}
+
+/// True when `x` is not finite or fails the range test `ok`.
+fn not_ok(x: f64, ok: impl Fn(f64) -> bool) -> bool {
+    !x.is_finite() || !ok(x)
 }
 
 /// `rope_yarn_ramp`: 1 - clamp(y, 0, 1), float32, taking the PAIR index (ggml's `i0 / 2`).

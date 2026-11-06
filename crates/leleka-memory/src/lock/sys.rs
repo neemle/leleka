@@ -98,7 +98,8 @@ impl FdMapping {
                 Ok(r) => r,
                 Err(e) => return LockOutcome::Partial { locked: self.locked, wanted: total, why: e.to_string() },
             };
-            // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping (checked by `range`); mlock only faults/pins pages.
+            // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping (checked by `range`); mlock only faults/pins
+            // pages.
             if unsafe { libc::mlock(ptr, n_usize) } != 0 {
                 let e = io::Error::last_os_error();
                 return LockOutcome::Partial { locked: self.locked, wanted: total, why: format!("mlock: {e}") };
@@ -108,10 +109,29 @@ impl FdMapping {
         }
         LockOutcome::Locked { bytes: self.locked }
     }
-    /// Lock only `spans` (the extents a sparse archive holds), `chunk` bytes at a time, calling `allow(bytes_that_may_fault_in)` before
-    /// each; stop at the first refusal. The holes between the spans are never touched: `mlock` of a hole in a shmem file
-    /// allocates zero pages for it (the sparse copy would silently become the full 55 GB again), so a range outside the
-    /// spans is not representable here. `check_spans` runs first. The counter `locked_bytes` is the sum of the locked spans.
+    /// `mlock` the `n` bytes at `offset` of the mapping; the reason when that fails.
+    fn mlock_range(&self, offset: u64, n: u64) -> Result<(), String> {
+        let (ptr, n_usize) = self.range(offset, n).map_err(|e| e.to_string())?;
+        // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping (checked by `range`); mlock only faults/pins pages.
+        if unsafe { libc::mlock(ptr, n_usize) } != 0 {
+            return Err(format!("mlock: {}", io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+    /// Ask `allow`, then `mlock` and record the `n` bytes at `offset`; the reason when either refuses.
+    fn lock_chunk(&mut self, offset: u64, n: u64, allow: &mut impl FnMut(u64) -> bool) -> Result<(), String> {
+        if !allow(n) {
+            return Err("host memory guard refused the next chunk".to_owned());
+        }
+        self.mlock_range(offset, n)?;
+        self.locked_spans.push((offset, n));
+        Ok(())
+    }
+    /// Lock only `spans` (the extents a sparse archive holds), `chunk` bytes at a time, calling
+    /// `allow(bytes_that_may_fault_in)` before each; stop at the first refusal. The holes between the spans are never
+    /// touched: `mlock` of a hole in a shmem file allocates zero pages for it (the sparse copy would silently become
+    /// the full 55 GB again), so a range outside the spans is not representable here. `check_spans` runs first. The
+    /// counter `locked_bytes` is the sum of the locked spans.
     pub fn lock_ranges(
         &mut self,
         spans: &[super::Span],
@@ -128,23 +148,9 @@ impl FdMapping {
             let mut done = 0u64;
             while done < span_len {
                 let n = chunk.min(span_len - done);
-                if !allow(n) {
-                    return LockOutcome::Partial {
-                        locked,
-                        wanted,
-                        why: "host memory guard refused the next chunk".into(),
-                    };
+                if let Err(why) = self.lock_chunk(span_offset + done, n, &mut allow) {
+                    return LockOutcome::Partial { locked, wanted, why };
                 }
-                let (ptr, n_usize) = match self.range(span_offset + done, n) {
-                    Ok(r) => r,
-                    Err(e) => return LockOutcome::Partial { locked, wanted, why: e.to_string() },
-                };
-                // SAFETY: `ptr..ptr+n_usize` lies inside our live mapping (checked by `range`); mlock only faults/pins pages.
-                if unsafe { libc::mlock(ptr, n_usize) } != 0 {
-                    let e = io::Error::last_os_error();
-                    return LockOutcome::Partial { locked, wanted, why: format!("mlock: {e}") };
-                }
-                self.locked_spans.push((span_offset + done, n));
                 done += n;
                 locked += n;
                 self.locked = locked;
@@ -166,8 +172,8 @@ impl FdMapping {
         }
         self.locked = 0;
     }
-    /// Which 4 KiB pages of `offset..offset+n` are in memory (`mincore`), one flag per page. For a descriptor the caller
-    /// may not write, newer kernels report every page resident: use the smaps number for totals.
+    /// Which 4 KiB pages of `offset..offset+n` are in memory (`mincore`), one flag per page. For a descriptor the
+    /// caller may not write, newer kernels report every page resident: use the smaps number for totals.
     pub fn incore(&self, offset: u64, n: u64) -> io::Result<Vec<bool>> {
         let (ptr, n_usize) = self.range(offset, n)?;
         let pages = n_usize.div_ceil(PAGE as usize);
@@ -323,7 +329,8 @@ mod tests {
 
     #[test]
     fn locking_the_whole_mapping_of_a_sparse_memfd_does_allocate_the_holes_which_is_why_ranges_exist() {
-        // the negative control of the test above: if this stopped allocating, the extents-only lock would no longer be needed
+        // the negative control of the test above: if this stopped allocating, the extents-only lock would no longer be
+        // needed
         let f = sparse_memfd(256, &[(10, 4), (100, 6)]);
         let mut m = FdMapping::map_readonly(f.as_fd(), (256 * PAGE) as usize).unwrap();
         let outcome = m.lock(64 * PAGE, |_| true);

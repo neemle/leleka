@@ -3,82 +3,114 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn render(state: &State, measured: &Measured) -> String {
+fn ram_of(measured: &Measured) -> Option<Ram> {
     let mib = |bytes: Option<u64>| bytes.map_or(0, |b| b >> 20);
-    let ram = measured.meminfo.mem_total.map(|total| Ram {
+    measured.meminfo.mem_total.map(|total| Ram {
         total_mib: total >> 20,
         available_mib: mib(measured.meminfo.mem_available),
         process_rss_mib: mib(measured.status.vm_rss),
         process_pinned_mib: mib(measured.status.vm_pin),
         swap_used_mib: measured.meminfo.swap_total.unwrap_or(0).saturating_sub(measured.meminfo.swap_free.unwrap_or(0))
             >> 20,
-    });
-    let live_rate = match (state.phase, state.first_token) {
+    })
+}
+
+/// The decode rate of the request in flight, once it has produced more than a token over more than 50 ms.
+fn live_rate_of(state: &State, measured: &Measured) -> Option<f64> {
+    match (state.phase, state.first_token) {
         (Phase::Decode, Some(first)) if state.produced_now > 1 => {
             let secs = measured.at.saturating_duration_since(first).as_secs_f64();
             (secs > 0.05).then(|| round1(state.produced_now as f64 / secs))
         }
         _ => None,
-    };
+    }
+}
+
+fn live_request_of(state: &State, measured: &Measured) -> Option<LiveRequest> {
+    state.started.filter(|_| state.phase != Phase::Idle).map(|started| LiveRequest {
+        prompt_tokens: state.prompt_now,
+        generated_tokens: state.produced_now,
+        elapsed_s: (measured.at.saturating_duration_since(started).as_secs_f64() * 10.0).round() / 10.0,
+    })
+}
+
+fn rates_of(state: &State, live_rate: Option<f64>) -> Rates {
+    Rates {
+        prefill_tok_s_last: state.last_prefill_tok_s.map(round1),
+        prefill_tok_s_avg: state.prefill_ema.map(round1),
+        prefill_tok_s_lifetime: lifetime_rate(state.prefill_tokens, state.prefill_ms),
+        decode_tok_s_last: state.last_decode_tok_s.map(round1),
+        decode_tok_s_avg: state.decode_ema.map(round1),
+        decode_tok_s_lifetime: lifetime_rate(state.decode_tokens, state.decode_ms),
+        decode_tok_s_live: live_rate,
+    }
+}
+
+fn cache_of(state: &State) -> Cache {
+    Cache {
+        requests: state.requests,
+        hit_requests: state.cache_hit_requests,
+        hit_ratio: ratio(state.cache_hit_requests, state.requests),
+        prompt_tokens: state.prompt_tokens,
+        reused_tokens: state.reused_tokens,
+        token_hit_ratio: ratio(state.reused_tokens, state.prompt_tokens),
+        last_prompt_tokens: state.last_prompt_tokens,
+        last_reused_tokens: state.last_reused_tokens,
+    }
+}
+
+fn spec_of(state: &State) -> Spec {
+    Spec {
+        rounds: state.spec_rounds,
+        tokens: state.spec_tokens,
+        tokens_per_round: (state.spec_rounds > 0)
+            .then(|| (state.spec_tokens as f64 / state.spec_rounds as f64 * 100.0).round() / 100.0),
+    }
+}
+
+fn tier_of(state: &State) -> Option<Tier> {
+    state.expert_tier.map(|counters| Tier {
+        counters,
+        vram_ratio: ratio(counters.vram_entries, counters.vram_entries + counters.pcie_entries + counters.cpu_entries),
+    })
+}
+
+fn cpu_of(measured: &Measured) -> Option<Cpu> {
+    measured.cpu.map(|(process, system)| Cpu {
+        cores: measured.cores,
+        process_busy_cores: round1(process),
+        system_busy_pct: round1(system),
+    })
+}
+
+fn context_of(state: &State) -> Context {
+    Context {
+        live_tokens: state.context_live,
+        max_tokens: state.context_max,
+        used_pct: ratio(state.context_live, state.context_max).map(|r| (r * 1e4).round() / 1e2),
+    }
+}
+
+fn nan_guard_of(state: &State) -> NanGuard {
+    NanGuard { healed_windows: state.nan_healed, unhealed_windows: state.nan_unhealed, last: state.nan_last.clone() }
+}
+
+pub(super) fn render(state: &State, measured: &Measured) -> String {
     let document = Document {
         version: 1,
         ts_ms: measured.now_ms,
         uptime_s: measured.uptime_s,
         phase: state.phase,
-        request: state.started.filter(|_| state.phase != Phase::Idle).map(|started| LiveRequest {
-            prompt_tokens: state.prompt_now,
-            generated_tokens: state.produced_now,
-            elapsed_s: (measured.at.saturating_duration_since(started).as_secs_f64() * 10.0).round() / 10.0,
-        }),
+        request: live_request_of(state, measured),
         gpu: measured.gpu.clone(),
-        ram,
-        cpu: measured.cpu.map(|(process, system)| Cpu {
-            cores: measured.cores,
-            process_busy_cores: round1(process),
-            system_busy_pct: round1(system),
-        }),
-        throughput: Rates {
-            prefill_tok_s_last: state.last_prefill_tok_s.map(round1),
-            prefill_tok_s_avg: state.prefill_ema.map(round1),
-            prefill_tok_s_lifetime: lifetime_rate(state.prefill_tokens, state.prefill_ms),
-            decode_tok_s_last: state.last_decode_tok_s.map(round1),
-            decode_tok_s_avg: state.decode_ema.map(round1),
-            decode_tok_s_lifetime: lifetime_rate(state.decode_tokens, state.decode_ms),
-            decode_tok_s_live: live_rate,
-        },
-        cache: Cache {
-            requests: state.requests,
-            hit_requests: state.cache_hit_requests,
-            hit_ratio: ratio(state.cache_hit_requests, state.requests),
-            prompt_tokens: state.prompt_tokens,
-            reused_tokens: state.reused_tokens,
-            token_hit_ratio: ratio(state.reused_tokens, state.prompt_tokens),
-            last_prompt_tokens: state.last_prompt_tokens,
-            last_reused_tokens: state.last_reused_tokens,
-        },
-        context: Context {
-            live_tokens: state.context_live,
-            max_tokens: state.context_max,
-            used_pct: ratio(state.context_live, state.context_max).map(|r| (r * 1e4).round() / 1e2),
-        },
-        nan_guard: NanGuard {
-            healed_windows: state.nan_healed,
-            unhealed_windows: state.nan_unhealed,
-            last: state.nan_last.clone(),
-        },
-        spec: Spec {
-            rounds: state.spec_rounds,
-            tokens: state.spec_tokens,
-            tokens_per_round: (state.spec_rounds > 0)
-                .then(|| (state.spec_tokens as f64 / state.spec_rounds as f64 * 100.0).round() / 100.0),
-        },
-        expert_tier: state.expert_tier.map(|counters| Tier {
-            counters,
-            vram_ratio: ratio(
-                counters.vram_entries,
-                counters.vram_entries + counters.pcie_entries + counters.cpu_entries,
-            ),
-        }),
+        ram: ram_of(measured),
+        cpu: cpu_of(measured),
+        throughput: rates_of(state, live_rate_of(state, measured)),
+        cache: cache_of(state),
+        context: context_of(state),
+        nan_guard: nan_guard_of(state),
+        spec: spec_of(state),
+        expert_tier: tier_of(state),
         last_request: state.last_request.clone(),
         settings: lock(&SETTINGS).clone(),
     };
@@ -106,7 +138,8 @@ impl Drop for Sampler {
     }
 }
 
-/// Start the once-a-second sampler over the real `/proc`. `gpu_probe` reads the device (NVML); `None` reports no GPU block.
+/// Start the once-a-second sampler over the real `/proc`. `gpu_probe` reads the device (NVML); `None` reports no GPU
+/// block.
 pub fn start(gpu_probe: Option<GpuProbe>, period: Duration) -> Sampler {
     start_with_clock(gpu_probe, period, SystemClock)
 }

@@ -72,18 +72,13 @@ impl CpuExpertPool<'_> {
     ) -> Result<()> {
         let binding = self.binding;
         let layer = rows.layer as u32;
-        let count = rows.ids.len() / TOP_K;
         let tier = self.direct.as_mut().ok_or(Error::IdentityMismatch)?;
         if let Some(lookahead) = &tier.lookahead {
             let resident = &tier.next_resident;
             lookahead.submit(rows.layer, rows.activation, |e| resident[e]);
         }
         tier.next_resident.fill(false);
-        let mut ids: Vec<u32> = Vec::new();
-        ids.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
-        for job in plan {
-            ids.push(u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?);
-        }
+        let ids = plan_expert_ids(plan)?;
         let mut fetch_ms = 0.0f64;
         let group_started = std::time::Instant::now();
         let use_pass = tier.prefetch.decide(prefetch_off_file_exists());
@@ -91,105 +86,26 @@ impl CpuExpertPool<'_> {
         let open_span = super::super::original_serve_profile::span("cpu.open");
         let opened = tier.open_group(binding, layer, &ids, |pool, opened| {
             let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
-            let Some(&(_, (gu, down), _)) = opened.first() else { return Ok(()) };
+            let Some(&(_, formats, _)) = opened.first() else { return Ok(()) };
             any_mapped |= mapped;
             if mapped && use_pass {
-                // The file-mapped source (the Original's --mmap-experts): every page of the group's experts is
-                // advised and faulted in on all workers at once, before the admission scans and the compute.
-                let started = window_trace::now();
-                let mut refs: Vec<BorrowedExpert<'_>> = Vec::new();
-                refs.try_reserve_exact(opened.len()).map_err(|_| Error::InputAllocation)?;
-                for (spans, _, _) in opened {
-                    refs.push(BorrowedExpert {
-                        gate: spans[0].bytes(),
-                        up: spans[1].bytes(),
-                        down: spans[2].bytes(),
-                        pairs: &[],
-                    });
-                }
-                for chunk in refs.chunks(leleka_native_cpu_expert::MAX_JOBS) {
-                    pool.prefetch(gu, down, chunk).map_err(|e| runtime_error(native_cpu_error(e)))?;
-                }
-                fetch_ms = started.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1e3);
+                fetch_ms = prefetch_group(pool, opened, formats)?;
             }
             Ok(())
         })?;
         drop(open_span);
-        if tier.lookahead_enabled
-            && tier.lookahead.is_none()
-            && opened.iter().any(|(s, _, _)| s.iter().any(ResidentExpertBankSpan::file_mapped))
-        {
-            // Once: the routers' BF16 host copies and the bank layout of every layer, then the thread.
-            tier.lookahead_enabled = false;
-            match tier.start_lookahead(binding) {
-                Ok(lookahead) => {
-                    eprintln!(
-                        "leleka-serve cpu expert pool: router lookahead on (mapped experts, LELEKA_CPU_POOL_LOOKAHEAD=on)"
-                    );
-                    tier.lookahead = Some(lookahead);
-                }
-                Err(e) => eprintln!("leleka-serve cpu expert pool: WARNING: router lookahead not started ({e:?})"),
-            }
-        }
-        let mut formats = None;
-        for (_, format, _) in &opened {
-            if *formats.get_or_insert(*format) != *format {
-                return Err(Error::IdentityMismatch);
-            }
-        }
-        let mut experts: Vec<BorrowedExpert<'_>> = Vec::new();
-        experts.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
-        for (job, (spans, _, _)) in plan.iter().zip(&opened) {
-            experts.push(BorrowedExpert {
-                gate: spans[0].bytes(),
-                up: spans[1].bytes(),
-                down: spans[2].bytes(),
-                pairs: &job.pairs,
-            });
-        }
+        tier.start_lookahead_once(binding, &opened);
+        let formats = group_formats(&opened)?;
+        let experts = borrow_experts(plan, &opened)?;
         window_trace::lap(window_trace::PREPARE, clock);
         window_trace::add(window_trace::PREPARE, -fetch_ms);
         window_trace::add(window_trace::FETCH, fetch_ms);
-        let mut failure = None;
         let sink_span = super::super::original_serve_profile::span("cpu.sink");
-        let written = sink.with_output(|out| {
-            if out.len() != count * TOP_K * HIDDEN {
-                failure = Some(Error::InvalidDimension);
-                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-            }
-            let zero_span = super::super::original_serve_profile::span("cpu.zero");
-            if let Some(mask) = include {
-                for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
-                    out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
-                }
-            }
-            drop(zero_span);
-            let _compute_span = super::super::original_serve_profile::span("cpu.compute");
-            if let Some((gu, down)) = formats {
-                // At most 80 distinct experts per group, so one dispatch (MAX_JOBS is 96).
-                for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
-                    let group = BorrowedGroup { tokens: rows.activation, experts: chunk, stride: TOP_K };
-                    if let Err(e) = tier.pool.compute_group(gu, down, &group, out) {
-                        failure = Some(runtime_error(native_cpu_error(e)));
-                        return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-                    }
-                }
-            }
-            Ok(())
-        });
+        let (written, failure) = compute_into_sink(&mut tier.pool, sink, rows, include, (&experts, formats));
         window_trace::lap(window_trace::JOIN, clock);
         drop(sink_span);
-        if let Some(stages) = tier.pool.take_timing() {
-            for (name, ms) in leleka_native_cpu_expert::POOL_TIMING_NAMES.iter().copied().zip(stages) {
-                super::super::original_serve_profile::add(name, ms);
-            }
-        }
-        if any_mapped && failure.is_none() && !plan.is_empty() {
-            tier.prefetch.record(use_pass, group_started.elapsed().as_secs_f64() * 1e3 / plan.len() as f64);
-            if let Some(line) = tier.prefetch.status_line() {
-                eprintln!("{line}");
-            }
-        }
+        let record = (any_mapped && failure.is_none() && !plan.is_empty()).then_some(use_pass);
+        tier.finish_group(record, (group_started, plan.len()));
         sink_result(written, failure)
     }
 

@@ -3,5 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod verify_parts;
+use verify_parts::{Round, window_inputs};
 mod impl_originalspeccontroller_2;
 mod impl_originalspeccontroller_2_2;

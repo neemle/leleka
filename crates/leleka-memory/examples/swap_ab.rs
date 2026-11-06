@@ -1,10 +1,11 @@
 //! A/B of the memfd residency guard under real memory pressure, model-free. Run it inside a cgroup v2 with `memory.max`
-//! below `memfd + hog` (the harness script `scripts/memory/swap_ab.sh` does that and restricts the damage to the cgroup): a
-//! sealed memfd stands in for the 55 GB KAR archive, an anonymous "hog" for the expert bank, and a reader streams a big
-//! file through the page cache like the Original did next to the memfd.
+//! below `memfd + hog` (the harness script `scripts/memory/swap_ab.sh` does that and restricts the damage to the
+//! cgroup): a sealed memfd stands in for the 55 GB KAR archive, an anonymous "hog" for the expert bank, and a reader
+//! streams a big file through the page cache like the Original did next to the memfd.
 //!
 //! ```text
-//! swap_ab --memfd-mib 6144 --hog-mib 5120 --secs 60 [--reader FILE] [--lock off|try|require] [--heal 0|1] [--hog-release SECS]
+//! swap_ab --memfd-mib 6144 --hog-mib 5120 --secs 60 [--reader FILE] [--lock off|try|require] [--heal 0|1]
+//! [--hog-release SECS]
 //! ```
 //! Prints one line per second (`AB t=.. memfd_swapped_mib=.. ...`) and a final `AB-RESULT` line.
 #![allow(unsafe_code)]

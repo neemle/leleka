@@ -17,26 +17,8 @@ impl Qwen4ExpArtifact {
 
     pub(super) fn bind_after_identity(owners: [VerifiedGgufFile; 2]) -> Result<Self, BindingError> {
         let mut owners = owners;
-        validate_owner_index_split(&owners)?;
-        let split_metadata = [
-            owners[0].split_snapshot().map_err(BindingError::Io)?,
-            owners[1].split_snapshot().map_err(BindingError::Io)?,
-        ];
-        validate_owner_metadata_split(&split_metadata)?;
-        let mut snapshots = [
-            owners[0].profile_snapshot().map_err(BindingError::Io)?,
-            owners[1].profile_snapshot().map_err(BindingError::Io)?,
-        ];
-        // Profile/topology admission precedes tokenizer parsing and validation.
-        if snapshots[0].architecture.as_deref() != Some("qwen4exp") {
-            return Err(BindingError::Metadata("general.architecture"));
-        }
-        if snapshots[1].architecture.as_deref().is_some_and(|value| value != "qwen4exp") {
-            return Err(BindingError::Metadata("general.architecture"));
-        }
-        topology(&snapshots[0])?;
-        snapshots[0].tokenizer = owners[0].tokenizer_snapshot().map_err(BindingError::Io)?;
-        let [metadata0, metadata1] = snapshots;
+        check_owner_split(&mut owners)?;
+        let [metadata0, metadata1] = read_profile_snapshots(&mut owners)?;
         let views = [
             LogicalShardView { index: owners[0].index(), metadata: metadata0 },
             LogicalShardView { index: owners[1].index(), metadata: metadata1 },
@@ -193,4 +175,30 @@ impl Qwen4ExpArtifact {
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
             .map_err(BindingError::Io)
     }
+}
+
+/// Both shards say they are the two halves of the split, in the index and in the split metadata.
+fn check_owner_split(owners: &mut [VerifiedGgufFile; 2]) -> Result<(), BindingError> {
+    validate_owner_index_split(owners)?;
+    let split_metadata =
+        [owners[0].split_snapshot().map_err(BindingError::Io)?, owners[1].split_snapshot().map_err(BindingError::Io)?];
+    validate_owner_metadata_split(&split_metadata)
+}
+
+/// The profile snapshots of both shards, with the tokenizer of shard 0.
+fn read_profile_snapshots(owners: &mut [VerifiedGgufFile; 2]) -> Result<[MetadataSnapshot; 2], BindingError> {
+    let mut snapshots = [
+        owners[0].profile_snapshot().map_err(BindingError::Io)?,
+        owners[1].profile_snapshot().map_err(BindingError::Io)?,
+    ];
+    // Profile/topology admission precedes tokenizer parsing and validation.
+    if snapshots[0].architecture.as_deref() != Some("qwen4exp") {
+        return Err(BindingError::Metadata("general.architecture"));
+    }
+    if snapshots[1].architecture.as_deref().is_some_and(|value| value != "qwen4exp") {
+        return Err(BindingError::Metadata("general.architecture"));
+    }
+    topology(&snapshots[0])?;
+    snapshots[0].tokenizer = owners[0].tokenizer_snapshot().map_err(BindingError::Io)?;
+    Ok(snapshots)
 }

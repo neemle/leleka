@@ -1,4 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): the_default_ceiling_is_the_new_one_and_the_legacy_switch_restores_the_old_policy_exactly, the_smooth_floor_moves_continuously_with_the_bar, a_trace_is_reproducible, stats_line_reports_the_histograms.
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! the_default_ceiling_is_the_new_one_and_the_legacy_switch_restores_the_old_policy_exactly,
+//! the_smooth_floor_moves_continuously_with_the_bar, a_trace_is_reproducible, stats_line_reports_the_histograms.
 
 #[allow(unused_imports)]
 use super::*;

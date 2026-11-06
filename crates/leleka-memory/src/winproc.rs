@@ -42,7 +42,11 @@ pub fn meminfo_text(m: &SystemMemory) -> String {
         m.total_commit.saturating_sub(m.avail_commit).saturating_sub(m.total_phys.saturating_sub(m.avail_phys));
     let swap_free = swap_total.saturating_sub(swap_used);
     format!(
-        "MemTotal:       {} kB\nMemFree:        {} kB\nMemAvailable:   {} kB\nSwapTotal:      {} kB\nSwapFree:       {} kB\n",
+        "MemTotal:       {} kB\n\
+         MemFree:        {} kB\n\
+         MemAvailable:   {} kB\n\
+         SwapTotal:      {} kB\n\
+         SwapFree:       {} kB\n",
         kb(m.total_phys),
         kb(m.avail_phys),
         kb(m.avail_phys),
@@ -67,10 +71,15 @@ pub fn status_text(p: &ProcessMemory) -> String {
 /// `/proc/self/limits`: Windows has no `RLIMIT_MEMLOCK`; `VirtualLock` is bounded by the working-set quota and reports
 /// its own failure, so the limit is reported unlimited (the lock plan then attempts and the attempt decides).
 pub fn limits_text() -> String {
-    "Limit                     Soft Limit           Hard Limit           Units\nMax locked memory         unlimited            unlimited            bytes\n".to_owned()
+    concat!(
+        "Limit                     Soft Limit           Hard Limit           Units\n",
+        "Max locked memory         unlimited            unlimited            bytes\n"
+    )
+    .to_owned()
 }
 
-/// `/proc/self/stat` with only the fields the CPU telemetry reads: `utime` and `stime` (fields 14 and 15) in 10 ms ticks.
+/// `/proc/self/stat` with only the fields the CPU telemetry reads: `utime` and `stime` (fields 14 and 15) in 10 ms
+/// ticks.
 pub fn self_stat_text(user_ticks: u64, kernel_ticks: u64) -> String {
     format!("1 (leleka) R 0 0 0 0 0 0 0 0 0 0 {user_ticks} {kernel_ticks} 0 0 20 0 1 0 0\n")
 }
@@ -99,8 +108,9 @@ pub fn read(path: &str) -> Option<String> {
     }
 }
 
-/// Trim this process's working set (Windows only; `false` elsewhere or on failure). Windows counts the mapped pages a process still has in its
-/// working set as in use, so a file-mapped expert bank that was touched looks like pressure to the governor although the OS could reclaim it.
+/// Trim this process's working set (Windows only; `false` elsewhere or on failure). Windows counts the mapped pages a
+/// process still has in its working set as in use, so a file-mapped expert bank that was touched looks like pressure to
+/// the governor although the OS could reclaim it.
 pub fn trim_working_set() -> bool {
     #[cfg(windows)]
     {
@@ -168,8 +178,8 @@ mod win32 {
         })
     }
 
-    /// Move every trimmable page of this process (mapped expert-bank pages; page-locked and pinned ones stay) from its working set to the
-    /// standby list: they stay cached, count as available again and come back with a soft fault.
+    /// Move every trimmable page of this process (mapped expert-bank pages; page-locked and pinned ones stay) from its
+    /// working set to the standby list: they stay cached, count as available again and come back with a soft fault.
     pub fn trim_working_set() -> bool {
         // SAFETY: the pseudo handle of the current process is always valid.
         unsafe { EmptyWorkingSet(GetCurrentProcess()) != 0 }

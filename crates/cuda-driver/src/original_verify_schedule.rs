@@ -72,3 +72,5 @@ mod impl_originalverifier_2;
 mod impl_originalverifier_3;
 #[path = "original_verify_schedule/impl_originalverifier_4.rs"]
 mod impl_originalverifier_4;
+#[path = "original_verify_schedule/window_phases.rs"]
+mod window_phases;

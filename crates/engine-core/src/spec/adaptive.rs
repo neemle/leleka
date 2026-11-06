@@ -14,10 +14,11 @@
 //!   * MTP draft i with own probability p: `a = cell[depth][bucket(p)]`, shrunk toward the depth-independent
 //!     `cell[bucket(p)]`, shrunk toward a prior calibrated from the bucket centre; plus a fast scalar logit bias that
 //!     tracks the current content (code edit vs prose vs tool-call JSON) with a rate of a few rounds.
-//!   * suffix rows: first row and continuation rows by match-length bucket, separately for suffix tokens that AGREE with
-//!     the MTP's first draft and for those that do not (the Original only ever used the agreeing ones).
+//!   * suffix rows: first row and continuation rows by match-length bucket, separately for suffix tokens that AGREE
+//!     with the MTP's first draft and for those that do not (the Original only ever used the agreeing ones).
 //!   * T(t): decayed mean of (round ms - draft ms) per width, winsorised, blended with a fit `a + c (t-1)` whose slope
-//!     is ridge-regularised toward a typical value; the slope is what the expert tier / CPU pool / PCIe state shows up as.
+//!     is ridge-regularised toward a typical value; the slope is what the expert tier / CPU pool / PCIe state shows
+//!     up as.
 use super::policy::MAX_T;
 
 const P_BUCKETS: usize = 8;
@@ -30,19 +31,21 @@ const S_FIRST_AGREE: [f64; M_BUCKETS] = [0.75, 0.88, 0.93, 0.96, 0.97];
 const S_FIRST_OTHER: [f64; M_BUCKETS] = [0.25, 0.35, 0.45, 0.55, 0.65];
 const S_CONT_AGREE: [f64; M_BUCKETS] = [0.88, 0.93, 0.96, 0.97, 0.98];
 const S_CONT_OTHER: [f64; M_BUCKETS] = [0.75, 0.85, 0.90, 0.93, 0.95];
-/// Upper bound of the chain's confidence floor when the request carries none (`spec_min_p` 0, the product profile). The computed floor (`draft_plan`) is the
-/// lower edge of the first probability bucket whose calibrated acceptance clears the bar of a further draft; at 245k context (1.8 ms per verified row, a faster
-/// draft round) that bar sits at the acceptance of the 0.7-0.8 bucket, so the floor flips between 0.7 and 0.8 and every flip prunes a tenth of the chain's
-/// continuations, drafts that the verify-time choice (calibrated acceptance of the actual row, a better-informed test than one draft's own probability)
-/// would have kept. A lower ceiling leaves that choice to `choose`. `LELEKA_SPEC_POLICY=legacy` restores [`FLOOR_CEILING_LEGACY`].
+/// Upper bound of the chain's confidence floor when the request carries none (`spec_min_p` 0, the product profile). The
+/// computed floor (`draft_plan`) is the lower edge of the first probability bucket whose calibrated acceptance clears
+/// the bar of a further draft; at 245k context (1.8 ms per verified row, a faster draft round) that bar sits at the
+/// acceptance of the 0.7-0.8 bucket, so the floor flips between 0.7 and 0.8 and every flip prunes a tenth of the
+/// chain's continuations, drafts that the verify-time choice (calibrated acceptance of the actual row, a
+/// better-informed test than one draft's own probability) would have kept. A lower ceiling leaves that choice to
+/// `choose`. `LELEKA_SPEC_POLICY=legacy` restores [`FLOOR_CEILING_LEGACY`].
 pub const FLOOR_CEILING: f32 = 0.60;
 /// The ceiling the policy shipped with (a request with `spec_min_p` 0 meant 0.9).
 pub const FLOOR_CEILING_LEGACY: f32 = 0.90;
 const N0_BUCKET: f64 = 6.0;
 const N0_DEPTH: f64 = 10.0;
 const N0_SUFFIX: f64 = 4.0;
-/// Typical extra cost per verified row as a fraction of the one-row window (docs/roofline.md: chain 8 + 1.6 T ms plus the expert
-/// misses; about 0.12-0.2 with a converged tier, more with a cold one). Only the prior of the slope fit.
+/// Typical extra cost per verified row as a fraction of the one-row window (docs/roofline.md: chain 8 + 1.6 T ms plus
+/// the expert misses; about 0.12-0.2 with a converged tier, more with a cold one). Only the prior of the slope fit.
 const PRIOR_SLOPE: f64 = 0.15;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,12 +75,15 @@ pub struct AdaptiveConfig {
     pub decay: f64,
     /// Rate of the fast content bias.
     pub bias_rate: f64,
-    /// Share of a verified row's cost that a DRAFTED row is expected to cost: a draft is produced for `draft_step_ms` and is verified (pays the row slope) only when
-    /// the next round chooses it (1.0 = the earlier rule, every produced draft is verified).
+    /// Share of a verified row's cost that a DRAFTED row is expected to cost: a draft is produced for `draft_step_ms`
+    /// and is verified (pays the row slope) only when the next round chooses it (1.0 = the earlier rule, every produced
+    /// draft is verified).
     pub row_q: f64,
-    /// The draft floor follows the calibrated acceptance curve continuously (linear between the bucket centres) instead of jumping between the bucket edges.
+    /// The draft floor follows the calibrated acceptance curve continuously (linear between the bucket centres) instead
+    /// of jumping between the bucket edges.
     pub smooth_floor: bool,
-    /// The draft floor's bar uses the measured token rate of the recent rounds instead of the rate the chosen candidate was predicted to have.
+    /// The draft floor's bar uses the measured token rate of the recent rounds instead of the rate the chosen candidate
+    /// was predicted to have.
     pub measured_rate: bool,
 }
 
@@ -145,7 +151,8 @@ pub struct AdaptivePolicy {
     rounds: u64,
     since_explore: u64,
     last: Option<(Origin, usize)>,
-    /// A probe in progress: the width being measured and how many more rounds it runs (a single sample moves a decayed mean too little).
+    /// A probe in progress: the width being measured and how many more rounds it runs (a single sample moves a decayed
+    /// mean too little).
     probe: Option<(usize, u32)>,
     hold_t: f64,
     drafts_ewma: f64,
@@ -186,5 +193,7 @@ use impl_adaptiveconfig::m_bucket;
 use impl_adaptiveconfig::p_bucket;
 #[allow(unused_imports)]
 use impl_adaptiveconfig::sigmoid;
+mod decide;
 mod impl_adaptivepolicy;
 mod impl_specstats;
+mod learn;

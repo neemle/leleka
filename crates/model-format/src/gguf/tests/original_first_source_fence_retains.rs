@@ -1,4 +1,5 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): original_first_source_fence_retains_opened_fd_cursor_and_refuses_length_changes.
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! original_first_source_fence_retains_opened_fd_cursor_and_refuses_length_changes.
 
 #[allow(unused_imports)]
 use super::*;

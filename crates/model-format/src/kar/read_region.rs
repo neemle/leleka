@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_region, fn u16_at, fn u32_at, fn u64_at, fn crc32, fn crc32_step ....
+//! Moved out of the parent module by STRA-338: fn read_region, fn u16_at, fn u32_at, fn u64_at, fn crc32, fn crc32_step
+//! ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -66,6 +67,54 @@ pub(super) fn integrity_sections(sections: &[Section], bytes: u64) -> Result<(),
     Ok(())
 }
 
+/// The per-section CRC-32 state of an archive that is fed chunk by chunk, in order.
+pub(super) struct SectionCrc<'a> {
+    sections: &'a [Section],
+    index: usize,
+    total: u64,
+    crc: u32,
+    failed: bool,
+}
+
+impl<'a> SectionCrc<'a> {
+    fn new(sections: &'a [Section]) -> Self {
+        Self { sections, index: 0, total: 0, crc: !0u32, failed: false }
+    }
+
+    fn feed(&mut self, chunk: &[u8]) {
+        let end = self.total + chunk.len() as u64;
+        while let Some(section) = self.sections.get(self.index) {
+            if section.offset >= end {
+                break;
+            }
+            let section_end = section.offset + section.bytes; // Checked by integrity_sections.
+            let start = self.total.max(section.offset);
+            let stop = end.min(section_end);
+            self.crc = crc32_step(self.crc, &chunk[(start - self.total) as usize..(stop - self.total) as usize]);
+            if stop != section_end {
+                break;
+            }
+            self.failed |= !self.crc != section.crc32;
+            self.crc = !0u32;
+            self.index += 1;
+        }
+        self.total = end;
+    }
+}
+
+/// SHA first, then CRC: a CRC failure never shortcuts the full hash or changes SHA-first precedence.
+fn integrity_verdict(total: u64, digest: Sha256, crc: &SectionCrc, bytes: u64, pin: &[u8; 32]) -> Result<(), KarError> {
+    if total != bytes || digest.finalize().as_slice() != pin {
+        return Err(KarError::Integrity("KAR full archive SHA-256 mismatch"));
+    }
+    if crc.failed || crc.index != crc.sections.len() {
+        return Err(KarError::Integrity("KAR payload CRC-32 mismatch"));
+    }
+    Ok(())
+}
+
+type ChunkReceiver = std::sync::mpsc::Receiver<std::io::Result<std::sync::Arc<crate::readahead::Chunk>>>;
+
 /// The production form of [`verify_integrity_stream`]: one reader thread keeps chunks coming, SHA-256 of the
 /// whole archive runs on the calling thread and the per-section CRC-32 on a second one, so the pass costs the
 /// slower of the two instead of the read plus both. Same verdicts, same precedence: a SHA mismatch (or a short
@@ -77,64 +126,49 @@ pub(super) fn verify_integrity_pipelined(
     pin: &[u8; 32],
 ) -> Result<(), KarError> {
     integrity_sections(sections, bytes)?;
-    let (digest, total, crc) = crate::readahead::with_read_ahead(file, 0, bytes, 2, |mut receivers| {
-        let crc_rx = receivers.pop().expect("two receivers");
-        let sha_rx = receivers.pop().expect("two receivers");
-        std::thread::scope(|scope| {
-            let crc_thread = scope.spawn(move || -> std::io::Result<(bool, usize)> {
-                let (mut index, mut total, mut crc, mut failed) = (0usize, 0u64, !0u32, false);
-                for item in crc_rx {
-                    let chunk = item?;
-                    let end = total + chunk.len() as u64;
-                    while let Some(section) = sections.get(index) {
-                        if section.offset >= end {
-                            break;
-                        }
-                        let section_end = section.offset + section.bytes; // Checked by integrity_sections.
-                        let start = total.max(section.offset);
-                        let stop = end.min(section_end);
-                        crc = crc32_step(crc, &chunk[(start - total) as usize..(stop - total) as usize]);
-                        if stop != section_end {
-                            break;
-                        }
-                        failed |= !crc != section.crc32;
-                        crc = !0u32;
-                        index += 1;
-                    }
-                    total = end;
-                }
-                Ok((failed, index))
-            });
-            let mut digest = Sha256::new();
-            let mut total = 0u64;
-            let mut read_error = None;
-            for item in sha_rx {
-                match item {
-                    Ok(chunk) => {
-                        digest.update(&chunk[..]);
-                        total += chunk.len() as u64;
-                    }
-                    Err(error) => {
-                        read_error = Some(error);
-                        break;
-                    }
-                }
+    let (digest, total, crc) =
+        crate::readahead::with_read_ahead(file, 0, bytes, 2, |receivers| hash_and_crc(receivers, sections))?;
+    integrity_verdict(total, digest, &crc, bytes, pin)
+}
+
+/// SHA-256 on this thread and the section CRCs on a second one, over the two receivers of one read-ahead.
+fn hash_and_crc<'a>(
+    mut receivers: Vec<ChunkReceiver>,
+    sections: &'a [Section],
+) -> Result<(Sha256, u64, SectionCrc<'a>), KarError> {
+    let crc_rx = receivers.pop().expect("two receivers");
+    let sha_rx = receivers.pop().expect("two receivers");
+    std::thread::scope(|scope| {
+        let crc_thread = scope.spawn(move || -> std::io::Result<SectionCrc<'a>> {
+            let mut crc = SectionCrc::new(sections);
+            for item in crc_rx {
+                crc.feed(&item?[..]);
             }
-            let crc = crc_thread.join().expect("the CRC thread does not panic");
-            match read_error {
-                Some(error) => Err(KarError::Io(error)),
-                None => crc.map(|c| (digest, total, c)).map_err(KarError::Io),
+            Ok(crc)
+        });
+        let (digest, total, read_error) = hash_chunks(sha_rx);
+        let crc = crc_thread.join().expect("the CRC thread does not panic");
+        match read_error {
+            Some(error) => Err(KarError::Io(error)),
+            None => crc.map(|c| (digest, total, c)).map_err(KarError::Io),
+        }
+    })
+}
+
+/// SHA-256 and byte count of the chunks up to the first read error (returned with them).
+fn hash_chunks(receiver: ChunkReceiver) -> (Sha256, u64, Option<std::io::Error>) {
+    let mut digest = Sha256::new();
+    let mut total = 0u64;
+    for item in receiver {
+        match item {
+            Ok(chunk) => {
+                digest.update(&chunk[..]);
+                total += chunk.len() as u64;
             }
-        })
-    })?;
-    let (crc_failed, index) = crc;
-    if total != bytes || digest.finalize().as_slice() != pin {
-        return Err(KarError::Integrity("KAR full archive SHA-256 mismatch"));
+            Err(error) => return (digest, total, Some(error)),
+        }
     }
-    if crc_failed || index != sections.len() {
-        return Err(KarError::Integrity("KAR payload CRC-32 mismatch"));
-    }
-    Ok(())
+    (digest, total, None)
 }
 
 /// The reference scan (kept for the tests that pin its verdicts; production uses the pipelined form above).
@@ -151,42 +185,19 @@ pub(super) fn verify_integrity_stream(
         return Err(KarError::Range("KAR integrity buffer is empty"));
     }
     let mut digest = Sha256::new();
-    let mut total = 0u64;
-    let mut index = 0;
-    let mut crc = !0u32;
-    let mut crc_failed = false;
+    let mut crc = SectionCrc::new(sections);
     loop {
         let n = file.read(buffer).map_err(KarError::Io)?;
         if n == 0 {
             break;
         }
-        let end = total.checked_add(n as u64).ok_or(KarError::Range("KAR hash length overflow"))?;
-        digest.update(&buffer[..n]); // Metadata and padding belong to the SHA too.
-        while let Some(section) = sections.get(index) {
-            if section.offset >= end {
-                break;
-            }
-            let section_end = section.offset + section.bytes; // Checked above.
-            let start = total.max(section.offset);
-            let stop = end.min(section_end);
-            crc = crc32_step(crc, &buffer[(start - total) as usize..(stop - total) as usize]);
-            if stop != section_end {
-                break;
-            }
-            crc_failed |= !crc != section.crc32;
-            crc = !0u32;
-            index += 1;
+        if crc.total.checked_add(n as u64).is_none() {
+            return Err(KarError::Range("KAR hash length overflow"));
         }
-        total = end;
+        digest.update(&buffer[..n]); // Metadata and padding belong to the SHA too.
+        crc.feed(&buffer[..n]);
     }
-    // A CRC failure never shortcuts the full hash or changes SHA-first precedence.
-    if total != bytes || digest.finalize().as_slice() != pin {
-        return Err(KarError::Integrity("KAR full archive SHA-256 mismatch"));
-    }
-    if crc_failed || index != sections.len() {
-        return Err(KarError::Integrity("KAR payload CRC-32 mismatch"));
-    }
-    Ok(())
+    integrity_verdict(crc.total, digest, &crc, bytes, pin)
 }
 
 pub(super) fn round_up(value: u64, alignment: u64) -> Option<u64> {

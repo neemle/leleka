@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: fn project_group_direct.
 
 #[allow(unused_imports)]
+use super::project_group_shared_fns::*;
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -21,170 +22,204 @@ pub(super) fn project_group_direct<'ctx>(
     let first = pairs[0];
     let weights = &rows[first.row].row().weights;
     let selection = MoeExpertSelection::Routed { slot: first.slot };
-    // All three native matrix descriptors must match before a cache mutation.
-    for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
-        let original = binding.moe_weight_descriptor(weights, selection, role).map_err(binding_error)?;
-        for pair in pairs {
-            let other = binding
-                .moe_weight_descriptor(
-                    &rows[pair.row].row().weights,
-                    MoeExpertSelection::Routed { slot: pair.slot },
-                    role,
-                )
-                .map_err(binding_error)?;
-            if original != other {
-                return Err(Error::IdentityMismatch);
-            }
-        }
-    }
+    let group = DirectGroup { context, binding, rows, pairs, scope, origins, weights, selection };
+    group.check_descriptors()?;
     let mut gate = None;
     let mut up = None;
     let mut hidden = None;
-    let operation = (|| {
-        let mut refs = Vec::new();
-        refs.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-        for pair in pairs {
-            refs.push(&prepared[pair.row]);
+    let operation = group.run(cache, prepared, actual, packets, cancelled, &mut gate, &mut up, &mut hidden);
+    scope.record(&operation);
+    operation.and(close_group_buffers(hidden, up, gate))
+}
+
+/// The identity of one direct group: one expert, its row/slot pairs and the actual row origins.
+#[derive(Clone, Copy)]
+pub(super) struct DirectGroup<'a, 'ctx> {
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) rows: &'a [ChunkFfnRow],
+    pub(super) pairs: &'a [Pair],
+    pub(super) scope: &'a DownScope<'ctx>,
+    pub(super) origins: &'a [Rc<DownOrigin>],
+    pub(super) weights: &'a MoeExpertWeights,
+    pub(super) selection: MoeExpertSelection,
+}
+
+impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
+    /// All three native matrix descriptors must match before a cache mutation.
+    fn check_descriptors(&self) -> Result<()> {
+        check_group_descriptors(self.binding, self.rows, self.pairs, self.weights, self.selection)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run(
+        &self,
+        cache: &mut MoeWeightCache<'_>,
+        prepared: &[RoutedGateUpQ8<'_>],
+        actual: &QwenChunkTxn<'_, '_>,
+        packets: &mut [ActualSlotPacket<'ctx>],
+        cancelled: &mut impl FnMut() -> bool,
+        gate: &mut Option<TransportBuffer<'ctx>>,
+        up: &mut Option<TransportBuffer<'ctx>>,
+        hidden: &mut Option<TransportBuffer<'ctx>>,
+    ) -> Result<()> {
+        self.project_gate_up(cache, prepared, cancelled, gate, up)?;
+        if cancelled() {
+            return Err(Error::Unsupported(Stage::Executor));
         }
-        for (role, output) in [(MoeMatrixRole::Gate, &mut gate), (MoeMatrixRole::Up, &mut up)] {
+        let hidden_values = self.swiglu_hidden(gate, up, hidden)?;
+        self.project_down(cache, actual, packets, cancelled, hidden, &hidden_values)
+    }
+
+    fn project_gate_up(
+        &self,
+        cache: &mut MoeWeightCache<'_>,
+        prepared: &[RoutedGateUpQ8<'_>],
+        cancelled: &mut impl FnMut() -> bool,
+        gate: &mut Option<TransportBuffer<'ctx>>,
+        up: &mut Option<TransportBuffer<'ctx>>,
+    ) -> Result<()> {
+        let refs = prepared_refs(self.pairs, prepared)?;
+        for (role, output) in [(MoeMatrixRole::Gate, gate), (MoeMatrixRole::Up, up)] {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            let format = match weights.kind(selection, role).map_err(binding_error)? {
-                MoeMatrixKind::Iq3Xxs => RoutedFormat::IQ3_XXS,
-                MoeMatrixKind::Iq2S => RoutedFormat::IQ2_S,
-                MoeMatrixKind::Iq3S => RoutedFormat::IQ3_S,
-                MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
-                _ => return Err(Error::Unsupported(Stage::MoeExpert)),
-            };
-            *output = Some(scope.allocate(pairs.len() * FF * 4)?);
-            let grouped = output.as_mut().ok_or(Error::IdentityMismatch)?;
-            let matrix = cache.matrix(binding, weights, selection, role)?;
-            match matrix {
-                CachedMoeMatrix::Raw(raw) => {
-                    context.project_routed_gate_up_columns(raw, &refs, grouped.buffer_mut()?, format)
-                }
-                CachedMoeMatrix::Dual(actual, owner) => {
-                    if dual_routed_format(actual) != format {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    owner.native_gate_up_columns(&refs, grouped.buffer_mut()?)
-                }
-            }
-            .map_err(driver_error)?;
-            // Preserve the original finite Gate then Up stage boundary. No
-            // per-column transfer or ownership reconstruction occurs here.
-            download_f32(grouped.buffer()?, pairs.len() * FF)?;
+            self.project_gate_up_role(cache, &refs, role, output)?;
         }
+        Ok(())
+    }
+
+    fn project_gate_up_role(
+        &self,
+        cache: &mut MoeWeightCache<'_>,
+        refs: &[&RoutedGateUpQ8<'_>],
+        role: MoeMatrixRole,
+        output: &mut Option<TransportBuffer<'ctx>>,
+    ) -> Result<()> {
+        let (binding, pairs, selection) = (self.binding, self.pairs, self.selection);
+        let format = gate_up_format(self.weights, selection, role)?;
+        *output = Some(self.scope.allocate(pairs.len() * FF * 4)?);
+        let grouped = output.as_mut().ok_or(Error::IdentityMismatch)?;
+        let matrix = cache.matrix(binding, self.weights, selection, role)?;
+        gate_up_plain(self.context, matrix, refs, grouped, format)?;
+        // Preserve the original finite Gate then Up stage boundary. No
+        // per-column transfer or ownership reconstruction occurs here.
+        download_f32(grouped.buffer()?, pairs.len() * FF)?;
+        Ok(())
+    }
+
+    fn swiglu_hidden(
+        &self,
+        gate: &Option<TransportBuffer<'ctx>>,
+        up: &Option<TransportBuffer<'ctx>>,
+        hidden: &mut Option<TransportBuffer<'ctx>>,
+    ) -> Result<Box<[f32]>> {
+        swiglu_into_hidden(self.context, self.scope, gate, up, hidden, self.pairs.len())?;
+        download_f32(hidden_buffer(hidden)?, self.pairs.len() * FF)
+    }
+
+    fn project_down(
+        &self,
+        cache: &mut MoeWeightCache<'_>,
+        actual: &QwenChunkTxn<'_, '_>,
+        packets: &mut [ActualSlotPacket<'ctx>],
+        cancelled: &mut impl FnMut() -> bool,
+        hidden: &Option<TransportBuffer<'ctx>>,
+        hidden_values: &[f32],
+    ) -> Result<()> {
+        let (binding, pairs, selection) = (self.binding, self.pairs, self.selection);
+        let kind = self.weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
+        let format = down_format(kind)?;
+        let selections = self.packet_selections(packets)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        hidden = Some(scope.allocate(pairs.len() * FF * 4)?);
-        context
-            .moe_swiglu_columns(
-                gate.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                up.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                hidden.as_mut().ok_or(Error::IdentityMismatch)?.buffer_mut()?,
-                pairs.len(),
-            )
-            .map_err(driver_error)?;
-        let hidden_values = download_f32(hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?, pairs.len() * FF)?;
-        let kind = weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
-        let format = match kind {
-            MoeMatrixKind::RoutedIq4Nl => RoutedFormat::IQ4_NL,
-            MoeMatrixKind::Q2_0 => RoutedFormat::Q2_0,
-            _ => return Err(Error::Unsupported(Stage::MoeExpert)),
-        };
-        let mut selections = Vec::new();
-        selections.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-        for pair in pairs {
-            packets[pair.row].validate(&origins[pair.row], binding, rows[pair.row].row().route.identity())?;
-            selections.push(DownSelection::Routed(pair.slot));
-        }
-        if cancelled() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
-        let matrix = cache.matrix(binding, weights, selection, MoeMatrixRole::Down)?;
-        scope.project_columns_direct(
+        let matrix = cache.matrix(binding, self.weights, selection, MoeMatrixRole::Down)?;
+        self.scope.project_columns_direct(
             &selections,
             |out, cancel| {
-                let input = hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?;
-                let result = match matrix {
-                    CachedMoeMatrix::Raw(raw) => {
-                        context.project_routed_down_columns(raw, input, out, pairs.len(), format)
-                    }
-                    CachedMoeMatrix::Dual(actual, owner) => {
-                        if dual_routed_format(actual) != format {
-                            return Err(Error::IdentityMismatch);
-                        }
-                        owner.native_down_columns(input, u32::try_from(pairs.len()).map_err(|_| Error::Overflow)?, out)
-                    }
-                };
-                match result {
-                    Ok(()) => Ok(()),
-                    // A later column's quantizer refusal must not overtake an
-                    // earlier column's original Down NonFinite. No grouped
-                    // projection ran and these private outputs are discarded.
-                    // Replay only this numerical refusal in original row order
-                    // using the exact finite hidden values already read back.
-                    Err(DriverError::InvalidQ8Activation) => {
-                        ordered_down_refusal(context, kind, matrix, &hidden_values, &selections, scope, cancel)
-                    }
-                    Err(error) => Err(driver_error(error)),
-                }
+                let input = hidden_buffer(hidden)?;
+                self.down_columns(kind, format, matrix, input, out, hidden_values, &selections, cancel)
             },
-            |source, cancel| {
-                // Private grouping has one pair per actual row, in ascending
-                // row order. Validate all row origins before mutable loans.
-                validate_packet_pairs(actual, binding, rows, pairs, origins, packets)?;
-                let mut targets = Vec::new();
-                targets.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-                let mut next = 0;
-                for (row, packet) in packets.iter_mut().enumerate() {
-                    if next < pairs.len() && pairs[next].row == row {
-                        targets.push((&mut packet.packet, pairs[next].slot));
-                        next += 1;
-                    }
-                }
-                if next != pairs.len() {
-                    return Err(Error::IdentityMismatch);
-                }
-                super::super::moe_down::ResidentPackedDown::copy_group_with(scope, &mut targets, |copies| {
-                    context.copy_routed_down_columns_to_slots(source, pairs.len(), copies).map_err(driver_error)?;
-                    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                    direct_gpu::copy_completed();
-                    if cancel() {
-                        return Err(Error::Unsupported(Stage::Executor));
-                    }
-                    // Actual immutable row/binding/selection remains current
-                    // after completion, before any coverage is published.
-                    for pair in pairs {
-                        actual.validate_ffn_row(
-                            actual.micro_row_index(pair.row)?,
-                            rows[pair.row].row().route.identity().layer(),
-                            &rows[pair.row],
-                        )?;
-                        let row = rows[pair.row].row();
-                        let id = row.route.identity();
-                        row.validate(&binding.identity(), id.token(), id.position(), id.layer())?;
-                        if !origins[pair.row].binding.matches(&binding.identity()) || origins[pair.row].identity != id {
-                            return Err(Error::IdentityMismatch);
-                        }
-                    }
-                    Ok(())
-                })
-            },
+            |source, cancel| self.copy_down_to_packets(actual, packets, source, cancel),
             cancelled,
         )?;
         Ok(())
-    })();
-    scope.record(&operation);
-    let mut cleanup = Ok(());
-    for owner in hidden.into_iter().chain(up).chain(gate) {
-        let next = owner.close();
-        if cleanup.is_ok() {
-            cleanup = next;
-        }
     }
-    operation.and(cleanup)
+
+    /// A later column's quantizer refusal must not overtake an earlier column's original Down NonFinite. No grouped
+    /// projection ran and these private outputs are discarded. Replay only this numerical refusal in original row
+    /// order using the exact finite hidden values already read back.
+    #[allow(clippy::too_many_arguments)]
+    fn down_columns(
+        &self,
+        kind: MoeMatrixKind,
+        format: RoutedFormat,
+        matrix: CachedMoeMatrix<'_, '_>,
+        input: &DeviceBuffer<'ctx>,
+        out: &mut DeviceBuffer<'ctx>,
+        hidden_values: &[f32],
+        selections: &[DownSelection],
+        cancel: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        let result = launch_down_plain(self.context, matrix, input, out, self.pairs.len(), format)?;
+        down_outcome(result, || {
+            ordered_down_refusal(self.context, kind, matrix, hidden_values, selections, self.scope, cancel)
+        })
+    }
+
+    /// Private grouping has one pair per actual row, in ascending row order. Validate all row origins before
+    /// mutable loans.
+    fn copy_down_to_packets(
+        &self,
+        actual: &QwenChunkTxn<'_, '_>,
+        packets: &mut [ActualSlotPacket<'ctx>],
+        source: &DeviceBuffer<'ctx>,
+        cancel: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        let (context, binding, pairs) = (self.context, self.binding, self.pairs);
+        validate_packet_pairs(actual, binding, self.rows, pairs, self.origins, packets)?;
+        let mut targets = packet_targets(pairs, packets)?;
+        super::super::moe_down::ResidentPackedDown::copy_group_with(self.scope, &mut targets, |copies| {
+            context.copy_routed_down_columns_to_slots(source, pairs.len(), copies).map_err(driver_error)?;
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            direct_gpu::copy_completed();
+            if cancel() {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            self.validate_completed_rows(actual)
+        })
+    }
+
+    /// One Down selection per pair after every packet matches its row origin.
+    pub(super) fn packet_selections(&self, packets: &[ActualSlotPacket<'ctx>]) -> Result<Vec<DownSelection>> {
+        let mut selections = Vec::new();
+        selections.try_reserve_exact(self.pairs.len()).map_err(|_| Error::InputAllocation)?;
+        for pair in self.pairs {
+            let identity = self.rows[pair.row].row().route.identity();
+            packets[pair.row].validate(&self.origins[pair.row], self.binding, identity)?;
+            selections.push(DownSelection::Routed(pair.slot));
+        }
+        Ok(selections)
+    }
+
+    /// Actual immutable row/binding/selection remains current
+    /// after completion, before any coverage is published.
+    pub(super) fn validate_completed_rows(&self, actual: &QwenChunkTxn<'_, '_>) -> Result<()> {
+        let (binding, rows, origins) = (self.binding, self.rows, self.origins);
+        for pair in self.pairs {
+            actual.validate_ffn_row(
+                actual.micro_row_index(pair.row)?,
+                rows[pair.row].row().route.identity().layer(),
+                &rows[pair.row],
+            )?;
+            let row = rows[pair.row].row();
+            let id = row.route.identity();
+            row.validate(&binding.identity(), id.token(), id.position(), id.layer())?;
+            if !origins[pair.row].binding.matches(&binding.identity()) || origins[pair.row].identity != id {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(())
+    }
 }

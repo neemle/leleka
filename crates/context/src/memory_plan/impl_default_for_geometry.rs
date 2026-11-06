@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_Geometry, impl Geometry, impl Default_for_Costs, impl fmt_Display_for, impl std_error_Error, fn mul ....
+//! Moved out of the parent module by STRA-338: impl Default_for_Geometry, impl Geometry, impl Default_for_Costs, impl
+//! fmt_Display_for, impl std_error_Error, fn mul ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -136,22 +137,31 @@ pub(super) fn q4_bytes_per_head(head_dim: u64) -> R<u64> {
     mul(head_dim / QK4_0, BLOCK_Q4_0_BYTES)
 }
 
+fn fp16_bytes_per_cell(s: &KvShapes) -> R<u64> {
+    mul(mul(mul(s.n_head_kv, s.head_dim)?, 2)?, 2)
+}
+fn q4_bytes_per_cell(s: &KvShapes) -> R<u64> {
+    mul(mul(s.n_head_kv, q4_bytes_per_head(s.head_dim)?)?, 2)
+}
+/// `layer.cpp` hybrid branch: INT8 keys, Q4_0 values.
+fn k8v4_bytes_per_cell(s: &KvShapes) -> R<u64> {
+    let rows = s.n_head_kv;
+    add(
+        add(mul(rows, s.head_dim)?, mul(mul(rows, s.head_dim / KV_Q8_GROUP)?, 2)?)?,
+        mul(rows, q4_bytes_per_head(s.head_dim)?)?,
+    )
+}
+
 /// Bytes per cell (one token, one QSA layer) of the K/V pool in `fmt`, without the pool's constant `+64`.
 /// fp16: `n_head_kv * head_dim * 2 * 2`; INT8: kv_q8.hpp; Q4_0: kv_q4.hpp; K8V4: `layer.cpp` hybrid branch
 /// (816 B/cell on the real shapes); keyless: INT8 / 2.
 pub fn kv_cell_bytes(s: &KvShapes, fmt: KvFormat) -> R<u64> {
     s.validate(fmt)?;
     match fmt {
-        KvFormat::Fp16 => mul(mul(mul(s.n_head_kv, s.head_dim)?, 2)?, 2),
+        KvFormat::Fp16 => fp16_bytes_per_cell(s),
         KvFormat::Int8 => q8_bytes_per_cell(s),
-        KvFormat::Q4_0 => mul(mul(s.n_head_kv, q4_bytes_per_head(s.head_dim)?)?, 2),
-        KvFormat::K8V4 => {
-            let rows = s.n_head_kv;
-            add(
-                add(mul(rows, s.head_dim)?, mul(mul(rows, s.head_dim / KV_Q8_GROUP)?, 2)?)?,
-                mul(rows, q4_bytes_per_head(s.head_dim)?)?,
-            )
-        }
+        KvFormat::Q4_0 => q4_bytes_per_cell(s),
+        KvFormat::K8V4 => k8v4_bytes_per_cell(s),
         KvFormat::Int8Keyless => Ok(q8_bytes_per_cell(s)? / 2),
     }
 }

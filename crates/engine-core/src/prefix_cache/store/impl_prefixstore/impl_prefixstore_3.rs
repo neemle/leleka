@@ -39,6 +39,33 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.evict_keeping(key, &HashSet::new());
     }
 
+    /// Take the tail node `key` out of the list of its parent block.
+    fn unlink_tail(&mut self, node: &Node<N, B>, key: u64) {
+        let Some(parent) = node.path.last() else { return };
+        let Some(list) = self.tails.get_mut(parent) else { return };
+        list.retain(|k| *k != key);
+        if list.is_empty() {
+            self.tails.remove(parent);
+        }
+    }
+
+    /// The node gives up its reference on block `h`; the block goes with the last one, unless it is in `keep` (then
+    /// it stays as an orphan).
+    fn release_block(&mut self, h: u64, keep: &HashSet<u64>) {
+        let gone = match self.blocks.get_mut(&h) {
+            Some(block) => {
+                block.refs -= 1;
+                block.refs == 0
+            }
+            None => false,
+        };
+        if gone && keep.contains(&h) {
+            self.orphans.insert(h);
+        } else if gone && let Some(block) = self.blocks.remove(&h) {
+            self.block_bytes -= block.bytes;
+        }
+    }
+
     /// `evict`, except that blocks in `keep` stay (as orphans) when this was their last node.
     pub(in super::super) fn evict_keeping(&mut self, key: u64, keep: &HashSet<u64>) {
         let Some(node) = self.nodes.remove(&key) else {
@@ -47,30 +74,10 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.node_bytes -= node.bytes;
         self.stats.evicted += 1;
         if node.tail.is_some() {
-            if let Some(parent) = node.path.last() {
-                if let Some(list) = self.tails.get_mut(parent) {
-                    list.retain(|k| *k != key);
-                    if list.is_empty() {
-                        self.tails.remove(parent);
-                    }
-                }
-            }
+            self.unlink_tail(&node, key);
         }
         for h in node.path.iter() {
-            let gone = match self.blocks.get_mut(h) {
-                Some(block) => {
-                    block.refs -= 1;
-                    block.refs == 0
-                }
-                None => false,
-            };
-            if gone && keep.contains(h) {
-                self.orphans.insert(*h);
-            } else if gone {
-                if let Some(block) = self.blocks.remove(h) {
-                    self.block_bytes -= block.bytes;
-                }
-            }
+            self.release_block(*h, keep);
         }
     }
 

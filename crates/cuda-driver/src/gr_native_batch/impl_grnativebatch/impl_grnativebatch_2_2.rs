@@ -86,6 +86,31 @@ impl<'ctx> GrNativeBatch<'ctx> {
             workspace.reject_alias(self.handle(i)?, buffer.bytes)?;
         }
         let blas = workspace.blas()?;
+        let w = self.native_weights(weights, workspace)?;
+        let flags = self.handle(14)?;
+        let mut args = Vec::with_capacity(10);
+        self.push_norm_args(&mut args, w[0], flags, epsilon)?;
+        self.push_mix_args(&mut args, w[0], flags)?;
+        let scalars = self.scalars.as_ref().ok_or(Error::ContextPoisoned)?;
+        let zero = vec![0u8; 32 * self.tokens];
+        let readback = vec![0u8; 32 * self.tokens];
+        let context = self.context;
+        let guard = context.enter()?;
+        let mut eligible = [false; 8];
+        let commands = self.native_commands(blas, (w, flags, scalars), (&zero, &mut args, &mut eligible));
+        self.finish(blas, commands, eligible, zero, args, readback, guard)?;
+        let mixed = decode(self.buffer(8)?)?;
+        let inject = decode(self.buffer(12)?)?;
+        self.phase = 1;
+        Ok(super::super::super::gr_batch_read::GrMicroValues { mixed, inject })
+    }
+
+    /// The four weight handles, checked for size, extent and overlap with the workspace.
+    fn native_weights(
+        &self,
+        weights: [&DeviceBuffer<'_>; 4],
+        workspace: &NativeBatchWorkspace<'ctx>,
+    ) -> Result<[ffi::BufferHandle; 4]> {
         let mut w = [self.handle(0)?; 4];
         for (i, size) in [40960, 6553600, 6553600, 81920].into_iter().enumerate() {
             if weights[i].len() != size {
@@ -95,98 +120,168 @@ impl<'ctx> GrNativeBatch<'ctx> {
             w[i].validate_projection_extent(size, if i == 0 { 4 } else { 2 })?;
             workspace.reject_alias(w[i], size)?;
         }
+        Ok(w)
+    }
+
+    /// Arguments of the norm, its finite scan, the low-precision conversion and the products (slots 0..=4).
+    fn push_norm_args(
+        &self,
+        args: &mut Vec<KernelArguments>,
+        w0: ffi::BufferHandle,
+        flags: ffi::BufferHandle,
+        epsilon: f32,
+    ) -> Result<()> {
         let t = self.tokens as i64;
-        let flags = self.handle(14)?;
-        let mut args = vec![
-            Self::args(vec![
-                A::Address(self.handle(0)?),
-                A::Address(w[0]),
-                A::F32(epsilon),
-                A::Address(self.handle(1)?),
-                A::Address(self.handle(2)?),
-                self.low(3)?,
-            ]),
-            Self::args(vec![
-                A::Address(self.handle(0)?),
-                A::Address(self.handle(1)?),
-                A::Address(w[0]),
-                A::Address(flags),
-                A::I64(t),
-            ]),
-            self.scan(4, 320, 1)?,
-            Self::args(vec![A::Address(self.handle(4)?), A::Address(self.handle(5)?), self.low(6)?, A::I64(t * 320)]),
-            Self::args(vec![A::Address(self.handle(4)?), A::Address(flags), A::I64(t)]),
-            self.scan(7, 10240, 3)?,
-            self.scan(12, 4, 6)?,
-            Self::args(vec![
-                A::Address(self.handle(0)?),
-                A::Address(self.handle(1)?),
-                A::Address(w[0]),
-                A::Address(self.handle(7)?),
-                A::Address(self.handle(8)?),
-                A::Address(self.handle(9)?),
-                A::I64(t),
-                A::Address(self.handle(11)?),
-                self.low(10)?,
-            ]),
-            Self::args(vec![
-                A::Address(self.handle(0)?),
-                A::Address(self.handle(1)?),
-                A::Address(w[0]),
-                A::Address(self.handle(7)?),
-                A::Address(flags),
-                A::I64(t),
-            ]),
-            self.scan(8, 2560, 5)?,
-        ];
-        let scalars = self.scalars.as_ref().ok_or(Error::ContextPoisoned)?;
-        let alpha = &scalars[0];
-        let beta0 = &scalars[1];
-        let beta1 = &scalars[2];
-        let zero = vec![0u8; 32 * self.tokens];
-        let readback = vec![0u8; 32 * self.tokens];
-        let context = self.context;
-        let guard = context.enter()?;
-        let mut eligible = [false; 8];
-        let commands = (|| {
-            self.context.driver.api.copy_from(flags, &zero)?;
-            // The private vendor stream is NON_BLOCKING: drain all actual
-            // legacy uploads/reset before any stream consumer is enqueued.
-            self.context.driver.api.synchronize()?;
-            // Original gr_norm_rs block topology T*HC blocks, 256 threads.
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                0,
-                (self.tokens * 4) as u32,
-                256,
-                blas.stream(),
-                &mut args[0],
-            )?;
-            self.launch(blas, 5, self.tokens * 10240, &mut args[1])?;
-            eligible[0] = true;
-            self.gemm(blas, 2, 3, w[1], 4, 320, 10240, alpha, beta0, beta1)?;
-            self.launch(blas, 4, self.tokens * 320, &mut args[2])?;
-            eligible[1] = true;
-            self.launch(blas, 1, self.tokens * 320, &mut args[3])?;
-            self.launch(blas, 6, self.tokens * 320, &mut args[4])?;
-            eligible[2] = true;
-            self.gemm(blas, 5, 6, w[2], 7, 10240, 320, alpha, beta0, beta1)?;
-            self.launch(blas, 4, self.tokens * 10240, &mut args[5])?;
-            eligible[3] = true;
-            // Literal Original executes inject GEMM BEFORE gr_mix_r.
-            self.gemm(blas, 2, 3, w[3], 12, 4, 10240, alpha, beta0, beta1)?;
-            self.launch(blas, 4, self.tokens * 4, &mut args[6])?;
-            eligible[6] = true;
-            self.launch(blas, 2, self.tokens * 2560, &mut args[7])?;
-            self.launch(blas, 7, self.tokens * 10240, &mut args[8])?;
-            eligible[4] = true;
-            self.launch(blas, 4, self.tokens * 2560, &mut args[9])?;
-            eligible[5] = true;
-            Ok(())
-        })();
-        self.finish(blas, commands, eligible, zero, args, readback, guard)?;
-        let mixed = decode(self.buffer(8)?)?;
-        let inject = decode(self.buffer(12)?)?;
-        self.phase = 1;
-        Ok(super::super::super::gr_batch_read::GrMicroValues { mixed, inject })
+        args.push(Self::args(vec![
+            A::Address(self.handle(0)?),
+            A::Address(w0),
+            A::F32(epsilon),
+            A::Address(self.handle(1)?),
+            A::Address(self.handle(2)?),
+            self.low(3)?,
+        ]));
+        args.push(Self::args(vec![
+            A::Address(self.handle(0)?),
+            A::Address(self.handle(1)?),
+            A::Address(w0),
+            A::Address(flags),
+            A::I64(t),
+        ]));
+        args.push(self.scan(4, 320, 1)?);
+        self.push_product_args(args, flags)
+    }
+
+    /// Arguments of the products conversion and its finite flag kernel.
+    fn push_product_args(&self, args: &mut Vec<KernelArguments>, flags: ffi::BufferHandle) -> Result<()> {
+        let t = self.tokens as i64;
+        args.push(Self::args(vec![
+            A::Address(self.handle(4)?),
+            A::Address(self.handle(5)?),
+            self.low(6)?,
+            A::I64(t * 320),
+        ]));
+        args.push(Self::args(vec![A::Address(self.handle(4)?), A::Address(flags), A::I64(t)]));
+        Ok(())
+    }
+
+    /// Arguments of the activation scans, the mix and the inject kernels (slots 5..=9).
+    fn push_mix_args(
+        &self,
+        args: &mut Vec<KernelArguments>,
+        w0: ffi::BufferHandle,
+        flags: ffi::BufferHandle,
+    ) -> Result<()> {
+        let t = self.tokens as i64;
+        args.push(self.scan(7, 10240, 3)?);
+        args.push(self.scan(12, 4, 6)?);
+        self.push_mix_kernel_args(args, w0, flags)
+    }
+
+    /// Arguments of the mix kernel; the inject arguments follow.
+    fn push_mix_kernel_args(
+        &self,
+        args: &mut Vec<KernelArguments>,
+        w0: ffi::BufferHandle,
+        flags: ffi::BufferHandle,
+    ) -> Result<()> {
+        let t = self.tokens as i64;
+        args.push(Self::args(vec![
+            A::Address(self.handle(0)?),
+            A::Address(self.handle(1)?),
+            A::Address(w0),
+            A::Address(self.handle(7)?),
+            A::Address(self.handle(8)?),
+            A::Address(self.handle(9)?),
+            A::I64(t),
+            A::Address(self.handle(11)?),
+            self.low(10)?,
+        ]));
+        self.push_inject_args(args, w0, flags)
+    }
+
+    /// Arguments of the inject kernel and the scan of the mixed state.
+    fn push_inject_args(
+        &self,
+        args: &mut Vec<KernelArguments>,
+        w0: ffi::BufferHandle,
+        flags: ffi::BufferHandle,
+    ) -> Result<()> {
+        let t = self.tokens as i64;
+        args.push(Self::args(vec![
+            A::Address(self.handle(0)?),
+            A::Address(self.handle(1)?),
+            A::Address(w0),
+            A::Address(self.handle(7)?),
+            A::Address(flags),
+            A::I64(t),
+        ]));
+        args.push(self.scan(8, 2560, 5)?);
+        Ok(())
+    }
+
+    /// Resets the flags, then enqueues the GR kernels and GEMMs in the literal Original order; `eligible[i]`
+    /// records which stages were enqueued.
+    fn native_commands(
+        &self,
+        blas: &Blas,
+        (w, flags, scalars): ([ffi::BufferHandle; 4], ffi::BufferHandle, &[f32; 3]),
+        (zero, args, eligible): (&[u8], &mut [KernelArguments], &mut [bool; 8]),
+    ) -> Result<()> {
+        self.native_commands_head(blas, (w, flags, scalars), (zero, &mut *args, &mut *eligible))?;
+        self.native_commands_tail(blas, (w, scalars), (args, eligible))
+    }
+
+    /// The flag reset, the norm and the first GEMM with its guards (stages 0..=2).
+    fn native_commands_head(
+        &self,
+        blas: &Blas,
+        (w, flags, scalars): ([ffi::BufferHandle; 4], ffi::BufferHandle, &[f32; 3]),
+        (zero, args, eligible): (&[u8], &mut [KernelArguments], &mut [bool; 8]),
+    ) -> Result<()> {
+        let (alpha, beta0, beta1) = (&scalars[0], &scalars[1], &scalars[2]);
+        self.context.driver.api.copy_from(flags, zero)?;
+        // The private vendor stream is NON_BLOCKING: drain all actual
+        // legacy uploads/reset before any stream consumer is enqueued.
+        self.context.driver.api.synchronize()?;
+        // Original gr_norm_rs block topology T*HC blocks, 256 threads.
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+            0,
+            (self.tokens * 4) as u32,
+            256,
+            blas.stream(),
+            &mut args[0],
+        )?;
+        self.launch(blas, 5, self.tokens * 10240, &mut args[1])?;
+        eligible[0] = true;
+        self.gemm(blas, 2, 3, w[1], 4, 320, 10240, alpha, beta0, beta1)?;
+        self.launch(blas, 4, self.tokens * 320, &mut args[2])?;
+        eligible[1] = true;
+        self.launch(blas, 1, self.tokens * 320, &mut args[3])?;
+        self.launch(blas, 6, self.tokens * 320, &mut args[4])?;
+        eligible[2] = true;
+        Ok(())
+    }
+
+    /// The remaining GEMMs and kernels (stages 3..=6) in the literal Original order.
+    fn native_commands_tail(
+        &self,
+        blas: &Blas,
+        (w, scalars): ([ffi::BufferHandle; 4], &[f32; 3]),
+        (args, eligible): (&mut [KernelArguments], &mut [bool; 8]),
+    ) -> Result<()> {
+        let (alpha, beta0, beta1) = (&scalars[0], &scalars[1], &scalars[2]);
+        self.gemm(blas, 5, 6, w[2], 7, 10240, 320, alpha, beta0, beta1)?;
+        self.launch(blas, 4, self.tokens * 10240, &mut args[5])?;
+        eligible[3] = true;
+        // Literal Original executes inject GEMM BEFORE gr_mix_r.
+        self.gemm(blas, 2, 3, w[3], 12, 4, 10240, alpha, beta0, beta1)?;
+        self.launch(blas, 4, self.tokens * 4, &mut args[6])?;
+        eligible[6] = true;
+        self.launch(blas, 2, self.tokens * 2560, &mut args[7])?;
+        self.launch(blas, 7, self.tokens * 10240, &mut args[8])?;
+        eligible[4] = true;
+        self.launch(blas, 4, self.tokens * 2560, &mut args[9])?;
+        eligible[5] = true;
+        Ok(())
     }
 }

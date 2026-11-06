@@ -20,6 +20,87 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         direct_window: bool,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()> {
+        let cp = coupled.is_some();
+        let (rows, first, policy_key) =
+            self.launch_admit(ring, prior, (&window, &selection), (a, first_rows, direct_window, cp), policy)?;
+        let window = Rc::new(window);
+        let mut selection = Some(selection);
+        if first_rows.is_some() {
+            self.launch_stage_first(&window, &mut selection, rows, direct_window)?;
+        }
+        let pol = policy.for_capture(0, cp);
+        let key = OriginalGraphKey::MtpRound { rows: rows as u8, coupled: cp };
+        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
+        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
+        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
+        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        let span_record = crate::host_profile::span("mtp.launch_record");
+        let first_capture = graphs.find_mut(key)?.is_none();
+        let graph = graphs.record(
+            key,
+            stream,
+            || {
+                Self::prepare_launch_round(
+                    (full, scalar, &mut *ring),
+                    &window,
+                    (rows, first_rows.is_some(), direct_window),
+                    &pol,
+                )
+            },
+            |c, r| r.capture(c),
+        )?;
+        drop(span_record);
+        if first_capture {
+            Self::note_first_capture(&mut self.graph_metadata, graph, (rows, cp))?;
+        }
+        let _span_stage = crate::host_profile::span("mtp.launch_stage_enqueue");
+        Self::launch_stage_graph(graph, stream, (&window, &mut selection, a), (first_rows.is_some(), coupled, after))?;
+        let generation = ring.begin_original_graph_mutation(prior)?;
+        Self::enqueue_round(self.context, &mut self.failed, graph, stream)?;
+        self.in_flight =
+            Some(InFlightDraft { window, key, generation, a, rows, first, max_drafts, min_p, coupled: cp, policy_key });
+        Ok(())
+    }
+
+    /// Charges the metadata of a newly captured round graph to the draft budget.
+    fn note_first_capture(
+        graph_metadata: &mut usize,
+        graph: &crate::original_gpu_schedule::OriginalGpuGraph<'ctx, OriginalMtpDraftProgram<'ctx>>,
+        (rows, cp): (usize, bool),
+    ) -> Result<()> {
+        *graph_metadata = graph_metadata.checked_add(graph.mtp_resource_metadata()?).ok_or(Error::BudgetExceeded)?;
+        if crate::host_profile::enabled() {
+            eprintln!("DBG mtp round graph rows {rows} (coupled {cp}): {:?} nodes", graph.nodes());
+        }
+        Ok(())
+    }
+
+    /// Enqueues the staged round graph; a failure that poisoned the context fails the drafter.
+    fn enqueue_round(
+        context: &'ctx Context<'ctx>,
+        failed: &mut bool,
+        graph: &mut crate::original_gpu_schedule::OriginalGpuGraph<'ctx, OriginalMtpDraftProgram<'ctx>>,
+        stream: &mut OriginalGpuStream<'ctx>,
+    ) -> Result<()> {
+        if let Err(error) = graph.enqueue(stream) {
+            if context.is_poisoned() {
+                *failed = true;
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Validates the draft request against the ring, window and prior state; latches the owner, policy and window
+    /// mode. Returns `(rows, first position, policy key)`.
+    fn launch_admit(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        (window, selection): (&OriginalVerifyWindow<'ctx>, &NativeHeadSelection),
+        (a, first_rows, direct_window, cp): (usize, Option<usize>, bool, bool),
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<(usize, usize, [u32; 23])> {
         if self.in_flight.is_some() {
             return Err(Error::InvalidQwenShape);
         }
@@ -27,7 +108,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         policy.validate_selected()?;
         ring.validate_snapshot(prior)?;
         window.validate_context(self.context)?;
-        window.validate_selection(&selection)?;
+        window.validate_selection(selection)?;
         let rows = first_rows.unwrap_or(window.rows());
         let first = window.first_position();
         if first_rows.is_some() && window.rows() != 1 {
@@ -45,6 +126,15 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         self.direct_window_mode = Some(direct_window);
+        let policy_key = self.launch_latch(prior, policy)?;
+        if cp && !self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.coupled {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok((rows, first, policy_key))
+    }
+
+    /// The ring owner and policy key may not change between rounds.
+    fn launch_latch(&mut self, prior: &MtpInt8Snapshot, policy: &OriginalMtpFullPolicy) -> Result<[u32; 23]> {
         let owner = prior.owner_id();
         let policy_key = policy.capture_key();
         if self.ring_owner.as_ref().is_some_and(|old| !old.same_owner(&owner))
@@ -54,60 +144,59 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         }
         self.ring_owner = Some(owner);
         self.policy_key = Some(policy_key);
-        let cp = coupled.is_some();
-        if cp && !self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.coupled {
-            return Err(Error::InvalidQwenShape);
-        }
-        let window = Rc::new(window);
-        let mut selection = Some(selection);
-        if first_rows.is_some() {
-            let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
-            if direct_window {
-                full.stage_first_residual_direct(
-                    Rc::clone(&window),
-                    selection.take().ok_or(Error::InvalidQwenShape)?,
-                    rows,
-                )?;
-            } else {
-                full.stage_first_residual(Rc::clone(&window), selection.take().ok_or(Error::InvalidQwenShape)?, rows)?;
-            }
-        }
-        let pol = policy.for_capture(0, cp);
-        let key = OriginalGraphKey::MtpRound { rows: rows as u8, coupled: cp };
+        Ok(policy_key)
+    }
+
+    /// Stages the first residual of the verifier window for a one-row first draft.
+    fn launch_stage_first(
+        &self,
+        window: &Rc<OriginalVerifyWindow<'ctx>>,
+        selection: &mut Option<NativeHeadSelection>,
+        rows: usize,
+        direct_window: bool,
+    ) -> Result<()> {
         let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
-        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
-        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
-        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-        let span_record = crate::host_profile::span("mtp.launch_record");
-        let first_capture = graphs.find_mut(key)?.is_none();
-        let graph = graphs.record(
-            key,
-            stream,
-            || {
-                if direct_window {
-                    full.prepare_round_from_verifier_rows(
-                        scalar,
-                        ring,
-                        Rc::clone(&window),
-                        rows,
-                        first_rows.is_some(),
-                        &pol,
-                    )
-                } else {
-                    full.prepare_round(scalar, ring, rows, &pol)
-                }
-            },
-            |c, r| r.capture(c),
-        )?;
-        drop(span_record);
-        if first_capture {
-            self.graph_metadata =
-                self.graph_metadata.checked_add(graph.mtp_resource_metadata()?).ok_or(Error::BudgetExceeded)?;
-            if crate::host_profile::enabled() {
-                eprintln!("DBG mtp round graph rows {rows} (coupled {cp}): {:?} nodes", graph.nodes());
-            }
+        if direct_window {
+            full.stage_first_residual_direct(
+                Rc::clone(window),
+                selection.take().ok_or(Error::InvalidQwenShape)?,
+                rows,
+            )?;
+        } else {
+            full.stage_first_residual(Rc::clone(window), selection.take().ok_or(Error::InvalidQwenShape)?, rows)?;
         }
-        let _span_stage = crate::host_profile::span("mtp.launch_stage_enqueue");
+        Ok(())
+    }
+
+    /// The program the round graph captures: from verifier rows when the window is direct, else from scratch.
+    fn prepare_launch_round(
+        (full, scalar, ring): (
+            &OriginalMtpFullForward<'ctx>,
+            &OriginalMtpScalarPrefill<'ctx>,
+            &mut MtpOriginalInt8<'ctx>,
+        ),
+        window: &Rc<OriginalVerifyWindow<'ctx>>,
+        (rows, first_rows, direct_window): (usize, bool, bool),
+        pol: &OriginalMtpFullPolicy,
+    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+        if direct_window {
+            full.prepare_round_from_verifier_rows(scalar, ring, Rc::clone(window), rows, first_rows, pol)
+        } else {
+            full.prepare_round(scalar, ring, rows, pol)
+        }
+    }
+
+    /// Waits the commit event, then stages the window (or the first residual) and the sampling state.
+    fn launch_stage_graph(
+        graph: &mut crate::original_gpu_schedule::OriginalGpuGraph<'ctx, OriginalMtpDraftProgram<'ctx>>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        (window, selection, a): (&Rc<OriginalVerifyWindow<'ctx>>, &mut Option<NativeHeadSelection>, usize),
+        (first_rows, coupled, after): (
+            bool,
+            Option<(SamplerParams, &[i32; 4096])>,
+            Option<&mut OriginalGpuEvent<'ctx>>,
+        ),
+    ) -> Result<()> {
         // generate.cpp enqueues the draft on the commit's stream: here the draft stream waits the verifier's
         // commit event before its first command, so the GPU orders them without a host wait.
         if let Some(event) = after {
@@ -115,23 +204,14 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         }
         // Literal capture happens before h_tok/h_step/h_pos/h_row writes. Its real
         // mapped residual staging retains the completed verifier window before DMA.
-        if first_rows.is_some() {
+        if first_rows {
             graph.mtp_stage_first_after_capture()?;
         } else {
-            graph.mtp_stage_window(stream, Rc::clone(&window), selection.take().ok_or(Error::InvalidQwenShape)?, a)?;
+            graph.mtp_stage_window(stream, Rc::clone(window), selection.take().ok_or(Error::InvalidQwenShape)?, a)?;
         }
         if let Some((params, history)) = coupled {
             graph.mtp_stage_sampling(params, history)?;
         }
-        let generation = ring.begin_original_graph_mutation(prior)?;
-        if let Err(error) = graph.enqueue(stream) {
-            if self.context.is_poisoned() {
-                self.failed = true;
-            }
-            return Err(error);
-        }
-        self.in_flight =
-            Some(InFlightDraft { window, key, generation, a, rows, first, max_drafts, min_p, coupled: cp, policy_key });
         Ok(())
     }
 }

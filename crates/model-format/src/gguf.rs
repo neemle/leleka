@@ -196,6 +196,12 @@ pub use parse_artifact_digest::*;
 mod read_metadata_snapshot_with_architecture;
 #[allow(unused_imports)]
 pub use read_metadata_snapshot_with_architecture::*;
+mod open_regular;
+#[allow(unused_imports)]
+pub use open_regular::*;
+mod index_parse;
+#[allow(unused_imports)]
+pub use index_parse::*;
 mod read_index_file;
 #[allow(unused_imports)]
 pub use read_index_file::*;

@@ -68,6 +68,28 @@ impl HostMemory {
     }
 }
 
+impl HostMemory {
+    /// Copy the pages `begin..end` of the host pool into their slots of the resident ring.
+    fn restore_ring_pool(&mut self, layer: KvLayer, pool: super::model::KvPool, pages: usize, blocks: (i64, i64, i64)) {
+        let (begin_block, end_block, n_slots) = blocks;
+        let host = StateRegion::Kv { layer, pool, resident: false };
+        let slots = StateRegion::Kv { layer, pool, resident: true };
+        let Some(source) = self.regions.get(&host).cloned() else {
+            return;
+        };
+        if source.is_empty() || !self.regions.contains_key(&slots) {
+            return;
+        }
+        let page_bytes = source.len() / pages;
+        let target = self.regions.get_mut(&slots).expect("checked above");
+        for block in begin_block..end_block {
+            let from = block as usize * page_bytes;
+            let to = (block % n_slots) as usize * page_bytes;
+            target[to..to + page_bytes].copy_from_slice(&source[from..from + page_bytes]);
+        }
+    }
+}
+
 impl StateMemory for HostMemory {
     fn synchronize(&mut self) -> Result<(), String> {
         self.sync_calls += 1;
@@ -114,21 +136,7 @@ impl StateMemory for HostMemory {
             super::model::KvPool::KScale,
             super::model::KvPool::VScale,
         ] {
-            let host = StateRegion::Kv { layer, pool, resident: false };
-            let slots = StateRegion::Kv { layer, pool, resident: true };
-            let Some(source) = self.regions.get(&host).cloned() else {
-                continue;
-            };
-            if source.is_empty() || !self.regions.contains_key(&slots) {
-                continue;
-            }
-            let page_bytes = source.len() / pages;
-            let target = self.regions.get_mut(&slots).expect("checked above");
-            for block in begin_block..end_block {
-                let from = block as usize * page_bytes;
-                let to = (block % n_slots) as usize * page_bytes;
-                target[to..to + page_bytes].copy_from_slice(&source[from..from + page_bytes]);
-            }
+            self.restore_ring_pool(layer, pool, pages, (begin_block, end_block, n_slots));
         }
         Ok(())
     }

@@ -6,12 +6,14 @@ use super::*;
 impl fmt::Display for SetupRopeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ScaleWithoutMethod => f.write_str(
-                "--rope-scale needs --rope-scaling linear or yarn (the chosen context fits the trained range, so there is nothing to scale)",
-            ),
-            Self::NoneBeyondTrained => f.write_str(
-                "the context is past the model's trained range and --rope-scaling none keeps the stock angles there; pick yarn or linear, or lower the context",
-            ),
+            Self::ScaleWithoutMethod => f.write_str(concat!(
+                "--rope-scale needs --rope-scaling linear or yarn ",
+                "(the chosen context fits the trained range, so there is nothing to scale)",
+            )),
+            Self::NoneBeyondTrained => f.write_str(concat!(
+                "the context is past the model's trained range and --rope-scaling none keeps the stock angles there; ",
+                "pick yarn or linear, or lower the context",
+            )),
         }
     }
 }

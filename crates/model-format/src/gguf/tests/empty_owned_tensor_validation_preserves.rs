@@ -1,4 +1,8 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): empty_owned_tensor_validation_preserves_cursor_bounds_and_size_checks, owned_tensor_bounds_are_checked_before_any_callback_and_stream_can_recover, pathname_replacement_keeps_original_verified_file_and_index, opened_file_size_changes_are_refused_and_same_size_mutation_is_not_immutability.
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! empty_owned_tensor_validation_preserves_cursor_bounds_and_size_checks,
+//! owned_tensor_bounds_are_checked_before_any_callback_and_stream_can_recover,
+//! pathname_replacement_keeps_original_verified_file_and_index,
+//! opened_file_size_changes_are_refused_and_same_size_mutation_is_not_immutability.
 
 #[allow(unused_imports)]
 use super::*;

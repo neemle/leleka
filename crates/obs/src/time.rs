@@ -40,28 +40,48 @@ pub fn format_utc_ms(ms: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3600, rem % 3600 / 60, rem % 60, ms % 1000)
 }
 
+/// The `-`, `T` and `:` of `2026-11-02T10:11:12` sit where they should.
+fn has_separators(b: &[u8]) -> bool {
+    [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')].iter().all(|&(at, c)| b[at] == c)
+}
+
+/// Month, day, hour, minute and second are in their calendar ranges (a leap second is accepted).
+fn in_calendar_range(mo: u64, d: u64, h: u64, mi: u64, s: u64) -> bool {
+    (1..=12).contains(&mo) && (1..=31).contains(&d) && h <= 23 && mi <= 59 && s <= 60
+}
+
+/// The milliseconds of an optional `.fff` fraction, and the text that follows it.
+fn fraction_ms(rest: &str) -> Option<(u64, &str)> {
+    let Some(fraction) = rest.strip_prefix('.') else {
+        return Some((0, rest));
+    };
+    let digits: String = fraction.chars().take_while(char::is_ascii_digit).take(3).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    let ms = digits.parse::<u64>().ok()? * 10u64.pow(3 - digits.len() as u32);
+    Some((ms, fraction.trim_start_matches(|c: char| c.is_ascii_digit())))
+}
+
+/// The numbers of `YYYY-MM-DDThh:mm:ss`: ([year, month, day], [hour, minute, second]).
+fn date_time_fields(text: &str) -> Option<([u64; 3], [u64; 3])> {
+    let num = |from: usize, to: usize| -> Option<u64> { text.get(from..to)?.parse::<u64>().ok() };
+    let date = [num(0, 4)?, num(5, 7)?, num(8, 10)?];
+    let time = [num(11, 13)?, num(14, 16)?, num(17, 19)?];
+    Some((date, time))
+}
+
 /// The inverse of [`format_utc_ms`]; also accepts the form without milliseconds (`...:12Z`).
 pub fn parse_utc_ms(text: &str) -> Option<u64> {
     let b = text.as_bytes();
-    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+    if b.len() < 20 || !has_separators(b) {
         return None;
     }
-    let num = |from: usize, to: usize| -> Option<u64> { text.get(from..to)?.parse::<u64>().ok() };
-    let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
-    let (h, mi, s) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
-    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
+    let ([y, mo, d], [h, mi, s]) = date_time_fields(text)?;
+    if !in_calendar_range(mo, d, h, mi, s) {
         return None;
     }
-    let mut ms = 0;
-    let mut rest = &text[19..];
-    if let Some(fraction) = rest.strip_prefix('.') {
-        let digits: String = fraction.chars().take_while(char::is_ascii_digit).take(3).collect();
-        if digits.is_empty() {
-            return None;
-        }
-        ms = digits.parse::<u64>().ok()? * 10u64.pow(3 - digits.len() as u32);
-        rest = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
-    }
+    let (ms, rest) = fraction_ms(&text[19..])?;
     if rest != "Z" {
         return None;
     }

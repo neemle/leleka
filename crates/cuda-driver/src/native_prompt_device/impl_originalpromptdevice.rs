@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod gr_read_phases;
 mod impl_originalpromptdevice_2;
 mod impl_originalpromptdevice_2_2;
 mod impl_originalpromptdevice_3;

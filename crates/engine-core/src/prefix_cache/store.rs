@@ -95,8 +95,9 @@ struct Tail<B> {
 }
 
 struct Node<N, B> {
-    /// Chain values of blocks `0..k`. For a grid node the last one is the node's key; a TAIL node (a checkpoint at the end of a
-    /// request, between two grid points) has the key `chain_step(path[k - 1], tail tokens)` and covers `k` blocks plus its tail.
+    /// Chain values of blocks `0..k`. For a grid node the last one is the node's key; a TAIL node (a checkpoint at the
+    /// end of a request, between two grid points) has the key `chain_step(path[k - 1], tail tokens)` and covers `k`
+    /// blocks plus its tail.
     path: Box<[u64]>,
     tail: Option<Tail<B>>,
     payload: N,
@@ -170,7 +171,8 @@ pub struct PrefixStore<N, B> {
     /// Tail nodes by the chain value of the last full block they extend.
     tails: HashMap<u64, Vec<u64>>,
     clock: u64,
-    /// Wall time in milliseconds as of the last `tick_at` / `set_now`; supplied by the caller so the policy is deterministic.
+    /// Wall time in milliseconds as of the last `tick_at` / `set_now`; supplied by the caller so the policy is
+    /// deterministic.
     now_ms: u64,
     node_bytes: usize,
     block_bytes: usize,

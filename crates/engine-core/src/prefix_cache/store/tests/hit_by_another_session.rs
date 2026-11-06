@@ -1,4 +1,8 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): a_hit_by_another_session_makes_a_shared_root_outlive_private_leaves, thinning_a_chain_keeps_the_deepest_node_and_the_blocks_it_needs, the_budget_is_enforced_again_when_the_real_payload_is_bigger_than_the_estimate, commit_refuses_blocks_that_are_not_the_candidates ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! a_hit_by_another_session_makes_a_shared_root_outlive_private_leaves,
+//! thinning_a_chain_keeps_the_deepest_node_and_the_blocks_it_needs,
+//! the_budget_is_enforced_again_when_the_real_payload_is_bigger_than_the_estimate,
+//! commit_refuses_blocks_that_are_not_the_candidates ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -153,10 +157,10 @@ fn a_long_agent_session_costs_a_sparse_chain_not_a_node_per_block() {
     assert!(depths.iter().any(|d| *d < 39), "{depths:?}");
 }
 
-/// The pool at the production size, model-free: 12 agent sessions behind one runtime, an 8k shared system prompt, histories
-/// growing by 4k tokens per request up to 180k, interleaved round robin, 2048-token blocks, the sizes a real node and block have
-/// (127 MB of state, 29 MB per block) against a 13 GB budget. Checks the budget, the hit rate, the cost of the policy and of a
-/// lookup over a 180k-token prompt.
+/// The pool at the production size, model-free: 12 agent sessions behind one runtime, an 8k shared system prompt,
+/// histories growing by 4k tokens per request up to 180k, interleaved round robin, 2048-token blocks, the sizes a real
+/// node and block have (127 MB of state, 29 MB per block) against a 13 GB budget. Checks the budget, the hit rate, the
+/// cost of the policy and of a lookup over a 180k-token prompt.
 #[test]
 #[ignore = "scale simulation, seconds in release: cargo test --release -p leleka-runtime --lib -- --ignored twelve_sessions"]
 fn twelve_sessions_growing_to_180k_tokens_stay_inside_the_budget_and_the_lookup_stays_fast() {
@@ -232,7 +236,8 @@ fn twelve_sessions_growing_to_180k_tokens_stay_inside_the_budget_and_the_lookup_
         s.stats().evicted
     );
     assert!(longest >= 170_000);
-    // the cache is smaller than the sum of the histories (12 x ~90k tokens on average = 15 GB of blocks alone): it must have chosen
+    // the cache is smaller than the sum of the histories (12 x ~90k tokens on average = 15 GB of blocks alone): it must
+    // have chosen
     assert!(s.stats().evicted > 0 || s.stats().rejected > 0);
     // a lookup over a 180k-token prompt (hashing and comparing every token) is milliseconds even in a debug build
     assert!(max(&match_us) < 200_000.0, "{} us", max(&match_us));

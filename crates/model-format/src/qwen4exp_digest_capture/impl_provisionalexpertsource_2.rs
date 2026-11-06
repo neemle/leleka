@@ -16,17 +16,29 @@ impl ProvisionalExpertSource {
         index: &TensorIndex,
         retained_kar: Option<&File>,
     ) -> Result<(), ResidentExpertSourceError> {
-        // Observation ONLY: seals/SHA/CRC stay at the original later KAR gate.
-        // The keeper's already retained memfd pages are in MemAvailable, so its
-        // 55 GiB is not also charged as a future allocation.
-        let observed_kar = retained_kar
-            .and_then(|file| file.metadata().ok())
-            .filter(|metadata| metadata.is_file() && metadata.len() == RETAINED_KAR_BYTES)
-            .ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-        let _ = observed_kar;
+        check_retained_kar(retained_kar)?;
         if index.summary.file_size != PINNED_IDENTITIES[0].0 || index.tensors.len() != 1223 {
             return Err(ResidentExpertSourceError::Geometry);
         }
+        self.reserve_incremental_tables()?;
+        // First geometry pass prevents allocation before complete closed layout.
+        self.plan_and_admit(index)?;
+        self.reserve_incremental_cells(index)
+    }
+
+    /// Reserves the cell of every expert tensor under the memory admission, then admits the finished reservation.
+    fn reserve_incremental_cells(&mut self, index: &TensorIndex) -> Result<(), ResidentExpertSourceError> {
+        let mut remaining = self.source_bytes;
+        for role in expert_roles() {
+            let descriptor = provisional_descriptor(index, role)?;
+            self.check_incremental_disjoint(&descriptor)?;
+            remaining = self.reserve_incremental_cell(descriptor, remaining)?;
+        }
+        capture_admit(self.charged, FUTURE_OWNERS, memory_available()?)
+    }
+
+    /// Room for the cell, bank and incremental tables, charged with the size of the capture itself.
+    fn reserve_incremental_tables(&mut self) -> Result<(), ResidentExpertSourceError> {
         self.cells.try_reserve_exact(BANKS).map_err(|_| ResidentExpertSourceError::Allocation)?;
         self.banks.try_reserve_exact(BANKS).map_err(|_| ResidentExpertSourceError::Allocation)?;
         let mut incremental_cells = Vec::new();
@@ -46,81 +58,53 @@ impl ProvisionalExpertSource {
             })
             .and_then(|n| n.checked_add(size_of::<Self>() + size_of::<ResidentExpertBank>()))
             .ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-        // First geometry pass prevents allocation before complete closed layout.
-        for layer in 0..48 {
-            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-                let descriptor = provisional_descriptor(index, TensorRole::Layer { layer, role })?;
-                self.source_bytes =
-                    self.source_bytes.checked_add(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;
-            }
-        }
-        let planned = self.charged.checked_add(self.source_bytes).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-        self.observed = memory_available()?;
-        capture_admit(planned, FUTURE_OWNERS, self.observed)?;
-        let mut remaining = self.source_bytes;
-        for layer in 0..48 {
-            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-                let descriptor = provisional_descriptor(index, TensorRole::Layer { layer, role })?;
-                for previous in &self.incremental.as_ref().ok_or(ResidentExpertSourceError::Geometry)?.cells {
-                    let left = previous.descriptor.absolute_start;
-                    let right = left + previous.descriptor.bytes as u64;
-                    let start = descriptor.absolute_start;
-                    let end = start + descriptor.bytes as u64;
-                    if left < end && start < right {
-                        return Err(ResidentExpertSourceError::Geometry);
-                    }
-                }
-                // Reserved but untouched pages remain a full commitment. Unlike the
-                // original zero-fill, reserve does not make them resident yet.
-                let committed =
-                    self.charged.checked_add(remaining).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-                capture_admit(committed, FUTURE_OWNERS, memory_available()?)?;
-                let mut bytes = Vec::new();
-                bytes.try_reserve_exact(descriptor.bytes).map_err(|_| ResidentExpertSourceError::Allocation)?;
-                let charged_bytes = bytes.capacity();
-                self.charged =
-                    self.charged.checked_add(charged_bytes).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-                if self.charged as u64 > SOURCE_CAP {
-                    return Err(ResidentExpertSourceError::MemoryAdmission);
-                }
-                capture_admit(
-                    self.charged
-                        .checked_add(
-                            remaining
-                                .checked_sub(descriptor.bytes)
-                                .ok_or(ResidentExpertSourceError::MemoryAdmission)?,
-                        )
-                        .ok_or(ResidentExpertSourceError::MemoryAdmission)?,
-                    FUTURE_OWNERS,
-                    memory_available()?,
-                )?;
-                self.incremental.as_mut().ok_or(ResidentExpertSourceError::Geometry)?.cells.push(IncrementalTensor {
-                    descriptor,
-                    bytes,
-                    charged_bytes,
-                    covered: 0,
-                });
-                remaining -= descriptor.bytes;
-            }
-        }
-        capture_admit(self.charged, FUTURE_OWNERS, memory_available()?)?;
         Ok(())
     }
-    pub(super) fn finish_incremental(&mut self, source: &VerifiedGgufFile) -> Result<(), ResidentExpertSourceError> {
-        let incremental = self.incremental.as_ref().ok_or(ResidentExpertSourceError::Geometry)?;
-        if !self.cells.is_empty() || incremental.cells.len() != BANKS || self.cells.capacity() < incremental.cells.len()
-        {
-            return Err(ResidentExpertSourceError::Geometry);
-        }
-        for cell in &incremental.cells {
-            if cell.covered != cell.descriptor.bytes
-                || cell.bytes.len() != cell.descriptor.bytes
-                || cell.bytes.capacity() != cell.charged_bytes
-                || provisional_descriptor(source.index(), cell.descriptor.role)? != cell.descriptor
-            {
+
+    /// The descriptor's file range overlaps none of the cells reserved so far.
+    fn check_incremental_disjoint(&self, descriptor: &BankDescriptor) -> Result<(), ResidentExpertSourceError> {
+        for previous in &self.incremental.as_ref().ok_or(ResidentExpertSourceError::Geometry)?.cells {
+            let left = previous.descriptor.absolute_start;
+            let right = left + previous.descriptor.bytes as u64;
+            let start = descriptor.absolute_start;
+            let end = start + descriptor.bytes as u64;
+            if left < end && start < right {
                 return Err(ResidentExpertSourceError::Geometry);
             }
         }
+        Ok(())
+    }
+
+    /// Admits, reserves and charges the cell of one tensor; returns the bytes still to reserve after it.
+    fn reserve_incremental_cell(
+        &mut self,
+        descriptor: BankDescriptor,
+        remaining: usize,
+    ) -> Result<usize, ResidentExpertSourceError> {
+        // Reserved but untouched pages remain a full commitment. Unlike the
+        // original zero-fill, reserve does not make them resident yet.
+        let committed = self.charged.checked_add(remaining).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+        capture_admit(committed, FUTURE_OWNERS, memory_available()?)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(descriptor.bytes).map_err(|_| ResidentExpertSourceError::Allocation)?;
+        let charged_bytes = bytes.capacity();
+        self.charge(charged_bytes)?;
+        let rest = self.admit_rest(remaining, descriptor.bytes)?;
+        let cells = &mut self.incremental.as_mut().ok_or(ResidentExpertSourceError::Geometry)?.cells;
+        cells.push(IncrementalTensor { descriptor, bytes, charged_bytes, covered: 0 });
+        Ok(rest)
+    }
+
+    /// The bytes left to reserve after `taken`, once the charged total plus them is admitted.
+    fn admit_rest(&self, remaining: usize, taken: usize) -> Result<usize, ResidentExpertSourceError> {
+        let rest = remaining.checked_sub(taken).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+        let total = self.charged.checked_add(rest).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+        capture_admit(total, FUTURE_OWNERS, memory_available()?)?;
+        Ok(rest)
+    }
+
+    pub(super) fn finish_incremental(&mut self, source: &VerifiedGgufFile) -> Result<(), ResidentExpertSourceError> {
+        self.check_incremental_complete(source)?;
         // Original whole SHA/strict index completed before bind calls this.
         // Move only fully initialized spans into the unchanged opaque gate.
         let incremental = self.incremental.take().ok_or(ResidentExpertSourceError::Geometry)?;
@@ -134,6 +118,31 @@ impl ProvisionalExpertSource {
         }
         Ok(())
     }
+
+    /// Every incremental cell is fully written, exactly as large as charged, and still the source's descriptor.
+    fn check_incremental_complete(&self, source: &VerifiedGgufFile) -> Result<(), ResidentExpertSourceError> {
+        let incremental = self.incremental.as_ref().ok_or(ResidentExpertSourceError::Geometry)?;
+        if !self.cells.is_empty() || incremental.cells.len() != BANKS || self.cells.capacity() < incremental.cells.len()
+        {
+            return Err(ResidentExpertSourceError::Geometry);
+        }
+        for cell in &incremental.cells {
+            if !incremental_cell_complete(cell, source)? {
+                return Err(ResidentExpertSourceError::Geometry);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn incremental_cell_complete(
+    cell: &IncrementalTensor,
+    source: &VerifiedGgufFile,
+) -> Result<bool, ResidentExpertSourceError> {
+    Ok(cell.covered == cell.descriptor.bytes
+        && cell.bytes.len() == cell.descriptor.bytes
+        && cell.bytes.capacity() == cell.charged_bytes
+        && provisional_descriptor(source.index(), cell.descriptor.role)? == cell.descriptor)
 }
 impl Qwen4ExpArtifact {
     /// Separately selected incremental capture; original prezeroed API remains.

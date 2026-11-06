@@ -4,7 +4,8 @@
 //! * [`Level::Normal`]: caches grow under their budgets.
 //! * [`Level::Shed`]: the caches stop admitting and give memory back (prefix cache evicted, conversation checkpoints
 //!   dropped); requests are still served.
-//! * [`Level::Reject`]: new requests are refused with 503 `memory_pressure` and `Retry-After`; everything sheddable is shed.
+//! * [`Level::Reject`]: new requests are refused with 503 `memory_pressure` and `Retry-After`; everything sheddable is
+//! shed.
 //!
 //! Unknown telemetry never reads as "plenty": a missing `MemAvailable` holds the level at `Shed`.
 
@@ -108,162 +109,6 @@ impl Monitor {
         self.policy = policy;
     }
 
-    /// The level the sample asks for, with the margin added to every threshold when `relaxed` (stepping down).
-    fn target(&mut self, s: &Sample) -> (Level, String, Level) {
-        let p = &self.policy;
-        let mut level = Level::Normal;
-        let mut why = String::from("within budget");
-        // the level the sample asks for if the hysteresis margin is applied (to decide a step down)
-        let mut relaxed_level = Level::Normal;
-        let raise = |l: Level, relaxed: Level, reason: String, level: &mut Level, why: &mut String, rl: &mut Level| {
-            if l > *level {
-                *level = l;
-                *why = reason;
-            }
-            if relaxed > *rl {
-                *rl = relaxed;
-            }
-        };
-        match s.available {
-            None => raise(
-                Level::Shed,
-                Level::Shed,
-                "available memory unknown (fail closed)".into(),
-                &mut level,
-                &mut why,
-                &mut relaxed_level,
-            ),
-            Some(a) => {
-                let (hard, soft, h) = (p.hard_floor, p.soft_floor, p.hysteresis);
-                let at = |floor: u64| a < floor;
-                let at_relaxed = |floor: u64| a < floor.saturating_add(h);
-                if at(hard) {
-                    raise(
-                        Level::Reject,
-                        Level::Reject,
-                        format!("available {} MiB below the hard floor {} MiB", a >> 20, hard >> 20),
-                        &mut level,
-                        &mut why,
-                        &mut relaxed_level,
-                    );
-                } else if at(soft) {
-                    raise(
-                        Level::Shed,
-                        Level::Shed,
-                        format!("available {} MiB below the soft floor {} MiB", a >> 20, soft >> 20),
-                        &mut level,
-                        &mut why,
-                        &mut relaxed_level,
-                    );
-                }
-                // what the relaxed (stepping-down) view still holds
-                let r = if at_relaxed(hard) {
-                    Level::Reject
-                } else if at_relaxed(soft) {
-                    Level::Shed
-                } else {
-                    Level::Normal
-                };
-                if r > relaxed_level {
-                    relaxed_level = r;
-                }
-            }
-        }
-        // stalls count only while memory is not plentiful (see `Policy::psi_guard_available`); unknown available memory counts
-        let psi_counts = s.available.is_none_or(|a| a < p.psi_guard_available);
-        if let Some(psi) = s.psi.filter(|_| psi_counts) {
-            self.observed.psi_some_avg10 = Some(psi.some.avg10);
-            self.observed.psi_full_avg10 = Some(psi.full.avg10);
-            if psi.full.avg10 >= p.psi_full_reject {
-                raise(
-                    Level::Reject,
-                    Level::Reject,
-                    format!("PSI full avg10 {:.1}% (limit {:.1}%)", psi.full.avg10, p.psi_full_reject),
-                    &mut level,
-                    &mut why,
-                    &mut relaxed_level,
-                );
-            } else if psi.some.avg10 >= p.psi_some_shed {
-                raise(
-                    Level::Shed,
-                    Level::Shed,
-                    format!("PSI some avg10 {:.1}% (limit {:.1}%)", psi.some.avg10, p.psi_some_shed),
-                    &mut level,
-                    &mut why,
-                    &mut relaxed_level,
-                );
-            }
-            // PSI avg10 decays smoothly; stepping down needs it clearly below the limit
-            if psi.full.avg10 >= p.psi_full_reject / 2.0 {
-                relaxed_level = relaxed_level.max(Level::Shed);
-            }
-            if psi.some.avg10 >= p.psi_some_shed / 2.0 {
-                relaxed_level = relaxed_level.max(Level::Shed);
-            }
-        } else {
-            self.observed.psi_some_avg10 = s.psi.map(|p| p.some.avg10);
-            self.observed.psi_full_avg10 = s.psi.map(|p| p.full.avg10);
-        }
-        if let (Some(now), Some(before)) = (s.events, self.prev_events) {
-            let d = |a: u64, b: u64| a.saturating_sub(b);
-            self.observed.cgroup_high_delta = d(now.high, before.high);
-            self.observed.cgroup_max_delta = d(now.max, before.max);
-            self.observed.cgroup_oom_delta = d(now.oom, before.oom).max(d(now.oom_kill, before.oom_kill));
-            if self.observed.cgroup_oom_delta > 0 {
-                raise(
-                    Level::Reject,
-                    Level::Reject,
-                    format!("cgroup oom events +{}", self.observed.cgroup_oom_delta),
-                    &mut level,
-                    &mut why,
-                    &mut relaxed_level,
-                );
-            } else if self.observed.cgroup_max_delta > 0 || self.observed.cgroup_high_delta > 0 {
-                raise(
-                    Level::Shed,
-                    Level::Shed,
-                    format!(
-                        "cgroup memory.high +{} / memory.max +{} events",
-                        self.observed.cgroup_high_delta, self.observed.cgroup_max_delta
-                    ),
-                    &mut level,
-                    &mut why,
-                    &mut relaxed_level,
-                );
-            }
-        }
-        if s.events.is_some() {
-            self.prev_events = s.events;
-        }
-        if let Some(out) = s.pswpout {
-            if let Some((t0, o0)) = self.prev_swap {
-                let dt = s.at_ms.saturating_sub(t0);
-                if dt >= 500 {
-                    let rate = out.saturating_sub(o0) * 1000 / dt;
-                    self.observed.swapout_pages_per_s = Some(rate);
-                    if rate >= p.swapout_pages_per_s_shed {
-                        raise(
-                            Level::Shed,
-                            Level::Shed,
-                            format!("swap-out {rate} pages/s (limit {})", p.swapout_pages_per_s_shed),
-                            &mut level,
-                            &mut why,
-                            &mut relaxed_level,
-                        );
-                    }
-                    if rate >= p.swapout_pages_per_s_shed / 2 {
-                        relaxed_level = relaxed_level.max(Level::Shed);
-                    }
-                    self.prev_swap = Some((s.at_ms, out));
-                }
-            } else {
-                self.prev_swap = Some((s.at_ms, out));
-            }
-        }
-        self.observed.available = s.available;
-        (level, why, relaxed_level)
-    }
-
     /// Feed one sample. Escalation is immediate; stepping down one level needs [`CALM_SAMPLES`] calm samples.
     pub fn update(&mut self, s: &Sample) -> Option<Transition> {
         let (wanted, why, relaxed) = self.target(s);
@@ -302,6 +147,8 @@ impl Monitor {
         }
     }
 }
+
+mod ask;
 
 #[cfg(test)]
 mod tests;

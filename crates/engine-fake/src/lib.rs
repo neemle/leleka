@@ -1,5 +1,6 @@
-//! The scripted engine as an [`EngineFamily`], so the composition root starts it exactly as it starts the product engine
-//! (`spawn::<EngineFake>`) and a test drives everything above the engine without a GPU, a model or a gRPC server.
+//! The scripted engine as an [`EngineFamily`], so the composition root starts it exactly as it starts the product
+//! engine (`spawn::<EngineFake>`) and a test drives everything above the engine without a GPU, a model or a gRPC
+//! server.
 //!
 //! It computes nothing and makes no statement about any model: what it returns is what the test scripted through the
 //! [`ScriptedHandle`] it receives at start-up.

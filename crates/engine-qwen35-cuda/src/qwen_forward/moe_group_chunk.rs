@@ -70,6 +70,8 @@ mod adaptive;
 mod impl_preparedmoerow;
 #[allow(unused_imports)]
 use impl_preparedmoerow::grouped_pairs;
+#[path = "moe_group_chunk/bound_rows_fn.rs"]
+mod bound_rows_fn;
 #[path = "moe_group_chunk/execute_bound_fn.rs"]
 mod execute_bound_fn;
 #[allow(unused_imports)]
@@ -80,6 +82,8 @@ mod project_group_fn;
 use project_group_fn::project_group;
 #[path = "moe_group_chunk/project_group_direct_fn.rs"]
 mod project_group_direct_fn;
+#[path = "moe_group_chunk/project_group_shared_fns.rs"]
+mod project_group_shared_fns;
 #[allow(unused_imports)]
 use project_group_direct_fn::project_group_direct;
 #[path = "moe_group_chunk/project_group_source_fenced_fn.rs"]

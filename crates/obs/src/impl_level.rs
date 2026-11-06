@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Level, impl From_for_V, impl From_for_V, impl From_for_V, impl From_for_V, impl From_for_V ....
+//! Moved out of the parent module by STRA-338: impl Level, impl From_for_V, impl From_for_V, impl From_for_V, impl
+//! From_for_V, impl From_for_V ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -83,8 +84,9 @@ impl Settings {
         } else {
             get("LELEKA_LOG_LEVEL").and_then(|v| Level::parse(&v)).unwrap_or(Level::Info)
         };
-        // `leleka run` sets LELEKA_LOG_FORMAT=json for its children. A process started by hand keeps the plain lines the lab
-        // scripts parse (legacy) when its standard error is a file, and writes key=value text on a terminal.
+        // `leleka run` sets LELEKA_LOG_FORMAT=json for its children. A process started by hand keeps the plain
+        // lines the lab scripts parse (legacy) when its standard error is a file, and writes key=value text on a
+        // terminal.
         let (format, legacy) = match get("LELEKA_LOG_FORMAT").as_deref().map(str::trim) {
             Some("json") => (Format::Json, false),
             Some("text") => (Format::Text, false),
@@ -130,27 +132,7 @@ pub(super) fn render_fields(settings: &Settings, fields: &[Field<'_>]) -> Vec<(S
     for (key, value) in fields {
         let key = clean_key(key);
         match *value {
-            V::Str(text) => {
-                let limit = if key == "msg" { MAX_MSG } else { MAX_VALUE };
-                match classify_key(&key) {
-                    KeyClass::Secret => out.push((key, Rendered::Str(redact::MARK.to_owned()))),
-                    KeyClass::Text => {
-                        if settings.debug {
-                            out.push((format!("{key}_len"), Rendered::Raw(text.len().to_string())));
-                        }
-                        out.push((key, Rendered::Str(redact::MARK.to_owned())));
-                    }
-                    KeyClass::Plain => {
-                        let scrubbed = redact::scrub(text);
-                        let clipped = redact::clip(&scrubbed, limit);
-                        let mut shown = clipped.to_owned();
-                        if clipped.len() < scrubbed.len() {
-                            shown.push('~');
-                        }
-                        out.push((key, Rendered::Str(shown)));
-                    }
-                }
-            }
+            V::Str(text) => render_str(settings, key, text, &mut out),
             V::Int(n) => out.push((key, Rendered::Raw(n.to_string()))),
             V::UInt(n) => out.push((key, Rendered::Raw(n.to_string()))),
             V::Float(f) if f.is_finite() => out.push((key, Rendered::Raw(format!("{f}")))),
@@ -159,6 +141,29 @@ pub(super) fn render_fields(settings: &Settings, fields: &[Field<'_>]) -> Vec<(S
         }
     }
     out
+}
+
+/// A string field: redacted by its key class, else scrubbed and capped (a `~` marks the cut).
+fn render_str(settings: &Settings, key: String, text: &str, out: &mut Vec<(String, Rendered)>) {
+    match classify_key(&key) {
+        KeyClass::Secret => out.push((key, Rendered::Str(redact::MARK.to_owned()))),
+        KeyClass::Text => {
+            if settings.debug {
+                out.push((format!("{key}_len"), Rendered::Raw(text.len().to_string())));
+            }
+            out.push((key, Rendered::Str(redact::MARK.to_owned())));
+        }
+        KeyClass::Plain => {
+            let limit = if key == "msg" { MAX_MSG } else { MAX_VALUE };
+            let scrubbed = redact::scrub(text);
+            let clipped = redact::clip(&scrubbed, limit);
+            let mut shown = clipped.to_owned();
+            if clipped.len() < scrubbed.len() {
+                shown.push('~');
+            }
+            out.push((key, Rendered::Str(shown)));
+        }
+    }
 }
 
 /// The line for one event (no trailing newline). Pure: the clock and the settings are arguments.
@@ -183,22 +188,26 @@ pub fn format_line(
             Format::Json => json_line(ts_ms, level, &comp, &ev, &rendered),
             Format::Text => text_line(ts_ms, level, &comp, &ev, &rendered),
         };
-        if line.len() <= MAX_LINE || rendered.is_empty() {
+        if line.len() <= MAX_LINE || rendered.is_empty() || !shrink(&mut rendered, &mut truncated) {
             return line;
         }
-        // Too long: drop fields from the end, behind a `trunc` marker that stays last.
-        if truncated {
-            if rendered.len() < 2 {
-                return line;
-            }
-            let index = rendered.len() - 2;
-            rendered.remove(index);
-        } else {
-            truncated = true;
-            rendered.pop();
-            rendered.push(("trunc".to_owned(), Rendered::Raw("true".to_owned())));
-        }
     }
+}
+
+/// Too long: drop fields from the end, behind a `trunc` marker that stays last. False when nothing more can go.
+fn shrink(rendered: &mut Vec<(String, Rendered)>, truncated: &mut bool) -> bool {
+    if *truncated {
+        if rendered.len() < 2 {
+            return false;
+        }
+        let index = rendered.len() - 2;
+        rendered.remove(index);
+    } else {
+        *truncated = true;
+        rendered.pop();
+        rendered.push(("trunc".to_owned(), Rendered::Raw("true".to_owned())));
+    }
+    true
 }
 
 pub(super) fn clean_key_dash(text: &str) -> String {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl AdaptiveConfig, impl Cell, fn p_bucket, fn m_bucket, fn logit, fn sigmoid.
+//! Moved out of the parent module by STRA-338: impl AdaptiveConfig, impl Cell, fn p_bucket, fn m_bucket, fn logit, fn
+//! sigmoid.
 
 #[allow(unused_imports)]
 use super::*;
@@ -22,18 +23,25 @@ impl AdaptiveConfig {
             measured_rate: false,
         }
     }
-    /// `LELEKA_SPEC_POLICY`: unset / `current` = the defaults of [`Self::new`]; `legacy` (also `v1`) = the constants of the earlier policy (the draft-floor ceiling 0.9).
+    /// `LELEKA_SPEC_POLICY`: unset / `current` = the defaults of [`Self::new`]; `legacy` (also `v1`) = the constants of
+    /// the earlier policy (the draft-floor ceiling 0.9).
     pub fn with_policy(mut self, policy: Option<&str>) -> Self {
         if matches!(policy.map(str::trim), Some("legacy" | "v1")) {
             self.min_p_hi = FLOOR_CEILING_LEGACY;
         }
         self
     }
-    /// One named constant of a replay arm (`adaptive@0~step=0.3~explore=0`, `OriginalServeSettings::arms_from_environment`): the same
-    /// constants as the `LELEKA_SPEC_*` variables, so that policy variants can be compared inside one process on the same forced text.
-    /// False when the key or the value is not understood.
+    /// One named constant of a replay arm (`adaptive@0~step=0.3~explore=0`,
+    /// `OriginalServeSettings::arms_from_environment`): the same constants as the `LELEKA_SPEC_*` variables, so that
+    /// policy variants can be compared inside one process on the same forced text. False when the key or the value is
+    /// not understood.
     pub fn set_option(&mut self, key: &str, value: &str) -> bool {
         let Ok(v) = value.trim().parse::<f64>() else { return false };
+        self.set_tuning(key, v) || self.set_shape(key, v)
+    }
+
+    /// The constants of the cost model and the exploration.
+    fn set_tuning(&mut self, key: &str, v: f64) -> bool {
         match key {
             "explore" => self.explore_period = v as u64,
             "margin" => self.margin = v,
@@ -41,6 +49,14 @@ impl AdaptiveConfig {
             "step" => self.draft_step_ms = v,
             "alpha" => self.cost_alpha = v,
             "decay" => self.decay = v,
+            _ => return false,
+        }
+        true
+    }
+
+    /// The constants of the draft chain.
+    fn set_shape(&mut self, key: &str, v: f64) -> bool {
+        match key {
             "bias" => self.bias_rate = v,
             "ceil" => self.min_p_hi = v as f32,
             "rowq" => self.row_q = v,

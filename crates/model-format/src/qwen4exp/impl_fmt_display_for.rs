@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl Error_for_BindingError, impl Qwen4ExpTopology, impl ResolvedTensor.
+//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl Error_for_BindingError, impl
+//! Qwen4ExpTopology, impl ResolvedTensor.
 
 #[allow(unused_imports)]
 use super::*;
