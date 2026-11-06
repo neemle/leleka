@@ -26,6 +26,12 @@ fn server_facts() -> Facts {
         memfd_ok: true,
         ..Facts::default()
     };
+    add_libraries_tools_and_dirs(&mut facts);
+    facts
+}
+
+/// The three CUDA libraries, the download and unpack tools, and the three directories with room.
+fn add_libraries_tools_and_dirs(facts: &mut Facts) {
     facts.libs.insert(
         "libcublas.so.12".into(),
         Some("/opt/c/libcublas.so.12".into()),
@@ -51,7 +57,6 @@ fn server_facts() -> Facts {
             },
         );
     }
-    facts
 }
 
 fn needs() -> Needs {

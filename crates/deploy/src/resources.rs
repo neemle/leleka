@@ -133,8 +133,17 @@ impl ResourcePlan {
             self.vram_free_after_mib
                 .map_or(String::new(), |free| format!(", ~{} MiB stay free", free))
         ));
+        out.push_str(&self.host_ram_line(facts));
+        for warning in &self.warnings {
+            out.push_str(&format!("  warning   {warning}\n"));
+        }
+        out
+    }
+
+    /// The line about the host RAM: the floors the caches shed at, or what stays free with the engine defaults.
+    fn host_ram_line(&self, facts: &Facts) -> String {
         match (self.ram_floors_mib, self.ram_expected_free_after_bytes) {
-            (Some((soft, hard)), after) => out.push_str(&format!(
+            (Some((soft, hard)), after) => format!(
                 "  host ram  caches shed below {} MiB available, requests refused below {} MiB{}\n",
                 soft,
                 hard,
@@ -142,18 +151,14 @@ impl ResourcePlan {
                     "; ~{} free after the start",
                     gib_text(b)
                 ))
-            )),
-            (None, Some(after)) => out.push_str(&format!(
+            ),
+            (None, Some(after)) => format!(
                 "  host ram  engine defaults; ~{} of {} free after the start\n",
                 gib_text(after),
                 gib_text(facts.memory.total)
-            )),
-            (None, None) => {}
+            ),
+            (None, None) => String::new(),
         }
-        for warning in &self.warnings {
-            out.push_str(&format!("  warning   {warning}\n"));
-        }
-        out
     }
 }
 

@@ -77,7 +77,11 @@ fn reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags() {
     assert_eq!(options.dirs.state, std::path::PathBuf::from("/s"));
     assert_eq!(options.gpu_budget_gib, None);
     assert_eq!(options.preset, crate::resources::Preset::Dedicated);
-    // the budget or the preset alone is a request; nothing at all is not
+    check_what_is_a_request_and_what_is_refused();
+}
+
+/// The budget or the preset alone is a request; nothing at all is not, and the mistakes are named.
+fn check_what_is_a_request_and_what_is_refused() {
     assert!(matches!(
         parse_as(false, &["reconfigure", "--preset", "dedicated"]),
         Ok(Command::Reconfigure(..))
@@ -86,46 +90,29 @@ fn reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags() {
         parse_as(false, &["reconfigure", "--gpu-budget-gib", "20"]),
         Ok(Command::Reconfigure(..))
     ));
-    assert!(
-        parse_as(false, &["reconfigure", "--persist"])
-            .unwrap_err()
-            .contains("at least one setting")
+    check_mistakes_are_named();
+}
+
+fn check_mistakes_are_named() {
+    let refused = |args: &[&str], needle: &str| {
+        assert!(parse_as(false, args).unwrap_err().contains(needle));
+    };
+    refused(&["reconfigure", "--persist"], "at least one setting");
+    refused(&["reconfigure", "--gpu-budget-gib", "0"], "1..1024");
+    refused(&["reconfigure", "--gpu-budget-gib", "many"], "whole number");
+    refused(&["reconfigure", "--preset", "shared"], "unknown preset");
+    refused(
+        &["reconfigure", "--persist=yes", "--cpu-workers", "2"],
+        "no value",
     );
-    assert!(
-        parse_as(false, &["reconfigure", "--gpu-budget-gib", "0"])
-            .unwrap_err()
-            .contains("1..1024")
-    );
-    assert!(
-        parse_as(false, &["reconfigure", "--gpu-budget-gib", "many"])
-            .unwrap_err()
-            .contains("whole number")
-    );
-    assert!(
-        parse_as(false, &["reconfigure", "--preset", "shared"])
-            .unwrap_err()
-            .contains("unknown preset")
-    );
-    assert!(
-        parse_as(
-            false,
-            &["reconfigure", "--persist=yes", "--cpu-workers", "2"]
-        )
-        .unwrap_err()
-        .contains("no value")
-    );
-    assert!(
-        parse_as(
-            false,
-            &[
-                "reconfigure",
-                "--gpu-budget-gib",
-                "20",
-                "--gpu-budget-gib",
-                "21"
-            ]
-        )
-        .unwrap_err()
-        .contains("twice")
+    refused(
+        &[
+            "reconfigure",
+            "--gpu-budget-gib",
+            "20",
+            "--gpu-budget-gib",
+            "21",
+        ],
+        "twice",
     );
 }

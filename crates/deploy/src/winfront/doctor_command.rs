@@ -1,13 +1,54 @@
 //! `leleka doctor` on Windows.
 
 use super::*;
+use crate::{facts::Facts, layout::Paths, wsl::Distro};
+use std::path::Path;
+
+fn gib(bytes: u64) -> String {
+    format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
+}
 
 /// `leleka doctor [--assets DIR]`: everything this machine tells about the two routes, then what is missing and the one command
 /// that fixes the first missing thing.
 pub(super) async fn doctor(args: &[String]) -> i32 {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
-    let mut dirs = crate::layout::Dirs::defaults(false, home.as_deref(), &var);
+    let paths = doctor_dirs(home.as_deref(), args).paths();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from));
+    let facts = probe(&ProbeRequest {
+        binary_dir: exe_dir.clone(),
+        ..ProbeRequest::default()
+    });
+    print_windows_facts(&facts);
+    let (wsl_found, linux_leleka_found) = print_wsl_route(home.as_deref(), &facts);
+    println!("native route:");
+    let native_missing = print_native_programs(exe_dir.as_deref());
+    let cublas_missing = print_libraries(&facts);
+    let volume_missing = print_volume(&paths);
+    let inputs = crate::doctor::Inputs {
+        repo: find_repo(),
+        gpu_found: !facts.gpus.is_empty(),
+        native_binaries_missing: native_missing,
+        cublas_missing,
+        volume_missing,
+        assets: paths.dirs.assets.clone(),
+        wsl_found,
+        linux_leleka_found,
+    };
+    print_verdict(&inputs);
+    print_next_command(&inputs, &paths)
+}
+
+/// The default directories with the `--assets` of the command line.
+fn doctor_dirs(home: Option<&Path>, args: &[String]) -> crate::layout::Dirs {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let mut dirs = crate::layout::Dirs::defaults(false, home, &var);
+    apply_assets_flag(&mut dirs, args);
+    dirs
+}
+
+fn apply_assets_flag(dirs: &mut crate::layout::Dirs, args: &[String]) {
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if let Some(value) = arg.strip_prefix("--assets=") {
@@ -18,15 +59,9 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
             dirs.assets = PathBuf::from(value);
         }
     }
-    let paths = dirs.paths();
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(PathBuf::from));
-    let facts = probe(&ProbeRequest {
-        binary_dir: exe_dir.clone(),
-        ..ProbeRequest::default()
-    });
-    let gib = |bytes: u64| format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64);
+}
+
+fn print_windows_facts(facts: &Facts) {
     println!("windows facts:");
     println!("  os/arch      {}/{}", facts.os, facts.arch);
     println!("  cpu          {} logical cores", facts.cpu_cores);
@@ -55,11 +90,39 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
             gpu.driver
         );
     }
-    let wslconfig = home.as_ref().map(|home| home.join(".wslconfig"));
+}
+
+/// The WSL2 route: `.wslconfig`, the distributions and the Linux `leleka`. Returns whether `wsl.exe` was found and
+/// what the
+/// look for the Linux binary found (`None` when it was not looked for).
+fn print_wsl_route(home: Option<&Path>, facts: &Facts) -> (bool, Option<bool>) {
+    println!("wsl2 (route A):");
+    print_wslconfig(home, facts);
+    let mut linux_leleka_found = None;
+    let wsl = wsl_exe();
+    match &wsl {
+        None => println!(
+            "  wsl.exe      not found (WSL is not installed: use --native, or `wsl --install -d Ubuntu`)"
+        ),
+        Some(wsl) => {
+            println!("  wsl.exe      {}", wsl.display());
+            linux_leleka_found = print_distros(wsl);
+        }
+    }
+    if let Some(saved) = BridgeState::read(&local_app_data()) {
+        println!(
+            "  last up      distro {} state {} api {}",
+            saved.distro, saved.state_dir, saved.api
+        );
+    }
+    (wsl.is_some(), linux_leleka_found)
+}
+
+fn print_wslconfig(home: Option<&Path>, facts: &Facts) {
+    let wslconfig = home.map(|home| home.join(".wslconfig"));
     let text = wslconfig
         .as_ref()
         .and_then(|path| std::fs::read_to_string(path).ok());
-    println!("wsl2 (route A):");
     match &text {
         Some(text) => {
             let config = parse_wslconfig(text);
@@ -81,67 +144,69 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
         Some(advice) => println!("  advice       {advice}"),
         None => println!("  advice       none: memory and swap are enough for the laptop profile"),
     }
-    let mut linux_leleka_found = None;
-    let wsl = wsl_exe();
-    match &wsl {
-        None => println!(
-            "  wsl.exe      not found (WSL is not installed: use --native, or `wsl --install -d Ubuntu`)"
-        ),
-        Some(wsl) => {
-            println!("  wsl.exe      {}", wsl.display());
-            match list_distros(wsl) {
-                Err(message) => println!("  distros      {message}"),
-                Ok(list) => {
-                    for d in &list {
-                        println!(
-                            "  distro       {}{} {} (WSL{})",
-                            if d.default { "* " } else { "" },
-                            d.name,
-                            d.state,
-                            d.version
-                        );
-                    }
-                    match pick_distro(&list, std::env::var("LELEKA_WSL_DISTRO").ok().as_deref()) {
-                        Err(message) => println!("  chosen       {message}"),
-                        Ok(distro) => {
-                            println!("  chosen       {distro}");
-                            let bridge = Bridge {
-                                wsl: wsl.clone(),
-                                distro,
-                            };
-                            if list.iter().any(|d| {
-                                d.name == bridge.distro && d.state.eq_ignore_ascii_case("running")
-                            }) {
-                                match bridge.find_leleka(None) {
-                                    Ok(path) => {
-                                        println!("  linux leleka {path}");
-                                        linux_leleka_found = Some(true);
-                                    }
-                                    Err(message) => {
-                                        println!("  linux leleka {message}");
-                                        linux_leleka_found = Some(false);
-                                    }
-                                }
-                            } else {
-                                println!(
-                                    "  linux leleka (the distribution is stopped; not started just to look)"
-                                );
-                            }
-                        }
-                    }
-                }
-            }
+}
+
+/// The distributions and the one chosen; whether the Linux `leleka` was found in it when it is running.
+fn print_distros(wsl: &Path) -> Option<bool> {
+    let list = match list_distros(wsl) {
+        Err(message) => {
+            println!("  distros      {message}");
+            return None;
+        }
+        Ok(list) => list,
+    };
+    print_distro_list(&list);
+    match pick_distro(&list, std::env::var("LELEKA_WSL_DISTRO").ok().as_deref()) {
+        Err(message) => {
+            println!("  chosen       {message}");
+            None
+        }
+        Ok(distro) => {
+            println!("  chosen       {distro}");
+            let bridge = Bridge {
+                wsl: wsl.to_path_buf(),
+                distro,
+            };
+            find_linux_leleka(&bridge, &list)
         }
     }
-    if let Some(saved) = BridgeState::read(&local_app_data()) {
+}
+
+fn print_distro_list(list: &[Distro]) {
+    for d in list {
         println!(
-            "  last up      distro {} state {} api {}",
-            saved.distro, saved.state_dir, saved.api
+            "  distro       {}{} {} (WSL{})",
+            if d.default { "* " } else { "" },
+            d.name,
+            d.state,
+            d.version
         );
     }
-    println!("native route:");
+}
+
+fn find_linux_leleka(bridge: &Bridge, list: &[Distro]) -> Option<bool> {
+    if !list
+        .iter()
+        .any(|d| d.name == bridge.distro && d.state.eq_ignore_ascii_case("running"))
+    {
+        println!("  linux leleka (the distribution is stopped; not started just to look)");
+        return None;
+    }
+    match bridge.find_leleka(None) {
+        Ok(path) => {
+            println!("  linux leleka {path}");
+            Some(true)
+        }
+        Err(message) => {
+            println!("  linux leleka {message}");
+            Some(false)
+        }
+    }
+}
+
+/// The programs next to `leleka.exe`; the missing ones.
+fn print_native_programs(exe_dir: Option<&Path>) -> Vec<String> {
     let native_missing: Vec<String> = exe_dir
-        .as_ref()
         .map(|dir| {
             crate::layout::BINARIES
                 .iter()
@@ -163,6 +228,11 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
             format!("missing next to leleka.exe: {}", native_missing.join(", "))
         }
     );
+    native_missing
+}
+
+/// The CUDA libraries the engine loads; the cuBLAS DLLs that were not found.
+fn print_libraries(facts: &Facts) -> Vec<&'static str> {
     let mut cublas_missing = Vec::new();
     for (soname, dll) in crate::facts::WINDOWS_LIBRARIES {
         let found = facts.lib(soname);
@@ -174,7 +244,12 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
             cublas_missing.push(dll);
         }
     }
-    let volume_missing = crate::doctor::volume_missing(&paths);
+    cublas_missing
+}
+
+/// The asset volume; what is missing in it.
+fn print_volume(paths: &Paths) -> Vec<String> {
+    let volume_missing = crate::doctor::volume_missing(paths);
     println!("  volume       {}", paths.dirs.assets.display());
     for line in &volume_missing {
         println!("               {line}");
@@ -182,25 +257,19 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
     if volume_missing.is_empty() {
         println!(
             "               complete{}",
-            if crate::doctor::expert_profile_present(&paths) {
+            if crate::doctor::expert_profile_present(paths) {
                 ""
             } else {
                 " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` installs it, or pass --expert-profile-file; without it the VRAM expert tier is OFF)"
             }
         );
     }
-    let inputs = crate::doctor::Inputs {
-        repo: find_repo(),
-        gpu_found: !facts.gpus.is_empty(),
-        native_binaries_missing: native_missing,
-        cublas_missing,
-        volume_missing,
-        assets: paths.dirs.assets.clone(),
-        wsl_found: wsl.is_some(),
-        linux_leleka_found,
-    };
+    volume_missing
+}
+
+fn print_verdict(inputs: &crate::doctor::Inputs) {
     println!("verdict:");
-    for finding in &crate::doctor::advise(&inputs) {
+    for finding in &crate::doctor::advise(inputs) {
         if finding.ok() {
             println!("  ok       {}", finding.what);
         } else {
@@ -210,7 +279,11 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
             }
         }
     }
-    match crate::doctor::next_command(&inputs) {
+}
+
+/// The exit code: 1 when something is missing, with the command that fixes the first missing thing.
+fn print_next_command(inputs: &crate::doctor::Inputs, paths: &Paths) -> i32 {
+    match crate::doctor::next_command(inputs) {
         Some(command) => {
             println!("next (native route): {command}");
             1

@@ -38,37 +38,14 @@ fn main() {
         std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
     );
     let repo = manifest.join("..").join("..");
-
-    println!("cargo:rerun-if-env-changed=LELEKA_GIT_COMMIT");
-    println!("cargo:rerun-if-env-changed=LELEKA_GIT_DIRTY");
     let doc = repo.join("docs").join("upstream.md");
-    println!("cargo:rerun-if-changed={}", doc.display());
-    // A commit moves the reflog of HEAD; a branch switch moves HEAD itself.
-    for name in ["HEAD", "logs/HEAD"] {
-        if let Some(path) = git(&repo, &["rev-parse", "--git-path", name]) {
-            println!("cargo:rerun-if-changed={}", repo.join(path).display());
-        }
-    }
-
+    emit_reruns(&repo, &doc);
     let commit = std::env::var("LELEKA_GIT_COMMIT")
         .ok()
         .filter(|value| !value.trim().is_empty())
         .or_else(|| git(&repo, &["rev-parse", "HEAD"]))
         .unwrap_or_else(|| "unknown".to_owned());
-    let dirty = match std::env::var("LELEKA_GIT_DIRTY")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-    {
-        Some(value) => match value.trim() {
-            "0" | "no" | "false" | "clean" => "clean",
-            _ => "dirty",
-        },
-        None => match git(&repo, &["status", "--porcelain", "--untracked-files=no"]) {
-            Some(status) if status.is_empty() => "clean",
-            Some(_) => "dirty",
-            None => "unknown",
-        },
-    };
+    let dirty = tree_state(&repo);
     let pin = upstream_pin(&doc).unwrap_or_else(|| "unknown".to_owned());
 
     println!("cargo:rustc-env=LELEKA_BUILD_COMMIT={commit}");
@@ -82,4 +59,35 @@ fn main() {
         "cargo:rustc-env=LELEKA_BUILD_PROFILE={}",
         std::env::var("PROFILE").unwrap_or_else(|_| "unknown".to_owned())
     );
+}
+
+/// When cargo has to run this script again: the packager variables, the pin document, a commit or a branch switch.
+fn emit_reruns(repo: &Path, doc: &Path) {
+    println!("cargo:rerun-if-env-changed=LELEKA_GIT_COMMIT");
+    println!("cargo:rerun-if-env-changed=LELEKA_GIT_DIRTY");
+    println!("cargo:rerun-if-changed={}", doc.display());
+    // A commit moves the reflog of HEAD; a branch switch moves HEAD itself.
+    for name in ["HEAD", "logs/HEAD"] {
+        if let Some(path) = git(repo, &["rev-parse", "--git-path", name]) {
+            println!("cargo:rerun-if-changed={}", repo.join(path).display());
+        }
+    }
+}
+
+/// `clean`, `dirty` or `unknown`: from the packager variable, else from git.
+fn tree_state(repo: &Path) -> &'static str {
+    match std::env::var("LELEKA_GIT_DIRTY")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    {
+        Some(value) => match value.trim() {
+            "0" | "no" | "false" | "clean" => "clean",
+            _ => "dirty",
+        },
+        None => match git(repo, &["status", "--porcelain", "--untracked-files=no"]) {
+            Some(status) if status.is_empty() => "clean",
+            Some(_) => "dirty",
+            None => "unknown",
+        },
+    }
 }

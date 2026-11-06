@@ -9,29 +9,9 @@ impl Supervisor {
             if self.stopping() {
                 return Err(Flow::Stopped);
             }
-            if let Ok(Some(status)) = api.try_wait() {
-                return fail(
-                    1,
-                    format!(
-                        "the API exited ({status}); see {}",
-                        self.paths.logs().join("api.log").display()
-                    ),
-                );
-            }
-            if let Ok(response) = http::get(
-                self.api_addr,
-                "/ready",
-                Some(&self.api_key),
-                Duration::from_secs(5),
-            )
-            .await
-            {
-                if response.status == 200 {
-                    return Ok(());
-                }
-                if response.status == 401 || response.status == 403 {
-                    return fail(1, "the API rejected the key in the api-key file");
-                }
+            self.check_api_running(api)?;
+            if let Some(answer) = self.ready_answer().await {
+                return answer;
             }
             if started.elapsed() > Duration::from_secs(180) {
                 return fail(
@@ -43,6 +23,38 @@ impl Supervisor {
                 return Err(Flow::Stopped);
             }
         }
+    }
+
+    fn check_api_running(&self, api: &mut Child) -> Result<(), Flow> {
+        if let Ok(Some(status)) = api.try_wait() {
+            return fail(
+                1,
+                format!(
+                    "the API exited ({status}); see {}",
+                    self.paths.logs().join("api.log").display()
+                ),
+            );
+        }
+        Ok(())
+    }
+
+    /// One look at `/ready`: `Some` when it settles the wait (ready, or the key is rejected), `None` to keep waiting.
+    async fn ready_answer(&self) -> Option<Result<(), Flow>> {
+        let response = http::get(
+            self.api_addr,
+            "/ready",
+            Some(&self.api_key),
+            Duration::from_secs(5),
+        )
+        .await
+        .ok()?;
+        if response.status == 200 {
+            return Some(Ok(()));
+        }
+        if response.status == 401 || response.status == 403 {
+            return Some(fail(1, "the API rejected the key in the api-key file"));
+        }
+        None
     }
 
     /// Leave the supervisor answer to a reconfigure request (best effort: the CLI times out without one).

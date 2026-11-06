@@ -24,15 +24,9 @@ impl Finding {
 /// What is wrong with the model volume `paths.dirs.assets`, one line per missing or wrong file.
 pub fn volume_missing(paths: &Paths) -> Vec<String> {
     let mut missing = Vec::new();
-    let size = |path: &Path| {
-        std::fs::metadata(path)
-            .ok()
-            .filter(|m| m.is_file())
-            .map(|m| m.len())
-    };
     for (index, expected) in SHARD_BYTES.iter().enumerate() {
         let path = paths.shard(index);
-        match size(&path) {
+        match file_size(&path) {
             Some(len) if len == *expected => {}
             Some(len) => missing.push(format!(
                 "{} has {len} bytes, expected {expected}",
@@ -41,29 +35,12 @@ pub fn volume_missing(paths: &Paths) -> Vec<String> {
             None => missing.push(format!("{} is missing", path.display())),
         }
     }
-    match size(&paths.kar()) {
-        Some(len) if len == ARCHIVE_BYTES => {}
-        Some(len) => missing.push(format!(
-            "{} has {len} bytes, expected {ARCHIVE_BYTES}",
-            paths.kar().display()
-        )),
-        None => {
-            let misplaced = paths.model_dir().join(crate::layout::KAR_NAME);
-            if misplaced.is_file() {
-                missing.push(format!(
-                    "{} is inside model\\; it must be at the root of the volume",
-                    misplaced.display()
-                ));
-            } else {
-                missing.push(format!("{} is missing", paths.kar().display()));
-            }
-        }
-    }
-    if size(&paths.kar_provenance()).is_none() {
+    missing.extend(archive_problem(paths));
+    if file_size(&paths.kar_provenance()).is_none() {
         missing.push(format!("{} is missing", paths.kar_provenance().display()));
     }
     for name in MTP_FILES {
-        if size(&paths.mtp_pack().join(name)).is_none_or(|len| len == 0) {
+        if file_size(&paths.mtp_pack().join(name)).is_none_or(|len| len == 0) {
             missing.push(format!(
                 "{} is missing",
                 paths.mtp_pack().join(name).display()
@@ -71,6 +48,36 @@ pub fn volume_missing(paths: &Paths) -> Vec<String> {
         }
     }
     missing
+}
+
+/// The size of a regular file.
+fn file_size(path: &Path) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+}
+
+/// What is wrong with the archive file, if anything (an archive left inside `model\` is named as such).
+fn archive_problem(paths: &Paths) -> Option<String> {
+    match file_size(&paths.kar()) {
+        Some(len) if len == ARCHIVE_BYTES => None,
+        Some(len) => Some(format!(
+            "{} has {len} bytes, expected {ARCHIVE_BYTES}",
+            paths.kar().display()
+        )),
+        None => {
+            let misplaced = paths.model_dir().join(crate::layout::KAR_NAME);
+            if misplaced.is_file() {
+                Some(format!(
+                    "{} is inside model\\; it must be at the root of the volume",
+                    misplaced.display()
+                ))
+            } else {
+                Some(format!("{} is missing", paths.kar().display()))
+            }
+        }
+    }
 }
 
 /// The pinned expert profile is at `data/expert-profile.bin` (the engine runs without the ranked VRAM tier otherwise, much slower).
@@ -111,19 +118,34 @@ fn script(repo: &Option<PathBuf>, name: &str) -> String {
 }
 
 pub fn advise(inputs: &Inputs) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    findings.push(Finding {
+    vec![
+        gpu_finding(inputs),
+        binaries_finding(inputs),
+        cublas_finding(inputs),
+        volume_finding(inputs),
+        wsl_finding(inputs),
+    ]
+}
+
+fn gpu_finding(inputs: &Inputs) -> Finding {
+    Finding {
         what: "NVIDIA GPU and driver (nvidia-smi.exe)",
         missing: if inputs.gpu_found { vec![] } else { vec!["no GPU was listed by nvidia-smi.exe".into()] },
         fix: (!inputs.gpu_found).then(|| "install the current NVIDIA Game Ready/Studio driver (>= 595), then rerun `leleka doctor`".to_owned()),
-    });
-    findings.push(Finding {
+    }
+}
+
+fn binaries_finding(inputs: &Inputs) -> Finding {
+    Finding {
         what: "native programs (five .exe files next to leleka.exe or in dist\\bin)",
         missing: inputs.native_binaries_missing.clone(),
         fix: (!inputs.native_binaries_missing.is_empty())
             .then(|| script(&inputs.repo, "build-release.ps1")),
-    });
-    findings.push(Finding {
+    }
+}
+
+fn cublas_finding(inputs: &Inputs) -> Finding {
+    Finding {
         what: "CUDA 12 cuBLAS DLLs",
         missing: inputs
             .cublas_missing
@@ -131,8 +153,11 @@ pub fn advise(inputs: &Inputs) -> Vec<Finding> {
             .map(|s| (*s).to_owned())
             .collect(),
         fix: (!inputs.cublas_missing.is_empty()).then(|| script(&inputs.repo, "fetch-cublas.ps1")),
-    });
-    findings.push(Finding {
+    }
+}
+
+fn volume_finding(inputs: &Inputs) -> Finding {
+    Finding {
         what: "model volume",
         missing: inputs.volume_missing.clone(),
         fix: (!inputs.volume_missing.is_empty()).then(|| {
@@ -142,8 +167,11 @@ pub fn advise(inputs: &Inputs) -> Vec<Finding> {
                 inputs.assets.display()
             )
         }),
-    });
-    findings.push(Finding {
+    }
+}
+
+fn wsl_finding(inputs: &Inputs) -> Finding {
+    Finding {
         what: "WSL2 and the Linux leleka (route A only)",
         missing: match (inputs.wsl_found, inputs.linux_leleka_found) {
             (false, _) => vec!["wsl.exe was not found".into()],
@@ -157,8 +185,7 @@ pub fn advise(inputs: &Inputs) -> Vec<Finding> {
             ),
             _ => None,
         },
-    });
-    findings
+    }
 }
 
 /// The one command to run next for the native route, or `None` when it is ready to start.

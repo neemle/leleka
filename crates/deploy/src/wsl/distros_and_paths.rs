@@ -52,19 +52,7 @@ pub fn parse_distro_list(text: &str) -> Vec<Distro> {
 /// The distribution to use: the requested one, else the default WSL2 distribution that can host the engine, else the first.
 pub fn pick_distro(list: &[Distro], requested: Option<&str>) -> Result<String, String> {
     if let Some(name) = requested {
-        return list
-            .iter()
-            .find(|d| d.name.eq_ignore_ascii_case(name))
-            .map(|d| d.name.clone())
-            .ok_or_else(|| {
-                format!(
-                    "no WSL distribution named {name:?}; installed: {}",
-                    list.iter()
-                        .map(|d| d.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            });
+        return named_distro(list, name);
     }
     let usable: Vec<&Distro> = list
         .iter()
@@ -82,6 +70,21 @@ pub fn pick_distro(list: &[Distro], requested: Option<&str>) -> Result<String, S
         })
 }
 
+fn named_distro(list: &[Distro], name: &str) -> Result<String, String> {
+    list.iter()
+        .find(|d| d.name.eq_ignore_ascii_case(name))
+        .map(|d| d.name.clone())
+        .ok_or_else(|| {
+            format!(
+                "no WSL distribution named {name:?}; installed: {}",
+                list.iter()
+                    .map(|d| d.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // paths
 
@@ -93,33 +96,10 @@ pub fn pick_distro(list: &[Distro], requested: Option<&str>) -> Result<String, S
 pub fn to_wsl_path(path: &str, distro: &str, home: Option<&str>) -> Result<String, String> {
     let normalized = path.replace('\\', "/");
     if let Some(rest) = normalized.strip_prefix("//") {
-        let mut parts = rest.splitn(3, '/');
-        let (host, share, tail) = (
-            parts.next().unwrap_or(""),
-            parts.next().unwrap_or(""),
-            parts.next().unwrap_or(""),
-        );
-        if host.eq_ignore_ascii_case("wsl$") || host.eq_ignore_ascii_case("wsl.localhost") {
-            if !share.eq_ignore_ascii_case(distro) {
-                return Err(format!(
-                    "{path} is in the WSL distribution {share:?}, but {distro:?} is the one in use"
-                ));
-            }
-            return Ok(format!("/{}", tail.trim_end_matches('/')));
-        }
-        return Err(format!(
-            "{path} is a network share; put the model volume on the WSL disk"
-        ));
+        return unc_to_wsl(path, rest, distro);
     }
-    let bytes = normalized.as_bytes();
-    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
-        let drive = (bytes[0] as char).to_ascii_lowercase();
-        let tail = normalized[3..].trim_end_matches('/');
-        return Ok(if tail.is_empty() {
-            format!("/mnt/{drive}")
-        } else {
-            format!("/mnt/{drive}/{tail}")
-        });
+    if let Some(mounted) = drive_to_wsl(&normalized) {
+        return Ok(mounted);
     }
     if normalized == "~" || normalized.starts_with("~/") {
         let home = home.ok_or("cannot expand ~ without the home directory of the WSL user")?;
@@ -135,6 +115,43 @@ pub fn to_wsl_path(path: &str, distro: &str, home: Option<&str>) -> Result<Strin
     Err(format!(
         "{path} must be an absolute path (a Linux path like /home/me/leleka, or a Windows path like C:\\leleka)"
     ))
+}
+
+/// `\\wsl.localhost\Ubuntu\home\me\x` (`rest` is what follows the two slashes) in the distribution in use; any other
+/// share is refused.
+fn unc_to_wsl(path: &str, rest: &str, distro: &str) -> Result<String, String> {
+    let mut parts = rest.splitn(3, '/');
+    let (host, share, tail) = (
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or(""),
+    );
+    if host.eq_ignore_ascii_case("wsl$") || host.eq_ignore_ascii_case("wsl.localhost") {
+        if !share.eq_ignore_ascii_case(distro) {
+            return Err(format!(
+                "{path} is in the WSL distribution {share:?}, but {distro:?} is the one in use"
+            ));
+        }
+        return Ok(format!("/{}", tail.trim_end_matches('/')));
+    }
+    Err(format!(
+        "{path} is a network share; put the model volume on the WSL disk"
+    ))
+}
+
+/// `C:/Users/me/x` as `/mnt/c/Users/me/x`; `None` for a path that does not start with a drive letter.
+fn drive_to_wsl(normalized: &str) -> Option<String> {
+    let bytes = normalized.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'/' {
+        return None;
+    }
+    let drive = (bytes[0] as char).to_ascii_lowercase();
+    let tail = normalized[3..].trim_end_matches('/');
+    Some(if tail.is_empty() {
+        format!("/mnt/{drive}")
+    } else {
+        format!("/mnt/{drive}/{tail}")
+    })
 }
 
 /// A Windows drive or share seen from WSL (`/mnt/c/...`): 9p, far too slow for mapped and direct reads of the model.
@@ -163,18 +180,8 @@ pub fn translate_args(
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
-        let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => {
-                (name.to_owned(), Some(value.to_owned()))
-            }
-            _ => (arg.clone(), None),
-        };
-        let takes_value = PATH_FLAGS.contains(&name.as_str())
-            || matches!(
-                name.as_str(),
-                "--profile" | "--wsl-distro" | "--distro" | "--wsl-bin" | "--api-port"
-            );
-        if !takes_value {
+        let (name, inline) = split_flag(arg);
+        if !takes_value(&name) {
             out.args.push(arg.clone());
             index += 1;
             continue;
@@ -189,36 +196,82 @@ pub fn translate_args(
             }
         };
         index += 1;
-        match name.as_str() {
-            "--wsl-distro" | "--distro" => out.distro = Some(value),
-            "--wsl-bin" => out.wsl_bin = Some(value),
-            "--profile" => {
-                let looks_like_path =
-                    value.contains('/') || value.contains('\\') || value.ends_with(".json");
-                let value = if looks_like_path {
-                    to_wsl_path(&value, distro, home)?
-                } else {
-                    value
-                };
-                out.args.extend(["--profile".into(), value]);
-            }
-            "--api-port" => {
-                out.api_port = value.parse().ok();
-                out.args.extend(["--api-port".into(), value]);
-            }
-            flag => {
-                let translated =
-                    to_wsl_path(&value, distro, home).map_err(|e| format!("{flag}: {e}"))?;
-                match flag {
-                    "--assets" => out.assets = Some(translated.clone()),
-                    "--state-dir" => out.state_dir = Some(translated.clone()),
-                    _ => {}
-                }
-                out.args.extend([flag.to_owned(), translated]);
-            }
-        }
+        forward_flag(&mut out, &name, value, distro, home)?;
     }
     Ok(out)
+}
+
+/// `--name=value` as the name and the inline value; any other argument is a name.
+fn split_flag(arg: &str) -> (String, Option<String>) {
+    match arg.split_once('=') {
+        Some((name, value)) if name.starts_with("--") => (name.to_owned(), Some(value.to_owned())),
+        _ => (arg.to_owned(), None),
+    }
+}
+
+/// The flags whose value is a path or is read here.
+fn takes_value(name: &str) -> bool {
+    PATH_FLAGS.contains(&name)
+        || matches!(
+            name,
+            "--profile" | "--wsl-distro" | "--distro" | "--wsl-bin" | "--api-port"
+        )
+}
+
+/// One flag with its value: kept for this side, or translated and passed on to the Linux command.
+fn forward_flag(
+    out: &mut Forwarded,
+    name: &str,
+    value: String,
+    distro: &str,
+    home: Option<&str>,
+) -> Result<(), String> {
+    match name {
+        "--wsl-distro" | "--distro" => out.distro = Some(value),
+        "--wsl-bin" => out.wsl_bin = Some(value),
+        "--profile" => forward_profile(out, value, distro, home)?,
+        "--api-port" => {
+            out.api_port = value.parse().ok();
+            out.args.extend(["--api-port".into(), value]);
+        }
+        flag => forward_path_flag(out, flag, value, distro, home)?,
+    }
+    Ok(())
+}
+
+/// `--profile`: a path to a profile file is translated, a built-in name goes through.
+fn forward_profile(
+    out: &mut Forwarded,
+    value: String,
+    distro: &str,
+    home: Option<&str>,
+) -> Result<(), String> {
+    let looks_like_path = value.contains('/') || value.contains('\\') || value.ends_with(".json");
+    let value = if looks_like_path {
+        to_wsl_path(&value, distro, home)?
+    } else {
+        value
+    };
+    out.args.extend(["--profile".into(), value]);
+    Ok(())
+}
+
+/// Any other path flag: translated, and remembered when it names the assets or the state directory.
+fn forward_path_flag(
+    out: &mut Forwarded,
+    flag: &str,
+    value: String,
+    distro: &str,
+    home: Option<&str>,
+) -> Result<(), String> {
+    let translated = to_wsl_path(&value, distro, home).map_err(|e| format!("{flag}: {e}"))?;
+    match flag {
+        "--assets" => out.assets = Some(translated.clone()),
+        "--state-dir" => out.state_dir = Some(translated.clone()),
+        _ => {}
+    }
+    out.args.extend([flag.to_owned(), translated]);
+    Ok(())
 }
 
 /// `40GB`, `40G`, `49152MB`, `40 GB`, plain bytes.

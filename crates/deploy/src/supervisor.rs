@@ -158,10 +158,12 @@ pub const STOP_REQUEST_FILE: &str = "stop.request";
 mod tests;
 
 mod api;
+mod archive;
 mod children;
 mod cli_output;
 mod engine;
 mod live_reconfigure;
+mod load;
 mod logfile;
 mod signals;
 mod sparse;

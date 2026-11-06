@@ -44,60 +44,9 @@ fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
         vram_free_mib: if sm == 120 { 32000 } else { 15500 },
         sm: Some(sm),
     };
-    let mut facts = Facts {
-        os: "linux".into(),
-        arch: "x86_64".into(),
-        gpus: vec![gpu.clone()],
-        memory: Memory {
-            total: 128 << 30,
-            available: 100 << 30,
-            swap_total: 0,
-        },
-        root: true,
-        systemd_system: true,
-        proc_fd: true,
-        memfd_ok: true,
-        ..Facts::default()
-    };
-    facts
-        .libs
-        .insert("libcublas.so.12".into(), Some("/x/libcublas.so.12".into()));
-    facts.libs.insert(
-        "libcublasLt.so.12".into(),
-        Some("/x/libcublasLt.so.12".into()),
-    );
-    facts
-        .libs
-        .insert("libcuda.so.1".into(), Some("/x/libcuda.so.1".into()));
-    for tool in ["curl", "tar", "xz", "systemctl"] {
-        facts.tools.insert(tool.into(), true);
-    }
-    for name in BINARIES {
-        facts.binaries.insert(name.into(), true);
-    }
-    for key in ["assets", "state", "prefix"] {
-        facts.dirs.insert(
-            key.into(),
-            crate::facts::DirFact {
-                path: format!("/{key}").into(),
-                free_bytes: Some(2 << 40),
-                fs_type: Some("ext4".into()),
-            },
-        );
-    }
+    let facts = finished_host(gpu.clone());
     let profile = resolve(opts.profile.as_deref(), Some(&gpu));
-    // A finished host by default: the pinned table is in place (tests of the other states set `needs.expert_profile`).
-    let expert_profile = profile
-        .as_ref()
-        .ok()
-        .filter(|p| p.expert_profile.is_some())
-        .map(|_| {
-            if opts.no_expert_tier {
-                ExpertProfileState::OptedOut
-            } else {
-                ExpertProfileState::Valid
-            }
-        });
+    let expert_profile = expert_state(&profile, &opts);
     let needs = Needs {
         shard_bytes_missing: 83_617_662_656,
         kar_bytes_missing: ARCHIVE_BYTES * 12 / 10,
@@ -127,6 +76,72 @@ fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
         needs,
         opts,
     }
+}
+
+/// A server host with the GPU, every library, tool and binary, and the three directories with room.
+fn finished_host(gpu: Gpu) -> Facts {
+    let mut facts = Facts {
+        os: "linux".into(),
+        arch: "x86_64".into(),
+        gpus: vec![gpu],
+        memory: Memory {
+            total: 128 << 30,
+            available: 100 << 30,
+            swap_total: 0,
+        },
+        root: true,
+        systemd_system: true,
+        proc_fd: true,
+        memfd_ok: true,
+        ..Facts::default()
+    };
+    add_libraries_tools_binaries_and_dirs(&mut facts);
+    facts
+}
+
+/// The three CUDA libraries, the tools, every binary, and the three directories with room.
+fn add_libraries_tools_binaries_and_dirs(facts: &mut Facts) {
+    facts
+        .libs
+        .insert("libcublas.so.12".into(), Some("/x/libcublas.so.12".into()));
+    facts.libs.insert(
+        "libcublasLt.so.12".into(),
+        Some("/x/libcublasLt.so.12".into()),
+    );
+    facts
+        .libs
+        .insert("libcuda.so.1".into(), Some("/x/libcuda.so.1".into()));
+    for tool in ["curl", "tar", "xz", "systemctl"] {
+        facts.tools.insert(tool.into(), true);
+    }
+    for name in BINARIES {
+        facts.binaries.insert(name.into(), true);
+    }
+    for key in ["assets", "state", "prefix"] {
+        facts.dirs.insert(
+            key.into(),
+            crate::facts::DirFact {
+                path: format!("/{key}").into(),
+                free_bytes: Some(2 << 40),
+                fs_type: Some("ext4".into()),
+            },
+        );
+    }
+}
+
+/// A finished host by default: the pinned table is in place (tests of the other states set `needs.expert_profile`).
+fn expert_state(profile: &Result<Profile, String>, opts: &UpOptions) -> Option<ExpertProfileState> {
+    profile
+        .as_ref()
+        .ok()
+        .filter(|p| p.expert_profile.is_some())
+        .map(|_| {
+            if opts.no_expert_tier {
+                ExpertProfileState::OptedOut
+            } else {
+                ExpertProfileState::Valid
+            }
+        })
 }
 
 fn state_of<'a>(steps: &'a [Step], id: &str) -> &'a StepState {

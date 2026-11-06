@@ -180,35 +180,11 @@ pub async fn gather_fs(ctx: &Context) -> FsState {
     let model_files: Vec<PathBuf> = vec![paths.shard(0), paths.shard(1)];
     let kar_files: Vec<PathBuf> = vec![paths.kar(), paths.kar_provenance()];
     let kar_size_ok = std::fs::metadata(paths.kar()).is_ok_and(|m| m.len() == ARCHIVE_BYTES);
-    let configs = render_configs(ctx);
-    let configs_current = !configs.is_empty()
-        && configs
-            .iter()
-            .all(|(path, text)| std::fs::read_to_string(path).is_ok_and(|t| &t == text))
-        && std::fs::read_to_string(paths.env_file())
-            .ok()
-            .map(|t| parse_env_file(&t))
-            .is_some_and(|env| {
-                env.get("LD_LIBRARY_PATH").map(String::as_str).unwrap_or("")
-                    == desired_ld_library_path(ctx)
-            });
-    let unit_current = match ctx.mode {
-        Mode::Systemd(scope) => unit_text(ctx, scope)
-            .ok()
-            .is_some_and(|(path, text)| std::fs::read_to_string(path).is_ok_and(|t| t == text)),
-        _ => false,
-    };
+    let configs_current = configs_are_current(ctx);
+    let unit_current = unit_is_current(ctx);
     let service_ready = probe_ready(ctx).await;
     FsState {
-        dirs_exist: [
-            paths.dirs.state.clone(),
-            paths.logs(),
-            paths.stamps(),
-            paths.bin_dir(),
-            paths.dirs.assets.clone(),
-        ]
-        .iter()
-        .all(|d| d.is_dir()),
+        dirs_exist: directories_exist(paths),
         binaries_current,
         binaries_source_ok,
         cublas_ready: ctx.facts.lib("libcublas.so.12").is_some()
@@ -222,6 +198,43 @@ pub async fn gather_fs(ctx: &Context) -> FsState {
         configs_current,
         unit_current,
         service_ready,
+    }
+}
+
+fn directories_exist(paths: &Paths) -> bool {
+    [
+        paths.dirs.state.clone(),
+        paths.logs(),
+        paths.stamps(),
+        paths.bin_dir(),
+        paths.dirs.assets.clone(),
+    ]
+    .iter()
+    .all(|d| d.is_dir())
+}
+
+/// Every configuration file has the text that `up` would write, and the environment file the library path it would set.
+fn configs_are_current(ctx: &Context) -> bool {
+    let configs = render_configs(ctx);
+    !configs.is_empty()
+        && configs
+            .iter()
+            .all(|(path, text)| std::fs::read_to_string(path).is_ok_and(|t| &t == text))
+        && std::fs::read_to_string(ctx.paths.env_file())
+            .ok()
+            .map(|t| parse_env_file(&t))
+            .is_some_and(|env| {
+                env.get("LD_LIBRARY_PATH").map(String::as_str).unwrap_or("")
+                    == desired_ld_library_path(ctx)
+            })
+}
+
+fn unit_is_current(ctx: &Context) -> bool {
+    match ctx.mode {
+        Mode::Systemd(scope) => unit_text(ctx, scope)
+            .ok()
+            .is_some_and(|(path, text)| std::fs::read_to_string(path).is_ok_and(|t| t == text)),
+        _ => false,
     }
 }
 

@@ -8,77 +8,88 @@ pub fn tier_report_with(
     shown: &str,
     state: impl FnOnce() -> FileState,
 ) -> TierReport {
-    let profile = &config.profile;
-    let expected = expected_digest(profile).to_owned();
-    let off = |reason: String, opted_out: bool, path: Option<String>, sha256: Option<String>| {
-        TierReport {
-            on: false,
-            opted_out,
-            path,
-            sha256,
-            expected_sha256: Some(expected.clone()),
-            reason,
-        }
-    };
-    if profile.expert_profile.is_none() {
+    let expected = expected_digest(&config.profile).to_owned();
+    if config.profile.expert_profile.is_none() {
         return TierReport {
             expected_sha256: None,
-            ..off(
-                format!("profile {} names no expert profile", profile.name),
-                false,
-                None,
-                None,
+            ..tier_off(
+                &expected,
+                format!("profile {} names no expert profile", config.profile.name),
+                (false, None, None),
             )
         };
     }
     let shown = shown.to_owned();
     if !config.expert_tier {
-        return off(
+        return tier_off(
+            &expected,
             "--no-expert-tier was given to `leleka up` (explicit opt-out)".into(),
-            true,
-            Some(shown),
-            None,
+            (true, Some(shown), None),
         );
     }
-    match state() {
-        FileState::Absent => off(
+    report_for_state(config, shown, expected, state())
+}
+
+/// A report for a tier that is off. `found`: whether the operator opted out, the path shown and the digest found.
+fn tier_off(
+    expected: &str,
+    reason: String,
+    found: (bool, Option<String>, Option<String>),
+) -> TierReport {
+    let (opted_out, path, sha256) = found;
+    TierReport {
+        on: false,
+        opted_out,
+        path,
+        sha256,
+        expected_sha256: Some(expected.to_owned()),
+        reason,
+    }
+}
+
+/// The report of a tier that is configured and not opted out, from the state of its table.
+fn report_for_state(
+    config: &RunConfig,
+    shown: String,
+    expected: String,
+    state: FileState,
+) -> TierReport {
+    match state {
+        FileState::Absent => tier_off(
+            &expected,
             format!(
                 "{shown} is missing; run `leleka up` (it installs the pinned table) or pass --expert-profile-file PATH"
             ),
-            false,
-            Some(shown),
-            None,
+            (false, Some(shown), None),
         ),
-        FileState::WrongDigest { actual } => off(
+        FileState::WrongDigest { actual } => tier_off(
+            &expected,
             format!(
                 "{shown} has sha256 {actual}, not the pinned {}; it is not used",
                 short_digest(&expected)
             ),
-            false,
-            Some(shown),
-            Some(actual),
+            (false, Some(shown), Some(actual)),
         ),
-        FileState::Valid => {
-            if config.engine_env.contains_key(PROFILE_ENV) {
-                TierReport {
-                    on: true,
-                    opted_out: false,
-                    path: Some(shown),
-                    sha256: Some(expected.clone()),
-                    expected_sha256: Some(expected),
-                    reason: String::new(),
-                }
-            } else {
-                off(
-                    "the file is valid but leleka.json was written without it; rerun `leleka up`"
-                        .into(),
-                    false,
-                    Some(shown),
-                    Some(expected.clone()),
-                )
-            }
-        }
+        FileState::Valid => valid_table_report(config, shown, expected),
     }
+}
+
+fn valid_table_report(config: &RunConfig, shown: String, expected: String) -> TierReport {
+    if config.engine_env.contains_key(PROFILE_ENV) {
+        return TierReport {
+            on: true,
+            opted_out: false,
+            path: Some(shown),
+            sha256: Some(expected.clone()),
+            expected_sha256: Some(expected),
+            reason: String::new(),
+        };
+    }
+    tier_off(
+        &expected,
+        "the file is valid but leleka.json was written without it; rerun `leleka up`".into(),
+        (false, Some(shown), Some(expected.clone())),
+    )
 }
 
 /// The engine environment for a start, and the tier report it was built from: the configured environment minus the

@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// The field `$($field).+` of both profiles is the same.
+macro_rules! assert_same {
+    ($a:expr, $b:expr, $($field:tt).+) => {
+        assert!(
+            $a.$($field).+ == $b.$($field).+,
+            "{} must match rtx5090-32g",
+            stringify!($($field).+)
+        )
+    };
+}
+
 #[test]
 fn built_in_profiles_parse_and_validate() {
     for profile in Profile::builtins() {
@@ -19,57 +30,43 @@ fn the_file_variant_of_the_server_profile_differs_only_where_the_archive_form_ma
         (file.kar_source, file.expert_source),
         (KarSource::File, ExpertSource::Resident)
     );
-    // same engine configuration: only the archive form, the RAM it needs and the cache budget (explicit, so that the RAM the memfd no longer
-    // holds is not handed to the prefix cache) and the memfd-only lock/heal switches differ
-    for (name, same) in [
-        (
-            "gpu_budget_bytes",
-            server.gpu_budget_bytes == file.gpu_budget_bytes,
-        ),
-        (
-            "context_tokens",
-            server.context_tokens == file.context_tokens,
-        ),
-        (
-            "prefill_capacity",
-            server.prefill_capacity == file.prefill_capacity,
-        ),
-        ("spec_min_p", server.spec_min_p == file.spec_min_p),
-        (
-            "expert_profile",
-            server.expert_profile == file.expert_profile,
-        ),
-        ("engine_env", server.engine_env == file.engine_env),
-        (
-            "prefix_cache_tail",
-            server.memory.prefix_cache_tail == file.memory.prefix_cache_tail,
-        ),
-        (
-            "prefix_cache_block",
-            server.memory.prefix_cache_block == file.memory.prefix_cache_block,
-        ),
-        (
-            "floors",
-            (
-                server.memory.soft_floor_mib,
-                server.memory.hard_floor_mib,
-                server.memory.reserve_mib,
-            ) == (
-                file.memory.soft_floor_mib,
-                file.memory.hard_floor_mib,
-                file.memory.reserve_mib,
-            ),
-        ),
-    ] {
-        assert!(same, "{name} must match rtx5090-32g");
-    }
+    check_same_engine_configuration(&server, &file);
     assert_eq!(file.memory.prefix_cache_mib.as_deref(), Some("6144"));
     assert!(
         file.min_ram_available_bytes + ARCHIVE_BYTES - 5_000_000_000
             <= server.min_ram_available_bytes,
         "the file form does not need the archive's RAM"
     );
-    // an experimental profile: no GPU is ever matched to it, so `auto` keeps choosing exactly one profile
+    check_never_auto_selected(&file);
+}
+
+/// Same engine configuration: only the archive form, the RAM it needs and the cache budget (explicit, so that the RAM
+/// the memfd no longer
+/// holds is not handed to the prefix cache) and the memfd-only lock/heal switches differ.
+fn check_same_engine_configuration(server: &Profile, file: &Profile) {
+    assert_same!(server, file, gpu_budget_bytes);
+    assert_same!(server, file, context_tokens);
+    assert_same!(server, file, prefill_capacity);
+    assert_same!(server, file, spec_min_p);
+    assert_same!(server, file, expert_profile);
+    assert_same!(server, file, engine_env);
+    assert_same!(server, file, memory.prefix_cache_tail);
+    assert_same!(server, file, memory.prefix_cache_block);
+    let floors = |p: &Profile| {
+        (
+            p.memory.soft_floor_mib,
+            p.memory.hard_floor_mib,
+            p.memory.reserve_mib,
+        )
+    };
+    assert!(
+        floors(server) == floors(file),
+        "floors must match rtx5090-32g"
+    );
+}
+
+/// An experimental profile: no GPU is ever matched to it, so `auto` keeps choosing exactly one profile.
+fn check_never_auto_selected(file: &Profile) {
     assert!(!file.matches(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)));
     assert_eq!(
         resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)))
@@ -91,40 +88,7 @@ fn the_gguf_ple_variant_differs_from_the_server_profile_only_in_the_ple_source()
     assert_eq!(ggufp.kar_source, KarSource::None);
     assert_eq!(ggufp.memfd_bytes(), 0);
     assert_eq!(KarSource::None.as_str(), "none");
-    for (name, same) in [
-        (
-            "gpu_budget_bytes",
-            server.gpu_budget_bytes == ggufp.gpu_budget_bytes,
-        ),
-        (
-            "context_tokens",
-            server.context_tokens == ggufp.context_tokens,
-        ),
-        (
-            "prefill_capacity",
-            server.prefill_capacity == ggufp.prefill_capacity,
-        ),
-        ("spec_min_p", server.spec_min_p == ggufp.spec_min_p),
-        (
-            "expert_profile",
-            server.expert_profile == ggufp.expert_profile,
-        ),
-        ("expert_source", server.expert_source == ggufp.expert_source),
-        (
-            "prefix_cache_mib",
-            server.memory.prefix_cache_mib == ggufp.memory.prefix_cache_mib,
-        ),
-        (
-            "prefix_cache_tail",
-            server.memory.prefix_cache_tail == ggufp.memory.prefix_cache_tail,
-        ),
-        (
-            "prefix_cache_block",
-            server.memory.prefix_cache_block == ggufp.memory.prefix_cache_block,
-        ),
-    ] {
-        assert!(same, "{name} must match rtx5090-32g");
-    }
+    check_same_serve_configuration(&server, &ggufp);
     // the engine switches are the server's plus the page-cache form of the PLE reader
     let mut expected = server.engine_env.clone();
     expected.insert("LELEKA_PLE_DIRECT".into(), "0".into());
@@ -138,11 +102,27 @@ fn the_gguf_ple_variant_differs_from_the_server_profile_only_in_the_ple_source()
             .name,
         "rtx5090-32g"
     );
-    // only the PLE reader family is let through next to the serve-stack switches
+    check_ple_reader_family_only(&ggufp);
+}
+
+fn check_same_serve_configuration(server: &Profile, ggufp: &Profile) {
+    assert_same!(server, ggufp, gpu_budget_bytes);
+    assert_same!(server, ggufp, context_tokens);
+    assert_same!(server, ggufp, prefill_capacity);
+    assert_same!(server, ggufp, spec_min_p);
+    assert_same!(server, ggufp, expert_profile);
+    assert_same!(server, ggufp, expert_source);
+    assert_same!(server, ggufp, memory.prefix_cache_mib);
+    assert_same!(server, ggufp, memory.prefix_cache_tail);
+    assert_same!(server, ggufp, memory.prefix_cache_block);
+}
+
+/// Only the PLE reader family is let through next to the serve-stack switches; the JSON form round-trips.
+fn check_ple_reader_family_only(ggufp: &Profile) {
     let mut bad = ggufp.clone();
     bad.engine_env.insert("LELEKA_PLEX".into(), "1".into());
     assert!(bad.validate().is_err());
-    let mut json: serde_json::Value = serde_json::to_value(&ggufp).unwrap();
+    let mut json: serde_json::Value = serde_json::to_value(ggufp).unwrap();
     assert_eq!(json["kar_source"], "none");
     json["kar_source"] = "memfd".into();
     let back: Profile = serde_json::from_value(json).unwrap();

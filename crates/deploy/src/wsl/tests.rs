@@ -68,6 +68,11 @@ fn windows_paths_become_wsl_paths() {
             .unwrap_err()
             .contains("network share")
     );
+    check_linux_and_relative_paths();
+}
+
+fn check_linux_and_relative_paths() {
+    let to = |p: &str| to_wsl_path(p, "Ubuntu", Some("/home/para"));
     assert_eq!(to("/home/para/laptop").unwrap(), "/home/para/laptop");
     assert_eq!(to("~/laptop").unwrap(), "/home/para/laptop");
     assert!(to("relative\\dir").unwrap_err().contains("absolute"));
@@ -84,27 +89,30 @@ fn windows_paths_become_wsl_paths() {
     );
 }
 
+/// A command line with path flags, flags for this side and flags that go through.
+const FORWARDED_COMMAND_LINE: [&str; 14] = [
+    "--assets",
+    "\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop",
+    "--state-dir=~/state",
+    "--gpu",
+    "0",
+    "--foreground",
+    "--wsl-distro",
+    "Ubuntu",
+    "--profile",
+    "rtx3080-16g",
+    "--api-port",
+    "9000",
+    "--cublas-dir",
+    "C:\\cuda\\bin",
+];
+
 #[test]
 fn forwarded_arguments_translate_only_the_path_flags() {
-    let args: Vec<String> = [
-        "--assets",
-        "\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop",
-        "--state-dir=~/state",
-        "--gpu",
-        "0",
-        "--foreground",
-        "--wsl-distro",
-        "Ubuntu",
-        "--profile",
-        "rtx3080-16g",
-        "--api-port",
-        "9000",
-        "--cublas-dir",
-        "C:\\cuda\\bin",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    let args: Vec<String> = FORWARDED_COMMAND_LINE
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let f = translate_args(&args, "Ubuntu", Some("/home/para")).unwrap();
     assert_eq!(f.distro.as_deref(), Some("Ubuntu"));
     assert_eq!(f.assets.as_deref(), Some("/home/para/laptop"));
@@ -128,6 +136,10 @@ fn forwarded_arguments_translate_only_the_path_flags() {
             "/mnt/c/cuda/bin"
         ]
     );
+    check_profile_path_and_missing_values();
+}
+
+fn check_profile_path_and_missing_values() {
     let profile =
         translate_args(&["--profile".into(), "C:\\p\\mine.json".into()], "U", None).unwrap();
     assert_eq!(profile.args, ["--profile", "/mnt/c/p/mine.json"]);
@@ -160,8 +172,12 @@ fn wslconfig_is_parsed_and_judged() {
             processors: Some(12)
         }
     );
+    check_wslconfig_advice(&config);
+}
+
+fn check_wslconfig_advice(config: &WslConfig) {
     // This laptop: 48 GB, memory=40GB swap=8GB -> fine.
-    assert_eq!(wslconfig_advice(&config, 48 * GIB, 32), None);
+    assert_eq!(wslconfig_advice(config, 48 * GIB, 32), None);
     // No file at all: half of 48 GB, no swap.
     let advice = wslconfig_advice(&WslConfig::default(), 48 * GIB, 32).unwrap();
     assert!(

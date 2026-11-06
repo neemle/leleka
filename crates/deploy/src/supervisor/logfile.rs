@@ -94,14 +94,9 @@ impl Log {
         fields: &[leleka_obs::Field<'_>],
     ) {
         let now = leleka_obs::now_ms();
-        let file_format = leleka_obs::Settings {
-            min_level: leleka_obs::Level::Debug,
-            format: leleka_obs::Format::Json,
-            debug: false,
-            legacy: false,
-        };
         let file_line =
-            leleka_obs::format_line(&file_format, now, level, "supervisor", ev, fields, 0) + "\n";
+            leleka_obs::format_line(&file_settings(), now, level, "supervisor", ev, fields, 0)
+                + "\n";
         if level >= leleka_obs::settings().min_level {
             let shown = leleka_obs::format_line(
                 leleka_obs::settings(),
@@ -117,5 +112,15 @@ impl Log {
         if let Ok(mut file) = self.file.lock() {
             let _ = file.write_all(file_line.as_bytes());
         }
+    }
+}
+
+/// The format of `leleka.log`: JSON lines, every level.
+fn file_settings() -> leleka_obs::Settings {
+    leleka_obs::Settings {
+        min_level: leleka_obs::Level::Debug,
+        format: leleka_obs::Format::Json,
+        debug: false,
+        legacy: false,
     }
 }

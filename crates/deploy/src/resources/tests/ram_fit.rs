@@ -20,6 +20,11 @@ fn a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credi
         Some(80 * GIB - (SPARSE_MEMFD_BYTES_ESTIMATE + ENGINE_FIXED_RESIDENT_BYTES)),
         "the footprint is the sparse memfd plus the engine's own memory"
     );
+    check_resident_memfd_is_credited_by_its_own_size(&sparse);
+    check_fallback_drops_the_sparse_switch(&sparse, &gpu);
+}
+
+fn check_resident_memfd_is_credited_by_its_own_size(sparse: &Profile) {
     // a resident sparse memfd is credited with its own size, not the archive's
     let resident = host(32, 121, 66);
     let credited = with_resident_bytes(&resident, sparse.memfd_bytes());
@@ -31,10 +36,13 @@ fn a_sparse_memfd_fits_a_host_the_full_copy_does_not_and_a_resident_one_is_credi
         with_resident_archive(&resident).memory.available,
         66 * GIB + ARCHIVE_BYTES
     );
+}
+
+fn check_fallback_drops_the_sparse_switch(sparse: &Profile, gpu: &crate::facts::Gpu) {
     // a plan that falls back to the mapped form is a different machine: the sparse switch is dropped with the memfd
     let tiny = host(32, 121, 2);
     let mut profile = sparse.clone();
-    let fallback = compute(&tiny, Some(&gpu), &profile, Preset::Dedicated);
+    let fallback = compute(&tiny, Some(gpu), &profile, Preset::Dedicated);
     assert!(fallback.mapped_resident_gib.is_some());
     apply(&fallback, &mut profile, &mut BTreeMap::new(), false);
     assert_eq!(

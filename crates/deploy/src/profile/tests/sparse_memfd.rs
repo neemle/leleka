@@ -20,6 +20,10 @@ fn only_the_5090_profile_uses_a_sparse_memfd_and_full_is_never_serialized() {
             profile.name
         );
     }
+    check_serialization_round_trip();
+}
+
+fn check_serialization_round_trip() {
     let mut full = sparse_server();
     full.memfd_extents = MemfdExtents::Full;
     assert!(

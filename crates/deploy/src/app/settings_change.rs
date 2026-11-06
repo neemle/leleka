@@ -47,58 +47,78 @@ pub async fn send_reconfigure(
     eprintln!(
         "leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)"
     );
-    let response = crate::http::post_json(
-        address,
-        "/v1/reconfigure",
-        Some(key),
-        settings,
-        std::time::Duration::from_secs(1900),
-    )
-    .await;
+    let response = post_settings(address, key, settings).await;
     match response {
         Ok(response) => {
-            let document: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
-            let mut persisted = None;
-            if response.status == 200
-                && let Some(target) = &persist
-            {
-                persisted =
-                    Some(persist_settings(target.paths, target.settings, target.supervised).await);
-            }
-            if json {
-                let mut shown = document.clone();
-                if let (Some(object), Some(result)) = (shown.as_object_mut(), &persisted) {
-                    object.insert("persisted".into(), json!(result.is_ok()));
+            let persisted = match &persist {
+                Some(target) if response.status == 200 => {
+                    Some(persist_settings(target.paths, target.settings, target.supervised).await)
                 }
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&shown).unwrap_or(response.body)
-                );
-            } else if response.status == 200 {
-                println!("reconfigured; the engine runs with:");
-                print!("{}", render_settings(&document["settings"]));
-                match &persisted {
-                    Some(Ok(note)) => println!("persisted: {note}"),
-                    Some(Err(why)) => eprintln!(
-                        "leleka: the engine runs with the new settings, but they were not persisted: {why}"
-                    ),
-                    None => {}
-                }
-            } else {
-                let message = document["error"]["message"]
-                    .as_str()
-                    .unwrap_or(&response.body);
-                eprintln!(
-                    "leleka: the change was refused (HTTP {}): {message}",
-                    response.status
-                );
-            }
+                _ => None,
+            };
+            print_reconfigure_answer(&response, persisted.as_ref(), json);
             i32::from(response.status != 200 || persisted.is_some_and(|result| result.is_err()))
         }
         Err(message) => {
             eprintln!("leleka: {message}");
             1
         }
+    }
+}
+
+async fn post_settings(
+    address: std::net::SocketAddr,
+    key: &str,
+    settings: &str,
+) -> Result<crate::http::Response, String> {
+    crate::http::post_json(
+        address,
+        "/v1/reconfigure",
+        Some(key),
+        settings,
+        std::time::Duration::from_secs(1900),
+    )
+    .await
+}
+
+/// The answer of the gateway: the JSON document with `persisted` added, or the settings in force, or why it was refused.
+fn print_reconfigure_answer(
+    response: &crate::http::Response,
+    persisted: Option<&Result<String, String>>,
+    json: bool,
+) {
+    let document: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+    if json {
+        let mut shown = document.clone();
+        if let (Some(object), Some(result)) = (shown.as_object_mut(), persisted) {
+            object.insert("persisted".into(), json!(result.is_ok()));
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&shown).unwrap_or_else(|_| response.body.clone())
+        );
+    } else if response.status == 200 {
+        println!("reconfigured; the engine runs with:");
+        print!("{}", render_settings(&document["settings"]));
+        print_persisted(persisted);
+    } else {
+        let message = document["error"]["message"]
+            .as_str()
+            .unwrap_or(&response.body);
+        eprintln!(
+            "leleka: the change was refused (HTTP {}): {message}",
+            response.status
+        );
+    }
+}
+
+fn print_persisted(persisted: Option<&Result<String, String>>) {
+    match persisted {
+        Some(Ok(note)) => println!("persisted: {note}"),
+        Some(Err(why)) => eprintln!(
+            "leleka: the engine runs with the new settings, but they were not persisted: {why}"
+        ),
+        None => {}
     }
 }
 
@@ -156,13 +176,15 @@ pub(super) async fn ask_supervisor(
             return Err("the supervisor stopped before it answered; see the service log".into());
         }
         if started.elapsed() > limit {
-            let _ = std::fs::remove_file(paths.reconfigure_request());
-            return Err(format!(
-                "the supervisor did not answer within {} s",
-                limit.as_secs()
-            ));
+            return Err(give_up_waiting(paths, limit));
         }
     }
+}
+
+/// The supervisor did not answer in time: withdraw the request.
+fn give_up_waiting(paths: &crate::layout::Paths, limit: std::time::Duration) -> String {
+    let _ = std::fs::remove_file(paths.reconfigure_request());
+    format!("the supervisor did not answer within {} s", limit.as_secs())
 }
 
 /// A budget or preset change: the supervisor restarts the engine process with the new numbers.
@@ -181,30 +203,37 @@ pub(super) async fn reconfigure_by_restart(
     }
     let load_timeout = crate::config::RunConfig::read(&paths.run_config())
         .map_or(1800, |config| config.load_timeout_s);
-    let request = crate::reconfigure::Request {
-        id: crate::reconfigure::new_request_id(),
-        gpu_budget_gib: args.gpu_budget_gib,
-        preset: args.preset,
-        settings: args.settings.clone(),
-        persist: args.persist,
-    };
+    let request = restart_request(args);
     eprintln!(
         "leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway and the API keep their ports)"
     );
     // two engine starts at worst (the new one fails, the previous one is restored), plus the stop and the host checks
     let limit = std::time::Duration::from_secs(2 * load_timeout + 300);
-    let outcome = match ask_supervisor(&paths, &request, limit, !opts.json).await {
-        Ok(outcome) => outcome,
+    match ask_supervisor(&paths, &request, limit, !opts.json).await {
+        Ok(outcome) => print_restart_outcome(&outcome, opts.json),
         Err(why) => {
             eprintln!("leleka: {why}");
-            return 1;
+            1
         }
-    };
+    }
+}
+
+fn restart_request(args: &ReconfigureArgs) -> crate::reconfigure::Request {
+    crate::reconfigure::Request {
+        id: crate::reconfigure::new_request_id(),
+        gpu_budget_gib: args.gpu_budget_gib,
+        preset: args.preset,
+        settings: args.settings.clone(),
+        persist: args.persist,
+    }
+}
+
+fn print_restart_outcome(outcome: &crate::reconfigure::Outcome, json: bool) -> i32 {
     let done = outcome.state == crate::reconfigure::State::Done;
-    if opts.json {
+    if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&outcome).unwrap_or_default()
+            serde_json::to_string_pretty(outcome).unwrap_or_default()
         );
     } else if done {
         println!("reconfigured: {}", outcome.message);
@@ -254,95 +283,6 @@ pub fn render_settings(settings: &Value) -> String {
         } else {
             out.push_str(&format!("  {key:13} {value}\n"));
         }
-    }
-    out
-}
-
-/// The human view of the engine telemetry document (`machine` of `/v1/status`): GPU, CPU, RAM, throughput, cache, context.
-pub fn render_machine(machine: &Value) -> String {
-    let gib = |mib: &Value| {
-        mib.as_f64()
-            .map_or("?".to_owned(), |m| format!("{:.1}", m / 1024.0))
-    };
-    let num = |value: &Value| value.as_f64().map_or("-".to_owned(), |v| format!("{v:.0}"));
-    let pct = |value: &Value| {
-        value
-            .as_f64()
-            .map_or("-".to_owned(), |v| format!("{:.0}%", v * 100.0))
-    };
-    let mut out = format!(
-        "engine load ({}):\n",
-        machine["phase"].as_str().unwrap_or("?")
-    );
-    let gpu = &machine["gpu"];
-    if gpu.is_object() {
-        out.push_str(&format!(
-            "  gpu      {}% busy (memory bus {}%), VRAM {} of {} GiB{}{}{}\n",
-            gpu["util_pct"],
-            gpu["mem_util_pct"],
-            gib(&gpu["vram_used_mib"]),
-            gib(&gpu["vram_total_mib"]),
-            gpu["power_w"]
-                .as_f64()
-                .map_or(String::new(), |w| format!(", {w:.0} W")),
-            gpu["sm_clock_mhz"]
-                .as_u64()
-                .map_or(String::new(), |m| format!(", {m} MHz")),
-            gpu["temp_c"]
-                .as_u64()
-                .map_or(String::new(), |t| format!(", {t} C")),
-        ));
-    }
-    let cpu = &machine["cpu"];
-    if cpu.is_object() {
-        out.push_str(&format!(
-            "  cpu      {} of {} cores busy in the engine (whole system {}%)\n",
-            cpu["process_busy_cores"], cpu["cores"], cpu["system_busy_pct"]
-        ));
-    }
-    let ram = &machine["ram"];
-    if ram.is_object() {
-        out.push_str(&format!(
-            "  ram      {} of {} GiB available, engine {} GiB resident ({} GiB pinned), swap in use {} GiB\n",
-            gib(&ram["available_mib"]), gib(&ram["total_mib"]), gib(&ram["process_rss_mib"]), gib(&ram["process_pinned_mib"]), gib(&ram["swap_used_mib"])
-        ));
-    }
-    let rates = &machine["throughput"];
-    out.push_str(&format!(
-        "  prefill  {} tok/s last, {} average, {} lifetime\n",
-        num(&rates["prefill_tok_s_last"]),
-        num(&rates["prefill_tok_s_avg"]),
-        num(&rates["prefill_tok_s_lifetime"])
-    ));
-    out.push_str(&format!(
-        "  decode   {} tok/s last, {} average, {} lifetime{}\n",
-        num(&rates["decode_tok_s_last"]),
-        num(&rates["decode_tok_s_avg"]),
-        num(&rates["decode_tok_s_lifetime"]),
-        rates["decode_tok_s_live"]
-            .as_f64()
-            .map_or(String::new(), |v| format!(", {v:.0} now"))
-    ));
-    let cache = &machine["cache"];
-    out.push_str(&format!(
-        "  cache    {} of requests hit, {} of prompt tokens reused (last request {} of {})\n",
-        pct(&cache["hit_ratio"]),
-        pct(&cache["token_hit_ratio"]),
-        cache["last_reused_tokens"],
-        cache["last_prompt_tokens"]
-    ));
-    let context = &machine["context"];
-    out.push_str(&format!(
-        "  context  {} of {} tokens{}\n",
-        context["live_tokens"],
-        context["max_tokens"],
-        context["used_pct"]
-            .as_f64()
-            .map_or(String::new(), |p| format!(" ({p:.1}%)"))
-    ));
-    if machine["settings"].is_object() {
-        out.push_str("settings in force:\n");
-        out.push_str(&render_settings(&machine["settings"]));
     }
     out
 }

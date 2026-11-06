@@ -20,7 +20,6 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
     let fixture = Fixture::new("sparse");
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     let config = fixture.write_state(sparse_profile());
-    let paths = fixture.dirs.paths();
     let memfd = inheritable_sealed_memfd(&vec![7u8; 100_000]);
     let pin = "ab".repeat(32);
     let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
@@ -41,6 +40,17 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
     fixture.wait_for("engine restart", Duration::from_secs(60), |s| {
         s["phase"] == "ready" && s["engine_restarts"] == 1
     });
+    check_both_engines_got_the_digest(&fixture, &expected);
+    check_no_archive_stamp_and_digest_logged(&fixture, &expected);
+    signal(u64::from(supervisor.id()), "TERM");
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()),
+        "{}",
+        fixture.logs()
+    );
+}
+
+fn check_both_engines_got_the_digest(fixture: &Fixture, expected: &str) {
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
     let starts: Vec<&str> = calls
         .lines()
@@ -59,6 +69,10 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
             "engine {i}: {line}"
         );
     }
+}
+
+fn check_no_archive_stamp_and_digest_logged(fixture: &Fixture, expected: &str) {
+    let paths = fixture.dirs.paths();
     // and no stamp of the archive was recorded from it
     let stamps: Vec<String> = fs::read_dir(paths.stamps())
         .map(|d| {
@@ -74,13 +88,7 @@ fn a_sparse_memfd_profile_tells_every_engine_the_extents_digest_and_never_claims
     let log = fs::read_to_string(fixture.root.join("supervisor.out")).unwrap_or_default()
         + &fixture.logs();
     // (the sparse memfd was EXPERIMENTAL until it became the rtx5090-32g form; the digest line is the contract)
-    assert!(log.contains(&expected), "{log}");
-    signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(&mut supervisor, Duration::from_secs(60)).is_some_and(|s| s.success()),
-        "{}",
-        fixture.logs()
-    );
+    assert!(log.contains(expected), "{log}");
 }
 
 #[test]
@@ -131,14 +139,7 @@ fn seal_exec_hands_the_command_a_sealed_memfd_of_the_file_and_refuses_what_it_ca
     let file = dir.join("archive.bin");
     let bytes: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
     fs::write(&file, &bytes).unwrap();
-    let run = |extra: &[&str]| {
-        Process::new(LELEKA)
-            .args(["seal-exec", "--file"])
-            .arg(&file)
-            .args(extra)
-            .output()
-            .unwrap()
-    };
+    let run = |extra: &[&str]| seal_exec_output(&file, extra);
     let ok = run(&[
         "--expect-bytes",
         "300000",
@@ -166,6 +167,21 @@ fn seal_exec_hands_the_command_a_sealed_memfd_of_the_file_and_refuses_what_it_ca
         out.contains(String::from_utf8_lossy(&want.stdout).trim()),
         "the descriptor holds the file byte for byte: {out}"
     );
+    check_seal_exec_refusals(&file);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+fn seal_exec_output(file: &std::path::Path, extra: &[&str]) -> std::process::Output {
+    Process::new(LELEKA)
+        .args(["seal-exec", "--file"])
+        .arg(file)
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+fn check_seal_exec_refusals(file: &std::path::Path) {
+    let run = |extra: &[&str]| seal_exec_output(file, extra);
     // a wrong length, a missing command and the sparse form without its length are refused (exit 2), nothing is run
     for extra in [
         vec!["--expect-bytes", "1", "--", "true"],
@@ -188,5 +204,4 @@ fn seal_exec_hands_the_command_a_sealed_memfd_of_the_file_and_refuses_what_it_ca
         "{}",
         String::from_utf8_lossy(&sparse.stderr)
     );
-    fs::remove_dir_all(&dir).unwrap();
 }
