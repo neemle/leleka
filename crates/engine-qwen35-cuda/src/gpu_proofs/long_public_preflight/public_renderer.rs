@@ -36,11 +36,20 @@ pub fn render(messages: &[Message<'_>], effort: Effort) -> Result<String, &'stat
     render_with_tools(messages, effort, &[])
 }
 
-pub fn render_with_tools(
-    messages: &[Message<'_>],
-    effort: Effort,
-    tools: &[Value],
-) -> Result<String, &'static str> {
+const TOOLS_FOOTER: &str = "\
+\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\
+\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n\
+</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can \
+span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function \
+calls MUST follow the specified format: an inner <function=...></function> block must be nested \
+within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide \
+optional reasoning for your function call in natural language BEFORE the function call, but NOT \
+after\n- If there is no function call available, answer the question like normal with your current \
+knowledge and do not tell the user about function calls\n</IMPORTANT>";
+
+/// The index of the first message that is not system or developer; those must all come first and a user message
+/// must come last.
+fn first_non_system(messages: &[Message<'_>]) -> Result<usize, &'static str> {
     if messages.is_empty() {
         return Err("prompt needs a message");
     }
@@ -61,7 +70,76 @@ pub fn render_with_tools(
     {
         return Err("generation needs a final user message");
     }
+    Ok(first_non_system)
+}
 
+/// One tool definition as the template prints it.
+fn push_tool(prompt: &mut String, tool: &Value) -> Result<(), &'static str> {
+    let name = tool
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or("tool needs a name")?;
+    prompt.push('\n');
+    prompt.push_str("{\"type\": \"function\", \"function\": {\"name\": ");
+    prompt.push_str(&serde_json::to_string(name).expect("string JSON"));
+    if let Some(description) = tool.get("description").and_then(Value::as_str) {
+        prompt.push_str(", \"description\": ");
+        prompt.push_str(&serde_json::to_string(description).expect("string JSON"));
+    }
+    if let Some(parameters) = tool.get("parameters") {
+        prompt.push_str(", \"parameters\": ");
+        write_template_json(parameters, prompt);
+    }
+    if let Some(strict) = tool.get("strict") {
+        prompt.push_str(", \"strict\": ");
+        write_template_json(strict, prompt);
+    }
+    prompt.push_str("}}");
+    Ok(())
+}
+
+/// The `# Tools` section of the system block.
+fn push_tools(prompt: &mut String, instruction: &str, tools: &[Value]) -> Result<(), &'static str> {
+    if !instruction.is_empty() {
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str("# Tools\n\nYou have access to the following functions:\n\n<tools>");
+    for tool in tools {
+        push_tool(prompt, tool)?;
+    }
+    prompt.push_str(TOOLS_FOOTER);
+    Ok(())
+}
+
+/// The system block: effort instruction, tool section and the joined system messages.
+fn push_system_block(
+    prompt: &mut String,
+    instruction: &str,
+    system: &str,
+    tools: &[Value],
+) -> Result<(), &'static str> {
+    if instruction.is_empty() && system.is_empty() && tools.is_empty() {
+        return Ok(());
+    }
+    prompt.push_str("<|im_start|>system\n");
+    prompt.push_str(instruction);
+    if !tools.is_empty() {
+        push_tools(prompt, instruction, tools)?;
+    }
+    if !system.is_empty() && (!instruction.is_empty() || !tools.is_empty()) {
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(system);
+    prompt.push_str("<|im_end|>\n");
+    Ok(())
+}
+
+pub fn render_with_tools(
+    messages: &[Message<'_>],
+    effort: Effort,
+    tools: &[Value],
+) -> Result<String, &'static str> {
+    let first_non_system = first_non_system(messages)?;
     let system = messages[..first_non_system]
         .iter()
         .map(|message| message.content.trim())
@@ -74,44 +152,7 @@ pub fn render_with_tools(
         Effort::High | Effort::XHigh => XHIGH,
     };
     let mut prompt = String::new();
-    if !instruction.is_empty() || !system.is_empty() || !tools.is_empty() {
-        prompt.push_str("<|im_start|>system\n");
-        prompt.push_str(instruction);
-        if !tools.is_empty() {
-            if !instruction.is_empty() {
-                prompt.push_str("\n\n");
-            }
-            prompt.push_str("# Tools\n\nYou have access to the following functions:\n\n<tools>");
-            for tool in tools {
-                let name = tool
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .ok_or("tool needs a name")?;
-                prompt.push('\n');
-                prompt.push_str("{\"type\": \"function\", \"function\": {\"name\": ");
-                prompt.push_str(&serde_json::to_string(name).expect("string JSON"));
-                if let Some(description) = tool.get("description").and_then(Value::as_str) {
-                    prompt.push_str(", \"description\": ");
-                    prompt.push_str(&serde_json::to_string(description).expect("string JSON"));
-                }
-                if let Some(parameters) = tool.get("parameters") {
-                    prompt.push_str(", \"parameters\": ");
-                    write_template_json(parameters, &mut prompt);
-                }
-                if let Some(strict) = tool.get("strict") {
-                    prompt.push_str(", \"strict\": ");
-                    write_template_json(strict, &mut prompt);
-                }
-                prompt.push_str("}}");
-            }
-            prompt.push_str("\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>");
-        }
-        if !system.is_empty() && (!instruction.is_empty() || !tools.is_empty()) {
-            prompt.push_str("\n\n");
-        }
-        prompt.push_str(&system);
-        prompt.push_str("<|im_end|>\n");
-    }
+    push_system_block(&mut prompt, instruction, &system, tools)?;
     for message in &messages[first_non_system..] {
         match message.role {
             Role::User => {
@@ -136,25 +177,30 @@ pub fn render_with_tools(
     Ok(prompt)
 }
 
+/// The keys of a JSON-schema-like object in template order: `type` first when the object has one.
+fn template_keys(fields: &serde_json::Map<String, Value>) -> Vec<&String> {
+    let mut keys = fields.keys().collect::<Vec<_>>();
+    if fields.contains_key("type") {
+        let priority = |key: &str| match key {
+            "type" => 0,
+            "properties" => 1,
+            "required" => 2,
+            "items" => 3,
+            "enum" => 4,
+            "description" => 5,
+            "additionalProperties" => 6,
+            _ => 7,
+        };
+        keys.sort_by_key(|key| (priority(key), key.as_str()));
+    }
+    keys
+}
+
 fn write_template_json(value: &Value, output: &mut String) {
     match value {
         Value::Object(fields) => {
-            let mut keys = fields.keys().collect::<Vec<_>>();
-            if fields.contains_key("type") {
-                let priority = |key: &str| match key {
-                    "type" => 0,
-                    "properties" => 1,
-                    "required" => 2,
-                    "items" => 3,
-                    "enum" => 4,
-                    "description" => 5,
-                    "additionalProperties" => 6,
-                    _ => 7,
-                };
-                keys.sort_by_key(|key| (priority(key), key.as_str()));
-            }
             output.push('{');
-            for (index, key) in keys.into_iter().enumerate() {
+            for (index, key) in template_keys(fields).into_iter().enumerate() {
                 if index > 0 {
                     output.push_str(", ");
                 }
