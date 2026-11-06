@@ -196,6 +196,8 @@ use prefetch_off_file_exists_fn::prefetch_off_file_exists;
 use prefetch_off_file_exists_fn::same_spans;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::scatter;
+mod direct_parts;
+use direct_parts::{borrow_experts, compute_into_sink, group_formats, plan_expert_ids, prefetch_group};
 mod impl_cpuexpertpool;
 mod impl_directtier;
 mod impl_drop_for_directtier;

@@ -57,113 +57,16 @@ impl Tuning {
         options: &mut OriginalServeOptions,
         context_tokens: &mut u32,
     ) -> Result<Vec<&'static str>, String> {
-        let mut next = options.clone();
-        let mut context = *context_tokens;
-        let mut changed = Vec::new();
-        if let Some(tokens) = self.context_tokens {
-            if !(1..=MAX_CONTEXT_TOKENS).contains(&tokens) {
-                return Err(format!("context_tokens must be 1..={MAX_CONTEXT_TOKENS}"));
-            }
-            if tokens != context {
-                changed.push("context_tokens");
-            }
-            context = tokens;
-        }
-        if let Some(capacity) = self.prefill_capacity {
-            if !CAPACITIES.contains(&capacity) {
-                return Err(format!("prefill_capacity must be one of {CAPACITIES:?}"));
-            }
-            if Some(capacity) != next.prefill_capacity {
-                changed.push("prefill_capacity");
-            }
-            next.prefill_capacity = Some(capacity);
-        }
-        if let Some(cells) = self.kv_resident {
-            if cells != 0 && cells < 20_480 {
-                return Err("kv_resident must be 0 (the whole context) or at least 20480".into());
-            }
-            let in_force = next.kv_resident.unwrap_or(DEFAULT_KV_RESIDENT);
-            if cells != in_force {
-                return Err(format!(
-                    "kv_resident is fixed for the life of the process (now {in_force}); change it with a restart (`leleka up --kv-resident`)"
-                ));
-            }
-        }
-        if let Some(workers) = self.cpu_workers {
-            if !(1..=15).contains(&workers) {
-                return Err("cpu_workers must be 1..=15 (the native expert pool refuses more)".into());
-            }
-            if Some(workers) != next.cpu_workers {
-                changed.push("cpu_workers");
-            }
-            next.cpu_workers = Some(workers);
-        }
-        if let Some(p) = self.spec_min_p {
-            if !p.is_finite() || !(0.0..=1.0).contains(&p) {
-                return Err("spec_min_p must be within 0..=1".into());
-            }
-            if p != next.spec_min_p {
-                changed.push("spec_min_p");
-            }
-            next.spec_min_p = p;
-        }
-        let touches_prefix = self.prefix_cache_mib.is_some()
-            || self.prefix_cache_tail.is_some()
-            || self.prefix_cache_block.is_some()
-            || self.prefix_retention_min.is_some();
-        if touches_prefix {
-            let before = next.prefix_cache.clone();
-            let mut prefix = before.clone().unwrap_or_default();
-            if let Some(text) = &self.prefix_cache_mib {
-                prefix.budget_bytes = match text.trim().to_ascii_lowercase().as_str() {
-                    "auto" => None,
-                    "off" | "0" => Some(0),
-                    mib => Some(
-                        mib.parse::<u64>()
-                            .ok()
-                            .filter(|m| *m <= 1 << 30)
-                            .ok_or("prefix_cache_mib must be \"auto\", \"off\" or a size in MiB")?
-                            << 20,
-                    ),
-                };
-            }
-            if let Some(tail) = &self.prefix_cache_tail {
-                prefix.tail = match tail.as_str() {
-                    "off" => PrefixTail::Off,
-                    "prompt" => PrefixTail::Prompt,
-                    "reply" => PrefixTail::Reply,
-                    _ => return Err("prefix_cache_tail must be off, prompt or reply".into()),
-                };
-            }
-            if let Some(block) = self.prefix_cache_block {
-                if block % 256 != 0 || block > 8192 {
-                    return Err(
-                        "prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into()
-                    );
-                }
-                prefix.block_tokens = block;
-            }
-            if let Some(minutes) = self.prefix_retention_min {
-                prefix.retention_s = Some(minutes.saturating_mul(60));
-            }
-            let off = prefix.budget_bytes == Some(0);
-            next.prefix_cache = if off { None } else { Some(prefix) };
-            if next.prefix_cache != before {
-                for (given, name) in [
-                    (self.prefix_cache_mib.is_some(), "prefix_cache_mib"),
-                    (self.prefix_cache_tail.is_some(), "prefix_cache_tail"),
-                    (self.prefix_cache_block.is_some(), "prefix_cache_block"),
-                    (self.prefix_retention_min.is_some(), "prefix_retention_min"),
-                ] {
-                    if given {
-                        changed.push(name);
-                    }
-                }
-            }
-        }
+        let mut applied = Applied { next: options.clone(), context: *context_tokens, changed: Vec::new() };
+        self.apply_context(&mut applied)?;
+        self.apply_capacity(&mut applied)?;
+        self.check_kv_resident(&applied)?;
+        self.apply_workers(&mut applied)?;
+        self.apply_spec_min_p(&mut applied)?;
+        self.apply_prefix(&mut applied)?;
         // a block larger than the (possibly new) prefill chunk is refused by the stack; catch it here with a clear message
-        let chunk = next.prefill_capacity.unwrap_or(2048);
-        if let Some(prefix) = &next.prefix_cache {
+        let chunk = applied.next.prefill_capacity.unwrap_or(2048);
+        if let Some(prefix) = &applied.next.prefix_cache {
             if prefix.block_tokens > chunk {
                 return Err(format!(
                     "prefix_cache_block {} is larger than the prefill chunk {chunk}",
@@ -171,11 +74,147 @@ impl Tuning {
                 ));
             }
         }
-        next.validate_for_tuning()?;
-        *options = next;
-        *context_tokens = context;
-        Ok(changed)
+        applied.next.validate_for_tuning()?;
+        *options = applied.next;
+        *context_tokens = applied.context;
+        Ok(applied.changed)
     }
+
+    fn apply_context(&self, applied: &mut Applied) -> Result<(), String> {
+        if let Some(tokens) = self.context_tokens {
+            if !(1..=MAX_CONTEXT_TOKENS).contains(&tokens) {
+                return Err(format!("context_tokens must be 1..={MAX_CONTEXT_TOKENS}"));
+            }
+            if tokens != applied.context {
+                applied.changed.push("context_tokens");
+            }
+            applied.context = tokens;
+        }
+        Ok(())
+    }
+
+    fn apply_capacity(&self, applied: &mut Applied) -> Result<(), String> {
+        if let Some(capacity) = self.prefill_capacity {
+            if !CAPACITIES.contains(&capacity) {
+                return Err(format!("prefill_capacity must be one of {CAPACITIES:?}"));
+            }
+            if Some(capacity) != applied.next.prefill_capacity {
+                applied.changed.push("prefill_capacity");
+            }
+            applied.next.prefill_capacity = Some(capacity);
+        }
+        Ok(())
+    }
+
+    fn check_kv_resident(&self, applied: &Applied) -> Result<(), String> {
+        if let Some(cells) = self.kv_resident {
+            if cells != 0 && cells < 20_480 {
+                return Err("kv_resident must be 0 (the whole context) or at least 20480".into());
+            }
+            let in_force = applied.next.kv_resident.unwrap_or(DEFAULT_KV_RESIDENT);
+            if cells != in_force {
+                return Err(format!(
+                    "kv_resident is fixed for the life of the process (now {in_force}); change it with a restart (`leleka up --kv-resident`)"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_workers(&self, applied: &mut Applied) -> Result<(), String> {
+        if let Some(workers) = self.cpu_workers {
+            if !(1..=15).contains(&workers) {
+                return Err("cpu_workers must be 1..=15 (the native expert pool refuses more)".into());
+            }
+            if Some(workers) != applied.next.cpu_workers {
+                applied.changed.push("cpu_workers");
+            }
+            applied.next.cpu_workers = Some(workers);
+        }
+        Ok(())
+    }
+
+    fn apply_spec_min_p(&self, applied: &mut Applied) -> Result<(), String> {
+        if let Some(p) = self.spec_min_p {
+            if !p.is_finite() || !(0.0..=1.0).contains(&p) {
+                return Err("spec_min_p must be within 0..=1".into());
+            }
+            if p != applied.next.spec_min_p {
+                applied.changed.push("spec_min_p");
+            }
+            applied.next.spec_min_p = p;
+        }
+        Ok(())
+    }
+
+    fn apply_prefix(&self, applied: &mut Applied) -> Result<(), String> {
+        let touches_prefix = self.prefix_cache_mib.is_some()
+            || self.prefix_cache_tail.is_some()
+            || self.prefix_cache_block.is_some()
+            || self.prefix_retention_min.is_some();
+        if !touches_prefix {
+            return Ok(());
+        }
+        let before = applied.next.prefix_cache.clone();
+        let mut prefix = before.clone().unwrap_or_default();
+        if let Some(text) = &self.prefix_cache_mib {
+            prefix.budget_bytes = prefix_budget(text)?;
+        }
+        if let Some(tail) = &self.prefix_cache_tail {
+            prefix.tail = match tail.as_str() {
+                "off" => PrefixTail::Off,
+                "prompt" => PrefixTail::Prompt,
+                "reply" => PrefixTail::Reply,
+                _ => return Err("prefix_cache_tail must be off, prompt or reply".into()),
+            };
+        }
+        if let Some(block) = self.prefix_cache_block {
+            if block % 256 != 0 || block > 8192 {
+                return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
+            }
+            prefix.block_tokens = block;
+        }
+        if let Some(minutes) = self.prefix_retention_min {
+            prefix.retention_s = Some(minutes.saturating_mul(60));
+        }
+        let off = prefix.budget_bytes == Some(0);
+        applied.next.prefix_cache = if off { None } else { Some(prefix) };
+        if applied.next.prefix_cache != before {
+            for (given, name) in [
+                (self.prefix_cache_mib.is_some(), "prefix_cache_mib"),
+                (self.prefix_cache_tail.is_some(), "prefix_cache_tail"),
+                (self.prefix_cache_block.is_some(), "prefix_cache_block"),
+                (self.prefix_retention_min.is_some(), "prefix_retention_min"),
+            ] {
+                if given {
+                    applied.changed.push(name);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The working copy of an `apply`: nothing reaches the caller's options until every member passed.
+struct Applied {
+    next: OriginalServeOptions,
+    context: u32,
+    changed: Vec<&'static str>,
+}
+
+/// The host-RAM budget of the prefix cache: `"auto"`, `"off"` (or `"0"`), or a size in MiB.
+fn prefix_budget(text: &str) -> Result<Option<u64>, String> {
+    Ok(match text.trim().to_ascii_lowercase().as_str() {
+        "auto" => None,
+        "off" | "0" => Some(0),
+        mib => Some(
+            mib.parse::<u64>()
+                .ok()
+                .filter(|m| *m <= 1 << 30)
+                .ok_or("prefix_cache_mib must be \"auto\", \"off\" or a size in MiB")?
+                << 20,
+        ),
+    })
 }
 
 /// The settings an engine reports (`telemetry.settings`, the reply of a reconfigure).
