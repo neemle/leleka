@@ -32,12 +32,6 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
     let stack_closed = close_stack(stack.take());
     // the stack's borrow of the context ends with it
     drop(stack);
-    let closed = close_context(context)?.and(stack_closed);
-    if closed.is_err() {
-        shared.shutdown.store(true, Ordering::Release);
-    }
-    if let Some(reply) = unload_reply {
-        let _ = reply.send(closed);
-    }
+    answer_unload(shared, close_context(context)?.and(stack_closed), unload_reply);
     Ok(())
 }

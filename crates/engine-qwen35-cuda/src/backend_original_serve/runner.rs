@@ -124,7 +124,7 @@ use run_parts::{
 #[path = "runner/command_loop.rs"]
 mod command_loop;
 #[allow(unused_imports)]
-use command_loop::{LoopCtx, announce, command_loop};
+use command_loop::{LoopCtx, announce, answer_unload, command_loop};
 #[path = "runner/reconfigure_parts.rs"]
 mod reconfigure_parts;
 #[allow(unused_imports)]

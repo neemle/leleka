@@ -89,3 +89,13 @@ fn handle_command<'a, 'ctx>(
     }
     Ok(None)
 }
+
+/// A failed close stops the engine; the unload (if that ended the loop) is answered with the close's result.
+pub(super) fn answer_unload(shared: &Shared, closed: Result<(), BackendError>, unload_reply: Option<Reply<()>>) {
+    if closed.is_err() {
+        shared.shutdown.store(true, Ordering::Release);
+    }
+    if let Some(reply) = unload_reply {
+        let _ = reply.send(closed);
+    }
+}
