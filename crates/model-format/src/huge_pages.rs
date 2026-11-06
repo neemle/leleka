@@ -12,10 +12,12 @@
 //!   lets the fault compact) and `MADV_POPULATE_WRITE` to fault the whole range in before the file is read into it.
 //!
 //! [`settle`] (called by the stack after the bank load and the shard page-cache drop, before the banks are page-locked)
-//! reports the coverage from `/proc/self/smaps` and, when some 2 MiB ranges fell back to 4 KiB pages, asks the kernel to
+//! reports the coverage from `/proc/self/smaps` and, when some 2 MiB ranges fell back to 4 KiB pages, asks the kernel
+//! to
 //! collapse them synchronously (`MADV_COLLAPSE`, Linux 6.1+, independent of the THP sysfs knobs; best effort).
 //!
-//! `LELEKA_HUGEPAGES=thp` skips the hugetlbfs attempt. `LELEKA_BANK_THP=on` (the older claude/decode-parity knob, which only
+//! `LELEKA_HUGEPAGES=thp` skips the hugetlbfs attempt. `LELEKA_BANK_THP=on` (the older claude/decode-parity knob, which
+//! only
 //! advised the unaligned heap `Vec`) now selects `thp` too. Off by default. The bytes are the file's either way: this
 //! changes where the banks live, never what they hold. No system setting is read-write here.
 #![allow(unsafe_code)]
@@ -31,7 +33,8 @@ pub enum Mode {
     Thp,
 }
 
-/// The mode of this process (`LELEKA_HUGEPAGES` = `on` | `thp` | `off`; unset = `off`, or `thp` with `LELEKA_BANK_THP=on`).
+/// The mode of this process (`LELEKA_HUGEPAGES` = `on` | `thp` | `off`; unset = `off`, or `thp` with
+/// `LELEKA_BANK_THP=on`).
 pub fn mode() -> Mode {
     static MODE: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| {
@@ -189,7 +192,8 @@ mod linux {
 
         fn advise_and_populate(&self) -> std::io::Result<()> {
             let (base, map_len) = (self.base, self.map_len);
-            // SAFETY: advice over our own live mapping; MADV_HUGEPAGE changes no contents (EINVAL without THP support: ignored).
+            // SAFETY: advice over our own live mapping; MADV_HUGEPAGE changes no contents (EINVAL without THP support:
+            // ignored).
             unsafe {
                 libc::madvise(base as *mut libc::c_void, map_len, libc::MADV_HUGEPAGE);
             }
@@ -217,7 +221,8 @@ mod linux {
             if self.hugetlb { self.map_len } else { self.len }
         }
         pub(crate) fn as_slice(&self) -> &[u8] {
-            // SAFETY: `base..base + map_len` is our live mapping and `len <= map_len`; anonymous memory is initialised (zero or written).
+            // SAFETY: `base..base + map_len` is our live mapping and `len <= map_len`; anonymous memory is initialised
+            // (zero or written).
             unsafe { std::slice::from_raw_parts(self.base as *const u8, self.len) }
         }
         pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
@@ -295,7 +300,11 @@ mod linux {
     fn line(label: &str, c: &Coverage) -> String {
         let huge = c.thp_bytes + c.hugetlb_bytes;
         format!(
-            "leleka-hugepages: {label}: {} bank buffers {:.2} GiB, huge {:.2} GiB ({:.1} %; THP {:.2}, hugetlbfs {:.2})",
+            concat!(
+                "leleka-hugepages: {}: {} bank buffers {:.2} GiB, huge {:.2} GiB ",
+                "({:.1} %; THP {:.2}, hugetlbfs {:.2})"
+            ),
+            label,
             c.buffers,
             gib(c.mapped_bytes),
             gib(huge),
@@ -305,8 +314,10 @@ mod linux {
         )
     }
 
-    /// Report the coverage and collapse the 2 MiB ranges that fell back to 4 KiB pages (`MADV_COLLAPSE`, synchronous, best
-    /// effort). Call before the banks are page-locked (a pinned page cannot be collapsed). `None` when nothing is placed.
+    /// Report the coverage and collapse the 2 MiB ranges that fell back to 4 KiB pages (`MADV_COLLAPSE`, synchronous,
+    /// best
+    /// effort). Call before the banks are page-locked (a pinned page cannot be collapsed). `None` when nothing is
+    /// placed.
     pub fn settle() -> Option<String> {
         if mode() == Mode::Off {
             return None;
@@ -335,13 +346,15 @@ mod linux {
 
     /// Asks the kernel to collapse each range into huge pages; returns (ranges that failed, last errno).
     fn collapse(ranges: &[(usize, usize)]) -> (usize, i32) {
-        // linux/mman-common.h MADV_COLLAPSE = 25 (6.1+). Spelled out because libc 0.2.190 does not define it for the musl targets
+        // linux/mman-common.h MADV_COLLAPSE = 25 (6.1+). Spelled out because libc 0.2.190 does not define it for the
+        // musl targets
         // (the static CLI build failed to compile); glibc's libc::MADV_COLLAPSE has the same value.
         const MADV_COLLAPSE: libc::c_int = 25;
         let mut failed = 0usize;
         let mut last_error = 0i32;
         for &(base, len) in ranges.iter().filter(|r| r.1 > 0) {
-            // SAFETY: advice over a live mapping of ours; MADV_COLLAPSE copies pages into a huge page without changing contents.
+            // SAFETY: advice over a live mapping of ours; MADV_COLLAPSE copies pages into a huge page without changing
+            // contents.
             if unsafe { libc::madvise(base as *mut libc::c_void, len, MADV_COLLAPSE) } != 0 {
                 failed += 1;
                 last_error = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);

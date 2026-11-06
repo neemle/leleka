@@ -105,8 +105,10 @@ impl Shared {
     pub(super) fn run(&self, job: Job, issued: Instant, delay: Duration) {
         let mut buf = AlignedBuf::new(2 * PAGE);
         let length = job.read.length;
-        // A source that panics is a failed read like any other: the worker survives, the reader fails and every ticket is released.
-        // Unwinding past this point would end the worker with the job's ticket still pending, and its `collect` would wait for ever.
+        // A source that panics is a failed read like any other: the worker survives, the reader fails and every ticket
+        // is released.
+        // Unwinding past this point would end the worker with the job's ticket still pending, and its `collect` would
+        // wait for ever.
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             read_full_at(self.source.as_ref(), buf.window(length), job.read.offset)
         }))

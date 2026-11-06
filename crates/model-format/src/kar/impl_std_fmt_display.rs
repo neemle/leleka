@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl std_fmt_Display, impl std_error_Error, fn typed, impl KarTensorSource, impl KarInspection.
+//! Moved out of the parent module by STRA-338: impl std_fmt_Display, impl std_error_Error, fn typed, impl
+//! KarTensorSource, impl KarInspection.
 
 #[allow(unused_imports)]
 use super::*;

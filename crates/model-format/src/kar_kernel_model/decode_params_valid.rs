@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn decode_params_valid, fn decode_grid, fn kernel_decode, fn kernel_multiply, fn kernel_swiglu, fn stage_packet.
+//! Moved out of the parent module by STRA-338: fn decode_params_valid, fn decode_grid, fn kernel_decode, fn
+//! kernel_multiply, fn kernel_swiglu, fn stage_packet.
 
 #[allow(unused_imports)]
 use super::*;

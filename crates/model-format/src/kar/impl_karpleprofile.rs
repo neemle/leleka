@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl KarPleProfile, impl KarPleRowPacket, fn is_unlinked, fn is_unlinked, impl KarTrust, impl KarStartupRead.
+//! Moved out of the parent module by STRA-338: impl KarPleProfile, impl KarPleRowPacket, fn is_unlinked, fn
+//! is_unlinked, impl KarTrust, impl KarStartupRead.
 
 #[allow(unused_imports)]
 use super::*;

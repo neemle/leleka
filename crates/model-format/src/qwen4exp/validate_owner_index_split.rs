@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_owner_index_split, fn validate_owner_metadata_split, fn required_uint, fn required_u32, fn required_float, fn required_array ....
+//! Moved out of the parent module by STRA-338: fn validate_owner_index_split, fn validate_owner_metadata_split, fn
+//! required_uint, fn required_u32, fn required_float, fn required_array ....
 
 #[allow(unused_imports)]
 use super::*;

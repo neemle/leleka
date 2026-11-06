@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn independent_handles, fn reopen_independent, fn reopen_independent, impl KarPleRowReader, fn read_rows_parallel, fn check_archive_state ....
+//! Moved out of the parent module by STRA-338: fn independent_handles, fn reopen_independent, fn reopen_independent,
+//! impl KarPleRowReader, fn read_rows_parallel, fn check_archive_state ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -125,8 +126,10 @@ fn read_fanned_out(
     });
     results.into_iter().collect()
 }
-/// The per-read guard of the archive: the pinned length, and for an ordinary file the state it had when it was verified. One `fstat` (the
-/// length check always did one); a different size, modification time or change time (any write, `touch`, `chmod`, rename or hard link made
+/// The per-read guard of the archive: the pinned length, and for an ordinary file the state it had when it was
+/// verified. One `fstat` (the
+/// length check always did one); a different size, modification time or change time (any write, `touch`, `chmod`,
+/// rename or hard link made
 /// after verification) is refused rather than served.
 pub(super) fn check_archive_state(
     file: &File,
@@ -145,7 +148,8 @@ pub(super) fn check_archive_state(
     Ok(())
 }
 
-/// `LELEKA_KAR_IDENTITY_RECHECK=off` (or `0`) turns the per-read comparison with the verified file state off (a file system that does not
+/// `LELEKA_KAR_IDENTITY_RECHECK=off` (or `0`) turns the per-read comparison with the verified file state off (a file
+/// system that does not
 /// keep `ctime` stable, for example). Read once; the default is on.
 pub(super) fn identity_recheck_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

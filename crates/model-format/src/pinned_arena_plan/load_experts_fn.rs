@@ -18,7 +18,8 @@ pub fn load_experts(
     let off: Vec<u64> = (0..layers).map(|l| l * blobs_per_layer * blob_bytes).collect();
     load_experts_ranges(path, dst, &off, &vec![n; layers as usize], threads, chunk)
 }
-/// `load_experts_ranges`: reads layer `L` (`layer_bytes[L]` bytes at file offset `layer_off[L]`) into `dst[layer_off[L]..]`
+/// `load_experts_ranges`: reads layer `L` (`layer_bytes[L]` bytes at file offset `layer_off[L]`) into
+/// `dst[layer_off[L]..]`
 /// with `threads` workers, `chunk` bytes per read, and returns one FNV-1a per layer. A short read is an error, never a
 /// zero fill.
 #[cfg(unix)]

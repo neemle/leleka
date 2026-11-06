@@ -87,7 +87,8 @@ fn advise_sequential(file: &File) {
 #[cfg(not(target_os = "linux"))]
 fn advise_sequential(_file: &File) {}
 
-/// How far ahead of the reader the kernel is asked to fetch (`POSIX_FADV_WILLNEED`). A cold NVMe that serves one 128 KiB
+/// How far ahead of the reader the kernel is asked to fetch (`POSIX_FADV_WILLNEED`). A cold NVMe that serves one 128
+/// KiB
 /// window at a time reads at tens of MB/s; a few hundred MB of asynchronous readahead keeps its queue full while the
 /// hash runs.
 #[cfg(target_os = "linux")]
@@ -103,9 +104,12 @@ fn advise_willneed(file: &File, offset: u64, len: u64) {
 #[cfg(not(target_os = "linux"))]
 fn advise_willneed(_file: &File, _offset: u64, _len: u64) {}
 
-/// Drop the clean page-cache pages of a span that has been read and handed on (`POSIX_FADV_DONTNEED`, never `drop_caches`;
-/// best effort, a no-op for a memfd). A hash pass reads each byte once: without this the 55 GB archive and the 84 GB of shards
-/// would sit in the page cache after the pass as a second copy of what the process keeps (or does not need) in its own memory.
+/// Drop the clean page-cache pages of a span that has been read and handed on (`POSIX_FADV_DONTNEED`, never
+/// `drop_caches`;
+/// best effort, a no-op for a memfd). A hash pass reads each byte once: without this the 55 GB archive and the 84 GB of
+/// shards
+/// would sit in the page cache after the pass as a second copy of what the process keeps (or does not need) in its own
+/// memory.
 #[cfg(target_os = "linux")]
 fn evict_span(file: &File, offset: u64, len: u64) {
     if let Some(len) = std::num::NonZeroU64::new(len) {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn parse_artifact_digest, fn sha256_pipelined, fn stream_file_span, fn read_file_span_owned, fn read_file_span_into, fn check_flash_next_profile ....
+//! Moved out of the parent module by STRA-338: fn parse_artifact_digest, fn sha256_pipelined, fn stream_file_span, fn
+//! read_file_span_owned, fn read_file_span_into, fn check_flash_next_profile ....
 
 #[allow(unused_imports)]
 use super::*;

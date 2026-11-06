@@ -152,7 +152,8 @@ impl VerifiedGgufFile {
     #[allow(unsafe_code)]
     fn map_view(&self, map_offset: u64, map_len: usize) -> LoadResult<*mut std::ffi::c_void> {
         use std::os::windows::io::AsRawHandle;
-        // SAFETY: a fresh read-only view of the retained verified handle at a granularity-aligned offset inside the indexed file.
+        // SAFETY: a fresh read-only view of the retained verified handle at a granularity-aligned offset inside the
+        // indexed file.
         let view =
             unsafe { leleka_libc_shim::map_file_readonly(self.file.as_raw_handle().cast(), map_offset, map_len) };
         if view.is_null() {
@@ -183,7 +184,8 @@ impl VerifiedGgufFile {
         Ok(output)
     }
 
-    /// The indexed tensor of `resident` holds exactly its bytes, and `length` bytes at `offset` lie inside it and the file.
+    /// The indexed tensor of `resident` holds exactly its bytes, and `length` bytes at `offset` lie inside it and the
+    /// file.
     fn check_resident_span(&self, resident: &ResidentTensor, offset: u64, length: u64) -> Result<()> {
         let tensor = self.index.tensors.get(resident.tensor_number).ok_or("GGUF tensor index is out of bounds")?;
         if tensor.bytes == 0

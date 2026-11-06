@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_metadata_snapshot_with_architecture, fn validate_tokenizer_metadata, fn inspect, fn tensor_index, fn tensor_sha256, fn read_index.
+//! Moved out of the parent module by STRA-338: fn read_metadata_snapshot_with_architecture, fn
+//! validate_tokenizer_metadata, fn inspect, fn tensor_index, fn tensor_sha256, fn read_index.
 
 #[allow(unused_imports)]
 use super::*;

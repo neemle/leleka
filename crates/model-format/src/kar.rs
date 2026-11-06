@@ -158,11 +158,13 @@ struct VerifiedPart {
 pub enum KarTrust {
     /// The whole archive was read once and matched its pinned SHA-256 and every section CRC-32.
     FullPass,
-    /// A verification stamp for exactly this file in exactly this state (device, inode, size, mtime, ctime) stood in for the pass.
+    /// A verification stamp for exactly this file in exactly this state (device, inode, size, mtime, ctime) stood in
+    /// for the pass.
     Stamp,
     /// The parent process copied this unlinked memfd from a stamped file and said so (`--kar-attested-by-stamp`).
     AttestedMemfd,
-    /// A sparse memfd (`verify_sparse`): the bytes of its extents matched the pinned digest of the extents; the rest is a hole.
+    /// A sparse memfd (`verify_sparse`): the bytes of its extents matched the pinned digest of the extents; the rest is
+    /// a hole.
     SparseExtents,
 }
 
@@ -174,7 +176,8 @@ pub struct KarStartupRead {
     pub metadata_bytes: u64,
     /// The partition books (8 bytes each).
     pub book_bytes: u64,
-    /// Bytes hashed by the verification: the whole archive for `FullPass`, the extents for `SparseExtents`, otherwise 0.
+    /// Bytes hashed by the verification: the whole archive for `FullPass`, the extents for `SparseExtents`, otherwise
+    /// 0.
     pub hashed_bytes: u64,
 }
 
@@ -190,12 +193,16 @@ pub struct VerifiedKarPleArtifact {
     /// Verified against a pinned digest of `serve_extents` instead of the whole archive (a sparse memfd).
     sparse: bool,
     startup: KarStartupRead,
-    /// The state of an ordinary archive file when it was verified (`None` for a sealed memfd, which cannot change, and where the
-    /// platform has no such fields). Every row read compares the open file with it: a write, `touch`, `chmod` or rename of the
-    /// file after verification refuses the read instead of serving bytes nobody checked. See `identity_recheck_enabled`.
+    /// The state of an ordinary archive file when it was verified (`None` for a sealed memfd, which cannot change, and
+    /// where the
+    /// platform has no such fields). Every row read compares the open file with it: a write, `touch`, `chmod` or rename
+    /// of the
+    /// file after verification refuses the read instead of serving bytes nobody checked. See
+    /// `identity_recheck_enabled`.
     identity: Option<crate::verify_stamp::FileIdentity>,
 }
-/// Handles a row read spreads its threads over. On Windows each has a file object of its own (a synchronous handle serializes the
+/// Handles a row read spreads its threads over. On Windows each has a file object of its own (a synchronous handle
+/// serializes the
 /// requests made through it, whatever the number of threads: 100,000 random reads of a cold chunk took 10 s that way).
 const ROW_HANDLES: usize = 16;
 /// Rows of the PLE table read through an owned handle of the archive (`VerifiedKarPleArtifact::row_reader`): the same
@@ -206,10 +213,13 @@ pub struct KarPleRowReader {
     archive_bytes: u64,
     identity: Option<crate::verify_stamp::FileIdentity>,
 }
-/// A row read (three positional reads) that a warm file serves in this many nanoseconds or less takes the single-thread path.
-/// Memory-served reads of 10-20 bytes take about 1 us each; a read that waits for a device takes tens of microseconds or more.
+/// A row read (three positional reads) that a warm file serves in this many nanoseconds or less takes the single-thread
+/// path.
+/// Memory-served reads of 10-20 bytes take about 1 us each; a read that waits for a device takes tens of microseconds
+/// or more.
 const WARM_ROW_NS: u128 = 20_000;
-/// After a cold verdict the next calls read in parallel without probing (a cold file would pay the probe's latency each time).
+/// After a cold verdict the next calls read in parallel without probing (a cold file would pay the probe's latency each
+/// time).
 const COLD_SKIP_CALLS: u32 = 256;
 static COLD_SKIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -293,7 +303,8 @@ mod row_read_tests {
             // the reference: one thread, no probe
             let mut reference = vec![KarPleRowPacket { payload: [0; 50], partition: 0 }; 16];
             read_rows_chunk(&file, &parts, &rows, &mut reference).unwrap();
-            // the file is in the page cache: the probe takes the single-thread path (or, on a loaded machine, falls back to threads;
+            // the file is in the page cache: the probe takes the single-thread path (or, on a loaded machine, falls
+            // back to threads;
             // the packets are the same either way)
             COLD_SKIP.store(0, Ordering::Relaxed);
             let probed = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, true).unwrap();

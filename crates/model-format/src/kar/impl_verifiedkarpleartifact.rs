@@ -10,7 +10,8 @@ impl VerifiedKarPleArtifact {
     pub fn verify(source: KarImmutableSource, profile: KarPleProfile) -> Result<Self, KarError> {
         Self::verify_with(source, profile, None)
     }
-    /// `verify` for a sealed memfd that holds only the bytes the serve path reads (holes elsewhere, same file offsets and
+    /// `verify` for a sealed memfd that holds only the bytes the serve path reads (holes elsewhere, same file offsets
+    /// and
     /// length): the full-archive SHA-256 and the payload CRCs cannot be computed, so the pinned `extents_sha256`
     /// ([`digest_extents_with`] over `serve_extents`, measured once from the archive that matched its full pin) stands
     /// in for them, and the directory digest in the header (checked by `inspect`, inside the extents) covers the rest.
@@ -80,9 +81,12 @@ impl VerifiedKarPleArtifact {
         if rows.iter().any(|r| *r >= PLE_ROWS) {
             return Err(KarError::Range("KAR PLE row outside table"));
         }
-        // 16 rows are 48 random reads of a cold file: eight threads on handles of their own, two rows each. A file the page cache
-        // holds answers each read in about a microsecond, and eight thread starts and joins then cost more than the reads
-        // (about 0.1 ms per token of a decode window); `warm_probe` reads the first row on this thread, times it, and reads the
+        // 16 rows are 48 random reads of a cold file: eight threads on handles of their own, two rows each. A file the
+        // page cache
+        // holds answers each read in about a microsecond, and eight thread starts and joins then cost more than the
+        // reads
+        // (about 0.1 ms per token of a decode window); `warm_probe` reads the first row on this thread, times it, and
+        // reads the
         // other fifteen here too when it was served from memory.
         let packets = read_rows_parallel(
             self.row_handles(),

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, fn reject, fn round_up, impl WindowPlan, fn plan_window ....
+//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, fn reject, fn round_up, impl
+//! WindowPlan, fn plan_window ....
 
 #[allow(unused_imports)]
 use super::*;

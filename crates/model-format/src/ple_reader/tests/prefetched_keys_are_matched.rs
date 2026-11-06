@@ -1,12 +1,20 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): prefetched_keys_are_matched_by_row_never_by_position, after_a_failed_read_every_ticket_and_every_later_issue_returns_the_error_and_never_blocks, a_dropped_ticket_and_a_failed_read_together_do_not_wedge_the_reader, a_source_that_panics_is_a_failed_read_not_a_hang.
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! prefetched_keys_are_matched_by_row_never_by_position,
+//! after_a_failed_read_every_ticket_and_every_later_issue_returns_the_error_and_never_blocks,
+//! a_dropped_ticket_and_a_failed_read_together_do_not_wedge_the_reader,
+//! a_source_that_panics_is_a_failed_read_not_a_hang.
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Upstream 41cf05a0 `36381540` (`ngram/ple_reader_test.cpp` `prefetched_keys_are_reused`, issue #2622): `gather_batch` matched
-/// the prefetched tokens by position, so a prefetch of A..F gathered as D,E,F,A,B,C (or A gathered as A,A,A) read rows that were
-/// already in flight a second time. Here a ticket owns its rows and the row cache is keyed by row, so there is no position to
-/// match; this pins that: every output slot holds the bytes of ITS row whatever the order, duplication or overlap of the tickets
+/// Upstream 41cf05a0 `36381540` (`ngram/ple_reader_test.cpp` `prefetched_keys_are_reused`, issue #2622): `gather_batch`
+/// matched
+/// the prefetched tokens by position, so a prefetch of A..F gathered as D,E,F,A,B,C (or A gathered as A,A,A) read rows
+/// that were
+/// already in flight a second time. Here a ticket owns its rows and the row cache is keyed by row, so there is no
+/// position to
+/// match; this pins that: every output slot holds the bytes of ITS row whatever the order, duplication or overlap of
+/// the tickets
 /// in flight, and a row already fetched is not read again.
 #[test]
 fn prefetched_keys_are_matched_by_row_never_by_position() {
@@ -60,7 +68,8 @@ fn prefetched_keys_are_matched_by_row_never_by_position() {
                 let tag = format!("{} (cache {cache_rows}, io {io_threads:?})", case.name);
                 let src = Mem::new(table(100, 2000 * 90, 90));
                 let reader = PleReader::open(src.clone(), c.clone()).unwrap();
-                // everything below is in flight at once; the wanted ticket is issued last, collected first, the others in
+                // everything below is in flight at once; the wanted ticket is issued last, collected first, the others
+                // in
                 // reverse order of issue
                 let tickets: Vec<_> = case.pre.iter().map(|&r| reader.issue(&[r])).collect();
                 let wanted = reader.issue(&case.want);
@@ -158,7 +167,8 @@ fn a_source_that_panics_is_a_failed_read_not_a_hang() {
         let r = Arc::clone(&reader);
         let first = within("collect after a panicking read", move || r.read_rows(&[row_on_page(10)]));
         assert!(first.is_err(), "{threads:?}");
-        // the worker that met the panic is still there (or the reads run inline): later tickets fail promptly, they do not wait
+        // the worker that met the panic is still there (or the reads run inline): later tickets fail promptly, they do
+        // not wait
         let r = Arc::clone(&reader);
         assert!(within("later ticket", move || r.read_rows(&[row_on_page(2)])).is_err(), "{threads:?}");
     }

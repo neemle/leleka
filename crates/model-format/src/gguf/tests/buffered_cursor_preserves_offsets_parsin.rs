@@ -1,4 +1,5 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads.
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads.
 
 #[allow(unused_imports)]
 use super::*;

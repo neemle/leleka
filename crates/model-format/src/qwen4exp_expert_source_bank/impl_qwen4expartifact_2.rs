@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ResidentExpertBankSpan, impl ResidentExpertBank.
+//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ResidentExpertBankSpan, impl
+//! ResidentExpertBank.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn fnv1a64, impl SharedArenaHeader, fn plan_shared_file, fn shared_mapping_note, fn open_shared_arena_file, fn arena_pin_cap_gib ....
+//! Moved out of the parent module by STRA-338: fn fnv1a64, impl SharedArenaHeader, fn plan_shared_file, fn
+//! shared_mapping_note, fn open_shared_arena_file, fn arena_pin_cap_gib ....
 
 #[allow(unused_imports)]
 use super::*;

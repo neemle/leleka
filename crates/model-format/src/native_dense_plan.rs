@@ -1,6 +1,7 @@
 //! Literal host port of the Original `src/core/native_dense.cpp` (`NativeDense::served_names`,
 //! `keep_unquantized_ple_key`, and the whole planning/validation half of `NativeDense::load`): which GGUF tensors are
-//! served natively, split-shard consistency, payload span validation, bytes per matrix and the shared Q8_1 scratch size.
+//! served natively, split-shard consistency, payload span validation, bytes per matrix and the shared Q8_1 scratch
+//! size.
 //! The device upload (`cudaMalloc` + `cudaMemcpy` + attaching `native_data`/`native_type`/`native_q8_1`) is the
 //! runtime's; this module produces the exact list it must perform and refuses with the Original's messages.
 //!
@@ -92,7 +93,8 @@ pub fn eligible(row: &TensorRow, include_ple_key: bool) -> bool {
     if !name.starts_with("blk.") {
         return false;
     }
-    // Match the native PLE kernel: Q2_0, IQ3_XXS, IQ4_XS and Q8_0 (UD-Q4_K_XL). Other keys retain the packed BF16 fallback.
+    // Match the native PLE kernel: Q2_0, IQ3_XXS, IQ4_XS and Q8_0 (UD-Q4_K_XL). Other keys retain the packed BF16
+    // fallback.
     if name == "blk.1.ple_key.weight" {
         return include_ple_key && matches!(row.kind, 42 | 18 | 23 | 8);
     }

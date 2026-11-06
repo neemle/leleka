@@ -33,10 +33,13 @@ pub const PLE_ROW_PLANE_BYTES: u64 = 20;
 /// Planes the serve path reads (level 2).
 pub const PLE_PLANES: u64 = 2;
 
-/// SHA-256 of the extents of the pinned archive (see [`digest_extents_with`]): 2 extents, 16,000,348,672 bytes, measured on the
-/// real archive file on the 5090 server (2026-11-02, `kar_census ARCHIVE --hash-extents`, 161.9 s at <= 300 MiB/s) -- the file
+/// SHA-256 of the extents of the pinned archive (see [`digest_extents_with`]): 2 extents, 16,000,348,672 bytes,
+/// measured on the
+/// real archive file on the 5090 server (2026-11-02, `kar_census ARCHIVE --hash-extents`, 161.9 s at <= 300 MiB/s) --
+/// the file
 /// that every holder job copies and whose full SHA-256 the engine checks on each of those copies. Hex:
-/// 7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143. While it is all zero a sparse copy is refused unless the
+/// 7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143. While it is all zero a sparse copy is refused
+/// unless the
 /// operator supplies the digest explicitly.
 pub const PLE_EXTENTS_SHA256: [u8; 32] = [
     117, 104, 177, 33, 20, 25, 167, 193, 10, 155, 57, 168, 98, 48, 247, 91, 127, 169, 192, 40, 57, 227, 108, 155, 95,

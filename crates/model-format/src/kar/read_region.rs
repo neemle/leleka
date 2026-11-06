@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_region, fn u16_at, fn u32_at, fn u64_at, fn crc32, fn crc32_step ....
+//! Moved out of the parent module by STRA-338: fn read_region, fn u16_at, fn u32_at, fn u64_at, fn crc32, fn crc32_step
+//! ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ProvisionalExpertSource, impl IncrementalCapture.
+//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ProvisionalExpertSource, impl
+//! IncrementalCapture.
 
 #[allow(unused_imports)]
 use super::*;
@@ -204,7 +205,8 @@ impl IncrementalCapture {
     }
 }
 
-/// The part of a chunk that falls inside one cell: where it goes in the cell, how long it is, where it starts in the chunk.
+/// The part of a chunk that falls inside one cell: where it goes in the cell, how long it is, where it starts in the
+/// chunk.
 struct ChunkSpan {
     offset: usize,
     count: usize,

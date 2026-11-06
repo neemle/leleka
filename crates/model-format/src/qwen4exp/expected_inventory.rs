@@ -3,7 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// (role, name suffix, dimensions, GGUF kind pinned for it if any) of a tensor of every layer or of one family of layers.
+/// (role, name suffix, dimensions, GGUF kind pinned for it if any) of a tensor of every layer or of one family of
+/// layers.
 type LayerEntry = (LayerRole, &'static str, &'static [u64], Option<u32>);
 
 const GLOBAL_TENSORS: [(GlobalRole, &str, &[u64], Option<u32>); 5] = [

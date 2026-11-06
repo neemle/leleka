@@ -3,7 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// Read `file[start .. start + len]` in blocks on several threads and hand each block to `sink(absolute_offset, bytes)`.
+/// Read `file[start .. start + len]` in blocks on several threads and hand each block to `sink(absolute_offset,
+/// bytes)`.
 /// Blocks arrive in no particular order, from different threads; each covers a distinct range of at most `plan.chunk`
 /// bytes. The first error stops the others and is returned.
 pub fn for_each_chunk<F>(file: &File, start: u64, len: u64, plan: Plan, sink: F) -> io::Result<Report>
@@ -17,7 +18,8 @@ where
     if len == 0 {
         return Ok(Report { strategy, bytes: 0, elapsed: began.elapsed() });
     }
-    // The block that reaches the file's last bytes may be shorter than its aligned length: `read_full` stops at the end.
+    // The block that reaches the file's last bytes may be shorter than its aligned length: `read_full` stops at the
+    // end.
     let threads = plan.threads.clamp(1, len.div_ceil(chunk) as usize);
     let mut buffers = aligned_buffers(threads, chunk as usize + 2 * ALIGN)?;
     let mut shared = Shared::new(file, (strategy, direct), (start, len, file_len, chunk), plan.ahead, &sink);

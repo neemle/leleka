@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl VerifiedGgufFile, impl VerifiedGgufFile, impl ResidentTensor, impl VerifiedGgufFile.
+//! Moved out of the parent module by STRA-338: impl VerifiedGgufFile, impl VerifiedGgufFile, impl ResidentTensor, impl
+//! VerifiedGgufFile.
 
 #[allow(unused_imports)]
 use super::*;

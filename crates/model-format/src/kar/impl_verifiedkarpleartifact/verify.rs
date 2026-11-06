@@ -34,7 +34,10 @@ impl Admission {
         let stamps = crate::verify_stamp::global();
         // An unlinked sealed memfd: only if the parent attested the copy (see `set_attested_archive`).
         let attested_memfd = identity.is_none() && crate::verify_stamp::attested_archive() && is_unlinked(&reader.file);
-        let stamped = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("kar", &profile.spec.archive_sha256, id));
+        let stamped = match (stamps, identity.as_ref()) {
+            (Some(s), Some(id)) => s.trusts("kar", &profile.spec.archive_sha256, id),
+            _ => false,
+        };
         Self { identity, stamps, attested_memfd, stamped }
     }
 

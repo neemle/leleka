@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): admits_flash_metadata_and_rejects_incompatible_profiles, inspects_header_and_rejects_truncated_payload, indexes_exact_mixed_tensor_spans_and_rejects_bad_layouts, owned_handle_verifies_artifact_and_streams_exact_tensor_bytes_with_bounded_chunks ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! admits_flash_metadata_and_rejects_incompatible_profiles, inspects_header_and_rejects_truncated_payload,
+//! indexes_exact_mixed_tensor_spans_and_rejects_bad_layouts,
+//! owned_handle_verifies_artifact_and_streams_exact_tensor_bytes_with_bounded_chunks ....
 
 #[allow(unused_imports)]
 use super::*;
