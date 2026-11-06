@@ -8,10 +8,7 @@ impl std::fmt::Display for CvecError {
         match self {
             Self::Gguf(m) => write!(f, "{m}"),
             Self::NotAControlVector(p) => {
-                write!(
-                    f,
-                    "{p}: not a control vector GGUF (general.architecture is not 'controlvector')"
-                )
+                write!(f, "{p}: not a control vector GGUF (general.architecture is not 'controlvector')")
             }
             Self::BadTensor { file, tensor, n_embd } => write!(f, "{file}: {tensor} must be {n_embd} f32"),
             Self::NoDirections(p) => write!(f, "{p}: no direction.<layer> tensors"),
@@ -199,28 +196,14 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<GgufFile, CvecError> {
     for info in infos {
         let data = tensor_range(&info, data_start, bytes.len() as u64)?;
         let (name, shape, ggml_type, _) = info;
-        tensors.push(GgufTensor {
-            name,
-            shape,
-            ggml_type,
-            data,
-        });
+        tensors.push(GgufTensor { name, shape, ggml_type, data });
     }
-    Ok(GgufFile {
-        architecture,
-        model_hint,
-        tensors,
-    })
+    Ok(GgufFile { architecture, model_hint, tensors })
 }
 
 impl Default for CvecOptions {
     fn default() -> Self {
-        Self {
-            first: -1,
-            last: -1,
-            mode: CvecMode::Add,
-            single: -1,
-        }
+        Self { first: -1, last: -1, mode: CvecMode::Add, single: -1 }
     }
 }
 

@@ -28,12 +28,7 @@ impl StreamMap {
     /// `kv_stream_counters` (the u64 counters sit at ctl[4..10]).
     pub fn counters(&self) -> Counters {
         let u = |i: usize| u64::from(self.ctl[i] as u32) | (u64::from(self.ctl[i + 1] as u32) << 32);
-        Counters {
-            misses: u(4),
-            lookups: u(6),
-            calls: u(8),
-            overflow: self.ctl[3] != 0,
-        }
+        Counters { misses: u(4), lookups: u(6), calls: u(8), overflow: self.ctl[3] != 0 }
     }
 
     pub(super) fn add_u64(&mut self, i: usize, v: u64) {
@@ -80,13 +75,7 @@ impl StreamMap {
         self.add_u64(4, placed as u64);
         self.add_u64(6, lookups as u64);
         self.add_u64(8, 1);
-        Ok(ResolveReport {
-            epoch,
-            hand: hand as i32,
-            misses: need,
-            placed,
-            lookups,
-        })
+        Ok(ResolveReport { epoch, hand: hand as i32, misses: need, placed, lookups })
     }
 
     /// 1. hits take this epoch and their reference bit; a missing block is claimed exactly once (-1 -> -2).

@@ -37,17 +37,9 @@ fn add_file(
             continue;
         }
         if t.ggml_type != 0 || t.elements() != n as u64 {
-            return Err(CvecError::BadTensor {
-                file: label.clone(),
-                tensor: t.name.clone(),
-                n_embd,
-            });
+            return Err(CvecError::BadTensor { file: label.clone(), tensor: t.name.clone(), n_embd });
         }
-        add_scaled(
-            &mut data[l as usize * n..(l as usize + 1) * n],
-            &bytes[t.data.clone()],
-            *scale,
-        );
+        add_scaled(&mut data[l as usize * n..(l as usize + 1) * n], &bytes[t.data.clone()], *scale);
         have[l as usize] = true;
         found += 1;
     }
@@ -100,11 +92,7 @@ pub fn load_control_vectors(
         add_file((&mut data, &mut have), file, (n_layers, n_embd))?;
     }
     let first = if o.first <= 0 { 1 } else { o.first };
-    let last = if o.last <= 0 || o.last >= n_layers {
-        n_layers - 1
-    } else {
-        o.last
-    };
+    let last = if o.last <= 0 || o.last >= n_layers { n_layers - 1 } else { o.last };
     let single = if o.mode == CvecMode::Project { o.single } else { -1 };
     if single >= 0 && (single >= n_layers || !have[single as usize]) {
         return Err(CvecError::NoSingleDirection(single));
@@ -133,24 +121,10 @@ pub fn load_control_vectors(
         if o.mode == CvecMode::Project { "project" } else { "add" },
         first,
         last,
-        if single >= 0 {
-            format!(":single{single}")
-        } else {
-            String::new()
-        }
+        if single >= 0 { format!(":single{single}") } else { String::new() }
     );
     let steered_flags = s.iter().map(|v| *v != 0.0).collect();
-    Ok(CvecTables {
-        dir,
-        s,
-        mode: o.mode,
-        first,
-        last,
-        n_embd,
-        hc,
-        steered: steered_flags,
-        summary,
-    })
+    Ok(CvecTables { dir, s, mode: o.mode, first, last, n_embd, hc, steered: steered_flags, summary })
 }
 
 /// The admission of `cvec_upload`.
@@ -210,10 +184,7 @@ fn pending_write<'a>(
     (t, c, hc, n): (usize, usize, usize, usize),
 ) -> (f32, Option<&'a [f32]>) {
     match pending {
-        Some((bo, bo_ld, inj, inj_ld)) => (
-            2.0 * sigmoid(inj[t * inj_ld + c] / hc as f32),
-            Some(&bo[t * bo_ld..][..n]),
-        ),
+        Some((bo, bo_ld, inj, inj_ld)) => (2.0 * sigmoid(inj[t * inj_ld + c] / hc as f32), Some(&bo[t * bo_ld..][..n])),
         None => (0.0, None),
     }
 }
