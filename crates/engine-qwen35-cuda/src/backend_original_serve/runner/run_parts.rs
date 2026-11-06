@@ -238,3 +238,25 @@ pub(super) fn close_context(context: Rc<Context<'_>>) -> Result<Result<(), Backe
         .close()
         .map_err(|_| unavailable("native context cleanup failed")))
 }
+
+/// The report of a stack that opened: the cache line, the prefix summary, the page cache given back and the settings
+/// and context ceiling the telemetry carries.
+pub(super) fn publish_open(
+    stack: &Stack<'_, '_>,
+    shared: &Shared,
+    state: (&OriginalServeOptions, &[PathBuf]),
+    sizes: (u32, i32),
+) {
+    let (options, model_files) = state;
+    let (context_tokens, workers) = sizes;
+    emit_cache_line(stack);
+    publish_prefix_summary(stack, shared);
+    crate::load_clock::lap("serve_stack_open_total");
+    #[cfg(target_os = "linux")]
+    drop_model_page_cache(options, model_files);
+    #[cfg(not(target_os = "linux"))]
+    let _ = model_files;
+    leleka_memory::telemetry::set_settings(crate::serve_tuning::describe(options, context_tokens, workers, None));
+    // operator telemetry: GPU/RAM/CPU once a second, throughput and cache hits recorded per request
+    leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
+}

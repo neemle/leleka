@@ -71,41 +71,19 @@ impl CpuExpertPool<'_> {
         clock: &mut Option<std::time::Instant>,
     ) -> Result<()> {
         let binding = self.binding;
-        let layer = rows.layer as u32;
         let tier = self.direct.as_mut().ok_or(Error::IdentityMismatch)?;
-        if let Some(lookahead) = &tier.lookahead {
-            let resident = &tier.next_resident;
-            lookahead.submit(rows.layer, rows.activation, |e| resident[e]);
-        }
-        tier.next_resident.fill(false);
-        let ids = plan_expert_ids(plan)?;
-        let mut fetch_ms = 0.0f64;
-        let group_started = std::time::Instant::now();
-        let use_pass = tier.prefetch.decide(prefetch_off_file_exists());
-        let mut any_mapped = false;
-        let open_span = super::super::original_serve_profile::span("cpu.open");
-        let opened = tier.open_group(binding, layer, &ids, |pool, opened| {
-            let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
-            let Some(&(_, formats, _)) = opened.first() else { return Ok(()) };
-            any_mapped |= mapped;
-            if mapped && use_pass {
-                fetch_ms = prefetch_group(pool, opened, formats)?;
-            }
-            Ok(())
-        })?;
-        drop(open_span);
-        tier.start_lookahead_once(binding, &opened);
+        let (opened, group) = tier.open_for_group(binding, rows, plan)?;
         let formats = group_formats(&opened)?;
         let experts = borrow_experts(plan, &opened)?;
         window_trace::lap(window_trace::PREPARE, clock);
-        window_trace::add(window_trace::PREPARE, -fetch_ms);
-        window_trace::add(window_trace::FETCH, fetch_ms);
+        window_trace::add(window_trace::PREPARE, -group.fetch_ms);
+        window_trace::add(window_trace::FETCH, group.fetch_ms);
         let sink_span = super::super::original_serve_profile::span("cpu.sink");
         let (written, failure) = compute_into_sink(&mut tier.pool, sink, rows, include, (&experts, formats));
         window_trace::lap(window_trace::JOIN, clock);
         drop(sink_span);
-        let record = (any_mapped && failure.is_none() && !plan.is_empty()).then_some(use_pass);
-        tier.finish_group(record, (group_started, plan.len()));
+        let record = (group.any_mapped && failure.is_none() && !plan.is_empty()).then_some(group.use_pass);
+        tier.finish_group(record, (group.started, plan.len()));
         sink_result(written, failure)
     }
 

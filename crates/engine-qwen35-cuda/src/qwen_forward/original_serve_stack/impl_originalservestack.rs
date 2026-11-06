@@ -5,8 +5,8 @@ use super::*;
 
 mod decode_parts;
 use decode_parts::{
-    AssembleInputs, RefillOwners, assemble_decode, decode_pcie_mode, gpu_expert_pool, narrow_window_policy,
-    resolve_assembled, return_owners, settle_deferred_refill, teardown_decode,
+    RefillOwners, assemble_decode, decode_pcie_mode, gpu_expert_pool, narrow_window_policy, resolve_assembled,
+    return_owners, settle_deferred_refill, teardown_decode,
 };
 mod open_parts;
 use open_parts::{

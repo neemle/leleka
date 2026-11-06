@@ -5,7 +5,6 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::original_serve_host::HostOutcome;
-use crate::qwen_forward::session::original_verified::OriginalVerifiedBase;
 use leleka_cuda_driver::{OriginalQsaMappedJournal, OriginalQsaResidentIndex};
 
 type QsaOwners<'ctx> = [Option<(OriginalQsaResidentIndex<'ctx>, OriginalQsaMappedJournal<'ctx>)>; 48];
@@ -25,20 +24,6 @@ pub(super) fn decode_pcie_mode(
             .ok_or(Error::Unsupported(super::super::super::contract::Stage::Session))?,
         _ => 0,
     })
-}
-
-/// What `assemble` reads: the borrowed weights and constants of one decode phase.
-pub(super) struct AssembleInputs<'x, 'a, 'ctx> {
-    pub(super) binding: &'x ModelBinding,
-    pub(super) context: &'ctx Context<'ctx>,
-    pub(super) weights: &'x VerifyWeights<'a, 'ctx>,
-    pub(super) output: &'x OriginalNativeOutput<'ctx>,
-    pub(super) base: &'x OriginalVerifiedBase<'ctx>,
-    pub(super) ple_history: &'a DeviceBuffer<'ctx>,
-    pub(super) rope: &'x RopeConstants,
-    pub(super) blobs: &'x ExpertBlobSizes,
-    pub(super) max_cells: usize,
-    pub(super) pcie_mode: u8,
 }
 
 /// The owners the refill hook (queued after assembly's own uploads) works on.
@@ -94,34 +79,6 @@ pub(super) fn assemble_decode<'a, 'ctx>(
     );
     drop(p);
     Ok(assembled)
-}
-
-impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
-    fn assemble(
-        &self,
-        owners: QsaOwners<'ctx>,
-        max_t: usize,
-        queue_refill: &mut impl FnMut() -> Result<()>,
-    ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
-        let (binding, context, ple_history) = (self.binding, self.context, self.ple_history);
-        let (weights, output, base) = (self.weights, self.output, self.base);
-        let (rope, blobs, max_cells, pcie_mode) = (self.rope, self.blobs, self.max_cells, self.pcie_mode);
-        assemble(
-            binding,
-            weights,
-            context,
-            output,
-            base,
-            owners,
-            ple_history,
-            rope,
-            blobs,
-            max_t,
-            max_cells,
-            pcie_mode,
-            queue_refill,
-        )
-    }
 }
 
 /// One assembly attempt at `max_t`; the owners come back from a failure into `owners_slot` when a narrower window may

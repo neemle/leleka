@@ -20,6 +20,20 @@ pub(in crate::qwen_forward) struct OriginalDraftKvPending {
     last_next: TokenId,
     completed: CompletedDraftKv,
 }
+/// The ten pack matrices of the draft prefill in the Original's acquisition order, with their kind and shape.
+const PREFILL_ROLES: [(MtpRole, (MtpKind, usize, usize)); 10] = [
+    (MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560)),
+    (MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560)),
+    (MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240)),
+    (MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560)),
+    (MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240)),
+    (MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240)),
+    (MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320)),
+    (MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560)),
+    (MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560)),
+    (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
+];
+
 impl OriginalDraftKvPending {
     fn new(
         binding: &ModelBinding,
@@ -104,20 +118,35 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         preview: &PromptDeviceFinal,
         last_next: TokenId,
     ) -> Result<Rc<OriginalPromptPhase>> {
-        self.sources.validate(binding, dense)?;
-        txn.validate_final(preview)?;
-        preview.validate_conditioning(last_next)?;
-        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
-        if self.sources.role != GrRole::Final
-            || self.sources.rows.len() != txn.len()
-            || !phase.same(&txn.phase())
-            || !self.device.context_matches(self.sources.context)
-            || !std::ptr::eq(txn.context()?, self.sources.context)
-        {
+        let phase = self.sources_phase(binding, dense, txn, preview, last_next)?;
+        if !self.final_sources_agree(txn, &phase)? {
             return Err(Error::IdentityMismatch);
         }
         check_vocabulary(last_next)?;
         Ok(phase)
+    }
+
+    /// The sources, the pending prompt and the preview validate, and the sources name one Original phase.
+    fn sources_phase(
+        &self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, '_>,
+        preview: &PromptDeviceFinal,
+        last_next: TokenId,
+    ) -> Result<Rc<OriginalPromptPhase>> {
+        self.sources.validate(binding, dense)?;
+        txn.validate_final(preview)?;
+        preview.validate_conditioning(last_next)?;
+        self.sources.original_phase()?.ok_or(Error::IdentityMismatch)
+    }
+
+    fn final_sources_agree(&self, txn: &OriginalPromptTxn<'_, '_>, phase: &OriginalPromptPhase) -> Result<bool> {
+        Ok(self.sources.role == GrRole::Final
+            && self.sources.rows.len() == txn.len()
+            && phase.same(&txn.phase())
+            && self.device.context_matches(self.sources.context)
+            && std::ptr::eq(txn.context()?, self.sources.context))
     }
 
     /// The next-IDs the draft rows condition on: the prompt's own inputs shifted by one, then `last_next`.
@@ -170,6 +199,32 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     }
 }
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
+    /// The ten MTP pack matrices of the draft prefill, each checked against the pack's kind and shape.
+    fn prefill_weights<'m>(
+        &self,
+        binding: &ModelBinding,
+        mtp: &'m MoeWeightCache<'ctx>,
+    ) -> Result<OriginalMtpPrefillWeights<'m, 'ctx>> {
+        let context = self.sources.context;
+        // Exact Original acquisition order, authentic pack descriptor checks.
+        let matrix = |role, expected| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
+            let (kind, rows, columns, buffer) = mtp.mtp_matrix(binding, context, role)?;
+            if (kind, rows, columns) != expected {
+                return Err(Error::InvalidDimension);
+            }
+            Ok(buffer)
+        };
+        let found = PREFILL_ROLES.iter().map(|&(role, shape)| matrix(role, shape)).collect::<Result<Vec<_>>>()?;
+        let [embedding_norm, embedding_fc, hidden_norm, hidden_fc, gr_norm, gr_down, gr_up, key, value, key_norm] =
+            found.try_into().map_err(|_| Error::IdentityMismatch)?;
+        #[rustfmt::skip]
+        let weights = OriginalMtpPrefillWeights {
+            embedding_norm, embedding_fc, hidden_norm, hidden_fc, gr_norm, gr_down, gr_up, key, value, key_norm,
+        };
+        Ok(weights)
+    }
+}
+impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// Called after the genuine all-row conditioning phase while its physical R
     /// loan survives. `last_next` must match that phase's known next prompt ID.
     /// Original Prefill neither invokes the output head nor samples this ID.
@@ -193,44 +248,13 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     ) -> Result<OriginalPromptDraftOutcome> {
         let phase = self.check_final_sources(binding, dense, txn, preview, last_next)?;
         let next = self.shifted_next_ids(txn, last_next)?;
-        let context = self.sources.context;
-        // Exact Original acquisition order, authentic pack descriptor checks.
-        let matrix = |role, expected| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
-            let (kind, rows, columns, buffer) = mtp.mtp_matrix(binding, context, role)?;
-            if (kind, rows, columns) != expected {
-                return Err(Error::InvalidDimension);
-            }
-            Ok(buffer)
-        };
-        let weights = OriginalMtpPrefillWeights {
-            embedding_norm: matrix(MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560))?,
-            embedding_fc: matrix(MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560))?,
-            hidden_norm: matrix(MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240))?,
-            hidden_fc: matrix(MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560))?,
-            gr_norm: matrix(MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240))?,
-            gr_down: matrix(MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240))?,
-            gr_up: matrix(MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320))?,
-            key: matrix(MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560))?,
-            value: matrix(MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560))?,
-            key_norm: matrix(MtpRole::KeyNorm, (MtpKind::F32, 1, 256))?,
-        };
+        let weights = self.prefill_weights(binding, mtp)?;
+        let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
         // Input/draft host policy and all ten immutable device loans are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let result = producer
-            .record(
-                &mut self.device,
-                workspace,
-                ring,
-                prior,
-                &next,
-                usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?,
-                first_needed,
-                weights,
-                embedding,
-                policy,
-                cancelled,
-            )
-            .map_err(micro_driver_error)?;
+        #[rustfmt::skip]
+        let result = producer.record(&mut self.device, workspace, ring, prior, &next, start, first_needed, weights,
+            embedding, policy, cancelled).map_err(micro_driver_error)?;
         self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
     }
 }
