@@ -54,10 +54,7 @@ impl GptOssEngine {
             self.slots.truncate(self.max_slots);
             self.active = self.active.min(self.slots.len() - 1);
         }
-        let per_slot = self.context as u64
-            * self.model.config.kv_width() as u64
-            * 4
-            * self.model.config.blocks as u64;
+        let per_slot = self.context as u64 * self.model.config.kv_width() as u64 * 4 * self.model.config.blocks as u64;
         eprintln!(
             "leleka-cpu-worker: {} cache slot(s) of {} tokens, {} MiB each once filled",
             self.max_slots,
@@ -87,6 +84,24 @@ impl GptOssEngine {
             .collect();
         let choice = slots::choose(&views, self.max_slots, prompt);
         drop(views);
+        let target = self.apply_choice(choice);
+        self.clock += 1;
+        self.slots[target].last_used = self.clock;
+        self.active = target;
+        if self.log_slots {
+            eprintln!(
+                "leleka-cpu-worker: prompt of {} tokens: {choice:?}; slots hold {:?}",
+                prompt.len(),
+                self.slots
+                    .iter()
+                    .map(|slot| slot.state.cached_tokens().len())
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    /// Create the slot a choice names if it is new and copy the shared prefix when asked; returns the slot to run in.
+    fn apply_choice(&mut self, choice: Choice) -> usize {
         let (config, context) = (&self.model.config, self.context);
         let ensure = |slots: &mut Vec<Slot>, index: usize| {
             if index == slots.len() {
@@ -96,7 +111,7 @@ impl GptOssEngine {
                 });
             }
         };
-        let target = match choice {
+        match choice {
             Choice::Continue { slot } => slot,
             Choice::Fresh { slot } => {
                 ensure(&mut self.slots, slot);
@@ -114,19 +129,6 @@ impl GptOssEngine {
                 target.state.copy_prefix_from(&donor.state, len);
                 into
             }
-        };
-        self.clock += 1;
-        self.slots[target].last_used = self.clock;
-        self.active = target;
-        if self.log_slots {
-            eprintln!(
-                "leleka-cpu-worker: prompt of {} tokens: {choice:?}; slots hold {:?}",
-                prompt.len(),
-                self.slots
-                    .iter()
-                    .map(|slot| slot.state.cached_tokens().len())
-                    .collect::<Vec<_>>()
-            );
         }
     }
 
@@ -136,11 +138,7 @@ impl GptOssEngine {
 
     /// Run long prefills (at least `min_tokens` tokens to compute) on `accelerator`. If it fails, the
     /// request is redone on the CPU and the accelerator is dropped for the rest of the session.
-    pub fn set_accelerator(
-        &mut self,
-        accelerator: Box<dyn PrefillAccelerator + Send>,
-        min_tokens: usize,
-    ) {
+    pub fn set_accelerator(&mut self, accelerator: Box<dyn PrefillAccelerator + Send>, min_tokens: usize) {
         self.accelerator = Some(accelerator);
         self.accelerate_from = min_tokens;
     }
@@ -166,9 +164,36 @@ pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
         .map_err(|e| format!("cannot read the model file: {e}"))?
         .len();
     let file = File::open(options.model).map_err(|e| format!("cannot open the model file: {e}"))?;
-    let gguf = Gguf::read(BufReader::with_capacity(1 << 20, file), size)
-        .map_err(|e| format!("invalid GGUF: {e}"))?;
+    let gguf = Gguf::read(BufReader::with_capacity(1 << 20, file), size).map_err(|e| format!("invalid GGUF: {e}"))?;
     let tokenizer = GgufBpe::from_gguf(&gguf).map_err(|e| e.to_string())?;
+    let stop_tokens = stop_tokens_of(&tokenizer)?;
+    let mapping = Mapping::open(options.model).map_err(|e| format!("cannot map the model: {e}"))?;
+    if options.warm {
+        let started = Instant::now();
+        let checksum = mapping.touch_pages();
+        eprintln!(
+            "leleka-cpu-worker: read {} bytes of the model in {:.1} s (checksum {checksum})",
+            mapping.len(),
+            started.elapsed().as_secs_f64()
+        );
+    }
+    let dispatch = Dispatch::from_env().map_err(|e| format!("kernel level: {e}"))?;
+    let model = Model::load(Arc::new(mapping), &gguf, dispatch, options.threads).map_err(|e| e.to_string())?;
+    let context = options.context.min(model.config.context_length);
+    let state = State::new(&model.config, context);
+    eprintln!(
+        "leleka-cpu-worker: gpt-oss loaded; kernels {}, {} threads, context {context}, stop tokens {stop_tokens:?}",
+        dispatch.isa(),
+        model.threads()
+    );
+    Ok(Loaded {
+        engine: GptOssEngine::with_one_slot(model, state, context),
+        stop_tokens,
+    })
+}
+
+/// The end-of-generation markers of the Harmony format that the vocabulary has, then its end-of-sequence token.
+fn stop_tokens_of(tokenizer: &GgufBpe) -> Result<Vec<u32>, String> {
     let mut stop_tokens = Vec::new();
     for marker in ["<|return|>", "<|call|>", "<|endoftext|>"] {
         if let Some(id) = tokenizer.token_id(marker) {
@@ -183,33 +208,15 @@ pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
     if stop_tokens.is_empty() {
         return Err("the vocabulary has no end-of-generation token".into());
     }
-    let mapping = Mapping::open(options.model).map_err(|e| format!("cannot map the model: {e}"))?;
-    if options.warm {
-        let started = Instant::now();
-        let checksum = mapping.touch_pages();
-        eprintln!(
-            "leleka-cpu-worker: read {} bytes of the model in {:.1} s (checksum {checksum})",
-            mapping.len(),
-            started.elapsed().as_secs_f64()
-        );
-    }
-    let dispatch = Dispatch::from_env().map_err(|e| format!("kernel level: {e}"))?;
-    let model = Model::load(Arc::new(mapping), &gguf, dispatch, options.threads)
-        .map_err(|e| e.to_string())?;
-    let context = options.context.min(model.config.context_length);
-    let state = State::new(&model.config, context);
-    eprintln!(
-        "leleka-cpu-worker: gpt-oss loaded; kernels {}, {} threads, context {context}, stop tokens {stop_tokens:?}",
-        dispatch.isa(),
-        model.threads()
-    );
-    Ok(Loaded {
-        engine: GptOssEngine {
+    Ok(stop_tokens)
+}
+
+impl GptOssEngine {
+    /// An engine with one cache slot holding `state`, no accelerator and no speculation.
+    fn with_one_slot(model: Model, state: State, context: usize) -> Self {
+        Self {
             model,
-            slots: vec![Slot {
-                state,
-                last_used: 0,
-            }],
+            slots: vec![Slot { state, last_used: 0 }],
             max_slots: 1,
             active: 0,
             clock: 0,
@@ -218,9 +225,8 @@ pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
             accelerator: None,
             accelerate_from: usize::MAX,
             speculate: false,
-        },
-        stop_tokens,
-    })
+        }
+    }
 }
 
 impl Decoder for GptOssEngine {

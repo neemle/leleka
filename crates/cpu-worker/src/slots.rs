@@ -34,11 +34,7 @@ pub enum Choice {
     Fresh { slot: usize },
     /// Copy the first `len` tokens of slot `from` into slot `into` (replacing its content; an index equal to the
     /// number of slots means a new slot), then run the prompt in `into`. `from` keeps everything.
-    Copy {
-        from: usize,
-        into: usize,
-        len: usize,
-    },
+    Copy { from: usize, into: usize, len: usize },
 }
 
 fn common(a: &[u32], b: &[u32]) -> usize {
@@ -48,14 +44,20 @@ fn common(a: &[u32], b: &[u32]) -> usize {
 /// A slot index and how many prompt tokens it can supply.
 type Match = (usize, usize);
 
-/// Pick the slot for `prompt` among `slots`, of which at most `max_slots` may exist.
-pub fn choose(slots: &[SlotView<'_>], max_slots: usize, prompt: &[u32]) -> Choice {
-    let max_slots = max_slots.max(slots.len()).max(1);
-    let cap = prompt.len().saturating_sub(1);
-    let more_recent =
-        |candidate: usize, best: usize| slots[candidate].last_used > slots[best].last_used;
+/// Whether slot `index` supplying `reusable` tokens beats the current `best`: more tokens, or as many and more
+/// recently used.
+fn beats(slots: &[SlotView<'_>], index: usize, reusable: usize, best: Option<Match>) -> bool {
+    match best {
+        None => true,
+        Some((other, tokens)) => {
+            reusable > tokens || (reusable == tokens && slots[index].last_used > slots[other].last_used)
+        }
+    }
+}
 
-    // (slot, reusable tokens) of the best slot that is wholly a prefix of the prompt, and of the best other one
+/// (slot, reusable tokens) of the best slot that is wholly a prefix of the prompt, and of the best other one.
+fn best_matches(slots: &[SlotView<'_>], prompt: &[u32]) -> (Option<Match>, Option<Match>) {
+    let cap = prompt.len().saturating_sub(1);
     let mut whole: Option<Match> = None;
     let mut partial: Option<Match> = None;
     for (index, slot) in slots.iter().enumerate() {
@@ -69,16 +71,36 @@ pub fn choose(slots: &[SlotView<'_>], max_slots: usize, prompt: &[u32]) -> Choic
         } else {
             &mut partial
         };
-        let better = match *best {
-            None => true,
-            Some((other, tokens)) => {
-                reusable > tokens || (reusable == tokens && more_recent(index, other))
-            }
-        };
-        if better {
+        if beats(slots, index, reusable, *best) {
             *best = Some((index, reusable));
         }
     }
+    (whole, partial)
+}
+
+/// A slot to overwrite and how many tokens that loses: a new one, an empty one, else the least recently used
+/// (never `keep`).
+fn victim(slots: &[SlotView<'_>], max_slots: usize, keep: Option<usize>) -> Option<(usize, usize)> {
+    if slots.len() < max_slots {
+        return Some((slots.len(), 0));
+    }
+    let candidates = slots.iter().enumerate().filter(|(index, _)| Some(*index) != keep);
+    let empty = candidates
+        .clone()
+        .find(|(_, slot)| slot.tokens.is_empty())
+        .map(|(index, _)| index);
+    let chosen = empty.or_else(|| {
+        candidates
+            .min_by_key(|(index, slot)| (slot.last_used, *index))
+            .map(|(index, _)| index)
+    })?;
+    Some((chosen, slots[chosen].tokens.len()))
+}
+
+/// Pick the slot for `prompt` among `slots`, of which at most `max_slots` may exist.
+pub fn choose(slots: &[SlotView<'_>], max_slots: usize, prompt: &[u32]) -> Choice {
+    let max_slots = max_slots.max(slots.len()).max(1);
+    let (whole, partial) = best_matches(slots, prompt);
 
     if let Some((slot, reusable)) = whole
         && partial.is_none_or(|(_, other)| reusable >= other)
@@ -86,30 +108,9 @@ pub fn choose(slots: &[SlotView<'_>], max_slots: usize, prompt: &[u32]) -> Choic
         return Choice::Continue { slot };
     }
 
-    // a slot to overwrite: a new one, an empty one, else the least recently used (never `keep`)
-    let victim = |keep: Option<usize>| -> Option<(usize, usize)> {
-        if slots.len() < max_slots {
-            return Some((slots.len(), 0));
-        }
-        let candidates = slots
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| Some(*index) != keep);
-        let empty = candidates
-            .clone()
-            .find(|(_, slot)| slot.tokens.is_empty())
-            .map(|(index, _)| index);
-        let chosen = empty.or_else(|| {
-            candidates
-                .min_by_key(|(index, slot)| (slot.last_used, *index))
-                .map(|(index, _)| index)
-        })?;
-        Some((chosen, slots[chosen].tokens.len()))
-    };
-
     if let Some((donor, reusable)) = partial {
         let tail = slots[donor].tokens.len() - reusable;
-        if let Some((into, lost)) = victim(Some(donor))
+        if let Some((into, lost)) = victim(slots, max_slots, Some(donor))
             && lost < tail
         {
             return Choice::Copy {
@@ -120,7 +121,7 @@ pub fn choose(slots: &[SlotView<'_>], max_slots: usize, prompt: &[u32]) -> Choic
         }
         return Choice::Continue { slot: donor };
     }
-    let (slot, _) = victim(None).expect("at least one slot can be used");
+    let (slot, _) = victim(slots, max_slots, None).expect("at least one slot can be used");
     Choice::Fresh { slot }
 }
 
@@ -142,17 +143,11 @@ mod tests {
         // extension: continue
         let mut prompt = held.clone();
         prompt.extend(1000..1010);
-        assert_eq!(
-            choose(&[view(&held, 1)], 1, &prompt),
-            Choice::Continue { slot: 0 }
-        );
+        assert_eq!(choose(&[view(&held, 1)], 1, &prompt), Choice::Continue { slot: 0 });
         // partial overlap: the only slot is used in place whatever it loses
         let mut diverging = range(0, 50);
         diverging.extend(2000..2010);
-        assert_eq!(
-            choose(&[view(&held, 1)], 1, &diverging),
-            Choice::Continue { slot: 0 }
-        );
+        assert_eq!(choose(&[view(&held, 1)], 1, &diverging), Choice::Continue { slot: 0 });
         // no overlap: the same slot, freshly
         assert_eq!(
             choose(&[view(&held, 1)], 1, &range(500, 520)),
@@ -173,40 +168,24 @@ mod tests {
         assert_eq!(choose(&slots, 2, &next_a), Choice::Continue { slot: 0 });
     }
 
+    /// The copy of the 100 shared tokens of slot 0 into slot 1.
+    const COPY_SHARED: Choice = Choice::Copy {
+        from: 0,
+        into: 1,
+        len: 100,
+    };
+
     #[test]
     fn a_new_agent_copies_the_shared_system_prompt_and_leaves_the_donor_intact() {
         let a: Vec<u32> = range(0, 100).into_iter().chain(1000..1400).collect();
         let mut c = range(0, 100);
         c.extend(7000..7050);
         // room for another slot: copy into a new one
-        assert_eq!(
-            choose(&[view(&a, 1)], 4, &c),
-            Choice::Copy {
-                from: 0,
-                into: 1,
-                len: 100
-            }
-        );
+        assert_eq!(choose(&[view(&a, 1)], 4, &c), COPY_SHARED);
         // no room: the least recently used other slot is overwritten, not the donor
         let b = range(20_000, 20_300);
-        let slots = [view(&a, 1), view(&b, 5)];
-        assert_eq!(
-            choose(&slots, 2, &c),
-            Choice::Copy {
-                from: 0,
-                into: 1,
-                len: 100
-            }
-        );
-        let slots = [view(&a, 9), view(&b, 5)];
-        assert_eq!(
-            choose(&slots, 2, &c),
-            Choice::Copy {
-                from: 0,
-                into: 1,
-                len: 100
-            }
-        );
+        assert_eq!(choose(&[view(&a, 1), view(&b, 5)], 2, &c), COPY_SHARED);
+        assert_eq!(choose(&[view(&a, 9), view(&b, 5)], 2, &c), COPY_SHARED);
         // the donor is the older slot: it is still never the victim
         let slots = [view(&a, 1), view(&b, 5)];
         let Choice::Copy { into, .. } = choose(&slots, 2, &c) else {
@@ -286,15 +265,9 @@ mod tests {
     #[test]
     fn an_identical_retry_reuses_all_but_the_last_token_in_place() {
         let held = range(0, 100);
-        assert_eq!(
-            choose(&[view(&held, 1)], 2, &held),
-            Choice::Continue { slot: 0 }
-        );
+        assert_eq!(choose(&[view(&held, 1)], 2, &held), Choice::Continue { slot: 0 });
         // one-token prompts have nothing to reuse
-        assert_eq!(
-            choose(&[view(&held, 1)], 1, &[0]),
-            Choice::Fresh { slot: 0 }
-        );
+        assert_eq!(choose(&[view(&held, 1)], 1, &[0]), Choice::Fresh { slot: 0 });
     }
 
     #[test]
@@ -302,10 +275,7 @@ mod tests {
         let a = range(0, 50);
         let b = range(100, 150);
         let prompt = range(900, 950);
-        assert_eq!(
-            choose(&[view(&a, 1)], 3, &prompt),
-            Choice::Fresh { slot: 1 }
-        );
+        assert_eq!(choose(&[view(&a, 1)], 3, &prompt), Choice::Fresh { slot: 1 });
         let empty: [u32; 0] = [];
         assert_eq!(
             choose(&[view(&a, 1), view(&empty, 0)], 2, &prompt),
@@ -326,10 +296,7 @@ mod tests {
         // the agent resends a shorter history: continuing loses the tail, a free slot keeps it
         let held = range(0, 500);
         let prompt = range(0, 300);
-        assert_eq!(
-            choose(&[view(&held, 1)], 1, &prompt),
-            Choice::Continue { slot: 0 }
-        );
+        assert_eq!(choose(&[view(&held, 1)], 1, &prompt), Choice::Continue { slot: 0 });
         assert_eq!(
             choose(&[view(&held, 1)], 2, &prompt),
             Choice::Copy {
