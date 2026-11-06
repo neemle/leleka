@@ -131,14 +131,7 @@ pub(super) fn open_with_retry<'ctx>(
     // Same optional fault-injection knob; no execution is done by this source port.
     let mut fake_fails = crate::settings::process().memory.test_cache_fail;
     for attempt in 0usize.. {
-        let opened = if fake_fails > 0 {
-            fake_fails -= 1;
-            Err(leleka_cuda_driver::Error::BudgetExceeded)
-        } else if plan.sizes.is_empty() {
-            context.original_expert_cache_uniform(plan.slots, 48, 512, retry.max_blob)
-        } else {
-            context.original_expert_cache_sized(&plan.sizes, 48, 512)
-        };
+        let opened = try_open(context, (retry.max_blob, &plan), &mut fake_fails);
         let cache = match opened {
             Ok(cache) => cache,
             Err(primary) if retry.auto && failed < 8 && plan.shrink_to(plan.bytes()? / 4 * 3)? => {
@@ -158,6 +151,23 @@ pub(super) fn open_with_retry<'ctx>(
         }
     }
     unreachable!()
+}
+
+/// One attempt at the physical cache of the plan (or the injected refusal).
+fn try_open<'ctx>(
+    context: &'ctx Context<'ctx>,
+    shape: (usize, &Plan),
+    fake_fails: &mut i32,
+) -> leleka_cuda_driver::Result<OriginalExpertCache<'ctx>> {
+    let (max_blob, plan) = shape;
+    if *fake_fails > 0 {
+        *fake_fails -= 1;
+        Err(leleka_cuda_driver::Error::BudgetExceeded)
+    } else if plan.sizes.is_empty() {
+        context.original_expert_cache_uniform(plan.slots, 48, 512, max_blob)
+    } else {
+        context.original_expert_cache_sized(&plan.sizes, 48, 512)
+    }
 }
 
 fn keep<'ctx>(mut cache: OriginalExpertCache<'ctx>, retry: &Retry) -> OriginalExpertCache<'ctx> {
