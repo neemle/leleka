@@ -263,6 +263,17 @@ impl Planner {
         if !matrix_compatible(tensor, &reference) {
             return fail(format!("native dense: incompatible matrix {}", tensor.name));
         }
+        self.push_matrix(shard_index, shard, tensor, &reference)
+    }
+
+    /// Adds the compatible matrix to the plan, with its native byte count.
+    fn push_matrix(
+        &mut self,
+        shard_index: usize,
+        shard: &ShardInfo,
+        tensor: &TensorRow,
+        reference: &Canonical,
+    ) -> Result<(), String> {
         let bytes = native_mmvq_weight_bytes(tensor.kind, reference.ne0, reference.ne1)
             .map_err(|e| format!("native dense: {e}"))?;
         self.max_in = self.max_in.max(reference.ne0);

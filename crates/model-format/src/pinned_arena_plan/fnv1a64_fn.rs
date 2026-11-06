@@ -101,12 +101,7 @@ pub fn open_shared_arena_file(
 ) -> Result<(std::fs::File, SharedFileAction), String> {
     use std::os::unix::fs::FileExt;
     let shown = path.display().to_string();
-    if pack_hash == 0 {
-        return Err("shared arena requires a nonzero pack hash".into());
-    }
-    if bytes > u64::MAX - SHARED_ARENA_HEADER_BYTES {
-        return Err("shared arena size overflows its header".into());
-    }
+    check_arena_request(bytes, pack_hash)?;
     let file = open_arena_file(path, &shown)?;
     let size = file.metadata().map_err(|e| format!("cannot stat shared arena {shown}: {e}"))?.len();
     let mut head = [0u8; SHARED_ARENA_HEADER_STRUCT_BYTES];
@@ -117,6 +112,18 @@ pub fn open_shared_arena_file(
         file.write_all_at(&header.encode(), 0).map_err(|e| format!("cannot write shared arena header {shown}: {e}"))?;
     }
     Ok((file, plan))
+}
+
+/// The pack hash is nonzero and the arena plus its header fits in 64 bits.
+#[cfg(unix)]
+fn check_arena_request(bytes: u64, pack_hash: u64) -> Result<(), String> {
+    if pack_hash == 0 {
+        return Err("shared arena requires a nonzero pack hash".into());
+    }
+    if bytes > u64::MAX - SHARED_ARENA_HEADER_BYTES {
+        return Err("shared arena size overflows its header".into());
+    }
+    Ok(())
 }
 
 #[cfg(unix)]

@@ -11,10 +11,7 @@ where
     F: Fn(u64, &[u8]) -> io::Result<()> + Sync,
 {
     let began = Instant::now();
-    let file_len = file.metadata()?.len();
-    if start.checked_add(len).is_none_or(|end| end > file_len) {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the span is beyond the end of the file"));
-    }
+    let file_len = span_file_len(file, start, len)?;
     let chunk = (plan.chunk.max(ALIGN) / ALIGN * ALIGN) as u64;
     let (strategy, direct) = open_strategy(file, plan.strategy);
     if len == 0 {
@@ -26,12 +23,7 @@ where
     let mut shared = Shared::new(file, (strategy, direct), (start, len, file_len, chunk), plan.ahead, &sink);
     shared.begin(start)?;
     let used = shared.strategy;
-    thread::scope(|scope| {
-        let shared = &shared;
-        for buffer in buffers.iter_mut() {
-            scope.spawn(move || shared.worker(buffer));
-        }
-    });
+    run_readers(&shared, &mut buffers);
     if let Some(error) = shared.failure.into_inner().ok().flatten() {
         return Err(error);
     }
@@ -39,6 +31,24 @@ where
         evict(file, start, len);
     }
     Ok(Report { strategy: used, bytes: len, elapsed: began.elapsed() })
+}
+
+/// The length of the file, once the span `[start, start + len)` is known to lie inside it.
+fn span_file_len(file: &File, start: u64, len: u64) -> io::Result<u64> {
+    let file_len = file.metadata()?.len();
+    if start.checked_add(len).is_none_or(|end| end > file_len) {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the span is beyond the end of the file"));
+    }
+    Ok(file_len)
+}
+
+/// One reader thread per buffer, until the span is read or a read fails.
+fn run_readers<F: Fn(u64, &[u8]) -> io::Result<()> + Sync>(shared: &Shared<'_, F>, buffers: &mut [Aligned]) {
+    thread::scope(|scope| {
+        for buffer in buffers.iter_mut() {
+            scope.spawn(move || shared.worker(buffer));
+        }
+    });
 }
 
 /// The strategy that will run and, for `Direct`, the handle it reads through (`Advise` where `O_DIRECT` is refused).
