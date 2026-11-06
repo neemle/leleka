@@ -48,7 +48,7 @@ pub(super) async fn serve_one_inner(
     // The line is written once the engine has the request (its time is taken now), so a slow log sink cannot delay the start.
     let start_ms = crate::worker::unix_ms();
     let max_new = request.max_output_tokens;
-    let started = Instant::now();
+    let started = command.request.obs.now();
     let start = {
         let _span = crate::stage_trace::span("engine_start");
         let model = loaded.clone();

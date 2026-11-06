@@ -59,6 +59,41 @@ Completions translation) is the crate `leleka-gateway-domain` (layer L2); `strat
 * Fakes for every port are in `ports/fakes/` (`ScriptedEngine`, `MemoryResponseStore`, `ManualClock`, `FakeToolHub`,
   `FakeVisionEncoder`). `control-plane/tests/ports_fakes.rs` drives the real `/v1/responses`, `/mcp` and metrics handlers
   through them, and `queue.rs` has a test of the queue deadline on a `ManualClock`.
-* Not behind the `Clock` yet: the activity stamps of the worker supervisors (`last_activity`), the request log, the
-  metrics counters and the stall watchdog. They run inside the engine-side loops, are per event, and are tracked with the
-  `instant-now` ratchet in `architecture-baseline.json`.
+* The request's own stamps read the `Clock`: `Observe.clock` (the router builds it from `services.clock`) goes into the
+  request record `ReqCtx`, which stamps `admitted`, `engine_start`, `first_token` and the line written at the end with it.
+  The backend worker's `serve_one` and `conclude` and the stdio worker's `combine_done` take the start and end of a
+  request from `ObsHandle::now()` (the clock of the request's record; the system's when the request has none). Those are a few
+  stamps per request and none per streamed token or event.
+* Still direct `Instant::now()`, tracked with the `instant-now` ratchet in `architecture-baseline.json`: the activity
+  stamps of the worker supervisors (`last_activity`), the per-event progress stamps and the cancel and stop-drain deadlines
+  inside the streaming loops, the metrics counters, the MCP hub and server, the model fetch, the memory, prefix and
+  hardware views, the request monitor and the stage trace.
+
+## Composition root
+
+`serve()` in `control-plane/src/serve.rs` is the list of start-up phases in the order they must run (load the config and
+the history, check the host, resolve the embedded engine, provision, bind, build the state, MCP, codec, vision, prompt
+switches, runtime worker, worker or pool, idle unload, serve, stop). Each phase is a function of at most 30 lines in
+`serve/state.rs`, `serve/engine.rs` or `serve/http.rs`; `serve` keeps no logic of its own. The order matters: the image
+encoder starts before the engine (a GPU encoder takes its VRAM first), and the state is handed to the router by value so
+that the engine channel closes when the server stops.
+
+## The offline commands stay in `strata-control` (S10, STRA-352)
+
+The offline KAR/GGUF commands (the `model_*` and `kar_*` groups under `control-plane/src/cli/`, with the code they call:
+the ggml bridge, `kar*`, `native_pack`, `derived_*`, `mtp_*`, `tensor_export`, `gguf_*`) are not moved out of
+`strata-control`. This is the owner default the integration session gave for S10: one crate and one binary,
+`strata-next`, with the offline groups beside the service group (`operations`). The seam for a later move is the dispatch
+in `cli.rs`: each group owns its own `run`, so a second binary or a feature split can take the offline groups without
+touching the gateway. Nothing in the gateway track depends on that move, and it needs a release decision (a second
+binary to package), so it stays open.
+
+## Domain crate
+
+`leleka-gateway-domain` (layer L2) holds the pure protocol: sampling, the reasoning budget, the model-family codec, JSON
+ordering, the Chat Completions translation and, since S21 wider, `responses/` (the `CreateRequest` type and its
+validation, the prompt rendering, the reading of tool calls and reasoning out of the model text, the response object with
+its event stream). `strata-control` keeps `responses::*` as re-exports and wrappers: the HTTP handlers, the history, the
+streaming loops, the process switches (tool-call recovery, prompt date) and the log lines stay there. What is not moved:
+the Harmony prompt (it reads the process-wide prompt date), the Messages (Anthropic) adapter, and `ReasoningStream` with
+the SSE loops.

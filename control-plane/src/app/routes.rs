@@ -7,6 +7,7 @@ pub fn router(state: AppState) -> Router {
     let observe = crate::request_log::Observe {
         model: state.model.name.clone(),
         memory: state.model.memory.clone(),
+        clock: state.services.clock.clone(),
     };
     Router::new()
         .route("/health", get(health))

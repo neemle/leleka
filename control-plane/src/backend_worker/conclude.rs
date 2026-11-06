@@ -11,7 +11,7 @@ pub(super) async fn conclude(
     terminal: api::GenerationTerminal,
     mut state: Conclusion<'_>,
 ) -> Served {
-    let ended = Instant::now();
+    let ended = command.request.obs.now();
     let prompt_ms = state
         .first_delta
         .unwrap_or(ended)

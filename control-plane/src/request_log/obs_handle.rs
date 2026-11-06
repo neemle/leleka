@@ -9,6 +9,11 @@ impl ObsHandle {
         Self(CURRENT.try_with(Arc::clone).ok())
     }
 
+    /// The request's own clock (the one the gateway state holds); the system's when there is no record.
+    pub fn now(&self) -> Instant {
+        self.0.as_ref().map_or_else(Instant::now, |c| c.clock.now())
+    }
+
     pub fn id(&self) -> Option<String> {
         self.0.as_ref().map(|c| c.id())
     }
@@ -59,6 +64,7 @@ pub async fn observe(State(observe): State<Observe>, request: Request, next: Nex
         session_tag(request.headers()),
         observe.model.clone(),
         Some(observe.memory.clone()),
+        observe.clock.clone(),
     ));
     let id = ctx.id();
     let mut response = CURRENT.scope(ctx.clone(), next.run(request)).await;
@@ -74,8 +80,7 @@ pub(super) fn round1(v: f64) -> f64 {
 }
 
 impl Record {
-    pub(super) fn from_state(s: &Live) -> Record {
-        let now = Instant::now();
+    pub(super) fn from_state(s: &Live, now: Instant) -> Record {
         let ms = |from: Instant, to: Instant| {
             u64::try_from(to.saturating_duration_since(from).as_millis()).unwrap_or(u64::MAX)
         };
