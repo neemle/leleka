@@ -6,13 +6,9 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
-};
+
+mod exec;
 
 const SCRIPT: &str = include_str!("remote_install.sh");
 const MAX_BINARY: u64 = 256 * 1024 * 1024;
@@ -112,6 +108,19 @@ fn prepare(config: &Install) -> Result<Prepared, String> {
         .metadata()
         .map_err(|_| "cannot inspect runtime")?
         .len();
+    verify_runtime(&mut binary, size, &config.runtime_sha256)?;
+    binary
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| "cannot rewind runtime")?;
+    let profile = read_profile(&config.worker_profile)?;
+    Ok(Prepared {
+        binary,
+        size,
+        profile,
+    })
+}
+/// Streams the runtime once: bounded, of the expected size and with the pinned SHA-256.
+fn verify_runtime(binary: &mut File, size: u64, pin: &str) -> Result<(), String> {
     let mut digest = Sha256::new();
     let mut buf = [0u8; 65536];
     let mut count = 0;
@@ -126,14 +135,14 @@ fn prepare(config: &Install) -> Result<Prepared, String> {
         }
         digest.update(&buf[..n]);
     }
-    if count != size || to_hex(&digest.finalize()) != config.runtime_sha256 {
+    if count != size || to_hex(&digest.finalize()) != pin {
         return Err("runtime SHA-256 mismatch".into());
     }
-    binary
-        .seek(SeekFrom::Start(0))
-        .map_err(|_| "cannot rewind runtime")?;
+    Ok(())
+}
+fn read_profile(path: &Path) -> Result<Vec<u8>, String> {
     let mut profile = Vec::new();
-    regular(&config.worker_profile, MAX_PROFILE)?
+    regular(path, MAX_PROFILE)?
         .take(MAX_PROFILE + 1)
         .read_to_end(&mut profile)
         .map_err(|_| "cannot read worker profile")?;
@@ -142,11 +151,7 @@ fn prepare(config: &Install) -> Result<Prepared, String> {
     }
     // Paths belong to the target OS: validate semantic/path constraints there.
     serde_json::from_slice::<Profile>(&profile).map_err(|_| "invalid worker profile JSON")?;
-    Ok(Prepared {
-        binary,
-        size,
-        profile,
-    })
+    Ok(profile)
 }
 pub async fn install(config: Install) -> Result<Receipt, String> {
     validate(
@@ -206,112 +211,18 @@ async fn execute(
     prepared: Option<Prepared>,
 ) -> Result<Receipt, String> {
     let (os, arch) = target.platform()?;
-    let release = hex_hash(format!("v1:{os}:{arch}:{binary_hash}:{profile_hash}").as_bytes());
-    let action = if prepared.is_some() {
-        "install"
-    } else {
-        "activate"
+    let release = exec::release(os, arch, binary_hash, profile_hash);
+    let pins = exec::Pins {
+        os,
+        arch,
+        binary_hash,
+        profile_hash,
+        release: &release,
     };
-    let (size, profile_size) = prepared
-        .as_ref()
-        .map(|p| (p.size, p.profile.len()))
-        .unwrap_or_default();
-    let remote_command = format!(
-        "sh -c {} strata-install {action} {} {os} {arch} {binary_hash} {profile_hash} {release} {size} {profile_size}",
-        quote(SCRIPT),
-        target.slot
-    );
-    let mut args = target.ssh.arguments()?;
-    args.truncate(args.len() - 4);
-    for option in [
-        "ControlMaster=no",
-        "ControlPath=none",
-        "ControlPersist=no",
-        "ForwardX11=no",
-        "ServerAliveInterval=10",
-        "ServerAliveCountMax=3",
-    ] {
-        args.extend(["-o".into(), option.into()]);
-    }
-    args.extend(["--".into(), target.ssh.host.clone(), remote_command]);
-    let mut child = Command::new("ssh")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| "cannot start SSH installer")?;
-    let mut stdin = child.stdin.take().ok_or("missing SSH stdin")?;
-    let stdout = child.stdout.take().ok_or("missing SSH stdout")?;
-    let result = tokio::time::timeout(Duration::from_secs(180), async {
-        let upload = async move {
-            if let Some(p) = prepared {
-                let mut file = tokio::fs::File::from_std(p.binary).take(p.size);
-                let copied = tokio::io::copy(&mut file, &mut stdin).await?;
-                if copied != p.size {
-                    return Err(std::io::Error::other("runtime truncated during transfer"));
-                }
-                stdin.write_all(&p.profile).await?;
-            }
-            stdin.shutdown().await
-        };
-        let receive = async move {
-            let mut data = Vec::new();
-            stdout.take(8193).read_to_end(&mut data).await?;
-            if data.len() > 8192 {
-                return Err(std::io::Error::other("installer output too large"));
-            }
-            Ok(data)
-        };
-        tokio::join!(upload, receive, child.wait())
-    })
-    .await;
-    let (bytes, status) = match result {
-        Ok((uploaded, Ok(bytes), Ok(status))) if uploaded.is_ok() || !status.success() => {
-            (bytes, status)
-        }
-        _ => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return Err("SSH installation interrupted; activation outcome unknown, retry with the same pins".into());
-        }
-    };
-    if !status.success() {
-        for code in [
-            "target_os",
-            "target_arch",
-            "directory_symlink",
-            "directory_create",
-            "directory_type",
-            "directory_permissions",
-            "runtime_type",
-            "profile_type",
-            "runtime_digest",
-            "profile_digest",
-            "profile_validation",
-            "slot_locked",
-            "marker_symlink",
-            "marker_type",
-            "stale_marker",
-            "disk_probe",
-            "disk_capacity",
-            "upload_size",
-            "runtime_size",
-            "profile_size",
-            "release_missing",
-        ] {
-            if bytes == format!("error:{code}\n").as_bytes() {
-                return Err(format!("remote installation rejected: {code}"));
-            }
-        }
-    }
-    let outcome = match (status.success(), bytes.as_slice()) {
-        (true, b"ok:installed\n") => "installed",
-        (true, b"ok:reused\n") => "reused",
-        (true, b"ok:activated\n") => "activated",
-        _ => return Err("remote installation failed; inspect target permissions, capacity, platform and worker profile; activation may require reconciliation".into()),
-    };
+    let remote_command = exec::remote_command(target, &pins, prepared.as_ref());
+    let args = exec::ssh_args(target, remote_command)?;
+    let (bytes, status) = exec::run(args, prepared).await?;
+    let outcome = exec::outcome(status.success(), &bytes)?;
     Ok(Receipt {
         schema_version: 1,
         slot: target.slot.clone(),

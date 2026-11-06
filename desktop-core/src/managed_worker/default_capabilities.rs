@@ -9,42 +9,66 @@ pub(super) fn default_capabilities() -> Vec<String> {
 impl Profile {
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != 1
-            || self.id.is_empty()
-            || self.id.len() > 128
-            || !self
-                .id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            || self.capabilities.is_empty()
-            || self.capabilities.len() > 16
-            || !self.capabilities.iter().any(|c| c == "responses")
-            || self.capabilities.iter().any(|c| {
-                ![
-                    "responses",
-                    "tools",
-                    "reasoning",
-                    "structured_output",
-                    "image",
-                    "audio",
-                    "file",
-                ]
-                .contains(&c.as_str())
-            })
-            || self.model.is_empty()
-            || self.model.len() > 256
-            || self.model.chars().any(char::is_control)
-            || !self.executable.is_absolute()
-            || !self.executable.is_file()
-            || self.args.len() > 256
-            || self.args.iter().any(|a| a.len() > 4096 || a.contains('\0'))
-            || self.args.iter().map(String::len).sum::<usize>() > 32768
-            || !self.endpoint.ip().is_loopback()
-            || self.endpoint.port() < 1024
-            || !(100..=3600000).contains(&self.startup_timeout_ms)
+            || !self.identity_ok()
+            || !self.capabilities_ok()
+            || !self.model_ok()
+            || !self.process_ok()
+            || !self.endpoint_ok()
         {
             return Err("invalid managed worker profile".into());
         }
         Ok(())
+    }
+
+    fn identity_ok(&self) -> bool {
+        !self.id.is_empty()
+            && self.id.len() <= 128
+            && self
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    }
+
+    fn capabilities_ok(&self) -> bool {
+        const KNOWN: [&str; 7] = [
+            "responses",
+            "tools",
+            "reasoning",
+            "structured_output",
+            "image",
+            "audio",
+            "file",
+        ];
+        !self.capabilities.is_empty()
+            && self.capabilities.len() <= 16
+            && self.capabilities.iter().any(|c| c == "responses")
+            && self
+                .capabilities
+                .iter()
+                .all(|c| KNOWN.contains(&c.as_str()))
+    }
+
+    fn model_ok(&self) -> bool {
+        !self.model.is_empty()
+            && self.model.len() <= 256
+            && !self.model.chars().any(char::is_control)
+    }
+
+    fn process_ok(&self) -> bool {
+        self.executable.is_absolute()
+            && self.executable.is_file()
+            && self.args.len() <= 256
+            && self
+                .args
+                .iter()
+                .all(|a| a.len() <= 4096 && !a.contains('\0'))
+            && self.args.iter().map(String::len).sum::<usize>() <= 32768
+    }
+
+    fn endpoint_ok(&self) -> bool {
+        self.endpoint.ip().is_loopback()
+            && self.endpoint.port() >= 1024
+            && (100..=3600000).contains(&self.startup_timeout_ms)
     }
     pub fn gateway(&self, token: String) -> Result<Gateway, String> {
         self.validate()?;
@@ -166,38 +190,12 @@ impl Manager {
             .ok_or_else(|| Status::not_found("unknown operation for this epoch"))
     }
     pub fn submit(&self, mut c: WorkerCommand) -> Result<WorkerOperation, Status> {
-        c.operation_id = uuid::Uuid::parse_str(&c.operation_id)
-            .map_err(|_| Status::invalid_argument("operation UUID required"))?
-            .to_string();
-        if !(1..=2).contains(&c.action)
-            || c.drain_timeout_ms > 30000
-            || (c.action == 1 && c.drain_timeout_ms != 0)
-            || c.expected_epoch.len() > 128
-        {
-            return Err(Status::invalid_argument(
-                "invalid worker action or drain timeout",
-            ));
-        }
+        check_command(&mut c)?;
         let mut records = self.0.records.lock().unwrap();
-        if let Some((old, result)) = records.entries.get(&c.operation_id) {
-            return if old.action == c.action && old.drain_timeout_ms == c.drain_timeout_ms {
-                Ok(result.clone())
-            } else {
-                Err(Status::already_exists(
-                    "operation ID has different parameters",
-                ))
-            };
+        if let Some(done) = replay(&records, &c)? {
+            return Ok(done);
         }
-        if records.blocked {
-            return Err(Status::failed_precondition(
-                "journal reconciliation required",
-            ));
-        }
-        if records.entries.len() >= 256 {
-            return Err(Status::resource_exhausted(
-                "operation history full; reconcile before new epoch",
-            ));
-        }
+        check_capacity(&records)?;
         let permit = self
             .0
             .tx
@@ -218,6 +216,49 @@ impl Manager {
         permit.send(c);
         Ok(result)
     }
+}
+/// Normalizes the operation ID and refuses an unknown action or an out-of-range drain timeout.
+fn check_command(c: &mut WorkerCommand) -> Result<(), Status> {
+    c.operation_id = uuid::Uuid::parse_str(&c.operation_id)
+        .map_err(|_| Status::invalid_argument("operation UUID required"))?
+        .to_string();
+    if !(1..=2).contains(&c.action)
+        || c.drain_timeout_ms > 30000
+        || (c.action == 1 && c.drain_timeout_ms != 0)
+        || c.expected_epoch.len() > 128
+    {
+        return Err(Status::invalid_argument(
+            "invalid worker action or drain timeout",
+        ));
+    }
+    Ok(())
+}
+/// The recorded outcome of a repeated operation ID; the same ID with other parameters is refused.
+fn replay(records: &History, c: &WorkerCommand) -> Result<Option<WorkerOperation>, Status> {
+    let Some((old, result)) = records.entries.get(&c.operation_id) else {
+        return Ok(None);
+    };
+    if old.action == c.action && old.drain_timeout_ms == c.drain_timeout_ms {
+        Ok(Some(result.clone()))
+    } else {
+        Err(Status::already_exists(
+            "operation ID has different parameters",
+        ))
+    }
+}
+/// A blocked journal or a full history takes no new operation.
+fn check_capacity(records: &History) -> Result<(), Status> {
+    if records.blocked {
+        return Err(Status::failed_precondition(
+            "journal reconciliation required",
+        ));
+    }
+    if records.entries.len() >= 256 {
+        return Err(Status::resource_exhausted(
+            "operation history full; reconcile before new epoch",
+        ));
+    }
+    Ok(())
 }
 pub(super) fn state(tx: &watch::Sender<WorkerState>, phase: &str, pid: u32, reason: &str) {
     tx.send_modify(|s| {

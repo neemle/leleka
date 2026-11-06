@@ -9,12 +9,12 @@ pub(super) fn operator_resident_owners_execution(
         args,
         RESIDENT_OWNERS_FLAG,
         &[
-        RETAINED_SCRATCH_FLAG,
-        STREAMED_SPILL_FLAG,
-        QUEUED_OWNERS_FLAG,
-        OPTIMIZED_FLAG,
-        INTEGER_WINDOWED_FLAG,
-    ],
+            RETAINED_SCRATCH_FLAG,
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+        ],
         "duplicate_retained_scratch_execution_flag",
         RETAINED_SCRATCH_FLAG,
     )

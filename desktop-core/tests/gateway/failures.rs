@@ -1,35 +1,18 @@
 //! Explicit failures: auth, saturation, interruption, binding and disconnect quarantine.
 
-use crate::harness::{Counting, TOKEN, config, held, request, server, status, wait_started};
+use crate::harness::{
+    Counting, Server, TOKEN, config, gateway_server, held_server, request, server, status,
+    wait_one_queued, wait_started,
+};
 use axum::body::{Body, Bytes};
 use axum::routing::post;
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use serde_json::json;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 use strata_desktop_core::gateway::Gateway;
-use tokio::sync::{Notify, Semaphore};
 
-#[tokio::test]
-async fn auth_capabilities_and_queue_saturation_fail_explicitly() {
-    let c = Arc::new(Counting {
-        started: AtomicUsize::new(0),
-        notify: Notify::new(),
-        release: Semaphore::new(0),
-    });
-    let a = server(
-        Router::new()
-            .route("/v1/responses", post(held))
-            .with_state(c.clone()),
-    )
-    .await;
-    let mut cfg = config(&[&a]);
-    cfg.queue_limit = 1;
-    cfg.queue_timeout_ms = 100;
-    let g = server(Gateway::with_token(cfg, TOKEN.into()).unwrap().router()).await;
-    let client = reqwest::Client::new();
+async fn refuses_missing_token_and_unsupported_input(client: &reqwest::Client, g: &Server) {
     assert_eq!(
         client
             .get(format!("{}/v1/models", g.url))
@@ -41,8 +24,8 @@ async fn auth_capabilities_and_queue_saturation_fail_explicitly() {
     );
     assert_eq!(
         request(
-            &client,
-            &g,
+            client,
+            g,
             json!({"model":"pool","input":[{"type":"input_image","image_url":"x"}]})
         )
         .send()
@@ -51,18 +34,24 @@ async fn auth_capabilities_and_queue_saturation_fail_explicitly() {
         .status(),
         409
     );
+}
+
+#[tokio::test]
+async fn auth_capabilities_and_queue_saturation_fail_explicitly() {
+    let c = Counting::shared();
+    let a = held_server(&c).await;
+    let mut cfg = config(&[&a]);
+    cfg.queue_limit = 1;
+    cfg.queue_timeout_ms = 100;
+    let g = gateway_server(cfg).await;
+    let client = reqwest::Client::new();
+    refuses_missing_token_and_unsupported_input(&client, &g).await;
     let r = request(&client, &g, json!({"model":"d0","input":"hold"}));
     let hold = tokio::spawn(async move { r.send().await.unwrap() });
     wait_started(&c, 1).await;
     let r = request(&client, &g, json!({"model":"d0","input":"wait"}));
     let wait = tokio::spawn(async move { r.send().await.unwrap() });
-    tokio::time::timeout(Duration::from_secs(1), async {
-        while status(&client, &g).await["pool"]["queued"] != 1 {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    wait_one_queued(&client, &g).await;
     assert_eq!(
         request(&client, &g, json!({"model":"d0","input":"overflow"}))
             .send()
@@ -76,9 +65,8 @@ async fn auth_capabilities_and_queue_saturation_fail_explicitly() {
     assert_eq!(hold.await.unwrap().status(), 200);
 }
 
-#[tokio::test]
-async fn interrupted_upstream_is_quarantined_without_stalling_other_nodes() {
-    let a = server(Router::new().route(
+async fn created_only_upstream() -> Server {
+    server(Router::new().route(
         "/v1/responses",
         post(|| async {
             (
@@ -87,18 +75,22 @@ async fn interrupted_upstream_is_quarantined_without_stalling_other_nodes() {
             )
         }),
     ))
-    .await;
-    let b = server(Router::new().route(
+    .await
+}
+
+async fn healthy_upstream() -> Server {
+    server(Router::new().route(
         "/v1/responses",
         post(|| async { Json(json!({"id":"healthy","status":"completed"})) }),
     ))
-    .await;
-    let g = server(
-        Gateway::with_token(config(&[&a, &b]), TOKEN.into())
-            .unwrap()
-            .router(),
-    )
-    .await;
+    .await
+}
+
+#[tokio::test]
+async fn interrupted_upstream_is_quarantined_without_stalling_other_nodes() {
+    let a = created_only_upstream().await;
+    let b = healthy_upstream().await;
+    let g = gateway_server(config(&[&a, &b])).await;
     let client = reqwest::Client::new();
     let r = request(&client, &g, json!({"model":"d0","stream":true,"input":"x"}))
         .send()
@@ -132,9 +124,9 @@ async fn rejects_public_endpoint_bind_and_duplicate_endpoints() {
     assert!(Gateway::with_token(c, TOKEN.into()).is_err());
 }
 
-#[tokio::test]
-async fn client_disconnect_quarantines_worker_until_verified_recovery() {
-    let a = server(Router::new().route(
+/// An upstream that sends one event and then hangs.
+async fn hanging_upstream() -> Server {
+    server(Router::new().route(
         "/v1/responses",
         post(|| async {
             let initial = futures_util::stream::once(async {
@@ -148,13 +140,13 @@ async fn client_disconnect_quarantines_worker_until_verified_recovery() {
             )
         }),
     ))
-    .await;
-    let g = server(
-        Gateway::with_token(config(&[&a]), TOKEN.into())
-            .unwrap()
-            .router(),
-    )
-    .await;
+    .await
+}
+
+#[tokio::test]
+async fn client_disconnect_quarantines_worker_until_verified_recovery() {
+    let a = hanging_upstream().await;
+    let g = gateway_server(config(&[&a])).await;
     let client = reqwest::Client::new();
     let r = request(&client, &g, json!({"model":"d0","stream":true,"input":"x"}))
         .send()

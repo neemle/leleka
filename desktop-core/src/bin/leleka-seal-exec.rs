@@ -16,12 +16,16 @@ fn main() {
 }
 
 #[cfg(target_os = "linux")]
+const HELP: &str = concat!(
+    "leleka-seal-exec --file PATH [--expect-bytes N] -- COMMAND ARG... ",
+    "({FD} in an argument is replaced by the sealed descriptor number)"
+);
+
+#[cfg(target_os = "linux")]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
-        println!(
-            "leleka-seal-exec --file PATH [--expect-bytes N] -- COMMAND ARG... ({{FD}} in an argument is replaced by the sealed descriptor number)"
-        );
+        println!("{HELP}");
         return;
     }
     match linux::run(&args) {
@@ -73,35 +77,51 @@ mod linux {
                     index += 2;
                 }
                 "--expect-bytes" if expect_bytes.is_none() => {
-                    expect_bytes = Some(
-                        args.get(index + 1)
-                            .and_then(|value| value.parse::<u64>().ok())
-                            .filter(|value| *value > 0)
-                            .ok_or("--expect-bytes needs a positive integer")?,
-                    );
+                    expect_bytes = Some(byte_pin(args.get(index + 1))?);
                     index += 2;
                 }
-                "--" => {
-                    let command = args[index + 1..].to_vec();
-                    if command.is_empty() || !command.iter().any(|arg| arg.contains(PLACEHOLDER)) {
-                        return Err(
-                            "the command must be given after -- and use {FD} at least once".into(),
-                        );
-                    }
-                    return Ok(Plan {
-                        file: file.ok_or("--file is required")?,
-                        expect_bytes,
-                        command,
-                    });
-                }
+                "--" => return finish_plan(file, expect_bytes, &args[index + 1..]),
                 other => return Err(format!("unexpected argument {other:?}")),
             }
         }
         Err("missing -- before the command".into())
     }
 
+    /// The operand of `--expect-bytes`: a positive integer.
+    fn byte_pin(operand: Option<&String>) -> Result<u64, String> {
+        operand
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| *value > 0)
+            .ok_or_else(|| "--expect-bytes needs a positive integer".into())
+    }
+
+    /// The plan, once the `--` separator and the command behind it are in.
+    fn finish_plan(
+        file: Option<PathBuf>,
+        expect_bytes: Option<u64>,
+        command: &[String],
+    ) -> Result<Plan, String> {
+        let command = command.to_vec();
+        if command.is_empty() || !command.iter().any(|arg| arg.contains(PLACEHOLDER)) {
+            return Err("the command must be given after -- and use {FD} at least once".into());
+        }
+        Ok(Plan {
+            file: file.ok_or("--file is required")?,
+            expect_bytes,
+            command,
+        })
+    }
+
     /// Copy `source` into a new sealed memfd. `expect_bytes` pins the exact length.
     pub fn sealed_copy(source: &mut File, expect_bytes: Option<u64>) -> Result<File, String> {
+        let length = checked_length(source, expect_bytes)?;
+        let memory = copy_into_memfd(source, length)?;
+        seal(&memory)?;
+        Ok(memory)
+    }
+
+    /// The length of the regular file `source`, which must equal `expect_bytes` when given.
+    fn checked_length(source: &File, expect_bytes: Option<u64>) -> Result<u64, String> {
         let metadata = source
             .metadata()
             .map_err(|e| format!("cannot inspect the file: {e}"))?;
@@ -116,6 +136,11 @@ mod linux {
                 metadata.len()
             ));
         }
+        Ok(metadata.len())
+    }
+
+    /// Copy all of `source` (`length` bytes at the time of the check) into a fresh, still unsealed memfd.
+    fn copy_into_memfd(source: &mut File, length: u64) -> Result<File, String> {
         // No MFD_CLOEXEC: the descriptor must survive the exec. Sealing needs MFD_ALLOW_SEALING.
         let fd = memfd_create("leleka-sealed-archive", MemfdFlags::ALLOW_SEALING)
             .map_err(|e| format!("memfd_create failed: {e}"))?;
@@ -134,17 +159,22 @@ mod linux {
                 .map_err(|e| format!("write to memfd failed: {e}"))?;
             copied += count as u64;
         }
-        if copied != metadata.len() {
+        if copied != length {
             return Err("the file changed while it was being copied".into());
         }
-        fcntl_add_seals(&memory, SEALS).map_err(|e| format!("sealing failed: {e}"))?;
-        if !fcntl_get_seals(&memory)
+        Ok(memory)
+    }
+
+    /// Add every seal and check that the kernel applied all of them.
+    fn seal(memory: &File) -> Result<(), String> {
+        fcntl_add_seals(memory, SEALS).map_err(|e| format!("sealing failed: {e}"))?;
+        if !fcntl_get_seals(memory)
             .map_err(|e| format!("cannot read seals: {e}"))?
             .contains(SEALS)
         {
             return Err("the kernel did not apply every seal".into());
         }
-        Ok(memory)
+        Ok(())
     }
 
     pub fn run(args: &[String]) -> Result<Infallible, String> {

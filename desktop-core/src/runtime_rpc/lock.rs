@@ -75,22 +75,35 @@ pub(super) fn snapshot(state: &State) -> proto::Snapshot {
             capabilities_to_proto(&state.capabilities)
         }),
         active_request_id: state.active.clone().unwrap_or_default(),
-        prefix_cache_json: if state.stopping {
-            String::new()
-        } else {
-            state.prefix_cache_json.clone()
-        },
-        memory_json: if state.stopping {
-            String::new()
-        } else {
-            state.memory_json.clone()
-        },
-        telemetry_json: if state.stopping {
-            String::new()
-        } else {
-            state.telemetry_json.clone()
-        },
+        prefix_cache_json: unless_stopping(state, &state.prefix_cache_json),
+        memory_json: unless_stopping(state, &state.memory_json),
+        telemetry_json: unless_stopping(state, &state.telemetry_json),
     }
+}
+/// A report document of the snapshot: empty once the server is stopping.
+fn unless_stopping(state: &State, document: &str) -> String {
+    if state.stopping {
+        String::new()
+    } else {
+        document.to_owned()
+    }
+}
+/// The loaded model when `handle` names it; any other handle is stale.
+pub(super) fn loaded_with_handle(state: &State, handle: &str) -> Result<api::LoadedModel, Status> {
+    state
+        .loaded
+        .as_ref()
+        .filter(|m| m.handle == handle)
+        .cloned()
+        .ok_or_else(|| refusal(tonic::Code::FailedPrecondition, "stale_model_handle"))
+}
+/// The status proves the command was not accepted by the backend (so its identity may be retried).
+pub(super) fn proves_nonacceptance(status: &Status) -> bool {
+    status
+        .metadata()
+        .get("x-leleka-accepted")
+        .and_then(|v| v.to_str().ok())
+        == Some("false")
 }
 pub(super) fn publish(inner: &Inner, state: &mut State) {
     // Saturation closes future mutations rather than wrapping the cursor.

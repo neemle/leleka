@@ -140,6 +140,43 @@ impl Drop for GenerationResponse {
         }
     }
 }
+/// A frame of the request's stream.
+fn frame_of(
+    id: &str,
+    epoch: &str,
+    sequence: u64,
+    payload: proto::generation_frame::Payload,
+) -> proto::GenerationFrame {
+    proto::GenerationFrame {
+        request_id: id.to_owned(),
+        epoch: epoch.to_owned(),
+        sequence,
+        payload: Some(payload),
+    }
+}
+/// The next backend event and whether the backend really sent it; a closed channel yields a synthesized failure.
+fn next_event(source: &mut api::GenerationStream) -> (api::GenerationEvent, bool) {
+    match source.recv() {
+        Ok(Some(event)) => (event, true),
+        _ => (
+            api::GenerationEvent::Terminal(api::GenerationTerminal::Failed {
+                code: api::ErrorCode::Internal,
+                message: "missing_terminal".into(),
+                retryable: false,
+            }),
+            false,
+        ),
+    }
+}
+/// The terminal that replaces an event whose frame exceeds the frame limit.
+fn frame_limit_failure(id: &str, epoch: &str, sequence: u64) -> proto::GenerationFrame {
+    let failed = api::GenerationEvent::Terminal(api::GenerationTerminal::Failed {
+        code: api::ErrorCode::ResourceExhausted,
+        message: "output_frame_limit".into(),
+        retryable: false,
+    });
+    frame_of(id, epoch, sequence, event_to_proto(failed))
+}
 pub(super) fn pump(
     inner: Arc<Inner>,
     id: String,
@@ -148,62 +185,29 @@ pub(super) fn pump(
     sender: mpsc::Sender<Result<proto::GenerationFrame, Status>>,
 ) {
     let mut sequence = 1;
-    let accepted = proto::GenerationFrame {
-        request_id: id.clone(),
-        epoch: epoch.clone(),
-        sequence,
-        payload: Some(proto::generation_frame::Payload::Accepted(
-            proto::Accepted { accepted: true },
-        )),
-    };
-    if sender.blocking_send(Ok(accepted)).is_err() {
+    let accepted = proto::generation_frame::Payload::Accepted(proto::Accepted { accepted: true });
+    if sender
+        .blocking_send(Ok(frame_of(&id, &epoch, sequence, accepted)))
+        .is_err()
+    {
         cancel_and_drain(&inner, &id, &mut source);
         return;
     }
     loop {
-        let (event, confirmed) = match source.recv() {
-            Ok(Some(event)) => (event, true),
-            _ => (
-                api::GenerationEvent::Terminal(api::GenerationTerminal::Failed {
-                    code: api::ErrorCode::Internal,
-                    message: "missing_terminal".into(),
-                    retryable: false,
-                }),
-                false,
-            ),
-        };
+        let (event, confirmed) = next_event(&mut source);
         sequence += 1;
         let terminal = matches!(event, api::GenerationEvent::Terminal(_));
-        let frame = proto::GenerationFrame {
-            request_id: id.clone(),
-            epoch: epoch.clone(),
-            sequence,
-            payload: Some(event_to_proto(event)),
+        let frame = frame_of(&id, &epoch, sequence, event_to_proto(event));
+        let oversized = frame.encoded_len() > FRAME_LIMIT;
+        let outgoing = if oversized {
+            frame_limit_failure(&id, &epoch, sequence)
+        } else {
+            frame
         };
-        if frame.encoded_len() > FRAME_LIMIT {
-            let failed = proto::GenerationFrame {
-                request_id: id.clone(),
-                epoch: epoch.clone(),
-                sequence,
-                payload: Some(event_to_proto(api::GenerationEvent::Terminal(
-                    api::GenerationTerminal::Failed {
-                        code: api::ErrorCode::ResourceExhausted,
-                        message: "output_frame_limit".into(),
-                        retryable: false,
-                    },
-                ))),
-            };
-            let _ = sender.blocking_send(Ok(failed));
+        let sent = sender.blocking_send(Ok(outgoing)).is_ok();
+        if oversized || !sent || terminal {
             settle(&inner, &id, &mut source, terminal, confirmed);
             return;
-        }
-        if sender.blocking_send(Ok(frame)).is_err() {
-            settle(&inner, &id, &mut source, terminal, confirmed);
-            return;
-        }
-        if terminal {
-            settle(&inner, &id, &mut source, terminal, confirmed);
-            break;
         }
     }
 }

@@ -3,6 +3,69 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Environment variables a managed worker inherits; nothing else is passed on.
+const INHERITED_ENVIRONMENT: [&str; 11] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "WINDIR",
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "CUDA_VISIBLE_DEVICES",
+];
+
+/// Whether the owned child has already exited (`try_wait` failing is `wait_failed`).
+fn exited(child: &mut Child) -> Result<bool, &'static str> {
+    Ok(child.try_wait().map_err(|_| "wait_failed")?.is_some())
+}
+
+fn worker_command(profile: &Profile, gateway: &Gateway) -> Command {
+    let mut command = Command::new(&profile.executable);
+    command.args(&profile.args).env_clear();
+    for key in INHERITED_ENVIRONMENT {
+        if let Some(value) = std::env::var_os(key) {
+            // Even a nonstandard token variable must not leak through the allowlist.
+            if !gateway.matches_credential(&value.to_string_lossy()) {
+                command.env(key, value);
+            }
+        }
+    }
+    command
+        .env("STRATA_WORKER_ENDPOINT", profile.endpoint.to_string())
+        .env("STRATA_WORKER_MODEL", &profile.model);
+    command
+}
+
+/// Polls until the worker is healthy and still alive, it exits, or the startup deadline passes.
+async fn await_ready(
+    profile: &Profile,
+    gateway: &Gateway,
+    tx: &watch::Sender<WorkerState>,
+    child: &mut Option<Child>,
+    client: &reqwest::Client,
+    pid: u32,
+) -> Result<(), &'static str> {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(profile.startup_timeout_ms);
+    while tokio::time::Instant::now() < deadline {
+        if exited(child.as_mut().unwrap())? {
+            *child = None;
+            return Err("worker_exited");
+        }
+        if healthy(client, profile).await && !exited(child.as_mut().unwrap())? {
+            gateway.set_managed_ready(true);
+            state(tx, "ready", pid, "");
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    terminate(child).await?;
+    Err("startup_timeout")
+}
+
 pub(super) async fn start(
     profile: &Profile,
     gateway: &Gateway,
@@ -11,7 +74,7 @@ pub(super) async fn start(
     client: &reqwest::Client,
 ) -> Result<(), &'static str> {
     if let Some(c) = child.as_mut()
-        && c.try_wait().map_err(|_| "wait_failed")?.is_some()
+        && exited(c)?
     {
         *child = None;
     }
@@ -30,32 +93,7 @@ pub(super) async fn start(
     drop(listener);
     gateway.clear_response_owners();
     state(tx, "starting", 0, "");
-    let mut command = Command::new(&profile.executable);
-    command.args(&profile.args).env_clear();
-    for key in [
-        "PATH",
-        "HOME",
-        "USER",
-        "TMPDIR",
-        "TEMP",
-        "TMP",
-        "SystemRoot",
-        "WINDIR",
-        "LD_LIBRARY_PATH",
-        "DYLD_LIBRARY_PATH",
-        "CUDA_VISIBLE_DEVICES",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            // Even a nonstandard token variable must not leak through the allowlist.
-            if !gateway.matches_credential(&value.to_string_lossy()) {
-                command.env(key, value);
-            }
-        }
-    }
-    command
-        .env("STRATA_WORKER_ENDPOINT", profile.endpoint.to_string())
-        .env("STRATA_WORKER_MODEL", &profile.model);
-    let process = command
+    let process = worker_command(profile, gateway)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -65,34 +103,7 @@ pub(super) async fn start(
     let pid = process.id().unwrap_or(0);
     *child = Some(process);
     state(tx, "starting", pid, "");
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(profile.startup_timeout_ms);
-    while tokio::time::Instant::now() < deadline {
-        if child
-            .as_mut()
-            .unwrap()
-            .try_wait()
-            .map_err(|_| "wait_failed")?
-            .is_some()
-        {
-            *child = None;
-            return Err("worker_exited");
-        }
-        if healthy(client, profile).await
-            && child
-                .as_mut()
-                .unwrap()
-                .try_wait()
-                .map_err(|_| "wait_failed")?
-                .is_none()
-        {
-            gateway.set_managed_ready(true);
-            state(tx, "ready", pid, "");
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    terminate(child).await?;
-    Err("startup_timeout")
+    await_ready(profile, gateway, tx, child, client, pid).await
 }
 pub(super) async fn stop(
     gateway: &Gateway,
@@ -153,6 +164,81 @@ impl History {
         Ok(())
     }
 }
+/// The owner task's state: the profile it launches, the child it owns and the records it keeps.
+struct Owner {
+    profile: Profile,
+    gateway: Gateway,
+    tx: watch::Sender<WorkerState>,
+    records: Records,
+    client: reqwest::Client,
+    child: Option<Child>,
+}
+
+impl Owner {
+    /// Runs one start or stop command, recording it before and after.
+    async fn command(&mut self, command: WorkerCommand) {
+        if self
+            .records
+            .lock()
+            .unwrap()
+            .update(&command, "running", "")
+            .is_err()
+        {
+            self.gateway.set_managed_ready(false);
+            return;
+        }
+        let result = if command.action == 1 {
+            let (profile, gateway) = (&self.profile, &self.gateway);
+            start(profile, gateway, &self.tx, &mut self.child, &self.client).await
+        } else {
+            stop(
+                &self.gateway,
+                &self.tx,
+                &mut self.child,
+                command.drain_timeout_ms,
+            )
+            .await
+        };
+        if let Err(reason) = result {
+            self.gateway.set_managed_ready(false);
+            let pid = self.child.as_ref().and_then(Child::id).unwrap_or(0);
+            state(&self.tx, "failed", pid, reason);
+        }
+        let status = if result.is_ok() {
+            "succeeded"
+        } else {
+            "failed"
+        };
+        let reason = result.err().unwrap_or("");
+        if self
+            .records
+            .lock()
+            .unwrap()
+            .update(&command, status, reason)
+            .is_err()
+        {
+            self.gateway.set_managed_ready(false);
+        }
+    }
+
+    /// Notices a child that exited, or could not be polled, between commands.
+    fn tick(&mut self) {
+        let Some(c) = self.child.as_mut() else { return };
+        match c.try_wait() {
+            Ok(Some(_)) => {
+                self.child = None;
+                self.gateway.set_managed_ready(false);
+                state(&self.tx, "failed", 0, "worker_exited");
+            }
+            Err(_) => {
+                self.gateway.set_managed_ready(false);
+                state(&self.tx, "failed", c.id().unwrap_or(0), "wait_failed");
+            }
+            Ok(None) => {}
+        }
+    }
+}
+
 pub(super) async fn run(
     profile: Profile,
     gateway: Gateway,
@@ -166,28 +252,24 @@ pub(super) async fn run(
         .timeout(Duration::from_millis(500))
         .build()
         .expect("HTTP client");
-    let mut child: Option<Child> = None;
+    let mut owner = Owner {
+        profile,
+        gateway,
+        tx,
+        records,
+        client,
+        child: None,
+    };
     let mut tick = tokio::time::interval(Duration::from_millis(200));
     loop {
         tokio::select! {
-            command=rx.recv()=>{
-                let Some(command)=command else{break};
-                if records.lock().unwrap().update(&command,"running","").is_err(){gateway.set_managed_ready(false);continue}
-                let result=if command.action==1 {start(&profile,&gateway,&tx,&mut child,&client).await}else{stop(&gateway,&tx,&mut child,command.drain_timeout_ms).await};
-                if let Err(reason)=result {gateway.set_managed_ready(false);state(&tx,"failed",child.as_ref().and_then(Child::id).unwrap_or(0),reason);}
-                if records.lock().unwrap().update(&command,if result.is_ok(){"succeeded"}else{"failed"},result.err().unwrap_or("")).is_err(){gateway.set_managed_ready(false);}
+            command = rx.recv() => {
+                let Some(command) = command else { break };
+                owner.command(command).await;
             },
-            _=tick.tick()=>{
-                if let Some(c)=child.as_mut() {
-                    match c.try_wait() {
-                        Ok(Some(_))=>{child=None;gateway.set_managed_ready(false);state(&tx,"failed",0,"worker_exited");},
-                        Err(_)=>{gateway.set_managed_ready(false);state(&tx,"failed",c.id().unwrap_or(0),"wait_failed");},
-                        Ok(None)=>{}
-                    }
-                }
-            }
+            _ = tick.tick() => owner.tick(),
         }
     }
-    gateway.set_managed_ready(false);
-    let _ = terminate(&mut child).await;
+    owner.gateway.set_managed_ready(false);
+    let _ = terminate(&mut owner.child).await;
 }
