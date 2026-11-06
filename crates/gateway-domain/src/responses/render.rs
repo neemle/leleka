@@ -38,6 +38,16 @@ pub fn render_request_with<S>(
     // Keep all instruction text and its order/authority; never demote a late
     // developer instruction (including approval criteria) into user content.
     owned.sort_by_key(|o| !matches!(o.role, Role::System | Role::Developer));
+    render_messages(&owned, request, marks, template_span)
+}
+
+/// The template over the ordered messages, with the tool declarations of the request.
+fn render_messages<S>(
+    owned: &[Owned],
+    request: &CreateRequest,
+    marks: &LiteralMarks,
+    template_span: impl FnOnce() -> S,
+) -> Result<(String, Vec<String>), String> {
     let messages = owned
         .iter()
         .map(|o| Message {

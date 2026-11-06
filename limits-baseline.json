@@ -17,8 +17,8 @@
     "fn_lines": 1
    },
    "leleka-cpu-sys": {
-    "fn_lines": 19,
-    "width": 5,
+    "fn_lines": 11,
+    "width": 3,
     "complexity": 3,
     "nesting": 2
    },
@@ -56,10 +56,10 @@
     "nesting": 1
    },
    "leleka-gateway-domain": {
-    "width": 53,
-    "fn_lines": 16,
-    "complexity": 13,
-    "nesting": 6
+    "width": 45,
+    "fn_lines": 15,
+    "complexity": 12,
+    "nesting": 5
    },
    "leleka-gateway-text": {
     "width": 64,
@@ -68,26 +68,26 @@
     "nesting": 1
    },
    "leleka-gguf": {
+    "complexity": 6,
     "fn_lines": 6,
-    "width": 3,
-    "complexity": 6
+    "width": 3
    },
    "leleka-gptoss": {
-    "fn_lines": 13,
+    "fn_lines": 12,
     "complexity": 6,
     "nesting": 1,
     "width": 1
    },
    "leleka-gptoss-igpu": {
+    "width": 2,
     "fn_lines": 1,
-    "complexity": 1,
-    "width": 2
+    "complexity": 1
    },
    "leleka-gptoss-npu": {
+    "width": 3,
     "fn_lines": 5,
     "complexity": 3,
-    "nesting": 2,
-    "width": 3
+    "nesting": 2
    },
    "leleka-gpu-npu-worker": {
     "fn_lines": 3,
@@ -101,7 +101,7 @@
     "nesting": 2
    },
    "leleka-igpu": {
-    "fn_lines": 12,
+    "fn_lines": 10,
     "complexity": 1,
     "width": 5
    },
@@ -169,12 +169,12 @@
     "width": 6
    },
    "leleka-shm": {
-    "fn_lines": 2
+    "fn_lines": 1
    },
    "leleka-tokenizer": {
-    "width": 21,
     "fn_lines": 13,
-    "complexity": 7
+    "complexity": 7,
+    "width": 21
    },
    "leleka-worker-protocol": {
     "fn_lines": 3,
@@ -245,7 +245,7 @@
    },
    "leleka-experimental-ref": {
     "fn_lines": 14,
-    "width": 58,
+    "width": 37,
     "complexity": 2,
     "nesting": 2
    },
@@ -259,13 +259,13 @@
     "width": 20
    },
    "leleka-gguf": {
-    "fn_lines": 5,
+    "fn_lines": 3,
     "width": 1
    },
    "leleka-gptoss": {
-    "fn_lines": 16,
+    "fn_lines": 14,
     "complexity": 4,
-    "width": 7
+    "width": 8
    },
    "leleka-gptoss-igpu": {
     "fn_lines": 5,
@@ -325,7 +325,7 @@
     "complexity": 1
    },
    "leleka-runtime-client": {
-    "fn_lines": 9
+    "fn_lines": 6
    },
    "leleka-sampler-ref": {
     "fn_lines": 14,

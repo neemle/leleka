@@ -5,27 +5,7 @@
   "forbidden-dep leleka-memory windows-sys"
  ],
  "oversize": {
-  "crates/backend-api/src/lib.rs": 756,
-  "crates/cpu-kernels/src/lib.rs": 464,
-  "crates/cpu-sys/src/lib.rs": 1007,
-  "crates/cpu-sys/src/simd.rs": 1503,
-  "crates/cpu-worker/tests/serve_loop.rs": 477,
-  "crates/experimental-ref/tests/emulated_kernels.rs": 467,
-  "crates/gateway-domain/src/responses/render.rs": 405,
-  "crates/gateway-text/src/tool_output/tests.rs": 654,
-  "crates/gguf/src/lib.rs": 560,
-  "crates/gguf/tests/synthetic.rs": 460,
-  "crates/gptoss-igpu/src/lib.rs": 524,
-  "crates/gptoss-npu/src/lib.rs": 809,
-  "crates/gptoss/src/lib.rs": 1788,
-  "crates/gptoss/tests/synthetic_model.rs": 922,
-  "crates/igpu/src/lib.rs": 1386,
-  "crates/igpu/src/shaders.rs": 440,
-  "crates/openvino/src/lib.rs": 676,
-  "crates/quant-core/src/iq2s_grid.rs": 1032,
-  "crates/runtime-client/tests/grpc_backend.rs": 689,
-  "crates/shm/src/lib.rs": 432,
-  "crates/tokenizer/src/lib.rs": 840
+  "crates/backend-api/src/lib.rs": 756
  },
  "source": {
   "dyn-trait:leleka-backend-api": 1,
