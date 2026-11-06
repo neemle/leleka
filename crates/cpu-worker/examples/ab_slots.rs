@@ -186,6 +186,19 @@ struct Comparison {
     identical: bool,
 }
 
+/// The line of one finished request.
+fn print_turn((pair, slots, a, t): (usize, usize, usize, usize), prompt_len: usize, r: &Run, same: bool) {
+    println!(
+        "pair {pair} {} slot(s) agent {a} turn {t}: {} prompt tokens, {} reused, prompt {:.0} ms, decode {:.0} ms, {} tokens, identical={same}",
+        slots,
+        prompt_len,
+        r.reused,
+        r.prompt_ms,
+        r.decode_ms,
+        r.tokens.len()
+    );
+}
+
 /// Every agent's every turn in turn order with `slots` cache slots; the prompt seconds.
 fn run_scenario(
     engine: &mut engine::GptOssEngine,
@@ -209,15 +222,7 @@ fn run_scenario(
             }
             let same = cmp.reference[index] == r.tokens;
             cmp.identical &= same;
-            println!(
-                "pair {pair} {} slot(s) agent {a} turn {t}: {} prompt tokens, {} reused, prompt {:.0} ms, decode {:.0} ms, {} tokens, identical={same}",
-                slots,
-                prompt.len(),
-                r.reused,
-                r.prompt_ms,
-                r.decode_ms,
-                r.tokens.len()
-            );
+            print_turn((pair, slots, a, t), prompt.len(), &r, same);
             index += 1;
         }
     }
@@ -238,16 +243,8 @@ fn report_totals(agents: usize, totals: &[Vec<f64>; 2], identical: bool) {
     );
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
-        eprintln!(
-            "usage: ab_slots <model.gguf> [agents] [turns] [pairs] [max_new] [threads] [header chars] [tool chars]"
-        );
-        std::process::exit(2);
-    }
-    let st = parse_settings(&args);
-    let model = Path::new(&args[0]);
+/// The prompts of every agent and turn, tokenized with the model's vocabulary, and the line that describes them.
+fn prepare_prompts(model: &Path, st: &Settings) -> Vec<Vec<Vec<u32>>> {
     let size = std::fs::metadata(model).expect("model file").len();
     let gguf = Gguf::read(
         BufReader::with_capacity(1 << 20, File::open(model).expect("open")),
@@ -255,7 +252,7 @@ fn main() {
     )
     .expect("valid GGUF");
     let tokenizer = GgufBpe::from_gguf(&gguf).expect("tokenizer");
-    let prompts = build_prompts(&tokenizer, &st);
+    let prompts = build_prompts(&tokenizer, st);
     let sizes: Vec<Vec<usize>> = prompts.iter().map(|p| p.iter().map(Vec::len).collect()).collect();
     let shared = prompts[0][0]
         .iter()
@@ -266,6 +263,20 @@ fn main() {
         "{} agents x {} turns, prompt tokens per agent and turn {sizes:?}, shared prefix {shared} tokens, max_new {}, {} threads",
         st.agents, st.turns, st.max_new, st.threads
     );
+    prompts
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        eprintln!(
+            "usage: ab_slots <model.gguf> [agents] [turns] [pairs] [max_new] [threads] [header chars] [tool chars]"
+        );
+        std::process::exit(2);
+    }
+    let st = parse_settings(&args);
+    let model = Path::new(&args[0]);
+    let prompts = prepare_prompts(model, &st);
     let longest = prompts.iter().flatten().map(Vec::len).max().unwrap_or(0);
     let loaded = engine::load(&LoadOptions {
         model,

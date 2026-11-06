@@ -85,6 +85,12 @@ fn start_split(args: &[String], path: &Path, (gpu_batch, npu_batch): (usize, usi
     GpuNpuPrefill::new(gpu, npu).with_split_min_tokens(2)
 }
 
+/// The timings of the split and of its NPU part.
+fn print_split_timings(split: &GpuNpuPrefill) {
+    println!("  {}", split.timings().report());
+    println!("  npu: {}", split.npu().timings().report());
+}
+
 /// One prefill of `ids[prefix..]` after a GPU-only prefix, with the given NPU share: seconds, the next token and the
 /// last distribution. Timings are printed unless `warm`.
 fn run_once(
@@ -114,8 +120,7 @@ fn run_once(
     }
     let next = model.next_from_hidden(&mut state, &hidden).expect("output projection");
     if !warm && npu_share > 0.0 {
-        println!("  {}", split.timings().report());
-        println!("  npu: {}", split.npu().timings().report());
+        print_split_timings(split);
     }
     (seconds, next, log_softmax(&state.logits))
 }
@@ -128,6 +133,37 @@ fn report_ratios(gpu_times: &[f64], split_times: &[f64]) {
         ratios.iter().map(|r| (r * 100.0).round() / 100.0).collect::<Vec<_>>(),
         ratios.iter().sum::<f64>() / ratios.len() as f64
     );
+}
+
+/// The timed rounds, alternating which arm goes first, and the speed-up of the split over the GPU alone.
+fn run_rounds(model: &Model, split: &mut GpuNpuPrefill, (ids, prefix): (&[u32], usize), (rounds, share): (usize, f64)) {
+    let rest_len = ids.len() - prefix;
+    let (mut gpu_times, mut split_times) = (Vec::new(), Vec::new());
+    for r in 0..rounds {
+        let order = if r % 2 == 0 { [0.0, share] } else { [share, 0.0] };
+        let mut results = Vec::new();
+        for s in order {
+            let (seconds, next, lp) = run_once(model, split, (ids, prefix), (s, false));
+            let rate = rest_len as f64 / seconds;
+            println!(
+                "round {r} {}: {seconds:.2} s ({rate:.1} tok/s), next {next}",
+                if s == 0.0 { "gpu alone" } else { "npu+gpu" }
+            );
+            if s == 0.0 {
+                gpu_times.push(seconds)
+            } else {
+                split_times.push(seconds)
+            }
+            results.push((s, next, lp));
+        }
+        let (a, b) = (&results[0].2, &results[1].2);
+        let kl: f64 = a.iter().zip(b).map(|(p, q)| p.exp() * (p - q)).sum();
+        println!(
+            "  last token: same top-1 {}, KL between the two arms {kl:.6}",
+            results[0].1 == results[1].1
+        );
+    }
+    report_ratios(&gpu_times, &split_times);
 }
 
 fn main() {
@@ -156,30 +192,5 @@ fn main() {
     // one untimed run of each first: graphs, pipelines and caches
     run_once(&model, &mut split, (&ids, prefix), (0.0, true));
     run_once(&model, &mut split, (&ids, prefix), (share, true));
-    let (mut gpu_times, mut split_times) = (Vec::new(), Vec::new());
-    for r in 0..rounds {
-        let order = if r % 2 == 0 { [0.0, share] } else { [share, 0.0] };
-        let mut results = Vec::new();
-        for s in order {
-            let (seconds, next, lp) = run_once(&model, &mut split, (&ids, prefix), (s, false));
-            let rate = rest_len as f64 / seconds;
-            println!(
-                "round {r} {}: {seconds:.2} s ({rate:.1} tok/s), next {next}",
-                if s == 0.0 { "gpu alone" } else { "npu+gpu" }
-            );
-            if s == 0.0 {
-                gpu_times.push(seconds)
-            } else {
-                split_times.push(seconds)
-            }
-            results.push((s, next, lp));
-        }
-        let (a, b) = (&results[0].2, &results[1].2);
-        let kl: f64 = a.iter().zip(b).map(|(p, q)| p.exp() * (p - q)).sum();
-        println!(
-            "  last token: same top-1 {}, KL between the two arms {kl:.6}",
-            results[0].1 == results[1].1
-        );
-    }
-    report_ratios(&gpu_times, &split_times);
+    run_rounds(&model, &mut split, (&ids, prefix), (rounds, share));
 }
