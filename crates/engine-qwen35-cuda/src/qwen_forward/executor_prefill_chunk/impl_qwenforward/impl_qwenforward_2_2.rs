@@ -13,7 +13,7 @@ impl QwenForward {
         tokens: &[TokenId],
         known_next: Option<TokenId>,
         session: &mut QwenSession<'driver>,
-        draft: &mut super::super::super::super::mtp_decode::MtpDecoder,
+        draft: &mut crate::qwen_forward::mtp_decode::MtpDecoder,
         output: &OutputStage<'_, '_>,
         kar_cache: Option<&mut KarPleCache<'_>>,
         moe_cache: &mut MoeWeightCache<'driver>,
@@ -24,39 +24,20 @@ impl QwenForward {
         if !moe_cache.requires_iq3_mmq_admission() {
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(test)]
-        let allocation_context = moe_cache.mmq_context(binding, session.mtp_context()?)?;
-        let mut txn = Self::prepare_prefill_chunk_with_policy_windowed(
-            binding,
-            tokens,
-            known_next,
-            session,
-            output,
-            kar_cache,
-            moe_cache,
-            dense_cache,
-            host_remaining.min(512 * 1024 * 1024),
-            &mut cancelled,
-            ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr,
-            true,
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            None,
-        ).inspect_err(|_error| {
-            #[cfg(test)]
-            eprintln!("PUBLIC candidate allocation stage=prepare-target-chunk rows={} allocated={} budget={} error={_error:?}", tokens.len(), allocation_context.allocated_bytes(), allocation_context.budget_bytes());
-        })?;
-        if cancelled() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
+        let trace = AllocationTrace::begin(binding, session, moe_cache)?;
+        let rows = tokens.len();
+        let host_remaining = host_remaining.min(512 * 1024 * 1024);
+        let inputs = Chunk { binding, tokens, known_next, output, kar_cache, dense_cache, host_remaining };
+        let plan = Plan::new(ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr, true);
+        let mut txn = Self::prefill_chunk_planned(inputs, session, moe_cache, &mut cancelled, plan)
+            .inspect_err(|error| trace.report("prepare-target-chunk", rows, error))?;
+        Self::ensure_live(&mut cancelled)?;
         // Every actual outer row has completed all48 target layers. Only now
         // warm the one private draft branch and publish target+draft together.
-        let ready = draft.stage_owned_prefill_chunk(binding, &mut txn, moe_cache, &mut cancelled).inspect_err(|_error| {
-            #[cfg(test)]
-            eprintln!("PUBLIC candidate allocation stage=warm-draft-chunk rows={} allocated={} budget={} error={_error:?}", tokens.len(), allocation_context.allocated_bytes(), allocation_context.budget_bytes());
-        })?;
-        if cancelled() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
+        let ready = draft
+            .stage_owned_prefill_chunk(binding, &mut txn, moe_cache, &mut cancelled)
+            .inspect_err(|error| trace.report("warm-draft-chunk", rows, error))?;
+        Self::ensure_live(&mut cancelled)?;
         Ok(txn.publish_joint(ready)?.into_target_product())
     }
 

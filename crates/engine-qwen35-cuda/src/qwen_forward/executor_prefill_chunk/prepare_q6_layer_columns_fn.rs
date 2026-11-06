@@ -2,6 +2,10 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::model_binding::qwen4exp_input::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};
+use crate::qwen_forward::gr::ResidualReady;
+use crate::qwen_forward::q6_attention_columns::{self, ProjectionRow, Role};
+use crate::qwen_forward::session::chunk::ChunkAttentionRow;
 
 pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
     binding: &ModelBinding,
@@ -9,20 +13,48 @@ pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
     chunk: &QwenChunkTxn<'_, '_>,
     layer: LayerId,
     kind: BoundLayerKind,
-    attention: &'source [super::super::super::session::chunk::ChunkAttentionRow],
+    attention: &'source [ChunkAttentionRow],
     retain_gdn_qkv: bool,
-) -> Result<Vec<Vec<super::super::super::q6_attention_columns::ProjectionRow<'source, 'ctx>>>> {
-    use super::super::super::q6_attention_columns::{self, Role};
-    use crate::model_binding::qwen4exp_input::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};
+) -> Result<Vec<Vec<ProjectionRow<'source, 'ctx>>>> {
     let mut columns = Vec::new();
     columns.try_reserve_exact(attention.len()).map_err(|_| Error::InputAllocation)?;
     columns.resize_with(attention.len(), Vec::new);
+    let inputs = q6_inputs(chunk, layer, attention)?;
+    for role in q6_roles(binding, cache, layer, kind)? {
+        let rows = q6_project(binding, cache, chunk, layer, (&inputs, role), retain_gdn_qkv)?;
+        if rows.len() != attention.len() {
+            return Err(Error::IdentityMismatch);
+        }
+        for (slot, row) in columns.iter_mut().zip(rows) {
+            slot.try_reserve_exact(1).map_err(|_| Error::InputAllocation)?;
+            slot.push(row);
+        }
+    }
+    Ok(columns)
+}
+
+/// The validated residual input of every attention row.
+fn q6_inputs<'source>(
+    chunk: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    attention: &'source [ChunkAttentionRow],
+) -> Result<Vec<&'source ResidualReady>> {
     let mut inputs = Vec::new();
     inputs.try_reserve_exact(attention.len()).map_err(|_| Error::InputAllocation)?;
     for (index, row) in attention.iter().enumerate() {
         chunk.validate_attention_column(chunk.micro_row_index(index)?, layer, row)?;
         inputs.push(row.ready());
     }
+    Ok(inputs)
+}
+
+/// The projection roles of the layer whose matrices are Q6K.
+fn q6_roles(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'_>,
+    layer: LayerId,
+    kind: BoundLayerKind,
+) -> Result<Vec<Role>> {
     let mut roles = Vec::new();
     roles.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
     match kind {
@@ -34,34 +66,42 @@ pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
         }
         BoundLayerKind::Qsa => {
             let entry = cache.qsa(binding, layer.get())?;
-            for (matrix, role) in
-                [(QsaMatrixRole::Q, Role::QsaQ), (QsaMatrixRole::K, Role::QsaK), (QsaMatrixRole::V, Role::QsaV)]
-            {
+            let matrices =
+                [(QsaMatrixRole::Q, Role::QsaQ), (QsaMatrixRole::K, Role::QsaK), (QsaMatrixRole::V, Role::QsaV)];
+            for (matrix, role) in matrices {
                 if cache.qsa_matrix(entry, matrix)?.1 == QsaMatrixKind::Q6K {
                     roles.push(role);
                 }
             }
         }
     }
-    for role in roles {
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let rows = if retain_gdn_qkv && matches!(role, Role::GdnQkv) {
-            q6_attention_columns::project_retained(binding, cache, chunk, layer, &inputs)?
-        } else {
-            q6_attention_columns::project(binding, cache, chunk, layer, &inputs, role)?
-        };
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        let rows = {
-            let _ = retain_gdn_qkv;
-            q6_attention_columns::project(binding, cache, chunk, layer, &inputs, role)?
-        };
-        if rows.len() != attention.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        for (slot, row) in columns.iter_mut().zip(rows) {
-            slot.try_reserve_exact(1).map_err(|_| Error::InputAllocation)?;
-            slot.push(row);
-        }
+    Ok(roles)
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn q6_project<'source, 'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    (inputs, role): (&[&'source ResidualReady], Role),
+    retain_gdn_qkv: bool,
+) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
+    if retain_gdn_qkv && matches!(role, Role::GdnQkv) {
+        q6_attention_columns::project_retained(binding, cache, chunk, layer, inputs)
+    } else {
+        q6_attention_columns::project(binding, cache, chunk, layer, inputs, role)
     }
-    Ok(columns)
+}
+
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+fn q6_project<'source, 'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    (inputs, role): (&[&'source ResidualReady], Role),
+    _retain_gdn_qkv: bool,
+) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
+    q6_attention_columns::project(binding, cache, chunk, layer, inputs, role)
 }

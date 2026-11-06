@@ -178,30 +178,7 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
         draft: &mut MtpDecoder,
         (fresh, fresh_draft): (&ResetReplaySnapshot, &MtpChunkNumericSnapshot),
     ) {
-        let mut mtp_callbacks = 0;
-        let mtp_aborted: Result<()> = (|| {
-            let (binding, output, dense) = (self.binding, self.output, self.dense);
-            let kar = Some(&mut *self.kar);
-            let tokens = &ids.ids;
-            let host = HOST_REMAINING;
-            let mut pending = QwenForward::prepare_prefill_chunk_cached(
-                binding,
-                tokens,
-                None,
-                self.session,
-                output,
-                kar,
-                self.moe,
-                dense,
-                host,
-                || false,
-            )?;
-            let _ready = draft.stage_prefill_chunk(binding, &mut pending, self.moe, &mut || {
-                mtp_callbacks += 1;
-                mtp_callbacks == 2
-            })?;
-            Err(Error::IdentityMismatch)
-        })();
+        let mtp_aborted = self.mtp_aborted_attempt(ids, draft);
         assert!(
             matches!(mtp_aborted, Err(Error::Unsupported(Stage::Executor))),
             "actual MTP-row cancellation not refused"
@@ -212,6 +189,30 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
         drop(discarded);
         assert!(fresh.numeric_eq(&self.snapshot("MTP abort target invalid")), "MTP cancel changed committed target");
         assert!(draft.test_chunk_eq(fresh_draft), "MTP cancel changed committed draft");
+    }
+
+    /// A pending chunk whose second MTP callback cancels: the attempt always ends in an error.
+    fn mtp_aborted_attempt(&mut self, ids: &Ids, draft: &mut MtpDecoder) -> Result<()> {
+        let mut mtp_callbacks = 0;
+        let (binding, output, dense) = (self.binding, self.output, self.dense);
+        let kar = Some(&mut *self.kar);
+        let mut pending = QwenForward::prepare_prefill_chunk_cached(
+            binding,
+            &ids.ids,
+            None,
+            self.session,
+            output,
+            kar,
+            self.moe,
+            dense,
+            HOST_REMAINING,
+            || false,
+        )?;
+        let _ready = draft.stage_prefill_chunk(binding, &mut pending, self.moe, &mut || {
+            mtp_callbacks += 1;
+            mtp_callbacks == 2
+        })?;
+        Err(Error::IdentityMismatch)
     }
 
     /// The genuine chunk reproduces the scalar logits, greedy token, residual, state and draft exactly.
