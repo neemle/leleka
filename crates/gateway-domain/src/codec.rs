@@ -6,6 +6,7 @@
 //! events work unchanged. For gpt-oss the decoder translates Harmony channels and tool calls
 //! (see `harmony_family`).
 
+use crate::output::{OutputDecoder, ReadPlan};
 use std::sync::Arc;
 
 /// Which prompt format and output grammar a served model uses.
@@ -32,6 +33,8 @@ pub trait TextCodec: Send + Sync {
     fn encode(&self, text: &str, parse_special: bool) -> Result<Vec<u32>, String>;
     /// A fresh decoder for one generation.
     fn decoder(&self) -> Box<dyn TokenDecoder>;
+    /// The decoder of one generation that turns the generated ids into output events (see `crate::output`).
+    fn output_decoder<'a>(&self, plan: ReadPlan<'a>) -> OutputDecoder<'a>;
     /// Tokens that end the visible output of a generation (they are not part of the text).
     fn terminal_ids(&self) -> Vec<u32>;
     /// Token ids of a rendered prompt, the one tokenization used for generation and for counting. The template's own
@@ -112,6 +115,10 @@ impl TextCodec for QwenCodec {
 
     fn decoder(&self) -> Box<dyn TokenDecoder> {
         Box::new(QwenDecoder(self.0.clone()))
+    }
+
+    fn output_decoder<'a>(&self, plan: ReadPlan<'a>) -> OutputDecoder<'a> {
+        OutputDecoder::qwen(self.0.clone(), plan)
     }
 
     /// Control-token text inside the messages is marked by the renderer and encoded as ordinary text
