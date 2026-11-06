@@ -212,21 +212,6 @@ const WRONG_POP: &[(&str, &str)] = &[
     ("matvec_both_wrong_pop_add", "18"),
     ("matvec_both_wrong_pop_matvec", "19"),
 ];
-
-#[test]
-#[ignore = "requires isolated CPU-only fake libcuda harness"]
-fn isolated_cpu_elf_matrix() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1"),
-        "run only the isolated synthetic ELF harness"
-    );
-    let root = PathBuf::from(std::env::var("LELEKA_CUDA_MOCK_ROOT").unwrap());
-    assert!(root.is_absolute());
-    for scenario in SCENARIOS {
-        run_fixture_case(&root, scenario);
-    }
-}
 fn run_fixture_case(root: &std::path::Path, scenario: &str) {
     let mut command = scenario_command(root, scenario);
     configure_faults(&mut command, scenario);
@@ -293,24 +278,6 @@ fn configure_faults(command: &mut Command, scenario: &str) {
     }
     if ["vector_null_function", "matvec_null_function"].contains(&scenario) {
         command.env("MOCK_CUDA_NULL_FUNCTION", "1");
-    }
-}
-
-#[test]
-#[ignore = "invoked only by isolated_cpu_elf_matrix with synthetic library"]
-fn fixture_child() {
-    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").unwrap(), "1");
-    let case = std::env::var("LELEKA_CUDA_CASE").unwrap();
-    if case == "matvec_arithmetic" {
-        matvec_arithmetic();
-    } else if case.starts_with("matvec_") {
-        matvec_child(&case);
-    } else if case.starts_with("vector_") {
-        vector_child(&case);
-    } else if case.starts_with("missing") || ["init", "version"].contains(&case.as_str()) {
-        bootstrap_load_failure(&case);
-    } else {
-        bootstrap_child(&case);
     }
 }
 fn bootstrap_load_failure(case: &str) {
@@ -1558,3 +1525,6 @@ fn check_launch_sync(rows: &[Row]) {
         );
     }
 }
+
+#[path = "mock_driver/isolated_cpu_elf_matrix.rs"]
+mod isolated_cpu_elf_matrix;
