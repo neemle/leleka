@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     /// A `leleka reconfigure` request.
     ///
     /// Settings alone were applied to the live engine by the CLI; only the configuration in force is updated (and

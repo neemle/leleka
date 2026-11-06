@@ -6,7 +6,7 @@ use super::*;
 impl Config {
     /// Complete acquisition/preparation before the listener or worker starts.
     pub async fn provision(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        self.check_host().await?;
+        self.probe_host().await?;
         self.prepare_assets().await
     }
 
@@ -80,7 +80,7 @@ impl Config {
         Ok(())
     }
     /// Point-in-time driver policy check; never creates a CUDA context.
-    pub async fn check_host(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn probe_host(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(requirement) = self.gpu_requirement
             && !self.host_checked
         {

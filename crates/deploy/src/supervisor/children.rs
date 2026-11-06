@@ -11,7 +11,7 @@ pub fn own_group(command: &mut Command) {
     #[cfg(not(windows))]
     let _ = command;
 }
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) fn stopping(&self) -> bool {
         *self.shutdown.borrow()
     }

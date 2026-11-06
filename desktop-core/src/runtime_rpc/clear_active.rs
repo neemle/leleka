@@ -179,7 +179,7 @@ fn frame_limit_failure(id: &str, epoch: &str, sequence: u64) -> proto::Generatio
     frame_of(id, epoch, sequence, event_to_proto(failed))
 }
 /// The frame of an event, or the frame-limit failure when the event does not fit; and whether it was replaced.
-fn bounded_frame(
+fn encode_bounded_frame(
     id: &str,
     epoch: &str,
     sequence: u64,
@@ -212,7 +212,7 @@ pub(super) fn pump(
         let (event, confirmed) = next_event(&mut source);
         sequence += 1;
         let terminal = matches!(event, api::GenerationEvent::Terminal(_));
-        let (outgoing, oversized) = bounded_frame(&id, &epoch, sequence, event);
+        let (outgoing, oversized) = encode_bounded_frame(&id, &epoch, sequence, event);
         let sent = sender.blocking_send(Ok(outgoing)).is_ok();
         if oversized || !sent || terminal {
             settle(&inner, &id, &mut source, terminal, confirmed);

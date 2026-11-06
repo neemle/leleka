@@ -40,34 +40,30 @@ async fn call_start(
     .await
 }
 
-/// Count the failed start and answer the request with `message`.
-async fn fail_start(
-    status: &RwLock<WorkerStatus>,
-    command: &mut GenerationCommand,
-    message: String,
-) {
+async fn count_failed_start(status: &RwLock<WorkerStatus>) {
     status.write().await.metrics.fail();
-    fail_command(command, message).await;
 }
 
 /// The engine refused the generation: fail the request; the worker is lost only when the engine itself is unavailable.
-async fn refuse_start(
+async fn answer_refused_start(
     status: &RwLock<WorkerStatus>,
     command: &mut GenerationCommand,
     error: &api::BackendError,
 ) -> Served {
     let message = format!("engine refused the generation: {error}");
-    fail_start(status, command, message.clone()).await;
+    count_failed_start(status).await;
+    fail_command(command, message.clone()).await;
     served_after_refusal(error, message)
 }
 
 /// The engine could not be asked at all: fail the request; the engine is lost.
-async fn lose_start(
+async fn answer_lost_start(
     status: &RwLock<WorkerStatus>,
     command: &mut GenerationCommand,
     message: String,
 ) -> Served {
-    fail_start(status, command, message.clone()).await;
+    count_failed_start(status).await;
+    fail_command(command, message.clone()).await;
     Served::Lost(message)
 }
 
@@ -116,8 +112,8 @@ async fn start_engine(
                 started,
             },
         )),
-        Ok(Err(error)) => Err(refuse_start(status, command, &error).await),
-        Err(message) => Err(lose_start(status, command, message).await),
+        Ok(Err(error)) => Err(answer_refused_start(status, command, &error).await),
+        Err(message) => Err(answer_lost_start(status, command, message).await),
     }
 }
 

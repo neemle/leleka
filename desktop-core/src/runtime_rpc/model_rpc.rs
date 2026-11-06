@@ -64,7 +64,7 @@ fn judge_load(result: LoadResult) -> LoadVerdict {
 }
 
 /// The operation's final phase, reason and loaded model for a verdict.
-fn load_outcome(verdict: &LoadVerdict) -> Outcome {
+fn describe_load_verdict(verdict: &LoadVerdict) -> Outcome {
     match verdict {
         LoadVerdict::Accepted(accepted) => (
             proto::operation_result::State::Completed,
@@ -128,7 +128,7 @@ fn run_load(
     let result = backend_load(&inner, &model, &config);
     if let Ok(mut state) = inner.state.lock() {
         let verdict = judge_load(result);
-        let outcome = load_outcome(&verdict);
+        let outcome = describe_load_verdict(&verdict);
         apply_load_verdict(&mut state, verdict);
         finish_operation(&inner, &mut state, &mut guard, outcome);
     }

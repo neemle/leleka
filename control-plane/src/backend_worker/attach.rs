@@ -13,7 +13,7 @@ pub(super) enum Flow {
 }
 
 /// The worker and everything its loops share.
-pub(super) struct Supervisor {
+pub(super) struct AttachLoop {
     engine: Engine,
     config: BackendWorkerConfig,
     status: Arc<RwLock<WorkerStatus>>,
@@ -50,7 +50,7 @@ fn claim_request(command: &mut GenerationCommand) -> bool {
     !(command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim()))
 }
 
-impl Supervisor {
+impl AttachLoop {
     pub(super) fn new(
         engine: Engine,
         config: BackendWorkerConfig,
@@ -88,7 +88,7 @@ impl Supervisor {
             let Some(loaded) = self.attach().await else {
                 return;
             };
-            self.mark_ready().await;
+            self.become_ready().await;
             if let Flow::Stop = self.serve(&loaded).await {
                 return;
             }
@@ -180,7 +180,7 @@ impl Supervisor {
     }
 
     /// The engine has the model: report ready and answer the `Load` requests that waited.
-    async fn mark_ready(&mut self) {
+    async fn become_ready(&mut self) {
         self.attached_before = true;
         crate::request_log::note_engine_attached();
         self.publish_ready_status().await;
@@ -214,7 +214,10 @@ impl Supervisor {
         loop {
             tokio::select! {
                 biased;
-                _ = self.shutdown.changed() => return self.stop_serving().await,
+                _ = self.shutdown.changed() => {
+                    self.report_stopping().await;
+                    return Flow::Stop;
+                }
                 _ = health.tick() => {
                     if let Some(flow) = self.on_health_tick().await {
                         return flow;
@@ -234,7 +237,8 @@ impl Supervisor {
     async fn on_health_tick(&self) -> Option<Flow> {
         if !self.engine_reports_model().await {
             let reason = "the runtime no longer reports the model as loaded";
-            return Some(self.lose_engine(reason).await);
+            self.report_engine_lost(reason).await;
+            return Some(Flow::Reattach);
         }
         refresh_prefix_view(&self.engine, &self.config).await;
         None
@@ -250,17 +254,15 @@ impl Supervisor {
         present == Ok(true)
     }
 
-    /// The service is shutting down: report it and end the serving stretch.
-    async fn stop_serving(&self) -> Flow {
+    /// The service is shutting down: report it.
+    async fn report_stopping(&self) {
         update(&self.status, WorkerState::Stopping, None).await;
-        Flow::Stop
     }
 
-    /// The engine is gone: record why, fail the worker and ask for a new attachment.
-    async fn lose_engine(&self, reason: &str) -> Flow {
+    /// The engine is gone: record why and fail the worker.
+    async fn report_engine_lost(&self, reason: &str) {
         crate::request_log::note_engine_lost(reason);
         update(&self.status, WorkerState::Failed, None).await;
-        Flow::Reattach
     }
 
     async fn on_control(&mut self, message: Option<Control>) {
@@ -337,8 +339,14 @@ impl Supervisor {
                 self.finish_request(command).await;
                 None
             }
-            Served::Shutdown => Some(self.stop_serving().await),
-            Served::Lost(reason) => Some(self.lose_engine(&reason).await),
+            Served::Shutdown => {
+                self.report_stopping().await;
+                Some(Flow::Stop)
+            }
+            Served::Lost(reason) => {
+                self.report_engine_lost(&reason).await;
+                Some(Flow::Reattach)
+            }
         }
     }
 

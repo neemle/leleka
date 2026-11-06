@@ -30,7 +30,7 @@ pub(super) fn preflight(segments: &[ValidatedSegment]) -> Result<(), &'static st
                 if calls > CALL_LIMIT {
                     return Err("response_limit");
                 }
-                call_size(item)?
+                measure_checked_call(item)?
             }
         };
         bytes = bytes.checked_add(size).ok_or("response_limit")?;
@@ -49,7 +49,7 @@ fn text_size(text: &str) -> Result<usize, &'static str> {
 }
 
 /// Validates one call item and returns the bytes it adds to the response.
-fn call_size(item: &Value) -> Result<usize, &'static str> {
+fn measure_checked_call(item: &Value) -> Result<usize, &'static str> {
     let fields = item.as_object().ok_or("invalid_tool_item")?;
     let field = call_payload_field(item)?;
     check_call_fields(fields, item, field)?;

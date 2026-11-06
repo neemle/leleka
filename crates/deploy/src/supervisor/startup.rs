@@ -31,7 +31,7 @@ pub(super) async fn run_inner(options: Options) -> Result<(), Failure> {
 
     let (stop_tx, stop_rx) = watch::channel(false);
     spawn_signal_task(stop_tx, paths.run_dir());
-    let mut supervisor = Supervisor::assemble(
+    let mut supervisor = ServiceSupervisor::assemble(
         Assembly {
             config,
             paths,
@@ -148,9 +148,9 @@ struct Assembly {
     shutdown: watch::Receiver<bool>,
 }
 
-impl Supervisor {
+impl ServiceSupervisor {
     fn assemble(parts: Assembly, addresses: (SocketAddr, SocketAddr, SocketAddr)) -> Self {
-        Supervisor {
+        ServiceSupervisor {
             status_path: parts.paths.status_file(),
             stamps: VerifyStamps::new(parts.paths.engine_stamps(), false),
             config: parts.config,

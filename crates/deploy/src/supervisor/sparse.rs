@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     /// Are both shards stamped as verified in their present state? (Then an engine start hashes neither.)
     pub(super) fn shard_stamps_current(&self) -> bool {
         (0..2).all(|index| {

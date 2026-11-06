@@ -83,7 +83,7 @@ impl Running {
     }
 }
 
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) async fn drive(&mut self, kar_fd: Option<u32>) -> Result<(), Flow> {
         // 1. the archive
         self.archive = self.prepare_archive(kar_fd).await?;

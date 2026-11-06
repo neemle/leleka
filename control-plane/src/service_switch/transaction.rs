@@ -145,7 +145,7 @@ impl<'a> Switch<'a> {
         self.journal.value["target_config_sha256"] = json!(digest(&self.new.config)?);
         self.journal.phase("preparing")?;
         self.prepare_target().await?;
-        if self.catalog_changed_during_cold_preparation().await? {
+        if self.catalog_changed().await? {
             return self.abort_cold_preparation().await;
         }
         self.journal.phase("starting_target")?;
@@ -157,12 +157,6 @@ impl<'a> Switch<'a> {
             );
         }
         self.cold_failed().await
-    }
-
-    /// Something appeared or changed in the catalog while the target was provisioned.
-    async fn catalog_changed_during_cold_preparation(&self) -> Result<bool, String> {
-        Ok(discover(self.catalog).await?.is_some()
-            || Some(validate_auto(self.catalog, self.new)?) != self.auto_digests)
     }
 
     /// Record that the catalog needs reconciling and refuse to start the target.

@@ -65,13 +65,16 @@ impl ToolResponse {
         if self.terminal.is_some() {
             return Err("response_already_terminal");
         }
-        let status = terminal_status(reason)?;
-        let total = total_tokens(usage)?;
+        let status = status_for_finish_reason(reason)?;
+        let total = sum_usage_tokens(usage)?;
         preflight(&segments)?;
         let mut events = self.beginning();
         let output = self.publish_segments(&mut events, segments, status);
-        let response = self.response(status, output, usage_value(usage, total));
-        events.push(self.event(terminal_event_kind(reason), json!({"response":response})));
+        let response = self.response(status, output, build_usage_json(usage, total));
+        events.push(self.event(
+            event_kind_for_finish_reason(reason),
+            json!({"response":response}),
+        ));
         self.terminal = Some(response.clone());
         Ok((events, response))
     }
@@ -157,7 +160,7 @@ impl ToolResponse {
     fn publish_call(&mut self, events: &mut Vec<Bytes>, index: usize, mut item: Value) -> Value {
         // All calls, including later segments, passed preflight
         // before the first public item/call identity is minted.
-        let kind = call_events(item["type"] == "custom_tool_call");
+        let kind = events_for_call_kind(item["type"] == "custom_tool_call");
         let id = format!("{}{}", kind.id_prefix, uuid::Uuid::new_v4());
         item["id"] = json!(id);
         item["call_id"] = json!(format!("call_{}", uuid::Uuid::new_v4()));
@@ -248,7 +251,7 @@ impl ToolResponse {
     }
 }
 
-fn terminal_status(reason: &str) -> Result<&'static str, &'static str> {
+fn status_for_finish_reason(reason: &str) -> Result<&'static str, &'static str> {
     match reason {
         "stop" => Ok("completed"),
         "length" => Ok("incomplete"),
@@ -256,7 +259,7 @@ fn terminal_status(reason: &str) -> Result<&'static str, &'static str> {
     }
 }
 
-fn terminal_event_kind(reason: &str) -> &'static str {
+fn event_kind_for_finish_reason(reason: &str) -> &'static str {
     if reason == "length" {
         "response.incomplete"
     } else {
@@ -264,7 +267,7 @@ fn terminal_event_kind(reason: &str) -> &'static str {
     }
 }
 
-fn total_tokens(usage: &Usage) -> Result<u64, &'static str> {
+fn sum_usage_tokens(usage: &Usage) -> Result<u64, &'static str> {
     let total = usage
         .input_tokens
         .checked_add(usage.output_tokens)
@@ -275,14 +278,14 @@ fn total_tokens(usage: &Usage) -> Result<u64, &'static str> {
     Ok(total)
 }
 
-fn usage_value(usage: &Usage, total: u64) -> Value {
+fn build_usage_json(usage: &Usage, total: u64) -> Value {
     json!({
         "input_tokens":usage.input_tokens,"output_tokens":usage.output_tokens,"total_tokens":total,
         "input_tokens_details":{"cached_tokens":usage.reused_input_tokens}
     })
 }
 
-fn call_events(custom: bool) -> CallEvents {
+fn events_for_call_kind(custom: bool) -> CallEvents {
     if custom {
         CallEvents {
             field: "input",

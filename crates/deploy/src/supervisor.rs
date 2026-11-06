@@ -118,7 +118,7 @@ struct Log {
 const OPERATION_FAILED: i64 = 3;
 const OPERATION_INDETERMINATE: i64 = 4;
 
-struct Supervisor {
+struct ServiceSupervisor {
     config: RunConfig,
     paths: Paths,
     env: BTreeMap<String, String>,

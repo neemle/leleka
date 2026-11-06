@@ -13,7 +13,7 @@ pub async fn run_backend_worker(
     control: mpsc::Receiver<Control>,
 ) {
     let engine: Engine = Arc::new(Mutex::new(backend));
-    Supervisor::new(engine, config, status, shutdown, requests, control)
+    AttachLoop::new(engine, config, status, shutdown, requests, control)
         .run()
         .await
 }

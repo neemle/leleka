@@ -17,7 +17,7 @@ struct SourceState {
     stamped: bool,
 }
 
-impl Supervisor {
+impl ServiceSupervisor {
     /// Stage 1 of `drive`: the archive descriptor (`None` when the profile reads the PLE rows from the GGUF shard).
     pub(super) async fn prepare_archive(
         &mut self,

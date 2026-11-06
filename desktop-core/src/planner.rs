@@ -166,7 +166,7 @@ const PLAN_WARNINGS: [&str; 2] = [
 
 pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
     validate(h, r)?;
-    let runtime = runtime_bytes(r)?;
+    let runtime = sum_runtime_bytes(r)?;
     let host_budget = h
         .memory
         .available_bytes
@@ -189,11 +189,11 @@ pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
         false,
     )];
     add_accelerator_candidates(&sizing, h, &mut candidates)?;
-    Ok(estimated_plan(r, candidates))
+    Ok(build_estimated_plan(r, candidates))
 }
 
 /// KV cache for every request at the full context, plus the workspace and the load scratch.
-fn runtime_bytes(r: &Requirements) -> Result<u64, String> {
+fn sum_runtime_bytes(r: &Requirements) -> Result<u64, String> {
     let kv = r
         .kv_bytes_per_token_per_request
         .checked_mul(r.context_tokens)
@@ -218,7 +218,7 @@ fn add_accelerator_candidates(
     Ok(())
 }
 
-fn estimated_plan(r: &Requirements, candidates: Vec<Candidate>) -> Plan {
+fn build_estimated_plan(r: &Requirements, candidates: Vec<Candidate>) -> Plan {
     Plan {
         schema_version: 1,
         model: r.model.clone(),

@@ -2,14 +2,14 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) async fn wait_api_ready(&mut self, api: &mut Child) -> Result<(), Flow> {
         let started = Instant::now();
         loop {
             if self.stopping() {
                 return Err(Flow::Stopped);
             }
-            self.check_api_running(api)?;
+            self.fail_if_api_exited(api)?;
             if let Some(answer) = self.ready_answer().await {
                 return answer;
             }
@@ -25,7 +25,7 @@ impl Supervisor {
         }
     }
 
-    fn check_api_running(&self, api: &mut Child) -> Result<(), Flow> {
+    fn fail_if_api_exited(&self, api: &mut Child) -> Result<(), Flow> {
         if let Ok(Some(status)) = api.try_wait() {
             return fail(
                 1,

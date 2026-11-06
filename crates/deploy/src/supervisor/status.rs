@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) fn set_phase(&mut self, phase: Phase, message: &str) {
         self.phase = phase;
         self.message = message.to_owned();

@@ -57,7 +57,7 @@ impl GrpcBackend {
 
     /// Fresh identity check: the runtime may have restarted since the last call.
     /// A failed check detaches this backend.
-    pub(super) fn verify_still_attached(
+    pub(super) fn detach_if_unattached(
         &mut self,
         attached: &Attached,
     ) -> Result<(), api::BackendError> {

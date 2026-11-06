@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     /// Engine process -> port -> gateway connected -> typed load -> model_ready.
     pub(super) async fn start_engine(&mut self, gateway: &mut Child) -> Result<Child, Flow> {
         self.set_phase(Phase::StartingEngine, "starting the engine");

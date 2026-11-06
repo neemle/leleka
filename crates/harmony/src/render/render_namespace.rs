@@ -203,7 +203,7 @@ fn render_assistant(
         *last_tool_call = Some(call.name.clone());
         return Ok(());
     }
-    let content = check_assistant_text(message)?;
+    let content = read_assistant_text(message)?;
     let closing = is_last && !options.add_generation_prompt;
     render_final(out, message, content, closing);
     if !closing {
@@ -213,7 +213,7 @@ fn render_assistant(
 }
 
 /// The content of an assistant message without a tool call; the thinking must not forge channel markers.
-fn check_assistant_text(message: &Message) -> Result<&str, HarmonyError> {
+fn read_assistant_text(message: &Message) -> Result<&str, HarmonyError> {
     let content = message
         .content
         .as_deref()

@@ -52,7 +52,7 @@ pub async fn inventory() -> Hardware {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
     system.refresh_cpu_all();
-    let mut h = sample_host(&system);
+    let mut h = read_host_figures(&system);
     if cfg!(target_os = "macos") {
         add_apple_accelerators(&mut h).await;
     } else {
@@ -66,7 +66,7 @@ pub async fn inventory() -> Hardware {
 }
 
 /// The host figures that need no external probe; the accelerator list starts empty.
-fn sample_host(system: &sysinfo::System) -> Hardware {
+fn read_host_figures(system: &sysinfo::System) -> Hardware {
     let total = system.total_memory();
     Hardware {
         schema_version: 1,

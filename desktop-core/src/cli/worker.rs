@@ -11,7 +11,7 @@ pub(crate) async fn run(args: &[String]) -> Result<(), Failure> {
     let (address, env, action, rest) = split_options(args)?;
     let token = std::env::var(env).map_err(|_| "missing node credential")?;
     let mut client = node::connect(address.parse()?).await?;
-    let value = dispatch(&mut client, &token, action, rest).await?;
+    let value = run_worker_action(&mut client, &token, action, rest).await?;
     println!("{}", serde_json::to_string(&value)?);
     Ok(())
 }
@@ -27,7 +27,7 @@ fn split_options(args: &[String]) -> Result<(&String, &String, &String, &[String
     Ok((address, env, action, rest))
 }
 
-async fn dispatch(
+async fn run_worker_action(
     client: &mut Client,
     token: &str,
     action: &str,

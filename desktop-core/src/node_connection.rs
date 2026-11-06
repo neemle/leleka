@@ -211,7 +211,7 @@ async fn session(
     let first = hello(&mut client, token, timing).await?;
     let previous = tx.borrow().snapshot.clone();
     validate(&first, previous.as_ref())?;
-    let (stream, current) = subscribe(&mut client, token, timing, &first).await?;
+    let (stream, current) = open_watch_stream(&mut client, token, timing, &first).await?;
     publish_ready(tx, &current, &client);
     follow_updates(&mut client, stream, current, token, timing, tx).await
 }
@@ -228,7 +228,7 @@ async fn connect_client(
 
 /// Opens the watch from the handshake cursor and reads its first snapshot.
 /// Admission stays closed until the subscription itself supplies a full snapshot.
-async fn subscribe(
+async fn open_watch_stream(
     client: &mut NodeClient<Channel>,
     token: &str,
     timing: Timing,

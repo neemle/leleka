@@ -18,7 +18,7 @@ pub(super) async fn refuse_if_shutting_down(
 }
 
 /// Recheck the selected GPU and pin the engine to it; `Err` when the GPU no longer admits the engine.
-async fn admit_gpu(
+async fn pin_engine_gpu(
     config: &WorkerConfig,
     status: &RwLock<WorkerStatus>,
     command: &mut Command,
@@ -44,7 +44,7 @@ pub(super) async fn spawn_engine(
     refuse_if_shutting_down(status, shutdown).await?;
     update(status, WorkerState::Starting, None).await;
     let mut command = Command::new(&config.executable);
-    admit_gpu(config, status, &mut command).await?;
+    pin_engine_gpu(config, status, &mut command).await?;
     refuse_if_shutting_down(status, shutdown).await?;
     let spawned = command
         .arg("--serve")

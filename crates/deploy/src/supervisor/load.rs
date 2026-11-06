@@ -5,7 +5,7 @@ use super::*;
 /// The id and epoch of a `load-mtp` operation, as the CLI reports them.
 type Operation = (String, String);
 
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) async fn load_model(
         &mut self,
         engine: &mut Child,
@@ -86,7 +86,7 @@ impl Supervisor {
             if self.stopping() {
                 return Err(Flow::Stopped);
             }
-            self.check_engine_loading(engine)?;
+            self.fail_if_engine_exited(engine)?;
             if self.model_is_ready(id).await {
                 self.log.line(&format!(
                     "model loaded in {:.0}s",
@@ -123,7 +123,7 @@ impl Supervisor {
         ));
     }
 
-    fn check_engine_loading(&self, engine: &mut Child) -> Result<(), Flow> {
+    fn fail_if_engine_exited(&self, engine: &mut Child) -> Result<(), Flow> {
         if let Ok(Some(status)) = engine.try_wait() {
             return fail(
                 1,
