@@ -15,6 +15,7 @@ mod kv_only;
 #[path = "mtp_state.rs"]
 mod state;
 pub(super) use kv_only::produce_chunk_kv_only;
+pub(in crate::qwen_forward) use state::MtpCheckpoint;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use state::MtpChunkNumericSnapshot;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
