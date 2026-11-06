@@ -192,7 +192,11 @@ pub(super) fn report_logs_and_requests(paths: &Paths, config: &RunConfig, health
             paths.logs().join("requests.log").display()
         ),
     }
-    let recent = crate::logview::recent_requests(&paths.logs(), 200);
+    note_failed_requests(health, &crate::logview::recent_requests(&paths.logs(), 200));
+}
+
+/// A note when a fifth or more of the last requests (at least ten were made) failed or were rejected.
+fn note_failed_requests(health: &mut Health, recent: &[Value]) {
     let failed = recent
         .iter()
         .filter(|r| matches!(r["fin"].as_str(), Some("error" | "rejected")))

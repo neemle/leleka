@@ -1,10 +1,10 @@
 //! Reconfigure flows against the fake runtime: planning, persisting, restart and rollback.
 
 use crate::harness::*;
+use leleka_deploy::config::RunConfig;
 use leleka_deploy::profile::{KarSource, Profile};
 use leleka_deploy::reconfigure::{Outcome, Request, State, read_outcome, write_request};
 use leleka_deploy::resources::Preset;
-use leleka_deploy::config::RunConfig;
 use serde_json::json;
 use std::{
     fs,
@@ -38,6 +38,13 @@ fn a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive() {
     );
     assert!(!outcome.persisted);
     assert_eq!(outcome.effective.as_ref().unwrap()["gpu_budget_gib"], 2.0);
+    check_only_the_engine_was_replaced(fixture, (engine, gateway, api));
+    check_new_engine_arguments(&service);
+    check_not_persisted_and_same_budget_is_a_noop(&service, &before);
+    service.stop();
+}
+
+fn check_only_the_engine_was_replaced(fixture: &Fixture, (engine, gateway, api): (u64, u64, u64)) {
     let after = fixture.wait_for("ready again", Duration::from_secs(60), |s| {
         s["phase"] == "ready"
     });
@@ -62,9 +69,6 @@ fn a_new_budget_restarts_only_the_engine_with_the_same_sealed_archive() {
         "a planned restart is not a crash"
     );
     assert_eq!(fixture.http_status("/ready"), 200);
-    check_new_engine_arguments(&service);
-    check_not_persisted_and_same_budget_is_a_noop(&service, &before);
-    service.stop();
 }
 
 /// The second engine has the new budget and is handed the first one's verified sealed descriptor.
@@ -172,6 +176,11 @@ fn check_persisted_numbers_survive(service: &Service, gateway: u64, api: u64, co
     assert_ne!(after["api_pid"].as_u64().unwrap(), api);
     assert_eq!(after["gateway_pid"].as_u64().unwrap(), gateway);
     assert_eq!(fixture.http_status("/ready"), 200);
+    check_crash_restart_keeps_the_new_numbers(service, &after);
+}
+
+fn check_crash_restart_keeps_the_new_numbers(service: &Service, after: &serde_json::Value) {
+    let fixture = &service.fixture;
     // a crash of the new engine restarts it with the new numbers, not the old ones
     signal(after["engine_pid"].as_u64().unwrap(), "KILL");
     let again = fixture.wait_for("crash restart", Duration::from_secs(60), |s| {
@@ -305,6 +314,11 @@ fn check_failed_new_engine_restores_the_old_one(service: &Service, engine: u64) 
         "{}",
         outcome.message
     );
+    check_restored_engine(service, engine);
+}
+
+fn check_restored_engine(service: &Service, engine: u64) {
+    let fixture = &service.fixture;
     let restored = fixture.wait_for("restored", Duration::from_secs(60), |s| {
         s["phase"] == "ready"
     });

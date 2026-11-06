@@ -20,7 +20,8 @@ async fn up_installs_the_expert_profile_offline_and_reports_it() {
     scene.the_opt_out_is_recorded_and_reported().await;
 }
 
-/// The offline scenario: a profile that pins the digest of a small fixture, so that the flow runs without the real table.
+/// The offline scenario: a profile that pins the digest of a small fixture, so that the flow runs without the real
+/// table.
 struct Scene {
     fixture: Fixture,
     bin_src: std::path::PathBuf,

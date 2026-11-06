@@ -143,17 +143,21 @@ impl Watchdog {
         self.not_ready_since = None;
         match active_s {
             Some(seconds) if seconds >= self.limits.max_request.as_secs_f64() => {
-                Verdict::RestartEngine(format!(
-                    concat!(
-                        "a request has been active for {seconds:.0} s, beyond the longest allowed ({} s): ",
-                        "the engine makes no progress"
-                    ),
-                    self.limits.max_request.as_secs(),
-                    seconds = seconds
-                ))
+                Verdict::RestartEngine(self.stall_reason(seconds))
             }
             _ => Verdict::Healthy,
         }
+    }
+
+    fn stall_reason(&self, seconds: f64) -> String {
+        format!(
+            concat!(
+                "a request has been active for {seconds:.0} s, beyond the longest allowed ({} s): ",
+                "the engine makes no progress"
+            ),
+            self.limits.max_request.as_secs(),
+            seconds = seconds
+        )
     }
 }
 

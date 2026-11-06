@@ -19,6 +19,8 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
     reverify_forces_the_verification(&scene).await;
 }
 
+type Options = leleka_deploy::cli::UpOptions;
+
 /// The directories and fakes of one `up` scenario.
 struct Scene {
     fixture: Fixture,
@@ -44,13 +46,13 @@ impl Scene {
         }
     }
 
-    fn options(&self, extra: &[&str]) -> leleka_deploy::cli::UpOptions {
+    fn options(&self, extra: &[&str]) -> Options {
         up_options(&self.fixture, &self.bin_src, &self.cublas, &self.mtp, extra)
     }
 }
 
 /// First run: everything is a todo, then everything exists. Returns the environment file it wrote.
-async fn first_run_builds_everything(scene: &Scene, opts: &leleka_deploy::cli::UpOptions) -> String {
+async fn first_run_builds_everything(scene: &Scene, opts: &Options) -> String {
     let paths = scene.fixture.dirs.paths();
     let ctx = healthy_context(opts);
     let fs0 = gather_fs(&ctx).await;
@@ -79,7 +81,8 @@ async fn first_run_builds_everything(scene: &Scene, opts: &leleka_deploy::cli::U
     check_modes_config_and_calls(scene)
 }
 
-/// Private environment file, read-only archive, the profile of the run and the tools called once. Returns the environment file.
+/// Private environment file, read-only archive, the profile of the run and the tools called once.
+/// Returns the environment file.
 fn check_modes_config_and_calls(scene: &Scene) -> String {
     let (fixture, paths) = (&scene.fixture, scene.fixture.dirs.paths());
     assert_eq!(
@@ -111,7 +114,7 @@ fn check_modes_config_and_calls(scene: &Scene) -> String {
 }
 
 /// Second run: the plan has nothing to do and no tool is invoked again.
-async fn second_run_does_nothing(scene: &Scene, opts: &leleka_deploy::cli::UpOptions, env_first: &str) {
+async fn second_run_does_nothing(scene: &Scene, opts: &Options, env_first: &str) {
     let (fixture, paths) = (&scene.fixture, scene.fixture.dirs.paths());
     let ctx = healthy_context(opts);
     let fs1 = gather_fs(&ctx).await;

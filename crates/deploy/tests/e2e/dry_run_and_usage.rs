@@ -12,7 +12,13 @@ fn dry_run(fixture: &Fixture, bin: &std::path::Path, extra: &[&str]) -> std::pro
     Process::new(LELEKA)
         .args(["up", "--dry-run"])
         .args(extra)
-        .args(["--profile", "rtx5090-32g", "--mode", "foreground", "--assets"])
+        .args([
+            "--profile",
+            "rtx5090-32g",
+            "--mode",
+            "foreground",
+            "--assets",
+        ])
         .arg(&fixture.dirs.assets)
         .arg("--state-dir")
         .arg(&fixture.dirs.state)

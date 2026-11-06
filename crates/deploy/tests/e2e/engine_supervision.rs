@@ -7,7 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// A fixture with the fakes, the file-backed profile written as state and an archive stand-in; with the path of the config.
+/// A fixture with the fakes, the file-backed profile written as state and an archive stand-in; with the path of the
+/// config.
 fn file_service(name: &str) -> (Fixture, std::path::PathBuf) {
     let fixture = Fixture::new(name);
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
