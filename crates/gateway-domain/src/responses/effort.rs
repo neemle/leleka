@@ -74,8 +74,14 @@ fn is_set(sampler: Sampler, sampling: &RequestSampling) -> bool {
 }
 
 /// The first sampler the request sets that the model's worker cannot carry.
-pub fn unsupported_sampler(sampling: &RequestSampling, limit: &SamplingLimit) -> Option<&'static str> {
-    let set = limit.unsupported.iter().find(|sampler| is_set(**sampler, sampling));
+pub fn unsupported_sampler(
+    sampling: &RequestSampling,
+    limit: &SamplingLimit,
+) -> Option<&'static str> {
+    let set = limit
+        .unsupported
+        .iter()
+        .find(|sampler| is_set(**sampler, sampling));
     set.map(|sampler| sampler.param())
 }
 
@@ -107,7 +113,11 @@ mod tests {
     use super::*;
 
     const LIMIT: SamplingLimit = SamplingLimit {
-        unsupported: &[Sampler::TopK, Sampler::RepetitionPenalty, Sampler::PresencePenalty],
+        unsupported: &[
+            Sampler::TopK,
+            Sampler::RepetitionPenalty,
+            Sampler::PresencePenalty,
+        ],
         message: "limited",
     };
 
@@ -125,7 +135,10 @@ mod tests {
             repetition_penalty: Some(1.1),
             ..neutral
         };
-        assert_eq!(unsupported_sampler(&set, &LIMIT), Some("repetition_penalty"));
+        assert_eq!(
+            unsupported_sampler(&set, &LIMIT),
+            Some("repetition_penalty")
+        );
     }
 
     #[test]

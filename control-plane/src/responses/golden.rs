@@ -91,7 +91,7 @@ fn parse_case(case: &Value) -> Value {
     } else {
         Finish::Length
     };
-    match tests::answer_items(&request, &output, "resp_golden_1", finish) {
+    match tests::answer_items(&request, output, "resp_golden_1", finish) {
         Ok(items) => json!({"items": items.iter().map(item_json).collect::<Vec<_>>()}),
         Err(error) => json!({"error": error}),
     }

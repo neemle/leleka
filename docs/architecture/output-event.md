@@ -130,8 +130,8 @@ the binary pass on `08afbf216` and on the new code.
 
 Results on the tip: `cargo test --no-fail-fast --all-targets` for `strata-control`, `leleka-gateway-domain`, `leleka-gateway-text`,
 `leleka-harmony`, `leleka-tokenizer` and `leleka-runtime-client` on Linux (WSL), before (`cbc1a9587`) and after, compared with
-`scripts/dev/test-outcomes.py compare`: no missing id and no outcome change among the ids that existed before. The ids of the
-first golden harness moved to the new binary; the tests that read the replaced code (`reasoning_marker_and_unicode_split_at_every_byte`,
+`scripts/dev/test-outcomes.py compare`: 0 missing, 0 outcome changes, 27 new ids; 515 ok / 1 ignored before, 541 ok / 2 ignored
+after. The ids of the first golden harness moved to the new binary; the tests that read the replaced code (`reasoning_marker_and_unicode_split_at_every_byte`,
 the unclosed-reasoning test, the utf8 test, the Harmony decoder tests) keep their ids and now read through the new decoders.
 `cargo check --all-targets` and `cargo clippy --no-deps --all-targets -- -D warnings` for `strata-control` and `leleka-gateway-domain`:
 0 warnings. `check-limits.py --base origin/claude/hexagonal-integ`, `check-architecture.py` and `check-ci-coverage.py`: green;
