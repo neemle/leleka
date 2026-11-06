@@ -15,6 +15,21 @@ pub(super) struct LoopCtx<'r, 'a, 'ctx> {
     pub(super) clock: &'r SystemClock,
 }
 
+impl<'r> LoopCtx<'r, '_, '_> {
+    /// What a generate command reads: the loop's facts and the settings in force.
+    fn generate_env(&self, live: &Live<'_, '_, '_>) -> GenerateEnv<'r> {
+        GenerateEnv {
+            shared: self.shared,
+            tokenizer: self.tokenizer,
+            eos: self.eos,
+            loaded: self.loaded,
+            clock: self.clock,
+            spec_min_p: live.options.spec_min_p,
+            context_tokens: *live.context_tokens,
+        }
+    }
+}
+
 /// The state is ready: refuse a cancelled load, publish readiness and answer the load. `false`: nobody was listening.
 pub(super) fn announce(
     shared: &Shared,
@@ -75,15 +90,7 @@ fn handle_command<'a, 'ctx>(
             let _ = reply.send(Err(invalid("unknown loaded model handle")));
         }
         Command::Generate(candidate, request, cancel, reply) => {
-            let env = GenerateEnv {
-                shared: ctx.shared,
-                tokenizer: ctx.tokenizer,
-                eos: ctx.eos,
-                loaded: ctx.loaded,
-                clock: ctx.clock,
-                spec_min_p: live.options.spec_min_p,
-                context_tokens: *live.context_tokens,
-            };
+            let env = ctx.generate_env(live);
             serve_generate(&env, live.stack, (candidate, request, cancel, reply))?;
         }
     }

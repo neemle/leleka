@@ -32,6 +32,12 @@ fn note_round_profile(t: usize, accepted: usize, lookup: bool) {
 }
 
 impl OriginalSpecController {
+    /// The window of this round, fitted to the cells that remain; `None`: no cell is left and the request is finished.
+    pub(super) fn fitted_plan(&mut self) -> SpecResult<Option<WindowPlan>> {
+        let mut plan = self.plan_window()?;
+        Ok(self.fit_window(&mut plan)?.then_some(plan))
+    }
+
     /// The round may start: the controller is healthy, the request unfinished and not owing a draft, nothing cancelled,
     /// and the engine stands where the request does. `false`: the request is finished.
     pub(super) fn round_ready<E: OriginalSpecEngine>(

@@ -298,6 +298,27 @@ fn window_spec<C: Clock>(
     Ok(MtpWindowSpec::new(4, remaining, Some(lim.eos)).map_err(|e| run.mtp_error(e))?)
 }
 
+/// The authoritative token ends the request when it is the EOS or the last one the budget allows: it is counted and
+/// (but for the EOS) emitted. The last public token is already authoritative. As in Native, no draft or unused
+/// next-position target step runs at max output.
+fn terminal_token<C: Clock>(
+    run: &Generation<'_, '_, '_, C>,
+    d: &mut Decoding,
+    lim: &Limits,
+    authoritative: TokenId,
+) -> Result<Option<FinishReason>, GenerationFailure> {
+    let stop = authoritative == lim.eos;
+    if !stop && d.count + 1 != u64::from(lim.max) {
+        return Ok(None);
+    }
+    run.observe(|r| r.token(authoritative.get()));
+    if !stop {
+        emit_token_text(run, &mut d.utf8, authoritative.get())?;
+    }
+    d.count += 1;
+    Ok(Some(if stop { FinishReason::Stop } else { FinishReason::Length }))
+}
+
 /// One round of the loop: the authoritative token of `product`, or a verified window from it.
 fn step<C: Clock>(
     run: &mut Generation<'_, '_, '_, C>,
@@ -310,16 +331,8 @@ fn step<C: Clock>(
         return Ok(Step::Done(FinishReason::Length, product));
     }
     let authoritative = product.predicted(run.session).map_err(|e| run.mtp_error(e))?;
-    if authoritative == lim.eos || d.count + 1 == u64::from(lim.max) {
-        run.observe(|r| r.token(authoritative.get()));
-        // The last public token is already authoritative. As in Native, no draft or unused next-position target step
-        // runs at max output.
-        let stop = authoritative == lim.eos;
-        if !stop {
-            emit_token_text(run, &mut d.utf8, authoritative.get())?;
-        }
-        d.count += 1;
-        return Ok(Step::Done(if stop { FinishReason::Stop } else { FinishReason::Length }, product));
+    if let Some(reason) = terminal_token(run, d, lim, authoritative)? {
+        return Ok(Step::Done(reason, product));
     }
     let spec = window_spec(run, lim, d.count)?;
     let window = verified_window(run, &mut d.decoder, product, spec, lim.start)?;
@@ -335,6 +348,29 @@ fn step<C: Clock>(
     Ok(Step::Next(next))
 }
 
+/// The decoder with the whole prompt read: resumed or fresh, its retained edge warmed, the prompt tiles run and the
+/// KV prefill finished. Returns the loop's state, the product to decode from and the number of reused tokens.
+fn open_decode<C: Clock>(
+    run: &mut Generation<'_, '_, '_, C>,
+    prompt: &[u32],
+    request: (u32, Option<MtpContinuation>),
+    start: Instant,
+) -> Result<(Decoding, TargetStepProduct, usize), GenerationFailure> {
+    let (max, resume) = request;
+    let (mut decoder, mut latest, reused, mut committed) = begin_decoder(run, prompt, resume)?;
+    run.observe(|r| r.retained(reused));
+    mtp_vocabulary(run)?;
+    reserve_committed(run, (prompt.len(), max), &mut committed)?;
+    warm_retained_edge(run, prompt, (reused, latest.as_ref()), &mut decoder)?;
+    prefill_tiles(run, prompt, &mut decoder, start, (reused, &mut latest, &mut committed))?;
+    let product = latest.ok_or_else(|| invalid("empty MTP prompt"))?;
+    if reused == 0 && run.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr {
+        decoder.finish_kv_prefill(run.binding, run.session, &product, &committed).map_err(|e| run.mtp_error(e))?;
+    }
+    run.observe(|r| r.prefilled());
+    Ok((Decoding { decoder, committed, utf8: Utf8Pending::default(), count: 0 }, product, reused))
+}
+
 pub(super) fn generate_mtp_resume<C: Clock>(
     mut run: Generation<'_, '_, '_, C>,
     prompt: &[u32],
@@ -344,19 +380,8 @@ pub(super) fn generate_mtp_resume<C: Clock>(
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
     *publish = None;
     let start = run.clock.now();
-    let (mut decoder, mut latest, reused, mut committed) = begin_decoder(&mut run, prompt, resume)?;
-    run.observe(|r| r.retained(reused));
-    let (_, eos) = mtp_vocabulary(&run)?;
-    reserve_committed(&run, (prompt.len(), max), &mut committed)?;
-    warm_retained_edge(&mut run, prompt, (reused, latest.as_ref()), &mut decoder)?;
-    prefill_tiles(&mut run, prompt, &mut decoder, start, (reused, &mut latest, &mut committed))?;
-    let mut product = latest.ok_or_else(|| invalid("empty MTP prompt"))?;
-    if reused == 0 && run.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr {
-        decoder.finish_kv_prefill(run.binding, run.session, &product, &committed).map_err(|e| run.mtp_error(e))?;
-    }
-    run.observe(|r| r.prefilled());
-    let lim = Limits { prompt_len: prompt.len(), max, eos, start };
-    let mut d = Decoding { decoder, committed, utf8: Utf8Pending::default(), count: 0 };
+    let (mut d, mut product, reused) = open_decode(&mut run, prompt, (max, resume), start)?;
+    let lim = Limits { prompt_len: prompt.len(), max, eos: mtp_vocabulary(&run)?.1, start };
     let reason = loop {
         match step(&mut run, &mut d, &lim, product)? {
             Step::Next(next) => product = next,

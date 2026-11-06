@@ -12,10 +12,7 @@ impl OriginalSpecController {
         if !self.round_ready(engine, &mut cancel)? {
             return Ok(None);
         }
-        let mut plan = self.plan_window()?;
-        if !self.fit_window(&mut plan)? {
-            return Ok(None);
-        }
+        let Some(plan) = self.fitted_plan()? else { return Ok(None) };
         let r = self.request.as_ref().ok_or(Error::IdentityMismatch)?;
         let (p, inputs) = (r.position, window_inputs(r, &plan));
         let next_round = self.rounds.checked_add(1).ok_or(Error::Overflow)?;
