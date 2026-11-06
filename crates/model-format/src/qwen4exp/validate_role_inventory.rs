@@ -140,6 +140,12 @@ pub(super) fn plan_row(tensor: &ResolvedTensor, row: u64, expert: Option<u64>) -
     }
     let row_bytes = (dim0 / block_elements).checked_mul(block_bytes).ok_or(BindingError::Range("row_bytes"))?;
     let relative = relative_offset(dimensions, row, expert, row_bytes)?;
+    check_row_bounds(tensor, relative, row_bytes)?;
+    Ok((relative, row_bytes))
+}
+
+/// The row lies inside the tensor and inside the file.
+fn check_row_bounds(tensor: &ResolvedTensor, relative: u64, row_bytes: u64) -> Result<(), BindingError> {
     if row_bytes == 0 || relative.checked_add(row_bytes).is_none_or(|end| end > tensor.byte_length) {
         return Err(BindingError::Range("tensor_bounds"));
     }
@@ -151,7 +157,7 @@ pub(super) fn plan_row(tensor: &ResolvedTensor, row: u64, expert: Option<u64>) -
     {
         return Err(BindingError::Range("file_bounds"));
     }
-    Ok((relative, row_bytes))
+    Ok(())
 }
 
 /// The rank of the tensor suits the row addressing: vectors of a plain kind, matrices, or expert stacks with an expert.

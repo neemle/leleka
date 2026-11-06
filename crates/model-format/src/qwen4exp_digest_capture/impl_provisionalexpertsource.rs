@@ -48,18 +48,27 @@ impl ProvisionalExpertSource {
         }
         self.reserve_tables()?;
         // First geometry pass prevents allocation before complete closed layout.
-        self.add_source_bytes(index)?;
-        let planned = self.charged.checked_add(self.source_bytes).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-        self.observed = memory_available()?;
-        capture_admit(planned, FUTURE_OWNERS, self.observed)?;
+        self.plan_and_admit(index)?;
+        self.capture_cells(index)
+    }
+
+    /// Allocates the cell of every expert tensor under the memory admission, then admits the finished capture.
+    fn capture_cells(&mut self, index: &TensorIndex) -> Result<(), ResidentExpertSourceError> {
         let mut remaining = self.source_bytes;
         for role in expert_roles() {
             let descriptor = provisional_descriptor(index, role)?;
             self.check_disjoint(&descriptor)?;
             remaining = self.allocate_cell(descriptor, remaining)?;
         }
-        capture_admit(0, FUTURE_OWNERS, memory_available()?)?;
-        Ok(())
+        capture_admit(0, FUTURE_OWNERS, memory_available()?)
+    }
+
+    /// The geometry pass over every expert tensor, then the admission of the whole plan against the memory observed.
+    pub(super) fn plan_and_admit(&mut self, index: &TensorIndex) -> Result<(), ResidentExpertSourceError> {
+        self.add_source_bytes(index)?;
+        let planned = self.charged.checked_add(self.source_bytes).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+        self.observed = memory_available()?;
+        capture_admit(planned, FUTURE_OWNERS, self.observed)
     }
 
     /// First geometry pass: the bytes of every expert tensor, summed into `source_bytes`.

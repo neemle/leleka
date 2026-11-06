@@ -93,11 +93,7 @@ impl Qwen4ExpArtifact {
         if tensor.shard != 0 || tensor.dimensions.len() != 3 || tensor.dimensions[2] != 512 {
             return Err(BindingError::Geometry("file_expert_bank"));
         }
-        let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
-        let (offset, length) = plan_stream_rows(tensor, named, 0, rows, Some(0))?;
-        if offset != 0 || length.checked_mul(512) != Some(tensor.byte_length) {
-            return Err(BindingError::Geometry("file_expert_bank"));
-        }
+        let length = expert_stride(tensor, named, role)?;
         self.shards[0].validate_empty_tensor_source(tensor.tensor_number).map_err(BindingError::Io)?;
         Ok(FileExpertExtent {
             role: named,
@@ -118,6 +114,11 @@ impl Qwen4ExpArtifact {
         // Two dup'd file descriptors of the same actual admitted FD, not pathname identity.
         let current = self.shards[0].expert_file_owner().map_err(BindingError::Io)?;
         check_same_file(&current, lease)?;
+        self.check_lease_members(lease)
+    }
+
+    /// Every member of the lease still describes the tensor of its role.
+    fn check_lease_members(&self, lease: &FileExpertSourceLease) -> Result<(), BindingError> {
         for member in &lease.members {
             let tensor = self.roles.get(&member.role).ok_or(BindingError::Role("file_expert_role"))?;
             if tensor.absolute_start != member.absolute
@@ -129,6 +130,16 @@ impl Qwen4ExpArtifact {
         }
         Ok(())
     }
+}
+
+/// The bytes of one expert of the bank: the 512 experts are equal spans that fill the tensor from its start.
+fn expert_stride(tensor: &ResolvedTensor, named: TensorRole, role: LayerRole) -> Result<u64, BindingError> {
+    let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
+    let (offset, length) = plan_stream_rows(tensor, named, 0, rows, Some(0))?;
+    if offset != 0 || length.checked_mul(512) != Some(tensor.byte_length) {
+        return Err(BindingError::Geometry("file_expert_bank"));
+    }
+    Ok(length)
 }
 
 /// The current owner and the lease name the same device and inode.

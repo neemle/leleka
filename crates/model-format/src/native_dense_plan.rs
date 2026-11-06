@@ -15,26 +15,27 @@ pub fn native_mmvq_supported(ggml_type: u32) -> bool {
 }
 /// The `(block_elems, block_bytes)` table of `native_mmvq_weight_bytes` (the i-quant rows come from `iq_row_bytes` at
 /// 256 elements: IQ2_XXS 66, IQ2_XS 74, IQ3_XXS 98, IQ3_S 110, IQ2_S 82, IQ4_XS-family type 29 = 56 bytes).
+const WEIGHT_BLOCKS: &[(u32, u64, u64)] = &[
+    (2, 32, 18),
+    (20, 32, 18),
+    (6, 32, 22),
+    (7, 32, 24),
+    (8, 32, 34),
+    (11, 256, 110),
+    (12, 256, 144),
+    (13, 256, 176),
+    (14, 256, 210),
+    (23, 256, 136),
+    (42, 64, 18),
+    (16, 256, 66),
+    (17, 256, 74),
+    (18, 256, 98),
+    (21, 256, 110),
+    (22, 256, 82),
+    (29, 256, 56),
+];
 fn weight_block(ggml_type: u32) -> Option<(u64, u64)> {
-    Some(match ggml_type {
-        2 | 20 => (32, 18),
-        6 => (32, 22),
-        7 => (32, 24),
-        8 => (32, 34),
-        11 => (256, 110),
-        12 => (256, 144),
-        13 => (256, 176),
-        14 => (256, 210),
-        23 => (256, 136),
-        42 => (64, 18),
-        16 => (256, 66),
-        17 => (256, 74),
-        18 => (256, 98),
-        21 => (256, 110),
-        22 => (256, 82),
-        29 => (256, 56),
-        _ => return None,
-    })
+    WEIGHT_BLOCKS.iter().find(|entry| entry.0 == ggml_type).map(|entry| (entry.1, entry.2))
 }
 /// `native_mmvq_weight_bytes`; the error texts are the exceptions the Original throws.
 pub fn native_mmvq_weight_bytes(ggml_type: u32, n_in: i64, n_out: i64) -> Result<u64, &'static str> {
@@ -168,6 +169,136 @@ fn fail<T>(message: impl Into<String>) -> Result<T, String> {
     Err(message.into())
 }
 
+/// The state of `plan_load` while it walks the shards.
+#[derive(Default)]
+struct Planner {
+    items: Vec<DenseItem>,
+    seen: BTreeSet<String>,
+    max_in: i64,
+    total: u64,
+    split_count: u64,
+    split_tensors: u64,
+    split_numbers: BTreeSet<u64>,
+    have_architecture: bool,
+}
+
+const KEY: &str = "blk.1.ple_key.weight";
+
+impl Planner {
+    /// Architecture and split metadata of the shard: the first shard defines them, the others must match.
+    fn check_split(&mut self, shard: &ShardInfo) -> Result<(), String> {
+        if shard.has_architecture {
+            self.first_shard(shard)?;
+        } else if !self.additional_shard_matches(shard) {
+            return fail(
+                "native dense: additional shard must match the architecture-validated first shard's split metadata",
+            );
+        }
+        if let Some(n) = shard.split_no
+            && !self.split_numbers.insert(n)
+        {
+            return fail("native dense: duplicate split shard number");
+        }
+        Ok(())
+    }
+
+    fn first_shard(&mut self, shard: &ShardInfo) -> Result<(), String> {
+        if !shard.architecture_error.is_empty() {
+            return Err(shard.architecture_error.clone());
+        }
+        self.have_architecture = true;
+        if let (Some(c), Some(0), Some(t)) = (shard.split_count, shard.split_no, shard.split_tensors)
+            && c > 1
+        {
+            self.split_count = c;
+            self.split_tensors = t;
+        }
+        Ok(())
+    }
+
+    fn additional_shard_matches(&self, shard: &ShardInfo) -> bool {
+        self.have_architecture
+            && self.split_count != 0
+            && shard.split_count == Some(self.split_count)
+            && shard.split_no.is_some_and(|n| n != 0 && n < self.split_count)
+            && shard.split_tensors == Some(self.split_tensors)
+    }
+
+    /// The served matrices of one shard, appended to the plan.
+    fn collect_items(
+        &mut self,
+        shard_index: usize,
+        shard: &ShardInfo,
+        canonical: &dyn Fn(&str) -> Option<Canonical>,
+        include_ple_key: bool,
+    ) -> Result<(), String> {
+        for tensor in &shard.tensors {
+            if eligible(tensor, include_ple_key) {
+                self.add_tensor(shard_index, shard, tensor, canonical)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn add_tensor(
+        &mut self,
+        shard_index: usize,
+        shard: &ShardInfo,
+        tensor: &TensorRow,
+        canonical: &dyn Fn(&str) -> Option<Canonical>,
+    ) -> Result<(), String> {
+        if !self.seen.insert(tensor.name.clone()) {
+            return fail(format!("native dense: duplicate tensor {}", tensor.name));
+        }
+        let Some(reference) = canonical(&tensor.name) else {
+            return fail(format!("native dense: tensor absent from canonical table: {}", tensor.name));
+        };
+        if reference.native_attached {
+            return fail("native dense: override already attached");
+        }
+        // #326: the pack keeps an unquantized (--compat-bf16) key, which the PLE reads from the arena
+        if !native_mmvq_supported(tensor.kind) || (tensor.name == KEY && !reference.quantized) {
+            return Ok(());
+        }
+        if !matrix_compatible(tensor, &reference) {
+            return fail(format!("native dense: incompatible matrix {}", tensor.name));
+        }
+        let bytes = native_mmvq_weight_bytes(tensor.kind, reference.ne0, reference.ne1)
+            .map_err(|e| format!("native dense: {e}"))?;
+        self.max_in = self.max_in.max(reference.ne0);
+        self.total += bytes;
+        self.items.push(DenseItem {
+            name: tensor.name.clone(),
+            ggml_type: tensor.kind,
+            bytes,
+            ne0: reference.ne0,
+            ne1: reference.ne1,
+            shard: shard_index,
+            file_offset: shard.data_start + tensor.offset,
+        });
+        Ok(())
+    }
+
+    fn finish(self) -> Result<DensePlan, String> {
+        if self.items.is_empty() {
+            return fail("native dense: no supported GDN/QSA matrices in supplied shards");
+        }
+        let scratch_bytes = native_q8_1_bytes(self.max_in).map_err(|e| format!("native dense scratch: {e}"))?;
+        Ok(DensePlan { items: self.items, max_in: self.max_in, total_bytes: self.total, scratch_bytes })
+    }
+}
+
+/// The directory tensor is a two-dimensional quantized matrix of the canonical shape, within int32 dimensions.
+fn matrix_compatible(tensor: &TensorRow, reference: &Canonical) -> bool {
+    let int32 = 1..=i64::from(i32::MAX);
+    reference.quantized
+        && tensor.shape.len() == 2
+        && int32.contains(&reference.ne0)
+        && int32.contains(&reference.ne1)
+        && tensor.shape[0] == reference.ne0 as u64
+        && tensor.shape[1] == reference.ne1 as u64
+}
+
 /// Everything `NativeDense::load` does before its first `cudaMalloc`, in the Original's order and with its messages.
 pub fn plan_load(
     shards: &[ShardInfo],
@@ -177,133 +308,58 @@ pub fn plan_load(
     if shards.is_empty() {
         return fail("native dense: at least one GGUF shard is required");
     }
-    let mut items: Vec<DenseItem> = Vec::new();
-    let mut seen = BTreeSet::new();
-    let mut max_in = 0i64;
-    let mut total = 0u64;
-    let (mut split_count, mut split_tensors) = (0u64, 0u64);
-    let mut split_numbers = BTreeSet::new();
-    let mut have_architecture = false;
+    let mut planner = Planner::default();
     for (shard_index, shard) in shards.iter().enumerate() {
-        let (count, number, tensors) = (shard.split_count, shard.split_no, shard.split_tensors);
-        if shard.has_architecture {
-            if !shard.architecture_error.is_empty() {
-                return Err(shard.architecture_error.clone());
-            }
-            have_architecture = true;
-            if let (Some(c), Some(0), Some(t)) = (count, number, tensors)
-                && c > 1
-            {
-                split_count = c;
-                split_tensors = t;
-            }
-        } else if !have_architecture
-            || split_count == 0
-            || count.is_none()
-            || number.is_none()
-            || tensors.is_none()
-            || count != Some(split_count)
-            || number == Some(0)
-            || number.is_some_and(|n| n >= split_count)
-            || tensors != Some(split_tensors)
-        {
-            return fail(
-                "native dense: additional shard must match the architecture-validated first shard's split metadata",
-            );
+        planner.check_split(shard)?;
+        check_payload_spans(shard)?;
+        planner.collect_items(shard_index, shard, canonical, include_ple_key)?;
+    }
+    planner.finish()
+}
+
+/// The payload offsets of a shard are distinct, and every directory span, including tensors we do not upload, lies
+/// in the payload and overlaps no other: an ignored tensor must not overlap the native matrix that follows it.
+fn check_payload_spans(shard: &ShardInfo) -> Result<(), String> {
+    let mut offsets: Vec<u64> = shard.tensors.iter().map(|t| t.offset).collect();
+    offsets.sort_unstable();
+    if offsets.windows(2).any(|w| w[0] == w[1]) {
+        return fail("native dense: tensor payload offsets overlap");
+    }
+    let payload = shard.file_size.saturating_sub(shard.data_start);
+    for tensor in &shard.tensors {
+        let bytes = tensor_payload_bytes(tensor)?;
+        if tensor.offset > payload || bytes > payload - tensor.offset {
+            return fail(format!("native dense: truncated payload {}", tensor.name));
         }
-        if let Some(n) = number
-            && !split_numbers.insert(n)
-        {
-            return fail("native dense: duplicate split shard number");
-        }
-        let mut offsets: Vec<u64> = shard.tensors.iter().map(|t| t.offset).collect();
-        offsets.sort_unstable();
-        if offsets.windows(2).any(|w| w[0] == w[1]) {
-            return fail("native dense: tensor payload offsets overlap");
-        }
-        // Validate every directory span, including tensors we do not upload: an ignored tensor must not overlap the
-        // native matrix that follows it.
-        let payload = shard.file_size.saturating_sub(shard.data_start);
-        for tensor in &shard.tensors {
-            let geometry = block_geometry(tensor.kind);
-            let ok_geometry =
-                geometry.is_some_and(|(elems, _)| !tensor.shape.is_empty() && tensor.shape[0] % elems == 0);
-            let (block_elements, block_bytes) = match geometry {
-                Some(g) if ok_geometry => g,
-                _ => return fail(format!("native dense: invalid block geometry {}", tensor.name)),
-            };
-            let mut elements = 1u64;
-            for &dimension in &tensor.shape {
-                if dimension == 0 || elements > u64::MAX / dimension {
-                    return fail(format!("native dense: invalid tensor extent {}", tensor.name));
-                }
-                elements *= dimension;
-            }
-            let blocks = elements / block_elements;
-            if blocks > u64::MAX / block_bytes {
-                return fail(format!("native dense: tensor byte count overflow {}", tensor.name));
-            }
-            let bytes = blocks * block_bytes;
-            if tensor.offset > payload || bytes > payload - tensor.offset {
-                return fail(format!("native dense: truncated payload {}", tensor.name));
-            }
-            // std::upper_bound: the first offset strictly greater than this tensor's
-            let next = offsets.partition_point(|o| *o <= tensor.offset);
-            if next != offsets.len() && bytes > offsets[next] - tensor.offset {
-                return fail(format!("native dense: overlapping payload {}", tensor.name));
-            }
-        }
-        for tensor in &shard.tensors {
-            if !eligible(tensor, include_ple_key) {
-                continue;
-            }
-            if !seen.insert(tensor.name.clone()) {
-                return fail(format!("native dense: duplicate tensor {}", tensor.name));
-            }
-            let Some(reference) = canonical(&tensor.name) else {
-                return fail(format!("native dense: tensor absent from canonical table: {}", tensor.name));
-            };
-            if reference.native_attached {
-                return fail("native dense: override already attached");
-            }
-            if !native_mmvq_supported(tensor.kind) {
-                continue;
-            }
-            // #326: the pack keeps an unquantized (--compat-bf16) key, which the PLE reads from the arena
-            if tensor.name == "blk.1.ple_key.weight" && !reference.quantized {
-                continue;
-            }
-            if !reference.quantized
-                || tensor.shape.len() != 2
-                || reference.ne0 <= 0
-                || reference.ne0 > i64::from(i32::MAX)
-                || reference.ne1 <= 0
-                || reference.ne1 > i64::from(i32::MAX)
-                || tensor.shape[0] != reference.ne0 as u64
-                || tensor.shape[1] != reference.ne1 as u64
-            {
-                return fail(format!("native dense: incompatible matrix {}", tensor.name));
-            }
-            let bytes = native_mmvq_weight_bytes(tensor.kind, reference.ne0, reference.ne1)
-                .map_err(|e| format!("native dense: {e}"))?;
-            max_in = max_in.max(reference.ne0);
-            total += bytes;
-            items.push(DenseItem {
-                name: tensor.name.clone(),
-                ggml_type: tensor.kind,
-                bytes,
-                ne0: reference.ne0,
-                ne1: reference.ne1,
-                shard: shard_index,
-                file_offset: shard.data_start + tensor.offset,
-            });
+        // std::upper_bound: the first offset strictly greater than this tensor's
+        let next = offsets.partition_point(|o| *o <= tensor.offset);
+        if next != offsets.len() && bytes > offsets[next] - tensor.offset {
+            return fail(format!("native dense: overlapping payload {}", tensor.name));
         }
     }
-    if items.is_empty() {
-        return fail("native dense: no supported GDN/QSA matrices in supplied shards");
+    Ok(())
+}
+
+/// The bytes of a directory tensor by its block geometry, refusing a bad geometry, extent or byte count.
+fn tensor_payload_bytes(tensor: &TensorRow) -> Result<u64, String> {
+    let geometry = block_geometry(tensor.kind);
+    let ok_geometry = geometry.is_some_and(|(elems, _)| !tensor.shape.is_empty() && tensor.shape[0] % elems == 0);
+    let (block_elements, block_bytes) = match geometry {
+        Some(g) if ok_geometry => g,
+        _ => return fail(format!("native dense: invalid block geometry {}", tensor.name)),
+    };
+    let mut elements = 1u64;
+    for &dimension in &tensor.shape {
+        if dimension == 0 || elements > u64::MAX / dimension {
+            return fail(format!("native dense: invalid tensor extent {}", tensor.name));
+        }
+        elements *= dimension;
     }
-    let scratch_bytes = native_q8_1_bytes(max_in).map_err(|e| format!("native dense scratch: {e}"))?;
-    Ok(DensePlan { items, max_in, total_bytes: total, scratch_bytes })
+    let blocks = elements / block_elements;
+    if blocks > u64::MAX / block_bytes {
+        return fail(format!("native dense: tensor byte count overflow {}", tensor.name));
+    }
+    Ok(blocks * block_bytes)
 }
 
 /// Name -> attached type, as the runtime reports it after publishing (`ref.native_type`).

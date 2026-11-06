@@ -22,18 +22,19 @@ impl ProvisionalExpertSource {
         }
         self.reserve_incremental_tables()?;
         // First geometry pass prevents allocation before complete closed layout.
-        self.add_source_bytes(index)?;
-        let planned = self.charged.checked_add(self.source_bytes).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
-        self.observed = memory_available()?;
-        capture_admit(planned, FUTURE_OWNERS, self.observed)?;
+        self.plan_and_admit(index)?;
+        self.reserve_incremental_cells(index)
+    }
+
+    /// Reserves the cell of every expert tensor under the memory admission, then admits the finished reservation.
+    fn reserve_incremental_cells(&mut self, index: &TensorIndex) -> Result<(), ResidentExpertSourceError> {
         let mut remaining = self.source_bytes;
         for role in expert_roles() {
             let descriptor = provisional_descriptor(index, role)?;
             self.check_incremental_disjoint(&descriptor)?;
             remaining = self.reserve_incremental_cell(descriptor, remaining)?;
         }
-        capture_admit(self.charged, FUTURE_OWNERS, memory_available()?)?;
-        Ok(())
+        capture_admit(self.charged, FUTURE_OWNERS, memory_available()?)
     }
 
     /// Room for the cell, bank and incremental tables, charged with the size of the capture itself.
