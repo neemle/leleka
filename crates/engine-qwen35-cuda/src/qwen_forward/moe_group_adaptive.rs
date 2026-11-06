@@ -299,6 +299,14 @@ fn prepare_cpu_job(
     })
 }
 
+pub(super) fn source_keys(source: &MoeRoutedSourceScope<'_, '_>) -> Result<[MoeWeightDescriptor; 3]> {
+    Ok([
+        source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
+    ])
+}
+
 fn row_inputs<'r>(rows: &'r [ChunkFfnRow], pairs: &[Pair]) -> Result<Vec<&'r [f32]>> {
     let mut inputs = Vec::new();
     inputs.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
@@ -346,11 +354,7 @@ fn completed_keys<'ctx>(
     let first = pairs[0];
     let members = [(&rows[first.row].row().weights, first.slot)];
     binding.with_moe_routed_source(&members, binding_error, |source| {
-        let keys = [
-            source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-            source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
-            source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
-        ];
+        let keys = source_keys(source)?;
         if !values.matches(binding, &keys) || values.values().len() != pairs.len() * N {
             return Err(Error::IdentityMismatch);
         }

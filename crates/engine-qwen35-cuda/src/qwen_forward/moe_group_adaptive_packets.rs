@@ -18,6 +18,4 @@ use project_inner_fn::project_inner;
 #[path = "moe_group_adaptive_packets/stage_gpu_wave_fn.rs"]
 mod stage_gpu_wave_fn;
 #[allow(unused_imports)]
-use stage_gpu_wave_fn::consume_gpu_wave;
-#[allow(unused_imports)]
 use stage_gpu_wave_fn::stage_gpu_wave;

@@ -19,10 +19,7 @@ pub(super) fn project_inner<'ctx>(
     cancelled: &mut impl FnMut() -> bool,
     actual: &QwenChunkTxn<'_, '_>,
 ) -> Result<()> {
-    cache.poll_strata_adaptive(binding, false)?;
-    for row in rows {
-        cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
-    }
+    observe_adaptive(binding, rows, cache)?;
     let mut plan = PacketPlan::new(groups.len())?;
     plan.classify(binding, rows, groups, cache, origins, packets, actual)?;
     plan.assign_misses(context, binding, rows, cache, actual)?;
@@ -31,11 +28,20 @@ pub(super) fn project_inner<'ctx>(
     let mut mapped_slots = [None; 16];
     let slots: &mut [Option<usize>] = if slot_count == 2 { &mut legacy_slots } else { &mut mapped_slots[..slot_count] };
     let wave = PacketWave { context, binding, rows, prepared, scope, origins };
-    let mut gpu = GpuWave { misses: &plan.gpu_misses, next: 0, slots, done: false };
+    let (misses, residents, cpu_misses) = (&plan.gpu_misses[..], &plan.residents[..], &plan.misses[..]);
+    let mut gpu = GpuWave { misses, residents, cpu_misses, job_allowance: 0, next: 0, slots, done: false };
     wave.stage(&mut gpu, cache, cancelled)?;
-    let job_allowance = plan.job_allowance()?;
-    wave.run_misses(&plan, &mut gpu, cache, packets, cancelled, actual, job_allowance)?;
-    wave.finish_gpu(&plan.residents, &mut gpu, cache, packets, cancelled, actual)
+    gpu.job_allowance = plan.job_allowance()?;
+    wave.run_misses(&mut gpu, cache, packets, cancelled, actual)?;
+    wave.finish_gpu(&mut gpu, cache, packets, cancelled, actual)
+}
+
+fn observe_adaptive(binding: &ModelBinding, rows: &[ChunkFfnRow], cache: &mut MoeWeightCache<'_>) -> Result<()> {
+    cache.poll_strata_adaptive(binding, false)?;
+    for row in rows {
+        cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
+    }
+    Ok(())
 }
 
 /// The actual slot count of the ephemeral routed owner: legacy two-slot copies or the mapped 8/16-slot factory.

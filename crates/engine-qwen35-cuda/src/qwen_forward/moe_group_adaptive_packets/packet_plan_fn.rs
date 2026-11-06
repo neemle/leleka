@@ -48,14 +48,25 @@ impl<'g> PacketPlan<'g> {
                 }
                 let pairs = groups[expert].as_slice();
                 validate_packet_pairs(actual, binding, rows, pairs, origins, packets)?;
-                let first = pairs[0];
-                let weights = &rows[first.row].row().weights;
-                if cache.strata_adaptive_resident(binding, weights, MoeExpertSelection::Routed { slot: first.slot })? {
-                    self.residents.push(pairs);
-                } else {
-                    self.distinct_misses.push(pairs);
-                }
+                self.classify_pairs(binding, rows, pairs, cache)?;
             }
+        }
+        Ok(())
+    }
+
+    fn classify_pairs(
+        &mut self,
+        binding: &ModelBinding,
+        rows: &[ChunkFfnRow],
+        pairs: &'g [Pair],
+        cache: &mut MoeWeightCache<'_>,
+    ) -> Result<()> {
+        let first = pairs[0];
+        let weights = &rows[first.row].row().weights;
+        if cache.strata_adaptive_resident(binding, weights, MoeExpertSelection::Routed { slot: first.slot })? {
+            self.residents.push(pairs);
+        } else {
+            self.distinct_misses.push(pairs);
         }
         Ok(())
     }
