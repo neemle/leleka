@@ -97,4 +97,7 @@ its event stream). `strata-control` keeps `responses::*` as re-exports and wrapp
 streaming loops, the process switches (tool-call recovery, prompt date) and the log lines stay there. The Harmony prompt
 of a gpt-oss request (`harmony_conversation`, `harmony_render`, `PromptDate`, `civil_date`) is in the domain too; only the
 process-wide prompt date, `today()` and `render(request)` (which reads them) stay in `responses/harmony_prompt.rs`, next to
-the byte-exact prompt tests. What is not moved: the Messages (Anthropic) adapter, and `ReasoningStream` with the SSE loops.
+the byte-exact prompt tests. The pure part of the Anthropic Messages adapter (`messages/`: the request as a Responses request, and the reply fields,
+stop reason, usage and error envelope) is in the domain as well; the route layers, the SSE adaptation and the HTTP error
+responses stay in `strata-control`. What is not moved: `ReasoningStream` and the SSE loops of `responses/stream/`, the
+Chat Completions handler around the domain translation, and `harmony_family::GptOssCodec` (it reads a GGUF from disk).

@@ -1,23 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn error_type, fn error_value, fn error, fn protocol, fn usage, fn stop ....
+//! The Messages route layers and error envelope, the handler of `POST /v1/messages` and the stream of its events.
 
 #[allow(unused_imports)]
 use super::*;
-
-pub(super) fn error_type(status: StatusCode) -> &'static str {
-    match status.as_u16() {
-        401 => "authentication_error",
-        403 => "permission_error",
-        404 => "not_found_error",
-        413 => "request_too_large",
-        429 => "rate_limit_error",
-        503 | 529 => "overloaded_error",
-        500..=599 => "api_error",
-        _ => "invalid_request_error",
-    }
-}
 pub(crate) fn error_value(status: StatusCode, message: &str) -> Value {
-    json!({"type":"error","error":{"type":error_type(status),"message":message}})
+    leleka_gateway_domain::messages::error_value(status.as_u16(), message)
 }
+
 pub(super) fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(error_value(status, message))).into_response()
 }
@@ -67,59 +55,6 @@ pub async fn protocol(request: HttpRequest, next: Next) -> Response {
         result.headers_mut().insert(name, value);
     }
     result
-}
-pub(super) fn usage(r: &Value) -> Value {
-    let u = &r["usage"];
-    let cached = u["input_tokens_details"]["cached_tokens"]
-        .as_u64()
-        .unwrap_or(0);
-    json!({"input_tokens":u["input_tokens"].as_u64().unwrap_or(0).saturating_sub(cached),"output_tokens":u["output_tokens"].as_u64().unwrap_or(0),"cache_read_input_tokens":cached,"cache_creation_input_tokens":0})
-}
-pub(super) fn stop(r: &Value) -> &'static str {
-    if r["status"] == "incomplete" {
-        "max_tokens"
-    } else if r["output"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|i| i["type"] == "function_call"))
-    {
-        "tool_use"
-    } else {
-        "end_turn"
-    }
-}
-pub(super) fn tool(item: &Value) -> Result<Value, &'static str> {
-    let input: Value = serde_json::from_str(
-        item["arguments"]
-            .as_str()
-            .ok_or("missing native tool arguments")?,
-    )
-    .map_err(|_| "invalid native tool arguments")?;
-    if !input.is_object() {
-        return Err("native tool input must be an object");
-    }
-    Ok(json!({"type":"tool_use","id":item["call_id"],"name":item["name"],"input":input}))
-}
-pub(super) fn message(r: &Value, initial: bool) -> Result<Value, &'static str> {
-    let mut content = Vec::new();
-    if !initial && let Some(items) = r["output"].as_array() {
-        for item in items {
-            if item["type"] == "function_call" {
-                content.push(tool(item)?);
-            }
-            if item["type"] == "message"
-                && let Some(parts) = item["content"].as_array()
-            {
-                for p in parts {
-                    if p["type"] == "output_text" {
-                        content.push(json!({"type":"text","text":p["text"]}));
-                    }
-                }
-            }
-        }
-    }
-    Ok(
-        json!({"id":format!("msg_{}",r["id"].as_str().unwrap_or("unknown")),"type":"message","role":"assistant","model":r["model"],"content":content,"stop_reason":if initial{Value::Null}else{json!(stop(r))},"stop_sequence":null,"usage":usage(r)}),
-    )
 }
 pub async fn create(
     State(state): State<AppState>,

@@ -39,7 +39,6 @@ use crate::{
     app::AppState,
     codec::{Family, TextCodec},
     ports::{SharedClock, SharedResponseStore, response_store::InputItemsQuery},
-    prompt::Effort,
     response_tools::Catalog,
     tokenizer::{LiteralMarks, Tokenizer},
     tool_output::{self, Incremental, Segment},
@@ -48,7 +47,7 @@ use crate::{
 };
 
 #[cfg(test)]
-use crate::prompt::{self, Message, Role};
+use crate::prompt::{self, Effort, Message, Role};
 #[cfg(test)]
 use serde_json::Map;
 

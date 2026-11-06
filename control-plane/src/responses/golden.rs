@@ -92,7 +92,9 @@ fn parse_case(case: &Value) -> Value {
     }
 }
 
-const SECTIONS: [(&str, fn(&Value) -> Value); 4] = [
+type Section = fn(&Value) -> Value;
+
+const SECTIONS: [(&str, Section); 4] = [
     ("render", render_case),
     ("validate", validate_case),
     ("trace", trace_case),
