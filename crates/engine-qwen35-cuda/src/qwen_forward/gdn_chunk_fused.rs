@@ -1,8 +1,8 @@
 //! Selected native fused chunk row; actual journal authority remains in
 //! GdnChunkDevice/PoolRow. Original per-token fused arithmetic, not prompt B.
 use super::super::session::chunk::GdnChunkRow;
-use super::chain::{FusedInputs, Role};
-use super::chunk_producer::ChunkReady;
+use super::chain::FusedInputs;
+use super::chunk_producer::{ChunkReady, RowEnv, check_gdn_layer, check_input_origin, settle_row};
 use super::*;
 use leleka_cuda_driver::GdnFusedT1;
 use std::{cell::RefCell, rc::Rc};
@@ -23,120 +23,162 @@ impl GdnStage {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
-        txn.validate_binding(&binding.identity())?;
-        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
-        if expected != layer || input.identity().layer() != layer || row.identity() != input.identity() {
-            return Err(Error::IdentityMismatch);
-        }
-        let descriptor = binding.ordered_layers().get(layer.get() as usize).ok_or(Error::InvalidLayer)?;
-        if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
-            return Err(Error::InvalidLayer);
-        }
-        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        txn.validate_input(input.identity().token(), input.identity().position())?;
-        validate_values(input.mixed(), 2560)?;
+        check_fused_step(binding, layer, input, txn, &row)?;
         let current = txn.cuda_context()?;
         preflight_budget(current.budget_bytes(), current.allocated_bytes())?;
-        let context = cache.retained_context(binding, current)?;
-        owner.validate_row(&row, &binding.identity(), context)?;
-        let verification = owner.is_verification();
-        if verification {
-            owner.bind_native_fused(&row, program.clone())?;
-        }
-        let failed = cache.transport_failure_flag(binding, context)?;
-        let resident = cache.gdn(binding, layer.get())?;
-        let weights = resident.weights.clone();
-        let aux = cache.gdn_aux(resident)?;
-        let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-        let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
-        chain.validate(context, &binding.identity(), input.identity())?;
+        let context = prepare_fused_owner(binding, cache, current, owner, &row, &program)?;
+        let env = open_fused_env(binding, layer, input, cache, context)?;
+        let mut chain = env.new_chain()?;
         if let Some(pool) = owner.verification_pool(&row)? {
             chain.set_verification_pool(pool)?;
         }
-        let operation = (|| -> Result<CandidatePair> {
-            let qkv = if let Some(projection) = projection {
-                chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?
-            } else {
-                project_chain_input(
-                    &mut chain,
-                    context,
-                    binding,
-                    &weights,
-                    GdnMatrixRole::Qkv,
-                    &input_lease,
-                    input.mixed(),
-                    cache,
-                )?
-            };
-            let (w_alpha, alpha_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
-            if alpha_kind != GdnMatrixKind::Bf16 {
-                return Err(Error::Unsupported(Stage::Gdn));
-            }
-            let (w_beta, beta_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Beta)?;
-            if beta_kind != GdnMatrixKind::Bf16 {
-                return Err(Error::Unsupported(Stage::Gdn));
-            }
-            let mixed =
-                input_lease.buffer(&binding.identity(), context, layer.get(), GdnMatrixRole::Z, input.mixed())?;
-            let (z_matrix, z_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Z)?;
-            let z = chain.project_device(z_matrix, z_kind, mixed, Role::Z)?;
-            let produced = {
-                let (state, next) = owner.native_fused_operands(&row)?;
-                let mut program = program.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-                program.validate_context(context).map_err(driver_error)?;
-                let inputs = FusedInputs {
-                    qkv: &qkv,
-                    z: &z,
-                    prior_history: owner.history()?,
-                    mixed,
-                    w_alpha,
-                    w_beta,
-                    conv_weights: aux[0],
-                    dt: aux[1],
-                    a: aux[2],
-                    gamma: aux[3],
-                    epsilon: weights.epsilon(),
-                };
-                if verification {
-                    chain.run_fused_verification_row(&mut program, Some(state), next, inputs)?
-                } else {
-                    // The real ordinary chunk retains its canonical state and
-                    // separate candidate. Original T1 arithmetic and complete
-                    // state/history finite readbacks remain in this old producer.
-                    let (produced, state_values) = chain.run_fused_row(&mut program, Some(state), next, inputs)?;
-                    drop(state_values);
-                    produced
-                }
-            };
-            let (matrix, kind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
-            let output = chain.project_out_device(matrix, kind, &produced.normalized)?.into_values();
-            validate_values(&output, 2560)?;
-            // Repeat actual row/current transaction before marking its real
-            // completed candidate in-flight. No host values mint row authority.
-            txn.validate_binding(&binding.identity())?;
-            txn.validate_input(input.identity().token(), input.identity().position())?;
-            input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-            cache.retained_context(binding, context)?;
-            owner.complete_native_fused_step(&row)?;
-            Ok((produced.next_history.into_values(), output))
-        })();
-        if matches!(operation, Err(Error::CudaExecution)) {
-            failed.set(true);
+        let operation = env.fused_row(&mut chain, owner, &row, &program, txn, projection);
+        settle_row(env, chain, operation, owner, row)
+    }
+}
+fn check_fused_step(
+    binding: &ModelBinding,
+    layer: LayerId,
+    input: &ResidualReady,
+    txn: &QwenStepTxn<'_, '_>,
+    row: &GdnChunkRow,
+) -> Result<()> {
+    txn.validate_binding(&binding.identity())?;
+    check_gdn_layer(binding, layer, input, row.identity() != input.identity())?;
+    check_input_origin(binding, layer, input, txn)?;
+    validate_values(input.mixed(), 2560)
+}
+// The retained context, the row's validation and (on verification rows) the native fused program binding.
+fn prepare_fused_owner<'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    current: &Context<'_>,
+    owner: &mut chunk_device::GdnChunkDevice<'ctx>,
+    row: &GdnChunkRow,
+    program: &Rc<RefCell<GdnFusedT1<'ctx>>>,
+) -> Result<&'ctx Context<'ctx>> {
+    let context = cache.retained_context(binding, current)?;
+    owner.validate_row(row, &binding.identity(), context)?;
+    if owner.is_verification() {
+        owner.bind_native_fused(row, program.clone())?;
+    }
+    Ok(context)
+}
+fn open_fused_env<'a, 'ctx>(
+    binding: &'a ModelBinding,
+    layer: LayerId,
+    input: &'a ResidualReady,
+    cache: &'a DenseWeightCache<'ctx>,
+    context: &'ctx Context<'ctx>,
+) -> Result<RowEnv<'a, 'ctx>> {
+    let failed = cache.transport_failure_flag(binding, context)?;
+    let resident = cache.gdn(binding, layer.get())?;
+    let weights = resident.weights.clone();
+    let aux = cache.gdn_aux(resident)?;
+    let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
+    Ok(RowEnv { binding, layer, input, cache, context, resident, weights, aux, input_lease, failed })
+}
+// The operands the fused drain reads besides the chain's own slots.
+struct FusedOperands<'a, 'ctx> {
+    qkv: chain::Product,
+    z: chain::DeviceOperand,
+    w_alpha: &'a DeviceBuffer<'ctx>,
+    w_beta: &'a DeviceBuffer<'ctx>,
+    mixed: &'a DeviceBuffer<'ctx>,
+}
+impl<'a, 'ctx> RowEnv<'a, 'ctx> {
+    fn fused_row(
+        &self,
+        chain: &mut chain::Chain<'ctx>,
+        owner: &mut chunk_device::GdnChunkDevice<'ctx>,
+        row: &GdnChunkRow,
+        program: &Rc<RefCell<GdnFusedT1<'ctx>>>,
+        txn: &QwenStepTxn<'_, '_>,
+        projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    ) -> Result<CandidatePair> {
+        let operands = self.fused_operands(chain, txn, projection)?;
+        let (next_history, normalized) = self.fused_drain(chain, owner, row, program, &operands)?;
+        let (matrix, kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Out)?;
+        let output = chain.project_out_device(matrix, kind, &normalized)?.into_values();
+        validate_values(&output, 2560)?;
+        // Repeat actual row/current transaction before marking its real
+        // completed candidate in-flight. No host values mint row authority.
+        self.recheck_fused_step(txn)?;
+        owner.complete_native_fused_step(row)?;
+        Ok((next_history.into_values(), output))
+    }
+    fn recheck_fused_step(&self, txn: &QwenStepTxn<'_, '_>) -> Result<()> {
+        txn.validate_binding(&self.binding.identity())?;
+        txn.validate_input(self.input.identity().token(), self.input.identity().position())?;
+        self.input.validate_origin(&self.binding.identity(), GrRole::Attention(self.layer.get()))?;
+        self.cache.retained_context(self.binding, self.context)?;
+        Ok(())
+    }
+    // A resident BF16 alpha/beta matrix; any other format is refused.
+    fn bf16_matrix(&self, role: GdnMatrixRole) -> Result<&'a DeviceBuffer<'ctx>> {
+        let (matrix, kind) = self.cache.gdn_matrix(self.resident, role)?;
+        if kind != GdnMatrixKind::Bf16 {
+            return Err(Error::Unsupported(Stage::Gdn));
         }
-        let cleanup = chain.finish();
-        drop(input_lease);
-        let result = operation.and_then(|values| cleanup.map(|()| values));
-        let (history, output) = match result {
-            Ok(values) => values,
-            Err(primary) => {
-                owner.refuse(primary);
-                return Err(primary);
-            }
+        Ok(matrix)
+    }
+    fn fused_operands(
+        &self,
+        chain: &mut chain::Chain<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+        projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    ) -> Result<FusedOperands<'_, 'ctx>> {
+        let qkv = if let Some(projection) = projection {
+            chain.import_projected_qkv(projection, self.binding, self.cache, txn, self.layer, self.input)?
+        } else {
+            self.project(chain, GdnMatrixRole::Qkv)?
         };
-        // Verification operands have returned to the actual journal pool.
-        // Ordinary rows retain their real state/candidate and host history;
-        // finish_row authenticates the same actual row in either case.
-        let edge = owner.finish_row(row, history)?;
-        Ok(ChunkReady::from_batch(input.identity(), binding.identity(), output, edge))
+        let w_alpha = self.bf16_matrix(GdnMatrixRole::Alpha)?;
+        let w_beta = self.bf16_matrix(GdnMatrixRole::Beta)?;
+        let mixed = self.input_lease.buffer(
+            &self.binding.identity(),
+            self.context,
+            self.layer.get(),
+            GdnMatrixRole::Z,
+            self.input.mixed(),
+        )?;
+        let (z_matrix, z_kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Z)?;
+        let z = chain.project_device(z_matrix, z_kind, mixed, chain::Role::Z)?;
+        Ok(FusedOperands { qkv, z, w_alpha, w_beta, mixed })
+    }
+    fn fused_drain(
+        &self,
+        chain: &mut chain::Chain<'ctx>,
+        owner: &chunk_device::GdnChunkDevice<'ctx>,
+        row: &GdnChunkRow,
+        program: &Rc<RefCell<GdnFusedT1<'ctx>>>,
+        operands: &FusedOperands<'_, 'ctx>,
+    ) -> Result<(chain::Product, chain::DeviceProduct)> {
+        let (state, next) = owner.native_fused_operands(row)?;
+        let mut program = program.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+        program.validate_context(self.context).map_err(driver_error)?;
+        let inputs = FusedInputs {
+            qkv: &operands.qkv,
+            z: &operands.z,
+            prior_history: owner.history()?,
+            mixed: operands.mixed,
+            w_alpha: operands.w_alpha,
+            w_beta: operands.w_beta,
+            conv_weights: self.aux[0],
+            dt: self.aux[1],
+            a: self.aux[2],
+            gamma: self.aux[3],
+            epsilon: self.weights.epsilon(),
+        };
+        if owner.is_verification() {
+            let produced = chain.run_fused_verification_row(&mut program, Some(state), next, inputs)?;
+            return Ok((produced.next_history, produced.normalized));
+        }
+        // The real ordinary chunk retains its canonical state and
+        // separate candidate. Original T1 arithmetic and complete
+        // state/history finite readbacks remain in this old producer.
+        let (produced, state_values) = chain.run_fused_row(&mut program, Some(state), next, inputs)?;
+        drop(state_values);
+        Ok((produced.next_history, produced.normalized))
     }
 }
