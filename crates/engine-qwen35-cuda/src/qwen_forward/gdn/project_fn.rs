@@ -15,20 +15,26 @@ pub(super) fn project(
 ) -> Result<Box<[f32]>> {
     let (c, _) = weights.shape(role);
     validate_values(activation, c)?;
+    let operands = ProjectionOperands { binding, weights, role, activation, cache };
     if let Some(source) = source {
-        return project_leased(context, binding, weights, role, activation, cache, source);
+        return project_leased(context, &operands, source);
     }
-    project_uploaded(context, binding, weights, role, activation, cache)
+    project_uploaded(context, &operands)
+}
+/// What one GDN projection reads besides the context and the optional input lease.
+struct ProjectionOperands<'a, 'c> {
+    binding: &'a ModelBinding,
+    weights: &'a GdnWeights,
+    role: GdnMatrixRole,
+    activation: &'a [f32],
+    cache: Option<&'a DenseWeightCache<'c>>,
 }
 fn project_leased(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &GdnWeights,
-    role: GdnMatrixRole,
-    activation: &[f32],
-    cache: Option<&DenseWeightCache<'_>>,
+    operands: &ProjectionOperands<'_, '_>,
     source: &GdnInputLease<'_, '_, '_>,
 ) -> Result<Box<[f32]>> {
+    let ProjectionOperands { binding, weights, role, activation, cache } = *operands;
     let (c, r) = weights.shape(role);
     source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
     let cache = cache.ok_or(Error::IdentityMismatch)?;
@@ -39,14 +45,8 @@ fn project_leased(
     let (matrix, kind) = cache.gdn_matrix(entry, role)?;
     project_retained(context, matrix, kind, c, r, source)
 }
-fn project_uploaded(
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &GdnWeights,
-    role: GdnMatrixRole,
-    activation: &[f32],
-    cache: Option<&DenseWeightCache<'_>>,
-) -> Result<Box<[f32]>> {
+fn project_uploaded(context: &Context<'_>, operands: &ProjectionOperands<'_, '_>) -> Result<Box<[f32]>> {
+    let ProjectionOperands { binding, weights, role, activation, cache } = *operands;
     let (c, r) = weights.shape(role);
     let a = upload(context, activation)?;
     let mut owned = None;
