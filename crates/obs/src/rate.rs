@@ -1,8 +1,8 @@
 //! Per-event token buckets: a burst is logged, a flood is sampled, and the line after a gap says how many were dropped.
 //!
-//! The root disk of the 5090 server stalls under sustained small writes, so a loop that fails every few milliseconds must
-//! cost a bounded number of bytes per hour, not per second. The limiter keeps one bucket per key (an event name or a call
-//! site), at most [`MAX_KEYS`] of them; a key beyond that shares one overflow bucket.
+//! The root disk of the 5090 server stalls under sustained small writes, so a loop that fails every few milliseconds
+//! must cost a bounded number of bytes per hour, not per second. The limiter keeps one bucket per key (an event name
+//! or a call site), at most [`MAX_KEYS`] of them; a key beyond that shares one overflow bucket.
 use std::collections::HashMap;
 use std::sync::Mutex;
 

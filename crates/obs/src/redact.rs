@@ -120,60 +120,54 @@ const TOKEN_PREFIXES: &[(&str, usize)] = &[
     ("eyJ", 20),
 ];
 
+/// Names that mark `name=value` / `name":"value` text as a credential; the value runs to the next separator.
+const NAMES: &[&str] =
+    &["token", "secret", "password", "passwd", "api_key", "apikey", "api-key", "access_key", "authorization", "key"];
+
+/// Bytes after a credential name that open its value: `=`, `":"` or `": "` (JSON); 0 when none does.
+fn separator_len(rest: &[u8]) -> usize {
+    if rest.starts_with(b"=") {
+        1
+    } else if rest.starts_with(b"\":\"") {
+        3
+    } else if rest.starts_with(b"\": \"") {
+        4
+    } else {
+        0
+    }
+}
+
+/// Where the value of a credential-looking `name=` starting at `i` begins, if one does.
+fn named_value_start(lower: &str, bytes: &[u8], i: usize) -> Option<usize> {
+    if i != 0 && word_char(bytes[i - 1]) {
+        return None;
+    }
+    NAMES.iter().find_map(|name| {
+        let after = i + name.len();
+        let skip = if lower[i..].starts_with(name) { separator_len(&bytes[after..]) } else { 0 };
+        (skip > 0).then_some(after + skip)
+    })
+}
+
+/// Where the value that starts at `start` ends: the next separator, or the end of the text.
+fn named_value_end(bytes: &[u8], start: usize) -> usize {
+    bytes[start..]
+        .iter()
+        .position(|&b| matches!(b, b'&' | b' ' | b'"' | b'\'' | b',' | b';' | b'\n' | b'\r' | b'}' | b')'))
+        .map_or(bytes.len(), |n| start + n)
+}
+
 fn scrub_named_values(text: &str, out: &mut String) -> bool {
-    // `name=value` / `name":"value` for credential-looking names; the value runs to the next separator.
-    const NAMES: &[&str] = &[
-        "token",
-        "secret",
-        "password",
-        "passwd",
-        "api_key",
-        "apikey",
-        "api-key",
-        "access_key",
-        "authorization",
-        "key",
-    ];
     let lower = text.to_ascii_lowercase();
     let bytes = text.as_bytes();
-    let mut changed = false;
-    let mut i = 0;
-    let mut last = 0;
+    let (mut changed, mut i, mut last) = (false, 0, 0);
     while i < bytes.len() {
-        let mut matched = None;
-        if i == 0 || !word_char(bytes[i - 1]) {
-            for name in NAMES {
-                if lower[i..].starts_with(name) {
-                    let after = i + name.len();
-                    let rest = &bytes[after..];
-                    // =, :, "=" or "\":\"" (JSON) after the name
-                    let skip = if rest.starts_with(b"=") {
-                        1
-                    } else if rest.starts_with(b"\":\"") {
-                        3
-                    } else if rest.starts_with(b"\": \"") {
-                        4
-                    } else {
-                        0
-                    };
-                    if skip > 0 {
-                        matched = Some(after + skip);
-                        break;
-                    }
-                }
-            }
-        }
-        if let Some(value_start) = matched {
-            let value_end = bytes[value_start..]
-                .iter()
-                .position(|&b| matches!(b, b'&' | b' ' | b'"' | b'\'' | b',' | b';' | b'\n' | b'\r' | b'}' | b')'))
-                .map_or(bytes.len(), |n| value_start + n);
+        if let Some(value_start) = named_value_start(&lower, bytes, i) {
+            let value_end = named_value_end(bytes, value_start);
             if value_end > value_start {
                 out.push_str(&text[last..value_start]);
                 out.push_str(MARK);
-                last = value_end;
-                i = value_end;
-                changed = true;
+                (last, i, changed) = (value_end, value_end, true);
                 continue;
             }
         }
@@ -183,42 +177,72 @@ fn scrub_named_values(text: &str, out: &mut String) -> bool {
     changed
 }
 
+/// Copies a text while swapping spans for the marker; hands the original back when no span was cut.
+struct Cutter<'a> {
+    text: &'a str,
+    out: String,
+    last: usize,
+    changed: bool,
+}
+
+impl<'a> Cutter<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, out: String::new(), last: 0, changed: false }
+    }
+
+    /// Keep the text up to `start`, then `sep` and the marker; resume at `end`.
+    fn cut(&mut self, start: usize, sep: &str, end: usize) {
+        self.out.push_str(&self.text[self.last..start]);
+        self.out.push_str(sep);
+        self.out.push_str(MARK);
+        self.last = end;
+        self.changed = true;
+    }
+
+    fn finish(mut self) -> Cow<'a, str> {
+        if !self.changed {
+            return Cow::Borrowed(self.text);
+        }
+        self.out.push_str(&self.text[self.last..]);
+        Cow::Owned(self.out)
+    }
+}
+
+/// `Bearer <token>` at `i`: (where the token starts, "", where it ends).
+fn bearer_hit(text: &str, lower: &str, i: usize) -> Option<(usize, &'static str, usize)> {
+    if !lower[i..].starts_with("bearer ") || (i != 0 && word_char(text.as_bytes()[i - 1])) {
+        return None;
+    }
+    let start = i + 7;
+    let stops = |&b: &u8| matches!(b, b' ' | b'"' | b'\'' | b',' | b';' | b'\n' | b'\r');
+    let end = text.as_bytes()[start..].iter().position(stops).map_or(text.len(), |n| start + n);
+    Some((start, "", end))
+}
+
+/// `Authorization: <value>` at `i`: (where the value starts, " ", end of the line).
+fn header_hit(text: &str, lower: &str, i: usize) -> Option<(usize, &'static str, usize)> {
+    if !lower[i..].starts_with("authorization:") {
+        return None;
+    }
+    let start = i + "authorization:".len();
+    let end = text[start..].find(['\n', '\r']).map_or(text.len(), |n| start + n);
+    Some((start, " ", end))
+}
+
 fn scrub_authorization(text: &str) -> Cow<'_, str> {
     let lower = text.to_ascii_lowercase();
-    let mut out = String::new();
-    let mut last = 0;
+    let mut cutter = Cutter::new(text);
     let mut i = 0;
-    let mut changed = false;
     while i < text.len() {
-        if lower[i..].starts_with("bearer ") && (i == 0 || !word_char(text.as_bytes()[i - 1])) {
-            let start = i + 7;
-            let end = text.as_bytes()[start..]
-                .iter()
-                .position(|&b| matches!(b, b' ' | b'"' | b'\'' | b',' | b';' | b'\n' | b'\r'))
-                .map_or(text.len(), |n| start + n);
-            out.push_str(&text[last..start]);
-            out.push_str(MARK);
-            last = end;
-            i = end;
-            changed = true;
-        } else if lower[i..].starts_with("authorization:") {
-            let start = i + "authorization:".len();
-            let end = text[start..].find(['\n', '\r']).map_or(text.len(), |n| start + n);
-            out.push_str(&text[last..start]);
-            out.push(' ');
-            out.push_str(MARK);
-            last = end;
-            i = end;
-            changed = true;
-        } else {
-            i += text[i..].chars().next().map_or(1, char::len_utf8);
-        }
+        i = match bearer_hit(text, &lower, i).or_else(|| header_hit(text, &lower, i)) {
+            Some((start, sep, end)) => {
+                cutter.cut(start, sep, end);
+                end
+            }
+            None => i + text[i..].chars().next().map_or(1, char::len_utf8),
+        };
     }
-    if !changed {
-        return Cow::Borrowed(text);
-    }
-    out.push_str(&text[last..]);
-    Cow::Owned(out)
+    cutter.finish()
 }
 
 fn scrub_url_credentials(text: &str) -> Cow<'_, str> {
@@ -247,55 +271,52 @@ fn scrub_url_credentials(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// End of the alphanumeric run that starts at `start`.
+fn alnum_end(bytes: &[u8], start: usize) -> usize {
+    bytes[start..].iter().position(|&b| !word_char(b)).map_or(bytes.len(), |n| start + n)
+}
+
+/// End of the run at `from` once `_` and `-` count too (for the prefix rules only).
+fn prefix_run_end(bytes: &[u8], from: usize) -> usize {
+    let part = |&b: &u8| word_char(b) || b == b'_' || b == b'-';
+    bytes[from..].iter().position(|b| !part(b)).map_or(bytes.len(), |n| from + n)
+}
+
+/// A long run that starts with a known credential prefix and does not continue a longer word.
+fn token_by_prefix(long_run: &str, starts_word: bool) -> bool {
+    let known = |(prefix, min): &(&str, usize)| long_run.starts_with(prefix) && long_run.len() >= prefix.len() + min;
+    starts_word && TOKEN_PREFIXES.iter().any(known)
+}
+
+/// A long mixed letters-and-digits run that is not the shape of a 40 or 64 digit hex digest.
+fn random_run(alnum: &str) -> bool {
+    let digest_shape = is_hex(alnum) && matches!(alnum.len(), 40 | 64);
+    alnum.len() >= 32
+        && !digest_shape
+        && alnum.bytes().any(|b| b.is_ascii_digit())
+        && alnum.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
 fn scrub_runs(text: &str) -> Cow<'_, str> {
     let bytes = text.as_bytes();
-    let mut out = String::new();
-    let mut last = 0;
+    let mut cutter = Cutter::new(text);
     let mut i = 0;
-    let mut changed = false;
     while i < bytes.len() {
         if !word_char(bytes[i]) {
             i += 1;
             continue;
         }
         let start = i;
-        while i < bytes.len() && (word_char(bytes[i])) {
-            i += 1;
-        }
-        // extend over `_` and `-` for the prefix rules only
-        let mut end = i;
-        while end < bytes.len() && (word_char(bytes[end]) || bytes[end] == b'_' || bytes[end] == b'-') {
-            end += 1;
-        }
-        let long_run = &text[start..end];
-        let alnum = &text[start..i];
-        let token_by_prefix = TOKEN_PREFIXES
-            .iter()
-            .any(|(prefix, min)| long_run.starts_with(prefix) && long_run.len() >= prefix.len() + min)
-            && (start == 0 || !word_char(bytes[start - 1]));
-        let digest_shape = is_hex(alnum) && matches!(alnum.len(), 40 | 64);
-        let random_run = alnum.len() >= 32
-            && !digest_shape
-            && alnum.bytes().any(|b| b.is_ascii_digit())
-            && alnum.bytes().any(|b| b.is_ascii_alphabetic());
-        if token_by_prefix {
-            out.push_str(&text[last..start]);
-            out.push_str(MARK);
-            last = end;
+        i = alnum_end(bytes, start);
+        let end = prefix_run_end(bytes, i);
+        if token_by_prefix(&text[start..end], start == 0 || !word_char(bytes[start - 1])) {
+            cutter.cut(start, "", end);
             i = end;
-            changed = true;
-        } else if random_run {
-            out.push_str(&text[last..start]);
-            out.push_str(MARK);
-            last = i;
-            changed = true;
+        } else if random_run(&text[start..i]) {
+            cutter.cut(start, "", i);
         }
     }
-    if !changed {
-        return Cow::Borrowed(text);
-    }
-    out.push_str(&text[last..]);
-    Cow::Owned(out)
+    cutter.finish()
 }
 
 /// The value-based net applied to every string a log line carries.
