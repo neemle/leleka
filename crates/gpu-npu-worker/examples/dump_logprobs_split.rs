@@ -16,6 +16,44 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 
+/// The comma separated token ids in the file.
+fn read_ids(path: &str) -> Vec<u32> {
+    std::fs::read_to_string(path)
+        .expect("ids file")
+        .trim()
+        .split(',')
+        .map(|s| s.trim().parse().expect("token id"))
+        .collect()
+}
+
+fn load_model(path: &Path, threads: usize) -> Model {
+    let size = std::fs::metadata(path).expect("model file").len();
+    let gguf =
+        Gguf::read(BufReader::with_capacity(1 << 20, File::open(path).expect("open")), size).expect("valid GGUF");
+    Model::load(
+        std::sync::Arc::new(Mapping::open(path).expect("map model")),
+        &gguf,
+        Dispatch::from_env().expect("kernel level"),
+        threads,
+    )
+    .expect("load model")
+}
+
+/// One output line: the top-N log-probabilities of the distribution after position `pos`.
+fn write_position(out: &mut impl Write, logits: &[f32], (pos, next): (usize, Option<&u32>), top_n: usize) {
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let z: f64 = logits.iter().map(|l| f64::from(l - max).exp()).sum();
+    let mut order: Vec<usize> = (0..logits.len()).collect();
+    order.sort_by(|a, b| logits[*b].total_cmp(&logits[*a]).then(a.cmp(b)));
+    let top: Vec<String> = order
+        .iter()
+        .take(top_n)
+        .map(|i| format!("[{},{:.6}]", i, f64::from(logits[*i] - max) - z.ln()))
+        .collect();
+    let next = next.map_or("null".to_owned(), |n| n.to_string());
+    writeln!(out, "{{\"pos\":{pos},\"next\":{next},\"top\":[{}]}}", top.join(",")).expect("write");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 6 {
@@ -24,31 +62,11 @@ fn main() {
         );
         std::process::exit(2);
     }
-    let ids: Vec<u32> = std::fs::read_to_string(&args[4])
-        .expect("ids file")
-        .trim()
-        .split(',')
-        .map(|s| s.trim().parse().expect("token id"))
-        .collect();
+    let ids = read_ids(&args[4]);
     let top_n: usize = args.get(6).and_then(|s| s.parse().ok()).unwrap_or(20);
-    let share: f64 = args
-        .get(7)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(DEFAULT_NPU_SHARE);
+    let share: f64 = args.get(7).and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_NPU_SHARE);
     let path = Path::new(&args[0]);
-    let size = std::fs::metadata(path).expect("model file").len();
-    let gguf = Gguf::read(
-        BufReader::with_capacity(1 << 20, File::open(path).expect("open")),
-        size,
-    )
-    .expect("valid GGUF");
-    let model = Model::load(
-        std::sync::Arc::new(Mapping::open(path).expect("map model")),
-        &gguf,
-        Dispatch::from_env().expect("kernel level"),
-        std::thread::available_parallelism().map_or(1, |n| n.get()),
-    )
-    .expect("load model");
+    let model = load_model(path, std::thread::available_parallelism().map_or(1, |n| n.get()));
     let e = model.config.n_embd;
     let mut state = State::new(&model.config, ids.len() + 1);
     let config = ServiceConfig {
@@ -58,8 +76,7 @@ fn main() {
         model: path.to_path_buf(),
         cache_dir: None,
     };
-    let npu = NpuPrefill::start(&config, leleka_gptoss_npu::DEFAULT_BATCH)
-        .expect("start the NPU service");
+    let npu = NpuPrefill::start(&config, leleka_gptoss_npu::DEFAULT_BATCH).expect("start the NPU service");
     let mut accel = GpuNpuPrefill::new(GpuPrefill::new().expect("a GPU"), npu)
         .with_npu_share(share)
         .with_split_min_tokens(2);
@@ -72,25 +89,7 @@ fn main() {
         model
             .next_from_hidden(&mut state, &hidden[pos * e..(pos + 1) * e])
             .expect("output projection");
-        let logits = &state.logits;
-        let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let z: f64 = logits.iter().map(|l| f64::from(l - max).exp()).sum();
-        let mut order: Vec<usize> = (0..logits.len()).collect();
-        order.sort_by(|a, b| logits[*b].total_cmp(&logits[*a]).then(a.cmp(b)));
-        let top: Vec<String> = order
-            .iter()
-            .take(top_n)
-            .map(|i| format!("[{},{:.6}]", i, f64::from(logits[*i] - max) - z.ln()))
-            .collect();
-        let next = ids
-            .get(pos + 1)
-            .map_or("null".to_owned(), |n| n.to_string());
-        writeln!(
-            out,
-            "{{\"pos\":{pos},\"next\":{next},\"top\":[{}]}}",
-            top.join(",")
-        )
-        .expect("write");
+        write_position(&mut out, &state.logits, (pos, ids.get(pos + 1)), top_n);
     }
     eprintln!("wrote {} positions", ids.len());
 }
