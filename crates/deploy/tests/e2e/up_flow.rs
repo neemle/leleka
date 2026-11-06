@@ -180,13 +180,9 @@ async fn reverify_forces_the_verification(scene: &Scene) {
 
 #[tokio::test]
 async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verifies_the_shards() {
-    let fixture = Fixture::new("trust");
-    let bin_src = fixture.root.join("release/bin");
-    fixture.install_fake_binaries(&bin_src);
-    let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
-    fake_libraries(&cublas);
-    mtp_source(&mtp);
-    let opts = up_options(&fixture, &bin_src, &cublas, &mtp, &["--trust-archive"]);
+    let scene = Scene::new("trust");
+    let fixture = &scene.fixture;
+    let opts = scene.options(&["--trust-archive"]);
     let paths = fixture.dirs.paths();
     // An archive of the pinned length with its provenance sidecar, as left by an earlier build.
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
@@ -207,21 +203,19 @@ async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verif
     assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
     assert_eq!(
         (
-            count_calls(&fixture, "model fetch"),
-            count_calls(&fixture, "model verify"),
-            count_calls(&fixture, "ensure-sharded-streamed")
+            count_calls(fixture, "model fetch"),
+            count_calls(fixture, "model verify"),
+            count_calls(fixture, "ensure-sharded-streamed")
         ),
         (1, 1, 0)
     );
     assert!(paths.stamps().join("kar.json").exists() && paths.stamps().join("model.json").exists());
-    // Without the flag the same archive would be re-verified by the real tool.
-    let strict = healthy_context(&up_options(
-        &fixture,
-        &bin_src,
-        &cublas,
-        &mtp,
-        &["--reverify"],
-    ));
+    check_strict_plan_reverifies(&scene).await;
+}
+
+/// Without the flag the same archive would be re-verified by the real tool.
+async fn check_strict_plan_reverifies(scene: &Scene) {
+    let strict = healthy_context(&scene.options(&["--reverify"]));
     let steps = plan_steps(&strict, &gather_fs(&strict).await);
     assert!(
         !steps
@@ -236,13 +230,9 @@ async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verif
 
 #[tokio::test]
 async fn a_wrong_size_archive_is_refused_before_the_engine_could_reject_it() {
-    let fixture = Fixture::new("wrongkar");
-    let bin_src = fixture.root.join("release/bin");
-    fixture.install_fake_binaries(&bin_src);
-    let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
-    fake_libraries(&cublas);
-    mtp_source(&mtp);
-    let opts = up_options(&fixture, &bin_src, &cublas, &mtp, &[]);
+    let scene = Scene::new("wrongkar");
+    let fixture = &scene.fixture;
+    let opts = scene.options(&[]);
     // A pre-existing archive of the wrong length: the fake `ensure` reuses it, the size gate must object.
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
     fs::write(fixture.dirs.paths().kar(), b"short").unwrap();

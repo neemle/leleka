@@ -7,15 +7,31 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[test]
-fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
-    // `max_request_s` is 3 here; the fake API reports a request that has been active for 600 s.
-    let fixture = Fixture::new("hang");
+/// A fixture with the fakes, the file-backed profile written as state and an archive stand-in; with the path of the config.
+fn file_service(name: &str) -> (Fixture, std::path::PathBuf) {
+    let fixture = Fixture::new(name);
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     fs::create_dir_all(fixture.fake_dir()).unwrap();
     let config = fixture.write_state(file_profile());
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
     fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    (fixture, config)
+}
+
+/// SIGTERM, and the supervisor exits with success.
+fn stop_cleanly(supervisor: &mut std::process::Child) {
+    signal(u64::from(supervisor.id()), "TERM");
+    assert!(
+        wait_exit(supervisor, Duration::from_secs(60))
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
+    // `max_request_s` is 3 here; the fake API reports a request that has been active for 600 s.
+    let (fixture, config) = file_service("hang");
     tune(&config, |c| {
         c["health"] =
             serde_json::json!({"enabled": true, "interval_s": 1, "fail_s": 30, "max_request_s": 3});
@@ -46,22 +62,12 @@ fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
         healthy["restarts_total"], 1,
         "no second restart without a second stall"
     );
-    signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(&mut supervisor, Duration::from_secs(60))
-            .unwrap()
-            .success()
-    );
+    stop_cleanly(&mut supervisor);
 }
 
 #[test]
 fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
-    let fixture = Fixture::new("backoff");
-    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
-    fs::create_dir_all(fixture.fake_dir()).unwrap();
-    let config = fixture.write_state(file_profile());
-    fs::create_dir_all(&fixture.dirs.assets).unwrap();
-    fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    let (fixture, config) = file_service("backoff");
     tune(&config, |c| {
         c["health"]["enabled"] = serde_json::json!(false);
         c["restart"] = serde_json::json!({"max_engine_restarts": 3, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2});
@@ -86,12 +92,7 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     );
 
     // A restart that fails once and then works is just a slower restart.
-    let fixture = Fixture::new("backoff2");
-    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
-    fs::create_dir_all(fixture.fake_dir()).unwrap();
-    let config = fixture.write_state(file_profile());
-    fs::create_dir_all(&fixture.dirs.assets).unwrap();
-    fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    let (fixture, config) = file_service("backoff2");
     tune(&config, |c| {
         c["health"]["enabled"] = serde_json::json!(false);
         c["restart"] = serde_json::json!({"max_engine_restarts": 5, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2});
@@ -109,22 +110,12 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
         s["phase"] == "ready" && s["restarts_total"] == 1
     });
     assert!(again["engine_restarts"].as_u64().unwrap() >= 2, "{again}");
-    signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(&mut supervisor, Duration::from_secs(60))
-            .unwrap()
-            .success()
-    );
+    stop_cleanly(&mut supervisor);
 }
 
 #[test]
 fn logs_past_their_limit_are_rotated_while_the_service_runs() {
-    let fixture = Fixture::new("logs");
-    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
-    fs::create_dir_all(fixture.fake_dir()).unwrap();
-    let config = fixture.write_state(file_profile());
-    fs::create_dir_all(&fixture.dirs.assets).unwrap();
-    fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    let (fixture, config) = file_service("logs");
     tune(&config, |c| {
         c["logs"] = serde_json::json!({"limit_mib": 1, "keep": 2})
     });
@@ -149,22 +140,12 @@ fn logs_past_their_limit_are_rotated_while_the_service_runs() {
     assert!(fs::metadata(&big).unwrap().len() < 1 << 20);
     let doc = fixture.status().unwrap();
     assert!(doc["log_bytes"].as_u64().unwrap() > 0);
-    signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(&mut supervisor, Duration::from_secs(60))
-            .unwrap()
-            .success()
-    );
+    stop_cleanly(&mut supervisor);
 }
 
 #[test]
 fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() {
-    let fixture = Fixture::new("sidecars");
-    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
-    fs::create_dir_all(fixture.fake_dir()).unwrap();
-    let config = fixture.write_state(file_profile());
-    fs::create_dir_all(&fixture.dirs.assets).unwrap();
-    fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    let (fixture, config) = file_service("sidecars");
     tune(&config, |c| {
         c["health"]["enabled"] = serde_json::json!(false)
     });
@@ -194,12 +175,7 @@ fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() 
         std::thread::sleep(Duration::from_millis(200));
     }
     assert_eq!(fixture.http_status("/ready"), 200);
-    signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(&mut supervisor, Duration::from_secs(60))
-            .unwrap()
-            .success()
-    );
+    stop_cleanly(&mut supervisor);
 }
 
 #[test]
