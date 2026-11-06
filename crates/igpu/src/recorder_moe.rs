@@ -3,6 +3,33 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The shapes of a grouped expert product; returns the rows per expert (`n`).
+fn check_moe_matmul(
+    w: &GpuMatrix,
+    a: &GpuActivations,
+    plan: &MoePlan,
+    gather: bool,
+    (bias, out): (Option<&Buf>, &Buf),
+) -> Result<usize, GpuError> {
+    if w.kind != WeightKind::Mxfp4 {
+        return Err(GpuError::Shape("grouped products are built for MXFP4 experts".into()));
+    }
+    if w.blocks != a.blocks || !w.rows.is_multiple_of(plan.experts) {
+        return Err(GpuError::Shape(format!(
+            "{} weight rows for {} experts, {} vs {} blocks",
+            w.rows, plan.experts, w.blocks, a.blocks
+        )));
+    }
+    let n = w.rows / plan.experts;
+    if (!gather && a.m < plan.entries) || out.len < plan.entries * n || bias.is_some_and(|b| b.len < w.rows) {
+        return Err(GpuError::Shape(format!(
+            "grouped product of {} entries x {n}",
+            plan.entries
+        )));
+    }
+    Ok(n)
+}
+
 impl Recorder<'_> {
     /// A product over the expert weights `w` (`experts * n` rows) for the compact rows of `plan`: compact row
     /// `i` of `out` (`[entries][n]`) is the activation row `plan.rowmap[i]` of `a` when `gather` is set,
@@ -16,22 +43,7 @@ impl Recorder<'_> {
         bias: Option<&Buf>,
         out: &Buf,
     ) -> Result<(), GpuError> {
-        if w.kind != WeightKind::Mxfp4 {
-            return Err(GpuError::Shape("grouped products are built for MXFP4 experts".into()));
-        }
-        if w.blocks != a.blocks || !w.rows.is_multiple_of(plan.experts) {
-            return Err(GpuError::Shape(format!(
-                "{} weight rows for {} experts, {} vs {} blocks",
-                w.rows, plan.experts, w.blocks, a.blocks
-            )));
-        }
-        let n = w.rows / plan.experts;
-        if (!gather && a.m < plan.entries) || out.len < plan.entries * n || bias.is_some_and(|b| b.len < w.rows) {
-            return Err(GpuError::Shape(format!(
-                "grouped product of {} entries x {n}",
-                plan.entries
-            )));
-        }
+        let n = check_moe_matmul(w, a, plan, gather, (bias, out))?;
         if plan.entries == 0 {
             return Ok(());
         }
