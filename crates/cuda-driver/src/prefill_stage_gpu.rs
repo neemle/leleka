@@ -86,13 +86,8 @@ fn packet_records(rng: &mut Rng) -> Vec<u8> {
     records
 }
 
-/// The reference: the fixed per-token kernels, 16 rows per call. Returns the decoded values and the scatter cache,
-/// which stays allocated for the rest of the test.
-fn per_token_reference<'c>(
-    context: &'c Context<'c>,
-    books: &DeviceBuffer<'c>,
-    (records, slots): (&[u8], &[u32]),
-) -> (Vec<f32>, DeviceBuffer<'c>) {
+/// The fixed per-token scatter of all records, 16 per call, into a fresh 64 MiB cache.
+fn scatter_records<'c>(context: &'c Context<'c>, records: &[u8]) -> DeviceBuffer<'c> {
     let mut old_cache = context.allocate(64 << 20).expect("old cache");
     for group in records.chunks(16 * 56) {
         let mut updates = context.allocate(16 * 56).expect("updates");
@@ -106,6 +101,17 @@ fn per_token_reference<'c>(
         context.kar_ple_scatter(&mut old_cache, &updates, 16).expect("old scatter");
         updates.release().expect("release");
     }
+    old_cache
+}
+
+/// The reference: the fixed per-token kernels, 16 rows per call. Returns the decoded values and the scatter cache,
+/// which stays allocated for the rest of the test.
+fn per_token_reference<'c>(
+    context: &'c Context<'c>,
+    books: &DeviceBuffer<'c>,
+    (records, slots): (&[u8], &[u32]),
+) -> (Vec<f32>, DeviceBuffer<'c>) {
+    let old_cache = scatter_records(context, records);
     let mut reference = Vec::<f32>::new();
     for position in 0..T {
         let mut slot_bytes = Vec::new();
@@ -194,6 +200,19 @@ fn stage_owners<'c>(context: &'c Context<'c>) -> StageOwners<'c> {
     }
 }
 
+/// R rows: four copies of the selected embedding row.
+fn assert_r_rows(residual: &mut OriginalDeviceResidual<'_, '_, '_>, staged: &Staged) {
+    for row in [0usize, 1, 57, T - 1] {
+        let streams = residual.read_prompt_row(row).expect("R row");
+        let source = &staged.embedding[staged.index[row] as usize * 2560..][..2560];
+        for stream in 0..4 {
+            for (i, v) in streams[stream * 2560..][..2560].iter().enumerate() {
+                assert_eq!(v.to_bits(), source[i].to_bits(), "row {row} stream {stream} value {i}");
+            }
+        }
+    }
+}
+
 /// `initialize_staged` fills R with four copies of the selected embedding row and the PLE span bit-identical to the
 /// per-token decode.
 fn check_staged_equals_reference<'c>(
@@ -209,16 +228,7 @@ fn check_staged_equals_reference<'c>(
         (&staged.records, &staged.slots),
     );
     let mut residual = owners.prompt.initialize_staged(lease, &mut owners.workspace, input).expect("initialize_staged");
-    // R rows: four copies of the selected embedding row
-    for row in [0usize, 1, 57, T - 1] {
-        let streams = residual.read_prompt_row(row).expect("R row");
-        let source = &staged.embedding[staged.index[row] as usize * 2560..][..2560];
-        for stream in 0..4 {
-            for (i, v) in streams[stream * 2560..][..2560].iter().enumerate() {
-                assert_eq!(v.to_bits(), source[i].to_bits(), "row {row} stream {stream} value {i}");
-            }
-        }
-    }
+    assert_r_rows(&mut residual, staged);
     // PLE embedding span: bit-identical to the per-token decode
     let (handle, span_bytes) = residual.lease().common_span(S::PleEmbedding).expect("ple span");
     let raw = read(context, handle, T * 10240);

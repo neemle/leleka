@@ -93,6 +93,14 @@ impl<'ctx> QsaPromptStage<'ctx> {
         let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(4)?;
         Ok(u32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?))
     }
+    fn launch_pass(
+        &self,
+        w: &NativeBatchWorkspace<'ctx>,
+        (index, grid, block): (usize, [u32; 3], u32),
+        a: &mut Arguments,
+    ) -> Result<()> {
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, grid, block, 0, w.blas()?.stream(), a)
+    }
     pub(super) fn run(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
@@ -105,16 +113,7 @@ impl<'ctx> QsaPromptStage<'ctx> {
         w.validate_context(self.context)?;
         let g = self.context.enter()?;
         let dependency = self.context.driver.api.synchronize();
-        let op = dependency.and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                index,
-                grid,
-                block,
-                0,
-                w.blas()?.stream(),
-                &mut a,
-            )
-        });
+        let op = dependency.and_then(|()| self.launch_pass(w, (index, grid, block), &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if sync.is_err() || pop.is_err() {

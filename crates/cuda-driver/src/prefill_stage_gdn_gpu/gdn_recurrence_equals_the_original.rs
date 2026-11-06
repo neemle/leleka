@@ -46,11 +46,10 @@ struct RecBuffers<'c> {
 }
 
 impl<'c> RecBuffers<'c> {
-    /// `variant`: 0 clean, 1 an infinite state value, 2 a NaN in the input, 3 products that overflow.
+    /// `variant`: 0 clean, 1 an infinite state value, 2 a NaN in the input, 3 products that overflow. The q/k rows are
+    /// L2-normalised in the real chain; they are kept O(1/sqrt(S)) here so the state stays bounded over the chunk.
     fn new(context: &'c Context<'c>, rng: &mut Rng, t: usize, variant: u8) -> Self {
         let mut state: Vec<f32> = (0..STATE_LEN).map(|_| rng.f(0.05)).collect();
-        // q/k rows are L2-normalised in the real chain; keep them O(1/sqrt(S)) so the state stays bounded over the
-        // chunk
         let mut h: Vec<f32> = (0..t * 10240).map(|_| rng.f(0.2)).collect();
         let gate: Vec<f32> = (0..t * 48).map(|_| -rng.f(0.6).abs()).collect();
         let beta: Vec<f32> = (0..t * 48).map(|_| (rng.f(0.5) + 0.5).abs()).collect();

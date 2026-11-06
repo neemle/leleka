@@ -223,6 +223,17 @@ fn tiny_budget_refused(device: &Device<'_>) {
     assert_eq!(allocated, 0);
     assert!(closed.is_ok());
 }
+/// The six weights: key, value, three aux norms and the convolution.
+fn upload_weights<'c>(context: &'c Context<'c>, weights: &mut Vec<DeviceBuffer<'c>>) -> Result<()> {
+    weights.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
+    weights.push(upload(context, &bf16(10240 * 2560, 2))?);
+    weights.push(upload(context, &bf16(2560 * 2560, 3))?);
+    for _ in 0..3 {
+        weights.push(upload(context, &float_staging(&vec![1.0; 10240])?)?);
+    }
+    weights.push(upload(context, &bf16(4 * 10240, 4))?);
+    Ok(())
+}
 /// The weights, the queue and the foreign weight stay owned by the caller so it can release them on any error.
 fn queue_cases<'c>(
     context: &'c Context<'c>,
@@ -233,13 +244,7 @@ fn queue_cases<'c>(
         &mut Option<DeviceBuffer<'c>>,
     ),
 ) -> Result<Tally> {
-    weights.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
-    weights.push(upload(context, &bf16(10240 * 2560, 2))?);
-    weights.push(upload(context, &bf16(2560 * 2560, 3))?);
-    for _ in 0..3 {
-        weights.push(upload(context, &float_staging(&vec![1.0; 10240])?)?);
-    }
-    weights.push(upload(context, &bf16(4 * 10240, 4))?);
+    upload_weights(context, weights)?;
     *queue = Some(context.ple_closed_queue()?);
     let q = queue.as_mut().ok_or(Error::ContextPoisoned)?;
     let mut tally = Tally::default();
@@ -252,6 +257,12 @@ fn queue_cases<'c>(
     invalid_input_cases(q, weights, inputs, &mut tally);
     *foreign_weight = Some(foreign.allocate(1024)?);
     foreign_weight_case(q, weights, foreign_weight.as_ref().ok_or(Error::ContextPoisoned)?, inputs, &mut tally);
+    alias_refused_and_status_unchanged(q, &before, &mut tally)?;
+    Ok(tally)
+}
+/// A weight view of the queue's own buffer is refused, and the status buffer still holds what it held before the
+/// refusals.
+fn alias_refused_and_status_unchanged(q: &mut PleClosedQueue<'_>, before: &[u32], tally: &mut Tally) -> Result<()> {
     if !matches!(q.weight(q.buffer(0)?, 10240, 4), Err(Error::OutputAliasesInput)) {
         tally.differences += 1;
     }
@@ -259,7 +270,7 @@ fn queue_cases<'c>(
     if read(q.buffer(12)?)? != before {
         tally.differences += 1;
     }
-    Ok(tally)
+    Ok(())
 }
 /// Four causal rows: each candidate history must equal the original complete history first. Returns the last one.
 fn causal_history_cases<'c>(
@@ -290,8 +301,19 @@ fn causal_history_cases<'c>(
     }
     Ok(history)
 }
-/// A non-finite or oversized element in each weight is refused alike by the original and the queue, and the restored
-/// weight gives identical products again.
+/// A non-finite or oversized element (weight index, byte offset, bytes) in each weight.
+fn corruptions() -> [(usize, usize, Vec<u8>); 6] {
+    [
+        (0, 52_428_798, vec![0x80, 0x7f]),
+        (1, 13_107_198, vec![0x80, 0x7f]),
+        (2, 40956, f32::NAN.to_le_bytes().to_vec()),
+        (3, 40956, f32::INFINITY.to_le_bytes().to_vec()),
+        (4, 40956, f32::NAN.to_le_bytes().to_vec()),
+        (5, 81918, vec![0xc0, 0x7f]),
+    ]
+}
+/// A corrupted weight is refused alike by the original and the queue, and the restored weight gives identical
+/// products again.
 fn corrupted_weight_cases<'c>(
     context: &Context<'_>,
     q: &mut PleClosedQueue<'c>,
@@ -299,14 +321,7 @@ fn corrupted_weight_cases<'c>(
     (embedding, streams, history): (&[f32], &[f32], &[f32]),
     tally: &mut Tally,
 ) -> Result<()> {
-    for (weight, offset, bytes) in [
-        (0, 52_428_798, vec![0x80, 0x7f]),
-        (1, 13_107_198, vec![0x80, 0x7f]),
-        (2, 40956, f32::NAN.to_le_bytes().to_vec()),
-        (3, 40956, f32::INFINITY.to_le_bytes().to_vec()),
-        (4, 40956, f32::NAN.to_le_bytes().to_vec()),
-        (5, 81918, vec![0xc0, 0x7f]),
-    ] {
+    for (weight, offset, bytes) in corruptions() {
         let mut saved = staging(weights[weight].bytes)?;
         weights[weight].copy_to(&mut saved)?;
         weights[weight].copy_from_range(offset, &bytes)?;
@@ -317,17 +332,28 @@ fn corrupted_weight_cases<'c>(
         }
         tally.guards += 1;
         weights[weight].copy_from(&saved)?;
-        let old = original(context, refs(weights), embedding, streams, history)?;
-        let (refusal, products) = queued(q, refs(weights), embedding, streams, history)?;
-        if refusal.is_some() || old.refusal.is_some() {
-            tally.differences += 1;
-        }
-        for (a, b) in old.products.iter().zip(products) {
-            tally.words += a.len();
-            tally.differences += a.iter().zip(b).filter(|(a, b)| **a != *b).count();
-        }
-        tally.guards += 1;
+        restored_weight_case(context, q, weights, (embedding, streams, history), tally)?;
     }
+    Ok(())
+}
+/// With the weight restored the original and the queue give identical, finite products again.
+fn restored_weight_case<'c>(
+    context: &Context<'_>,
+    q: &mut PleClosedQueue<'c>,
+    weights: &[DeviceBuffer<'_>],
+    (embedding, streams, history): (&[f32], &[f32], &[f32]),
+    tally: &mut Tally,
+) -> Result<()> {
+    let old = original(context, refs(weights), embedding, streams, history)?;
+    let (refusal, products) = queued(q, refs(weights), embedding, streams, history)?;
+    if refusal.is_some() || old.refusal.is_some() {
+        tally.differences += 1;
+    }
+    for (a, b) in old.products.iter().zip(products) {
+        tally.words += a.len();
+        tally.differences += a.iter().zip(b).filter(|(a, b)| **a != *b).count();
+    }
+    tally.guards += 1;
     Ok(())
 }
 /// Whether the queue composes these weights with `key` as the key weight.

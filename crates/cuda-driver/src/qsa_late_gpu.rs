@@ -189,51 +189,56 @@ fn scan_flags_match_original(
     (scores, steps_d): (&[f32], &DeviceBuffer<'_>),
     (case, p0, rows): (usize, usize, usize),
 ) {
-    let (context, stream, max_blocks) = (rig.context, rig.stream, rig.max_blocks);
-    let reach = (p0 + rows) / 4 + 1;
     for variant in 0..3 {
-        let mut bad = scores.to_vec();
-        match variant {
-            1 => bad[(rows / 2) * max_blocks + ((p0 + rows / 2 + 1) / 4) / 2] = f32::NAN,
-            2 => {
-                let row = rows - 1;
-                let n_bid = (p0 + row + 1) / 4;
-                if n_bid + 1 < max_blocks {
-                    bad[row * max_blocks + n_bid + 1] = f32::INFINITY;
-                }
-            }
-            _ => {}
-        }
-        let bad_d = upload(context, &f32_raw(&bad));
-        let (st_o, st_n) = (upload(context, &[0u8; 16]), upload(context, &[0u8; 16]));
-        let guard = context.enter().expect("enter");
-        let mut so = KernelArguments::new(vec![
-            A::Address(handle(&bad_d)),
-            A::Address(handle(steps_d)),
-            A::I32(rows as i32),
-            A::I64(max_blocks as i64),
-            A::Address(handle(&st_o)),
-            A::U32(1),
-        ]);
-        rig.index.launch(0, (rows * max_blocks).div_ceil(256) as u32, 256, stream, &mut so).expect("old scan");
-        let mut sn = KernelArguments::new(vec![
-            A::Address(handle(&bad_d)),
-            A::Address(handle(steps_d)),
-            A::I32(rows as i32),
-            A::I64(max_blocks as i64),
-            A::I64(reach as i64),
-            A::Address(handle(&st_n)),
-            A::U32(1),
-        ]);
-        let grid = (rows * reach).div_ceil(256) as u32;
-        rig.late.launch(SCORE_SCAN_FAST, grid, 256, stream, &mut sn).expect("new scan");
-        context.driver.api.synchronize().expect("sync");
-        guard.finish().expect("finish");
+        let bad = scores_with_variant(scores, rig.max_blocks, (p0, rows), variant);
+        let (st_o, st_n) = scan_both(rig, (&bad, steps_d), (p0, rows));
         assert_eq!(download(&st_o, 8), download(&st_n, 8), "case {case} variant {variant}: scan flags");
         if variant == 1 {
             assert_ne!(download(&st_n, 8)[4..8], [0, 0, 0, 0], "a NaN inside the blocks must raise the flag");
         }
     }
+}
+
+/// `scores` with a NaN inside a row's blocks (variant 1) or an infinity beyond a row's last block (variant 2).
+fn scores_with_variant(scores: &[f32], max_blocks: usize, (p0, rows): (usize, usize), variant: usize) -> Vec<f32> {
+    let mut bad = scores.to_vec();
+    match variant {
+        1 => bad[(rows / 2) * max_blocks + ((p0 + rows / 2 + 1) / 4) / 2] = f32::NAN,
+        2 => {
+            let row = rows - 1;
+            let n_bid = (p0 + row + 1) / 4;
+            if n_bid + 1 < max_blocks {
+                bad[row * max_blocks + n_bid + 1] = f32::INFINITY;
+            }
+        }
+        _ => {}
+    }
+    bad
+}
+
+/// The Original's score scan and the late fast scan over the same scores; returns both status buffers.
+fn scan_both<'c>(
+    rig: &SelectionRig<'c>,
+    (bad, steps_d): (&[f32], &DeviceBuffer<'_>),
+    (p0, rows): (usize, usize),
+) -> (DeviceBuffer<'c>, DeviceBuffer<'c>) {
+    let (context, stream, max_blocks) = (rig.context, rig.stream, rig.max_blocks);
+    let reach = (p0 + rows) / 4 + 1;
+    let ad = |b: &DeviceBuffer<'_>| A::Address(handle(b));
+    let bad_d = upload(context, &f32_raw(bad));
+    let (st_o, st_n) = (upload(context, &[0u8; 16]), upload(context, &[0u8; 16]));
+    let guard = context.enter().expect("enter");
+    let old = vec![ad(&bad_d), ad(steps_d), A::I32(rows as i32), A::I64(max_blocks as i64), ad(&st_o), A::U32(1)];
+    let mut so = KernelArguments::new(old);
+    rig.index.launch(0, (rows * max_blocks).div_ceil(256) as u32, 256, stream, &mut so).expect("old scan");
+    let mut new = vec![ad(&bad_d), ad(steps_d), A::I32(rows as i32), A::I64(max_blocks as i64)];
+    new.extend([A::I64(reach as i64), ad(&st_n), A::U32(1)]);
+    let mut sn = KernelArguments::new(new);
+    let grid = (rows * reach).div_ceil(256) as u32;
+    rig.late.launch(SCORE_SCAN_FAST, grid, 256, stream, &mut sn).expect("new scan");
+    context.driver.api.synchronize().expect("sync");
+    guard.finish().expect("finish");
+    (st_o, st_n)
 }
 
 // ---------------------------------------------------------------------------------------------- top-k variants
@@ -266,38 +271,42 @@ fn topk_variants_equal_the_original_and_are_timed() {
         guard.finish().expect("finish");
         let mut rng = Rng(0x9e3779b97f4a7c15);
         let rig = BenchRig { context, stream, max_blocks, select, late, cluster };
-        // (first position, rows, style, label): style 0 uniform, 1 sixteen tied levels, 2 all equal, 3 heavy tail
-        // (relu-sum like)
-        let cases: [(usize, usize, u8, &str); 24] = [
-            (100, 4, 3, "decode"),
-            (2_040, 4, 3, "decode"),
-            (2_049, 5, 1, "decode"),
-            (3_000, 4, 3, "decode"),
-            (9_999, 3, 2, "decode"),
-            (2_040, 256, 3, "prompt"),
-            (8_000, 256, 3, "prompt"),
-            (24_000, 256, 3, "prompt"),
-            (48_000, 256, 3, "prompt"),
-            (70_000, 256, 3, "prompt"),
-            (100_003, 256, 0, "prompt"),
-            (100_003, 256, 3, "prompt"),
-            (180_000, 256, 0, "prompt"),
-            (180_000, 256, 3, "prompt"),
-            (180_000, 256, 1, "prompt"),
-            (245_000, 256, 3, "prompt"),
-            (245_000, 256, 2, "prompt"),
-            (131_072, 1, 3, "decode"),
-            (131_072, 4, 3, "decode"),
-            (245_000, 1, 3, "decode"),
-            (245_000, 4, 3, "decode"),
-            (245_000, 5, 0, "decode"),
-            (245_000, 4, 1, "decode"),
-            (261_500, 4, 2, "decode"),
-        ];
+        let cases = bench_cases();
         for (case, c) in cases.into_iter().enumerate() {
             bench_case(&rig, &mut rng, case, c);
         }
     });
+}
+
+/// (first position, rows, style, label): style 0 uniform, 1 sixteen tied levels, 2 all equal, 3 heavy tail (relu-sum
+/// like).
+fn bench_cases() -> [(usize, usize, u8, &'static str); 24] {
+    [
+        (100, 4, 3, "decode"),
+        (2_040, 4, 3, "decode"),
+        (2_049, 5, 1, "decode"),
+        (3_000, 4, 3, "decode"),
+        (9_999, 3, 2, "decode"),
+        (2_040, 256, 3, "prompt"),
+        (8_000, 256, 3, "prompt"),
+        (24_000, 256, 3, "prompt"),
+        (48_000, 256, 3, "prompt"),
+        (70_000, 256, 3, "prompt"),
+        (100_003, 256, 0, "prompt"),
+        (100_003, 256, 3, "prompt"),
+        (180_000, 256, 0, "prompt"),
+        (180_000, 256, 3, "prompt"),
+        (180_000, 256, 1, "prompt"),
+        (245_000, 256, 3, "prompt"),
+        (245_000, 256, 2, "prompt"),
+        (131_072, 1, 3, "decode"),
+        (131_072, 4, 3, "decode"),
+        (245_000, 1, 3, "decode"),
+        (245_000, 4, 3, "decode"),
+        (245_000, 5, 0, "decode"),
+        (245_000, 4, 1, "decode"),
+        (261_500, 4, 2, "decode"),
+    ]
 }
 
 /// Block scores of `rows` rows from position `p0` in `style` (0 uniform, 1 sixteen tied levels, 2 all equal, 3 heavy
@@ -355,7 +364,6 @@ fn bench_case(rig: &BenchRig<'_>, rng: &mut Rng, case: usize, (p0, rows, style, 
     let scores_d = upload(context, &f32_raw(&scores));
     let steps_d = upload(context, &steps);
     let out_len = rows * CAP * 4;
-    let reps = 20;
     let variants = topk_variants(rig, rows as u32);
     let mut reference: Option<Vec<u8>> = None;
     let mut line = format!("QSA-TOPK-BENCH case {case} {label} p0={p0} rows={rows} style={style}:");
@@ -363,20 +371,7 @@ fn bench_case(rig: &BenchRig<'_>, rng: &mut Rng, case: usize, (p0, rows, style, 
         if *name == "cluster" && rows > 16 {
             continue; // the decode kernel (the upstream dispatch uses it for at most 16 queries)
         }
-        let ids = upload(context, &vec![0xffu8; out_len]);
-        let mut a = topk_args(rig.max_blocks, (&scores_d, &steps_d), &ids);
-        let guard = context.enter().expect("enter");
-        // the sample kernel flags its failures in a module global that persists: clear by running sample first inside run
-        run(&mut a);
-        context.driver.api.synchronize().expect("sync");
-        let t0 = std::time::Instant::now();
-        for _ in 0..reps {
-            run(&mut a);
-        }
-        context.driver.api.synchronize().expect("sync");
-        let us = t0.elapsed().as_secs_f64() * 1e6 / reps as f64;
-        guard.finish().expect("finish");
-        let got = download(&ids, out_len);
+        let (got, us) = time_variant(rig, run, (&scores_d, &steps_d), out_len);
         match &reference {
             None => reference = Some(got),
             Some(r) => assert!(
@@ -387,6 +382,30 @@ fn bench_case(rig: &BenchRig<'_>, rng: &mut Rng, case: usize, (p0, rows, style, 
         line.push_str(&format!(" {name} {us:.1} us;"));
     }
     eprintln!("{line} ids equal");
+}
+
+/// Runs one variant warm, then 20 launches drained once; returns the ids it wrote and the per-launch microseconds.
+fn time_variant(
+    rig: &BenchRig<'_>,
+    run: &Run<'_>,
+    inputs: (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    out_len: usize,
+) -> (Vec<u8>, f64) {
+    let (context, reps) = (rig.context, 20);
+    let ids = upload(context, &vec![0xffu8; out_len]);
+    let mut a = topk_args(rig.max_blocks, inputs, &ids);
+    let guard = context.enter().expect("enter");
+    // the sample kernel flags its failures in a module global that persists: clear by running sample first inside run
+    run(&mut a);
+    context.driver.api.synchronize().expect("sync");
+    let t0 = std::time::Instant::now();
+    for _ in 0..reps {
+        run(&mut a);
+    }
+    context.driver.api.synchronize().expect("sync");
+    let us = t0.elapsed().as_secs_f64() * 1e6 / reps as f64;
+    guard.finish().expect("finish");
+    (download(&ids, out_len), us)
 }
 
 // ---------------------------------------------------------------------------------------------- decode scores
@@ -409,7 +428,28 @@ fn decode_scores_are_timed_next_to_the_topk() {
     });
 }
 
-/// Random pooled/dead/query vectors, the steps, and the scores/ids outputs of one `(pos, nq)` shape.
+/// Random pooled, dead and query vectors and the steps of one `(pos, nq)` shape, uploaded in that order.
+fn decode_inputs<'c>(
+    context: &'c Context<'c>,
+    rng: &mut Rng,
+    max_blocks: usize,
+    (pos, nq): (usize, usize),
+) -> [DeviceBuffer<'c>; 4] {
+    let mut random =
+        |n: usize| -> Vec<f32> { (0..n).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect() };
+    let pooled = random((max_blocks + 1) * 128);
+    let dead = random(128);
+    let qidx = random(nq * 4 * 128);
+    let steps = step_bytes(pos, nq);
+    [
+        upload(context, &f32_raw(&pooled)),
+        upload(context, &f32_raw(&dead)),
+        upload(context, &f32_raw(&qidx)),
+        upload(context, &steps),
+    ]
+}
+
+/// Times the decode scores kernel and the top-k at one `(pos, nq)` shape, 20 warm launches each.
 fn time_scores_and_topk(
     context: &Context<'_>,
     (select, stream, max_blocks): (&KernelModule, usize, usize),
@@ -417,45 +457,32 @@ fn time_scores_and_topk(
     (pos, nq): (usize, usize),
 ) {
     let n_bid_max = (pos + nq) / 4;
-    let mut random =
-        |n: usize| -> Vec<f32> { (0..n).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect() };
-    let pooled = random((max_blocks + 1) * 128);
-    let dead = random(128);
-    let qidx = random(nq * 4 * 128);
-    let steps = step_bytes(pos, nq);
-    let (pooled_d, dead_d, qidx_d, steps_d) = (
-        upload(context, &f32_raw(&pooled)),
-        upload(context, &f32_raw(&dead)),
-        upload(context, &f32_raw(&qidx)),
-        upload(context, &steps),
-    );
+    let [pooled_d, dead_d, qidx_d, steps_d] = decode_inputs(context, rng, max_blocks, (pos, nq));
     let scores_d = upload(context, &vec![0u8; nq * max_blocks * 4]);
     let ids_d = upload(context, &vec![0xffu8; nq * CAP * 4]);
     let guard = context.enter().expect("enter");
-    let time = |run: &mut dyn FnMut()| -> f64 {
-        run();
-        context.driver.api.synchronize().expect("sync");
-        let t0 = std::time::Instant::now();
-        for _ in 0..20 {
-            run();
-        }
-        context.driver.api.synchronize().expect("sync");
-        t0.elapsed().as_secs_f64() * 1e6 / 20.0
-    };
-    let mut sa = KernelArguments::new(vec![
-        A::Address(handle(&pooled_d)),
-        A::Address(handle(&dead_d)),
-        A::Address(handle(&qidx_d)),
-        A::Address(handle(&steps_d)),
-        A::I32(nq as i32),
-        A::I64(max_blocks as i64),
-        A::Address(handle(&scores_d)),
-    ]);
-    let scores_us = time(&mut || select.launch(0, 256, 256, stream, &mut sa).expect("scores"));
+    let ad = |b: &DeviceBuffer<'_>| A::Address(handle(b));
+    let (nq_arg, blocks_arg) = (A::I32(nq as i32), A::I64(max_blocks as i64));
+    let mut sa: Vec<A> = [&pooled_d, &dead_d, &qidx_d, &steps_d].into_iter().map(|b| ad(b)).collect();
+    sa.extend([nq_arg, blocks_arg, ad(&scores_d)]);
+    let mut sa = KernelArguments::new(sa);
+    let scores_us = time_warm(context, &mut || select.launch(0, 256, 256, stream, &mut sa).expect("scores"));
     let mut ta = topk_args(max_blocks, (&scores_d, &steps_d), &ids_d);
-    let topk_us = time(&mut || select.launch(1, nq as u32, 256, stream, &mut ta).expect("topk"));
+    let topk_us = time_warm(context, &mut || select.launch(1, nq as u32, 256, stream, &mut ta).expect("topk"));
     guard.finish().expect("finish");
     eprintln!(
         "QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, qsa_topk_ref {topk_us:.1} us (per layer, warm)"
     );
+}
+
+/// One warm-up run, then 20 timed runs drained once; microseconds per run.
+fn time_warm(context: &Context<'_>, run: &mut dyn FnMut()) -> f64 {
+    run();
+    context.driver.api.synchronize().expect("sync");
+    let t0 = std::time::Instant::now();
+    for _ in 0..20 {
+        run();
+    }
+    context.driver.api.synchronize().expect("sync");
+    t0.elapsed().as_secs_f64() * 1e6 / 20.0
 }

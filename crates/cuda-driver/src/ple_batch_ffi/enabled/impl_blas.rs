@@ -26,10 +26,8 @@ impl Blas {
             _driver: Some(driver),
             _vendor: Some(vendor),
         };
-        let result = owner.init_handle(
-            HandleSymbols { stream_create, create, set_stream, set_workspace, set_math },
-            (workspace, bytes),
-        );
+        let symbols = HandleSymbols { stream_create, create, set_stream, set_workspace, set_math };
+        let result = owner.init_handle(symbols, (workspace, bytes));
         if let Err(e) = result {
             return combine(Err(e), owner.close());
         }

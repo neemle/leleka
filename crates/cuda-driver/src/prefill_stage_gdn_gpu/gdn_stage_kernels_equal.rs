@@ -156,6 +156,37 @@ fn conv_inputs(rng: &mut Rng, case: usize) -> (Vec<u8>, Vec<f32>, Vec<u8>) {
     (hist, qkv, w)
 }
 
+/// The Original's tiled convolution of `qkv` through the history `hist` with weights `w` into `out`.
+fn conv_old_launch(
+    (hist_d, qkv_d, w_d, out): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>),
+) -> OldLaunch {
+    let args = vec![
+        ffi::KernelArg::Pointer(hd(hist_d)),
+        ffi::KernelArg::Pointer(hd(qkv_d)),
+        ffi::KernelArg::Pointer(hd(w_d)),
+        ffi::KernelArg::Pointer(hd(out)),
+        ffi::KernelArg::I64(T as i64),
+    ];
+    (Kernel::ConvTiled, [80, T.div_ceil(64) as u32, 1], [128, 1, 1], args)
+}
+
+/// The staged convolution with its QKV and conv guards writing two status words.
+fn conv_new_launch(
+    (hist_d, qkv_d, w_d, out): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    status: &DeviceBuffer<'_>,
+) -> (usize, u32, Vec<A>) {
+    let args = vec![
+        A::Address(hd(hist_d)),
+        A::Address(hd(qkv_d)),
+        A::Address(hd(w_d)),
+        A::Address(hd(out)),
+        A::I64(T as i64),
+        A::Address(status_word(status, 0)),
+        A::Address(status_word(status, 1)),
+    ];
+    (crate::prefill_stage::GDN_CONV_TILED, 40 * T.div_ceil(64) as u32, args)
+}
+
 /// The convolution (with its QKV and conv guards) of the staged kernel equals the Original's.
 fn conv_stage<'c>(rig: &Rig<'c>, rng: &mut Rng, case: usize) -> ConvOut<'c> {
     let (context, t) = (rig.context, T);
@@ -165,28 +196,12 @@ fn conv_stage<'c>(rig: &Rig<'c>, rng: &mut Rng, case: usize) -> ConvOut<'c> {
     let (h_old, h_new) = (upload(context, &zero), upload(context, &zero));
     let status_old = upload(context, &[0u8; 64]);
     let status_new = upload(context, &[0u8; 64]);
-    let args = vec![
-        ffi::KernelArg::Pointer(hd(&hist_d)),
-        ffi::KernelArg::Pointer(hd(&qkv_d)),
-        ffi::KernelArg::Pointer(hd(&w_d)),
-        ffi::KernelArg::Pointer(hd(&h_old)),
-        ffi::KernelArg::I64(t as i64),
-    ];
     rig.old.run(vec![
-        (Kernel::ConvTiled, [80, t.div_ceil(64) as u32, 1], [128, 1, 1], args),
+        conv_old_launch((&hist_d, &qkv_d, &w_d, &h_old)),
         scan_launch(&qkv_d, &status_old, t * 10240, 0),
         scan_launch(&h_old, &status_old, t * 10240, 1),
     ]);
-    let args = vec![
-        A::Address(hd(&hist_d)),
-        A::Address(hd(&qkv_d)),
-        A::Address(hd(&w_d)),
-        A::Address(hd(&h_new)),
-        A::I64(t as i64),
-        A::Address(status_word(&status_new, 0)),
-        A::Address(status_word(&status_new, 1)),
-    ];
-    let launch = (crate::prefill_stage::GDN_CONV_TILED, 40 * t.div_ceil(64) as u32, args);
+    let launch = conv_new_launch((&hist_d, &qkv_d, &w_d, &h_new), &status_new);
     run_stage(context, rig.stream, &rig.stage, vec![launch]);
     assert_eq!(download(&h_old, t * 10240 * 4), download(&h_new, t * 10240 * 4), "case {case}: conv output");
     assert_eq!(words(&status_old, 2), words(&status_new, 2), "case {case}: conv status words (qkv, conv)");

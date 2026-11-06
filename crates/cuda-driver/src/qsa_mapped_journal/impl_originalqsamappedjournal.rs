@@ -99,8 +99,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         }
         Ok(())
     }
-    /// The guard scan, the quantize/append kernel and the scale kernel, each followed by its status check.
-    pub(super) fn run_append(
+    /// The guard scan and fence: the new K and V cells must be finite and in range before they are written.
+    fn guard_append(
         &mut self,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         stage: &mut OriginalQsaResidentTransport<'ctx>,
@@ -112,19 +112,26 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         if stage.flags()? != 0 {
             return Err(Error::InvalidQ8Activation);
         }
+        Ok(())
+    }
+    /// The guard scan, the quantize/append kernel and the scale kernel, each followed by its status check.
+    pub(super) fn run_append(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        p: &AppendPlan,
+    ) -> Result<()> {
+        self.guard_append(workspace, stage, p)?;
+        let [k, v] = p.kv;
         let mut args = vec![Arg::U64(k), Arg::U64(v), Arg::I64(p.prior_end as i64)];
         args.extend([Arg::U64(self.owner.pools.table()?), Arg::I64(4)]);
         args.extend(p.rp.map(Arg::U64));
         args.extend(p.sp.map(Arg::U64));
         args.extend(p.hp.map(Arg::U64));
         let args = Arguments::new(args)?;
-        let scales = Arguments::new(vec![
-            Arg::U64(p.sp[2]),
-            Arg::U64(p.sp[3]),
-            Arg::I32(p.prior_end as i32),
-            Arg::I32(p.end as i32),
-            Arg::U64(p.sa),
-        ])?;
+        let mut scales = vec![Arg::U64(p.sp[2]), Arg::U64(p.sp[3])];
+        scales.extend([Arg::I32(p.prior_end as i32), Arg::I32(p.end as i32), Arg::U64(p.sa)]);
+        let scales = Arguments::new(scales)?;
 
         self.owner.current = None;
         self.owner.mapped_current = None;

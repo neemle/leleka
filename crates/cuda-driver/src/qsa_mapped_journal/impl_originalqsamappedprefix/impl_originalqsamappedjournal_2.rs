@@ -5,6 +5,8 @@ use super::super::impl_originalqsamappedjournal::AppendPlan;
 use super::*;
 
 impl<'ctx> OriginalQsaMappedJournal<'ctx> {
+    /// Whole original mapped storage/staging has fixed addresses. Only new cells are written; preceding prefix bytes
+    /// remain actual owners.
     pub(crate) fn append_resident_arena(
         &mut self,
         workspace: &mut NativeBatchWorkspace<'ctx>,
@@ -17,8 +19,6 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         let (kh, vh) = inputs.kv_spans(self.owner.context)?;
         self.reject_kv_spans(workspace, stage, (kh, vh), t)?;
         let table = self.check_prior_and_table(stage, prior)?;
-        // Whole original mapped storage/staging has fixed addresses. Only new
-        // cells are written; preceding prefix bytes remain actual owners.
         let sa = Self::zero_stage_status(stage, self.owner.context)?;
         let rp = self.owner.pools.addresses()?;
         let sp = inputs.kv_stage_spans(self.owner.context)?.map(|h| h.qwen_address());
