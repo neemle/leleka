@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn finish, fn unix_ms, fn send_failure, fn parse_ready, fn update, fn stop ....
+//! Moved out of the parent module by STRA-338: fn finish, fn unix_ms, fn send_failure, fn parse_ready, fn update,
+//! fn stop ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -186,9 +186,11 @@ fn gather_row_length(record: &TensorSource) -> Result<usize, String> {
         || !row_len.is_multiple_of(32)
         || row_len > 1_000_000
     {
-        return Err("CUDA row gather requires a compressed record with a row length divisible by 32 \
+        return Err(
+            "CUDA row gather requires a compressed record with a row length divisible by 32 \
             and at most one million values"
-            .into());
+                .into(),
+        );
     }
     Ok(row_len)
 }
@@ -253,6 +255,50 @@ pub fn verify_with_sources(path: &Path) -> Result<(Summary, Vec<TensorSource>), 
             .collect(),
     ))
 }
+fn check_shard_name(name: &str) -> Result<(), String> {
+    let mut components = Path::new(name).components();
+    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
+        return Err("source manifest contains an invalid file name".into());
+    }
+    Ok(())
+}
+
+/// Opens a manifest shard and checks its length against the manifest.
+fn open_shard(entry: &crate::model::ModelFile, source_dir: &Path) -> Result<(File, u64), String> {
+    let file = File::open(source_dir.join(&entry.name))
+        .map_err(|error| format!("{}: {error}", entry.name))?;
+    let size = file.metadata().map_err(|error| error.to_string())?.len();
+    if size != entry.size {
+        return Err(format!("{}: source size differs from manifest", entry.name));
+    }
+    Ok((file, size))
+}
+
+/// Streams a shard into the combined digest and checks its own SHA-256 against the manifest.
+fn hash_shard(
+    file: &mut File,
+    entry: &crate::model::ModelFile,
+    buffer: &mut [u8],
+    combined: &mut Sha256,
+) -> Result<(), String> {
+    let mut individual = Sha256::new();
+    loop {
+        let read = file.read(buffer).map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        individual.update(&buffer[..read]);
+        combined.update(&buffer[..read]);
+    }
+    if hex::encode(individual.finalize()) != entry.sha256.to_ascii_lowercase() {
+        return Err(format!(
+            "{}: source SHA-256 differs from manifest",
+            entry.name
+        ));
+    }
+    Ok(())
+}
+
 pub fn verify_source_files(
     summary: &Summary,
     manifest: &Manifest,
@@ -267,34 +313,12 @@ pub fn verify_source_files(
     let mut total = 0u64;
     let mut buffer = vec![0; 8 * 1024 * 1024];
     for entry in files {
-        let mut components = Path::new(&entry.name).components();
-        if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
-            return Err("source manifest contains an invalid file name".into());
-        }
-        let mut file = File::open(source_dir.join(&entry.name))
-            .map_err(|error| format!("{}: {error}", entry.name))?;
-        let size = file.metadata().map_err(|error| error.to_string())?.len();
-        if size != entry.size {
-            return Err(format!("{}: source size differs from manifest", entry.name));
-        }
+        check_shard_name(&entry.name)?;
+        let (mut file, size) = open_shard(entry, source_dir)?;
         total = total
             .checked_add(size)
             .ok_or("source byte count overflow")?;
-        let mut individual = Sha256::new();
-        loop {
-            let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
-            if read == 0 {
-                break;
-            }
-            individual.update(&buffer[..read]);
-            combined.update(&buffer[..read]);
-        }
-        if hex::encode(individual.finalize()) != entry.sha256.to_ascii_lowercase() {
-            return Err(format!(
-                "{}: source SHA-256 differs from manifest",
-                entry.name
-            ));
-        }
+        hash_shard(&mut file, entry, &mut buffer, &mut combined)?;
     }
     if total != summary.source_bytes || combined.finalize().as_slice() != summary.source_digest {
         return Err("KAR source identity differs from verified manifest shards".into());

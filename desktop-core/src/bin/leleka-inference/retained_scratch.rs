@@ -9,11 +9,11 @@ pub(super) fn operator_retained_scratch_execution(
         args,
         RETAINED_SCRATCH_FLAG,
         &[
-        STREAMED_SPILL_FLAG,
-        QUEUED_OWNERS_FLAG,
-        OPTIMIZED_FLAG,
-        INTEGER_WINDOWED_FLAG,
-    ],
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+        ],
         "duplicate_retained_scratch_execution_flag",
         STREAMED_SPILL_FLAG,
     )
@@ -22,6 +22,35 @@ pub(super) fn operator_retained_scratch_execution(
 #[cfg(test)]
 mod retained_scratch_operator_tests {
     use super::*;
+
+    fn assert_mixed_modes_refused() {
+        for flag in [
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+            RETAINED_SCRATCH_FLAG,
+        ] {
+            assert!(
+                operator_retained_scratch_execution(&[RETAINED_SCRATCH_FLAG.into(), flag.into()])
+                    .is_err()
+            );
+        }
+    }
+
+    fn assert_values_stay_opaque() {
+        let opaque = [
+            "--kar-archive",
+            RETAINED_SCRATCH_FLAG,
+            "--kar-staging",
+            "sanitized",
+        ]
+        .map(String::from);
+        let (selected, unchanged) = operator_retained_scratch_execution(&opaque).unwrap();
+        assert!(!selected);
+        assert_eq!(unchanged, opaque);
+    }
+
     #[test]
     fn retained_scratch_selection_preserves_opaque_values_and_refuses_mixed_modes() {
         let args = [
@@ -40,27 +69,7 @@ mod retained_scratch_operator_tests {
         assert!(queued);
         let (optimized, profile, rest) = operator_optimized_execution(&s).unwrap();
         assert!(optimized && profile.is_some() && rest.is_empty());
-        for flag in [
-            STREAMED_SPILL_FLAG,
-            QUEUED_OWNERS_FLAG,
-            OPTIMIZED_FLAG,
-            INTEGER_WINDOWED_FLAG,
-            RETAINED_SCRATCH_FLAG,
-        ] {
-            assert!(
-                operator_retained_scratch_execution(&[RETAINED_SCRATCH_FLAG.into(), flag.into()])
-                    .is_err()
-            );
-        }
-        let opaque = [
-            "--kar-archive",
-            RETAINED_SCRATCH_FLAG,
-            "--kar-staging",
-            "sanitized",
-        ]
-        .map(String::from);
-        let (selected, unchanged) = operator_retained_scratch_execution(&opaque).unwrap();
-        assert!(!selected);
-        assert_eq!(unchanged, opaque);
+        assert_mixed_modes_refused();
+        assert_values_stay_opaque();
     }
 }

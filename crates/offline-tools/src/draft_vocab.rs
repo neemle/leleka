@@ -73,47 +73,26 @@ pub struct Options<'a> {
     pub stats: bool,
 }
 
-/// Returns what the Python tool prints; writes `out` when given.
-pub fn run(options: &Options) -> Result<String> {
-    let metadata = leleka_model_format::gguf::tokenizer_metadata(options.gguf)?;
-    let (_, chars) = leleka_tokenizer::byte_alphabet();
-    let n = metadata.tokens.len();
-    let kinds: Vec<u32> = metadata
-        .tokens
-        .iter()
-        .map(|t| token_text(t, &chars).map_or(0, |text| scripts_of(&text)))
-        .collect();
-    let base: Vec<i32> = match options.base {
-        Some(path) => {
-            let blob = fs::read(path)?;
-            if blob.len() % 4 != 0 {
-                return Err(format!("{}: not an int32 array", path.display()).into());
-            }
-            blob.as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| i32::from_le_bytes(*b))
-                .collect()
-        }
-        None => Vec::new(),
+fn read_base_ids(base: Option<&Path>) -> Result<Vec<i32>> {
+    let Some(path) = base else {
+        return Ok(Vec::new());
     };
-    if base.iter().any(|&i| i < 0 || i as usize >= n) {
-        return Err(format!(
-            "{} has ids outside the vocabulary ({n})",
-            options
-                .base
-                .map(|p| p.display().to_string())
-                .unwrap_or_default()
-        )
-        .into());
+    let blob = fs::read(path)?;
+    if blob.len() % 4 != 0 {
+        return Err(format!("{}: not an int32 array", path.display()).into());
     }
+    Ok(blob
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| i32::from_le_bytes(*b))
+        .collect())
+}
+
+/// The bit set of the scripts named by `--add`.
+fn wanted_scripts(add: &str) -> Result<u32> {
     let mut want = 0u32;
-    for item in options
-        .add
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+    for item in add.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let names = group(item).unwrap_or_else(|| vec![item]);
         for name in names {
             let index = SCRIPTS
@@ -127,6 +106,76 @@ pub fn run(options: &Options) -> Result<String> {
             want |= 1 << index;
         }
     }
+    Ok(want)
+}
+
+/// One report line: how many of the selected ids (and of all tokens) fall in each script.
+fn script_stats(kinds: &[u32], label: &str, selected: &[i32]) -> String {
+    let cells: Vec<String> = SCRIPTS
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| {
+            let counted = selected
+                .iter()
+                .filter(|&&id| kinds[id as usize] & (1 << i) != 0)
+                .count();
+            let full = kinds.iter().filter(|&&k| k & (1 << i) != 0).count();
+            format!("{name} {counted}/{full}")
+        })
+        .collect();
+    format!("{label}: {} ids; {}\n", selected.len(), cells.join(", "))
+}
+
+fn token_kinds(tokens: &[String]) -> Vec<u32> {
+    let (_, chars) = leleka_tokenizer::byte_alphabet();
+    tokens
+        .iter()
+        .map(|t| token_text(t, &chars).map_or(0, |text| scripts_of(&text)))
+        .collect()
+}
+
+fn check_base_ids(path: Option<&Path>, base: &[i32], n: usize) -> Result<()> {
+    if base.iter().any(|&i| i < 0 || i as usize >= n) {
+        return Err(format!(
+            "{} has ids outside the vocabulary ({n})",
+            path.map(|p| p.display().to_string()).unwrap_or_default()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The stats lines of the base ids and of the base plus the added ids.
+fn selection_stats(kinds: &[u32], base: &[i32], added: &[i32], ids: &[i32]) -> String {
+    let mut report = String::new();
+    if !base.is_empty() {
+        report += &script_stats(kinds, "base", base);
+    }
+    if !added.is_empty() {
+        report += &script_stats(kinds, "new", ids);
+    }
+    report
+}
+
+fn write_ids(out: &Path, ids: &[i32], n_added: usize) -> Result<String> {
+    let bytes: Vec<u8> = ids.iter().flat_map(|i| i.to_le_bytes()).collect();
+    fs::write(out, bytes)?;
+    Ok(format!(
+        "wrote {}: {} ids ({} added)\n",
+        out.display(),
+        ids.len(),
+        n_added
+    ))
+}
+
+/// Returns what the Python tool prints; writes `out` when given.
+pub fn run(options: &Options) -> Result<String> {
+    let metadata = leleka_model_format::gguf::tokenizer_metadata(options.gguf)?;
+    let n = metadata.tokens.len();
+    let kinds = token_kinds(&metadata.tokens);
+    let base = read_base_ids(options.base)?;
+    check_base_ids(options.base, &base, n)?;
+    let want = wanted_scripts(options.add)?;
     let have: BTreeSet<i32> = base.iter().copied().collect();
     let added: Vec<i32> = (0..n as i32)
         .filter(|i| !have.contains(i) && kinds[*i as usize] & want != 0)
@@ -135,38 +184,11 @@ pub fn run(options: &Options) -> Result<String> {
     ids.extend(&added);
 
     let mut report = String::new();
-    let stats = |label: &str, selected: &[i32]| -> String {
-        let cells: Vec<String> = SCRIPTS
-            .iter()
-            .enumerate()
-            .map(|(i, (name, _))| {
-                let counted = selected
-                    .iter()
-                    .filter(|&&id| kinds[id as usize] & (1 << i) != 0)
-                    .count();
-                let full = kinds.iter().filter(|&&k| k & (1 << i) != 0).count();
-                format!("{name} {counted}/{full}")
-            })
-            .collect();
-        format!("{label}: {} ids; {}\n", selected.len(), cells.join(", "))
-    };
     if options.stats || options.out.is_none() {
-        if !base.is_empty() {
-            report += &stats("base", &base);
-        }
-        if !added.is_empty() {
-            report += &stats("new", &ids);
-        }
+        report += &selection_stats(&kinds, &base, &added, &ids);
     }
     if let Some(out) = options.out {
-        let bytes: Vec<u8> = ids.iter().flat_map(|i| i.to_le_bytes()).collect();
-        fs::write(out, bytes)?;
-        report += &format!(
-            "wrote {}: {} ids ({} added)\n",
-            out.display(),
-            ids.len(),
-            added.len()
-        );
+        report += &write_ids(out, &ids, added.len())?;
     }
     Ok(report)
 }

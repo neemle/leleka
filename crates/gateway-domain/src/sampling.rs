@@ -135,63 +135,34 @@ mod tests {
         assert!(none.is_empty());
     }
 
+    /// The default sampling with one field set by `set`.
+    fn sampling_with(set: impl FnOnce(&mut RequestSampling)) -> RequestSampling {
+        let mut sampling = RequestSampling::default();
+        set(&mut sampling);
+        sampling
+    }
+
     #[test]
     fn every_sampling_field_has_its_own_error() {
         for (bad, field) in [
+            (sampling_with(|s| s.temperature = Some(3.0)), "temperature"),
+            (sampling_with(|s| s.top_p = Some(-0.1)), "top_p"),
+            (sampling_with(|s| s.min_p = Some(1.5)), "min_p"),
+            (sampling_with(|s| s.top_k = Some(-1)), "top_k"),
             (
-                RequestSampling {
-                    temperature: Some(3.0),
-                    ..Default::default()
-                },
-                "temperature",
-            ),
-            (
-                RequestSampling {
-                    top_p: Some(-0.1),
-                    ..Default::default()
-                },
-                "top_p",
-            ),
-            (
-                RequestSampling {
-                    min_p: Some(1.5),
-                    ..Default::default()
-                },
-                "min_p",
-            ),
-            (
-                RequestSampling {
-                    top_k: Some(-1),
-                    ..Default::default()
-                },
-                "top_k",
-            ),
-            (
-                RequestSampling {
-                    repetition_penalty: Some(0.0),
-                    ..Default::default()
-                },
+                sampling_with(|s| s.repetition_penalty = Some(0.0)),
                 "repetition_penalty",
             ),
             (
-                RequestSampling {
-                    frequency_penalty: Some(2.5),
-                    ..Default::default()
-                },
+                sampling_with(|s| s.frequency_penalty = Some(2.5)),
                 "frequency_penalty",
             ),
             (
-                RequestSampling {
-                    presence_penalty: Some(-2.5),
-                    ..Default::default()
-                },
+                sampling_with(|s| s.presence_penalty = Some(-2.5)),
                 "presence_penalty",
             ),
             (
-                RequestSampling {
-                    penalty_last_n: Some(-1),
-                    ..Default::default()
-                },
+                sampling_with(|s| s.penalty_last_n = Some(-1)),
                 "penalty_last_n",
             ),
         ] {

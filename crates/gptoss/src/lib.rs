@@ -45,7 +45,7 @@ mod weights;
 use weights::{Bias, Layer, QMatrix};
 pub use weights::{Kind, LayerView, WeightView};
 mod tensor_loading;
-use tensor_loading::{f32_tensor, q_tensor};
+use tensor_loading::{SharedBytes, f32_tensor, q_tensor};
 mod quant_probes;
 use quant_probes::{
     fake_bits_for, fake_quantize_q8_0, kar_expert_levels_for, kar_levels_for, kar_roundtrip_mxfp4, kar_roundtrip_q8_0,
@@ -60,6 +60,8 @@ mod numeric_helpers;
 use numeric_helpers::{argmax, dequantize_q8_0_row, f32_to_half_bits, half_to_f32};
 mod parallel_jobs;
 use parallel_jobs::{Act, AttentionParts, Chunk, ChunkResults, MatvecJob};
+mod forward_attention;
+mod forward_moe;
 mod forward_pass;
 mod generation;
 mod parallel_region;

@@ -1,7 +1,7 @@
 //! Prompt rendering. Mirrors the gpt-oss chat template (Jinja) statement by statement; the odd
 //! whitespace in nested object types is the template's, kept on purpose.
 
-use crate::{HarmonyError, Message, Role, Tool};
+use crate::{HarmonyError, Message, Role, Tool, ToolCall};
 use serde_json::{Map, Value};
 
 #[derive(Clone, Debug)]

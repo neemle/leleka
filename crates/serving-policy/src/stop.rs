@@ -40,6 +40,27 @@ impl LiteralStops {
         self.stopped
     }
 
+    /// The earliest marker in the held text, if any.
+    fn earliest_marker(&self) -> Option<usize> {
+        self.markers
+            .iter()
+            .filter_map(|marker| self.held.find(marker.as_str()))
+            .min()
+    }
+
+    /// Length of the longest tail of the held text that is a proper prefix of some marker.
+    fn held_tail(&self) -> usize {
+        let mut keep = 0;
+        for marker in &self.markers {
+            let longest = (1..marker.len())
+                .rev()
+                .filter(|n| marker.is_char_boundary(*n))
+                .find(|n| self.held.ends_with(&marker[..*n]));
+            keep = keep.max(longest.unwrap_or(0));
+        }
+        keep
+    }
+
     /// Feed the next delta. After a stop, later deltas produce nothing.
     pub fn push(&mut self, text: &str) -> Piece {
         if self.stopped {
@@ -49,36 +70,17 @@ impl LiteralStops {
             };
         }
         self.held.push_str(text);
-        let earliest = self
-            .markers
-            .iter()
-            .filter_map(|marker| self.held.find(marker.as_str()))
-            .min();
-        if let Some(at) = earliest {
+        if let Some(at) = self.earliest_marker() {
             let emit = self.held[..at].to_owned();
             self.held.clear();
             self.stopped = true;
-            return Piece {
-                emit,
-                stopped: true,
-            };
+            return Piece { emit, stopped: true };
         }
         // Keep the longest tail that is a proper prefix of some marker.
-        let mut keep = 0;
-        for marker in &self.markers {
-            let longest = (1..marker.len())
-                .rev()
-                .filter(|n| marker.is_char_boundary(*n))
-                .find(|n| self.held.ends_with(&marker[..*n]));
-            keep = keep.max(longest.unwrap_or(0));
-        }
-        let split = self.held.len() - keep;
+        let split = self.held.len() - self.held_tail();
         let emit = self.held[..split].to_owned();
         self.held.drain(..split);
-        Piece {
-            emit,
-            stopped: false,
-        }
+        Piece { emit, stopped: false }
     }
 
     /// The generation ended without a marker: whatever was withheld was ordinary text.

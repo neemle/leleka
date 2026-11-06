@@ -103,3 +103,10 @@ impl MoePlan {
         self.tile_count
     }
 }
+
+impl Quad {
+    /// A block holding `a` and `b`, the rest zero.
+    pub(super) fn pair(a: u32, b: u32) -> Self {
+        Self { a, b, c: 0, d: 0 }
+    }
+}

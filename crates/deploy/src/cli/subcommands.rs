@@ -1,96 +1,97 @@
 //! The `logs`, `report` and `reconfigure` commands and the splitting of their flags.
 
+use super::flag_parsing::{next_value, split_inline};
 use super::*;
 
 /// The settings flags of a `reconfigure` command line: returns the other arguments (they locate the service) and the JSON
 /// document the engine validates. Numbers stay numbers; the two cache members stay text.
 pub fn split_reconfigure(args: &[String]) -> Result<(Vec<String>, ReconfigureArgs), String> {
-    let mut rest: Vec<String> = Vec::new();
-    let mut document = serde_json::Map::new();
-    let mut extra = ReconfigureArgs::default();
+    let mut parse = ReconfigureParse {
+        rest: Vec::new(),
+        document: serde_json::Map::new(),
+        extra: ReconfigureArgs::default(),
+    };
     let mut index = 0;
     while index < args.len() {
-        let arg = &args[index];
-        let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
-            _ => (arg.as_str(), None),
-        };
+        parse.take(args, &mut index)?;
+        index += 1;
+    }
+    if parse.document.is_empty() && !parse.extra.needs_restart() {
+        return Err("leleka reconfigure needs at least one setting; see `leleka --help`".into());
+    }
+    parse.extra.settings = parse.document;
+    Ok((parse.rest, parse.extra))
+}
+
+/// What `split_reconfigure` has collected so far.
+struct ReconfigureParse {
+    rest: Vec<String>,
+    document: serde_json::Map<String, serde_json::Value>,
+    extra: ReconfigureArgs,
+}
+
+impl ReconfigureParse {
+    /// The argument at `index` (and its value, which moves `index` on): a settings flag is kept, anything else is
+    /// passed on.
+    fn take(&mut self, args: &[String], index: &mut usize) -> Result<(), String> {
+        let arg = &args[*index];
+        let (name, inline) = split_inline(arg);
         if name == "--persist" {
             if inline.is_some() {
                 return Err("--persist takes no value".into());
             }
-            extra.persist = true;
-            index += 1;
-            continue;
+            self.extra.persist = true;
+        } else if name == "--gpu-budget-gib" || name == "--preset" {
+            let value = next_value(args, index, name, inline)?;
+            self.budget_or_preset(name, value)?;
+        } else if let Some((_, member)) = RECONFIGURE_FLAGS.iter().find(|(flag, _)| *flag == name) {
+            let value = next_value(args, index, name, inline)?;
+            self.setting(name, member, value)?;
+        } else {
+            self.rest.push(arg.clone());
         }
-        if name == "--gpu-budget-gib" || name == "--preset" {
-            let value = match inline {
-                Some(value) => value,
-                None => {
-                    index += 1;
-                    args.get(index)
-                        .ok_or_else(|| format!("{name} needs a value"))?
-                        .clone()
-                }
-            };
-            if name == "--preset" {
-                if extra
-                    .preset
-                    .replace(crate::resources::Preset::parse(&value)?)
-                    .is_some()
-                {
-                    return Err(format!("{name} given twice"));
-                }
-            } else {
-                let gib: u64 = value
-                    .parse()
-                    .map_err(|_| format!("{name} needs a whole number of GiB"))?;
-                if !(1..=1024).contains(&gib) {
-                    return Err(format!("{name} must be 1..1024"));
-                }
-                if extra.gpu_budget_gib.replace(gib).is_some() {
-                    return Err(format!("{name} given twice"));
-                }
-            }
-            index += 1;
-            continue;
-        }
-        if let Some((_, member)) = RECONFIGURE_FLAGS.iter().find(|(flag, _)| *flag == name) {
-            let value = match inline {
-                Some(value) => value,
-                None => {
-                    index += 1;
-                    args.get(index)
-                        .ok_or_else(|| format!("{name} needs a value"))?
-                        .clone()
-                }
-            };
-            let json = match *member {
-                "prefix_cache_mib" | "prefix_cache_tail" => serde_json::Value::String(value),
-                "spec_min_p" => serde_json::Value::from(
-                    value
-                        .parse::<f64>()
-                        .map_err(|_| format!("{name} needs a number"))?,
-                ),
-                _ => serde_json::Value::from(
-                    value
-                        .parse::<i64>()
-                        .map_err(|_| format!("{name} needs a whole number"))?,
-                ),
-            };
-            if document.insert((*member).to_owned(), json).is_some() {
+        Ok(())
+    }
+
+    fn budget_or_preset(&mut self, name: &str, value: String) -> Result<(), String> {
+        if name == "--preset" {
+            let preset = crate::resources::Preset::parse(&value)?;
+            if self.extra.preset.replace(preset).is_some() {
                 return Err(format!("{name} given twice"));
             }
-        } else {
-            rest.push(arg.clone());
+            return Ok(());
         }
-        index += 1;
+        let gib: u64 = value
+            .parse()
+            .map_err(|_| format!("{name} needs a whole number of GiB"))?;
+        if !(1..=1024).contains(&gib) {
+            return Err(format!("{name} must be 1..1024"));
+        }
+        if self.extra.gpu_budget_gib.replace(gib).is_some() {
+            return Err(format!("{name} given twice"));
+        }
+        Ok(())
     }
-    if document.is_empty() && !extra.needs_restart() {
-        return Err("leleka reconfigure needs at least one setting; see `leleka --help`".into());
+
+    fn setting(&mut self, name: &str, member: &str, value: String) -> Result<(), String> {
+        let json = match member {
+            "prefix_cache_mib" | "prefix_cache_tail" => serde_json::Value::String(value),
+            "spec_min_p" => serde_json::Value::from(
+                value
+                    .parse::<f64>()
+                    .map_err(|_| format!("{name} needs a number"))?,
+            ),
+            _ => serde_json::Value::from(
+                value
+                    .parse::<i64>()
+                    .map_err(|_| format!("{name} needs a whole number"))?,
+            ),
+        };
+        if self.document.insert(member.to_owned(), json).is_some() {
+            return Err(format!("{name} given twice"));
+        }
+        Ok(())
     }
-    extra.settings = document;
-    Ok((rest, extra))
 }
 
 /// Take the flags of `table` out of `args`; the other arguments (they locate the service) are returned for `up_options`.
@@ -103,21 +104,10 @@ pub(super) fn split_flags(
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
-        let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
-            _ => (arg.as_str(), None),
-        };
+        let (name, inline) = split_inline(arg);
         match table.iter().find(|(flag, _)| *flag == name) {
             Some((_, true)) => {
-                let value = match inline {
-                    Some(value) => value,
-                    None => {
-                        index += 1;
-                        args.get(index)
-                            .ok_or_else(|| format!("{name} needs a value"))?
-                            .clone()
-                    }
-                };
+                let value = next_value(args, &mut index, name, inline)?;
                 if flags.insert(name.to_owned(), Some(value)).is_some() {
                     return Err(format!("{name} given twice"));
                 }
@@ -135,20 +125,19 @@ pub(super) fn split_flags(
     Ok((rest, flags))
 }
 
+const LOGS_FLAGS: &[(&str, bool)] = &[
+    ("--tail", true),
+    ("--since", true),
+    ("--level", true),
+    ("--component", true),
+    ("--source", true),
+    ("--request", true),
+    ("--follow", false),
+    ("-f", false),
+];
+
 pub(super) fn logs_command(args: &[String], env: &Environment) -> Result<Command, String> {
-    let (rest, flags) = split_flags(
-        args,
-        &[
-            ("--tail", true),
-            ("--since", true),
-            ("--level", true),
-            ("--component", true),
-            ("--source", true),
-            ("--request", true),
-            ("--follow", false),
-            ("-f", false),
-        ],
-    )?;
+    let (rest, flags) = split_flags(args, LOGS_FLAGS)?;
     let logs = crate::logview::LogsArgs {
         tail: flags
             .get("--tail")

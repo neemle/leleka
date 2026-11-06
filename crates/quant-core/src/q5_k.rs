@@ -147,61 +147,72 @@ mod tests {
         decode_into(&[], &mut []).unwrap();
     }
 
-    #[test]
-    fn signed_zero_and_nonfinite_arithmetic_is_admitted() {
-        let mut block = [0u8; BLOCK_BYTES];
-        block[4..16].copy_from_slice(&[1, 1, 1, 1, 1, 1, 1, 1, 0x11, 0x11, 0x11, 0x11]);
-        block[48..].fill(0x11);
+    fn set_scales(block: &mut [u8; BLOCK_BYTES], d: u16, min: u16) {
+        block[..2].copy_from_slice(&d.to_le_bytes());
+        block[2..4].copy_from_slice(&min.to_le_bytes());
+    }
+
+    fn assert_signed_zero_products(block: &mut [u8; BLOCK_BYTES]) {
         for (d, min, expected) in [
             (0u16, 0u16, 0u32),
             (0x8000, 0, 0x8000_0000),
             (0, 0x8000, 0),
             (0x8000, 0x8000, 0),
         ] {
-            block[..2].copy_from_slice(&d.to_le_bytes());
-            block[2..4].copy_from_slice(&min.to_le_bytes());
-            assert!(
-                decode_block(&block)
-                    .unwrap()
-                    .iter()
-                    .all(|v| v.to_bits() == expected)
-            );
+            set_scales(block, d, min);
+            assert!(decode_block(block).unwrap().iter().all(|v| v.to_bits() == expected));
         }
+    }
+
+    fn assert_infinite_scales(block: &mut [u8; BLOCK_BYTES]) {
         for (d, min, expected_sign) in [
             (0x7c00u16, 0x3c00u16, false),
             (0xfc00, 0x3c00, true),
             (0x3c00, 0x7c00, true),
             (0x3c00, 0xfc00, false),
         ] {
-            block[..2].copy_from_slice(&d.to_le_bytes());
-            block[2..4].copy_from_slice(&min.to_le_bytes());
+            set_scales(block, d, min);
             let mut output = [0.0; BLOCK_ELEMENTS];
-            decode_into(&block, &mut output).unwrap();
+            decode_into(block, &mut output).unwrap();
             assert!(
                 output
                     .iter()
                     .all(|v| v.is_infinite() && v.is_sign_negative() == expected_sign)
             );
         }
+    }
+
+    fn assert_nan_scales(block: &mut [u8; BLOCK_BYTES]) {
         for (d, min) in [
             (0x7c00u16, 0x7c00u16),
             (0xfc00, 0xfc00),
             (0x7c01, 0x3c00),
             (0x3c00, 0xfc01),
         ] {
-            block[..2].copy_from_slice(&d.to_le_bytes());
-            block[2..4].copy_from_slice(&min.to_le_bytes());
-            assert!(decode_block(&block).unwrap().iter().all(|v| v.is_nan()));
+            set_scales(block, d, min);
+            assert!(decode_block(block).unwrap().iter().all(|v| v.is_nan()));
         }
-        block[..2].copy_from_slice(&0x7c00u16.to_le_bytes());
-        block[2..4].fill(0);
+    }
+
+    fn assert_nan_from_zero_factors(block: &mut [u8; BLOCK_BYTES]) {
+        set_scales(block, 0x7c00, 0);
         block[48..].fill(0); // Infinity times quant zero.
-        assert!(decode_block(&block).unwrap().iter().all(|v| v.is_nan()));
+        assert!(decode_block(block).unwrap().iter().all(|v| v.is_nan()));
         block[48..].fill(0x11);
         block[4..16].fill(0); // Infinity times scale zero.
-        assert!(decode_block(&block).unwrap().iter().all(|v| v.is_nan()));
-        block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-        block[2..4].copy_from_slice(&0x7c00u16.to_le_bytes()); // Infinite minimum times zero.
-        assert!(decode_block(&block).unwrap().iter().all(|v| v.is_nan()));
+        assert!(decode_block(block).unwrap().iter().all(|v| v.is_nan()));
+        set_scales(block, 0x3c00, 0x7c00); // Infinite minimum times zero.
+        assert!(decode_block(block).unwrap().iter().all(|v| v.is_nan()));
+    }
+
+    #[test]
+    fn signed_zero_and_nonfinite_arithmetic_is_admitted() {
+        let mut block = [0u8; BLOCK_BYTES];
+        block[4..16].copy_from_slice(&[1, 1, 1, 1, 1, 1, 1, 1, 0x11, 0x11, 0x11, 0x11]);
+        block[48..].fill(0x11);
+        assert_signed_zero_products(&mut block);
+        assert_infinite_scales(&mut block);
+        assert_nan_scales(&mut block);
+        assert_nan_from_zero_factors(&mut block);
     }
 }

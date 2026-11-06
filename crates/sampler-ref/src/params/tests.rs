@@ -50,6 +50,16 @@ fn top_k_normalises_to_the_engine_range() {
     }
 }
 
+/// Resolved `penalty_last_n` of a request that sets the given penalties and window.
+fn resolved_window(repetition_penalty: Option<f64>, penalty_last_n: Option<i64>) -> SamplingParams {
+    let r = RequestSampling {
+        repetition_penalty,
+        penalty_last_n,
+        ..Default::default()
+    };
+    SamplingParams::resolve(&r).unwrap()
+}
+
 #[test]
 fn a_penalty_without_a_window_gets_64() {
     let r = RequestSampling {
@@ -58,10 +68,7 @@ fn a_penalty_without_a_window_gets_64() {
     };
     let p = SamplingParams::resolve(&r).unwrap();
     assert_eq!(p.penalty_last_n, 64);
-    assert_eq!(
-        r.gen_keys().unwrap(),
-        " penalty_present=0.5 penalty_last_n=64"
-    );
+    assert_eq!(r.gen_keys().unwrap(), " penalty_present=0.5 penalty_last_n=64");
     // a window with no active penalty is not emitted and not applied
     let r = RequestSampling {
         penalty_last_n: Some(10),
@@ -70,20 +77,14 @@ fn a_penalty_without_a_window_gets_64() {
     assert_eq!(SamplingParams::resolve(&r).unwrap().penalty_last_n, 0);
     assert_eq!(r.gen_keys().unwrap(), "");
     // an explicit window wins; a zero window falls back to 64 like Python
-    let r = RequestSampling {
-        repetition_penalty: Some(1.1),
-        penalty_last_n: Some(0),
-        ..Default::default()
-    };
-    assert_eq!(SamplingParams::resolve(&r).unwrap().penalty_last_n, 64);
-    let r = RequestSampling {
-        repetition_penalty: Some(1.1),
-        penalty_last_n: Some(4097),
-        ..Default::default()
-    };
-    let p = SamplingParams::resolve(&r).unwrap();
+    assert_eq!(resolved_window(Some(1.1), Some(0)).penalty_last_n, 64);
+    let p = resolved_window(Some(1.1), Some(4097));
     assert_eq!(p.penalty_last_n, 4097);
     assert_eq!(p.history_slots(), 4096);
+}
+
+fn engine_params(r: RequestSampling, entropy: u64) -> SamplerParams {
+    SamplingParams::resolve(&r).unwrap().to_sampler_params(entropy)
 }
 
 #[test]
@@ -94,7 +95,7 @@ fn engine_params_follow_generate_cpp() {
         seed: Some(42),
         ..Default::default()
     };
-    let sp = SamplingParams::resolve(&r).unwrap().to_sampler_params(999);
+    let sp = engine_params(r, 999);
     assert!(!sp.greedy);
     assert_eq!(sp.seed, 42);
     assert_eq!(sp.counter, 0);
@@ -105,180 +106,65 @@ fn engine_params_follow_generate_cpp() {
         temperature: Some(1.0),
         ..Default::default()
     };
-    assert_eq!(
-        SamplingParams::resolve(&r)
-            .unwrap()
-            .to_sampler_params(999)
-            .seed,
-        999
-    );
+    assert_eq!(engine_params(r, 999).seed, 999);
     // temperature 0 stays greedy whatever else is set
     let r = RequestSampling {
         temperature: Some(0.0),
         top_p: Some(0.5),
         ..Default::default()
     };
-    assert!(
-        SamplingParams::resolve(&r)
-            .unwrap()
-            .to_sampler_params(1)
-            .greedy
-    );
+    assert!(engine_params(r, 1).greedy);
+}
+
+fn field_set(set: impl FnOnce(&mut RequestSampling)) -> RequestSampling {
+    let mut r = RequestSampling::default();
+    set(&mut r);
+    r
 }
 
 #[test]
 fn invalid_fields_are_rejected() {
     let bad = |r: RequestSampling| SamplingParams::resolve(&r).unwrap_err().field;
-    let d = RequestSampling::default;
-    assert_eq!(
-        bad(RequestSampling {
-            temperature: Some(-0.1),
-            ..d()
-        }),
-        "temperature"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            temperature: Some(2.5),
-            ..d()
-        }),
-        "temperature"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            temperature: Some(f64::NAN),
-            ..d()
-        }),
-        "temperature"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            top_p: Some(1.5),
-            ..d()
-        }),
-        "top_p"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            top_p: Some(f64::INFINITY),
-            ..d()
-        }),
-        "top_p"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            top_k: Some(-1),
-            ..d()
-        }),
-        "top_k"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            min_p: Some(1.01),
-            ..d()
-        }),
-        "min_p"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            repetition_penalty: Some(0.0),
-            ..d()
-        }),
-        "repetition_penalty"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            frequency_penalty: Some(3.0),
-            ..d()
-        }),
-        "frequency_penalty"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            presence_penalty: Some(f64::NAN),
-            ..d()
-        }),
-        "presence_penalty"
-    );
-    assert_eq!(
-        bad(RequestSampling {
-            penalty_last_n: Some(-1),
-            ..d()
-        }),
-        "penalty_last_n"
-    );
+    let cases = [
+        (field_set(|r| r.temperature = Some(-0.1)), "temperature"),
+        (field_set(|r| r.temperature = Some(2.5)), "temperature"),
+        (field_set(|r| r.temperature = Some(f64::NAN)), "temperature"),
+        (field_set(|r| r.top_p = Some(1.5)), "top_p"),
+        (field_set(|r| r.top_p = Some(f64::INFINITY)), "top_p"),
+        (field_set(|r| r.top_k = Some(-1)), "top_k"),
+        (field_set(|r| r.min_p = Some(1.01)), "min_p"),
+        (field_set(|r| r.repetition_penalty = Some(0.0)), "repetition_penalty"),
+        (field_set(|r| r.frequency_penalty = Some(3.0)), "frequency_penalty"),
+        (field_set(|r| r.presence_penalty = Some(f64::NAN)), "presence_penalty"),
+        (field_set(|r| r.penalty_last_n = Some(-1)), "penalty_last_n"),
+    ];
+    for (request, field) in cases {
+        assert_eq!(bad(request), field);
+    }
     // a bad request never reaches the wire either
-    assert!(
-        RequestSampling {
-            top_k: Some(-5),
-            ..d()
-        }
-        .gen_keys()
-        .is_err()
-    );
+    assert!(field_set(|r| r.top_k = Some(-5)).gen_keys().is_err());
 }
 
 #[test]
 fn config_defaults_use_the_servers_stricter_ranges() {
-    let d = RequestSampling::default;
-    assert!(
-        RequestSampling {
-            top_p: Some(0.0),
-            ..d()
-        }
-        .validate()
-        .is_ok()
-    );
-    assert!(
-        RequestSampling {
-            top_p: Some(0.0),
-            ..d()
-        }
-        .validate_config_defaults()
-        .is_err()
-    );
-    assert!(
-        RequestSampling {
-            top_k: Some(0),
-            ..d()
-        }
-        .validate_config_defaults()
-        .is_err()
-    );
-    assert!(
-        RequestSampling {
-            top_k: Some(65),
-            ..d()
-        }
-        .validate_config_defaults()
-        .is_err()
-    );
-    assert!(
-        RequestSampling {
-            presence_penalty: Some(-0.5),
-            ..d()
-        }
-        .validate_config_defaults()
-        .is_err()
-    );
-    assert!(
-        RequestSampling {
-            seed: Some(0),
-            ..d()
-        }
-        .validate_config_defaults()
-        .is_err()
-    );
-    assert!(
-        RequestSampling {
-            temperature: Some(0.6),
-            top_k: Some(20),
-            seed: Some(7),
-            ..d()
-        }
-        .validate_config_defaults()
-        .is_ok()
-    );
+    assert!(field_set(|r| r.top_p = Some(0.0)).validate().is_ok());
+    let refused = [
+        field_set(|r| r.top_p = Some(0.0)),
+        field_set(|r| r.top_k = Some(0)),
+        field_set(|r| r.top_k = Some(65)),
+        field_set(|r| r.presence_penalty = Some(-0.5)),
+        field_set(|r| r.seed = Some(0)),
+    ];
+    for request in refused {
+        assert!(request.validate_config_defaults().is_err());
+    }
+    let accepted = RequestSampling {
+        temperature: Some(0.6),
+        top_k: Some(20),
+        seed: Some(7),
+        ..RequestSampling::default()
+    };
+    assert!(accepted.validate_config_defaults().is_ok());
 }
 
 #[test]
@@ -301,9 +187,12 @@ fn overlay_lets_the_request_win_including_explicit_zero() {
     assert!(SamplingParams::resolve(&merged).unwrap().is_greedy());
 }
 
-#[test]
-fn fixed_point_requests_match_the_decimal_the_client_wrote() {
-    let f = FixedPoint {
+fn resolved_fixed_point(f: &FixedPoint) -> SamplingParams {
+    SamplingParams::resolve(&RequestSampling::from_fixed_point(f)).unwrap()
+}
+
+fn client_fixed_point() -> FixedPoint {
+    FixedPoint {
         temperature_milli: 700,
         top_p_micro: Some(950_000),
         top_k: Some(40),
@@ -313,8 +202,12 @@ fn fixed_point_requests_match_the_decimal_the_client_wrote() {
         presence_penalty_micro: Some(500_000),
         penalty_last_n: Some(128),
         seed: Some(9),
-    };
-    let r = RequestSampling::from_fixed_point(&f);
+    }
+}
+
+#[test]
+fn fixed_point_requests_match_the_decimal_the_client_wrote() {
+    let r = RequestSampling::from_fixed_point(&client_fixed_point());
     assert_eq!(r.temperature, Some(0.7));
     assert_eq!(r.top_p, Some(0.95));
     assert_eq!(r.min_p, Some(0.05));
@@ -324,15 +217,13 @@ fn fixed_point_requests_match_the_decimal_the_client_wrote() {
     assert!(p.needs_sampler() && !p.is_greedy());
     assert_eq!((p.top_k, p.penalty_last_n), (40, 128));
     // the all-default request stays on the plain greedy path
-    let d = SamplingParams::resolve(&RequestSampling::from_fixed_point(&FixedPoint::default()))
-        .unwrap();
+    let d = resolved_fixed_point(&FixedPoint::default());
     assert!(d.is_greedy() && !d.needs_sampler());
     // greedy with a penalty still needs the penalised argmax
-    let g = FixedPoint {
+    let g = resolved_fixed_point(&FixedPoint {
         presence_penalty_micro: Some(500_000),
         ..FixedPoint::default()
-    };
-    let g = SamplingParams::resolve(&RequestSampling::from_fixed_point(&g)).unwrap();
+    });
     assert!(g.is_greedy() && g.needs_sampler());
     // out-of-range temperatures are refused
     let hot = FixedPoint {

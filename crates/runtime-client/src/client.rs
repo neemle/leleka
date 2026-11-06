@@ -183,14 +183,7 @@ fn validate_operation(
 }
 
 pub fn validate_snapshot(value: &proto::Snapshot) -> Result<(), Status> {
-    if value.protocol_version != PROTOCOL_VERSION
-        || value.backend_api_version != 2
-        || uuid::Uuid::parse_str(&value.epoch).is_err()
-        || value.sequence == 0
-        || !value.full_snapshot
-        || (value.model_ready && value.loaded.is_none())
-        || value.encoded_len() > FRAME_LIMIT
-    {
+    if snapshot_is_malformed(value) {
         return Err(Status::data_loss("invalid_runtime_snapshot"));
     }
     if !value.model_ready
@@ -202,30 +195,46 @@ pub fn validate_snapshot(value: &proto::Snapshot) -> Result<(), Status> {
         return Err(Status::data_loss("unloaded_capability_advertisement"));
     }
     if let Some(loaded) = &value.loaded {
-        let descriptor = convert::descriptor_from_proto(
-            loaded
-                .descriptor
-                .as_ref()
-                .ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
-        )?;
-        let config = convert::config_from_proto(&proto::LoadConfig {
-            version: loaded.load_config_version,
-            mode: loaded.effective_mode.clone(),
-            gpu_memory_limit_bytes: None,
-            allow_experimental: true,
-        })?;
-        let result = leleka_backend_api::LoadedModel {
-            handle: loaded.handle.clone(),
-            descriptor: descriptor.clone(),
-            load_config_version: config.load_config_version,
-            effective_mode: config.inference_mode.clone(),
-            mode_identity_digest: loaded.mode_identity_digest.clone(),
-        };
-        result
-            .validate_for_load(&descriptor, &config)
-            .map_err(|_| Status::data_loss("invalid_loaded_identity"))?;
+        validate_loaded_identity(loaded)?;
     }
     Ok(())
+}
+
+/// The versions, the epoch, the sequence and the size of a snapshot, and that a ready model is reported.
+fn snapshot_is_malformed(value: &proto::Snapshot) -> bool {
+    value.protocol_version != PROTOCOL_VERSION
+        || value.backend_api_version != 2
+        || uuid::Uuid::parse_str(&value.epoch).is_err()
+        || value.sequence == 0
+        || !value.full_snapshot
+        || (value.model_ready && value.loaded.is_none())
+        || value.encoded_len() > FRAME_LIMIT
+}
+
+// The loaded model a snapshot reports must be one the contract accepts for its own descriptor and mode.
+fn validate_loaded_identity(loaded: &proto::LoadedModel) -> Result<(), Status> {
+    let descriptor = convert::descriptor_from_proto(
+        loaded
+            .descriptor
+            .as_ref()
+            .ok_or_else(|| Status::data_loss("missing_loaded_descriptor"))?,
+    )?;
+    let config = convert::config_from_proto(&proto::LoadConfig {
+        version: loaded.load_config_version,
+        mode: loaded.effective_mode.clone(),
+        gpu_memory_limit_bytes: None,
+        allow_experimental: true,
+    })?;
+    let result = leleka_backend_api::LoadedModel {
+        handle: loaded.handle.clone(),
+        descriptor: descriptor.clone(),
+        load_config_version: config.load_config_version,
+        effective_mode: config.inference_mode.clone(),
+        mode_identity_digest: loaded.mode_identity_digest.clone(),
+    };
+    result
+        .validate_for_load(&descriptor, &config)
+        .map_err(|_| Status::data_loss("invalid_loaded_identity"))
 }
 
 /// Validates request/epoch/sequence, initial acceptance and terminal completeness.
@@ -247,64 +256,74 @@ impl RuntimeGeneration {
         if self.failed {
             return Err(Status::data_loss("generation_stream_failed"));
         }
-        let value = match self.stream.message().await {
-            Ok(Some(value)) => value,
-            Ok(None) => {
-                self.failed = true;
-                return Err(Status::data_loss("generation_missing_terminal"));
-            }
-            Err(status) => {
-                self.failed = true;
-                return Err(status);
-            }
-        };
+        let value = self.next_frame().await?;
+        self.check_frame(&value)?;
+        if let Some(proto::generation_frame::Payload::Terminal(terminal)) = &value.payload {
+            self.finish_after_terminal(terminal).await?;
+        }
+        self.sequence = value.sequence;
+        Ok(Some(value))
+    }
+
+    /// Any failure ends the generation: every later read says so.
+    fn fail(&mut self, status: Status) -> Status {
+        self.failed = true;
+        status
+    }
+
+    async fn next_frame(&mut self) -> Result<proto::GenerationFrame, Status> {
+        match self.stream.message().await {
+            Ok(Some(value)) => Ok(value),
+            Ok(None) => Err(self.fail(Status::data_loss("generation_missing_terminal"))),
+            Err(status) => Err(self.fail(status)),
+        }
+    }
+
+    fn check_frame(&mut self, value: &proto::GenerationFrame) -> Result<(), Status> {
         let first = self.sequence == 0;
         if value.request_id != self.id
             || value.epoch != self.epoch
             || value.sequence != self.sequence + 1
             || value.encoded_len() > FRAME_LIMIT
             || value.payload.is_none()
-            || (first
-                && !matches!(
-                    value.payload,
-                    Some(proto::generation_frame::Payload::Accepted(
-                        proto::Accepted { accepted: true }
-                    ))
-                ))
+            || (first && !is_acceptance(&value.payload))
             || (!first
                 && matches!(
                     value.payload,
                     Some(proto::generation_frame::Payload::Accepted(_))
                 ))
         {
-            self.failed = true;
-            return Err(Status::data_loss("invalid_generation_frame"));
+            return Err(self.fail(Status::data_loss("invalid_generation_frame")));
         }
-        if let Some(proto::generation_frame::Payload::Terminal(terminal)) = &value.payload {
-            if !matches!(terminal.state, 1..=3) || (terminal.state == 1 && terminal.usage.is_none())
-            {
-                self.failed = true;
-                return Err(Status::data_loss("invalid_generation_terminal"));
-            }
-            // Do not publish the terminal until the HTTP2 stream finishes
-            // successfully. Duplicate frames and errors after terminal fail.
-            match self.stream.message().await {
-                Ok(None) => {}
-                Ok(Some(_)) => {
-                    self.failed = true;
-                    return Err(Status::data_loss("generation_after_terminal"));
-                }
-                Err(status) => {
-                    self.failed = true;
-                    return Err(status);
-                }
-            }
-            self.terminal = true;
+        Ok(())
+    }
+
+    async fn finish_after_terminal(&mut self, terminal: &proto::Terminal) -> Result<(), Status> {
+        if !matches!(terminal.state, 1..=3) || (terminal.state == 1 && terminal.usage.is_none()) {
+            return Err(self.fail(Status::data_loss("invalid_generation_terminal")));
         }
-        self.sequence = value.sequence;
-        Ok(Some(value))
+        // Do not publish the terminal until the HTTP2 stream finishes
+        // successfully. Duplicate frames and errors after terminal fail.
+        match self.stream.message().await {
+            Ok(None) => {}
+            Ok(Some(_)) => return Err(self.fail(Status::data_loss("generation_after_terminal"))),
+            Err(status) => return Err(self.fail(status)),
+        }
+        self.terminal = true;
+        Ok(())
     }
 }
+
+/// The payload is the `Accepted` frame with `accepted` set.
+fn is_acceptance(payload: &Option<proto::generation_frame::Payload>) -> bool {
+    matches!(
+        payload,
+        Some(proto::generation_frame::Payload::Accepted(
+            proto::Accepted { accepted: true }
+        ))
+    )
+}
+
 impl Drop for RuntimeGeneration {
     fn drop(&mut self) {
         if !self.terminal {

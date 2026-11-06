@@ -33,65 +33,85 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         .and_then(|f| f.parse().ok())
         .filter(|n| *n > 0)
         .ok_or("GEN needs a positive max_new")?;
-    let mut temperature = 0.0;
-    let mut top_p = 1.0;
-    let mut seed = None;
+    let (options, ids) = parse_options(fields)?;
+    let prompt = parse_prompt(ids.ok_or("GEN needs prompt tokens")?)?;
+    Ok(Command::Generate(Generate {
+        max_new,
+        temperature: options.temperature,
+        top_p: options.top_p,
+        seed: options.seed,
+        prompt,
+    }))
+}
+
+/// The options and the token list (if any) among the fields after `max_new`.
+fn parse_options<'a>(fields: impl Iterator<Item = &'a str>) -> Result<(GenOptions, Option<&'a str>), String> {
+    let mut options = GenOptions {
+        temperature: 0.0,
+        top_p: 1.0,
+        seed: None,
+    };
     let mut ids = None;
     for field in fields {
         if let Some((key, value)) = field.split_once('=') {
-            let number = || {
-                value
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|v| v.is_finite())
-                    .ok_or_else(|| format!("invalid {key} value"))
-            };
-            match key {
-                "temperature" => {
-                    temperature = number()?;
-                    if !(0.0..=2.0).contains(&temperature) {
-                        return Err("temperature must be between 0 and 2".into());
-                    }
-                }
-                "top_p" => {
-                    top_p = number()?;
-                    if !(0.0..=1.0).contains(&top_p) {
-                        return Err("top_p must be between 0 and 1".into());
-                    }
-                }
-                "seed" => {
-                    seed = Some(
-                        value
-                            .parse::<u64>()
-                            .map_err(|_| "invalid seed value".to_owned())?,
-                    );
-                }
-                other => return Err(format!("unknown GEN option: {other}")),
-            }
+            options.apply(key, value)?;
         } else if ids.is_none() {
             ids = Some(field);
         } else {
             return Err("GEN has more than one token list".into());
         }
     }
-    let ids = ids.ok_or("GEN needs prompt tokens")?;
+    Ok((options, ids))
+}
+
+/// The `key=value` options of a `GEN` line.
+struct GenOptions {
+    temperature: f64,
+    top_p: f64,
+    seed: Option<u64>,
+}
+
+impl GenOptions {
+    fn apply(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let number = || {
+            value
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| format!("invalid {key} value"))
+        };
+        match key {
+            "temperature" => {
+                self.temperature = number()?;
+                if !(0.0..=2.0).contains(&self.temperature) {
+                    return Err("temperature must be between 0 and 2".into());
+                }
+            }
+            "top_p" => {
+                self.top_p = number()?;
+                if !(0.0..=1.0).contains(&self.top_p) {
+                    return Err("top_p must be between 0 and 1".into());
+                }
+            }
+            "seed" => {
+                self.seed = Some(value.parse::<u64>().map_err(|_| "invalid seed value".to_owned())?);
+            }
+            other => return Err(format!("unknown GEN option: {other}")),
+        }
+        Ok(())
+    }
+}
+
+/// The comma-separated token ids of a `GEN` line.
+fn parse_prompt(ids: &str) -> Result<Vec<u32>, String> {
     let prompt = ids
         .split(',')
-        .map(|id| {
-            id.parse::<u32>()
-                .map_err(|_| format!("invalid token id: {id}"))
-        })
+        .map(|id| id.parse::<u32>().map_err(|_| format!("invalid token id: {id}")))
         .collect::<Result<Vec<_>, _>>()?;
     if prompt.is_empty() {
         return Err("GEN needs prompt tokens".into());
     }
-    Ok(Command::Generate(Generate {
-        max_new,
-        temperature,
-        top_p,
-        seed,
-        prompt,
-    }))
+    Ok(prompt)
 }
 
 #[cfg(test)]

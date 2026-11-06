@@ -37,14 +37,175 @@ pub(super) fn find(haystack: &[u8], from: usize, needle: &[u8]) -> Option<usize>
         .map(|p| p + start)
 }
 
-/// One request on an open keep-alive connection; timestamps are taken as the bytes arrive.
-pub(super) async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) -> Reply {
+const FIRST_DELTA_EVENTS: [&[u8]; 3] = [
+    b"response.reasoning_text.delta",
+    b"response.output_text.delta",
+    b"response.function_call_arguments.delta",
+];
+
+const TERMINAL_EVENTS: [&str; 3] = [
+    "response.completed",
+    "response.incomplete",
+    "response.failed",
+];
+
+/// The first terminal event name found in the body (empty when there is none).
+fn terminal_event(text: &[u8]) -> String {
+    TERMINAL_EVENTS
+        .into_iter()
+        .find(|name| find(text, 0, name.as_bytes()).is_some())
+        .unwrap_or("")
+        .to_owned()
+}
+
+/// `input_tokens` / `cached_tokens` of the terminal event's usage.
+fn usage_of(tail: &[u8]) -> (u64, u64) {
+    (
+        number_after(tail, b"\"input_tokens\":"),
+        number_after(tail, b"\"cached_tokens\":"),
+    )
+}
+
+/// What has arrived of one response so far, with the instants the replay measures.
+struct ReplyScan {
+    t_sent: u64,
+    sent_unix_ms: u128,
+    t_created: u64,
+    t_first_byte: u64,
+    t_first_delta: u64,
+    t_completed: u64,
+    data: Vec<u8>,
+    header_end: Option<usize>,
+    chunked: bool,
+    content_length: Option<usize>,
+    status: u16,
+    scanned: usize,
+}
+
+impl ReplyScan {
+    fn new(t_sent: u64, sent_unix_ms: u128) -> Self {
+        Self {
+            t_sent,
+            sent_unix_ms,
+            t_created: 0,
+            t_first_byte: 0,
+            t_first_delta: 0,
+            t_completed: 0,
+            data: Vec::with_capacity(64 * 1024),
+            header_end: None,
+            chunked: false,
+            content_length: None,
+            status: 0,
+            scanned: 0,
+        }
+    }
+
+    /// Appends a chunk; returns the length of the data before it.
+    fn absorb(&mut self, chunk: &[u8]) -> usize {
+        if self.t_first_byte == 0 {
+            self.t_first_byte = now_ns();
+        }
+        let before = self.data.len();
+        self.data.extend_from_slice(chunk);
+        before
+    }
+
+    /// Reads the response head once it is complete; false while it is not.
+    fn read_head(&mut self) -> bool {
+        if self.header_end.is_some() {
+            return true;
+        }
+        let Some(end) = find(&self.data, 0, b"\r\n\r\n") else {
+            return false;
+        };
+        self.header_end = Some(end + 4);
+        let head = String::from_utf8_lossy(&self.data[..end]).to_ascii_lowercase();
+        self.status = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        self.chunked = head.contains("transfer-encoding: chunked");
+        self.content_length = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length: "))
+            .and_then(|v| v.trim().parse::<usize>().ok());
+        true
+    }
+
+    /// Stamps the first delta, `response.created` and the terminal event as they show up in the body.
+    fn mark_events(&mut self, before: usize, start: usize) {
+        if self.t_first_delta == 0 {
+            let from = self.scanned.max(start).min(before.max(start));
+            if FIRST_DELTA_EVENTS
+                .iter()
+                .any(|name| find(&self.data, from, name).is_some())
+            {
+                self.t_first_delta = now_ns();
+            }
+        }
+        let from = self.scanned.max(start);
+        if self.t_created == 0 && find(&self.data, from, b"response.created").is_some() {
+            self.t_created = now_ns();
+        }
+        if self.t_completed == 0
+            && TERMINAL_EVENTS
+                .iter()
+                .any(|name| find(&self.data, from, name.as_bytes()).is_some())
+        {
+            self.t_completed = now_ns();
+        }
+        self.scanned = self.data.len();
+    }
+
+    fn finished(&self, start: usize) -> bool {
+        if self.chunked {
+            self.data.ends_with(b"0\r\n\r\n")
+        } else if let Some(length) = self.content_length {
+            self.data.len() - start >= length
+        } else {
+            false
+        }
+    }
+
+    fn into_reply(mut self, start: usize) -> Reply {
+        let now = now_ns();
+        if self.t_completed == 0 {
+            self.t_completed = now;
+        }
+        if self.t_first_delta == 0 {
+            self.t_first_delta = self.t_completed;
+        }
+        let text = &self.data[start..];
+        let terminal = terminal_event(text);
+        let tail = &text[text.len().saturating_sub(4096)..];
+        Reply {
+            status: self.status,
+            body_len: text.len(),
+            t_sent: self.t_sent,
+            t_first_byte: self.t_first_byte,
+            t_created: self.t_created,
+            t_first_delta: self.t_first_delta,
+            t_completed: self.t_completed,
+            saw_function_call: find(text, 0, b"\"type\":\"function_call\"").is_some(),
+            saw_completed: terminal == "response.completed"
+                || find(text, 0, b"\"status\":\"completed\"").is_some(),
+            sent_unix_ms: self.sent_unix_ms,
+            done_unix_ms: unix_ms(),
+            usage: usage_of(tail),
+            terminal,
+        }
+    }
+}
+
+async fn send_request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) {
     let auth = AUTH
         .get()
         .map(|value| format!("Authorization: Bearer {value}\r\n"))
         .unwrap_or_default();
     let head = format!(
-        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept: {}\r\n{auth}\r\n",
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\
+        Content-Length: {}\r\nAccept: {}\r\n{auth}\r\n",
         body.len(),
         if stream {
             "text/event-stream"
@@ -55,111 +216,24 @@ pub(super) async fn request(conn: &mut TcpStream, path: &str, body: &[u8], strea
     conn.write_all(head.as_bytes()).await.unwrap();
     conn.write_all(body).await.unwrap();
     conn.flush().await.unwrap();
-    let t_sent = now_ns();
-    let sent_unix_ms = unix_ms();
-    let mut t_created = 0;
-    let mut data: Vec<u8> = Vec::with_capacity(64 * 1024);
+}
+
+/// One request on an open keep-alive connection; timestamps are taken as the bytes arrive.
+pub(super) async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) -> Reply {
+    send_request(conn, path, body, stream).await;
+    let mut scan = ReplyScan::new(now_ns(), unix_ms());
     let mut buf = vec![0u8; 256 * 1024];
-    let mut t_first_byte = 0;
-    let mut t_first_delta = 0;
-    let mut t_completed = 0;
-    let mut header_end = None;
-    let mut chunked = false;
-    let mut content_length = None;
-    let mut status = 0;
-    let mut scanned = 0usize;
     loop {
         let n = conn.read(&mut buf).await.unwrap();
         assert!(n > 0, "connection closed mid-response");
-        if t_first_byte == 0 {
-            t_first_byte = now_ns();
+        let before = scan.absorb(&buf[..n]);
+        if !scan.read_head() {
+            continue;
         }
-        let before = data.len();
-        data.extend_from_slice(&buf[..n]);
-        if header_end.is_none() {
-            if let Some(end) = find(&data, 0, b"\r\n\r\n") {
-                header_end = Some(end + 4);
-                let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
-                status = head
-                    .split_whitespace()
-                    .nth(1)
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
-                chunked = head.contains("transfer-encoding: chunked");
-                content_length = head
-                    .lines()
-                    .find_map(|l| l.strip_prefix("content-length: "))
-                    .and_then(|v| v.trim().parse::<usize>().ok());
-            } else {
-                continue;
-            }
-        }
-        let start = header_end.unwrap();
-        if t_first_delta == 0 {
-            let from = scanned.max(start).min(before.max(start));
-            if find(&data, from, b"response.reasoning_text.delta").is_some()
-                || find(&data, from, b"response.output_text.delta").is_some()
-                || find(&data, from, b"response.function_call_arguments.delta").is_some()
-            {
-                t_first_delta = now_ns();
-            }
-        }
-        if t_created == 0 && find(&data, scanned.max(start), b"response.created").is_some() {
-            t_created = now_ns();
-        }
-        if t_completed == 0
-            && (find(&data, scanned.max(start), b"response.completed").is_some()
-                || find(&data, scanned.max(start), b"response.incomplete").is_some()
-                || find(&data, scanned.max(start), b"response.failed").is_some())
-        {
-            t_completed = now_ns();
-        }
-        scanned = data.len();
-        let finished = if chunked {
-            data.ends_with(b"0\r\n\r\n")
-        } else if let Some(length) = content_length {
-            data.len() - start >= length
-        } else {
-            false
-        };
-        if finished {
-            let now = now_ns();
-            if t_completed == 0 {
-                t_completed = now;
-            }
-            if t_first_delta == 0 {
-                t_first_delta = t_completed;
-            }
-            let text = &data[start..];
-            let terminal = [
-                "response.completed",
-                "response.incomplete",
-                "response.failed",
-            ]
-            .into_iter()
-            .find(|name| find(text, 0, name.as_bytes()).is_some())
-            .unwrap_or("")
-            .to_owned();
-            let tail = &text[text.len().saturating_sub(4096)..];
-            return Reply {
-                status,
-                body_len: text.len(),
-                t_sent,
-                t_first_byte,
-                t_created,
-                t_first_delta,
-                t_completed,
-                saw_function_call: find(text, 0, b"\"type\":\"function_call\"").is_some(),
-                saw_completed: terminal == "response.completed"
-                    || find(text, 0, b"\"status\":\"completed\"").is_some(),
-                sent_unix_ms,
-                done_unix_ms: unix_ms(),
-                usage: (
-                    number_after(tail, b"\"input_tokens\":"),
-                    number_after(tail, b"\"cached_tokens\":"),
-                ),
-                terminal,
-            };
+        let start = scan.header_end.unwrap();
+        scan.mark_events(before, start);
+        if scan.finished(start) {
+            return scan.into_reply(start);
         }
     }
 }

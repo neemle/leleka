@@ -18,22 +18,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::read(Path::new(path))?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     let registry = Registry::new(config)?;
-    let monitor = registry.clone();
-    let monitor = tokio::spawn(async move {
+    let monitor = spawn_monitor(registry.clone());
+    let result = serve_until_stopped(listener, &registry).await;
+    monitor.abort();
+    let _ = monitor.await;
+    result?;
+    Ok(())
+}
+
+/// Refresh the runtimes every five seconds until aborted.
+fn spawn_monitor(monitor: Registry) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
             monitor.refresh().await;
         }
-    });
+    })
+}
+
+/// Serve until the stop signal, then give the open streams ten seconds to drain.
+async fn serve_until_stopped(
+    listener: tokio::net::TcpListener,
+    registry: &Registry,
+) -> std::io::Result<()> {
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let serving = axum::serve(listener, registry.router()).with_graceful_shutdown(async {
         let _ = stopped.await;
     });
     let serving = std::future::IntoFuture::into_future(serving);
     tokio::pin!(serving);
-    let result = tokio::select! {
+    tokio::select! {
         result = &mut serving => result,
         _ = stop_signal() => {
             let _ = stop.send(());
@@ -44,14 +60,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(_) => Ok(()),
             }
         }
-    };
-    monitor.abort();
-    let _ = monitor.await;
-    result?;
-    Ok(())
+    }
 }
 
-/// Ctrl-C everywhere; on Windows also Ctrl-Break, which is how `leleka run` asks a child (they run in their own process
+// Ctrl-C everywhere; on Windows also Ctrl-Break, which is how `leleka run` asks a child (they run in their own process
 /// groups, where Ctrl-C is not delivered) to drain and stop.
 async fn stop_signal() {
     #[cfg(windows)]

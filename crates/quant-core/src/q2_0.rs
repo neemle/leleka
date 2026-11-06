@@ -59,6 +59,25 @@ mod tests {
         assert_eq!(&output[60..], &[1.0; 4]);
     }
 
+    fn assert_bad_shapes_rejected(source: &[u8], output: &mut [f32; 2 * BLOCK_ELEMENTS]) {
+        for length in [0, 1, BLOCK_BYTES - 1, BLOCK_BYTES + 1, source.len() - 1] {
+            output.fill(123.0);
+            assert!(decode_into(&source[..length], output).is_err());
+            assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
+        }
+        for length in [
+            0,
+            BLOCK_ELEMENTS - 1,
+            BLOCK_ELEMENTS + 1,
+            2 * BLOCK_ELEMENTS,
+        ] {
+            output.fill(123.0);
+            assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
+            assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
+        }
+        decode_into(&[], &mut []).unwrap();
+    }
+
     #[test]
     fn unaligned_bulk_and_invalid_shapes_preserve_contract() {
         let mut block = [0u8; BLOCK_BYTES];
@@ -75,43 +94,27 @@ mod tests {
         for quartet in output.as_chunks::<4>().0 {
             assert_eq!(quartet, &[-1.0, 0.0, 1.0, 2.0]);
         }
-        for length in [0, 1, BLOCK_BYTES - 1, BLOCK_BYTES + 1, source.len() - 1] {
-            output.fill(123.0);
-            assert!(decode_into(&source[..length], &mut output).is_err());
-            assert_eq!(output, [123.0; 2 * BLOCK_ELEMENTS]);
-        }
-        for length in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            2 * BLOCK_ELEMENTS,
-        ] {
-            output.fill(123.0);
-            assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
-            assert_eq!(output, [123.0; 2 * BLOCK_ELEMENTS]);
-        }
-        decode_into(&[], &mut []).unwrap();
+        assert_bad_shapes_rejected(source, &mut output);
     }
-
-    #[test]
-    fn signed_zero_and_nonfinite_scales_are_admitted() {
-        let mut block = [0u8; BLOCK_BYTES];
-        block[2..].fill(0xe4);
+    fn assert_signed_zero_scales(block: &mut [u8; BLOCK_BYTES]) {
         for (scale, expected) in [
             (0x0000u16, [0x8000_0000u32, 0, 0, 0]),
             (0x8000, [0, 0x8000_0000, 0x8000_0000, 0x8000_0000]),
         ] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
-            for quartet in decode_block(&block).unwrap().as_chunks::<4>().0 {
+            for quartet in decode_block(block).unwrap().as_chunks::<4>().0 {
                 for (value, bits) in quartet.iter().zip(expected) {
                     assert_eq!(value.to_bits(), bits);
                 }
             }
         }
+    }
+
+    fn assert_nonfinite_scales(block: &mut [u8; BLOCK_BYTES]) {
         for scale in [0x7c00u16, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             let mut output = [0.0; BLOCK_ELEMENTS];
-            decode_into(&block, &mut output).unwrap();
+            decode_into(block, &mut output).unwrap();
             for quartet in output.as_chunks::<4>().0 {
                 if scale & 0x03ff != 0 {
                     assert!(quartet.iter().all(|v| v.is_nan()));
@@ -127,5 +130,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn signed_zero_and_nonfinite_scales_are_admitted() {
+        let mut block = [0u8; BLOCK_BYTES];
+        block[2..].fill(0xe4);
+        assert_signed_zero_scales(&mut block);
+        assert_nonfinite_scales(&mut block);
     }
 }

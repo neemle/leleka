@@ -40,6 +40,33 @@ pub(in super::super) fn loaded() -> api::LoadedModel {
     }
 }
 
+/// What the mock backend does for a prompt: say nothing, wait for a cancel, or answer and complete.
+fn run_script(prompt: &str, sink: api::GenerationSink, cancelled: &AtomicBool) {
+    if prompt == "missing" {
+        return;
+    }
+    if prompt == "slow-missing" {
+        // Ends without a terminal, but only after the client is gone.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        return;
+    }
+    if prompt == "wait" {
+        while !cancelled.load(Ordering::SeqCst) {
+            std::thread::park_timeout(std::time::Duration::from_millis(2));
+        }
+        let _ = sink.cancel();
+        return;
+    }
+    let _ = sink.emit(api::GenerationEvent::TextDelta { text: "A".into() });
+    let usage = api::Usage {
+        input_tokens: 1,
+        output_tokens: 1,
+        reused_input_tokens: 0,
+    };
+    let _ = sink.emit(api::GenerationEvent::Usage(usage.clone()));
+    let _ = sink.complete(api::FinishReason::Stop, usage);
+}
+
 impl api::Backend for Mock {
     fn identity(&self) -> api::BackendIdentity {
         api::BackendIdentity {
@@ -90,33 +117,29 @@ impl api::Backend for Mock {
         let (sink, stream) = api::GenerationSink::channel();
         let cancelled = self.cancel.clone();
         cancelled.store(false, Ordering::SeqCst);
-        std::thread::spawn(move || {
-            if request.prompt == "missing" {
-                return;
-            }
-            if request.prompt == "slow-missing" {
-                // Ends without a terminal, but only after the client is gone.
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                return;
-            }
-            if request.prompt == "wait" {
-                while !cancelled.load(Ordering::SeqCst) {
-                    std::thread::park_timeout(std::time::Duration::from_millis(2));
-                }
-                let _ = sink.cancel();
-                return;
-            }
-            let _ = sink.emit(api::GenerationEvent::TextDelta { text: "A".into() });
-            let usage = api::Usage {
-                input_tokens: 1,
-                output_tokens: 1,
-                reused_input_tokens: 0,
-            };
-            let _ = sink.emit(api::GenerationEvent::Usage(usage.clone()));
-            let _ = sink.complete(api::FinishReason::Stop, usage);
-        });
+        std::thread::spawn(move || run_script(&request.prompt, sink, &cancelled));
         Ok(stream)
     }
+}
+
+/// Serves `server` on `listener` until the returned sender fires.
+fn serve_in_background(
+    server: RuntimeServer,
+    listener: TcpListener,
+) -> (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        server
+            .serve(listener, async {
+                let _ = stopped.await;
+            })
+            .await
+            .unwrap();
+    });
+    (stop, task)
 }
 
 pub(in super::super) async fn fixture() -> (
@@ -140,16 +163,7 @@ pub(in super::super) async fn fixture() -> (
     .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let (stop, stopped) = tokio::sync::oneshot::channel();
-    let owned = server.clone();
-    let task = tokio::spawn(async move {
-        owned
-            .serve(listener, async {
-                let _ = stopped.await;
-            })
-            .await
-            .unwrap();
-    });
+    let (stop, task) = serve_in_background(server.clone(), listener);
     let client = RuntimeClient::connect(address, TOKEN.into()).await.unwrap();
     (client, server, stop, task, loads, cancel, address)
 }

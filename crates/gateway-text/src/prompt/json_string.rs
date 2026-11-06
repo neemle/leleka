@@ -6,79 +6,47 @@ use super::*;
 pub(super) fn json_string(text: &str, ensure_ascii: bool, out: &mut String) {
     out.push('"');
     for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c if ensure_ascii && !c.is_ascii() => {
-                let mut units = [0u16; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-            c => out.push(c),
-        }
+        push_json_char(c, ensure_ascii, out);
     }
     out.push('"');
 }
 
+/// The two-character escape JSON has for `c`, if it has one.
+fn short_escape(c: char) -> Option<&'static str> {
+    Some(match c {
+        '"' => "\\\"",
+        '\\' => "\\\\",
+        '\n' => "\\n",
+        '\r' => "\\r",
+        '\t' => "\\t",
+        '\u{8}' => "\\b",
+        '\u{c}' => "\\f",
+        _ => return None,
+    })
+}
+
+fn push_json_char(c: char, ensure_ascii: bool, out: &mut String) {
+    if let Some(escape) = short_escape(c) {
+        out.push_str(escape);
+    } else if (c as u32) < 0x20 {
+        out.push_str(&format!("\\u{:04x}", c as u32));
+    } else if ensure_ascii && !c.is_ascii() {
+        let mut units = [0u16; 2];
+        for unit in c.encode_utf16(&mut units) {
+            out.push_str(&format!("\\u{unit:04x}"));
+        }
+    } else {
+        out.push(c);
+    }
+}
+
 pub(super) fn write_json(value: &Value, sort_keys: bool, ensure_ascii: bool, out: &mut String) -> Result<(), Error> {
     match value.kind() {
-        ValueKind::None => out.push_str("null"),
-        ValueKind::Bool => out.push_str(if value.is_true() { "true" } else { "false" }),
-        ValueKind::Number => {
-            if value.is_integer() {
-                out.push_str(&value.to_string());
-            } else {
-                let float = f64::try_from(value.clone())?;
-                if !float.is_finite() {
-                    out.push_str(if float.is_nan() {
-                        "NaN"
-                    } else if float > 0.0 {
-                        "Infinity"
-                    } else {
-                        "-Infinity"
-                    });
-                } else {
-                    out.push_str(&python_float(float));
-                }
-            }
-        }
+        ValueKind::None | ValueKind::Bool => out.push_str(json_literal(value)),
+        ValueKind::Number => write_number(value, out)?,
         ValueKind::String => json_string(value.as_str().unwrap_or_default(), ensure_ascii, out),
-        ValueKind::Seq | ValueKind::Iterable => {
-            out.push('[');
-            for (at, item) in value.try_iter()?.enumerate() {
-                if at > 0 {
-                    out.push_str(", ");
-                }
-                write_json(&item, sort_keys, ensure_ascii, out)?;
-            }
-            out.push(']');
-        }
-        ValueKind::Map => {
-            let mut keys: Vec<Value> = value.try_iter()?.collect();
-            if sort_keys {
-                keys.sort_by_key(|k| k.to_string());
-            }
-            out.push('{');
-            for (at, key) in keys.iter().enumerate() {
-                if at > 0 {
-                    out.push_str(", ");
-                }
-                let Some(name) = key.as_str() else {
-                    return Err(Error::new(ErrorKind::InvalidOperation, "tojson keys must be strings"));
-                };
-                json_string(name, ensure_ascii, out);
-                out.push_str(": ");
-                write_json(&value.get_item(key)?, sort_keys, ensure_ascii, out)?;
-            }
-            out.push('}');
-        }
+        ValueKind::Seq | ValueKind::Iterable => write_array(value, sort_keys, ensure_ascii, out)?,
+        ValueKind::Map => write_object(value, sort_keys, ensure_ascii, out)?,
         other => {
             return Err(Error::new(
                 ErrorKind::InvalidOperation,
@@ -86,6 +54,66 @@ pub(super) fn write_json(value: &Value, sort_keys: bool, ensure_ascii: bool, out
             ));
         }
     }
+    Ok(())
+}
+
+/// `null`, `true` or `false`.
+fn json_literal(value: &Value) -> &'static str {
+    match value.kind() {
+        ValueKind::None => "null",
+        _ if value.is_true() => "true",
+        _ => "false",
+    }
+}
+
+fn write_number(value: &Value, out: &mut String) -> Result<(), Error> {
+    if value.is_integer() {
+        out.push_str(&value.to_string());
+        return Ok(());
+    }
+    let float = f64::try_from(value.clone())?;
+    if float.is_finite() {
+        out.push_str(&python_float(float));
+    } else if float.is_nan() {
+        out.push_str("NaN");
+    } else if float > 0.0 {
+        out.push_str("Infinity");
+    } else {
+        out.push_str("-Infinity");
+    }
+    Ok(())
+}
+
+fn write_array(value: &Value, sort_keys: bool, ensure_ascii: bool, out: &mut String) -> Result<(), Error> {
+    out.push('[');
+    for (at, item) in value.try_iter()?.enumerate() {
+        if at > 0 {
+            out.push_str(", ");
+        }
+        write_json(&item, sort_keys, ensure_ascii, out)?;
+    }
+    out.push(']');
+    Ok(())
+}
+
+fn write_object(value: &Value, sort_keys: bool, ensure_ascii: bool, out: &mut String) -> Result<(), Error> {
+    let mut keys: Vec<Value> = value.try_iter()?.collect();
+    if sort_keys {
+        keys.sort_by_key(|k| k.to_string());
+    }
+    out.push('{');
+    for (at, key) in keys.iter().enumerate() {
+        if at > 0 {
+            out.push_str(", ");
+        }
+        let Some(name) = key.as_str() else {
+            return Err(Error::new(ErrorKind::InvalidOperation, "tojson keys must be strings"));
+        };
+        json_string(name, ensure_ascii, out);
+        out.push_str(": ");
+        write_json(&value.get_item(key)?, sort_keys, ensure_ascii, out)?;
+    }
+    out.push('}');
     Ok(())
 }
 
@@ -123,12 +151,7 @@ pub(super) fn content_text(content: Option<&Json>) -> Result<String, String> {
             let mut text = String::new();
             for part in parts {
                 let Json::Object(_) = part else { continue };
-                let text_part = match part.get("type") {
-                    None | Some(Json::Null) => true,
-                    Some(Json::String(kind)) => kind == "text" || kind == "input_text",
-                    Some(_) => false,
-                };
-                if !text_part {
+                if !is_text_part(part) {
                     continue;
                 }
                 match part.get("text") {
@@ -142,6 +165,15 @@ pub(super) fn content_text(content: Option<&Json>) -> Result<String, String> {
             Ok(text)
         }
         Some(_) => Err("TypeError: object is not iterable".into()),
+    }
+}
+
+/// A part of type `text`, `input_text` or no type.
+fn is_text_part(part: &Json) -> bool {
+    match part.get("type") {
+        None | Some(Json::Null) => true,
+        Some(Json::String(kind)) => kind == "text" || kind == "input_text",
+        Some(_) => false,
     }
 }
 

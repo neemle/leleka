@@ -1,13 +1,14 @@
 //! The server, configuration and request builders of the gateway tests.
 
 use axum::extract::State;
+use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use strata_desktop_core::gateway::{Config, Deployment, Group};
+use strata_desktop_core::gateway::{Config, Deployment, Gateway, Group};
 use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinHandle;
 
@@ -41,34 +42,45 @@ pub(super) fn config(nodes: &[&Server]) -> Config {
         queue_limit: 2,
         queue_timeout_ms: 1000,
         request_timeout_ms: 3000,
-        groups: nodes
-            .iter()
-            .enumerate()
-            .map(|(i, _)| Group {
-                id: format!("g{i}"),
-                slots: 1,
-                available_bytes: 100,
-            })
-            .collect(),
-        deployments: nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| Deployment {
-                id: format!("d{i}"),
-                model: format!("m{i}"),
-                endpoint: n.url.clone(),
-                token_env: None,
-                group: format!("g{i}"),
-                slots: 1,
-                request_bytes: 100,
-                capabilities: vec!["responses".into(), "tools".into()],
-            })
-            .collect(),
+        groups: groups_for(nodes),
+        deployments: deployments_for(nodes),
         aliases: BTreeMap::from([(
             "pool".into(),
             (0..nodes.len()).map(|i| format!("d{i}")).collect(),
         )]),
     }
+}
+
+fn groups_for(nodes: &[&Server]) -> Vec<Group> {
+    (0..nodes.len())
+        .map(|i| Group {
+            id: format!("g{i}"),
+            slots: 1,
+            available_bytes: 100,
+        })
+        .collect()
+}
+
+fn deployments_for(nodes: &[&Server]) -> Vec<Deployment> {
+    nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| Deployment {
+            id: format!("d{i}"),
+            model: format!("m{i}"),
+            endpoint: n.url.clone(),
+            token_env: None,
+            group: format!("g{i}"),
+            slots: 1,
+            request_bytes: 100,
+            capabilities: vec!["responses".into(), "tools".into()],
+        })
+        .collect()
+}
+
+/// A gateway router over `cfg`, served on a free loopback port.
+pub(super) async fn gateway_server(cfg: Config) -> Server {
+    server(Gateway::with_token(cfg, TOKEN.into()).unwrap().router()).await
 }
 
 pub(super) fn request(
@@ -119,6 +131,37 @@ pub(super) async fn wait_started(c: &Counting, n: usize) {
                 return;
             }
             notified.await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+impl Counting {
+    pub(super) fn shared() -> Arc<Counting> {
+        Arc::new(Counting {
+            started: AtomicUsize::new(0),
+            notify: Notify::new(),
+            release: Semaphore::new(0),
+        })
+    }
+}
+
+/// A node whose `/v1/responses` holds every request until a permit is released.
+pub(super) async fn held_server(c: &Arc<Counting>) -> Server {
+    server(
+        Router::new()
+            .route("/v1/responses", post(held))
+            .with_state(c.clone()),
+    )
+    .await
+}
+
+/// Waits until exactly one request of the pool is queued.
+pub(super) async fn wait_one_queued(client: &reqwest::Client, g: &Server) {
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while status(client, g).await["pool"]["queued"] != 1 {
+            tokio::task::yield_now().await;
         }
     })
     .await

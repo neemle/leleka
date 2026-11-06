@@ -122,28 +122,51 @@ pub(super) fn kar_roundtrip<const N: usize>(
         }
         return Ok(out);
     }
-    let step = (blocks.len() / KAR_SAMPLE_GROUPS).max(1);
-    let mut sample = Vec::with_capacity(KAR_SAMPLE_GROUPS * BLOCK);
-    let mut normalized = [0.0f32; BLOCK];
-    for block in blocks.iter().step_by(step) {
-        kar::normalize_group_into(&dequantize(block), &mut normalized).map_err(invalid)?;
-        sample.extend_from_slice(&normalized);
-    }
+    let sample = normalized_sample(blocks, &dequantize, invalid)?;
     let calibration = kar::fit_topdown(&sample, levels).map_err(invalid)?;
     let book = &calibration.books[usize::from(levels) - 1];
     // encode and decode in bounded chunks: groups are independent
     for chunk in blocks.chunks(1 << 15) {
         let values: Vec<f32> = chunk.iter().flat_map(&dequantize).collect();
-        let encoded =
-            kar::encode_with_boundaries(&values, BLOCK as u16, &calibration.boundaries, levels).map_err(invalid)?;
-        let planes: Vec<&[u32]> = encoded.planes.iter().map(Vec::as_slice).collect();
-        let mut decoded = vec![0.0f32; values.len()];
-        kar::decode_range(&encoded.scales, book, &planes, BLOCK as u16, 0, &mut decoded).map_err(invalid)?;
+        let decoded = kar_reconstruct(&values, &calibration.boundaries, book, levels, invalid)?;
         for group in decoded.as_chunks::<BLOCK>().0 {
             push_q8_0(group, &mut out);
         }
     }
     Ok(out)
+}
+
+/// The normalised groups of an even sample of `blocks` (at most about `KAR_SAMPLE_GROUPS` of them), the input of the
+/// codebook fit.
+fn normalized_sample<const N: usize>(
+    blocks: &[[u8; N]],
+    dequantize: &impl Fn(&[u8; N]) -> [f32; BLOCK],
+    invalid: impl Fn(String) -> ModelError,
+) -> Result<Vec<f32>, ModelError> {
+    let step = (blocks.len() / KAR_SAMPLE_GROUPS).max(1);
+    let mut sample = Vec::with_capacity(KAR_SAMPLE_GROUPS * BLOCK);
+    let mut normalized = [0.0f32; BLOCK];
+    for block in blocks.iter().step_by(step) {
+        leleka_kar_codec::normalize_group_into(&dequantize(block), &mut normalized).map_err(&invalid)?;
+        sample.extend_from_slice(&normalized);
+    }
+    Ok(sample)
+}
+
+/// Encode `values` (whole groups) with the fitted boundaries and decode them with `book`.
+fn kar_reconstruct(
+    values: &[f32],
+    boundaries: &[f32],
+    book: &[u16],
+    levels: u8,
+    invalid: impl Fn(String) -> ModelError,
+) -> Result<Vec<f32>, ModelError> {
+    use leleka_kar_codec as kar;
+    let encoded = kar::encode_with_boundaries(values, BLOCK as u16, boundaries, levels).map_err(&invalid)?;
+    let planes: Vec<&[u32]> = encoded.planes.iter().map(Vec::as_slice).collect();
+    let mut decoded = vec![0.0f32; values.len()];
+    kar::decode_range(&encoded.scales, book, &planes, BLOCK as u16, 0, &mut decoded).map_err(&invalid)?;
+    Ok(decoded)
 }
 
 pub(super) fn push_q8_0(group: &[f32; BLOCK], out: &mut Vec<u8>) {

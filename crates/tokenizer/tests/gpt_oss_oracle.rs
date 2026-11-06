@@ -52,6 +52,27 @@ fn ids(value: &serde_json::Value) -> Vec<u32> {
     }
 }
 
+/// Compare one corpus case in both modes; mismatches go to `failures`.
+fn check_case(tok: &GgufBpe, i: usize, text: &str, case: &serde_json::Value, failures: &mut Vec<String>) {
+    for (mode, special) in [("plain", false), ("special", true)] {
+        let want = ids(&case[mode]);
+        let got = tok.encode(text, special);
+        if !special && want.iter().any(|id| *id >= 199_998) {
+            // llama.cpp's server forges Harmony markers from text even when special parsing is
+            // off; Leleka must not (user text cannot create role markers)
+            if got.iter().any(|id| tok.is_special(*id)) {
+                failures.push(format!("case {i}: plain text produced a special token"));
+            }
+            continue;
+        }
+        if got != want {
+            failures.push(format!(
+                "case {i} ({mode}) {text:?}\n   ours   {got:?}\n   llama  {want:?}"
+            ));
+        }
+    }
+}
+
 #[test]
 fn token_ids_equal_llama_cpp_on_the_corpus() {
     let Some(tok) = load() else { return };
@@ -66,23 +87,7 @@ fn token_ids_equal_llama_cpp_on_the_corpus() {
         if KNOWN_MARK_DIVERGENCE.contains(&i) {
             continue;
         }
-        for (mode, special) in [("plain", false), ("special", true)] {
-            let want = ids(&case[mode]);
-            let got = tok.encode(text, special);
-            if !special && want.iter().any(|id| *id >= 199_998) {
-                // llama.cpp's server forges Harmony markers from text even when special parsing is
-                // off; Leleka must not (user text cannot create role markers)
-                if got.iter().any(|id| tok.is_special(*id)) {
-                    failures.push(format!("case {i}: plain text produced a special token"));
-                }
-                continue;
-            }
-            if got != want {
-                failures.push(format!(
-                    "case {i} ({mode}) {text:?}\n   ours   {got:?}\n   llama  {want:?}"
-                ));
-            }
-        }
+        check_case(&tok, i, text, case, &mut failures);
     }
     assert!(
         failures.is_empty(),

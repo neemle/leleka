@@ -87,6 +87,37 @@ fn philox_matches_the_original_host_twin() {
     }
 }
 
+/// Checks one chain case against the Original; returns whether the case was greedy.
+fn check_chain_case(case: &Value) -> bool {
+    let name = case["name"].as_str().unwrap();
+    let p = params(&case["params"]);
+    let logits = case_logits(case);
+    let history = ints(&case["history"]);
+    let row = case["row"].as_u64().unwrap();
+    let expect = &case["expect"];
+    // the selection list, bitwise
+    let window = penalty_window(&history, p.penalty_last_n);
+    let scores = penalised_logits(&logits, window, &p);
+    let is_greedy = p.is_greedy();
+    let k = if is_greedy {
+        1
+    } else {
+        sampled_k(p.top_k, logits.len())
+    };
+    let sel = select_topk(&scores, k);
+    assert_eq!(sel.ids, ints(&expect["sel_ids"]), "{name}: selection ids");
+    let got: Vec<u32> = sel.logits.iter().map(|x| x.to_bits()).collect();
+    assert_eq!(got, u32s(&expect["sel_logits"]), "{name}: selection logits");
+    // the token
+    let token = sample_row(&logits, &history, &p, row).unwrap();
+    assert_eq!(token, expect["token"].as_i64().unwrap() as i32, "{name}: token");
+    if !is_greedy {
+        let u = philox_uniform(p.seed, p.counter.wrapping_add(row));
+        assert_eq!(u.to_bits(), expect["u"].as_u64().unwrap() as u32, "{name}: uniform");
+    }
+    is_greedy
+}
+
 #[test]
 fn chain_matches_the_original_bit_for_bit() {
     let f = fixtures();
@@ -95,48 +126,13 @@ fn chain_matches_the_original_bit_for_bit() {
     let mut sampled = 0;
     let mut greedy = 0;
     for case in cases {
-        let name = case["name"].as_str().unwrap();
-        let p = params(&case["params"]);
-        let logits = case_logits(case);
-        let history = ints(&case["history"]);
-        let row = case["row"].as_u64().unwrap();
-        let expect = &case["expect"];
-        // the selection list, bitwise
-        let window = penalty_window(&history, p.penalty_last_n);
-        let scores = penalised_logits(&logits, window, &p);
-        let is_greedy = p.is_greedy();
-        let k = if is_greedy {
-            1
-        } else {
-            sampled_k(p.top_k, logits.len())
-        };
-        let sel = select_topk(&scores, k);
-        assert_eq!(sel.ids, ints(&expect["sel_ids"]), "{name}: selection ids");
-        let got: Vec<u32> = sel.logits.iter().map(|x| x.to_bits()).collect();
-        assert_eq!(got, u32s(&expect["sel_logits"]), "{name}: selection logits");
-        // the token
-        let token = sample_row(&logits, &history, &p, row).unwrap();
-        assert_eq!(
-            token,
-            expect["token"].as_i64().unwrap() as i32,
-            "{name}: token"
-        );
-        if is_greedy {
+        if check_chain_case(case) {
             greedy += 1;
         } else {
             sampled += 1;
-            let u = philox_uniform(p.seed, p.counter.wrapping_add(row));
-            assert_eq!(
-                u.to_bits(),
-                expect["u"].as_u64().unwrap() as u32,
-                "{name}: uniform"
-            );
         }
     }
-    assert!(
-        sampled > 100 && greedy > 10,
-        "sampled {sampled}, greedy {greedy}"
-    );
+    assert!(sampled > 100 && greedy > 10, "sampled {sampled}, greedy {greedy}");
 }
 
 #[test]
@@ -186,41 +182,41 @@ fn penalty_rows_and_ring_base_match_the_original() {
     }
 }
 
+/// Checks one coupled-draft case; returns whether the case was sampled (not greedy).
+fn check_coupled_case(case: &Value) -> bool {
+    let cap = case["cap"].as_i64().unwrap() as i32;
+    let j = case["j"].as_i64().unwrap() as i32;
+    let step0 = case["step0"].as_i64().unwrap() as i32;
+    let id_vocab = case["id_vocab"].as_u64().unwrap() as usize;
+    let p = params(&case["params"]);
+    let mut logits = floats(&case["logits"]);
+    let sub_to_id = ints(&case["sub_to_id"]);
+    let id_to_sub = ints(&case["id_to_sub"]);
+    let mut ring = ints(&case["ring"]);
+    let got = coupled_draft_sample(
+        &mut logits,
+        (!sub_to_id.is_empty()).then_some(&sub_to_id[..]),
+        (!id_to_sub.is_empty()).then_some(&id_to_sub[..]),
+        id_vocab,
+        &p,
+        &mut ring,
+        cap,
+        j,
+        step0,
+    );
+    let e = &case["expect"];
+    assert_eq!(got.id, e["id"].as_i64().unwrap() as i32);
+    assert_eq!(got.sub_index, e["sub"].as_i64().unwrap() as i32);
+    assert_eq!(got.prob.to_bits(), e["prob"].as_u64().unwrap() as u32);
+    assert_eq!(ring[(cap + j) as usize], got.id);
+    !p.is_greedy()
+}
+
 #[test]
 fn coupled_draft_matches_the_transcribed_kernels() {
     let f = fixtures();
     let cases = f["coupled"].as_array().unwrap();
     assert!(cases.len() >= 50);
-    let mut sampled = 0;
-    for case in cases {
-        let cap = case["cap"].as_i64().unwrap() as i32;
-        let j = case["j"].as_i64().unwrap() as i32;
-        let step0 = case["step0"].as_i64().unwrap() as i32;
-        let id_vocab = case["id_vocab"].as_u64().unwrap() as usize;
-        let p = params(&case["params"]);
-        let mut logits = floats(&case["logits"]);
-        let sub_to_id = ints(&case["sub_to_id"]);
-        let id_to_sub = ints(&case["id_to_sub"]);
-        let mut ring = ints(&case["ring"]);
-        let got = coupled_draft_sample(
-            &mut logits,
-            (!sub_to_id.is_empty()).then_some(&sub_to_id[..]),
-            (!id_to_sub.is_empty()).then_some(&id_to_sub[..]),
-            id_vocab,
-            &p,
-            &mut ring,
-            cap,
-            j,
-            step0,
-        );
-        let e = &case["expect"];
-        assert_eq!(got.id, e["id"].as_i64().unwrap() as i32);
-        assert_eq!(got.sub_index, e["sub"].as_i64().unwrap() as i32);
-        assert_eq!(got.prob.to_bits(), e["prob"].as_u64().unwrap() as u32);
-        assert_eq!(ring[(cap + j) as usize], got.id);
-        if !p.is_greedy() {
-            sampled += 1;
-        }
-    }
+    let sampled = cases.iter().filter(|case| check_coupled_case(case)).count();
     assert!(sampled > 40);
 }

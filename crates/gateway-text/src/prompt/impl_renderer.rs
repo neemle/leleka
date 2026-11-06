@@ -137,38 +137,54 @@ pub(super) fn reference_render() -> bool {
 /// (`native_render_equals_the_template` renders thousands of random conversations both ways); pictures take the template.
 pub(super) fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[Json]) -> Result<String, String> {
     let leading = messages.iter().take_while(|message| matches!(message.role, Role::System | Role::Developer)).count();
-    let object = |message: &Message<'_>| {
-        let mut fields = vec![
-            ("role".to_owned(), Json::str(message.role.name())),
-            ("content".to_owned(), Json::str(message.content)),
-        ];
-        if let Some(reasoning) = message.reasoning {
-            fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
-        }
-        Json::Object(fields)
-    };
-    // The template refuses an empty message list, so a conversation without system messages gets a placeholder user turn whose
-    // exact output is cut off again.
+    let mut prompt = render_head(&messages[..leading], effort, tools)?;
+    let rest = &messages[leading..];
+    prompt.reserve(rest.iter().map(|m| m.content.len() + m.reasoning.map_or(0, str::len) + 64).sum::<usize>() + 64);
+    append_turns(&mut prompt, rest)?;
+    prompt.push_str("<|im_start|>assistant\n");
+    prompt.push_str(if matches!(effort, Effort::None) { "<think>\n\n</think>\n\n" } else { "<think>\n" });
+    Ok(prompt)
+}
+
+fn message_object(message: &Message<'_>) -> Json {
+    let mut fields = vec![
+        ("role".to_owned(), Json::str(message.role.name())),
+        ("content".to_owned(), Json::str(message.content)),
+    ];
+    if let Some(reasoning) = message.reasoning {
+        fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
+    }
+    Json::Object(fields)
+}
+
+/// What comes before the history: the template over the leading system messages and the tools.
+///
+/// The template refuses an empty message list, so a conversation without system messages gets a placeholder user turn
+/// whose exact output is cut off again.
+fn render_head(leading: &[Message<'_>], effort: Effort, tools: &[Json]) -> Result<String, String> {
     const PLACEHOLDER: &str = "<|im_start|>user\n<|im_end|>\n";
-    let head: Vec<Json> = if leading == 0 {
+    let head: Vec<Json> = if leading.is_empty() {
         vec![Json::object([("role", Json::str("user")), ("content", Json::str(""))])]
     } else {
-        messages[..leading].iter().map(object).collect()
+        leading.iter().map(message_object).collect()
     };
-    let mut prompt = pinned().render(&ChatInput {
+    let prompt = pinned().render(&ChatInput {
         messages: &head,
         tools: (!tools.is_empty()).then_some(tools),
         add_generation_prompt: false,
         kwargs: effort.kwargs(),
     })?;
-    if leading == 0 {
-        prompt = prompt
-            .strip_suffix(PLACEHOLDER)
-            .ok_or("the chat template changed its output for an empty user turn")?
-            .to_owned();
+    if !leading.is_empty() {
+        return Ok(prompt);
     }
-    let rest = &messages[leading..];
-    prompt.reserve(rest.iter().map(|m| m.content.len() + m.reasoning.map_or(0, str::len) + 64).sum::<usize>() + 64);
+    Ok(prompt
+        .strip_suffix(PLACEHOLDER)
+        .ok_or("the chat template changed its output for an empty user turn")?
+        .to_owned())
+}
+
+/// The turns after the leading system messages, each rendered alone.
+fn append_turns(prompt: &mut String, rest: &[Message<'_>]) -> Result<(), String> {
     for message in rest {
         let content = message.content.trim_matches(py_space);
         match message.role {
@@ -189,7 +205,5 @@ pub(super) fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[J
             }
         }
     }
-    prompt.push_str("<|im_start|>assistant\n");
-    prompt.push_str(if matches!(effort, Effort::None) { "<think>\n\n</think>\n\n" } else { "<think>\n" });
-    Ok(prompt)
+    Ok(())
 }

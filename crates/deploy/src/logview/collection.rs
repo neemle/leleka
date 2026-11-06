@@ -9,34 +9,43 @@ pub fn collect(dir: &Path, filter: &Filter) -> Vec<Entry> {
         if filter.source.as_deref().is_some_and(|s| s != source) {
             continue;
         }
-        let mut kept: VecDeque<Entry> = VecDeque::new();
-        // a time-less line takes the time of the line before it, so that it sorts next to its neighbours
-        let mut last_ts: Option<u64> = None;
-        for path in generations(dir, &source) {
-            let limit = if filter.request.is_some() {
-                None
-            } else {
-                Some(TAIL_SCAN_BYTES)
-            };
-            let _ = for_each_line(&path, limit, |line| {
-                let mut entry = parse_line(line, &source);
-                match entry.ts_ms {
-                    Some(ts) => last_ts = Some(ts),
-                    None => entry.ts_ms = last_ts,
-                }
-                if filter.matches(&entry) {
-                    if kept.len() == filter.tail.max(1) {
-                        kept.pop_front();
-                    }
-                    kept.push_back(entry);
-                }
-            });
-        }
-        all.extend(kept);
+        all.extend(kept_entries(dir, filter, &source));
     }
     all.sort_by_key(|entry| entry.ts_ms.unwrap_or(0));
     let skip = all.len().saturating_sub(filter.tail.max(1));
     all.split_off(skip)
+}
+
+/// The newest `filter.tail` entries of one source that pass the filter, over all its generations, oldest first.
+fn kept_entries(dir: &Path, filter: &Filter, source: &str) -> VecDeque<Entry> {
+    let mut kept: VecDeque<Entry> = VecDeque::new();
+    // a time-less line takes the time of the line before it, so that it sorts next to its neighbours
+    let mut last_ts: Option<u64> = None;
+    for path in generations(dir, source) {
+        let limit = if filter.request.is_some() {
+            None
+        } else {
+            Some(TAIL_SCAN_BYTES)
+        };
+        let _ = for_each_line(&path, limit, |line| {
+            let mut entry = parse_line(line, source);
+            match entry.ts_ms {
+                Some(ts) => last_ts = Some(ts),
+                None => entry.ts_ms = last_ts,
+            }
+            if filter.matches(&entry) {
+                keep_newest(&mut kept, entry, filter.tail);
+            }
+        });
+    }
+    kept
+}
+
+fn keep_newest(kept: &mut VecDeque<Entry>, entry: Entry, tail: usize) {
+    if kept.len() == tail.max(1) {
+        kept.pop_front();
+    }
+    kept.push_back(entry);
 }
 
 pub(super) fn merge_fields(base: &mut Map<String, Value>, engine: &Map<String, Value>) {
@@ -86,12 +95,7 @@ pub fn recent_requests(dir: &Path, last: usize) -> Vec<Value> {
     for source in ["requests", "api", "engine"] {
         for path in generations(dir, source) {
             let _ = for_each_line(&path, Some(RECORDS_SCAN_BYTES), |line| {
-                if line.contains("\"ev\":\"request\"") {
-                    let entry = parse_line(line, source);
-                    if entry.ev == "request" {
-                        entries.push(entry);
-                    }
-                }
+                push_request_entry(&mut entries, line, source);
             });
         }
     }
@@ -99,6 +103,15 @@ pub fn recent_requests(dir: &Path, last: usize) -> Vec<Value> {
     let mut records = join_requests(&entries);
     let skip = records.len().saturating_sub(last);
     records.split_off(skip)
+}
+
+fn push_request_entry(entries: &mut Vec<Entry>, line: &str, source: &str) {
+    if line.contains("\"ev\":\"request\"") {
+        let entry = parse_line(line, source);
+        if entry.ev == "request" {
+            entries.push(entry);
+        }
+    }
 }
 
 pub(super) fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
@@ -118,18 +131,31 @@ pub(super) fn number_list(records: &[Value], key: &str) -> Vec<f64> {
     values
 }
 
-/// Counts, percentiles and the error mix of a set of request records.
-pub fn summarize(records: &[Value]) -> Value {
-    let mut outcomes: Map<String, Value> = Map::new();
-    let mut errors: Map<String, Value> = Map::new();
-    let (mut restarts, mut prompt, mut cached) = (0u64, 0u64, 0u64);
+/// What `summarize` counts over the request records.
+struct Tally {
+    outcomes: Map<String, Value>,
+    errors: Map<String, Value>,
+    restarts: u64,
+    prompt: u64,
+    cached: u64,
+}
+
+fn bump(map: &mut Map<String, Value>, key: &str) {
+    let n = map.get(key).and_then(Value::as_u64).unwrap_or(0);
+    map.insert(key.to_owned(), json!(n + 1));
+}
+
+fn tally(records: &[Value]) -> Tally {
+    let mut tally = Tally {
+        outcomes: Map::new(),
+        errors: Map::new(),
+        restarts: 0,
+        prompt: 0,
+        cached: 0,
+    };
     for r in records {
-        let bump = |map: &mut Map<String, Value>, key: &str| {
-            let n = map.get(key).and_then(Value::as_u64).unwrap_or(0);
-            map.insert(key.to_owned(), json!(n + 1));
-        };
         bump(
-            &mut outcomes,
+            &mut tally.outcomes,
             r.get("fin").and_then(Value::as_str).unwrap_or("?"),
         );
         if let Some(class) = r
@@ -137,12 +163,24 @@ pub fn summarize(records: &[Value]) -> Value {
             .and_then(Value::as_str)
             .filter(|c| *c != "none")
         {
-            bump(&mut errors, class);
+            bump(&mut tally.errors, class);
         }
-        restarts += u64::from(r.get("restart").and_then(Value::as_bool).unwrap_or(false));
-        prompt += r.get("ptok").and_then(Value::as_u64).unwrap_or(0);
-        cached += r.get("ctok").and_then(Value::as_u64).unwrap_or(0);
+        tally.restarts += u64::from(r.get("restart").and_then(Value::as_bool).unwrap_or(false));
+        tally.prompt += r.get("ptok").and_then(Value::as_u64).unwrap_or(0);
+        tally.cached += r.get("ctok").and_then(Value::as_u64).unwrap_or(0);
     }
+    tally
+}
+
+/// Counts, percentiles and the error mix of a set of request records.
+pub fn summarize(records: &[Value]) -> Value {
+    let Tally {
+        outcomes,
+        errors,
+        restarts,
+        prompt,
+        cached,
+    } = tally(records);
     let stat = |key: &str| {
         let values = number_list(records, key);
         json!({"n": values.len(), "p50": percentile(&values, 0.5), "p95": percentile(&values, 0.95), "max": values.last()})
@@ -177,11 +215,11 @@ pub fn recent_requests_line(dir: &Path, now: u64) -> Option<String> {
         })
         .cloned()
         .collect();
-    let last_ts = records
-        .last()
-        .and_then(|r| r.get("ts").and_then(Value::as_str))
-        .and_then(parse_utc_ms);
     if recent.is_empty() {
+        let last_ts = records
+            .last()
+            .and_then(|r| r.get("ts").and_then(Value::as_str))
+            .and_then(parse_utc_ms);
         return last_ts.map(|t| {
             format!(
                 "requests: none in the last 15 min (the last one {} ago)",
@@ -189,7 +227,12 @@ pub fn recent_requests_line(dir: &Path, now: u64) -> Option<String> {
             )
         });
     }
-    let s = summarize(&recent);
+    Some(describe_recent(&recent))
+}
+
+/// The line about the requests of the last quarter hour: how many failed, the latencies, the cache hits.
+fn describe_recent(recent: &[Value]) -> String {
+    let s = summarize(recent);
     let failed = recent
         .iter()
         .filter(|r| {
@@ -200,7 +243,7 @@ pub fn recent_requests_line(dir: &Path, now: u64) -> Option<String> {
         })
         .count();
     let p = |group: &str, which: &str| s[group][which].as_f64();
-    Some(format!(
+    format!(
         "requests: {} in the last 15 min ({} failed), time to first token p50 {} / p95 {} ms, decode p50 {} tok/s, prefix cache hit {}",
         recent.len(),
         failed,
@@ -210,7 +253,7 @@ pub fn recent_requests_line(dir: &Path, now: u64) -> Option<String> {
         s["cache_hit_ratio"]
             .as_f64()
             .map_or("?".into(), |v| format!("{:.0}%", v * 100.0)),
-    ))
+    )
 }
 
 /// `--since` is a duration (`15m`, `2h`, `1d`) back from now or a UTC time (`2026-11-02T10:00:00Z`).

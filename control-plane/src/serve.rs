@@ -32,15 +32,7 @@ struct Tasks {
 }
 
 pub async fn serve(config_path: Option<&Path>) -> Result<(), BoxError> {
-    let (mut config, response_history) = load_config(config_path).await?;
-    config.check_host().await?;
-    let _embedded = resolve_embedded_engine(&mut config)?;
-    config.provision().await?;
-    let listener = tokio::net::TcpListener::bind(config.bind).await?;
-    let mut state = build_state(&config, response_history)?;
-    start_mcp(&mut state, &mut config);
-    warn_open_cors(&config);
-    attach_codec(&mut state, &config)?;
+    let (_embedded, mut config, listener, mut state) = boot(config_path).await?;
     let vision = start_vision(&mut state, &mut config).await?;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     apply_prompt_settings(&config);
@@ -52,6 +44,31 @@ pub async fn serve(config_path: Option<&Path>) -> Result<(), BoxError> {
     stop_services(hub, vision, tasks).await?;
     result?;
     Ok(())
+}
+
+/// The phases before the engine starts: config, host check, embedded engine, provisioning, listener and handler state.
+/// The returned guard keeps an unpacked `@embedded` worker until `serve` ends.
+async fn boot(
+    config_path: Option<&Path>,
+) -> Result<
+    (
+        Option<strata_control::embedded_engine::EmbeddedEngine>,
+        Config,
+        tokio::net::TcpListener,
+        strata_control::app::AppState,
+    ),
+    BoxError,
+> {
+    let (mut config, response_history) = load_config(config_path).await?;
+    config.check_host().await?;
+    let embedded = resolve_embedded_engine(&mut config)?;
+    config.provision().await?;
+    let listener = tokio::net::TcpListener::bind(config.bind).await?;
+    let mut state = build_state(&config, response_history)?;
+    start_mcp(&mut state, &mut config);
+    warn_open_cors(&config);
+    attach_codec(&mut state, &config)?;
+    Ok((embedded, config, listener, state))
 }
 
 /// The config file (or the environment) and the stored responses it points at.

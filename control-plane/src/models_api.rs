@@ -99,9 +99,10 @@ mod tests {
     use crate::adapters::ChannelEngine;
     use crate::app::{EngineLink, ModelView};
 
-    #[tokio::test]
-    async fn discovery_during_worker_outage_and_drain_never_schedules_generation() {
-        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+    /// A draining gateway whose worker is restarting, with a model named `org/model : v1`.
+    async fn outage_state(
+        sender: tokio::sync::mpsc::Sender<crate::worker::GenerationCommand>,
+    ) -> AppState {
         let state = AppState {
             engine: EngineLink {
                 client: Some(ChannelEngine::shared(sender)),
@@ -115,15 +116,17 @@ mod tests {
         };
         state.lifecycle.set_draining(true);
         state.engine.worker.write().await.state = crate::worker::WorkerState::Restarting;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let router = crate::app::router(state.clone());
-        let server = tokio::spawn(async move { axum::serve(listener, router).await });
-        let client = reqwest::Client::new();
+        state
+    }
+
+    /// The list and retrieve routes answer with the model, whatever the worker is doing.
+    async fn check_discovery(client: &reqwest::Client, url: &str) {
         for (path, expected) in [
             (
                 "/v1/models",
-                json!({"object":"list","data":[{"id":"org/model : v1","object":"model","created":0,"owned_by":"local"}]}),
+                json!({"object":"list","data":[
+                    {"id":"org/model : v1","object":"model","created":0,"owned_by":"local"}
+                ]}),
             ),
             (
                 "/v1/models/org%2Fmodel%20%3A%20v1",
@@ -143,6 +146,17 @@ mod tests {
             let response = client.get(format!("{url}{path}")).send().await.unwrap();
             assert_eq!(response.status().as_u16(), code);
         }
+    }
+
+    #[tokio::test]
+    async fn discovery_during_worker_outage_and_drain_never_schedules_generation() {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+        let state = outage_state(sender).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = crate::app::router(state.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await });
+        check_discovery(&reqwest::Client::new(), &url).await;
         assert!(receiver.try_recv().is_err());
         assert_eq!(state.lifecycle.snapshot().requests_in_flight, 0);
         assert_eq!(state.lifecycle.snapshot().generation_jobs, 0);

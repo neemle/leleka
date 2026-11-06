@@ -6,81 +6,36 @@ use super::*;
 async fn execution_deadline_covers_blocked_engine_stdin() {
     let mut config = fixture_config("blocked-input", 5);
     config.generation_timeout = Some(Duration::from_millis(100));
-    let status = Arc::new(RwLock::new(WorkerStatus::default()));
-    let (_stop, stop_rx) = watch::channel(false);
-    let (requests, requests_rx) = mpsc::channel(1);
-    let task = tokio::spawn(run_with_requests(
-        config,
-        status.clone(),
-        stop_rx,
-        requests_rx,
-    ));
-    wait_for(&status, WorkerState::Ready).await;
+    let rig = start_rig(config, 1).await;
     let (result, received) = oneshot::channel();
-    requests
-        .send(GenerationCommand {
-            queue: None,
-            activity: None,
-            request: Generate {
-                token_ids: vec![10000; 200000],
-                max_new: 1,
-                ..Default::default()
-            },
-            result: GenerationResult::Buffered(result),
-        })
-        .await
-        .unwrap();
-    let error = timeout(Duration::from_secs(5), received)
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap_err();
+    rig.send(generate_command(
+        vec![10000; 200000],
+        1,
+        GenerationResult::Buffered(result),
+    ))
+    .await;
+    let error = answer_within(received, 5).await.unwrap_err();
     assert_eq!(error, "generation exceeded configured execution deadline");
-    timeout(Duration::from_secs(5), task)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(status.read().await.state, WorkerState::Failed);
-    assert_eq!(status.read().await.metrics.failed_or_interrupted, 1);
+    join_within(rig.task, Duration::from_secs(5)).await;
+    assert_eq!(rig.status.read().await.state, WorkerState::Failed);
+    assert_eq!(rig.status.read().await.metrics.failed_or_interrupted, 1);
 }
 
 #[tokio::test]
 async fn execution_deadline_covers_full_stream_channel_and_releases_activity() {
     let mut config = fixture_config("flood", 5);
     config.generation_timeout = Some(Duration::from_millis(100));
-    let status = Arc::new(RwLock::new(WorkerStatus::default()));
-    let (_stop, stop_rx) = watch::channel(false);
-    let (requests, requests_rx) = mpsc::channel(2);
-    let task = tokio::spawn(run_with_requests(
-        config,
-        status.clone(),
-        stop_rx,
-        requests_rx,
-    ));
-    wait_for(&status, WorkerState::Ready).await;
+    let rig = start_rig(config, 2).await;
     let lifecycle = crate::lifecycle::Lifecycle::default();
     let (events, mut received) = mpsc::channel(1);
-    requests
-        .send(GenerationCommand {
-            queue: None,
-            activity: Some(lifecycle.generation()),
-            request: Generate {
-                token_ids: vec![10],
-                max_new: 100,
-                ..Default::default()
-            },
-            result: GenerationResult::Streaming(events),
-        })
-        .await
-        .unwrap();
+    let mut flood = generate_command(vec![10], 100, GenerationResult::Streaming(events));
+    flood.activity = Some(lifecycle.generation());
+    rig.send(flood).await;
     // Do not read until the worker exits: channel backpressure must not mask timeout.
-    timeout(Duration::from_secs(5), task)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(status.read().await.state, WorkerState::Failed);
-    assert_eq!(status.read().await.metrics.failed_or_interrupted, 1);
-    assert_eq!(status.read().await.metrics.completed, 0);
+    join_within(rig.task, Duration::from_secs(5)).await;
+    assert_eq!(rig.status.read().await.state, WorkerState::Failed);
+    assert_eq!(rig.status.read().await.metrics.failed_or_interrupted, 1);
+    assert_eq!(rig.status.read().await.metrics.completed, 0);
     assert_eq!(lifecycle.snapshot().generation_jobs, 0);
     assert!(matches!(received.recv().await, Some(Ok(Event::Token(31)))));
     assert!(received.recv().await.is_none());

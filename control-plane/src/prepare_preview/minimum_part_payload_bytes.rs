@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn minimum_part_payload_bytes, impl DerivedIdentity, impl Drop_for_StagingDir, fn prepare_f32, fn prepare_iq3, fn prepare_mixed.
+//! Moved out of the parent module by STRA-338: fn minimum_part_payload_bytes, impl DerivedIdentity, impl
+//! Drop_for_StagingDir, fn prepare_f32, fn prepare_iq3, fn prepare_mixed.
 
 #[allow(unused_imports)]
 use super::*;

@@ -58,6 +58,17 @@ pub fn probe(request: &ProbeRequest) -> Facts {
     facts.proc_fd = Path::new("/proc/self/fd").is_dir();
     facts.memfd_ok = memfd_works();
 
+    probe_nvidia_smi(&mut facts);
+    probe_libraries(&mut facts, request);
+
+    probe_tools(&mut facts);
+    probe_dirs(&mut facts, request);
+    probe_ports(&mut facts, request);
+    probe_binaries(&mut facts, request);
+    facts
+}
+
+fn probe_nvidia_smi(facts: &mut Facts) {
     let smi = which(
         "nvidia-smi",
         &["/usr/lib/wsl/lib", "/usr/bin", "/usr/local/bin"],
@@ -68,44 +79,52 @@ pub fn probe(request: &ProbeRequest) -> Facts {
         }
         Some(smi) => {
             facts.nvidia_smi_found = true;
-            match Command::new(smi)
-                .args([
-                    "--query-gpu=index,name,driver_version,memory.total,memory.free,compute_cap",
-                    "--format=csv,noheader,nounits",
-                ])
-                .output()
-            {
-                Ok(output) if output.status.success() => {
-                    facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout));
-                }
-                Ok(output) => {
-                    // compute_cap is unknown to old drivers: retry without it.
-                    let retry = Command::new("nvidia-smi")
-                        .args([
-                            "--query-gpu=index,name,driver_version,memory.total,memory.free",
-                            "--format=csv,noheader,nounits",
-                        ])
-                        .output();
-                    match retry {
-                        Ok(second) if second.status.success() => {
-                            facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&second.stdout));
-                        }
-                        _ => {
-                            let text = String::from_utf8_lossy(&output.stderr);
-                            facts.nvidia_smi_error = Some(
-                                text.lines()
-                                    .next()
-                                    .unwrap_or("nvidia-smi failed")
-                                    .to_owned(),
-                            );
-                        }
-                    }
-                }
-                Err(error) => facts.nvidia_smi_error = Some(error.to_string()),
-            }
+            query_gpus(facts, smi);
         }
     }
+}
 
+fn query_gpus(facts: &mut Facts, smi: PathBuf) {
+    let output = Command::new(smi)
+        .args([
+            "--query-gpu=index,name,driver_version,memory.total,memory.free,compute_cap",
+            "--format=csv,noheader,nounits",
+        ])
+        .output();
+    match output {
+        Ok(output) if output.status.success() => {
+            facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout));
+        }
+        Ok(output) => retry_without_compute_cap(facts, &output),
+        Err(error) => facts.nvidia_smi_error = Some(error.to_string()),
+    }
+}
+
+/// compute_cap is unknown to old drivers: retry without it.
+fn retry_without_compute_cap(facts: &mut Facts, first: &std::process::Output) {
+    let retry = Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=index,name,driver_version,memory.total,memory.free",
+            "--format=csv,noheader,nounits",
+        ])
+        .output();
+    match retry {
+        Ok(second) if second.status.success() => {
+            facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&second.stdout));
+        }
+        _ => {
+            let text = String::from_utf8_lossy(&first.stderr);
+            facts.nvidia_smi_error = Some(
+                text.lines()
+                    .next()
+                    .unwrap_or("nvidia-smi failed")
+                    .to_owned(),
+            );
+        }
+    }
+}
+
+fn probe_libraries(facts: &mut Facts, request: &ProbeRequest) {
     let ldconfig = Command::new("ldconfig")
         .arg("-p")
         .output()
@@ -129,14 +148,9 @@ pub fn probe(request: &ProbeRequest) -> Facts {
             find_library(soname, &library_dirs, &ldconfig),
         );
     }
+}
 
-    for tool in ["curl", "wget", "tar", "xz", "systemctl", "ldd"] {
-        facts.tools.insert(
-            tool.to_owned(),
-            which(tool, &["/usr/sbin", "/sbin"]).is_some(),
-        );
-    }
-
+fn probe_dirs(facts: &mut Facts, request: &ProbeRequest) {
     let mounts = read("/proc/mounts");
     for (key, path) in &request.dirs {
         facts.dirs.insert(
@@ -148,11 +162,26 @@ pub fn probe(request: &ProbeRequest) -> Facts {
             },
         );
     }
+}
+
+fn probe_tools(facts: &mut Facts) {
+    for tool in ["curl", "wget", "tar", "xz", "systemctl", "ldd"] {
+        facts.tools.insert(
+            tool.to_owned(),
+            which(tool, &["/usr/sbin", "/sbin"]).is_some(),
+        );
+    }
+}
+
+fn probe_ports(facts: &mut Facts, request: &ProbeRequest) {
     for port in &request.ports {
         if TcpListener::bind(("127.0.0.1", *port)).is_err() {
             facts.busy_ports.push(*port);
         }
     }
+}
+
+fn probe_binaries(facts: &mut Facts, request: &ProbeRequest) {
     if let Some(dir) = &request.binary_dir {
         for name in &request.binaries {
             facts
@@ -160,7 +189,6 @@ pub fn probe(request: &ProbeRequest) -> Facts {
                 .insert(name.clone(), is_executable(&dir.join(name)));
         }
     }
-    facts
 }
 
 fn is_executable(path: &Path) -> bool {

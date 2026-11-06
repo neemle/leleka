@@ -1,15 +1,15 @@
 //! OpenSSH transport preflight. Does not install or start anything on the host.
-use crate::hardware::{Hardware, Memory, parse_nvidia};
+use crate::hardware::Hardware;
+use inventory::parse;
 use serde::{Deserialize, Serialize};
-use std::{
-    path::Path,
-    process::Stdio,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
-    process::Command,
+    process::{Child, ChildStderr, ChildStdin, ChildStdout, Command},
 };
+
+mod inventory;
+mod profile;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -33,45 +33,11 @@ pub struct RemoteInventory {
 }
 impl SshProfile {
     pub fn arguments(&self) -> Result<Vec<String>, String> {
-        let ident = |s: &str| {
-            !s.is_empty()
-                && s.len() <= 128
-                && s.as_bytes()[0].is_ascii_alphanumeric()
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-        };
-        if self.schema_version != 1
-            || !ident(&self.id)
-            || self.host.is_empty()
-            || self.host.len() > 253
-            || !self.host.as_bytes()[0].is_ascii_alphanumeric()
-            || !self
-                .host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-:".contains(&b))
-            || self.user.as_ref().is_some_and(|s| !ident(s))
-            || self.port == Some(0)
-        {
-            return Err("invalid SSH profile".into());
-        }
-        let mut args = vec![
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-o",
-            "ForwardAgent=no",
-            "-o",
-            "ClearAllForwardings=yes",
-            "-o",
-            "PermitLocalCommand=no",
-            "-o",
-            "ConnectTimeout=8",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
+        self.validate()?;
+        let mut args = profile::BASE_OPTIONS
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         if let Some(port) = self.port {
             args.extend(["-p".into(), port.to_string()]);
         }
@@ -79,16 +45,21 @@ impl SshProfile {
             args.extend(["-l".into(), user.clone()]);
         }
         if let Some(path) = &self.identity_file {
-            if !Path::new(path).is_absolute()
-                || path.len() > 4096
-                || path.chars().any(char::is_control)
-            {
-                return Err("SSH identity must be an absolute key-file reference".into());
-            }
-            args.extend(["-i".into(), path.clone()]);
+            args.extend(profile::identity_args(path)?);
         }
         args.extend(["--".into(), self.host.clone(), "sh".into(), "-s".into()]);
         Ok(args)
+    }
+    fn validate(&self) -> Result<(), String> {
+        if self.schema_version != 1
+            || !profile::valid_ident(&self.id)
+            || !profile::valid_host(&self.host)
+            || self.user.as_ref().is_some_and(|s| !profile::valid_ident(s))
+            || self.port == Some(0)
+        {
+            return Err("invalid SSH profile".into());
+        }
+        Ok(())
     }
 }
 // Static stdin only: no profile values interpolated into this remote shell program.
@@ -135,38 +106,10 @@ async fn inspect_with_program(
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| "OpenSSH is unavailable")?;
-    let mut input = child.stdin.take().ok_or("SSH stdin missing")?;
+    let input = child.stdin.take().ok_or("SSH stdin missing")?;
     let output = child.stdout.take().ok_or("SSH stdout missing")?;
     let error = child.stderr.take().ok_or("SSH stderr missing")?;
-    let run = async {
-        let write = async move {
-            input
-                .write_all(PROBE.as_bytes())
-                .await
-                .map_err(|_| "SSH input failed".to_string())?;
-            drop(input); // Close the pipe: remote `sh -s` must receive EOF.
-            Ok::<(), String>(())
-        };
-        let (_, output, error) = tokio::try_join!(write, bounded(output), bounded(error))?;
-        let status = child.wait().await.map_err(|_| "SSH wait failed")?;
-        if !status.success() {
-            let error = String::from_utf8_lossy(&error);
-            return Err(if error.contains("Host key verification failed")
-                || error.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
-            {
-                "SSH host identity is not trusted or has changed"
-            } else if error.contains("Permission denied") {
-                "SSH authentication failed"
-            } else {
-                "SSH preflight failed; verify connection and host configuration"
-            }
-            .to_string());
-        }
-        parse(
-            profile,
-            &String::from_utf8(output).map_err(|_| "SSH output is not UTF-8")?,
-        )
-    };
+    let run = run_probe(profile, &mut child, (input, output, error));
     match tokio::time::timeout(limit, run).await {
         Ok(Ok(result)) => Ok(result),
         failure => {
@@ -178,100 +121,40 @@ async fn inspect_with_program(
         }
     }
 }
-fn parse(profile: &SshProfile, data: &str) -> Result<RemoteInventory, String> {
-    let mut fields = std::collections::HashMap::new();
-    let mut gpus = Vec::new();
-    for line in data.lines() {
-        let Some((key, value)) = line.split_once('\t') else {
-            return Err("unexpected SSH probe output".into());
-        };
-        if key == "gpu" {
-            gpus.push(value);
-        } else if fields.insert(key, value).is_some() {
-            return Err("duplicate SSH probe field".into());
-        }
+/// Sends the probe, collects both output streams and the exit status, then reads the inventory.
+async fn run_probe(
+    profile: &SshProfile,
+    child: &mut Child,
+    (input, output, error): (ChildStdin, ChildStdout, ChildStderr),
+) -> Result<RemoteInventory, String> {
+    let (_, output, error) = tokio::try_join!(send_probe(input), bounded(output), bounded(error))?;
+    let status = child.wait().await.map_err(|_| "SSH wait failed")?;
+    if !status.success() {
+        return Err(failure_reason(&String::from_utf8_lossy(&error)).to_string());
     }
-    if fields.get("os") != Some(&"Linux") {
-        return Err("remote worker preflight currently supports Linux only".into());
-    }
-    if fields.get("end") != Some(&"ok") {
-        return Err("incomplete SSH probe".into());
-    }
-    let kib = |key: &str| {
-        fields
-            .get(key)
-            .and_then(|s| s.parse::<u64>().ok())
-            .and_then(|n| n.checked_mul(1024))
-    };
-    let memory = Memory {
-        total_bytes: kib("total_kib"),
-        available_bytes: kib("available_kib"),
-    };
-    if memory.total_bytes.is_none_or(|n| n == 0)
-        || matches!((memory.total_bytes,memory.available_bytes),(Some(t),Some(a)) if a>t)
+    parse(
+        profile,
+        &String::from_utf8(output).map_err(|_| "SSH output is not UTF-8")?,
+    )
+}
+async fn send_probe(mut input: ChildStdin) -> Result<(), String> {
+    input
+        .write_all(PROBE.as_bytes())
+        .await
+        .map_err(|_| "SSH input failed".to_string())?;
+    drop(input); // Close the pipe: remote `sh -s` must receive EOF.
+    Ok(())
+}
+fn failure_reason(error: &str) -> &'static str {
+    if error.contains("Host key verification failed")
+        || error.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
     {
-        return Err("invalid remote RAM inventory".into());
+        "SSH host identity is not trusted or has changed"
+    } else if error.contains("Permission denied") {
+        "SSH authentication failed"
+    } else {
+        "SSH preflight failed; verify connection and host configuration"
     }
-    let architecture = match fields.get("arch").copied() {
-        Some("x86_64") => "x86_64",
-        Some("aarch64" | "arm64") => "aarch64",
-        _ => return Err("unsupported remote CPU architecture".into()),
-    };
-    let cpus = fields
-        .get("cpus")
-        .and_then(|s| s.parse::<usize>().ok())
-        .filter(|n| *n > 0)
-        .ok_or("invalid remote CPU count")?;
-    let flags = fields
-        .get("features")
-        .copied()
-        .unwrap_or("")
-        .split_whitespace()
-        .collect::<std::collections::HashSet<_>>();
-    let cpu_features = [
-        ("avx2", "avx2"),
-        ("avx512f", "avx512f"),
-        ("fma", "fma"),
-        ("asimd", "neon"),
-        ("asimddp", "dotprod"),
-    ]
-    .into_iter()
-    .filter(|(flag, _)| flags.contains(flag))
-    .map(|(_, name)| name.to_owned())
-    .collect();
-    let mut warnings =
-        vec!["NPU and inference-provider support require a separate capability check.".into()];
-    let accelerators = match parse_nvidia(&gpus.join("\n")) {
-        Ok(g) => g,
-        Err(e) => {
-            warnings.push(e);
-            vec![]
-        }
-    };
-    if accelerators.is_empty() {
-        warnings.push("No NVIDIA inventory; other accelerators are not probed yet.".into());
-    }
-    Ok(RemoteInventory {
-        schema_version: 1,
-        node_id: profile.id.clone(),
-        transport: "ssh",
-        home_disk_available_bytes: kib("disk_available_kib"),
-        hardware: Hardware {
-            schema_version: 1,
-            sampled_at_unix_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|t| t.as_millis() as u64)
-                .unwrap_or(0),
-            os: "linux".into(),
-            architecture: architecture.into(),
-            cpu_name: fields.get("cpu").copied().unwrap_or("unknown").into(),
-            logical_cpus: cpus,
-            cpu_features,
-            memory,
-            accelerators,
-            warnings,
-        },
-    })
 }
 #[cfg(test)]
 mod tests {
@@ -317,7 +200,10 @@ mod tests {
     }
     #[test]
     fn parses_server_memory_and_unknown_accelerators() {
-        let data = "os\tLinux\narch\tx86_64\ncpus\t8\ncpu\tFixture CPU\nfeatures\tavx2 fma\ntotal_kib\t33554432\navailable_kib\t16777216\ndisk_available_kib\t1024\nend\tok\n";
+        let data = concat!(
+            "os\tLinux\narch\tx86_64\ncpus\t8\ncpu\tFixture CPU\nfeatures\tavx2 fma\n",
+            "total_kib\t33554432\navailable_kib\t16777216\ndisk_available_kib\t1024\nend\tok\n"
+        );
         let r = parse(&profile(), data).unwrap();
         assert_eq!(
             r.hardware.memory.available_bytes,
@@ -356,7 +242,10 @@ mod tests {
         }
         let path =
             Temp(std::env::temp_dir().join(format!("strata-ssh-test-{}", std::process::id())));
-        let script = "#!/bin/sh\ncat >/dev/null\nprintf 'os\\tLinux\\narch\\tx86_64\\ncpus\\t1\\ntotal_kib\\t1024\\nend\\tok\\n'\n";
+        let script = concat!(
+            "#!/bin/sh\ncat >/dev/null\n",
+            "printf 'os\\tLinux\\narch\\tx86_64\\ncpus\\t1\\ntotal_kib\\t1024\\nend\\tok\\n'\n"
+        );
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)

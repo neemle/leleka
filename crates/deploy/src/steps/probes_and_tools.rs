@@ -65,12 +65,7 @@ pub async fn run_tool(
     log: &Path,
 ) -> Result<(), String> {
     say(&format!("$ {} {}", program.display(), args.join(" ")));
-    let mut log_file = tokio::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log)
-        .await
-        .map_err(|e| format!("cannot open {}: {e}", log.display()))?;
+    let mut log_file = open_install_log(log).await?;
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -79,22 +74,9 @@ pub async fn run_tool(
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
-    let mut stdout = child.stdout.take().expect("piped");
-    let mut stderr = child.stderr.take().expect("piped");
-    let (mut out_buf, mut err_buf) = (vec![0u8; 8192], vec![0u8; 8192]);
-    let (mut out_open, mut err_open) = (true, true);
-    while out_open || err_open {
-        tokio::select! {
-            read = stdout.read(&mut out_buf), if out_open => match read {
-                Ok(0) | Err(_) => out_open = false,
-                Ok(n) => { forward(&mut log_file, &out_buf[..n]).await; }
-            },
-            read = stderr.read(&mut err_buf), if err_open => match read {
-                Ok(0) | Err(_) => err_open = false,
-                Ok(n) => { forward(&mut log_file, &err_buf[..n]).await; }
-            },
-        }
-    }
+    let stdout = child.stdout.take().expect("piped");
+    let stderr = child.stderr.take().expect("piped");
+    forward_both(stdout, stderr, &mut log_file).await;
     let status = child
         .wait()
         .await
@@ -103,6 +85,37 @@ pub async fn run_tool(
         Ok(())
     } else {
         Err(format!("{label} failed ({status}); see {}", log.display()))
+    }
+}
+
+async fn open_install_log(log: &Path) -> Result<tokio::fs::File, String> {
+    tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .await
+        .map_err(|e| format!("cannot open {}: {e}", log.display()))
+}
+
+/// Copy what the tool prints on both streams to standard error and the log, until both are closed.
+async fn forward_both(
+    mut stdout: tokio::process::ChildStdout,
+    mut stderr: tokio::process::ChildStderr,
+    log_file: &mut tokio::fs::File,
+) {
+    let (mut out_buf, mut err_buf) = (vec![0u8; 8192], vec![0u8; 8192]);
+    let (mut out_open, mut err_open) = (true, true);
+    while out_open || err_open {
+        tokio::select! {
+            read = stdout.read(&mut out_buf), if out_open => match read {
+                Ok(0) | Err(_) => out_open = false,
+                Ok(n) => { forward(log_file, &out_buf[..n]).await; }
+            },
+            read = stderr.read(&mut err_buf), if err_open => match read {
+                Ok(0) | Err(_) => err_open = false,
+                Ok(n) => { forward(log_file, &err_buf[..n]).await; }
+            },
+        }
     }
 }
 
@@ -125,15 +138,13 @@ pub fn make_dirs(ctx: &Context) -> Result<(), String> {
         paths.engine_stamps(),
         paths.mtp_staging(),
     ];
-    for dir in private.iter().chain(
-        [
-            paths.bin_dir(),
-            paths.dirs.assets.clone(),
-            paths.model_dir(),
-            paths.dirs.assets.join("data"),
-        ]
-        .iter(),
-    ) {
+    let shared = [
+        paths.bin_dir(),
+        paths.dirs.assets.clone(),
+        paths.model_dir(),
+        paths.dirs.assets.join("data"),
+    ];
+    for dir in private.iter().chain(shared.iter()) {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
@@ -153,42 +164,62 @@ pub fn install_binaries(ctx: &Context) -> Result<usize, String> {
     let manifest = ctx.manifest.as_ref().and_then(|m| m.as_ref().ok());
     let mut installed = 0;
     for name in BINARIES {
-        let (src, dst) = (src_dir.join(name), dst_dir.join(name));
-        if !src.is_file() {
-            if dst.is_file() {
-                continue;
-            }
-            return Err(format!(
-                "{} is missing (looked in {} and {})",
-                name,
-                src_dir.display(),
-                dst_dir.display()
-            ));
+        if install_binary(name, src_dir, &dst_dir, manifest)? {
+            installed += 1;
         }
-        let digest =
-            sha256_file(&src).map_err(|e| format!("cannot read {}: {e}", src.display()))?;
-        if let Some(expected) = manifest.and_then(|m| m.binaries.get(name))
-            && *expected != digest
-        {
-            return Err(format!(
-                "{} does not match MANIFEST.json (corrupt download?)",
-                src.display()
-            ));
-        }
-        if dst.is_file() && sha256_file(&dst).ok().as_deref() == Some(digest.as_str()) {
-            continue;
-        }
-        let tmp = dst_dir.join(format!(".{name}.new"));
-        std::fs::copy(&src, &tmp).map_err(|e| format!("cannot copy {name}: {e}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
-                .map_err(|e| e.to_string())?;
-        }
-        // rename over a running binary is safe (a new inode); a plain overwrite would fail with ETXTBSY.
-        std::fs::rename(&tmp, &dst).map_err(|e| format!("cannot install {name}: {e}"))?;
-        installed += 1;
     }
     Ok(installed)
+}
+
+/// Copy one binary next to the others when it differs; true when it was installed.
+fn install_binary(
+    name: &str,
+    src_dir: &Path,
+    dst_dir: &Path,
+    manifest: Option<&crate::manifest::Manifest>,
+) -> Result<bool, String> {
+    let (src, dst) = (src_dir.join(name), dst_dir.join(name));
+    if !src.is_file() {
+        if dst.is_file() {
+            return Ok(false);
+        }
+        return Err(missing_binary(name, src_dir, dst_dir));
+    }
+    let digest = sha256_file(&src).map_err(|e| format!("cannot read {}: {e}", src.display()))?;
+    if let Some(expected) = manifest.and_then(|m| m.binaries.get(name))
+        && *expected != digest
+    {
+        return Err(format!(
+            "{} does not match MANIFEST.json (corrupt download?)",
+            src.display()
+        ));
+    }
+    if dst.is_file() && sha256_file(&dst).ok().as_deref() == Some(digest.as_str()) {
+        return Ok(false);
+    }
+    copy_into_place(name, &src, &dst, dst_dir)?;
+    Ok(true)
+}
+
+fn missing_binary(name: &str, src_dir: &Path, dst_dir: &Path) -> String {
+    format!(
+        "{} is missing (looked in {} and {})",
+        name,
+        src_dir.display(),
+        dst_dir.display()
+    )
+}
+
+/// Copy `src` to a temporary name next to `dst`, make it executable and rename it over `dst`.
+fn copy_into_place(name: &str, src: &Path, dst: &Path, dst_dir: &Path) -> Result<(), String> {
+    let tmp = dst_dir.join(format!(".{name}.new"));
+    std::fs::copy(src, &tmp).map_err(|e| format!("cannot copy {name}: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    // rename over a running binary is safe (a new inode); a plain overwrite would fail with ETXTBSY.
+    std::fs::rename(&tmp, dst).map_err(|e| format!("cannot install {name}: {e}"))
 }

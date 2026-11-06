@@ -26,45 +26,11 @@ pub(super) fn legacy_level(raw: &str) -> Level {
 /// supervisor's older form; anything else is free text of `source`.
 pub fn parse_line(raw: &str, source: &str) -> Entry {
     let raw = raw.trim_end_matches(['\r', '\n']);
-    if raw.starts_with('{')
-        && let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(raw)
-    {
-        let take = |object: &mut Map<String, Value>, key: &str| {
-            object
-                .remove(key)
-                .and_then(|v| v.as_str().map(str::to_owned))
-        };
-        let ts_ms = take(&mut object, "ts").and_then(|t| parse_utc_ms(&t));
-        let level = take(&mut object, "lvl")
-            .and_then(|l| Level::parse(&l))
-            .unwrap_or(Level::Info);
-        let comp = take(&mut object, "comp").unwrap_or_else(|| source.to_owned());
-        let ev = take(&mut object, "ev").unwrap_or_else(|| "msg".to_owned());
-        return Entry {
-            ts_ms,
-            level,
-            comp,
-            ev,
-            fields: object,
-            raw: raw.to_owned(),
-            source: source.to_owned(),
-        };
+    if let Some(entry) = parse_structured(raw, source) {
+        return entry;
     }
-    if let Some((stamp, rest)) = raw.split_once(' ')
-        && let Some(ts_ms) = parse_utc_ms(stamp)
-    {
-        let text = rest.strip_prefix("leleka: ").unwrap_or(rest);
-        let mut fields = Map::new();
-        fields.insert("msg".into(), Value::String(text.to_owned()));
-        return Entry {
-            ts_ms: Some(ts_ms),
-            level: legacy_level(text),
-            comp: source.to_owned(),
-            ev: "msg".into(),
-            fields,
-            raw: raw.to_owned(),
-            source: source.to_owned(),
-        };
+    if let Some(entry) = parse_supervisor_line(raw, source) {
+        return entry;
     }
     let mut fields = Map::new();
     fields.insert("msg".into(), Value::String(raw.to_owned()));
@@ -77,6 +43,54 @@ pub fn parse_line(raw: &str, source: &str) -> Entry {
         raw: raw.to_owned(),
         source: source.to_owned(),
     }
+}
+
+/// A JSON object line with `ts`, `lvl`, `comp` and `ev`; everything else in it stays a field.
+fn parse_structured(raw: &str, source: &str) -> Option<Entry> {
+    if !raw.starts_with('{') {
+        return None;
+    }
+    let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(raw) else {
+        return None;
+    };
+    let take = |object: &mut Map<String, Value>, key: &str| {
+        object
+            .remove(key)
+            .and_then(|v| v.as_str().map(str::to_owned))
+    };
+    let ts_ms = take(&mut object, "ts").and_then(|t| parse_utc_ms(&t));
+    let level = take(&mut object, "lvl")
+        .and_then(|l| Level::parse(&l))
+        .unwrap_or(Level::Info);
+    let comp = take(&mut object, "comp").unwrap_or_else(|| source.to_owned());
+    let ev = take(&mut object, "ev").unwrap_or_else(|| "msg".to_owned());
+    Some(Entry {
+        ts_ms,
+        level,
+        comp,
+        ev,
+        fields: object,
+        raw: raw.to_owned(),
+        source: source.to_owned(),
+    })
+}
+
+/// The supervisor's older form: `YYYY-MM-DDTHH:MM:SSZ leleka: text`.
+fn parse_supervisor_line(raw: &str, source: &str) -> Option<Entry> {
+    let (stamp, rest) = raw.split_once(' ')?;
+    let ts_ms = parse_utc_ms(stamp)?;
+    let text = rest.strip_prefix("leleka: ").unwrap_or(rest);
+    let mut fields = Map::new();
+    fields.insert("msg".into(), Value::String(text.to_owned()));
+    Some(Entry {
+        ts_ms: Some(ts_ms),
+        level: legacy_level(text),
+        comp: source.to_owned(),
+        ev: "msg".into(),
+        fields,
+        raw: raw.to_owned(),
+        source: source.to_owned(),
+    })
 }
 
 /// `ts LEVEL comp ev key=value ...` for a person.
@@ -156,13 +170,7 @@ pub fn for_each_line(
 ) -> std::io::Result<()> {
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
-    let mut skip_first = false;
-    if let Some(limit) = limit
-        && len > limit
-    {
-        file.seek(SeekFrom::Start(len - limit))?;
-        skip_first = true;
-    }
+    let mut skip_first = seek_to_tail(&mut file, len, limit)?;
     let mut reader = std::io::BufReader::with_capacity(1 << 16, file);
     let mut buffer = Vec::new();
     loop {
@@ -181,6 +189,17 @@ pub fn for_each_line(
         }
     }
     Ok(())
+}
+
+/// Move to the last `limit` bytes of a longer file; true when that cut into a line (the first one is partial).
+fn seek_to_tail(file: &mut std::fs::File, len: u64, limit: Option<u64>) -> std::io::Result<bool> {
+    if let Some(limit) = limit
+        && len > limit
+    {
+        file.seek(SeekFrom::Start(len - limit))?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 impl Default for Filter {

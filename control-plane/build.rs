@@ -23,94 +23,29 @@ fn main() {
     build.compile("strata_ggml_quants");
 }
 
-fn embed_engine() -> Result<(), Box<dyn std::error::Error>> {
+type BuildResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// The three variables that configure an embedded engine: all unset, or all set.
+const ENGINE_VARS: [&str; 3] = [
+    "STRATA_EMBED_ENGINE_PATH",
+    "STRATA_EMBED_ENGINE_SHA256",
+    "STRATA_EMBED_ENGINE_REVISION",
+];
+
+fn embed_engine() -> BuildResult<()> {
     use std::{env, fs, path::PathBuf};
-    let names = [
-        "STRATA_EMBED_ENGINE_PATH",
-        "STRATA_EMBED_ENGINE_SHA256",
-        "STRATA_EMBED_ENGINE_REVISION",
-    ];
-    for name in names {
+    for name in ENGINE_VARS {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    let values: Vec<_> = names.iter().map(env::var_os).collect();
+    let values: Vec<_> = ENGINE_VARS.iter().map(env::var_os).collect();
     let output = PathBuf::from(env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     let payload_path = output.join("embedded-engine.bin");
-    let (digest, revision) = if values.iter().all(Option::is_none) {
-        fs::write(&payload_path, [])?;
-        (String::new(), String::new())
-    } else {
-        if values.iter().any(Option::is_none) {
-            return Err("set all three STRATA_EMBED_ENGINE_PATH/SHA256/REVISION variables".into());
-        }
-        if env::var("CARGO_CFG_TARGET_OS")? != "linux" {
-            return Err("embedded engines require a Linux target".into());
-        }
-        let path = PathBuf::from(values[0].as_ref().unwrap()).canonicalize()?;
-        let printable = path.to_str().ok_or("engine path must be UTF-8")?;
-        if printable.contains(['\n', '\r']) {
-            return Err("engine path cannot contain newlines".into());
-        }
-        println!("cargo:rerun-if-changed={printable}");
-        let file = fs::File::open(path)?;
-        if !file.metadata()?.is_file() {
-            return Err("embedded engine must be a regular file".into());
-        }
-        if file.metadata()?.len() > embedded_spec::MAX_BYTES {
-            return Err("embedded engine exceeds 1 GiB".into());
-        }
-        let digest = values[1]
-            .as_ref()
-            .unwrap()
-            .to_str()
-            .ok_or("digest must be ASCII")?;
-        let revision = values[2]
-            .as_ref()
-            .unwrap()
-            .to_str()
-            .ok_or("revision must be ASCII")?;
-        embedded_spec::copy_verified(
-            file,
-            fs::File::create(&payload_path)?,
-            &env::var("CARGO_CFG_TARGET_ARCH")?,
-            digest,
-            revision,
-        )?;
-        (digest.to_ascii_lowercase(), revision.to_ascii_lowercase())
-    };
+    let (digest, revision) = write_payload(&values, &payload_path)?;
     let size = fs::metadata(&payload_path)?.len();
     let declaration = if size == 0 {
         "pub const BYTES: &[u8] = &[];\n".to_owned()
     } else {
-        // Keep large verified payloads out of Rust constant evaluation/LLVM IR.
-        // The target assembler copies the bytes into an immutable ELF section.
-        let path = payload_path.to_str().ok_or("payload path must be UTF-8")?;
-        if path.contains(['\n', '\r']) {
-            return Err("payload path cannot contain newlines".into());
-        }
-        let path = path.replace('\\', "\\\\").replace('"', "\\\"");
-        let assembly = output.join("embedded-engine.S");
-        fs::write(
-            &assembly,
-            format!(
-                ".section .rodata.strata_engine,\"a\"\n\
-                 .balign 16\n\
-                 .global strata_embedded_engine_bytes\n\
-                 .hidden strata_embedded_engine_bytes\n\
-                 strata_embedded_engine_bytes:\n\
-                 .incbin \"{path}\"\n\
-                 .size strata_embedded_engine_bytes, .-strata_embedded_engine_bytes\n\
-                 .section .note.GNU-stack,\"\"\n"
-            ),
-        )?;
-        cc::Build::new()
-            .file(assembly)
-            .compile("strata_embedded_payload");
-        format!(
-            "unsafe extern \"C\" {{ static strata_embedded_engine_bytes: [u8; {size}]; }}\n\
-             // SAFETY: build.rs emits exactly {size} verified bytes in read-only storage.\n\
-             pub static BYTES: &[u8] = unsafe {{ &strata_embedded_engine_bytes }};\n"
-        )
+        payload_declaration(&output, &payload_path, size)?
     };
     fs::write(
         output.join("embedded-engine.rs"),
@@ -121,4 +56,111 @@ fn embed_engine() -> Result<(), Box<dyn std::error::Error>> {
         ),
     )?;
     Ok(())
+}
+
+/// Writes the verified engine bytes to `payload_path`; returns the lowercase digest and revision
+/// (both empty when no engine is embedded).
+fn write_payload(
+    values: &[Option<std::ffi::OsString>],
+    payload_path: &std::path::Path,
+) -> BuildResult<(String, String)> {
+    use std::{env, fs};
+    if values.iter().all(Option::is_none) {
+        fs::write(payload_path, [])?;
+        return Ok((String::new(), String::new()));
+    }
+    let file = open_engine(values)?;
+    let digest = values[1]
+        .as_ref()
+        .unwrap()
+        .to_str()
+        .ok_or("digest must be ASCII")?;
+    let revision = values[2]
+        .as_ref()
+        .unwrap()
+        .to_str()
+        .ok_or("revision must be ASCII")?;
+    embedded_spec::copy_verified(
+        file,
+        fs::File::create(payload_path)?,
+        &env::var("CARGO_CFG_TARGET_ARCH")?,
+        digest,
+        revision,
+    )?;
+    Ok((digest.to_ascii_lowercase(), revision.to_ascii_lowercase()))
+}
+
+/// All three variables must be set, and the target must be Linux.
+fn check_engine_config(values: &[Option<std::ffi::OsString>]) -> BuildResult<()> {
+    if values.iter().any(Option::is_none) {
+        return Err("set all three STRATA_EMBED_ENGINE_PATH/SHA256/REVISION variables".into());
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS")? != "linux" {
+        return Err("embedded engines require a Linux target".into());
+    }
+    Ok(())
+}
+
+/// The canonical engine path from `STRATA_EMBED_ENGINE_PATH`; cargo reruns when the file changes.
+fn engine_path(value: &std::ffi::OsString) -> BuildResult<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(value).canonicalize()?;
+    let printable = path.to_str().ok_or("engine path must be UTF-8")?;
+    if printable.contains(['\n', '\r']) {
+        return Err("engine path cannot contain newlines".into());
+    }
+    println!("cargo:rerun-if-changed={printable}");
+    Ok(path)
+}
+
+/// Checks the configuration and opens the engine file named by `STRATA_EMBED_ENGINE_PATH`.
+fn open_engine(values: &[Option<std::ffi::OsString>]) -> BuildResult<std::fs::File> {
+    check_engine_config(values)?;
+    let path = engine_path(values[0].as_ref().unwrap())?;
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err("embedded engine must be a regular file".into());
+    }
+    if file.metadata()?.len() > embedded_spec::MAX_BYTES {
+        return Err("embedded engine exceeds 1 GiB".into());
+    }
+    Ok(file)
+}
+
+/// The assembler source that places the payload file in an immutable ELF section.
+fn engine_assembly(path: &str) -> String {
+    format!(
+        ".section .rodata.strata_engine,\"a\"\n\
+         .balign 16\n\
+         .global strata_embedded_engine_bytes\n\
+         .hidden strata_embedded_engine_bytes\n\
+         strata_embedded_engine_bytes:\n\
+         .incbin \"{path}\"\n\
+         .size strata_embedded_engine_bytes, .-strata_embedded_engine_bytes\n\
+         .section .note.GNU-stack,\"\"\n"
+    )
+}
+
+/// Assembles the payload into the crate and returns the Rust declaration of `BYTES` for it.
+fn payload_declaration(
+    output: &std::path::Path,
+    payload_path: &std::path::Path,
+    size: u64,
+) -> BuildResult<String> {
+    // Keep large verified payloads out of Rust constant evaluation/LLVM IR.
+    // The target assembler copies the bytes into an immutable ELF section.
+    let path = payload_path.to_str().ok_or("payload path must be UTF-8")?;
+    if path.contains(['\n', '\r']) {
+        return Err("payload path cannot contain newlines".into());
+    }
+    let path = path.replace('\\', "\\\\").replace('"', "\\\"");
+    let assembly = output.join("embedded-engine.S");
+    std::fs::write(&assembly, engine_assembly(&path))?;
+    cc::Build::new()
+        .file(assembly)
+        .compile("strata_embedded_payload");
+    Ok(format!(
+        "unsafe extern \"C\" {{ static strata_embedded_engine_bytes: [u8; {size}]; }}\n\
+         // SAFETY: build.rs emits exactly {size} verified bytes in read-only storage.\n\
+         pub static BYTES: &[u8] = unsafe {{ &strata_embedded_engine_bytes }};\n"
+    ))
 }

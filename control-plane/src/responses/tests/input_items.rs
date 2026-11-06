@@ -7,20 +7,31 @@ use axum::body::to_bytes;
 use axum::extract::State;
 use std::fs;
 
-#[test]
-fn input_items_paginate_without_mutating_prompt_history() {
+/// A history with one stored response whose input holds a user message, a call and its output.
+fn paged_history() -> (ResponseHistory, Value) {
     let mut history = ResponseHistory::default();
+    let call = json!({"type":"function_call","id":"client_id","call_id":"call_exact","namespace":"files",
+        "name":"read","arguments":"{\"x\": 1}"});
     let input = json!([
         {"role":"user","content":"exact text"},
-        {"type":"function_call","id":"client_id","call_id":"call_exact","namespace":"files","name":"read","arguments":"{\"x\": 1}"},
+        call,
         {"type":"function_call_output","id":"client_id","call_id":"call_exact","output":"exact result"}
     ]);
-    let response = json!({"id":"resp_page","model":"model","output":[{"type":"message","role":"assistant","content":"new answer"}]});
+    let answer = json!([{"type":"message","role":"assistant","content":"new answer"}]);
+    let response = json!({"id":"resp_page","model":"model","output":answer});
     history
         .insert("resp_page", "model", &input, &response)
         .unwrap();
-    let entry = &history.entries["resp_page"];
-    let original = entry.transcript.clone();
+    (history, response)
+}
+
+/// The listing of `entry` for the query string `query`.
+fn page(entry: &StoredResponse, query: &str) -> Value {
+    let query = InputItemsQuery::parse(Some(query)).unwrap();
+    entry.input_page("resp_page", &query).unwrap()
+}
+
+fn assert_default_listing(entry: &StoredResponse) {
     let desc = entry
         .input_page("resp_page", &InputItemsQuery::default())
         .unwrap();
@@ -30,46 +41,41 @@ fn input_items_paginate_without_mutating_prompt_history() {
     assert_eq!(desc["data"][1]["namespace"], "files");
     assert_eq!(desc["data"][1]["call_id"], "call_exact");
     assert_ne!(desc["data"][0]["id"], desc["data"][1]["id"]);
-    let first = entry
-        .input_page(
-            "resp_page",
-            &InputItemsQuery::parse(Some("order=asc&limit=1")).unwrap(),
-        )
-        .unwrap();
+}
+
+fn assert_cursor_paging(entry: &StoredResponse) {
+    let first = page(entry, "order=asc&limit=1");
     assert_eq!(first["data"][0]["content"][0]["text"], "exact text");
     assert_eq!(first["has_more"], true);
     let after = first["last_id"].as_str().unwrap();
-    let page = entry
-        .input_page(
-            "resp_page",
-            &InputItemsQuery::parse(Some(&format!("order=asc&after={after}"))).unwrap(),
-        )
-        .unwrap();
-    assert_eq!(page["data"].as_array().unwrap().len(), 2);
-    assert_eq!(page["has_more"], false);
-    let empty = entry
-        .input_page(
-            "resp_page",
-            &InputItemsQuery::parse(Some(&format!("after={after}"))).unwrap(),
-        )
-        .unwrap();
+    let rest = page(entry, &format!("order=asc&after={after}"));
+    assert_eq!(rest["data"].as_array().unwrap().len(), 2);
+    assert_eq!(rest["has_more"], false);
+    let empty = page(entry, &format!("after={after}"));
     assert_eq!(empty["data"], json!([]));
     assert!(empty["first_id"].is_null() && empty["last_id"].is_null());
     assert_eq!(empty["has_more"], false);
+}
+
+fn assert_foreign_cursors_are_refused(entry: &StoredResponse) {
     for cursor in [
         "input_resp_other_0",
         "input_resp_page_3",
         "input_resp_page_00",
     ] {
-        assert!(
-            entry
-                .input_page(
-                    "resp_page",
-                    &InputItemsQuery::parse(Some(&format!("after={cursor}"))).unwrap()
-                )
-                .is_err()
-        );
+        let query = InputItemsQuery::parse(Some(&format!("after={cursor}"))).unwrap();
+        assert!(entry.input_page("resp_page", &query).is_err());
     }
+}
+
+#[test]
+fn input_items_paginate_without_mutating_prompt_history() {
+    let (history, response) = paged_history();
+    let entry = &history.entries["resp_page"];
+    let original = entry.transcript.clone();
+    assert_default_listing(entry);
+    assert_cursor_paging(entry);
+    assert_foreign_cursors_are_refused(entry);
     assert_eq!(entry.transcript, original);
     assert_eq!(entry.response, response);
 }

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn endpoint_index, fn session_tag, fn classify_error, fn class_of_status, impl ReqCtx, impl Drop_for_ReqCtx ....
+//! Moved out of the parent module by STRA-338: fn endpoint_index, fn session_tag, fn classify_error,
+//! fn class_of_status, impl ReqCtx, impl Drop_for_ReqCtx ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -25,30 +26,45 @@ pub fn session_tag(headers: &HeaderMap) -> Option<String> {
     Some(format!("s-{}", hex::encode(&digest[..5])))
 }
 
-/// A short error class and whether the message is our own wording (safe to log) rather than something that might echo input.
+/// The classes of our own error wording, in match order: (class, message prefixes, message fragments).
+const ERROR_RULES: [(&str, &[&str], &[&str]); 7] = [
+    ("stall", &["engine made no progress"], &[]),
+    ("deadline", &[], &["exceeded configured execution deadline"]),
+    ("memory_pressure", &[], &["memory_pressure"]),
+    ("engine_refused", &["engine refused the generation"], &[]),
+    (
+        "stream_ended",
+        &["engine stream ended"],
+        &["without a terminal event"],
+    ),
+    (
+        "cancel_timeout",
+        &["engine did not terminate the generation"],
+        &[],
+    ),
+    (
+        "engine_lost",
+        &[],
+        &[
+            "worker is restarting",
+            "not attached to the engine",
+            "runtime restarted",
+            "stopped before completing",
+        ],
+    ),
+];
+
+/// A short error class and whether the message is our own wording (safe to log) rather than something that might
+/// echo input.
 pub fn classify_error(message: &str) -> (&'static str, bool) {
-    let m = message;
-    if m.starts_with("engine made no progress") {
-        ("stall", true)
-    } else if m.contains("exceeded configured execution deadline") {
-        ("deadline", true)
-    } else if m.contains("memory_pressure") {
-        ("memory_pressure", true)
-    } else if m.starts_with("engine refused the generation") {
-        ("engine_refused", true)
-    } else if m.starts_with("engine stream ended") || m.contains("without a terminal event") {
-        ("stream_ended", true)
-    } else if m.starts_with("engine did not terminate the generation") {
-        ("cancel_timeout", true)
-    } else if m.contains("worker is restarting")
-        || m.contains("not attached to the engine")
-        || m.contains("runtime restarted")
-        || m.contains("stopped before completing")
-    {
-        ("engine_lost", true)
-    } else {
-        ("other", false)
+    for (class, prefixes, fragments) in ERROR_RULES {
+        if prefixes.iter().any(|p| message.starts_with(p))
+            || fragments.iter().any(|f| message.contains(f))
+        {
+            return (class, true);
+        }
     }
+    ("other", false)
 }
 
 /// The class of a rejection by HTTP status (a request that never reached the engine).

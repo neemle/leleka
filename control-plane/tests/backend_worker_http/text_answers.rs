@@ -8,6 +8,35 @@ use serde_json::{Value, json};
 const COMMENTARY_PROMPT: &str =
     include_str!("../../../benchmarks/fixtures/responses/commentary-tool-prompt.json");
 
+/// The text of the `response.output_text.delta` events, in order.
+fn delta_text(events: &[Value]) -> String {
+    events
+        .iter()
+        .filter(|e| e["type"] == "response.output_text.delta")
+        .map(|e| e["delta"].as_str().unwrap())
+        .collect()
+}
+
+/// Usage is the engine's report, not a count of re-tokenized pieces.
+fn assert_usage_is_the_engines(response: &Value) {
+    assert_eq!(response["usage"]["input_tokens"], 11);
+    assert_eq!(response["usage"]["output_tokens"], 5);
+    assert_eq!(
+        response["usage"]["input_tokens_details"]["cached_tokens"],
+        4
+    );
+}
+
+/// The engine never sees the HTTP layer's response ID; its own request identity is a UUID.
+fn assert_request_identity_is_a_uuid(request_id: &str) {
+    assert_eq!(request_id.len(), 36);
+    assert!(
+        request_id
+            .chars()
+            .all(|c| c == '-' || c.is_ascii_hexdigit())
+    );
+}
+
 #[tokio::test]
 async fn non_streaming_text_carries_the_rendered_prompt_and_engine_usage() {
     let stack = Stack::start("bw-nonstream").await;
@@ -24,13 +53,7 @@ async fn non_streaming_text_carries_the_rendered_prompt_and_engine_usage() {
     let response: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(response["status"], "completed");
     assert_eq!(text_of(&response), "hello жук");
-    // Usage is the engine's report, not a count of re-tokenized pieces.
-    assert_eq!(response["usage"]["input_tokens"], 11);
-    assert_eq!(response["usage"]["output_tokens"], 5);
-    assert_eq!(
-        response["usage"]["input_tokens_details"]["cached_tokens"],
-        4
-    );
+    assert_usage_is_the_engines(&response);
 
     let requests = stack.engine.requests();
     assert_eq!(requests.len(), 1);
@@ -42,13 +65,7 @@ async fn non_streaming_text_carries_the_rendered_prompt_and_engine_usage() {
     assert_eq!(sent.max_output_tokens, 64);
     assert_eq!(sent.temperature_milli, 500);
     assert_eq!(sent.sampling.seed, Some(7));
-    // The engine never sees the HTTP layer's response ID; its own request identity is a UUID.
-    assert_eq!(sent.request_id.len(), 36);
-    assert!(
-        sent.request_id
-            .chars()
-            .all(|c| c == '-' || c.is_ascii_hexdigit())
-    );
+    assert_request_identity_is_a_uuid(&sent.request_id);
     stack.finish().await;
 }
 
@@ -84,11 +101,7 @@ async fn streaming_text_is_ordered_with_one_terminal_and_the_same_bytes() {
     let events = sse_events(&text);
     assert_stream_invariants(&events);
     assert_eq!(events.last().unwrap()["type"], "response.completed");
-    let deltas: String = events
-        .iter()
-        .filter(|e| e["type"] == "response.output_text.delta")
-        .map(|e| e["delta"].as_str().unwrap())
-        .collect();
+    let deltas = delta_text(&events);
     assert_eq!(deltas, "hello жук");
     assert_eq!(
         events.last().unwrap()["response"]["usage"]["output_tokens"],
@@ -97,9 +110,7 @@ async fn streaming_text_is_ordered_with_one_terminal_and_the_same_bytes() {
     stack.finish().await;
 }
 
-#[tokio::test]
-async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
-    let stack = Stack::start("bw-length").await;
+async fn assert_length_finish_is_incomplete(stack: &Stack) {
     stack.engine.push(Script::finishing(
         &["cut"],
         FinishReason::Length,
@@ -115,7 +126,9 @@ async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
         response["incomplete_details"]["reason"],
         "max_output_tokens"
     );
+}
 
+async fn assert_length_stream_is_incomplete(stack: &Stack) {
     stack.engine.push(Script::finishing(
         &["cut"],
         FinishReason::Length,
@@ -130,6 +143,14 @@ async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
     let events = sse_events(&text);
     assert_stream_invariants(&events);
     assert_eq!(events.last().unwrap()["type"], "response.incomplete");
+}
+
+#[tokio::test]
+async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
+    let stack = Stack::start("bw-length").await;
+    assert_length_finish_is_incomplete(&stack).await;
+
+    assert_length_stream_is_incomplete(&stack).await;
 
     // `tool_calls` from an engine carries no native calls here: tool calls come from the text.
     stack.engine.push(Script::finishing(
@@ -146,6 +167,37 @@ async fn length_finish_is_incomplete_and_tool_calls_reason_is_a_stop() {
     stack.finish().await;
 }
 
+/// One stop-literal case: the text ends before the literal, the engine is cancelled, the slot is free again.
+async fn assert_stop_literal_is_hidden(name: &str, pieces: Vec<&str>) {
+    let stack = Stack::start(&format!("bw-stop-{name}")).await;
+    stack.engine.push(Script::hanging_after(&pieces));
+    let (status, text) = stack
+        .post("/v1/responses", &body(json!({"stream": true})))
+        .await;
+    assert_eq!(status, 200, "{text}");
+    let events = sse_events(&text);
+    assert_stream_invariants(&events);
+    assert_eq!(
+        events.last().unwrap()["type"],
+        "response.completed",
+        "{name}"
+    );
+    assert_eq!(delta_text(&events), "ok", "{name}");
+    assert!(!text.contains("junk") && !text.contains("<|"), "{name}");
+    assert_eq!(
+        stack.engine.cancels().len(),
+        1,
+        "{name}: the engine was cancelled"
+    );
+    // The slot is free again.
+    stack
+        .engine
+        .push(Script::stop_with(&["next"], usage(1, 1, 0)));
+    let (status, _) = stack.post("/v1/responses", &body(json!({}))).await;
+    assert_eq!(status, 200, "{name}");
+    stack.finish().await;
+}
+
 #[tokio::test]
 async fn a_stop_literal_ends_the_text_cancels_the_engine_and_never_reaches_the_client() {
     for (name, pieces) in [
@@ -153,38 +205,7 @@ async fn a_stop_literal_ends_the_text_cancels_the_engine_and_never_reaches_the_c
         ("split", vec!["ok<|im", "_end", "|>junk"]),
         ("endoftext", vec!["ok", "<|endoftext|>", "junk"]),
     ] {
-        let stack = Stack::start(&format!("bw-stop-{name}")).await;
-        stack.engine.push(Script::hanging_after(&pieces));
-        let (status, text) = stack
-            .post("/v1/responses", &body(json!({"stream": true})))
-            .await;
-        assert_eq!(status, 200, "{text}");
-        let events = sse_events(&text);
-        assert_stream_invariants(&events);
-        assert_eq!(
-            events.last().unwrap()["type"],
-            "response.completed",
-            "{name}"
-        );
-        let deltas: String = events
-            .iter()
-            .filter(|e| e["type"] == "response.output_text.delta")
-            .map(|e| e["delta"].as_str().unwrap())
-            .collect();
-        assert_eq!(deltas, "ok", "{name}");
-        assert!(!text.contains("junk") && !text.contains("<|"), "{name}");
-        assert_eq!(
-            stack.engine.cancels().len(),
-            1,
-            "{name}: the engine was cancelled"
-        );
-        // The slot is free again.
-        stack
-            .engine
-            .push(Script::stop_with(&["next"], usage(1, 1, 0)));
-        let (status, _) = stack.post("/v1/responses", &body(json!({}))).await;
-        assert_eq!(status, 200, "{name}");
-        stack.finish().await;
+        assert_stop_literal_is_hidden(name, pieces).await;
     }
 }
 

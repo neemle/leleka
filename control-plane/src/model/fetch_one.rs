@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn fetch_one, fn preflight_space, fn require_space, fn available_bytes, fn available_bytes, fn verify_one ....
+//! Moved out of the parent module by STRA-338: fn fetch_one, fn preflight_space, fn require_space,
+//! fn available_bytes, fn available_bytes, fn verify_one ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -10,33 +11,79 @@ pub(super) async fn fetch_one(
     hub_token: Option<&str>,
 ) -> Result<()> {
     let destination = output.join(&file.name);
-    reject_symlink(&destination).await?;
-    match fs::metadata(&destination).await {
-        Ok(_) => {
-            verify_one(file, &destination).await?;
-            crate::elog!("already verified {}", destination.display());
-            return Ok(());
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+    if verified_in_place(file, &destination).await? {
+        return Ok(());
     }
     let partial = part_path(&destination);
-    reject_symlink(&partial).await?;
-    let mut offset = match fs::metadata(&partial).await {
-        Ok(metadata) => metadata.len(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
-        Err(error) => return Err(error.into()),
-    };
+    let offset = partial_size(&partial).await?;
+    if publish_complete_partial(file, &partial, &destination, offset).await? {
+        return Ok(());
+    }
+    let (mut response, offset) = open_body(client, file, offset, hub_token, &destination).await?;
+    let hasher = resume_hasher(&partial, offset).await?;
+    let (received, hasher) = write_body(&mut response, file, &partial, offset, hasher).await?;
+    finish_download(file, &partial, &destination, received, hasher).await
+}
+
+/// A partial file that already has the full length is verified and published; true when that happened.
+async fn publish_complete_partial(
+    file: &ModelFile,
+    partial: &Path,
+    destination: &Path,
+    offset: u64,
+) -> Result<bool> {
     if offset > file.size {
         return Err(format!("partial file is larger than manifest size: {}", file.name).into());
     }
-    if offset == file.size {
-        verify_one(file, &partial).await?;
-        fs::rename(&partial, &destination).await?;
-        return Ok(());
+    if offset != file.size {
+        return Ok(false);
     }
+    verify_one(file, partial).await?;
+    fs::rename(partial, destination).await?;
+    Ok(true)
+}
+
+/// Requests the rest of the file from `offset`, checks the answer and the free space; returns the response and the
+/// offset the body starts at (0 when the server sent the whole file).
+async fn open_body(
+    client: &Client,
+    file: &ModelFile,
+    mut offset: u64,
+    hub_token: Option<&str>,
+    destination: &Path,
+) -> Result<(reqwest::Response, u64)> {
     let request = model_request(client, file, offset, hub_token)?;
-    let mut response = request.send().await?.error_for_status()?;
+    let response = request.send().await?.error_for_status()?;
+    check_resume_status(&response, file, &mut offset)?;
+    require_space(
+        destination
+            .parent()
+            .ok_or("model destination has no parent")?,
+        file.size - offset,
+    )?;
+    Ok((response, offset))
+}
+
+/// True when `destination` already holds the complete, verified file.
+async fn verified_in_place(file: &ModelFile, destination: &Path) -> Result<bool> {
+    reject_symlink(destination).await?;
+    match fs::metadata(destination).await {
+        Ok(_) => {
+            verify_one(file, destination).await?;
+            crate::elog!("already verified {}", destination.display());
+            Ok(true)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Checks the status and `Content-Range` of the response; a full `200` restarts the download at offset 0.
+fn check_resume_status(
+    response: &reqwest::Response,
+    file: &ModelFile,
+    offset: &mut u64,
+) -> Result<()> {
     match response.status() {
         StatusCode::PARTIAL_CONTENT => {
             let expected = format!("bytes {offset}-{}/{}", file.size - 1, file.size);
@@ -50,30 +97,44 @@ pub(super) async fn fetch_one(
                 );
             }
         }
-        StatusCode::OK => offset = 0,
+        StatusCode::OK => *offset = 0,
         status => return Err(format!("unexpected HTTP {status} for {}", file.name).into()),
     }
-    require_space(
-        destination
-            .parent()
-            .ok_or("model destination has no parent")?,
-        file.size - offset,
-    )?;
-    let mut hasher = Sha256::new();
-    if offset > 0 {
-        let (size, prefix_hash) = hash_file(&partial).await?;
-        if size != offset {
-            return Err("partial file changed during resume".into());
-        }
-        hasher = prefix_hash;
+    Ok(())
+}
+
+/// The hasher primed with the bytes already in the partial file.
+async fn resume_hasher(partial: &Path, offset: u64) -> Result<Sha256> {
+    if offset == 0 {
+        return Ok(Sha256::new());
     }
-    let mut writer = OpenOptions::new()
+    let (size, prefix_hash) = hash_file(partial).await?;
+    if size != offset {
+        return Err("partial file changed during resume".into());
+    }
+    Ok(prefix_hash)
+}
+
+/// The partial file, appended to when resuming and truncated when starting over.
+async fn open_partial(partial: &Path, offset: u64) -> io::Result<File> {
+    OpenOptions::new()
         .create(true)
         .write(true)
         .append(offset > 0)
         .truncate(offset == 0)
-        .open(&partial)
-        .await?;
+        .open(partial)
+        .await
+}
+
+/// Streams the response body into the partial file; returns the total received bytes and the running hash.
+async fn write_body(
+    response: &mut reqwest::Response,
+    file: &ModelFile,
+    partial: &Path,
+    offset: u64,
+    mut hasher: Sha256,
+) -> Result<(u64, Sha256)> {
+    let mut writer = open_partial(partial, offset).await?;
     let mut received = offset;
     let mut progress_at = tokio::time::Instant::now();
     crate::elog!("fetching {}: {received}/{} bytes", file.name, file.size);
@@ -86,19 +147,35 @@ pub(super) async fn fetch_one(
         }
         writer.write_all(&chunk).await?;
         hasher.update(&chunk);
-        if progress_at.elapsed() >= Duration::from_secs(10) {
-            crate::elog!(
-                "fetching {}: {received}/{} bytes ({:.1}%)",
-                file.name,
-                file.size,
-                received as f64 * 100.0 / file.size as f64
-            );
-            progress_at = tokio::time::Instant::now();
-        }
+        log_progress(file, received, &mut progress_at);
     }
     writer.flush().await?;
     writer.sync_all().await?;
     drop(writer);
+    Ok((received, hasher))
+}
+
+/// Logs the progress line at most every ten seconds.
+fn log_progress(file: &ModelFile, received: u64, progress_at: &mut tokio::time::Instant) {
+    if progress_at.elapsed() >= Duration::from_secs(10) {
+        crate::elog!(
+            "fetching {}: {received}/{} bytes ({:.1}%)",
+            file.name,
+            file.size,
+            received as f64 * 100.0 / file.size as f64
+        );
+        *progress_at = tokio::time::Instant::now();
+    }
+}
+
+/// Checks the length and digest of the finished partial file and publishes it.
+async fn finish_download(
+    file: &ModelFile,
+    partial: &Path,
+    destination: &Path,
+    received: u64,
+    hasher: Sha256,
+) -> Result<()> {
     if received != file.size {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
@@ -111,10 +188,10 @@ pub(super) async fn fetch_one(
     }
     let digest = hex::encode(hasher.finalize());
     if !digest.eq_ignore_ascii_case(&file.sha256) {
-        fs::remove_file(&partial).await?;
+        fs::remove_file(partial).await?;
         return Err(format!("SHA-256 mismatch for {}", file.name).into());
     }
-    fs::rename(&partial, &destination).await?;
+    fs::rename(partial, destination).await?;
     crate::elog!("downloaded {}", destination.display());
     Ok(())
 }

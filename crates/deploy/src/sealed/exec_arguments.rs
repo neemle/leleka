@@ -26,43 +26,59 @@ pub fn archive_serve_extents(
         .map_err(|e| format!("cannot derive the sparse extents of {}: {e}", kar.display()))
 }
 
+const SEAL_EXEC_USAGE: &str = concat!(
+    "usage: leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] ",
+    "-- COMMAND ARG... ({FD} marks the sealed descriptor)"
+);
+
 /// `--file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...`
 pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {
-    let usage = "usage: leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG... ({FD} marks the sealed descriptor)";
+    let usage = SEAL_EXEC_USAGE;
     let (mut file, mut expect_bytes, mut sparse_ple) = (None, None, false);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--" => break,
-            "--file" => {
-                i += 1;
-                file = Some(std::path::PathBuf::from(
-                    args.get(i).filter(|v| !v.is_empty()).ok_or(usage)?,
-                ));
-            }
-            "--expect-bytes" => {
-                i += 1;
-                expect_bytes = Some(
-                    args.get(i)
-                        .and_then(|v| v.parse::<u64>().ok())
-                        .ok_or(usage)?,
-                );
-            }
+            "--file" => file = Some(path_value(args, &mut i)?),
+            "--expect-bytes" => expect_bytes = Some(bytes_value(args, &mut i)?),
             "--sparse-ple" => sparse_ple = true,
             _ => return Err(usage.into()),
         }
         i += 1;
     }
-    let command: Vec<String> = args.get(i + 1..).unwrap_or_default().to_vec();
-    if args.get(i).map(String::as_str) != Some("--") || command.is_empty() {
-        return Err(usage.into());
-    }
+    let command = seal_command(args, i)?;
     Ok(SealExecPlan {
         file: file.ok_or(usage)?,
         expect_bytes,
         sparse_ple,
         command,
     })
+}
+
+/// The value of `--file`: the next argument, which must not be empty.
+fn path_value(args: &[String], i: &mut usize) -> Result<std::path::PathBuf, String> {
+    *i += 1;
+    args.get(*i)
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| SEAL_EXEC_USAGE.to_owned())
+}
+
+/// The value of `--expect-bytes`: the next argument, a number of bytes.
+fn bytes_value(args: &[String], i: &mut usize) -> Result<u64, String> {
+    *i += 1;
+    args.get(*i)
+        .and_then(|v| v.parse::<u64>().ok())
+        .ok_or_else(|| SEAL_EXEC_USAGE.to_owned())
+}
+
+/// The command after the `--` at `args[i]`, which must be there and not empty.
+fn seal_command(args: &[String], i: usize) -> Result<Vec<String>, String> {
+    let command: Vec<String> = args.get(i + 1..).unwrap_or_default().to_vec();
+    if args.get(i).map(String::as_str) != Some("--") || command.is_empty() {
+        return Err(SEAL_EXEC_USAGE.into());
+    }
+    Ok(command)
 }
 
 /// Replace every `{FD}` in `args`.

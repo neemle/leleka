@@ -82,11 +82,23 @@ impl Core {
             unsafe { (self.ov.fns.read_model_mem)(self.raw, xml.as_ptr().cast(), xml.len(), wt.raw, &mut model) },
             "ov_core_read_model_from_memory_buffer",
         )?;
+        let compiled = self.compile_model(model, device);
+        // SAFETY: the model was created above and is not needed once compiled (or if compiling failed).
+        unsafe { (self.ov.fns.model_free)(model) };
+        Ok(Compiled {
+            ov: self.ov.clone(),
+            raw: compiled?,
+        })
+    }
+
+    /// Compile the read model `model` for `device`, with the cache directory when one is set.
+    fn compile_model(&self, model: *mut c_void, device: &str) -> Result<*mut c_void, Error> {
         let d = cstring(device)?;
         let mut compiled = std::ptr::null_mut();
         let key = cstring("CACHE_DIR")?;
         // SAFETY: valid core, model and device name; the variadic tail is empty or one (key, value) pair of
-        // NUL-terminated strings that live through the call, announced by the count of 2 (the C API counts the arguments, not the pairs).
+        // NUL-terminated strings that live through the call, announced by the count of 2 (the C API counts the
+        // arguments, not the pairs).
         let status = unsafe {
             match &self.cache_dir {
                 Some(dir) => (self.ov.fns.compile)(
@@ -101,13 +113,8 @@ impl Core {
                 None => (self.ov.fns.compile)(self.raw, model, d.as_ptr(), 0usize, &mut compiled),
             }
         };
-        // SAFETY: the model was created above and is not needed once compiled (or if compiling failed).
-        unsafe { (self.ov.fns.model_free)(model) };
         self.ov.check(status, "ov_core_compile_model")?;
-        Ok(Compiled {
-            ov: self.ov.clone(),
-            raw: compiled,
-        })
+        Ok(compiled)
     }
 }
 

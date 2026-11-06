@@ -48,7 +48,10 @@ pub enum RemoteError {
     /// Every ranked expert is already resident on the primary or claimed.
     NoUnclaimedExperts,
     /// The slots (plus the 512 MiB reserve) exceed the helper's free memory.
-    SlotsLeaveLessThanReserve { needed: u64, free: u64 },
+    SlotsLeaveLessThanReserve {
+        needed: u64,
+        free: u64,
+    },
     /// `begin` was handed an invalid layer, routing width or window size.
     InvalidDispatch,
 }
@@ -57,11 +60,15 @@ impl RemoteError {
     /// The Original's message for `device`.
     pub fn message(&self, device: i32) -> String {
         match self {
-            Self::BadArguments => format!("CUDA{device} experts: need the device, ranked experts and positive slot count"),
+            Self::BadArguments => {
+                format!("CUDA{device} experts: need the device, ranked experts and positive slot count")
+            }
             Self::DeviceNotVisible => format!("CUDA{device} experts: CUDA device is not visible"),
             Self::NoUnclaimedExperts => format!("CUDA{device} experts: no unclaimed experts remain"),
             Self::SlotsLeaveLessThanReserve { .. } => {
-                format!("CUDA{device} experts: slots leave less than 512 MiB free; reduce --expert-cache-device{device}")
+                format!(
+                    "CUDA{device} experts: slots leave less than 512 MiB free; reduce --expert-cache-device{device}"
+                )
             }
             Self::InvalidDispatch => format!("CUDA{device} experts: invalid layer, routing width or window size"),
         }
@@ -136,39 +143,47 @@ pub fn plan_open(
     claimed: &mut [u8],
     sizes: &ExpertSizes,
 ) -> Result<RemotePlan, RemoteError> {
-    if device < 1 || device >= device_count || slots <= 0 || ranked.is_empty() || layers <= 0 || experts <= 0 || claimed.len() != layers as usize * experts as usize {
+    if !valid_open_arguments((device, device_count), (slots, layers, experts), ranked.len(), claimed.len()) {
         return Err(RemoteError::BadArguments);
     }
-    let mut selected: Vec<(i32, i32)> = Vec::with_capacity(slots as usize);
-    let mut picked = vec![0u8; claimed.len()];
-    for &(layer, expert) in ranked {
-        if layer < 0 || i64::from(layer) >= layers || expert < 0 || i64::from(expert) >= experts {
-            continue;
-        }
-        let index = layer as usize * experts as usize + expert as usize;
-        if !primary_has(layer, expert) && claimed[index] == 0 && picked[index] == 0 {
-            selected.push((layer, expert));
-            picked[index] = 1;
-            if selected.len() as i32 >= slots {
-                break;
-            }
-        }
-    }
+    let selected = pick_unclaimed(ranked, (slots, layers, experts), primary_has, claimed);
     if selected.is_empty() {
         return Err(RemoteError::NoUnclaimedExperts);
     }
-    let slot_sizes: Vec<u64> = if sizes.native { selected.iter().map(|&(l, _)| sizes.blob(l as usize)).collect() } else { Vec::new() };
-    let needed: u64 = selected.iter().map(|&(l, _)| sizes.slot_cost(l as usize)).sum();
-    // Leave room for the CUDA context, staging and later driver allocations, especially under WDDM.
-    if needed + RESERVE_BYTES > free_bytes {
-        return Err(RemoteError::SlotsLeaveLessThanReserve { needed, free: free_bytes });
-    }
+    let (slot_sizes, needed) = slot_budget(&selected, sizes, free_bytes)?;
     let mut layers_present = vec![0u8; layers as usize];
     for &(l, e) in &selected {
         layers_present[l as usize] = 1;
         claimed[l as usize * experts as usize + e as usize] = 1;
     }
     Ok(RemotePlan { device, n_expert: experts, selected, slot_sizes, layers_present, needed_bytes: needed })
+}
+
+/// Whether the arguments of `plan_open` describe a helper device and a claim table of the right size.
+fn valid_open_arguments(
+    (device, device_count): (i32, i32),
+    (slots, layers, experts): (i32, i64, i64),
+    ranked: usize,
+    claimed: usize,
+) -> bool {
+    let sane_device = device >= 1 && device < device_count;
+    if !sane_device || slots <= 0 || ranked == 0 || layers <= 0 || experts <= 0 {
+        return false;
+    }
+    claimed == layers as usize * experts as usize
+}
+
+/// The blob size of every selected expert's slot (native packs only) and the bytes the slots need, which must
+/// leave the reserve free.
+fn slot_budget(selected: &[(i32, i32)], sizes: &ExpertSizes, free_bytes: u64) -> Result<(Vec<u64>, u64), RemoteError> {
+    let slot_sizes: Vec<u64> =
+        if sizes.native { selected.iter().map(|&(l, _)| sizes.blob(l as usize)).collect() } else { Vec::new() };
+    let needed: u64 = selected.iter().map(|&(l, _)| sizes.slot_cost(l as usize)).sum();
+    // Leave room for the CUDA context, staging and later driver allocations, especially under WDDM.
+    if needed + RESERVE_BYTES > free_bytes {
+        return Err(RemoteError::SlotsLeaveLessThanReserve { needed, free: free_bytes });
+    }
+    Ok((slot_sizes, needed))
 }
 
 fn align16(n: u64) -> u64 {
@@ -198,7 +213,8 @@ pub fn native_expert_scratch_bytes(cap: u64, n_ff: u64) -> u64 {
 /// metadata), excluding the expert slots.
 pub fn device_buffer_bytes() -> u64 {
     let cap = CAP as u64;
-    let scratch = moe_hit_grouped_scratch_bytes(cap, H as u64, FF as u64).max(native_expert_scratch_bytes(cap, FF as u64));
+    let scratch =
+        moe_hit_grouped_scratch_bytes(cap, H as u64, FF as u64).max(native_expert_scratch_bytes(cap, FF as u64));
     cap * H as u64 * 4          // d_x_
         + cap * H as u64 * 4    // d_out_
         + cap * (H as u64 / 32) * Q8_1_BLOCK_BYTES // d_q8_
@@ -248,10 +264,36 @@ impl Dispatch {
     }
 }
 
+/// The number of routed entries (`n_tok * k`) of a legal dispatch for `layer`.
+fn dispatch_entries(plan: &RemotePlan, layer: i64, (n_tok, k): (i64, i64)) -> Result<usize, RemoteError> {
+    let n = n_tok * k;
+    if n <= 0 || n > CAP as i64 || n_tok > MAXT as i64 || k != ROUTES as i64 || layer < 0 {
+        return Err(RemoteError::InvalidDispatch);
+    }
+    if layer as usize >= plan.layers_present.len() {
+        return Err(RemoteError::InvalidDispatch);
+    }
+    Ok(n as usize)
+}
+
+impl Dispatch {
+    /// A dispatch of `n` entries, none owned.
+    fn empty(n: usize) -> Self {
+        Self {
+            owned: vec![0; n],
+            groups: Vec::new(),
+            start: Vec::new(),
+            dst: Vec::new(),
+            tok: Vec::new(),
+            original_row: Vec::new(),
+            computed: 0,
+        }
+    }
+}
+
 /// `RemoteExperts::begin` minus staging and launches. `ids` is `[n_tok][k]`, `kind` the primary verifier's
 /// classification (-1 = CPU candidate, null on the one-token path), `primary_res` the primary's
 /// `layer x expert -> slot` table.
-#[allow(clippy::needless_range_loop)] // the loop indices are begin()'s entry numbers
 pub fn dispatch(
     plan: &RemotePlan,
     layer: i64,
@@ -261,60 +303,16 @@ pub fn dispatch(
     kind: Option<&[i32]>,
     primary_res: Option<&[i32]>,
 ) -> Result<Dispatch, RemoteError> {
-    let n = n_tok * k;
-    if n <= 0 || n > CAP as i64 || n_tok > MAXT as i64 || k != ROUTES as i64 || layer < 0 || layer as usize >= plan.layers_present.len() {
-        return Err(RemoteError::InvalidDispatch);
-    }
-    let n = n as usize;
-    let mut d = Dispatch { owned: vec![0; n], groups: Vec::new(), start: Vec::new(), dst: Vec::new(), tok: Vec::new(), original_row: Vec::new(), computed: 0 };
+    let n = dispatch_entries(plan, layer, (n_tok, k))?;
+    let mut d = Dispatch::empty(n);
     if plan.layers_present[layer as usize] == 0 {
         return Ok(d);
     }
-    let mut group_of = vec![-1i32; n];
-    for i in 0..n {
-        let e = ids[i];
-        let skip = kind.is_some_and(|kd| kd[i] != -1)
-            || e < 0
-            || i64::from(e) >= plan.n_expert
-            || primary_res.is_some_and(|pr| pr[layer as usize * plan.n_expert as usize + e as usize] >= 0);
-        if skip {
-            continue;
-        }
-        let slot = plan.slot_of(layer, i64::from(e));
-        if slot < 0 {
-            continue;
-        }
-        d.owned[i] = 1;
-        let mut group = -1i32;
-        for (g, grp) in d.groups.iter().enumerate() {
-            if grp.expert == e {
-                group = g as i32;
-                break;
-            }
-        }
-        if group < 0 {
-            group = d.groups.len() as i32;
-            d.groups.push(Group { expert: e, slot });
-        }
-        group_of[i] = group;
-        d.computed += 1;
-    }
+    let group_of = assign_groups(&mut d, plan, layer, ids, (kind, primary_res));
     if d.groups.is_empty() {
         return Ok(d);
     }
-    for g in 0..d.groups.len() {
-        d.start.push(d.dst.len() as i32);
-        for i in 0..n {
-            if group_of[i] == g as i32 {
-                // The grouped kernels read the activation from `tok`, so their output row can instead be
-                // packed densely for the link back.
-                d.original_row.push(i as i32);
-                d.dst.push(d.dst.len() as i32);
-                d.tok.push((i as i64 / k) as i32);
-            }
-        }
-    }
-    d.start.push(d.dst.len() as i32);
+    pack_groups(&mut d, &group_of, k);
     Ok(d)
 }
 
@@ -370,6 +368,9 @@ impl Totals {
         }
     }
 }
+
+mod dispatch_groups;
+use dispatch_groups::{assign_groups, pack_groups, pick_unclaimed};
 
 #[cfg(test)]
 mod tests;

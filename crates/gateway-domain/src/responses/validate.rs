@@ -8,8 +8,33 @@ use leleka_gateway_text::response_tools::Catalog;
 use serde_json::Value;
 use std::collections::HashSet;
 
+type Invalid = (&'static str, &'static str);
+
 impl CreateRequest {
     pub fn validate(&self) -> Result<(), (&'static str, &'static str)> {
+        self.check_model_and_input()?;
+        self.check_sampling_and_budget()?;
+        self.check_text_schema()?;
+        reasoning_effort(self)?;
+        self.check_tier_and_verbosity()?;
+        self.check_field_sizes()?;
+        self.check_tools()
+    }
+
+    fn check_tools(&self) -> Result<(), Invalid> {
+        let catalog = Catalog::new(&self.tools).map_err(|message| ("tools", message))?;
+        if self.tools_required() && catalog.flat.is_empty() {
+            return Err((
+                "tool_choice",
+                "required tool choice needs at least one callable tool",
+            ));
+        }
+        self.check_forced_choice()?;
+        self.check_allowed_choice()?;
+        check_function_tools(&catalog)
+    }
+
+    fn check_model_and_input(&self) -> Result<(), Invalid> {
         if self.model.trim().is_empty() {
             return Err(("model", "model must be a nonempty string"));
         }
@@ -24,6 +49,10 @@ impl CreateRequest {
         if self.max_output_tokens == Some(0) {
             return Err(("max_output_tokens", "max_output_tokens must be positive"));
         }
+        Ok(())
+    }
+
+    fn check_sampling_and_budget(&self) -> Result<(), Invalid> {
         crate::sampling::validate(&self.sampling())?;
         if let Some(tune) = &self.strata_tune {
             crate::sampling::validate_tune(tune)?;
@@ -39,6 +68,10 @@ impl CreateRequest {
                 "reasoning_budget_tokens must be a whole number of tokens (0: no budget)",
             ));
         }
+        Ok(())
+    }
+
+    fn check_text_schema(&self) -> Result<(), Invalid> {
         if let Some(TextOptions {
             format: TextFormat::JsonSchema { name, schema, .. },
             ..
@@ -65,7 +98,10 @@ impl CreateRequest {
                 return Err(("text.format", "json_schema needs a valid local schema"));
             }
         }
-        reasoning_effort(self)?;
+        Ok(())
+    }
+
+    fn check_tier_and_verbosity(&self) -> Result<(), Invalid> {
         if self
             .service_tier
             .as_deref()
@@ -81,6 +117,10 @@ impl CreateRequest {
         {
             return Err(("text.verbosity", "use low, medium or high"));
         }
+        Ok(())
+    }
+
+    fn check_field_sizes(&self) -> Result<(), Invalid> {
         if self.user.as_ref().is_some_and(|user| user.len() > 512) {
             return Err(("user", "user exceeds 512 bytes"));
         }
@@ -98,13 +138,10 @@ impl CreateRequest {
         {
             return Err(("prompt_cache_key", "cache key exceeds 512 bytes"));
         }
-        let catalog = Catalog::new(&self.tools).map_err(|message| ("tools", message))?;
-        if self.tools_required() && catalog.flat.is_empty() {
-            return Err((
-                "tool_choice",
-                "required tool choice needs at least one callable tool",
-            ));
-        }
+        Ok(())
+    }
+
+    fn check_forced_choice(&self) -> Result<(), Invalid> {
         if let Some(choice) = &self.tool_choice
             && (choice["type"] == "function" || choice["type"] == "custom")
             && !self.declared_selector(choice)
@@ -114,60 +151,80 @@ impl CreateRequest {
                 "forced tool needs only type and the name of a declared top-level tool of the same type",
             ));
         }
-        if let Some(choice) = &self.tool_choice
-            && choice["type"] == "allowed_tools"
-        {
-            let allowed = self
-                .allowed_tools()
-                .ok_or(("tool_choice", "allowed_tools needs a tools array"))?;
-            if choice.as_object().is_none_or(|fields| fields.len() != 3)
-                || (choice["mode"] != "auto" && choice["mode"] != "required")
-                || (choice["mode"] == "required" && allowed.is_empty())
-            {
+        Ok(())
+    }
+
+    fn check_allowed_choice(&self) -> Result<(), Invalid> {
+        let Some(choice) = &self.tool_choice else {
+            return Ok(());
+        };
+        if choice["type"] != "allowed_tools" {
+            return Ok(());
+        }
+        let allowed = self
+            .allowed_tools()
+            .ok_or(("tool_choice", "allowed_tools needs a tools array"))?;
+        check_allowed_shape(choice, allowed)?;
+        let mut seen = HashSet::new();
+        for selector in allowed {
+            if !self.declared_selector(selector) || !seen.insert(selector["name"].as_str()) {
                 return Err((
                     "tool_choice",
-                    "allowed_tools needs only type, mode auto|required and tools; required needs at least one tool",
-                ));
-            }
-            let mut seen = HashSet::new();
-            for selector in allowed {
-                if !self.declared_selector(selector) || !seen.insert(selector["name"].as_str()) {
-                    return Err((
-                        "tool_choice",
-                        "allowed_tools needs unique declared top-level function/custom type and name selectors",
-                    ));
-                }
-            }
-        }
-        let mut names = HashSet::new();
-        for tool in &catalog.flat {
-            let Some(name) = tool.get("name").and_then(Value::as_str) else {
-                return Err(("tools", "only named function tools are supported"));
-            };
-            if tool.get("type").and_then(Value::as_str) != Some("function")
-                || name.is_empty()
-                || name.len() > 64
-                || !name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-                || !names.insert(name)
-            {
-                return Err((
-                    "tools",
-                    "function names must be unique ASCII letters, digits, hyphens or underscores (up to 64 bytes)",
-                ));
-            }
-            if let Some(parameters) = tool.get("parameters")
-                && !tool_schema_accepted(parameters)
-            {
-                return Err((
-                    "tools",
-                    "function parameters need a local, valid object schema",
+                    "allowed_tools needs unique declared top-level function/custom type and name selectors",
                 ));
             }
         }
         Ok(())
     }
+}
+
+/// The `allowed_tools` choice has only the type, a mode and the tools; a required mode needs a tool.
+fn check_allowed_shape(choice: &Value, allowed: &[Value]) -> Result<(), Invalid> {
+    if choice.as_object().is_none_or(|fields| fields.len() != 3)
+        || (choice["mode"] != "auto" && choice["mode"] != "required")
+        || (choice["mode"] == "required" && allowed.is_empty())
+    {
+        return Err((
+            "tool_choice",
+            "allowed_tools needs only type, mode auto|required and tools; required needs at least one tool",
+        ));
+    }
+    Ok(())
+}
+
+fn check_function_tools(catalog: &Catalog) -> Result<(), Invalid> {
+    let mut names = HashSet::new();
+    for tool in &catalog.flat {
+        let Some(name) = tool.get("name").and_then(Value::as_str) else {
+            return Err(("tools", "only named function tools are supported"));
+        };
+        if tool.get("type").and_then(Value::as_str) != Some("function")
+            || !valid_function_name(name)
+            || !names.insert(name)
+        {
+            return Err((
+                "tools",
+                "function names must be unique ASCII letters, digits, hyphens or underscores (up to 64 bytes)",
+            ));
+        }
+        if let Some(parameters) = tool.get("parameters")
+            && !tool_schema_accepted(parameters)
+        {
+            return Err((
+                "tools",
+                "function parameters need a local, valid object schema",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn valid_function_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
 pub fn validate_live_subset(request: &CreateRequest) -> Result<(), (&'static str, &'static str)> {

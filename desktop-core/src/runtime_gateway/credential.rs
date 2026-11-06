@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn credential, impl Config, impl Registry, fn control, fn control_peer, fn operation_value.
+//! Moved out of the parent module by STRA-338: fn credential, impl Config, impl Registry, fn control,
+//! fn control_peer, fn operation_value.
 
 #[allow(unused_imports)]
 use super::*;
@@ -33,6 +34,11 @@ impl Config {
         credential(&self.token_env)
     }
     pub fn validate(&self) -> Result<(), String> {
+        self.check_shape()?;
+        let ids = self.check_members()?;
+        self.check_pool(&ids)
+    }
+    fn check_shape(&self) -> Result<(), String> {
         if self.schema_version != 1
             || !self.listen.ip().is_loopback()
             || self.listen.port() == 0
@@ -41,27 +47,27 @@ impl Config {
         {
             return Err("invalid_daemon_configuration".into());
         }
+        Ok(())
+    }
+    fn check_members(&self) -> Result<HashSet<&String>, String> {
         let mut ids = HashSet::new();
         for m in &self.runtimes {
             let digest = m
                 .artifact_digest
                 .strip_prefix("sha256:")
                 .ok_or("invalid_model_digest")?;
-            if m.id.is_empty()
-                || m.id.len() > 128
-                || !m
-                    .id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            if !id_syntax_valid(&m.id)
                 || !ids.insert(&m.id)
                 || !m.address.ip().is_loopback()
                 || m.address.port() == 0
-                || digest.len() != 64
-                || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+                || !digest_valid(digest)
             {
                 return Err("invalid_runtime_member".into());
             }
         }
+        Ok(ids)
+    }
+    fn check_pool(&self, ids: &HashSet<&String>) -> Result<(), String> {
         if let Some(pool) = &self.http_pool
             && (pool.listen != self.listen
                 || pool.deployments.iter().any(|d| ids.contains(&d.id))
@@ -71,6 +77,16 @@ impl Config {
         }
         Ok(())
     }
+}
+fn id_syntax_valid(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+fn digest_valid(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 impl Registry {
     pub fn new(config: Config) -> Result<Self, String> {
@@ -115,30 +131,7 @@ impl Registry {
         if state.blocked {
             return None;
         }
-        let result = async {
-            let mut client = match &state.client {
-                Some(c) => c.clone(),
-                None => RuntimeClient::connect(peer.config.address, peer.token.clone()).await?,
-            };
-            let snap = client.snapshot().await?;
-            if let Some(prior) = &state.snapshot
-                && prior.epoch == snap.epoch
-                && prior.sequence > snap.sequence
-            {
-                return Err(tonic::Status::data_loss("snapshot_regression"));
-            }
-            if let Some(loaded) = &snap.loaded
-                && loaded
-                    .descriptor
-                    .as_ref()
-                    .is_none_or(|d| d.artifact_digest != peer.config.artifact_digest)
-            {
-                return Err(tonic::Status::data_loss("runtime_model_identity_mismatch"));
-            }
-            Ok((client, snap))
-        }
-        .await;
-        match result {
+        match fetch_snapshot(peer, &state).await {
             Ok((client, snap)) => {
                 state.client = Some(client.clone());
                 state.snapshot = Some(snap.clone());
@@ -147,14 +140,7 @@ impl Registry {
             Err(e) => {
                 state.client = None;
                 state.snapshot = None;
-                state.blocked = matches!(
-                    e.code(),
-                    tonic::Code::Unauthenticated
-                        | tonic::Code::PermissionDenied
-                        | tonic::Code::DataLoss
-                        | tonic::Code::FailedPrecondition
-                        | tonic::Code::InvalidArgument
-                );
+                state.blocked = blocks_member(e.code());
                 None
             }
         }
@@ -204,7 +190,68 @@ pub(super) fn operation_value(
     result: Result<proto::OperationResult, tonic::Status>,
 ) -> Response {
     match result {
-        Ok(v)=>Json(json!({"operation_id":c.operation_id,"epoch":c.epoch,"state":v.state,"reason":v.reason,"loaded_handle":v.loaded.map(|v|v.handle)})).into_response(),
-        Err(_)=>(StatusCode::BAD_GATEWAY,Json(json!({"operation_id":c.operation_id,"epoch":c.epoch,"state":"outcome_unknown","error":{"type":"runtime_command_failed"}}))).into_response()
+        Ok(v) => Json(json!({
+            "operation_id":c.operation_id,
+            "epoch":c.epoch,
+            "state":v.state,
+            "reason":v.reason,
+            "loaded_handle":v.loaded.map(|v|v.handle)
+        }))
+        .into_response(),
+        Err(_) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({
+                "operation_id":c.operation_id,
+                "epoch":c.epoch,
+                "state":"outcome_unknown",
+                "error":{"type":"runtime_command_failed"}
+            })),
+        )
+            .into_response(),
     }
+}
+/// Connects (or reuses the connection) and reads the member's snapshot, refusing a regression or another model.
+async fn fetch_snapshot(
+    peer: &Peer,
+    state: &MemberState,
+) -> Result<(RuntimeClient, proto::Snapshot), tonic::Status> {
+    let mut client = match &state.client {
+        Some(c) => c.clone(),
+        None => RuntimeClient::connect(peer.config.address, peer.token.clone()).await?,
+    };
+    let snap = client.snapshot().await?;
+    check_snapshot(peer, state, &snap)?;
+    Ok((client, snap))
+}
+fn check_snapshot(
+    peer: &Peer,
+    state: &MemberState,
+    snap: &proto::Snapshot,
+) -> Result<(), tonic::Status> {
+    if let Some(prior) = &state.snapshot
+        && prior.epoch == snap.epoch
+        && prior.sequence > snap.sequence
+    {
+        return Err(tonic::Status::data_loss("snapshot_regression"));
+    }
+    if let Some(loaded) = &snap.loaded
+        && loaded
+            .descriptor
+            .as_ref()
+            .is_none_or(|d| d.artifact_digest != peer.config.artifact_digest)
+    {
+        return Err(tonic::Status::data_loss("runtime_model_identity_mismatch"));
+    }
+    Ok(())
+}
+/// A failure that needs the operator (credentials, identity, configuration) blocks the member until restart.
+fn blocks_member(code: tonic::Code) -> bool {
+    matches!(
+        code,
+        tonic::Code::Unauthenticated
+            | tonic::Code::PermissionDenied
+            | tonic::Code::DataLoss
+            | tonic::Code::FailedPrecondition
+            | tonic::Code::InvalidArgument
+    )
 }

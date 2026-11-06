@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn parse, fn validate_name, fn install_options, fn ready_control_args, fn control_options, fn unit_directory.
+//! Moved out of the parent module by STRA-338: fn parse, fn validate_name, fn install_options,
+//! fn ready_control_args, fn control_options, fn unit_directory.
 
 #[allow(unused_imports)]
 use super::*;
@@ -66,13 +67,50 @@ pub(super) fn validate_name(name: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("unit must be strata-next.service or strata-next-NAME.service (ASCII letters, digits, dash, underscore)".into())
+        Err(concat!(
+            "unit must be strata-next.service or strata-next-NAME.service ",
+            "(ASCII letters, digits, dash, underscore)"
+        )
+        .into())
+    }
+}
+
+/// The flags of a command line, split into the service flags (with their values) and the `--ready-*` flags
+/// renamed to `--*`.
+#[derive(Default)]
+struct SplitFlags {
+    service: Vec<String>,
+    readiness: Vec<String>,
+}
+
+impl SplitFlags {
+    /// Take `flag` and, when it has one, its value from `args`; `ready_usage` and `service_usage` are the errors
+    /// for a missing readiness or service value.
+    fn take<'a>(
+        &mut self,
+        flag: &str,
+        args: &mut impl Iterator<Item = &'a String>,
+        ready_usage: &'static str,
+        service_usage: &'static str,
+    ) -> Result<(), String> {
+        if matches!(
+            flag,
+            "--ready-url" | "--ready-model" | "--ready-key-file" | "--ready-timeout-s"
+        ) {
+            self.readiness.push(flag.replacen("--ready-", "--", 1));
+            self.readiness.push(args.next().ok_or(ready_usage)?.clone());
+        } else {
+            self.service.push(flag.to_owned());
+            if matches!(flag, "--config" | "--working-dir" | "--env-file" | "--unit") {
+                self.service.push(args.next().ok_or(service_usage)?.clone());
+            }
+        }
+        Ok(())
     }
 }
 
 pub(super) fn install_options(args: &[String]) -> Result<(Options, Option<Vec<String>>), String> {
-    let mut service = Vec::new();
-    let mut readiness = Vec::new();
+    let mut split = SplitFlags::default();
     let mut start_ready = false;
     let mut args = args.iter();
     while let Some(flag) = args.next() {
@@ -81,33 +119,21 @@ pub(super) fn install_options(args: &[String]) -> Result<(Options, Option<Vec<St
                 return Err(INSTALL_READY_USAGE.into());
             }
             start_ready = true;
-        } else if matches!(
-            flag.as_str(),
-            "--ready-url" | "--ready-model" | "--ready-key-file" | "--ready-timeout-s"
-        ) {
-            readiness.push(flag.replacen("--ready-", "--", 1));
-            readiness.push(args.next().ok_or(INSTALL_READY_USAGE)?.clone());
         } else {
-            service.push(flag.clone());
-            if matches!(
-                flag.as_str(),
-                "--config" | "--working-dir" | "--env-file" | "--unit"
-            ) {
-                service.push(args.next().ok_or(USAGE)?.clone());
-            }
+            split.take(flag, &mut args, INSTALL_READY_USAGE, USAGE)?;
         }
     }
-    let mut options = parse(&service)?;
+    let mut options = parse(&split.service)?;
     if start_ready {
         if options.start {
             return Err(INSTALL_READY_USAGE.into());
         }
-        crate::wait_ready::validate(&readiness)?;
+        crate::wait_ready::validate(&split.readiness)?;
         options.start = true;
-    } else if !readiness.is_empty() {
+    } else if !split.readiness.is_empty() {
         return Err(INSTALL_READY_USAGE.into());
     }
-    Ok((options, start_ready.then_some(readiness)))
+    Ok((options, start_ready.then_some(split.readiness)))
 }
 
 pub(super) fn ready_control_args(options: &Options, readiness: &[String]) -> Vec<String> {
@@ -129,12 +155,10 @@ pub(super) fn ready_control_args(options: &Options, readiness: &[String]) -> Vec
     args
 }
 
-pub(super) fn control_options(
-    args: &[String],
-) -> Result<(&str, Options, Option<Vec<String>>), String> {
-    let (action, args) = args.split_first().ok_or(CONTROL_USAGE)?;
-    if !matches!(
-        action.as_str(),
+/// The actions `service-control` accepts.
+fn is_control_action(action: &str) -> bool {
+    matches!(
+        action,
         "status"
             | "start"
             | "stop"
@@ -145,44 +169,42 @@ pub(super) fn control_options(
             | "restart-ready"
             | "drain-stop"
             | "resume"
-    ) {
+    )
+}
+
+/// Readiness flags are required to be valid for the actions that check readiness and refused for the others.
+fn check_control_readiness(ready: bool, readiness: &[String]) -> Result<(), String> {
+    if ready {
+        crate::wait_ready::validate(readiness)?;
+    } else if !readiness.is_empty() {
         return Err(CONTROL_USAGE.into());
     }
-    let mut service_args = Vec::new();
-    let mut readiness_args = Vec::new();
+    Ok(())
+}
+
+pub(super) fn control_options(
+    args: &[String],
+) -> Result<(&str, Options, Option<Vec<String>>), String> {
+    let (action, args) = args.split_first().ok_or(CONTROL_USAGE)?;
+    if !is_control_action(action) {
+        return Err(CONTROL_USAGE.into());
+    }
+    let mut split = SplitFlags::default();
     let mut args = args.iter();
     while let Some(flag) = args.next() {
-        if matches!(
-            flag.as_str(),
-            "--ready-url" | "--ready-model" | "--ready-key-file" | "--ready-timeout-s"
-        ) {
-            readiness_args.push(flag.replacen("--ready-", "--", 1));
-            readiness_args.push(args.next().ok_or(CONTROL_USAGE)?.clone());
-        } else {
-            service_args.push(flag.clone());
-            if matches!(
-                flag.as_str(),
-                "--config" | "--working-dir" | "--env-file" | "--unit"
-            ) {
-                service_args.push(args.next().ok_or(CONTROL_USAGE)?.clone());
-            }
-        }
+        split.take(flag, &mut args, CONTROL_USAGE, CONTROL_USAGE)?;
     }
     let ready = matches!(
         action.as_str(),
         "start-ready" | "restart-ready" | "drain-stop" | "resume"
     );
-    if ready {
-        crate::wait_ready::validate(&readiness_args)?;
-    } else if !readiness_args.is_empty() {
-        return Err(CONTROL_USAGE.into());
-    }
+    check_control_readiness(ready, &split.readiness)?;
     let options =
-        parse(&service_args).map_err(|e| if e == USAGE { CONTROL_USAGE.into() } else { e })?;
+        parse(&split.service).map_err(|e| if e == USAGE { CONTROL_USAGE.into() } else { e })?;
     if options.start || options.enable {
         return Err(CONTROL_USAGE.into());
     }
-    Ok((action, options, ready.then_some(readiness_args)))
+    Ok((action, options, ready.then_some(split.readiness)))
 }
 
 #[cfg(unix)]

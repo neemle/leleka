@@ -68,14 +68,8 @@ pub enum KvFormat {
 }
 
 impl KvFormat {
-    pub const ALL: [KvFormat; 6] = [
-        Self::Fp16,
-        Self::Int8,
-        Self::Int8Rotated,
-        Self::Q4_0,
-        Self::K8V4,
-        Self::Int8Keyless,
-    ];
+    pub const ALL: [KvFormat; 6] =
+        [Self::Fp16, Self::Int8, Self::Int8Rotated, Self::Q4_0, Self::K8V4, Self::Int8Keyless];
     pub const fn name(self) -> &'static str {
         match self {
             Self::Fp16 => "fp16",
@@ -124,9 +118,7 @@ impl KvFormat {
             Self::Fp16 => (h * d * 2 * 2) as u64,
             Self::Int8 | Self::Int8Rotated => kv_q8::bytes_per_cell(h, d),
             Self::Q4_0 => q4_0::bytes_per_cell(h, d),
-            Self::K8V4 => {
-                (h as u64) * (d as u64 + (d / kv_q8::KV_Q8_GROUP * 2) as u64 + q4_0::bytes_per_head(d))
-            }
+            Self::K8V4 => (h as u64) * (d as u64 + (d / kv_q8::KV_Q8_GROUP * 2) as u64 + q4_0::bytes_per_head(d)),
             Self::Int8Keyless => kv_q8::bytes_per_cell(h, d) / 2,
         }
     }
@@ -169,6 +161,19 @@ impl std::error::Error for KvSelectionError {}
 /// The Original's selection (`generate.cpp:1504-1531`). `q4` is accepted as `q4_0`.
 pub fn select_format(r: &KvRequest<'_>) -> Result<KvFormat, KvSelectionError> {
     let kv = if r.kv == "q4" { "q4_0" } else { r.kv };
+    check_selection(r, kv)?;
+    Ok(match kv {
+        _ if r.keyless_routing => KvFormat::Int8Keyless,
+        "fp16" => KvFormat::Fp16,
+        "int8" if r.kv_rot => KvFormat::Int8Rotated,
+        "int8" => KvFormat::Int8,
+        "q4_0" => KvFormat::Q4_0,
+        _ => KvFormat::K8V4,
+    })
+}
+
+/// The refusals of [`select_format`] for the format name `kv`.
+fn check_selection(r: &KvRequest<'_>, kv: &str) -> Result<(), KvSelectionError> {
     if !matches!(kv, "fp16" | "int8" | "q4_0" | "k8v4") {
         return Err(KvSelectionError::UnknownFormat);
     }
@@ -181,14 +186,7 @@ pub fn select_format(r: &KvRequest<'_>) -> Result<KvFormat, KvSelectionError> {
     if kv == "k8v4" && r.kv_resident > 0 {
         return Err(KvSelectionError::K8V4NotStreamable);
     }
-    Ok(match kv {
-        _ if r.keyless_routing => KvFormat::Int8Keyless,
-        "fp16" => KvFormat::Fp16,
-        "int8" if r.kv_rot => KvFormat::Int8Rotated,
-        "int8" => KvFormat::Int8,
-        "q4_0" => KvFormat::Q4_0,
-        _ => KvFormat::K8V4,
-    })
+    Ok(())
 }
 
 /// One array of a pool bundle and its place in the 16-byte-aligned arena (`Cursor::take`).
@@ -203,35 +201,27 @@ fn align16(n: u64) -> u64 {
     (n + 15) & !15
 }
 
-/// The arrays `qsa_state_init` takes for `slots` resident pages, in order, with the Original's
-/// 16-byte cursor alignment. Total = last offset + bytes aligned up.
-pub fn pool_arrays(fmt: KvFormat, s: &QsaShapes, slots: u64) -> Vec<PoolArray> {
+/// The named byte sizes of the arrays `qsa_state_init` takes for `slots` resident pages (unused entries are empty).
+fn pool_spec(fmt: KvFormat, s: &QsaShapes, slots: u64) -> [(&'static str, u64); 4] {
     let rows = slots * s.rows_per_page();
     let hd = s.head_dim as u64;
     let groups = hd / kv_q8::KV_Q8_GROUP as u64;
     let q4_row = q4_0::bytes_per_head(hd as usize);
-    let spec: &[(&'static str, u64)] = &match fmt {
-        KvFormat::K8V4 => [
-            ("k_q", rows * hd),
-            ("k_scale", rows * groups * 2),
-            ("v_q4", rows * q4_row),
-            ("", 0),
-        ],
+    match fmt {
+        KvFormat::K8V4 => [("k_q", rows * hd), ("k_scale", rows * groups * 2), ("v_q4", rows * q4_row), ("", 0)],
         KvFormat::Q4_0 => [("k_q4", rows * q4_row), ("v_q4", rows * q4_row), ("", 0), ("", 0)],
-        KvFormat::Int8 | KvFormat::Int8Rotated => [
-            ("k_q", rows * hd),
-            ("v_q", rows * hd),
-            ("k_scale", rows * groups * 2),
-            ("v_scale", rows * groups * 2),
-        ],
-        KvFormat::Int8Keyless => [
-            ("v_q", rows * hd),
-            ("v_scale", rows * groups * 2),
-            ("", 0),
-            ("", 0),
-        ],
+        KvFormat::Int8 | KvFormat::Int8Rotated => {
+            [("k_q", rows * hd), ("v_q", rows * hd), ("k_scale", rows * groups * 2), ("v_scale", rows * groups * 2)]
+        }
+        KvFormat::Int8Keyless => [("v_q", rows * hd), ("v_scale", rows * groups * 2), ("", 0), ("", 0)],
         KvFormat::Fp16 => [("k_pool", rows * hd * 2), ("v_pool", rows * hd * 2), ("", 0), ("", 0)],
-    };
+    }
+}
+
+/// The arrays `qsa_state_init` takes for `slots` resident pages, in order, with the Original's
+/// 16-byte cursor alignment. Total = last offset + bytes aligned up.
+pub fn pool_arrays(fmt: KvFormat, s: &QsaShapes, slots: u64) -> Vec<PoolArray> {
+    let spec = &pool_spec(fmt, s, slots);
     let mut used = 0;
     let mut out = Vec::new();
     for (name, bytes) in spec.iter().filter(|(n, _)| !n.is_empty()) {
@@ -243,26 +233,25 @@ pub fn pool_arrays(fmt: KvFormat, s: &QsaShapes, slots: u64) -> Vec<PoolArray> {
 
 /// Total aligned arena bytes of [`pool_arrays`].
 pub fn pool_arena_bytes(fmt: KvFormat, s: &QsaShapes, slots: u64) -> u64 {
-    pool_arrays(fmt, s, slots)
-        .last()
-        .map_or(0, |a| align16(a.offset + a.bytes))
+    pool_arrays(fmt, s, slots).last().map_or(0, |a| align16(a.offset + a.bytes))
 }
 
 /// `kv_pool_bytes` of `layer.cpp` verbatim (including its `+ 64` slack on every format but fp16).
 pub fn kv_pool_bytes(fmt: KvFormat, s: &QsaShapes, pages: u64) -> u64 {
     let cell = |per_cell: u64| pages * s.page_size as u64 * per_cell + 64;
     match fmt {
-        KvFormat::Int8Keyless => pages * s.page_size as u64 * kv_q8::bytes_per_cell(s.n_head_kv as usize, s.head_dim as usize) / 2 + 64,
+        KvFormat::Int8Keyless => {
+            pages * s.page_size as u64 * kv_q8::bytes_per_cell(s.n_head_kv as usize, s.head_dim as usize) / 2 + 64
+        }
         KvFormat::K8V4 => {
             let rows = pages * s.rows_per_page();
             let hd = s.head_dim as u64;
-            rows * hd
-                + rows * (hd / kv_q8::KV_Q8_GROUP as u64) * 2
-                + rows * q4_0::bytes_per_head(hd as usize)
-                + 64
+            rows * hd + rows * (hd / kv_q8::KV_Q8_GROUP as u64) * 2 + rows * q4_0::bytes_per_head(hd as usize) + 64
         }
         KvFormat::Q4_0 => cell(q4_0::bytes_per_cell(s.n_head_kv as usize, s.head_dim as usize)),
-        KvFormat::Int8 | KvFormat::Int8Rotated => cell(kv_q8::bytes_per_cell(s.n_head_kv as usize, s.head_dim as usize)),
+        KvFormat::Int8 | KvFormat::Int8Rotated => {
+            cell(kv_q8::bytes_per_cell(s.n_head_kv as usize, s.head_dim as usize))
+        }
         KvFormat::Fp16 => pages * s.n_head_kv as u64 * s.page_size as u64 * s.head_dim as u64 * 2 * 2,
     }
 }

@@ -51,7 +51,8 @@ pub(super) fn select_execution_flag(
     duplicate: &'static str,
     replacement: &str,
 ) -> Result<(bool, Vec<String>), &'static str> {
-    let (selected, other_selection, mut ordinary) = scan_execution_flag(args, flag, others, duplicate)?;
+    let (selected, other_selection, mut ordinary) =
+        scan_execution_flag(args, flag, others, duplicate)?;
     if selected {
         if other_selection {
             return Err("conflicting_experimental_execution_flags");
@@ -92,10 +93,9 @@ fn scan_execution_flag(
 }
 
 /// The four-item source tuple that starts at `offset`.
-fn source_tuple(args: &[String], offset: usize) -> Result<&[String], &'static str> {
+pub(super) fn source_tuple(args: &[String], offset: usize) -> Result<&[String], &'static str> {
     let end = offset
         .checked_add(4)
         .ok_or("invalid_operator_source_pairs")?;
-    args.get(offset..end)
-        .ok_or("invalid_operator_source_pairs")
+    args.get(offset..end).ok_or("invalid_operator_source_pairs")
 }

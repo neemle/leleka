@@ -1,77 +1,46 @@
-use axum::{Router, body::Body, routing::post};
-use std::{collections::BTreeMap, time::Duration};
-use strata_desktop_core::{
-    gateway,
-    node::{self, proto::*},
-};
+#[path = "node_contract/support.rs"]
+mod support;
+
+use std::time::Duration;
+use strata_desktop_core::node::{self, proto::*};
+use support::{TOKEN, fake, hello, req, serve_proxy, server, wait_until_no_active_response};
 use tokio::net::TcpListener;
 use tonic::Code;
-const TOKEN: &str = "synthetic-test-credential-32-bytes-only";
-struct Server {
-    address: std::net::SocketAddr,
-    task: tokio::task::JoinHandle<()>,
-}
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-async fn server(gateway: Option<gateway::Gateway>) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let agent = node::Agent::new(TOKEN.into(), gateway).unwrap();
-    let task =
-        tokio::spawn(async move { agent.serve(listener, std::future::pending()).await.unwrap() });
-    Server { address, task }
-}
-fn req<T>(message: T) -> tonic::Request<T> {
-    node::authorized(message, TOKEN).unwrap()
-}
-async fn fake(body: &'static str, delay: bool) -> (Server, gateway::Gateway) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let router=Router::new().route("/v1/responses",post(move ||async move {
-        let stream=async_stream::stream! {
-            if delay {tokio::time::sleep(Duration::from_millis(150)).await;}
-            for bytes in body.as_bytes().chunks(3) { yield Ok::<_,std::io::Error>(bytes.to_vec()); }
-        };
-        axum::response::Response::builder().header("content-type","text/event-stream").body(Body::from_stream(stream)).unwrap()
-    }));
-    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let g = gateway::Gateway::with_token(
-        gateway::Config {
-            schema_version: 1,
-            listen: "127.0.0.1:0".parse().unwrap(),
-            token_env: "UNUSED".into(),
-            queue_limit: 4,
-            queue_timeout_ms: 1000,
-            request_timeout_ms: 3000,
-            groups: vec![gateway::Group {
-                id: "local".into(),
-                slots: 1,
-                available_bytes: 100,
-            }],
-            deployments: vec![gateway::Deployment {
-                id: "test".into(),
-                model: "test".into(),
-                endpoint: format!("http://{address}"),
-                token_env: None,
-                group: "local".into(),
-                slots: 1,
-                request_bytes: 1,
-                capabilities: vec!["responses".into(), "tools".into()],
-            }],
-            aliases: BTreeMap::new(),
-        },
-        TOKEN.into(),
-    )
-    .unwrap();
-    (Server { address, task }, g)
-}
+
+type Client = node_client::NodeClient<tonic::transport::Channel>;
+
 #[tokio::test]
 async fn auth_version_capabilities_bounds_and_loopback() {
     let server = server(None).await;
     let mut client = node::connect(server.address).await.unwrap();
+    handshake_checks(&mut client).await;
+    unauthenticated_calls_are_refused(&mut client).await;
+    assert_eq!(
+        client
+            .plan(req(JsonDocument {
+                json: vec![b' '; 1024 * 1024 + 1]
+            }))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::ResourceExhausted
+    );
+    assert!(
+        node::connect("192.0.2.1:1234".parse().unwrap())
+            .await
+            .is_err()
+    );
+    let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+    assert!(
+        node::Agent::new(TOKEN.into(), None)
+            .unwrap()
+            .serve(listener, async {})
+            .await
+            .is_err()
+    );
+}
+
+async fn handshake_checks(client: &mut Client) {
     assert_eq!(
         client
             .handshake(Hello {
@@ -92,19 +61,16 @@ async fn auth_version_capabilities_bounds_and_loopback() {
             .code(),
         Code::FailedPrecondition
     );
-    let snapshot = client
-        .handshake(req(Hello {
-            protocol_version: 1,
-        }))
-        .await
-        .unwrap()
-        .into_inner();
+    let snapshot = client.handshake(hello()).await.unwrap().into_inner();
     assert!(
         !snapshot
             .capabilities
             .iter()
             .any(|s| s.contains("responses"))
     );
+}
+
+async fn unauthenticated_calls_are_refused(client: &mut Client) {
     assert_eq!(
         client.hardware(Empty {}).await.unwrap_err().code(),
         Code::Unauthenticated
@@ -133,34 +99,9 @@ async fn auth_version_capabilities_bounds_and_loopback() {
         client.watch(Cursor::default()).await.unwrap_err().code(),
         Code::Unauthenticated
     );
-    assert_eq!(
-        client
-            .plan(req(JsonDocument {
-                json: vec![b' '; 1024 * 1024 + 1]
-            }))
-            .await
-            .unwrap_err()
-            .code(),
-        Code::ResourceExhausted
-    );
-    assert!(
-        node::connect("192.0.2.1:1234".parse().unwrap())
-            .await
-            .is_err()
-    );
-    let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
-    assert!(
-        node::Agent::new(TOKEN.into(), None)
-            .unwrap()
-            .serve(listener, async {})
-            .await
-            .is_err()
-    );
 }
-#[tokio::test]
-async fn watch_reconnect_limits_and_new_epoch_snapshot() {
-    let a = server(None).await;
-    let mut client = node::connect(a.address).await.unwrap();
+
+async fn fill_watch_slots(client: &mut Client) -> Vec<tonic::Streaming<Snapshot>> {
     let mut subscriptions = vec![];
     for _ in 0..16 {
         let mut stream = client
@@ -177,6 +118,14 @@ async fn watch_reconnect_limits_and_new_epoch_snapshot() {
         assert_eq!(state.sequence, 1);
         subscriptions.push(stream);
     }
+    subscriptions
+}
+
+#[tokio::test]
+async fn watch_reconnect_limits_and_new_epoch_snapshot() {
+    let a = server(None).await;
+    let mut client = node::connect(a.address).await.unwrap();
+    let subscriptions = fill_watch_slots(&mut client).await;
     assert_eq!(
         client
             .watch(req(Cursor::default()))
@@ -186,9 +135,7 @@ async fn watch_reconnect_limits_and_new_epoch_snapshot() {
         Code::ResourceExhausted
     );
     let epoch = client
-        .handshake(req(Hello {
-            protocol_version: 1,
-        }))
+        .handshake(hello())
         .await
         .unwrap()
         .into_inner()
@@ -196,49 +143,29 @@ async fn watch_reconnect_limits_and_new_epoch_snapshot() {
     drop(subscriptions);
     let b = server(None).await;
     let mut other = node::connect(b.address).await.unwrap();
-    let mut stream = other
-        .watch(req(Cursor {
-            agent_epoch: epoch.clone(),
-            sequence: 1,
-        }))
-        .await
-        .unwrap()
-        .into_inner();
+    let mut stream = watch_from(&mut other, &epoch, 1).await;
     assert_ne!(stream.message().await.unwrap().unwrap().agent_epoch, epoch);
 }
-const SSE: &str = "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"x\\\":1}\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_test\"}}\n\n";
-#[tokio::test]
-async fn responses_preserve_bytes_terminal_and_control_during_generation() {
-    let (_fake, g) = fake(SSE, true).await;
-    let server = server(Some(g)).await;
-    let mut client = node::connect(server.address).await.unwrap();
-    let mut watch = client
-        .watch(req(Cursor::default()))
-        .await
-        .unwrap()
-        .into_inner();
-    let first = watch.message().await.unwrap().unwrap();
-    let mut stream = client
-        .respond(req(ResponseRequest {
-            json: br#"{"model":"test","stream":true,"input":"synthetic"}"#.to_vec(),
-        }))
-        .await
-        .unwrap()
-        .into_inner();
-    let active = watch.message().await.unwrap().unwrap();
-    assert_eq!(active.active_responses, 1);
-    assert!(active.sequence > first.sequence);
-    let snapshot = tokio::time::timeout(
-        Duration::from_secs(1),
-        client.handshake(req(Hello {
-            protocol_version: 1,
-        })),
-    )
-    .await
-    .unwrap()
-    .unwrap()
-    .into_inner();
-    assert_eq!(snapshot.active_responses, 1);
+
+async fn watch_from(
+    client: &mut Client,
+    agent_epoch: &str,
+    sequence: u64,
+) -> tonic::Streaming<Snapshot> {
+    let cursor = Cursor {
+        agent_epoch: agent_epoch.into(),
+        sequence,
+    };
+    client.watch(req(cursor)).await.unwrap().into_inner()
+}
+
+const SSE: &str = concat!(
+    "data: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"x\\\":1}\"}\n\n",
+    "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_test\"}}\n\n"
+);
+
+/// Reads every frame of a response: one `Headers` (200), then data, then one `End`.
+async fn collect_ordered_frames(stream: &mut tonic::Streaming<ResponseFrame>) -> Vec<u8> {
     let mut bytes = vec![];
     let mut end = false;
     let mut headers = false;
@@ -260,17 +187,46 @@ async fn responses_preserve_bytes_terminal_and_control_during_generation() {
         }
     }
     assert!(end);
-    assert_eq!(bytes, SSE.as_bytes());
-    let complete = watch.message().await.unwrap().unwrap();
-    assert_eq!(complete.active_responses, 0);
-    let reconnect = client
-        .watch(req(Cursor {
-            agent_epoch: complete.agent_epoch.clone(),
-            sequence: 1,
-        }))
+    bytes
+}
+
+async fn assert_one_active_response_in_a_handshake(client: &mut Client) {
+    let snapshot = tokio::time::timeout(Duration::from_secs(1), client.handshake(hello()))
         .await
         .unwrap()
-        .into_inner()
+        .unwrap()
+        .into_inner();
+    assert_eq!(snapshot.active_responses, 1);
+}
+
+async fn start_synthetic_response(client: &mut Client) -> tonic::Streaming<ResponseFrame> {
+    let request = ResponseRequest {
+        json: br#"{"model":"test","stream":true,"input":"synthetic"}"#.to_vec(),
+    };
+    client.respond(req(request)).await.unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn responses_preserve_bytes_terminal_and_control_during_generation() {
+    let (_fake, g) = fake(SSE, true).await;
+    let server = server(Some(g)).await;
+    let mut client = node::connect(server.address).await.unwrap();
+    let mut watch = client
+        .watch(req(Cursor::default()))
+        .await
+        .unwrap()
+        .into_inner();
+    let first = watch.message().await.unwrap().unwrap();
+    let mut stream = start_synthetic_response(&mut client).await;
+    let active = watch.message().await.unwrap().unwrap();
+    assert_eq!(active.active_responses, 1);
+    assert!(active.sequence > first.sequence);
+    assert_one_active_response_in_a_handshake(&mut client).await;
+    assert_eq!(collect_ordered_frames(&mut stream).await, SSE.as_bytes());
+    let complete = watch.message().await.unwrap().unwrap();
+    assert_eq!(complete.active_responses, 0);
+    let reconnect = watch_from(&mut client, &complete.agent_epoch, 1)
+        .await
         .message()
         .await
         .unwrap()
@@ -278,6 +234,7 @@ async fn responses_preserve_bytes_terminal_and_control_during_generation() {
     assert_eq!(reconnect.sequence, complete.sequence);
     assert!(reconnect.full_snapshot);
 }
+
 #[tokio::test]
 async fn interrupted_upstream_is_error_not_end_and_quarantines() {
     let (_fake, g) = fake("data: {\"type\":\"response.created\"}\n\n", false).await;
@@ -351,38 +308,8 @@ async fn disconnect_releases_transport_count_but_does_not_reuse_unconfirmed_work
         Some(response_frame::Payload::Headers(_))
     ));
     drop(stream);
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if client
-                .handshake(req(Hello {
-                    protocol_version: 1,
-                }))
-                .await
-                .unwrap()
-                .into_inner()
-                .active_responses
-                == 0
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    wait_until_no_active_response(&mut client).await;
     let mut second = client.respond(input()).await.unwrap().into_inner();
-    assert!(
-        matches!(second.message().await.unwrap().unwrap().payload,Some(response_frame::Payload::Headers(h)) if h.status==504)
-    );
-}
-
-/// An HTTP proxy in front of `node`, speaking gRPC to it with the test credential.
-async fn serve_proxy(node: &Server) -> Server {
-    let proxy = strata_desktop_core::node_proxy::Proxy::connect(node.address, TOKEN.into())
-        .await
-        .unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move { axum::serve(listener, proxy.router()).await.unwrap() });
-    Server { address, task }
+    let header = second.message().await.unwrap().unwrap().payload;
+    assert!(matches!(header, Some(response_frame::Payload::Headers(h)) if h.status == 504));
 }

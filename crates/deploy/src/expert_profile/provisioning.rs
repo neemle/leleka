@@ -103,55 +103,87 @@ pub fn provision(
     let part = with_suffix(request.dest, ".part");
     let _ = std::fs::remove_file(&part);
     if let Some(local) = request.local {
-        let size = std::fs::metadata(local)
-            .map_err(|e| format!("--expert-profile-file {}: {e}", local.display()))?
-            .len();
-        if size > MAX_BYTES {
-            return Err(format!(
-                "--expert-profile-file {} has {size} bytes; the expert profile is {PINNED_BYTES}",
-                local.display()
-            ));
-        }
-        std::fs::copy(local, &part).map_err(|e| format!("cannot copy {}: {e}", local.display()))?;
-        let moved_aside = commit(&part, request.dest, request.expected)
-            .map_err(|e| format!("--expert-profile-file {}: {e}; only the pinned upstream table is accepted (a table of your own needs a profile with its own expert_profile_sha256 and a quality gate)", local.display()))?;
-        return Ok(Outcome::Installed {
-            origin: local.display().to_string(),
-            moved_aside,
-        });
+        return install_local(request, local, &part);
     }
     let mut failures = Vec::new();
-    if let Some(bytes) = request.embedded {
-        let result = std::fs::write(&part, bytes)
-            .map_err(|e| format!("cannot write {}: {e}", part.display()))
-            .and_then(|()| commit(&part, request.dest, request.expected));
-        match result {
-            Ok(moved_aside) => {
-                return Ok(Outcome::Installed {
-                    origin: EMBEDDED_ORIGIN.to_owned(),
-                    moved_aside,
-                });
-            }
-            Err(message) => {
-                let _ = std::fs::remove_file(&part);
-                failures.push(format!("{EMBEDDED_ORIGIN}: {message}"));
-            }
-        }
+    if let Some(outcome) = install_embedded(request, &part, &mut failures) {
+        return Ok(outcome);
     }
     if request.sources.is_empty() {
+        return Err(no_source_error(request, &failures));
+    }
+    download_sources(request, fetch, &part, failures)
+}
+
+/// `--expert-profile-file`: copy the file given by the operator, which must be the pinned table.
+fn install_local(request: &Request, local: &Path, part: &Path) -> Result<Outcome, String> {
+    let size = std::fs::metadata(local)
+        .map_err(|e| format!("--expert-profile-file {}: {e}", local.display()))?
+        .len();
+    if size > MAX_BYTES {
         return Err(format!(
-            "no download source is known for sha256 {}{}; copy the file to {} or pass --expert-profile-file PATH",
-            request.expected,
-            if failures.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", failures.join("; "))
-            },
-            request.dest.display()
+            "--expert-profile-file {} has {size} bytes; the expert profile is {PINNED_BYTES}",
+            local.display()
         ));
     }
+    std::fs::copy(local, part).map_err(|e| format!("cannot copy {}: {e}", local.display()))?;
+    let moved_aside = commit(part, request.dest, request.expected).map_err(|e| {
+        format!(
+            concat!(
+                "--expert-profile-file {}: {e}; only the pinned upstream table is accepted ",
+                "(a table of your own needs a profile with its own expert_profile_sha256 and a quality gate)"
+            ),
+            local.display(),
+            e = e
+        )
+    })?;
+    Ok(Outcome::Installed {
+        origin: local.display().to_string(),
+        moved_aside,
+    })
+}
+
+/// The table embedded in this binary; `None` (with the reason in `failures`) when there is none or it does not install.
+fn install_embedded(request: &Request, part: &Path, failures: &mut Vec<String>) -> Option<Outcome> {
+    let bytes = request.embedded?;
+    let result = std::fs::write(part, bytes)
+        .map_err(|e| format!("cannot write {}: {e}", part.display()))
+        .and_then(|()| commit(part, request.dest, request.expected));
+    match result {
+        Ok(moved_aside) => Some(Outcome::Installed {
+            origin: EMBEDDED_ORIGIN.to_owned(),
+            moved_aside,
+        }),
+        Err(message) => {
+            let _ = std::fs::remove_file(part);
+            failures.push(format!("{EMBEDDED_ORIGIN}: {message}"));
+            None
+        }
+    }
+}
+
+fn no_source_error(request: &Request, failures: &[String]) -> String {
+    format!(
+        "no download source is known for sha256 {}{}; copy the file to {} or pass --expert-profile-file PATH",
+        request.expected,
+        if failures.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", failures.join("; "))
+        },
+        request.dest.display()
+    )
+}
+
+/// Try the sources in order; the first that downloads and verifies is installed.
+fn download_sources(
+    request: &Request,
+    mut fetch: impl FnMut(&str, &Path) -> Result<(), String>,
+    part: &Path,
+    mut failures: Vec<String>,
+) -> Result<Outcome, String> {
     for url in request.sources {
-        let result = fetch(url, &part).and_then(|()| commit(&part, request.dest, request.expected));
+        let result = fetch(url, part).and_then(|()| commit(part, request.dest, request.expected));
         match result {
             Ok(moved_aside) => {
                 return Ok(Outcome::Installed {
@@ -160,7 +192,7 @@ pub fn provision(
                 });
             }
             Err(message) => {
-                let _ = std::fs::remove_file(&part);
+                let _ = std::fs::remove_file(part);
                 failures.push(format!("{url}: {message}"));
             }
         }

@@ -36,31 +36,18 @@ fn function_item() -> ValidatedSegment {
     )
 }
 
-#[test]
-fn publisher_indices_sequence_ids_and_deltas_have_one_terminal() {
-    let mut publisher = ToolResponse::new("resp_fixed".into(), "native_fixture".into());
-    let opening = publisher.beginning();
-    assert_eq!(opening.len(), 2);
-    for event in events(&opening) {
-        assert_eq!(event["response"]["output"], json!([]));
-    }
-    assert!(publisher.beginning().is_empty());
-    let long_text = format!("{}🦩", "x".repeat(8191));
-    let segments = vec![
+fn mixed_segments(long_text: &str) -> Vec<ValidatedSegment> {
+    vec![
         ValidatedSegment::Text(String::new()),
-        ValidatedSegment::Text(long_text.clone()),
+        ValidatedSegment::Text(long_text.to_string()),
         function_item(),
         ValidatedSegment::Call(
             json!({"type":"custom_tool_call","name":"run","namespace":"ops","input":"MOVE 12"}),
         ),
-    ];
-    let (completion, response) = publisher.complete(segments, &usage(), "stop").unwrap();
-    let mut all = events(&opening);
-    all.extend(events(&completion));
-    for (index, event) in all.iter().enumerate() {
-        assert_eq!(event["sequence_number"], index);
-        assert_eq!(event["response_id"], "resp_fixed");
-    }
+    ]
+}
+
+fn assert_output_items_follow_their_added_events(all: &[Value], response: &Value) {
     let output = response["output"].as_array().unwrap();
     assert_eq!(output.len(), 3);
     assert_eq!(
@@ -79,65 +66,74 @@ fn publisher_indices_sequence_ids_and_deltas_have_one_terminal() {
         vec![0, 1, 2]
     );
     for index in 1..3 {
-        assert_eq!(added[index]["item"]["id"], output[index]["id"]);
-        assert_eq!(added[index]["item"]["call_id"], output[index]["call_id"]);
-        assert_eq!(output[index]["status"], "completed");
-        assert!(
-            output[index]["call_id"]
-                .as_str()
-                .unwrap()
-                .starts_with("call_")
-        );
+        assert_added_matches_output(added[index], &output[index]);
     }
     assert_ne!(output[1]["call_id"], output[2]["call_id"]);
+}
+
+fn assert_added_matches_output(added: &Value, output: &Value) {
+    assert_eq!(added["item"]["id"], output["id"]);
+    assert_eq!(added["item"]["call_id"], output["call_id"]);
+    assert_eq!(output["status"], "completed");
+    assert!(output["call_id"].as_str().unwrap().starts_with("call_"));
+}
+
+fn assert_text_deltas_rebuild(all: &[Value], long_text: &str) {
     let reconstructed: String = all
         .iter()
         .filter(|e| e["type"] == "response.output_text.delta")
         .map(|e| e["delta"].as_str().unwrap())
         .collect();
     assert_eq!(reconstructed, long_text);
+}
+
+/// Opens the response once: two events with an empty output, and a second `beginning` is silent.
+fn open_response(publisher: &mut ToolResponse) -> Vec<axum::body::Bytes> {
+    let opening = publisher.beginning();
+    assert_eq!(opening.len(), 2);
+    assert!(
+        events(&opening)
+            .iter()
+            .all(|e| e["response"]["output"] == json!([]))
+    );
+    assert!(publisher.beginning().is_empty());
+    opening
+}
+
+fn assert_one_completed_terminal(all: &[Value], response: &Value) {
     assert_eq!(
         all.iter()
             .filter(|e| e["type"] == "response.completed")
             .count(),
         1
     );
-    assert_eq!(all.last().unwrap()["response"], response);
+    assert_eq!(all.last().unwrap()["response"], *response);
+}
+
+#[test]
+fn publisher_indices_sequence_ids_and_deltas_have_one_terminal() {
+    let mut publisher = ToolResponse::new("resp_fixed".into(), "native_fixture".into());
+    let opening = open_response(&mut publisher);
+    let long_text = format!("{}🦩", "x".repeat(8191));
+    let (completion, response) = publisher
+        .complete(mixed_segments(&long_text), &usage(), "stop")
+        .unwrap();
+    let mut all = events(&opening);
+    all.extend(events(&completion));
+    for (index, event) in all.iter().enumerate() {
+        assert_eq!(event["sequence_number"], index);
+        assert_eq!(event["response_id"], "resp_fixed");
+    }
+    assert_output_items_follow_their_added_events(&all, &response);
+    assert_text_deltas_rebuild(&all, &long_text);
+    assert_one_completed_terminal(&all, &response);
     assert!(publisher.complete(vec![], &usage(), "stop").is_err());
     let (after, unchanged) = publisher.failed("invalid_tool_output");
     assert!(after.is_empty());
     assert_eq!(unchanged, response);
 }
 
-#[test]
-fn publisher_invalid_late_item_reason_usage_and_bounds_are_atomic() {
-    let bad = ValidatedSegment::Call(
-        json!({"type":"function_call","name":"read","arguments":"{}","call_id":"injected"}),
-    );
-    let mut publisher = ToolResponse::new("resp_atomic".into(), "native_fixture".into());
-    assert!(
-        publisher
-            .complete(
-                vec![
-                    ValidatedSegment::Text("early text".into()),
-                    function_item(),
-                    bad
-                ],
-                &usage(),
-                "stop"
-            )
-            .is_err()
-    );
-    let opening = events(&publisher.beginning());
-    assert_eq!(opening[0]["sequence_number"], 0);
-    assert_eq!(opening[0]["response"]["output"], json!([]));
-    for reason in ["tool_calls", "unknown", ""] {
-        assert!(
-            publisher
-                .complete(vec![function_item()], &usage(), reason)
-                .is_err()
-        );
-    }
+fn refuses_unusable_usage(publisher: &mut ToolResponse) {
     for bad in [
         Usage {
             input_tokens: u64::MAX,
@@ -156,6 +152,9 @@ fn publisher_invalid_late_item_reason_usage_and_bounds_are_atomic() {
                 .is_err()
         );
     }
+}
+
+fn refuses_oversized_segment_lists(publisher: &mut ToolResponse) {
     for segments in [
         vec![ValidatedSegment::Text("x".repeat(8 * 1024 * 1024 + 1))],
         (0..129).map(|_| function_item()).collect(),
@@ -165,6 +164,40 @@ fn publisher_invalid_late_item_reason_usage_and_bounds_are_atomic() {
     ] {
         assert!(publisher.complete(segments, &usage(), "stop").is_err());
     }
+}
+
+fn refuses_late_invalid_item(publisher: &mut ToolResponse) {
+    let bad = ValidatedSegment::Call(
+        json!({"type":"function_call","name":"read","arguments":"{}","call_id":"injected"}),
+    );
+    let segments = vec![
+        ValidatedSegment::Text("early text".into()),
+        function_item(),
+        bad,
+    ];
+    assert!(publisher.complete(segments, &usage(), "stop").is_err());
+}
+
+fn refuses_unusable_reasons(publisher: &mut ToolResponse) {
+    for reason in ["tool_calls", "unknown", ""] {
+        assert!(
+            publisher
+                .complete(vec![function_item()], &usage(), reason)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn publisher_invalid_late_item_reason_usage_and_bounds_are_atomic() {
+    let mut publisher = ToolResponse::new("resp_atomic".into(), "native_fixture".into());
+    refuses_late_invalid_item(&mut publisher);
+    let opening = events(&publisher.beginning());
+    assert_eq!(opening[0]["sequence_number"], 0);
+    assert_eq!(opening[0]["response"]["output"], json!([]));
+    refuses_unusable_reasons(&mut publisher);
+    refuses_unusable_usage(&mut publisher);
+    refuses_oversized_segment_lists(&mut publisher);
     let (ending, response) = publisher
         .complete(vec![function_item()], &usage(), "length")
         .unwrap();
@@ -196,6 +229,19 @@ fn publisher_failure_is_sanitized_and_never_creates_a_tool_item() {
     assert_eq!(same, response);
 }
 
+/// The conversation that replays a published response with the result of its call.
+fn replay_input(body: &Value) -> Vec<Value> {
+    let mut input = vec![json!({"role":"user","content":"read"})];
+    input.extend(body["output"].as_array().unwrap().iter().cloned());
+    input.push(json!({
+        "type": "function_call_output",
+        "call_id": body["output"][1]["call_id"],
+        "output": "REPLAY_RESULT_LITERAL",
+    }));
+    input.push(json!({"role":"user","content":"continue"}));
+    input
+}
+
 #[test]
 fn published_standard_output_replays_exact_call_identity_with_result() {
     let mut publisher = ToolResponse::new("resp_replay".into(), "native_fixture".into());
@@ -209,12 +255,8 @@ fn published_standard_output_replays_exact_call_identity_with_result() {
             "stop",
         )
         .unwrap();
-    let mut input = vec![json!({"role":"user","content":"read"})];
-    input.extend(body["output"].as_array().unwrap().iter().cloned());
-    input.push(json!({"type":"function_call_output","call_id":body["output"][1]["call_id"],"output":"REPLAY_RESULT_LITERAL"}));
-    input.push(json!({"role":"user","content":"continue"}));
     let mut req = request(vec![function("read")]);
-    req["input"] = json!(input);
+    req["input"] = json!(replay_input(&body));
     let plan = prepare(&req).unwrap();
     assert!(plan.prompt.contains("I will read."));
     assert!(plan.prompt.contains("REPLAY_RESULT_LITERAL"));

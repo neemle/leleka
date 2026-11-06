@@ -1,47 +1,15 @@
 //! Moved out of the parent module by STRA-338: impl GgufBpe.
 
 #[allow(unused_imports)]
-use super::*;
+use super::{build, symbols::Symbols, *};
 
 impl GgufBpe {
     /// Read the tokenizer from the metadata of a GGUF file.
     pub fn from_gguf(g: &Gguf) -> Result<Self, TokenizerError> {
-        match g.get_str("tokenizer.ggml.model") {
-            Some("gpt2") => {}
-            other => return Err(TokenizerError::Unsupported(format!("model {other:?}"))),
-        }
-        match g.get_str("tokenizer.ggml.pre") {
-            Some("gpt-4o") => {}
-            other => {
-                return Err(TokenizerError::Unsupported(format!(
-                    "pre-tokenizer {other:?}"
-                )));
-            }
-        }
-        let strings = |key: &str| -> Result<Vec<&str>, TokenizerError> {
-            g.get(key)
-                .and_then(Value::as_array)
-                .ok_or_else(|| TokenizerError::Missing(key.into()))?
-                .iter()
-                .map(|v| {
-                    v.as_str()
-                        .ok_or_else(|| TokenizerError::Invalid(format!("{key}: not a string")))
-                })
-                .collect()
-        };
-        let tokens = strings("tokenizer.ggml.tokens")?;
-        let merges = strings("tokenizer.ggml.merges")?;
-        let types: Vec<i64> = match g.get("tokenizer.ggml.token_type") {
-            Some(Value::Array(a)) => a
-                .iter()
-                .map(|v| match v {
-                    Value::I32(t) => Ok(i64::from(*t)),
-                    Value::U32(t) => Ok(i64::from(*t)),
-                    _ => Err(TokenizerError::Invalid("token_type: not an integer".into())),
-                })
-                .collect::<Result<_, _>>()?,
-            _ => vec![1; tokens.len()],
-        };
+        build::check_model(g)?;
+        let tokens = build::string_list(g, "tokenizer.ggml.tokens")?;
+        let merges = build::string_list(g, "tokenizer.ggml.merges")?;
+        let types = build::token_types(g, tokens.len())?;
         let special_id = |key: &str| g.get_u64(key).and_then(|v| u32::try_from(v).ok());
         Self::from_parts(
             &tokens,
@@ -62,83 +30,21 @@ impl GgufBpe {
         eos: Option<u32>,
         pad: Option<u32>,
     ) -> Result<Self, TokenizerError> {
-        if tokens.is_empty() || types.len() != tokens.len() {
-            return Err(TokenizerError::Invalid(
-                "token and type counts differ or are zero".into(),
-            ));
-        }
-        let mut ids = HashMap::with_capacity(tokens.len());
-        for (id, token) in tokens.iter().enumerate() {
-            if ids.insert((*token).to_owned(), id as u32).is_some() {
-                return Err(TokenizerError::Invalid(format!(
-                    "duplicate token {token:?}"
-                )));
-            }
-        }
-        let byte_char = byte_chars();
-        let char_byte: HashMap<char, u8> = byte_char
-            .iter()
-            .enumerate()
-            .map(|(b, c)| (*c, b as u8))
-            .collect();
-        let mut byte_id = [u32::MAX; 256];
-        for (b, c) in byte_char.iter().enumerate() {
-            let mut buf = [0u8; 4];
-            byte_id[b] = *ids.get(c.encode_utf8(&mut buf) as &str).ok_or_else(|| {
-                TokenizerError::Invalid(format!("vocabulary lacks the token for byte {b}"))
-            })?;
-        }
-        let mut merge_map = HashMap::with_capacity(merges.len());
-        for (rank, merge) in merges.iter().enumerate() {
-            let (left, right) = merge
-                .split_once(' ')
-                .ok_or_else(|| TokenizerError::Invalid(format!("merge {merge:?}")))?;
-            let (Some(l), Some(r)) = (ids.get(left), ids.get(right)) else {
-                return Err(TokenizerError::Invalid(format!(
-                    "merge {merge:?} names an unknown token"
-                )));
-            };
-            let Some(merged) = ids.get(&format!("{left}{right}")) else {
-                continue; // a merge whose result is not a token can never apply
-            };
-            merge_map.entry((*l, *r)).or_insert((rank as u32, *merged));
-        }
-        let is_special: Vec<bool> = types
-            .iter()
-            .map(|t| *t == TYPE_CONTROL || *t == TYPE_USER_DEFINED)
-            .collect();
-        let matcher = |wanted: &dyn Fn(i64) -> bool| -> Result<Matcher, TokenizerError> {
-            let ids: Vec<u32> = (0..tokens.len() as u32)
-                .filter(|i| wanted(types[*i as usize]) && !tokens[*i as usize].is_empty())
-                .collect();
-            if ids.is_empty() {
-                return Ok(None);
-            }
-            let literals: Vec<&str> = ids.iter().map(|i| tokens[*i as usize]).collect();
-            let search = AhoCorasickBuilder::new()
-                .match_kind(MatchKind::LeftmostLongest)
-                .build(&literals)
-                .map_err(|e| TokenizerError::Invalid(format!("special tokens: {e}")))?;
-            Ok(Some((search, ids)))
-        };
-        let specials = matcher(&|t| t == TYPE_CONTROL || t == TYPE_USER_DEFINED)?;
-        let pattern = Regex::new(GPT4O_PATTERN)
-            .map_err(|e| TokenizerError::Invalid(format!("pre-tokenizer expression: {e}")))?;
-        for id in [bos, eos, pad].into_iter().flatten() {
-            if id as usize >= tokens.len() {
-                return Err(TokenizerError::Invalid(format!("special id {id}")));
-            }
-        }
+        let vocabulary = build::vocabulary(tokens, types, merges)?;
+        let is_special = build::special_flags(types);
+        let specials = build::special_matcher(tokens, types)?;
+        let pattern = build::pre_tokenizer()?;
+        build::check_special_ids(tokens.len(), [bos, eos, pad])?;
         Ok(Self {
             tokens: tokens.iter().map(|t| (*t).to_owned()).collect(),
-            ids,
-            merges: merge_map,
+            ids: vocabulary.ids,
+            merges: vocabulary.merges,
             pattern,
             specials,
             is_special,
-            byte_char,
-            char_byte,
-            byte_id,
+            byte_char: vocabulary.byte_char,
+            char_byte: vocabulary.char_byte,
+            byte_id: vocabulary.byte_id,
             bos,
             eos,
             pad,
@@ -213,48 +119,45 @@ impl GgufBpe {
             out.extend(ids);
             return;
         }
-        let mut prev: Vec<usize> = (0..n).map(|i| i.wrapping_sub(1)).collect();
-        let mut next: Vec<usize> = (1..=n).collect(); // n marks the end
-        let mut alive = vec![true; n];
+        let mut symbols = Symbols::new(n);
+        self.merge_by_rank(&mut ids, &mut symbols);
+        symbols.collect_into(&ids, out);
+    }
+
+    /// Join the lowest-ranked pair until none is left.
+    fn merge_by_rank(&self, ids: &mut [u32], symbols: &mut Symbols) {
+        let n = ids.len();
         let mut heap = BinaryHeap::new();
-        let push = |heap: &mut BinaryHeap<Reverse<(u32, usize, u32, u32)>>,
-                    left: usize,
-                    right: usize,
-                    ids: &[u32]| {
-            if let Some((rank, _)) = self.merges.get(&(ids[left], ids[right])) {
-                heap.push(Reverse((*rank, left, ids[left], ids[right])));
-            }
-        };
         for i in 0..n - 1 {
-            push(&mut heap, i, i + 1, &ids);
+            self.queue_merge(&mut heap, i, i + 1, ids);
         }
         while let Some(Reverse((_, left, left_id, right_id))) = heap.pop() {
-            let right = next[left];
+            let right = symbols.next[left];
             // stale entries: a symbol changed or died since the pair was queued
-            if !alive[left] || right >= n || !alive[right] {
-                continue;
-            }
-            if ids[left] != left_id || ids[right] != right_id {
+            if symbols.is_stale(left, right) || ids[left] != left_id || ids[right] != right_id {
                 continue;
             }
             let (_, merged) = self.merges[&(left_id, right_id)];
             ids[left] = merged;
-            alive[right] = false;
-            next[left] = next[right];
-            if next[right] < n {
-                prev[next[right]] = left;
+            symbols.absorb(left, right);
+            if symbols.prev[left] != usize::MAX {
+                self.queue_merge(&mut heap, symbols.prev[left], left, ids);
             }
-            if prev[left] != usize::MAX {
-                push(&mut heap, prev[left], left, &ids);
-            }
-            if next[left] < n {
-                push(&mut heap, left, next[left], &ids);
+            if symbols.next[left] < n {
+                self.queue_merge(&mut heap, left, symbols.next[left], ids);
             }
         }
-        let mut i = 0;
-        while i < n {
-            out.push(ids[i]);
-            i = next[i];
+    }
+
+    fn queue_merge(
+        &self,
+        heap: &mut BinaryHeap<Reverse<(u32, usize, u32, u32)>>,
+        left: usize,
+        right: usize,
+        ids: &[u32],
+    ) {
+        if let Some((rank, _)) = self.merges.get(&(ids[left], ids[right])) {
+            heap.push(Reverse((*rank, left, ids[left], ids[right])));
         }
     }
 

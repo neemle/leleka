@@ -4,7 +4,8 @@
 use super::*;
 
 impl Tokenizer {
-    /// Token ids of a rendered prompt whose message text went through [`LiteralMarks::mark`] before the chat template ran:
+    /// Token ids of a rendered prompt whose message text went through [`LiteralMarks::mark`] before the chat template
+    /// ran:
     /// the literals the template wrote parse as special tokens, exactly as `encode(prompt, true)` does, and every mark
     /// is turned back into its literal and encoded as ordinary text. For a prompt without marks this is
     /// `encode(prompt, true)`. The token count of a prompt is the length of this, never of `encode(.., true)` on the
@@ -41,8 +42,8 @@ impl Tokenizer {
         Ok(ids)
     }
 
-    /// Token ids of `text`. Text between special tokens is looked up in the segment cache first; whatever the cache or the
-    /// fast path does, the ids are the ones [`Tokenizer::encode_reference`] returns.
+    /// Token ids of `text`. Text between special tokens is looked up in the segment cache first; whatever the cache or
+    /// the fast path does, the ids are the ones [`Tokenizer::encode_reference`] returns.
     pub fn encode(&self, text: &str, parse_special: bool) -> Result<Vec<u32>> {
         let mut ids = Vec::with_capacity(text.len() / 3 + 16);
         self.encode_into(text, parse_special, &mut ids)?;
@@ -86,19 +87,15 @@ impl Tokenizer {
             None
         };
         let mark = ids.len();
-        let mut at = 0;
-        while at < text.len() {
-            let end = fast.classes.piece_end(text, at);
-            fast.encode_piece(&text.as_bytes()[at..end], ids, scratch);
-            at = end;
-        }
+        encode_pieces(fast, text, ids, scratch);
         if let Some(key) = key {
             self.segments.insert(key, text, &ids[mark..]);
         }
         Ok(())
     }
 
-    /// The original implementation (regex pre-tokenizer, string BPE, no cache): the oracle the fast path is tested against.
+    /// The original implementation (regex pre-tokenizer, string BPE, no cache): the oracle the fast path is tested
+    /// against.
     #[doc(hidden)]
     pub fn encode_reference(&self, text: &str, parse_special: bool) -> Result<Vec<u32>> {
         let matcher = if parse_special { &self.special } else { &self.always };
@@ -114,5 +111,16 @@ impl Tokenizer {
         }
         ids.extend(self.encode_plain(&text[offset..])?);
         Ok(ids)
+    }
+}
+
+/// Pre-tokenize `text` with the table-driven scanner and merge each piece.
+#[inline]
+fn encode_pieces(fast: &fast::Fast, text: &str, ids: &mut Vec<u32>, scratch: &mut fast::Scratch) {
+    let mut at = 0;
+    while at < text.len() {
+        let end = fast.classes.piece_end(text, at);
+        fast.encode_piece(&text.as_bytes()[at..end], ids, scratch);
+        at = end;
     }
 }

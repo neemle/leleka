@@ -12,6 +12,13 @@ pub fn reasoning_effort(request: &CreateRequest) -> Result<Effort, (&'static str
     let fields = value
         .as_object()
         .ok_or(("reasoning", "reasoning must be an object"))?;
+    check_reasoning_fields(fields)?;
+    effort_level(fields.get("effort"))
+}
+
+fn check_reasoning_fields(
+    fields: &serde_json::Map<String, Value>,
+) -> Result<(), (&'static str, &'static str)> {
     if fields
         .keys()
         .any(|key| !matches!(key.as_str(), "effort" | "summary"))
@@ -27,7 +34,11 @@ pub fn reasoning_effort(request: &CreateRequest) -> Result<Effort, (&'static str
             "only auto, none or null is supported; this runtime returns raw reasoning content with an empty summary",
         ));
     }
-    match fields.get("effort") {
+    Ok(())
+}
+
+fn effort_level(effort: Option<&Value>) -> Result<Effort, (&'static str, &'static str)> {
+    match effort {
         None | Some(Value::Null) => Ok(Effort::XHigh),
         Some(Value::String(effort)) => match effort.as_str() {
             "none" => Ok(Effort::None),

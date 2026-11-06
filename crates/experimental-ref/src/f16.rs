@@ -3,13 +3,29 @@
 //! Round-to-nearest-even f32 -> fp16 with explicit subnormal and overflow regimes; the reverse conversion
 //! is exact. The Original uses these instead of `__float2half` in every KV kernel.
 
+/// The fp16 subnormal regime (`exp <= 0` after rebiasing): flush to signed zero below the smallest subnormal,
+/// else shift the mantissa with its implicit bit and round to nearest even.
+fn f16_subnormal(sign: u32, mut man: u32, exp: i32) -> u16 {
+    if exp < -10 {
+        return sign as u16;
+    }
+    man |= 0x80_0000;
+    let sh = (14 - exp) as u32;
+    let mut h = (man >> sh) & 0x3FF;
+    let rem = man & ((1u32 << sh) - 1);
+    if rem > (1u32 << (sh - 1)) || (rem == (1u32 << (sh - 1)) && (h & 1) != 0) {
+        h += 1;
+    }
+    (sign | h) as u16
+}
+
 /// Round-to-nearest-even f32 -> fp16, returned as raw bits.
 pub fn f16_from_f32(f: f32) -> u16 {
     let x = f.to_bits();
     let sign = (x >> 16) & 0x8000;
     let rawexp = (x >> 23) & 0xFF;
     let exp = rawexp as i32 - 127 + 15;
-    let mut man = x & 0x7F_FFFF;
+    let man = x & 0x7F_FFFF;
     // inf / NaN stay inf / NaN; a finite value too large for fp16 saturates to inf
     if rawexp == 0xFF {
         return (sign | 0x7C00 | if man != 0 { 0x200 } else { 0 }) as u16;
@@ -18,17 +34,7 @@ pub fn f16_from_f32(f: f32) -> u16 {
         return (sign | 0x7C00) as u16;
     }
     if exp <= 0 {
-        if exp < -10 {
-            return sign as u16;
-        }
-        man |= 0x80_0000;
-        let sh = (14 - exp) as u32;
-        let mut h = (man >> sh) & 0x3FF;
-        let rem = man & ((1u32 << sh) - 1);
-        if rem > (1u32 << (sh - 1)) || (rem == (1u32 << (sh - 1)) && (h & 1) != 0) {
-            h += 1;
-        }
-        return (sign | h) as u16;
+        return f16_subnormal(sign, man, exp);
     }
     let mut h = (sign | ((exp as u32) << 10) | (man >> 13)) as u16;
     let rem = man & 0x1FFF;

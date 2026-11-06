@@ -5,26 +5,7 @@ use super::*;
 pub(super) async fn down(opts: UpOptions) -> i32 {
     let paths = opts.dirs.paths();
     match installed_scope(&paths) {
-        Some(scope) => {
-            let mut command = tokio::process::Command::new("systemctl");
-            if scope == UnitScopeTag::User {
-                command.arg("--user");
-            }
-            match command.args(["stop", paths.unit_name()]).status().await {
-                Ok(status) if status.success() => {
-                    eprintln!("leleka: stopped {}", paths.unit_name());
-                    0
-                }
-                Ok(status) => {
-                    eprintln!("leleka: systemctl stop failed ({status})");
-                    1
-                }
-                Err(error) => {
-                    eprintln!("leleka: cannot run systemctl: {error}");
-                    1
-                }
-            }
-        }
+        Some(scope) => stop_unit(scope, &paths).await,
         None => {
             #[cfg(windows)]
             {
@@ -37,6 +18,28 @@ pub(super) async fn down(opts: UpOptions) -> i32 {
                 );
                 0
             }
+        }
+    }
+}
+
+/// `systemctl stop` of the installed unit.
+async fn stop_unit(scope: UnitScopeTag, paths: &crate::layout::Paths) -> i32 {
+    let mut command = tokio::process::Command::new("systemctl");
+    if scope == UnitScopeTag::User {
+        command.arg("--user");
+    }
+    match command.args(["stop", paths.unit_name()]).status().await {
+        Ok(status) if status.success() => {
+            eprintln!("leleka: stopped {}", paths.unit_name());
+            0
+        }
+        Ok(status) => {
+            eprintln!("leleka: systemctl stop failed ({status})");
+            1
+        }
+        Err(error) => {
+            eprintln!("leleka: cannot run systemctl: {error}");
+            1
         }
     }
 }

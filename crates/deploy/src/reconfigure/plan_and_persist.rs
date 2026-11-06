@@ -15,6 +15,69 @@ pub fn plan(
     archive_resident: bool,
 ) -> Result<Planned, String> {
     let preset = request.preset.unwrap_or(config.preset);
+    let base = requested_base(config, request, preset)?;
+    let mut profile = base.clone();
+    let seen = seen_host(facts, &profile, archive_resident);
+    let gpu = gpu_of(&seen, config.gpu).cloned();
+    let resources = resources::compute(&seen, gpu.as_ref(), &profile, preset);
+    check_resources(&resources, request, preset, archive_resident)?;
+    let mut env = config.engine_env.clone();
+    env.remove(CPU_WORKERS_ENV);
+    resources::apply(
+        &resources,
+        &mut profile,
+        &mut env,
+        request.gpu_budget_gib.is_some(),
+    );
+    profile.validate()?;
+    if let Some(gpu) = &gpu {
+        check_gpu_fits(&profile, gpu)?;
+    }
+    Ok(planned(config, (profile, base, env, preset), resources))
+}
+
+/// The host as the planner sees it: the archive memfd the supervisor holds already counts against the available RAM.
+fn seen_host(facts: &Facts, profile: &Profile, archive_resident: bool) -> Facts {
+    if archive_resident {
+        resources::with_resident_bytes(facts, profile.memfd_bytes())
+    } else {
+        facts.clone()
+    }
+}
+
+/// The new configuration, and whether it differs from the one in force.
+fn planned(
+    config: &RunConfig,
+    (profile, base, env, preset): (
+        Profile,
+        Profile,
+        std::collections::BTreeMap<String, String>,
+        Preset,
+    ),
+    resources: ResourcePlan,
+) -> Planned {
+    let mut next = config.clone();
+    next.profile = profile;
+    next.base_profile = Some(base);
+    next.preset = preset;
+    next.engine_env = env;
+    let unchanged = next.profile == config.profile
+        && next.preset == config.preset
+        && next.engine_env == config.engine_env;
+    Planned {
+        config: next,
+        resources,
+        unchanged,
+    }
+}
+
+/// The profile the request starts from: the recorded base (or the profile in force), with the settings and the budget
+/// applied.
+fn requested_base(
+    config: &RunConfig,
+    request: &Request,
+    preset: Preset,
+) -> Result<Profile, String> {
     let mut base = match &config.base_profile {
         Some(base) => base.clone(),
         None if config.preset == Preset::Workstation && preset != Preset::Workstation => {
@@ -37,15 +100,17 @@ pub fn plan(
         base.min_vram_free_mib = base.min_vram_free_mib.map(|need| need.min(gib * 1024));
     }
     base.validate()?;
-    let mut profile = base.clone();
+    Ok(base)
+}
 
-    let seen = if archive_resident {
-        resources::with_resident_bytes(facts, profile.memfd_bytes())
-    } else {
-        facts.clone()
-    };
-    let gpu = gpu_of(&seen, config.gpu).cloned();
-    let resources = resources::compute(&seen, gpu.as_ref(), &profile, preset);
+/// What the host leaves to the engine must hold the request: no problems, the budget asked for, the form of the
+/// archive.
+fn check_resources(
+    resources: &ResourcePlan,
+    request: &Request,
+    preset: Preset,
+    archive_resident: bool,
+) -> Result<(), String> {
     if !resources.problems.is_empty() {
         return Err(resources.problems.join("; "));
     }
@@ -65,44 +130,26 @@ pub fn plan(
             preset.as_str()
         ));
     }
-    let mut env = config.engine_env.clone();
-    env.remove(CPU_WORKERS_ENV);
-    resources::apply(
-        &resources,
-        &mut profile,
-        &mut env,
-        request.gpu_budget_gib.is_some(),
-    );
-    profile.validate()?;
-    if let Some(gpu) = &gpu {
-        let budget_mib = profile.gpu_budget_bytes / MIB;
-        if budget_mib > gpu.vram_total_mib {
-            return Err(format!(
-                "GPU memory: a budget of {} MiB does not fit the {} MiB of {}",
-                budget_mib, gpu.vram_total_mib, gpu.name
-            ));
-        }
-        let need = profile.min_vram_free_mib.unwrap_or(budget_mib);
-        if gpu.vram_free_mib < need {
-            return Err(format!(
-                "GPU memory: {} MiB free but the engine needs {need} MiB (another process holds VRAM; see nvidia-smi)",
-                gpu.vram_free_mib
-            ));
-        }
+    Ok(())
+}
+
+/// The budget of the profile must fit the card and what is free on it.
+fn check_gpu_fits(profile: &Profile, gpu: &Gpu) -> Result<(), String> {
+    let budget_mib = profile.gpu_budget_bytes / MIB;
+    if budget_mib > gpu.vram_total_mib {
+        return Err(format!(
+            "GPU memory: a budget of {} MiB does not fit the {} MiB of {}",
+            budget_mib, gpu.vram_total_mib, gpu.name
+        ));
     }
-    let mut next = config.clone();
-    next.profile = profile;
-    next.base_profile = Some(base);
-    next.preset = preset;
-    next.engine_env = env;
-    let unchanged = next.profile == config.profile
-        && next.preset == config.preset
-        && next.engine_env == config.engine_env;
-    Ok(Planned {
-        config: next,
-        resources,
-        unchanged,
-    })
+    let need = profile.min_vram_free_mib.unwrap_or(budget_mib);
+    if gpu.vram_free_mib < need {
+        return Err(format!(
+            "GPU memory: {} MiB free but the engine needs {need} MiB (another process holds VRAM; see nvidia-smi)",
+            gpu.vram_free_mib
+        ));
+    }
+    Ok(())
 }
 
 /// `--persist` without a restart: the live engine already runs with `settings`; fold them into the configuration. Returns

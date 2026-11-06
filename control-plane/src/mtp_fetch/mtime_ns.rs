@@ -28,17 +28,14 @@ pub async fn cli(args: &[String]) -> Result<i32> {
             "usage: tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR]".into(),
         );
     };
-    let value = |name: &str| -> Result<Option<&str>> {
-        match rest.iter().position(|a| a == name) {
-            None => Ok(None),
-            Some(at) => rest
-                .get(at + 1)
-                .map(|v| Some(v.as_str()))
-                .ok_or_else(|| format!("{name} needs a value").into()),
-        }
-    };
-    let out = PathBuf::from(value("--out")?.ok_or("--out is required")?);
-    let mut fetcher = match value("--repo")? {
+    let out = PathBuf::from(flag_value(rest, "--out")?.ok_or("--out is required")?);
+    let mut fetcher = build_fetcher(rest)?;
+    run_command(command, &mut fetcher, &out, rest).await
+}
+
+/// The fetcher of the `--repo` mirror (or the production one), with the `--sha256-file` table when given.
+fn build_fetcher(rest: &[String]) -> Result<Fetcher> {
+    let mut fetcher = match flag_value(rest, "--repo")? {
         Some(repo) => {
             let repo = if repo.ends_with('/') {
                 repo.to_owned()
@@ -49,12 +46,32 @@ pub async fn cli(args: &[String]) -> Result<i32> {
         }
         None => Fetcher::from_env()?,
     };
-    if let Some(path) = value("--sha256-file")? {
+    if let Some(path) = flag_value(rest, "--sha256-file")? {
         fetcher = fetcher.with_hashes(serde_json::from_slice(&fs::read(path)?)?);
     }
-    match command.as_str() {
+    Ok(fetcher)
+}
+
+/// The value after `name` in `rest`, `None` when the flag is absent.
+fn flag_value<'a>(rest: &'a [String], name: &str) -> Result<Option<&'a str>> {
+    match rest.iter().position(|a| a == name) {
+        None => Ok(None),
+        Some(at) => rest
+            .get(at + 1)
+            .map(|v| Some(v.as_str()))
+            .ok_or_else(|| format!("{name} needs a value").into()),
+    }
+}
+
+async fn run_command(
+    command: &str,
+    fetcher: &mut Fetcher,
+    out: &Path,
+    rest: &[String],
+) -> Result<i32> {
+    match command {
         "verify" => {
-            let bad = fetcher.verify(&out);
+            let bad = fetcher.verify(out);
             for name in &bad {
                 crate::elog!("MTP tensor missing or corrupt: {name}");
             }
@@ -62,12 +79,12 @@ pub async fn cli(args: &[String]) -> Result<i32> {
         }
         "inventory" => {
             fetcher.resolve_repo().await;
-            fetcher.inventory(&out).await?;
+            fetcher.inventory(out).await?;
             Ok(0)
         }
         "fetch" => {
             fetcher.resolve_repo().await;
-            fetcher.fetch(&out, value("--only")?).await?;
+            fetcher.fetch(out, flag_value(rest, "--only")?).await?;
             Ok(0)
         }
         other => Err(format!("unknown mtp-fetch command {other}").into()),

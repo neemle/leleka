@@ -36,10 +36,15 @@ fn a_budget_change_is_planned_against_the_host_and_keeps_everything_else() {
         args.contains(&format!("--gpu-budget {}", 24 * GIB)),
         "{args}"
     );
-    // the same budget again is a no-op, not a five-minute restart
-    // (the shipped 5090 budget is 31,299 MiB, which a whole-GiB request cannot restate: the no-op is checked on the 24 GiB just planned)
+    check_same_budget_is_a_noop(&planned.config);
+}
+
+/// The same budget again is a no-op, not a five-minute restart
+/// (the shipped 5090 budget is 31,299 MiB, which a whole-GiB request cannot restate: the no-op is checked on the 24
+/// GiB just planned).
+fn check_same_budget_is_a_noop(planned: &RunConfig) {
     let same = plan(
-        &planned.config,
+        planned,
         &request(Some(24), None, json!({})),
         &big_host(),
         true,

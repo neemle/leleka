@@ -13,29 +13,8 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     fs::create_dir_all(fixture.fake_dir()).unwrap();
     let config = fixture.write_state(file_profile());
-    let paths = fixture.dirs.paths();
-    fs::create_dir_all(paths.shard(0).parent().unwrap()).unwrap();
-    for (index, size) in [(0usize, 54_817_524_224u64), (1, 28_800_138_432)] {
-        fs::File::create(paths.shard(index))
-            .unwrap()
-            .set_len(size)
-            .unwrap();
-    }
-    fs::File::create(paths.kar())
-        .unwrap()
-        .set_len(55_295_529_472)
-        .unwrap();
-    let quick = || {
-        Process::new(LELEKA)
-            .args(["verify", "--quick", "--state-dir"])
-            .arg(&fixture.dirs.state)
-            .arg("--prefix")
-            .arg(&fixture.dirs.prefix)
-            .arg("--assets")
-            .arg(&fixture.dirs.assets)
-            .output()
-            .unwrap()
-    };
+    create_unstamped_model_files(&fixture);
+    let quick = || quick_verify(&fixture);
     // Not running: the files are there (unstamped, a note), the service is not (a problem).
     let before = quick();
     let text = String::from_utf8_lossy(&before.stdout).into_owned();
@@ -58,7 +37,45 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
             && text.contains("engine restarts 0 in total"),
         "{text}"
     );
-    // `leleka status` shows the same supervisor facts.
+    check_status_shows_the_same_facts(&fixture);
+    signal(u64::from(supervisor.id()), "TERM");
+    assert!(
+        wait_exit(&mut supervisor, Duration::from_secs(60))
+            .unwrap()
+            .success()
+    );
+}
+
+/// Sparse stand-ins for the two shards and the archive, of the pinned lengths and without stamps.
+fn create_unstamped_model_files(fixture: &Fixture) {
+    let paths = fixture.dirs.paths();
+    fs::create_dir_all(paths.shard(0).parent().unwrap()).unwrap();
+    for (index, size) in [(0usize, 54_817_524_224u64), (1, 28_800_138_432)] {
+        fs::File::create(paths.shard(index))
+            .unwrap()
+            .set_len(size)
+            .unwrap();
+    }
+    fs::File::create(paths.kar())
+        .unwrap()
+        .set_len(55_295_529_472)
+        .unwrap();
+}
+
+fn quick_verify(fixture: &Fixture) -> std::process::Output {
+    Process::new(LELEKA)
+        .args(["verify", "--quick", "--state-dir"])
+        .arg(&fixture.dirs.state)
+        .arg("--prefix")
+        .arg(&fixture.dirs.prefix)
+        .arg("--assets")
+        .arg(&fixture.dirs.assets)
+        .output()
+        .unwrap()
+}
+
+/// `leleka status` shows the same supervisor facts.
+fn check_status_shows_the_same_facts(fixture: &Fixture) {
     let status = Process::new(LELEKA)
         .args(["status", "--state-dir"])
         .arg(&fixture.dirs.state)
@@ -72,12 +89,6 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
     assert!(
         text.contains("supervisor: phase ready") && text.contains("health: "),
         "{text}"
-    );
-    signal(u64::from(supervisor.id()), "TERM");
-    assert!(
-        wait_exit(&mut supervisor, Duration::from_secs(60))
-            .unwrap()
-            .success()
     );
 }
 

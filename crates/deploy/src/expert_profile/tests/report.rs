@@ -28,21 +28,25 @@ fn the_report_says_on_with_the_digest_or_off_with_the_reason() {
         "{}",
         report.line()
     );
+    check_other_states(&dir, &path);
+}
+
+fn check_other_states(dir: &Path, path: &Path) {
     // valid file but a configuration written without the switches
-    let report = tier_report(&config(&dir, true, false), &dir);
+    let report = tier_report(&config(dir, true, false), dir);
     assert!(
         !report.on && report.reason.contains("rerun `leleka up`"),
         "{report:?}"
     );
     // explicit opt-out
-    let report = tier_report(&config(&dir, false, false), &dir);
+    let report = tier_report(&config(dir, false, false), dir);
     assert!(
         !report.on && report.opted_out && report.reason.contains("--no-expert-tier"),
         "{report:?}"
     );
     // a replaced file
-    std::fs::write(&path, b"something else").unwrap();
-    let report = tier_report(&config(&dir, true, true), &dir);
+    std::fs::write(path, b"something else").unwrap();
+    let report = tier_report(&config(dir, true, true), dir);
     assert!(
         !report.on && report.reason.contains("not the pinned") && report.sha256.is_some(),
         "{report:?}"

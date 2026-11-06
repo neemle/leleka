@@ -43,6 +43,10 @@ fn logs_and_report_take_their_own_flags_and_the_locating_ones() {
     assert!(parse_as(false, &["logs", "--tail", "x"]).is_err());
     assert!(parse_as(false, &["logs", "-f", "--request", "abcdef"]).is_err());
     assert!(parse_as(false, &["logs", "--bogus"]).is_err());
+    check_report_flags();
+}
+
+fn check_report_flags() {
     let Ok(Command::Report(_, report)) = parse_as(false, &["report"]) else {
         panic!()
     };
@@ -140,6 +144,10 @@ fn flags_accept_both_forms_and_reject_mistakes() {
         (1, ModeChoice::Foreground, true, true, false)
     );
     assert_eq!(options.ports.api, "127.0.0.1:9000");
+    check_mistakes_are_rejected();
+}
+
+fn check_mistakes_are_rejected() {
     for bad in [
         &["up", "--nope"][..],
         &["up", "--gpu"],

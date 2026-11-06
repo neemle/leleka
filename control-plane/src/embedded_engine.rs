@@ -62,23 +62,7 @@ fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, crate::BoxError> {
         io::Write,
         os::fd::{AsRawFd, FromRawFd},
     };
-    // SAFETY: constant NUL-terminated name, supported flags, no borrowed pointers retained.
-    let mut fd = unsafe {
-        libc::memfd_create(
-            c"strata-engine".as_ptr(),
-            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC,
-        )
-    };
-    if fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
-        // Older kernels do not know MFD_EXEC. Do not retry EPERM/EACCES policy failures.
-        // SAFETY: same constant name; legacy flags have been available since Linux 3.17.
-        fd = unsafe {
-            libc::memfd_create(
-                c"strata-engine".as_ptr(),
-                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
-            )
-        };
-    }
+    let fd = create_memfd();
     if fd < 0 {
         return Err(std::io::Error::last_os_error().into());
     }
@@ -100,6 +84,29 @@ fn materialize(bytes: &[u8]) -> Result<EmbeddedEngine, crate::BoxError> {
         _file: file,
         executable,
     })
+}
+
+/// The raw `memfd_create` result (negative on failure, errno set), retrying without `MFD_EXEC` on old kernels.
+#[cfg(target_os = "linux")]
+fn create_memfd() -> libc::c_int {
+    // SAFETY: constant NUL-terminated name, supported flags, no borrowed pointers retained.
+    let fd = unsafe {
+        libc::memfd_create(
+            c"strata-engine".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_EXEC,
+        )
+    };
+    if fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
+        // Older kernels do not know MFD_EXEC. Do not retry EPERM/EACCES policy failures.
+        // SAFETY: same constant name; legacy flags have been available since Linux 3.17.
+        return unsafe {
+            libc::memfd_create(
+                c"strata-engine".as_ptr(),
+                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+            )
+        };
+    }
+    fd
 }
 
 #[cfg(test)]

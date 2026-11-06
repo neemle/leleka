@@ -257,35 +257,8 @@ pub(super) fn up_options_with(
     extra: &[&str],
 ) -> UpOptions {
     let var = |_: &str| None;
-    let args: Vec<String> = [
-        "up",
-        "--assets",
-        &fixture.dirs.assets.display().to_string(),
-        "--state-dir",
-        &fixture.dirs.state.display().to_string(),
-        "--prefix",
-        &fixture.dirs.prefix.display().to_string(),
-        "--bin-src",
-        &bin_src.display().to_string(),
-        "--cublas-dir",
-        &cublas.display().to_string(),
-        "--mtp-pack",
-        &mtp.display().to_string(),
-        "--api-port",
-        fixture.ports.api.rsplit(':').next().unwrap(),
-        "--engine-port",
-        fixture.ports.engine.rsplit(':').next().unwrap(),
-        "--daemon-port",
-        fixture.ports.daemon.rsplit(':').next().unwrap(),
-        "--profile",
-        profile,
-        "--mode",
-        "none",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .chain(extra.iter().map(|s| s.to_string()))
-    .collect();
+    let mut args = up_arguments(fixture, [bin_src, cublas, mtp], profile);
+    args.extend(extra.iter().map(|s| s.to_string()));
     match parse(
         &args,
         &Environment {
@@ -301,6 +274,39 @@ pub(super) fn up_options_with(
     }
 }
 
+/// The command line of an `up` that locates the fixture's directories, ports and sources. `sources`: the binaries,
+/// the cuBLAS directory and the MTP pack.
+fn up_arguments(fixture: &Fixture, sources: [&Path; 3], profile: &str) -> Vec<String> {
+    let [bin_src, cublas, mtp] = sources;
+    let port = |address: &str| address.rsplit(':').next().unwrap().to_owned();
+    [
+        "up".to_owned(),
+        "--assets".to_owned(),
+        fixture.dirs.assets.display().to_string(),
+        "--state-dir".to_owned(),
+        fixture.dirs.state.display().to_string(),
+        "--prefix".to_owned(),
+        fixture.dirs.prefix.display().to_string(),
+        "--bin-src".to_owned(),
+        bin_src.display().to_string(),
+        "--cublas-dir".to_owned(),
+        cublas.display().to_string(),
+        "--mtp-pack".to_owned(),
+        mtp.display().to_string(),
+        "--api-port".to_owned(),
+        port(&fixture.ports.api),
+        "--engine-port".to_owned(),
+        port(&fixture.ports.engine),
+        "--daemon-port".to_owned(),
+        port(&fixture.ports.daemon),
+        "--profile".to_owned(),
+        profile.to_owned(),
+        "--mode".to_owned(),
+        "none".to_owned(),
+    ]
+    .to_vec()
+}
+
 /// A host that passes the preflight, whatever machine runs the test.
 pub(super) fn healthy_context(opts: &UpOptions) -> Context {
     let mut ctx = gather(opts, &|_| None);
@@ -312,6 +318,19 @@ pub(super) fn healthy_context(opts: &UpOptions) -> Context {
         vram_free_mib: 15500,
         sm: Some(86),
     };
+    set_healthy_facts(&mut ctx, gpu);
+    ctx.needs.binary_has_sm86 = Some(true);
+    let profile = ctx.profile.as_ref().unwrap().clone();
+    ctx.report = Some(evaluate(&ctx.facts, &profile, &ctx.needs));
+    assert!(
+        !ctx.report.as_ref().unwrap().failed(),
+        "{}",
+        ctx.report.as_ref().unwrap().render()
+    );
+    ctx
+}
+
+fn set_healthy_facts(ctx: &mut Context, gpu: Gpu) {
     ctx.facts.os = "linux".into();
     ctx.facts.arch = "x86_64".into();
     ctx.facts.gpus = vec![gpu];
@@ -337,15 +356,6 @@ pub(super) fn healthy_context(opts: &UpOptions) -> Context {
             },
         );
     }
-    ctx.needs.binary_has_sm86 = Some(true);
-    let profile = ctx.profile.as_ref().unwrap().clone();
-    ctx.report = Some(evaluate(&ctx.facts, &profile, &ctx.needs));
-    assert!(
-        !ctx.report.as_ref().unwrap().failed(),
-        "{}",
-        ctx.report.as_ref().unwrap().render()
-    );
-    ctx
 }
 
 pub(super) fn fake_libraries(dir: &Path) {

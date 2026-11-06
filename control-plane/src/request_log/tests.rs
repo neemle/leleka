@@ -92,9 +92,9 @@ fn a_completed_request_has_the_figures_an_analysis_needs() {
     }
 }
 
-#[test]
-fn the_line_is_one_json_object_under_a_kilobyte_even_when_every_field_is_present() {
-    let mut r = Record {
+/// A record with every field present, at the largest sizes the line can take.
+fn full_record() -> Record {
+    Record {
         id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d".into(),
         sid: Some("s-0123456789".into()),
         endpoint: 2,
@@ -121,7 +121,12 @@ fn the_line_is_one_json_object_under_a_kilobyte_even_when_every_field_is_present
             gate: Some("normal".into()),
             ram_available_mib: Some(120_000),
         }),
-    };
+    }
+}
+
+#[test]
+fn the_line_is_one_json_object_under_a_kilobyte_even_when_every_field_is_present() {
+    let mut r = full_record();
     let text = line(&r);
     assert!(text.len() < 1024, "{} bytes: {text}", text.len());
     assert!(!text.contains('\n') && text.starts_with('{') && text.ends_with('}'));
@@ -223,14 +228,14 @@ fn counted(endpoint: &str, outcome: &str) -> u64 {
         .unwrap_or(0)
 }
 
-#[tokio::test]
-async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_rejection() {
+/// A router whose handler asserts it sees the request's record and answers 503, behind the `observe` middleware.
+fn rejecting_router() -> axum::Router {
     let observe = Observe {
         model: Some("m".into()),
         memory: Arc::new(Default::default()),
         clock: crate::adapters::SystemClock::shared(),
     };
-    let app = axum::Router::new()
+    axum::Router::new()
         .route(
             "/v1/chat/completions",
             axum::routing::post(|| async {
@@ -246,13 +251,38 @@ async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_
         .layer(axum::middleware::from_fn_with_state(
             observe,
             super::observe,
-        ));
+        ))
+}
+
+/// Serves `rejecting_router` on a free port; returns its URL and the server task.
+async fn serve_rejecting_handler() -> (String, tokio::task::JoinHandle<std::io::Result<()>>) {
+    let app = rejecting_router();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!(
         "http://{}/v1/chat/completions",
         listener.local_addr().unwrap()
     );
     let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, server)
+}
+
+/// The rejected-chat count once it rises above `before`. The record is written when the last reference to it is gone,
+/// just after the response.
+async fn counted_after(before: u64) -> u64 {
+    let mut after = before;
+    for _ in 0..50 {
+        after = counted("chat", "rejected");
+        if after > before {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    after
+}
+
+#[tokio::test]
+async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_rejection() {
+    let (url, server) = serve_rejecting_handler().await;
     let before = counted("chat", "rejected");
     let response = reqwest::Client::new()
         .post(url)
@@ -268,15 +298,7 @@ async fn the_middleware_names_the_request_hands_it_to_the_handler_and_records_a_
         .to_owned();
     assert!(uuid::Uuid::parse_str(&id).is_ok(), "{id}");
     assert!(!id.contains("4417"));
-    // the record is written when the last reference to it is gone, just after the response
-    let mut after = before;
-    for _ in 0..50 {
-        after = counted("chat", "rejected");
-        if after > before {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+    let after = counted_after(before).await;
     assert!(
         after > before,
         "the rejection must be counted: {before} -> {after}"

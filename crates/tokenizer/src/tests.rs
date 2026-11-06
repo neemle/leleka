@@ -49,25 +49,25 @@ fn heap_and_scan_choose_the_same_rank_order() {
     }
 }
 
-#[test]
-fn qwen35_matches_oracle_ids_for_merges_unicode_and_specials() {
-    let root = std::env::temp_dir().join(format!("strata-bpe-test-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir(&root).unwrap();
+const ORACLE_MERGES: &str = "H e\nHe l\nl l\nll o\nx x\nxx xx";
+
+fn oracle_tokens() -> Vec<String> {
     let (alphabet, _) = byte_alphabet();
     let mut tokens: Vec<String> = alphabet.iter().map(char::to_string).collect();
     tokens.extend(["He", "Hel", "ll", "llo", "xx", "xxxx", "<|im_end|>", "<tool_response>"].map(str::to_owned));
+    tokens
+}
+
+/// The assets directory a `from_assets` load reads: vocabulary, merges, token types and configuration.
+fn write_oracle_assets(root: &Path, tokens: &[String], types: &[u32]) {
     let vocab: HashMap<_, _> = tokens
         .iter()
         .enumerate()
         .map(|(id, token)| (token, id as u32))
         .collect();
-    let mut types = vec![1; tokens.len()];
-    types[262] = 3;
-    types[263] = 4;
     fs::write(root.join("vocab.json"), serde_json::to_vec(&vocab).unwrap()).unwrap();
-    fs::write(root.join("merges.txt"), "H e\nHe l\nl l\nll o\nx x\nxx xx").unwrap();
-    fs::write(root.join("token_type.json"), serde_json::to_vec(&types).unwrap()).unwrap();
+    fs::write(root.join("merges.txt"), ORACLE_MERGES).unwrap();
+    fs::write(root.join("token_type.json"), serde_json::to_vec(types).unwrap()).unwrap();
     fs::write(
         root.join("tokenizer.json"),
         serde_json::to_vec(&json!({
@@ -78,26 +78,9 @@ fn qwen35_matches_oracle_ids_for_merges_unicode_and_specials() {
         .unwrap(),
     )
     .unwrap();
-    let tokenizer = Tokenizer::from_assets(&root).unwrap();
-    let retained = Tokenizer::from_vocabulary(
-        "gpt2",
-        "qwen35",
-        tokens,
-        "H e\nHe l\nl l\nll o\nx x\nxx xx"
-            .split('\n')
-            .map(str::to_owned)
-            .collect(),
-        Some(types),
-    )
-    .unwrap();
-    for text in ["Hello, world!", "😀", "<|im_end|>", "<tool_response>", "e\u{301}"] {
-        for special in [false, true] {
-            assert_eq!(
-                tokenizer.encode(text, special).unwrap(),
-                retained.encode(text, special).unwrap()
-            );
-        }
-    }
+}
+
+fn assert_oracle_ids(tokenizer: &Tokenizer) {
     assert_eq!(
         tokenizer.encode("Hello, world!", false).unwrap(),
         vec![257, 108, 111, 44, 32, 119, 111, 114, 108, 100, 33]
@@ -112,15 +95,43 @@ fn qwen35_matches_oracle_ids_for_merges_unicode_and_specials() {
     );
     assert_eq!(tokenizer.encode("<|im_end|>", true).unwrap(), vec![262]);
     assert_eq!(tokenizer.encode("<tool_response>", false).unwrap(), vec![263]);
-    assert_eq!(tokenizer.decode(&[226]).unwrap(), "�");
-    assert_eq!(tokenizer.decode_bytes(&[226]).unwrap(), vec![226]);
     assert_eq!(
         tokenizer.encode(&"x".repeat(65), false).unwrap(),
         [vec![261; 16], vec![120]].concat()
     );
+}
+
+fn assert_decodes(tokenizer: &Tokenizer) {
+    assert_eq!(tokenizer.decode(&[226]).unwrap(), "�");
+    assert_eq!(tokenizer.decode_bytes(&[226]).unwrap(), vec![226]);
     for sample in ["你好，世界", "😀🚀🇺🇸", "\0\x01\x7f", "x".repeat(5000).as_str()] {
         let ids = tokenizer.encode(sample, false).unwrap();
         assert_eq!(tokenizer.decode(&ids).unwrap(), sample);
     }
+}
+
+#[test]
+fn qwen35_matches_oracle_ids_for_merges_unicode_and_specials() {
+    let root = std::env::temp_dir().join(format!("strata-bpe-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root).unwrap();
+    let tokens = oracle_tokens();
+    let mut types = vec![1; tokens.len()];
+    types[262] = 3;
+    types[263] = 4;
+    write_oracle_assets(&root, &tokens, &types);
+    let tokenizer = Tokenizer::from_assets(&root).unwrap();
+    let merges = ORACLE_MERGES.split('\n').map(str::to_owned).collect();
+    let retained = Tokenizer::from_vocabulary("gpt2", "qwen35", tokens, merges, Some(types)).unwrap();
+    for text in ["Hello, world!", "😀", "<|im_end|>", "<tool_response>", "e\u{301}"] {
+        for special in [false, true] {
+            assert_eq!(
+                tokenizer.encode(text, special).unwrap(),
+                retained.encode(text, special).unwrap()
+            );
+        }
+    }
+    assert_oracle_ids(&tokenizer);
+    assert_decodes(&tokenizer);
     fs::remove_dir_all(root).unwrap();
 }

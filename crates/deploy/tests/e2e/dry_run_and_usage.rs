@@ -7,15 +7,12 @@ use std::process::Command as Process;
 // -----------------------------------------------------------------------------------------------------------
 // the command line
 
-#[test]
-fn dry_run_prints_the_plan_and_changes_nothing() {
-    let fixture = Fixture::new("dry");
-    let bin = fixture.root.join("bin");
-    fixture.install_fake_binaries(&bin);
-    let output = Process::new(LELEKA)
+/// `leleka up --dry-run [extra] --profile rtx5090-32g --mode foreground` on the fixture's directories.
+fn dry_run(fixture: &Fixture, bin: &std::path::Path, extra: &[&str]) -> std::process::Output {
+    Process::new(LELEKA)
+        .args(["up", "--dry-run"])
+        .args(extra)
         .args([
-            "up",
-            "--dry-run",
             "--profile",
             "rtx5090-32g",
             "--mode",
@@ -28,9 +25,17 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
         .arg("--prefix")
         .arg(&fixture.dirs.prefix)
         .arg("--bin-src")
-        .arg(&bin)
+        .arg(bin)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn dry_run_prints_the_plan_and_changes_nothing() {
+    let fixture = Fixture::new("dry");
+    let bin = fixture.root.join("bin");
+    fixture.install_fake_binaries(&bin);
+    let output = dry_run(&fixture, &bin, &[]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -54,26 +59,7 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
         assert!(!path.exists(), "--dry-run created {}", path.display());
     }
     // --json is one parseable document with the steps.
-    let output = Process::new(LELEKA)
-        .args([
-            "up",
-            "--dry-run",
-            "--json",
-            "--profile",
-            "rtx5090-32g",
-            "--mode",
-            "foreground",
-            "--assets",
-        ])
-        .arg(&fixture.dirs.assets)
-        .arg("--state-dir")
-        .arg(&fixture.dirs.state)
-        .arg("--prefix")
-        .arg(&fixture.dirs.prefix)
-        .arg("--bin-src")
-        .arg(&bin)
-        .output()
-        .unwrap();
+    let output = dry_run(&fixture, &bin, &["--json"]);
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["profile"], "rtx5090-32g");
     assert!(

@@ -37,31 +37,8 @@ pub(super) fn operator_optimized_execution(
             ordinary.push(args[offset].clone());
             offset += 1;
         } else {
-            let end = offset
-                .checked_add(4)
-                .ok_or("invalid_operator_source_pairs")?;
-            let tuple = args
-                .get(offset..end)
-                .ok_or("invalid_operator_source_pairs")?;
-            if tuple[0] == "--ranked-expert-profile" {
-                if profile.is_some()
-                    || tuple[1].is_empty()
-                    || tuple[2] != "--expert-profile-sha256"
-                    || tuple[3].len() != 64
-                    || !tuple[3]
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                {
-                    return Err("invalid_ranked_expert_profile_arguments");
-                }
-                profile = Some(RankedExpertProfileSource {
-                    path: tuple[1].clone().into(),
-                    sha256: tuple[3].clone(),
-                });
-            } else {
-                ordinary.extend_from_slice(tuple);
-            }
-            offset = end;
+            take_profile_tuple(source_tuple(args, offset)?, &mut profile, &mut ordinary)?;
+            offset += 4;
         }
     }
     if profile.is_some() && !selected {
@@ -70,7 +47,42 @@ pub(super) fn operator_optimized_execution(
     Ok((selected, profile, ordinary))
 }
 
-/// A standalone opt-in is parsed only at a source-tuple boundary. Artifact
+/// One source tuple: the ranked expert profile, or an ordinary tuple kept for the later parsers.
+fn take_profile_tuple(
+    tuple: &[String],
+    profile: &mut Option<RankedExpertProfileSource>,
+    ordinary: &mut Vec<String>,
+) -> Result<(), &'static str> {
+    if tuple[0] == "--ranked-expert-profile" {
+        *profile = Some(ranked_profile(tuple, profile.is_some())?);
+    } else {
+        ordinary.extend_from_slice(tuple);
+    }
+    Ok(())
+}
+
+/// `--ranked-expert-profile PATH --expert-profile-sha256 HEX64`, given once.
+fn ranked_profile(
+    tuple: &[String],
+    taken: bool,
+) -> Result<RankedExpertProfileSource, &'static str> {
+    if taken
+        || tuple[1].is_empty()
+        || tuple[2] != "--expert-profile-sha256"
+        || tuple[3].len() != 64
+        || !tuple[3]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("invalid_ranked_expert_profile_arguments");
+    }
+    Ok(RankedExpertProfileSource {
+        path: tuple[1].clone().into(),
+        sha256: tuple[3].clone(),
+    })
+}
+
+// A standalone opt-in is parsed only at a source-tuple boundary. Artifact
 /// operands remain opaque and are never scanned or interpreted as switches.
 pub(super) fn operator_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
     let mut selected = false;
@@ -101,19 +113,22 @@ pub(super) fn operator_execution(args: &[String]) -> Result<(bool, Vec<String>),
 mod queued_owner_operator_tests {
     use super::*;
 
-    #[test]
-    fn queued_owner_selection_requires_profile_and_refuses_conflicts_without_scanning_operands() {
-        let profile = [
+    fn profile_tuple() -> [String; 4] {
+        [
             "--ranked-expert-profile",
             "sanitized-profile",
             "--expert-profile-sha256",
             "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
         ]
-        .map(String::from);
-        let mtp = ["--mtp-pack", QUEUED_OWNERS_FLAG, "--mtp-staging", "private"].map(String::from);
-        let (selected, ordinary) = operator_queued_owners_execution(&mtp).unwrap();
-        assert!(!selected);
-        assert_eq!(ordinary, mtp);
+        .map(String::from)
+    }
+
+    fn mtp_with_marker() -> [String; 4] {
+        ["--mtp-pack", QUEUED_OWNERS_FLAG, "--mtp-staging", "private"].map(String::from)
+    }
+
+    /// The flag in front of, or behind, the profile and the pack routes to the optimized parser.
+    fn assert_selection_feeds_the_optimized_parser(profile: &[String; 4], mtp: &[String; 4]) {
         for args in [
             [QUEUED_OWNERS_FLAG.to_owned()]
                 .into_iter()
@@ -132,14 +147,20 @@ mod queued_owner_operator_tests {
             let (optimized, profile, ordinary) = operator_optimized_execution(&parsed).unwrap();
             assert!(optimized);
             assert_eq!(profile.unwrap().path, PathBuf::from("sanitized-profile"));
-            assert_eq!(ordinary, mtp);
+            assert_eq!(ordinary, *mtp);
         }
+    }
+
+    fn assert_other_execution_flags_conflict() {
         for other in [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG] {
             assert!(
                 operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into(), other.into()])
                     .is_err()
             );
         }
+    }
+
+    fn assert_empty_unknown_and_duplicate_profiles() {
         let (_, empty) = operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into()]).unwrap();
         let (_, profile, _) = operator_optimized_execution(&empty).unwrap();
         assert!(profile.is_none()); // main refuses this before spawning the owner.
@@ -154,75 +175,90 @@ mod queued_owner_operator_tests {
         assert!(operator_optimized_execution(&parsed).is_err());
     }
 
-    fn profile_tuple() -> [String; 4] {
-        [
-            "--ranked-expert-profile",
-            "sanitized-profile",
-            "--expert-profile-sha256",
-            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
-        ]
-        .map(String::from)
+    #[test]
+    fn queued_owner_selection_requires_profile_and_refuses_conflicts_without_scanning_operands() {
+        let profile = profile_tuple();
+        let mtp = mtp_with_marker();
+        let (selected, ordinary) = operator_queued_owners_execution(&mtp).unwrap();
+        assert!(!selected);
+        assert_eq!(ordinary, mtp);
+        assert_selection_feeds_the_optimized_parser(&profile, &mtp);
+        assert_other_execution_flags_conflict();
+        assert_empty_unknown_and_duplicate_profiles();
     }
 }
 
 #[cfg(test)]
 mod optimized_operator_tests {
     use super::*;
-    #[test]
-    fn optimized_profile_is_closed_at_tuple_boundaries_and_does_not_select_old_sources() {
-        let sha = "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
-        let tuple = [
+
+    const SHA: &str = "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
+
+    fn tuple() -> [String; 4] {
+        [
             "--ranked-expert-profile",
             "synthetic-profile",
             "--expert-profile-sha256",
-            sha,
+            SHA,
         ]
-        .map(String::from);
-        let mtp = ["--mtp-pack", OPTIMIZED_FLAG, "--mtp-staging", "private"].map(String::from);
-        let (selected, profile, ordinary) = operator_optimized_execution(&mtp).unwrap();
-        assert!(!selected);
-        assert!(profile.is_none());
-        assert_eq!(ordinary, mtp);
-        assert!(operator_optimized_execution(&tuple).is_err());
-        let args = [String::from(OPTIMIZED_FLAG)]
-            .into_iter()
-            .chain(tuple.clone())
-            .chain(mtp.clone())
-            .collect::<Vec<_>>();
+        .map(String::from)
+    }
+
+    fn mtp_with_marker() -> [String; 4] {
+        ["--mtp-pack", OPTIMIZED_FLAG, "--mtp-staging", "private"].map(String::from)
+    }
+
+    fn with_flag(flag: &str, rest: impl IntoIterator<Item = String>) -> Vec<String> {
+        [String::from(flag)].into_iter().chain(rest).collect()
+    }
+
+    fn assert_selected_profile_and_duplicates(tuple: &[String; 4], mtp: &[String; 4]) {
+        let args = with_flag(OPTIMIZED_FLAG, tuple.clone().into_iter().chain(mtp.clone()));
         let (selected, profile, ordinary) = operator_optimized_execution(&args).unwrap();
         assert!(selected);
         let profile = profile.unwrap();
         assert_eq!(profile.path, PathBuf::from("synthetic-profile"));
-        assert_eq!(profile.sha256, sha);
-        assert_eq!(ordinary, mtp);
+        assert_eq!(profile.sha256, SHA);
+        assert_eq!(ordinary, *mtp);
         assert!(
             operator_optimized_execution(&[OPTIMIZED_FLAG.into(), OPTIMIZED_FLAG.into()]).is_err()
         );
-        let duplicate = args.iter().chain(&tuple).cloned().collect::<Vec<_>>();
+        let duplicate = args.iter().chain(tuple).cloned().collect::<Vec<_>>();
         assert!(operator_optimized_execution(&duplicate).is_err());
+    }
+
+    fn assert_incomplete_and_wrong_digests_refused(tuple: &[String; 4]) {
         for length in 1..4 {
-            let incomplete = [String::from(OPTIMIZED_FLAG)]
-                .into_iter()
-                .chain(tuple[..length].iter().cloned())
-                .collect::<Vec<_>>();
+            let incomplete = with_flag(OPTIMIZED_FLAG, tuple[..length].iter().cloned());
             assert!(operator_optimized_execution(&incomplete).is_err());
         }
         for wrong_sha in ["", "G", "0123", &"F".repeat(64)] {
             let mut bad = tuple.clone();
             bad[3] = wrong_sha.into();
-            let invalid = [String::from(OPTIMIZED_FLAG)]
-                .into_iter()
-                .chain(bad)
-                .collect::<Vec<_>>();
+            let invalid = with_flag(OPTIMIZED_FLAG, bad);
             assert!(operator_optimized_execution(&invalid).is_err());
         }
-        let old = [String::from(INTEGER_WINDOWED_FLAG)]
-            .into_iter()
-            .chain(mtp.clone())
-            .collect::<Vec<_>>();
+    }
+
+    fn assert_old_flag_is_left_alone(mtp: &[String; 4]) {
+        let old = with_flag(INTEGER_WINDOWED_FLAG, mtp.clone());
         let (optimized, profile, ordinary) = operator_optimized_execution(&old).unwrap();
         assert!(!optimized);
         assert!(profile.is_none());
         assert_eq!(operator_execution(&ordinary).unwrap(), (true, mtp.to_vec()));
+    }
+
+    #[test]
+    fn optimized_profile_is_closed_at_tuple_boundaries_and_does_not_select_old_sources() {
+        let tuple = tuple();
+        let mtp = mtp_with_marker();
+        let (selected, profile, ordinary) = operator_optimized_execution(&mtp).unwrap();
+        assert!(!selected);
+        assert!(profile.is_none());
+        assert_eq!(ordinary, mtp);
+        assert!(operator_optimized_execution(&tuple).is_err());
+        assert_selected_profile_and_duplicates(&tuple, &mtp);
+        assert_incomplete_and_wrong_digests_refused(&tuple);
+        assert_old_flag_is_left_alone(&mtp);
     }
 }

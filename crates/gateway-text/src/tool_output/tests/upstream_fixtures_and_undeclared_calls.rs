@@ -20,38 +20,37 @@ fn parses_upstream_terminator_fixture_without_truncating_content() {
     );
 }
 
+fn exec_command_tools() -> [Value; 1] {
+    [json!({
+        "name": "exec_command",
+        "parameters": {"properties": {"cmd": {"type": "string"}, "workdir": {"type": "string"}}}
+    })]
+}
+
+fn assert_patch_runs_through_the_shell(output: &str, script: &str) {
+    assert_eq!(
+        parse_complete(output, &exec_command_tools()).unwrap(),
+        vec![call("exec_command", json!({"cmd": script}))]
+    );
+    let shell = [json!({"name":"shell","parameters":{"properties":{"command":{"type":"array"}}}})];
+    assert_eq!(
+        parse_complete(output, &shell).unwrap(),
+        vec![call("shell", json!({"command": ["bash", "-lc", script]}))]
+    );
+}
+
 #[test]
 fn an_undeclared_apply_patch_call_runs_through_the_declared_shell_tool() {
     let patch = "*** Begin Patch\n*** Add File: a.py\n+print(1)\n*** End Patch";
     let output = format!(
         "<tool_call>\n<function=apply_patch>\n<parameter=input>\n{patch}\n</parameter>\n</function>\n</tool_call>"
     );
-    let exec = [
-        json!({"name":"exec_command","parameters":{"properties":{"cmd":{"type":"string"},"workdir":{"type":"string"}}}}),
-    ];
-    assert_eq!(
-        parse_complete(&output, &exec).unwrap(),
-        vec![Segment::Call {
-            name: "exec_command".into(),
-            arguments: json!({"cmd": format!("apply_patch <<'PATCH'\n{patch}\nPATCH")})
-        }]
-    );
-    let shell = [json!({"name":"shell","parameters":{"properties":{"command":{"type":"array"}}}})];
-    assert_eq!(
-        parse_complete(&output, &shell).unwrap(),
-        vec![Segment::Call {
-            name: "shell".into(),
-            arguments: json!({"command": ["bash", "-lc", format!("apply_patch <<'PATCH'\n{patch}\nPATCH")]})
-        }]
-    );
+    assert_patch_runs_through_the_shell(&output, &format!("apply_patch <<'PATCH'\n{patch}\nPATCH"));
     // a declared apply_patch is left alone, and with no shell tool the call is still an error
     let declared = [json!({"name":"apply_patch","parameters":{"properties":{"input":{"type":"string"}}}})];
     assert_eq!(
         parse_complete(&output, &declared).unwrap(),
-        vec![Segment::Call {
-            name: "apply_patch".into(),
-            arguments: json!({"input": patch})
-        }]
+        vec![call("apply_patch", json!({"input": patch}))]
     );
     let none = [json!({"name":"write_stdin","parameters":{"properties":{"chars":{"type":"string"}}}})];
     assert!(

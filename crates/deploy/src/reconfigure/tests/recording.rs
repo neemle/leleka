@@ -36,6 +36,10 @@ fn recording_settings_updates_the_profile_and_the_base_and_lets_an_explicit_work
             .map(String::as_str),
         Some("5")
     );
+    check_invalid_leaves_alone_and_preset_keeps_setting(config);
+}
+
+fn check_invalid_leaves_alone_and_preset_keeps_setting(mut config: RunConfig) {
     // an invalid document leaves the configuration alone
     let before = config.clone();
     assert!(
@@ -67,13 +71,7 @@ fn recording_settings_updates_the_profile_and_the_base_and_lets_an_explicit_work
 
 #[test]
 fn the_request_and_answer_files_round_trip_and_a_request_runs_once() {
-    let root = std::env::temp_dir().join(format!("leleka-reconf-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let dirs = Dirs {
-        prefix: root.join("p"),
-        state: root.join("s"),
-        assets: root.join("a"),
-    };
+    let (root, dirs) = scratch_dirs("leleka-reconf");
     let paths = dirs.paths();
     std::fs::create_dir_all(paths.run_dir()).unwrap();
     assert!(take_request(&paths).is_none());
@@ -90,10 +88,15 @@ fn the_request_and_answer_files_round_trip_and_a_request_runs_once() {
     );
     assert_eq!(take_request(&paths).unwrap().unwrap(), asked);
     assert!(take_request(&paths).is_none(), "the file is consumed");
+    check_corrupt_request_and_outcome(&paths, &asked);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn check_corrupt_request_and_outcome(paths: &Paths, asked: &Request) {
     // a corrupt request is reported, not retried forever
     std::fs::write(paths.reconfigure_request(), "{not json").unwrap();
     assert!(
-        take_request(&paths)
+        take_request(paths)
             .unwrap()
             .unwrap_err()
             .contains("invalid")
@@ -106,21 +109,26 @@ fn the_request_and_answer_files_round_trip_and_a_request_runs_once() {
         effective: None,
         persisted: false,
     };
-    write_outcome(&paths, &outcome).unwrap();
-    assert_eq!(read_outcome(&paths, &asked.id), Some(outcome));
-    assert_eq!(read_outcome(&paths, "other"), None);
-    let _ = std::fs::remove_dir_all(&root);
+    write_outcome(paths, &outcome).unwrap();
+    assert_eq!(read_outcome(paths, &asked.id), Some(outcome));
+    assert_eq!(read_outcome(paths, "other"), None);
 }
 
-#[test]
-fn persisting_writes_a_private_config_that_reads_back_and_refreshes_the_api_context() {
-    let root = std::env::temp_dir().join(format!("leleka-persist-{}", std::process::id()));
+/// A fresh scratch directory with the three directories of an installation under it.
+fn scratch_dirs(prefix: &str) -> (std::path::PathBuf, Dirs) {
+    let root = std::env::temp_dir().join(format!("{prefix}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let dirs = Dirs {
         prefix: root.join("p"),
         state: root.join("s"),
         assets: root.join("a"),
     };
+    (root, dirs)
+}
+
+#[test]
+fn persisting_writes_a_private_config_that_reads_back_and_refreshes_the_api_context() {
+    let (root, dirs) = scratch_dirs("leleka-persist");
     let paths = dirs.paths();
     std::fs::create_dir_all(paths.run_dir()).unwrap();
     let mut config = server_config();
@@ -142,6 +150,11 @@ fn persisting_writes_a_private_config_that_reads_back_and_refreshes_the_api_cont
         back.profile.memory.prefix_cache_tail.as_deref(),
         Some("prompt")
     );
+    check_strata_and_mode(&paths);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn check_strata_and_mode(paths: &Paths) {
     let strata: Value =
         serde_json::from_str(&std::fs::read_to_string(paths.strata_config()).unwrap()).unwrap();
     assert_eq!(strata["runtime"]["max_context"], 100000);
@@ -155,7 +168,6 @@ fn persisting_writes_a_private_config_that_reads_back_and_refreshes_the_api_cont
             & 0o777;
         assert_eq!(mode, 0o600);
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

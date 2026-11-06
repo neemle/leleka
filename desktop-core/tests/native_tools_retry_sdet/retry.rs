@@ -1,6 +1,7 @@
 //! The native tool retry: fresh identities, one public response and no replay after acceptance.
 
 use crate::harness::{Behavior, Fixture, credential_child, sse};
+use leleka_backend_api as api;
 use serde_json::{Value, json};
 
 fn assert_public_sequence(events: &[Value], id: &str) {
@@ -14,6 +15,41 @@ fn assert_public_sequence(events: &[Value], id: &str) {
             .filter(|e| e["type"] == "response.created")
             .count(),
         1
+    );
+}
+
+fn count_of(events: &[Value], kind: &str) -> usize {
+    events.iter().filter(|e| e["type"] == kind).count()
+}
+
+fn assert_two_fresh_identical_requests(observed: &[api::GenerationRequest]) {
+    assert_eq!(observed.len(), 2);
+    assert_ne!(observed[0].request_id, observed[1].request_id);
+    for request in observed.iter() {
+        uuid::Uuid::parse_str(&request.request_id).unwrap();
+    }
+    assert_eq!(observed[0].prompt, observed[1].prompt);
+    assert_eq!(observed[0].max_output_tokens, observed[1].max_output_tokens);
+}
+
+fn assert_single_function_call_terminal(events: &[Value], id: &str) {
+    let terminal = &events.last().unwrap()["response"];
+    assert_eq!(terminal["id"], id);
+    assert_eq!(terminal["status"], "completed");
+    assert_eq!(terminal["output"].as_array().unwrap().len(), 1);
+    let call = &terminal["output"][0];
+    assert_eq!(call["type"], "function_call");
+    assert_eq!(call["name"], "read");
+    assert_eq!(
+        serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(),
+        json!({"path":"fixture"})
+    );
+    assert_eq!(count_of(events, "response.output_item.added"), 1);
+    assert!(
+        events
+            .iter()
+            .filter(|e| e["type"] == "response.output_item.added")
+            .all(|e| e["item"]["call_id"] == call["call_id"])
     );
 }
 
@@ -33,53 +69,12 @@ async fn completed_invalid_then_valid_uses_two_fresh_ids_one_public_response() {
     assert!(!raw.contains("response.output_text.delta"));
     let events = sse(&raw);
     let observed = f.facts.requests.lock().unwrap();
-    assert_eq!(observed.len(), 2);
-    assert_ne!(observed[0].request_id, observed[1].request_id);
-    for request in observed.iter() {
-        uuid::Uuid::parse_str(&request.request_id).unwrap();
-    }
-    assert_eq!(observed[0].prompt, observed[1].prompt);
-    assert_eq!(observed[0].max_output_tokens, observed[1].max_output_tokens);
+    assert_two_fresh_identical_requests(&observed);
     let id = format!("resp_{}", observed[0].request_id.replace('-', ""));
     assert_public_sequence(&events, &id);
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.completed")
-            .count(),
-        1
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.failed")
-            .count(),
-        0
-    );
-    let terminal = &events.last().unwrap()["response"];
-    assert_eq!(terminal["id"], id);
-    assert_eq!(terminal["status"], "completed");
-    assert_eq!(terminal["output"].as_array().unwrap().len(), 1);
-    let call = &terminal["output"][0];
-    assert_eq!(call["type"], "function_call");
-    assert_eq!(call["name"], "read");
-    assert_eq!(
-        serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(),
-        json!({"path":"fixture"})
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.output_item.added")
-            .count(),
-        1
-    );
-    assert!(
-        events
-            .iter()
-            .filter(|e| e["type"] == "response.output_item.added")
-            .all(|e| e["item"]["call_id"] == call["call_id"])
-    );
+    assert_eq!(count_of(&events, "response.completed"), 1);
+    assert_eq!(count_of(&events, "response.failed"), 0);
+    assert_single_function_call_terminal(&events, &id);
 }
 
 #[tokio::test]

@@ -282,47 +282,60 @@ pub fn apply(
         profile.memory.hard_floor_mib = raised(profile.memory.hard_floor_mib, hard);
     }
     if let Some(resident) = plan.mapped_resident_gib {
-        // `kar_source: none` has no archive to map: it stays none (the PLE table is read from the shard either way)
-        if profile.kar_source != KarSource::None {
-            profile.kar_source = KarSource::File;
-            profile.memfd_extents = crate::profile::MemfdExtents::Full;
-        }
-        profile.expert_source = ExpertSource::Mapped;
-        profile.memory.resident_budget_gib.get_or_insert(resident);
-        profile.memory.lock = Some("off".into());
-        profile.memory.heal = Some(false);
-        profile.min_ram_total_bytes = profile.min_ram_total_bytes.min(16 * GIB);
-        profile.min_ram_available_bytes = profile
-            .min_ram_available_bytes
-            .min(MAPPED_MIN_AVAILABLE_BYTES);
+        apply_mapped_form(profile, resident);
     }
     if let Some(resident) = plan.resident_budget_gib {
         profile.memory.resident_budget_gib.get_or_insert(resident);
     }
-    // The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or `--gpu-budget-gib`)
-    // that cannot hold the profile's chunk would stop the engine from starting: lower the chunk (and the grid with it) to what the budget carries.
-    if let Some(chunk) = profile.prefill_capacity {
-        let fits = prefill_capacity_for_budget(profile.gpu_budget_bytes);
-        if chunk > fits {
-            profile.prefill_capacity = Some(fits);
-            if let Some(block) = profile.memory.prefix_cache_block
-                && block > fits
-            {
-                profile.memory.prefix_cache_block = Some(fits);
-            }
-        }
-    }
+    fit_prefill_chunk(profile);
     if let Some((soft, hard)) = plan.windows_floors_mib {
-        // only ever lowered, and only when the profile asks for more than the Windows values
-        if profile
-            .memory
-            .soft_floor_mib
-            .is_none_or(|current| current > soft)
+        lower_windows_floors(profile, soft, hard);
+    }
+    apply_environment(plan, profile, engine_env);
+}
+
+/// The file-backed form: the archive is mapped, the experts are mapped, the RAM floors of a host that cannot hold both.
+fn apply_mapped_form(profile: &mut Profile, resident: u32) {
+    // `kar_source: none` has no archive to map: it stays none (the PLE table is read from the shard either way)
+    if profile.kar_source != KarSource::None {
+        profile.kar_source = KarSource::File;
+        profile.memfd_extents = crate::profile::MemfdExtents::Full;
+    }
+    profile.expert_source = ExpertSource::Mapped;
+    profile.memory.resident_budget_gib.get_or_insert(resident);
+    profile.memory.lock = Some("off".into());
+    profile.memory.heal = Some(false);
+    profile.min_ram_total_bytes = profile.min_ram_total_bytes.min(16 * GIB);
+    profile.min_ram_available_bytes = profile
+        .min_ram_available_bytes
+        .min(MAPPED_MIN_AVAILABLE_BYTES);
+}
+
+/// The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or
+/// `--gpu-budget-gib`)
+/// that cannot hold the profile's chunk would stop the engine from starting: lower the chunk (and the grid with it)
+/// to what the budget carries.
+fn fit_prefill_chunk(profile: &mut Profile) {
+    let Some(chunk) = profile.prefill_capacity else {
+        return;
+    };
+    let fits = prefill_capacity_for_budget(profile.gpu_budget_bytes);
+    if chunk > fits {
+        profile.prefill_capacity = Some(fits);
+        if let Some(block) = profile.memory.prefix_cache_block
+            && block > fits
         {
-            profile.memory.soft_floor_mib = Some(soft);
-            profile.memory.hard_floor_mib = Some(hard);
+            profile.memory.prefix_cache_block = Some(fits);
         }
     }
+}
+
+/// The working-set and worker count the plan asks for, unless the profile already names them.
+fn apply_environment(
+    plan: &ResourcePlan,
+    profile: &Profile,
+    engine_env: &mut BTreeMap<String, String>,
+) {
     if let Some(gib) = plan.mapped_working_set_gib
         && !profile.engine_env.contains_key(MAPPED_WORKING_SET_ENV)
     {
@@ -332,5 +345,17 @@ pub fn apply(
         && !profile.engine_env.contains_key(CPU_WORKERS_ENV)
     {
         engine_env.insert(CPU_WORKERS_ENV.to_owned(), workers.to_string());
+    }
+}
+
+/// The Windows RAM floors: only ever lowered, and only when the profile asks for more than the Windows values.
+fn lower_windows_floors(profile: &mut Profile, soft: u64, hard: u64) {
+    if profile
+        .memory
+        .soft_floor_mib
+        .is_none_or(|current| current > soft)
+    {
+        profile.memory.soft_floor_mib = Some(soft);
+        profile.memory.hard_floor_mib = Some(hard);
     }
 }

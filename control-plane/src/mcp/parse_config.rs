@@ -15,49 +15,54 @@ pub(super) fn parse_config(
         ));
     };
     let quoted = leleka_serving_policy::shared::py_str_repr(name);
-    let truthy = |key: &str| object.get(key).is_some_and(|v| !falsy(v));
-    if truthy("url") {
-        if object.get("type") == Some(&json!("sse")) {
-            return Err(format!(
-                "[strata] {location}: MCP server {quoted} uses the old SSE transport (\"type\": \"sse\"); Strata speaks Streamable HTTP - most servers offer it at /mcp"
-            ));
-        }
-        if object
-            .get("headers")
-            .is_some_and(|h| !falsy(h) && !h.is_object())
-        {
-            return Err(format!(
-                "[strata] {location}: MCP server {quoted}: \"headers\" must be an object"
-            ));
-        }
-        return Ok(object.clone());
+    let prefix = format!("[strata] {location}: MCP server {quoted}");
+    let problem = if object.get("url").is_some_and(|v| !falsy(v)) {
+        url_problem(object, &prefix)
+    } else {
+        command_problem(object, &prefix)
+    };
+    match problem {
+        Some(message) => Err(message),
+        None => Ok(object.clone()),
     }
+}
+
+/// Whether `key` holds a truthy value that is not of the kind `is_kind` accepts.
+fn misshapen(object: &Map<String, Value>, key: &str, is_kind: fn(&Value) -> bool) -> bool {
+    object.get(key).is_some_and(|v| !falsy(v) && !is_kind(v))
+}
+
+/// What is wrong with the entry of a server reached by `url`, if anything.
+fn url_problem(object: &Map<String, Value>, prefix: &str) -> Option<String> {
+    if object.get("type") == Some(&json!("sse")) {
+        return Some(format!(
+            concat!(
+                "{} uses the old SSE transport (\"type\": \"sse\"); Strata speaks Streamable HTTP - ",
+                "most servers offer it at /mcp"
+            ),
+            prefix
+        ));
+    }
+    misshapen(object, "headers", Value::is_object)
+        .then(|| format!("{prefix}: \"headers\" must be an object"))
+}
+
+/// What is wrong with the entry of a server started by `command`, if anything.
+fn command_problem(object: &Map<String, Value>, prefix: &str) -> Option<String> {
     if object
         .get("command")
         .and_then(Value::as_str)
         .is_none_or(|c| c.trim().is_empty())
     {
-        return Err(format!(
-            "[strata] {location}: MCP server {quoted} needs \"command\" (a program to start) or \"url\""
+        return Some(format!(
+            "{prefix} needs \"command\" (a program to start) or \"url\""
         ));
     }
-    if object
-        .get("args")
-        .is_some_and(|a| !falsy(a) && !a.is_array())
-    {
-        return Err(format!(
-            "[strata] {location}: MCP server {quoted}: \"args\" must be a list"
-        ));
+    if misshapen(object, "args", Value::is_array) {
+        return Some(format!("{prefix}: \"args\" must be a list"));
     }
-    if object
-        .get("env")
-        .is_some_and(|e| !falsy(e) && !e.is_object())
-    {
-        return Err(format!(
-            "[strata] {location}: MCP server {quoted}: \"env\" must be an object"
-        ));
-    }
-    Ok(object.clone())
+    misshapen(object, "env", Value::is_object)
+        .then(|| format!("{prefix}: \"env\" must be an object"))
 }
 
 /// `{"name": {...}}` with the entries checked; `"disabled": true` leaves one out.

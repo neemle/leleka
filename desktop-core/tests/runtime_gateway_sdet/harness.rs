@@ -4,7 +4,7 @@ use leleka_backend_api as api;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use strata_desktop_core::runtime_gateway::{Config, Member, Registry};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
 use tokio::task::JoinHandle;
@@ -140,12 +140,7 @@ impl api::Backend for LiteralBackend {
             .lock()
             .unwrap()
             .push(request.request_id);
-        if matches!(self.behavior, Behavior::CapacityTwice) && attempt < 2 {
-            return Err(failure(api::ErrorCode::ResourceExhausted));
-        }
-        if matches!(self.behavior, Behavior::Uncertain) {
-            return Err(failure(api::ErrorCode::BackendUnavailable));
-        }
+        self.refuse_before_acceptance(attempt)?;
         if matches!(self.behavior, Behavior::DelayedAck) {
             // Exceed the daemon's two-second dispatch budget. Its HTTP/2
             // observation disappears before a backend acceptance reply exists.
@@ -154,37 +149,20 @@ impl api::Backend for LiteralBackend {
         let (sink, stream) = api::GenerationSink::bounded_channel(4).unwrap();
         let facts = self.facts.clone();
         let behavior = self.behavior;
-        std::thread::spawn(move || {
-            if matches!(behavior, Behavior::MissingTerminal) {
-                return;
-            }
-            let _ = sink.emit(api::GenerationEvent::TextDelta {
-                text: "Літерал".into(),
-            });
-            if matches!(behavior, Behavior::WaitForCancel) {
-                let end = Instant::now() + Duration::from_secs(5);
-                while !facts.cancelled.load(Ordering::SeqCst) && Instant::now() < end {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                let _ = sink.cancel();
-            } else if matches!(behavior, Behavior::AcceptedFailure) {
-                let _ = sink.fail(api::ErrorCode::BackendUnavailable, PRIVATE_ERROR, true);
-            } else {
-                let usage = api::Usage {
-                    input_tokens: 7,
-                    output_tokens: 1,
-                    reused_input_tokens: 0,
-                };
-                let _ = sink.emit(api::GenerationEvent::Usage(usage.clone()));
-                let reason = if matches!(behavior, Behavior::ToolReason) {
-                    api::FinishReason::ToolCalls
-                } else {
-                    api::FinishReason::Stop
-                };
-                let _ = sink.complete(reason, usage);
-            }
-        });
+        std::thread::spawn(move || crate::scripted::script_generation(sink, facts, behavior));
         Ok(stream)
+    }
+}
+
+impl LiteralBackend {
+    fn refuse_before_acceptance(&self, attempt: usize) -> Result<(), api::BackendError> {
+        if matches!(self.behavior, Behavior::CapacityTwice) && attempt < 2 {
+            return Err(failure(api::ErrorCode::ResourceExhausted));
+        }
+        if matches!(self.behavior, Behavior::Uncertain) {
+            return Err(failure(api::ErrorCode::BackendUnavailable));
+        }
+        Ok(())
     }
 }
 
@@ -215,32 +193,7 @@ impl Fixture {
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let listen = listener.local_addr().unwrap();
-        let mut facts = Vec::new();
-        let mut tasks = Vec::new();
-        let mut runtimes = Vec::new();
-        for (index, behavior) in behaviors.iter().copied().enumerate() {
-            let observed = Arc::new(Facts::default());
-            let server = RuntimeServer::new(
-                Box::new(LiteralBackend {
-                    facts: observed.clone(),
-                    behavior,
-                }),
-                TOKEN.into(),
-            )
-            .unwrap();
-            let rpc = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let address = rpc.local_addr().unwrap();
-            tasks.push(tokio::spawn(async move {
-                server.serve(rpc, std::future::pending()).await.unwrap();
-            }));
-            runtimes.push(Member {
-                id: format!("native{index}"),
-                address,
-                token_env: ENV.into(),
-                artifact_digest: descriptor().artifact_digest,
-            });
-            facts.push(observed);
-        }
+        let (runtimes, facts, mut tasks) = spawn_runtimes(behaviors).await;
         let registry = Registry::new(Config {
             schema_version: 1,
             listen,
@@ -250,15 +203,10 @@ impl Fixture {
             experimental_native_tools: false,
         })
         .unwrap();
-        tasks.push(tokio::spawn(async move {
-            axum::serve(listener, registry.router()).await.unwrap();
-        }));
+        tasks.push(serve_registry(listener, registry));
         Self {
             base: format!("http://{listen}"),
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(4))
-                .build()
-                .unwrap(),
+            http: http_client(4),
             facts,
             tasks,
         }
@@ -297,7 +245,11 @@ impl Fixture {
             .into()
     }
     pub(super) async fn outcome(&self, command: &Value) -> Value {
-        let query = json!({"model":command["model"],"operation_id":command["operation_id"],"epoch":command["epoch"]});
+        let query = json!({
+            "model": command["model"],
+            "operation_id": command["operation_id"],
+            "epoch": command["epoch"],
+        });
         let end = tokio::time::Instant::now() + Duration::from_secs(2);
         loop {
             let (status, value) = self.post("/runtime/operation", query.clone()).await;
@@ -313,15 +265,81 @@ impl Fixture {
         }
     }
     pub(super) async fn native(&self, model: &str) -> Value {
-        let command = json!({"model":model,"operation_id":uuid::Uuid::new_v4().to_string(),"epoch":self.epoch(model).await,"mode":"native"});
+        let command = json!({
+            "model": model,
+            "operation_id": uuid::Uuid::new_v4().to_string(),
+            "epoch": self.epoch(model).await,
+            "mode": "native",
+        });
         let (status, _) = self.post("/runtime/load", command.clone()).await;
         assert_eq!(status, 200);
         assert_eq!(self.outcome(&command).await["state"], 2);
         command
     }
     pub(super) async fn response(&self, stream: bool) -> reqwest::Response {
-        self.http.post(format!("{}/v1/responses", self.base)).bearer_auth(TOKEN).header("content-type", "application/json").body(json!({"model":"native0","input":"synthetic question","max_output_tokens":1,"stream":stream}).to_string()).send().await.unwrap()
+        let body = json!({
+            "model": "native0", "input": "synthetic question", "max_output_tokens": 1, "stream": stream,
+        });
+        self.http
+            .post(format!("{}/v1/responses", self.base))
+            .bearer_auth(TOKEN)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap()
     }
+}
+
+async fn spawn_runtimes(
+    behaviors: &[Behavior],
+) -> (Vec<Member>, Vec<Arc<Facts>>, Vec<JoinHandle<()>>) {
+    let (mut runtimes, mut facts, mut tasks) = (Vec::new(), Vec::new(), Vec::new());
+    for (index, behavior) in behaviors.iter().copied().enumerate() {
+        let (member, observed, task) = spawn_runtime(index, behavior).await;
+        tasks.push(task);
+        runtimes.push(member);
+        facts.push(observed);
+    }
+    (runtimes, facts, tasks)
+}
+
+/// One runtime server over a literal backend of `behavior`: its gateway member, observed facts and task.
+async fn spawn_runtime(index: usize, behavior: Behavior) -> (Member, Arc<Facts>, JoinHandle<()>) {
+    let observed = Arc::new(Facts::default());
+    let server = RuntimeServer::new(
+        Box::new(LiteralBackend {
+            facts: observed.clone(),
+            behavior,
+        }),
+        TOKEN.into(),
+    )
+    .unwrap();
+    let rpc = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = rpc.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        server.serve(rpc, std::future::pending()).await.unwrap();
+    });
+    let member = Member {
+        id: format!("native{index}"),
+        address,
+        token_env: ENV.into(),
+        artifact_digest: descriptor().artifact_digest,
+    };
+    (member, observed, task)
+}
+
+fn serve_registry(listener: tokio::net::TcpListener, registry: Registry) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        axum::serve(listener, registry.router()).await.unwrap();
+    })
+}
+
+fn http_client(seconds: u64) -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(seconds))
+        .build()
+        .unwrap()
 }
 
 pub(super) async fn decode(response: reqwest::Response) -> (u16, Value) {

@@ -86,9 +86,15 @@ pub enum KeylessError {
     /// A layer id is out of range, not a QSA layer, or repeated.
     InvalidLayer(u32),
     /// A source projection is missing or its type, size or encoding differs.
-    SourceMismatch { layer: u32, role: &'static str },
+    SourceMismatch {
+        layer: u32,
+        role: &'static str,
+    },
     /// The FNV-1a 64 of the source projection bytes differs from the artifact's record.
-    Fingerprint { layer: u32, role: &'static str },
+    Fingerprint {
+        layer: u32,
+        role: &'static str,
+    },
     NonFinite(u32),
     Trailing,
 }
@@ -215,6 +221,89 @@ impl Reader<'_> {
     }
 }
 
+/// Whether the header fields name this model: version, layer count, heads and head dimension.
+fn header_matches(g: &KeylessGeometry, (version, layers, heads, dim): (u32, u32, u32, u32)) -> bool {
+    version == VERSION
+        && layers as usize == g.qsa_layers.len()
+        && heads == g.n_head
+        && dim == g.head_dim
+        && dim as usize == DIM
+}
+
+/// The magic and header of an artifact checked against the model: (layer count, head count).
+fn read_artifact_header(r: &mut Reader<'_>, g: &KeylessGeometry) -> Result<(u32, u32), KeylessError> {
+    let magic = r.take(8)?;
+    if magic != MAGIC {
+        return Err(KeylessError::Header);
+    }
+    let fields = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+    if !header_matches(g, fields) {
+        return Err(KeylessError::Header);
+    }
+    Ok((fields.1, fields.2))
+}
+
+/// The elements the source projection of `role` must have.
+fn expected_elements(g: &KeylessGeometry, role: &str) -> u64 {
+    let heads = if role == "q" { u64::from(g.n_head) * 2 } else { u64::from(g.n_head_kv) };
+    u64::from(g.n_embd) * u64::from(g.head_dim) * heads
+}
+
+/// The source bytes an artifact entry covers, when the entry matches the source projection.
+fn covered_source<'a>(w: &SourceTensor<'a>, kind: u32, nbytes: u64, expected_elements: u64) -> Option<&'a [u8]> {
+    if w.native_type as i64 != i64::from(kind)
+        || nbytes == 0
+        || nbytes > expected_elements * 4
+        || expected_elements != w.elements
+    {
+        return None;
+    }
+    let (block_elements, block_bytes) = block_geometry(kind)?;
+    if !expected_elements.is_multiple_of(block_elements) || nbytes != expected_elements / block_elements * block_bytes {
+        return None;
+    }
+    w.data.get(..nbytes as usize)
+}
+
+/// One role entry of a layer: its recorded type, length and fingerprint against the model's source projection.
+fn check_role<'a, F: Fn(u32, &str) -> Option<SourceTensor<'a>> + ?Sized>(
+    r: &mut Reader<'_>,
+    g: &KeylessGeometry,
+    source: &F,
+    (layer, role): (u32, &'static str),
+) -> Result<(), KeylessError> {
+    let kind = r.u32()?;
+    let nbytes = r.u64()?;
+    let wanted = r.u64()?;
+    let mismatch = KeylessError::SourceMismatch { layer, role };
+    let w = source(layer, role).ok_or_else(|| mismatch.clone())?;
+    let data = covered_source(&w, kind, nbytes, expected_elements(g, role)).ok_or(mismatch)?;
+    if fnv1a64(data) != wanted {
+        return Err(KeylessError::Fingerprint { layer, role });
+    }
+    Ok(())
+}
+
+/// A layer's routing matrices (`heads` of 256 x 256 floats), all finite.
+fn read_matrices(r: &mut Reader<'_>, layer: u32, heads: u32) -> Result<Vec<f32>, KeylessError> {
+    let n = heads as usize * DIM * DIM;
+    let raw = r.take(n * 4)?;
+    let matrices: Vec<f32> = raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().expect("4"))).collect();
+    if matrices.iter().any(|v| !v.is_finite()) {
+        return Err(KeylessError::NonFinite(layer));
+    }
+    Ok(matrices)
+}
+
+/// The next layer id, which must be a layer with quantized-score attention that was not seen before.
+fn admit_layer(r: &mut Reader<'_>, g: &KeylessGeometry, seen: &mut BTreeSet<u32>) -> Result<u32, KeylessError> {
+    let layer = r.u32()?;
+    if layer >= g.n_layers || !g.qsa_layers.contains(&layer) || !seen.insert(layer) {
+        return Err(KeylessError::InvalidLayer(layer));
+    }
+    Ok(layer)
+}
+
 /// `keyless_load` minus the CUDA allocations: parse and fully admit a `SKLROUT1` artifact against the model's
 /// geometry and its source projections. Every check happens before any matrix would reach a device.
 pub fn parse_artifact<'a>(
@@ -223,62 +312,15 @@ pub fn parse_artifact<'a>(
     source: &dyn Fn(u32, &str) -> Option<SourceTensor<'a>>,
 ) -> Result<Routing, KeylessError> {
     let mut r = Reader { b: bytes, at: 0 };
-    let magic = r.take(8)?;
-    if magic != MAGIC {
-        return Err(KeylessError::Header);
-    }
-    let (version, layers, heads, dim) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
-    if version != VERSION
-        || layers as usize != g.qsa_layers.len()
-        || heads != g.n_head
-        || dim != g.head_dim
-        || dim as usize != DIM
-    {
-        return Err(KeylessError::Header);
-    }
+    let (layers, heads) = read_artifact_header(&mut r, g)?;
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for _ in 0..layers {
-        let layer = r.u32()?;
-        if layer >= g.n_layers || !g.qsa_layers.contains(&layer) || !seen.insert(layer) {
-            return Err(KeylessError::InvalidLayer(layer));
-        }
+        let layer = admit_layer(&mut r, g, &mut seen)?;
         for role in ["q", "k", "v"] {
-            let kind = r.u32()?;
-            let nbytes = r.u64()?;
-            let wanted = r.u64()?;
-            let role_static: &'static str = match role {
-                "q" => "q",
-                "k" => "k",
-                _ => "v",
-            };
-            let mismatch = KeylessError::SourceMismatch { layer, role: role_static };
-            let w = source(layer, role).ok_or_else(|| mismatch.clone())?;
-            let expected_elements =
-                u64::from(g.n_embd) * u64::from(g.head_dim) * if role == "q" { u64::from(g.n_head) * 2 } else { u64::from(g.n_head_kv) };
-            if w.native_type as i64 != i64::from(kind)
-                || nbytes == 0
-                || nbytes > expected_elements * 4
-                || expected_elements != w.elements
-            {
-                return Err(mismatch);
-            }
-            let (block_elements, block_bytes) = block_geometry(kind).ok_or_else(|| mismatch.clone())?;
-            if expected_elements % block_elements != 0 || nbytes != expected_elements / block_elements * block_bytes {
-                return Err(mismatch);
-            }
-            let data = w.data.get(..nbytes as usize).ok_or_else(|| mismatch.clone())?;
-            if fnv1a64(data) != wanted {
-                return Err(KeylessError::Fingerprint { layer, role: role_static });
-            }
+            check_role(&mut r, g, source, (layer, role))?;
         }
-        let n = heads as usize * DIM * DIM;
-        let raw = r.take(n * 4)?;
-        let matrices: Vec<f32> = raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().expect("4"))).collect();
-        if matrices.iter().any(|v| !v.is_finite()) {
-            return Err(KeylessError::NonFinite(layer));
-        }
-        out.push(RoutingLayer { layer, matrices });
+        out.push(RoutingLayer { layer, matrices: read_matrices(&mut r, layer, heads)? });
     }
     if r.at != bytes.len() {
         return Err(KeylessError::Trailing);

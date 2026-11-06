@@ -45,7 +45,6 @@ fn an_image_shares_t_and_text_continues_after_its_larger_side() {
 #[test]
 fn every_failure_has_the_engines_words() {
     let one = record(1, 1, 1, 4, 1.0);
-    let p = IMAGE_PAD_ID;
     let embed = |bytes: &[u8]| parse_embeddings(bytes, 4);
     assert_eq!(
         embed(&one[..12]).unwrap_err(),
@@ -57,7 +56,13 @@ fn every_failure_has_the_engines_words() {
     );
     assert!(embed(&record(1, 1, 1, 8, 1.0)).is_err());
     assert!(embed(&record(6, 3, 3, 4, 1.0)).is_err());
-    let embeddings = embed(&one).unwrap();
+    assert_position_failures(&one);
+}
+
+fn assert_position_failures(one: &[u8]) {
+    let p = IMAGE_PAD_ID;
+    let embed = |bytes: &[u8]| parse_embeddings(bytes, 4);
+    let embeddings = embed(one).unwrap();
     assert_eq!(
         build_positions(&[1, p, 2, p, 3], 16, &embeddings, 4, p).unwrap_err(),
         "the prompt has more images than the embeddings file"
@@ -105,6 +110,10 @@ fn sources_follow_the_frontends() {
         image_source(&json!({"type": "image", "source": {"type": "base64", "data": "QQ=="}})),
         "data:image/png;base64,QQ=="
     );
+    assert_url_and_path_sources();
+}
+
+fn assert_url_and_path_sources() {
     assert_eq!(
         image_source(&json!({"type": "image", "source": {"type": "url", "url": "http://u"}})),
         "http://u"

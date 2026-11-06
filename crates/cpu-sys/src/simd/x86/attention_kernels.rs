@@ -58,6 +58,76 @@ pub unsafe fn attn_scores_avx2(
     }
 }
 
+/// The operands of a weighted sum that stay fixed while its column chunks, position blocks and heads are walked.
+pub(super) struct WeightedSum<'a, T> {
+    pub(super) weights: &'a [f32],
+    pub(super) n: usize,
+    pub(super) values: &'a [T],
+    pub(super) stride: usize,
+    pub(super) hd: usize,
+}
+
+/// One head over one block of positions for the column chunk at `col`: the eight accumulators start from `dst`,
+/// take every position of the block in order and are stored back.
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn weighted_sum_head_block(
+    ws: &WeightedSum<f32>,
+    dst: *mut f32,
+    (g, col): (usize, usize),
+    (first, block, vectors): (usize, usize, usize),
+) {
+    let mut acc = [_mm256_setzero_ps(); 8];
+    for (v, a) in acc.iter_mut().enumerate().take(vectors) {
+        *a = _mm256_loadu_ps(dst.add(v * 8));
+    }
+    for i in first..first + block {
+        let wv = _mm256_set1_ps(*ws.weights.get_unchecked(g * ws.n + i));
+        let row = ws.values.as_ptr().add(i * ws.stride + col);
+        for (v, a) in acc.iter_mut().enumerate().take(vectors) {
+            *a = _mm256_fmadd_ps(wv, _mm256_loadu_ps(row.add(v * 8)), *a);
+        }
+    }
+    for (v, a) in acc.iter().enumerate().take(vectors) {
+        _mm256_storeu_ps(dst.add(v * 8), *a);
+    }
+}
+
+/// The columns left over when `hd` is not a multiple of 8, one scalar sum per head and column.
+#[target_feature(enable = "avx2,fma")]
+unsafe fn weighted_sum_left_over_columns(ws: &WeightedSum<f32>, heads: usize, out: &mut [f32], mut col: usize) {
+    while col < ws.hd {
+        for g in 0..heads {
+            let mut sum = 0.0f32;
+            for i in 0..ws.n {
+                sum += *ws.weights.get_unchecked(g * ws.n + i) * *ws.values.get_unchecked(i * ws.stride + col);
+            }
+            out[g * ws.hd + col] = sum;
+        }
+        col += 1;
+    }
+}
+
+/// All positions, in blocks, and all heads for the column chunk of `width` floats at `col`.
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn weighted_sum_column_chunk(
+    ws: &WeightedSum<f32>,
+    heads: usize,
+    out: &mut [f32],
+    (col, width): (usize, usize),
+) {
+    let mut first = 0;
+    while first < ws.n {
+        let block = (ws.n - first).min(super::super::ATTN_BLOCK);
+        for g in 0..heads {
+            let dst = out.as_mut_ptr().add(g * ws.hd + col);
+            weighted_sum_head_block(ws, dst, (g, col), (first, block, width / 8));
+        }
+        first += block;
+    }
+}
+
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn attn_weighted_sum_avx2(
     weights: &[f32],
@@ -69,47 +139,23 @@ pub unsafe fn attn_weighted_sum_avx2(
 ) {
     let hd = out.len() / heads;
     out.fill(0.0);
+    let ws = WeightedSum {
+        weights,
+        n,
+        values,
+        stride,
+        hd,
+    };
     // columns in chunks of up to 64 floats (eight accumulators), positions in L1-sized blocks
     let mut col = 0;
     while col + 8 <= hd {
         let width = (hd - col).min(64) / 8 * 8;
-        let vectors = width / 8;
-        let mut first = 0;
-        while first < n {
-            let block = (n - first).min(super::super::ATTN_BLOCK);
-            for g in 0..heads {
-                let dst = out.as_mut_ptr().add(g * hd + col);
-                let mut acc = [_mm256_setzero_ps(); 8];
-                for (v, a) in acc.iter_mut().enumerate().take(vectors) {
-                    *a = _mm256_loadu_ps(dst.add(v * 8));
-                }
-                for i in first..first + block {
-                    let wv = _mm256_set1_ps(*weights.get_unchecked(g * n + i));
-                    let row = values.as_ptr().add(i * stride + col);
-                    for (v, a) in acc.iter_mut().enumerate().take(vectors) {
-                        *a = _mm256_fmadd_ps(wv, _mm256_loadu_ps(row.add(v * 8)), *a);
-                    }
-                }
-                for (v, a) in acc.iter().enumerate().take(vectors) {
-                    _mm256_storeu_ps(dst.add(v * 8), *a);
-                }
-            }
-            first += block;
-        }
+        weighted_sum_column_chunk(&ws, heads, out, (col, width));
         col += width;
     }
-    // columns left over when hd is not a multiple of 8
-    while col < hd {
-        for g in 0..heads {
-            let mut sum = 0.0f32;
-            for i in 0..n {
-                sum += *weights.get_unchecked(g * n + i) * *values.get_unchecked(i * stride + col);
-            }
-            out[g * hd + col] = sum;
-        }
-        col += 1;
-    }
+    weighted_sum_left_over_columns(&ws, heads, out, col);
 }
+
 /// `exp` of eight floats, relative error below 3e-7 for inputs above -87 (results below that are 0).
 #[inline]
 #[target_feature(enable = "avx2,fma")]

@@ -39,7 +39,8 @@ fn one_layer(kind: u32) -> Vec<Shard> {
     }]
 }
 
-/// Strata 0.1.50 packs NVFP4 experts with a scale tail this packer does not write: it refuses them instead of writing a pack
+/// Strata 0.1.50 packs NVFP4 experts with a scale tail this packer does not write: it refuses them instead of
+/// writing a pack
 /// whose experts the engine would read without their scales.
 #[test]
 fn nvfp4_experts_are_refused_and_other_experts_are_laid_out() {
@@ -53,7 +54,8 @@ fn nvfp4_experts_are_refused_and_other_experts_are_laid_out() {
     assert!(layout.text.starts_with("# strata native experts v3:"));
 }
 
-/// `iq_pack.py` `NATIVE_PLE_KEY` = {Q2_0, Q8_0, IQ3_XXS, IQ4_XS} (Strata 0.1.50, #381); any other quantized key is converted.
+/// `iq_pack.py` `NATIVE_PLE_KEY` = {Q2_0, Q8_0, IQ3_XXS, IQ4_XS} (Strata 0.1.50, #381); any other quantized key is
+/// converted.
 #[test]
 fn the_native_ple_key_encodings_are_the_originals() {
     for (kind, native) in [
@@ -129,94 +131,130 @@ fn parse_golden(text: &str) -> Golden {
     }
 }
 
+const HIDDEN: u64 = 2560;
+
+/// The shard files (name and tensors) of the rebuilt model; shard 0 is the golden's own file.
+struct Files {
+    names: Vec<String>,
+    tensors: Vec<Vec<gguf::TensorInfo>>,
+}
+
+impl Files {
+    /// The index of the shard file `name`, added when new.
+    fn at(&mut self, name: &str) -> usize {
+        if let Some(i) = self.names.iter().position(|n| n == name) {
+            return i;
+        }
+        self.names.push(name.to_owned());
+        self.tensors.push(Vec::new());
+        self.names.len() - 1
+    }
+
+    fn into_shards(self) -> Vec<Shard> {
+        self.names
+            .into_iter()
+            .zip(self.tensors)
+            .map(|(name, tensors)| Shard {
+                path: PathBuf::from(name),
+                index: gguf::TensorIndex {
+                    summary: gguf::Summary {
+                        tensors: tensors.len() as u64,
+                        metadata: 0,
+                        architecture: Some("qwen4exp".into()),
+                        split_no: None,
+                        split_count: None,
+                        split_tensors_count: None,
+                        data_start: 0,
+                        file_size: 0,
+                        types: BTreeMap::new(),
+                    },
+                    tensors,
+                },
+            })
+            .collect()
+    }
+}
+
+/// The three expert roles of a layer as `(role, kind, dimensions, bytes)`, from the elements per expert `x`.
+fn role_shapes(row: &[String], x: u64, experts: u64) -> [(&'static str, u32, Vec<u64>, u64); 3] {
+    let (gu, d): (u32, u32) = (row[1].parse().unwrap(), row[2].parse().unwrap());
+    let (ge, gb) = gguf::block_geometry(gu).unwrap();
+    let (de, db) = gguf::block_geometry(d).unwrap();
+    let ff = x / HIDDEN;
+    [
+        ("gate", gu, vec![HIDDEN, ff, experts], x / ge * gb * experts),
+        ("up", gu, vec![HIDDEN, ff, experts], x / ge * gb * experts),
+        ("down", d, vec![ff, HIDDEN, experts], x / de * db * experts),
+    ]
+}
+
+/// The elements per expert (`HIDDEN * FF`) that make a blob of `blob` bytes for the gu/d kinds of `row`.
+fn elements_per_expert(row: &[String], layer: u64, blob: u64) -> u64 {
+    let (gu, d): (u32, u32) = (row[1].parse().unwrap(), row[2].parse().unwrap());
+    let (ge, gb) = gguf::block_geometry(gu).unwrap();
+    let (de, db) = gguf::block_geometry(d).unwrap();
+    // blob = 2 * X * gb/ge + X * db/de for X = HIDDEN * FF elements per expert
+    let numerator = blob * ge * de;
+    let denominator = 2 * gb * de + db * ge;
+    assert_eq!(numerator % denominator, 0, "layer {layer}");
+    let x = numerator / denominator;
+    assert_eq!(x % HIDDEN, 0);
+    x
+}
+
+/// The shard files of the three roles of a row: its shard column, one name for all or `gate,up,down`.
+fn role_files(row: &[String]) -> Vec<String> {
+    let column = row.get(8).cloned().unwrap_or_default();
+    if column.contains(',') {
+        column.split(',').map(str::to_owned).collect()
+    } else {
+        vec![column; 3]
+    }
+}
+
+/// Add the router and the three expert tensors of one golden row to the shard files.
+fn add_golden_layer(files: &mut Files, experts: u64, row: &[String]) {
+    let layer: u64 = row[0].parse().unwrap();
+    let blob: u64 = row[4].parse().unwrap();
+    let offsets: Vec<u64> = row[5..8].iter().map(|v| v.parse().unwrap()).collect();
+    let names = role_files(row);
+    let x = elements_per_expert(row, layer, blob);
+    files.tensors[0].push(gguf::TensorInfo {
+        name: format!("blk.{layer}.ffn_gate_inp.weight"),
+        dimensions: vec![HIDDEN, experts],
+        kind: 0,
+        offset: 0,
+        bytes: HIDDEN * experts * 4,
+    });
+    for (i, (role, kind, dimensions, bytes)) in role_shapes(row, x, experts).into_iter().enumerate()
+    {
+        let s = if names[i].is_empty() {
+            0
+        } else {
+            files.at(&names[i])
+        };
+        files.tensors[s].push(gguf::TensorInfo {
+            name: format!("blk.{layer}.ffn_{role}_exps.weight"),
+            dimensions,
+            kind,
+            offset: offsets[i],
+            bytes,
+        });
+    }
+}
+
 /// Rebuild the tensor directories that produce a real layer table, then run the packer's own layout code.
 /// Gate/up/down element counts follow from the blob size and the two quantization geometries; the hidden size
 /// is the model's 2560.
 fn shards_for(golden: &Golden) -> Vec<Shard> {
-    const HIDDEN: u64 = 2560;
-    let mut names = vec![golden.name.clone()];
-    let mut tensors: Vec<Vec<gguf::TensorInfo>> = vec![Vec::new()];
-    let at = |name: &str, names: &mut Vec<String>, tensors: &mut Vec<Vec<gguf::TensorInfo>>| {
-        if let Some(i) = names.iter().position(|n| n == name) {
-            return i;
-        }
-        names.push(name.to_owned());
-        tensors.push(Vec::new());
-        names.len() - 1
+    let mut files = Files {
+        names: vec![golden.name.clone()],
+        tensors: vec![Vec::new()],
     };
     for row in &golden.rows {
-        let layer: u64 = row[0].parse().unwrap();
-        let (gu, d): (u32, u32) = (row[1].parse().unwrap(), row[2].parse().unwrap());
-        let blob: u64 = row[4].parse().unwrap();
-        let offsets: Vec<u64> = row[5..8].iter().map(|v| v.parse().unwrap()).collect();
-        let column = row.get(8).cloned().unwrap_or_default();
-        let files: Vec<String> = if column.contains(',') {
-            column.split(',').map(str::to_owned).collect()
-        } else {
-            vec![column; 3]
-        };
-        let (ge, gb) = gguf::block_geometry(gu).unwrap();
-        let (de, db) = gguf::block_geometry(d).unwrap();
-        // blob = 2 * X * gb/ge + X * db/de for X = HIDDEN * FF elements per expert
-        let numerator = blob * ge * de;
-        let denominator = 2 * gb * de + db * ge;
-        assert_eq!(numerator % denominator, 0, "layer {layer}");
-        let x = numerator / denominator;
-        assert_eq!(x % HIDDEN, 0);
-        let ff = x / HIDDEN;
-        let shard = |i: usize, names: &mut Vec<String>, t: &mut Vec<Vec<gguf::TensorInfo>>| {
-            if files[i].is_empty() {
-                0
-            } else {
-                at(&files[i], names, t)
-            }
-        };
-        let experts = golden.experts;
-        let roles = [
-            ("gate", gu, vec![HIDDEN, ff, experts], x / ge * gb * experts),
-            ("up", gu, vec![HIDDEN, ff, experts], x / ge * gb * experts),
-            ("down", d, vec![ff, HIDDEN, experts], x / de * db * experts),
-        ];
-        let router = gguf::TensorInfo {
-            name: format!("blk.{layer}.ffn_gate_inp.weight"),
-            dimensions: vec![HIDDEN, experts],
-            kind: 0,
-            offset: 0,
-            bytes: HIDDEN * experts * 4,
-        };
-        tensors[0].push(router);
-        for (i, (role, kind, dimensions, bytes)) in roles.into_iter().enumerate() {
-            let s = shard(i, &mut names, &mut tensors);
-            tensors[s].push(gguf::TensorInfo {
-                name: format!("blk.{layer}.ffn_{role}_exps.weight"),
-                dimensions,
-                kind,
-                offset: offsets[i],
-                bytes,
-            });
-        }
+        add_golden_layer(&mut files, golden.experts, row);
     }
-    names
-        .into_iter()
-        .zip(tensors)
-        .map(|(name, tensors)| Shard {
-            path: PathBuf::from(name),
-            index: gguf::TensorIndex {
-                summary: gguf::Summary {
-                    tensors: tensors.len() as u64,
-                    metadata: 0,
-                    architecture: Some("qwen4exp".into()),
-                    split_no: None,
-                    split_count: None,
-                    split_tensors_count: None,
-                    data_start: 0,
-                    file_size: 0,
-                    types: BTreeMap::new(),
-                },
-                tensors,
-            },
-        })
-        .collect()
+    files.into_shards()
 }
 
 /// The six real per-layer expert tables shipped with Strata (IQ3_S, IQ3_XXS, IQ2_XS, Q2_0 packs, the coder

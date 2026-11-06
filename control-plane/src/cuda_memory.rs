@@ -78,7 +78,11 @@ fn visibility(value: Option<&str>) -> Result<Option<Vec<String>>, String> {
     let ids: Vec<_> = value.split(',').map(str::to_owned).collect();
     if ids.iter().any(|id| !uuid_valid(id)) || ids.iter().collect::<HashSet<_>>().len() != ids.len()
     {
-        return Err("cuda_memory requires CUDA_VISIBLE_DEVICES unset or a comma-separated list of full GPU UUIDs; ordinal, abbreviated and MIG identifiers are unsupported".into());
+        return Err(concat!(
+            "cuda_memory requires CUDA_VISIBLE_DEVICES unset or a comma-separated list of full GPU UUIDs; ",
+            "ordinal, abbreviated and MIG identifiers are unsupported"
+        )
+        .into());
     }
     Ok(Some(ids))
 }
@@ -86,30 +90,33 @@ fn parse(text: &str) -> Result<Vec<Device>, String> {
     let mut ids = HashSet::new();
     let mut devices = Vec::new();
     for line in text.lines() {
-        let v: Vec<_> = line.split(',').map(str::trim).collect();
-        if v.len() != 4 || !uuid_valid(v[0]) || !ids.insert(v[0]) {
-            return Err("malformed or duplicate GPU inventory".into());
-        }
-        let total: u64 = v[1].parse().map_err(|_| "invalid GPU total memory")?;
-        let free: u64 = v[2].parse().map_err(|_| "invalid GPU free memory")?;
-        if total == 0 || free > total {
-            return Err("inconsistent GPU memory inventory".into());
-        }
-        let eligible = match v[3] {
-            "Disabled" | "[N/A]" => true,
-            "Enabled" => false,
-            _ => return Err("unknown GPU MIG mode".into()),
-        };
-        devices.push(Device {
-            uuid: v[0].to_owned(),
-            free,
-            eligible,
-        });
+        devices.push(parse_line(line, &mut ids)?);
     }
     if devices.is_empty() {
         return Err("GPU inventory is empty".into());
     }
     Ok(devices)
+}
+fn parse_line<'a>(line: &'a str, ids: &mut HashSet<&'a str>) -> Result<Device, String> {
+    let v: Vec<_> = line.split(',').map(str::trim).collect();
+    if v.len() != 4 || !uuid_valid(v[0]) || !ids.insert(v[0]) {
+        return Err("malformed or duplicate GPU inventory".into());
+    }
+    let total: u64 = v[1].parse().map_err(|_| "invalid GPU total memory")?;
+    let free: u64 = v[2].parse().map_err(|_| "invalid GPU free memory")?;
+    if total == 0 || free > total {
+        return Err("inconsistent GPU memory inventory".into());
+    }
+    let eligible = match v[3] {
+        "Disabled" | "[N/A]" => true,
+        "Enabled" => false,
+        _ => return Err("unknown GPU MIG mode".into()),
+    };
+    Ok(Device {
+        uuid: v[0].to_owned(),
+        free,
+        eligible,
+    })
 }
 fn choose(
     policy: Policy,
@@ -121,7 +128,15 @@ fn choose(
         d.eligible && d.free >= needed && allowed.is_none_or(|ids| ids.contains(&d.uuid))
     });
     devices.sort_by(|a, b| b.free.cmp(&a.free).then(a.uuid.cmp(&b.uuid)));
-    let device = devices.into_iter().next().ok_or_else(|| format!("no visible non-MIG GPU has {needed} MiB free for cuda_memory; free capacity or select a qualified smaller profile"))?;
+    let device = devices.into_iter().next().ok_or_else(|| {
+        format!(
+            concat!(
+                "no visible non-MIG GPU has {} MiB free for cuda_memory; ",
+                "free capacity or select a qualified smaller profile"
+            ),
+            needed
+        )
+    })?;
     Ok(Selection {
         uuid: device.uuid,
         policy,

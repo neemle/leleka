@@ -96,31 +96,45 @@ pub unsafe fn dot_i4i8_avx2(w4: &[u8], x: &[i8]) -> i32 {
     sum
 }
 
+#[inline]
 #[target_feature(enable = "avx2,avxvnni")]
-pub unsafe fn dot_i8i8_avxvnni(w: &[i8], x: &[i8]) -> i32 {
+unsafe fn load_i8x16(p: &[i8], k: usize) -> __m128i {
+    _mm_loadu_si128(p.as_ptr().add(k) as *const __m128i)
+}
+
+/// The blocks of 64 bytes of the int8 dot, four accumulators summed in the order of the caller's old code; `i` is
+/// left at the first byte not consumed.
+#[inline]
+#[target_feature(enable = "avx2,avxvnni")]
+unsafe fn dot_i8i8_vnni_blocks_of_64(w: &[i8], x: &[i8], i: &mut usize) -> __m128i {
     let n = w.len();
-    let mut i = 0;
     let (mut a0, mut a1, mut a2, mut a3) = (
         _mm_setzero_si128(),
         _mm_setzero_si128(),
         _mm_setzero_si128(),
         _mm_setzero_si128(),
     );
-    let ld = |p: &[i8], k: usize| _mm_loadu_si128(p.as_ptr().add(k) as *const __m128i);
-    while i + 64 <= n {
-        let (w0, x0) = (ld(w, i), ld(x, i));
-        let (w1, x1) = (ld(w, i + 16), ld(x, i + 16));
-        let (w2, x2) = (ld(w, i + 32), ld(x, i + 32));
-        let (w3, x3) = (ld(w, i + 48), ld(x, i + 48));
+    while *i + 64 <= n {
+        let (w0, x0) = (load_i8x16(w, *i), load_i8x16(x, *i));
+        let (w1, x1) = (load_i8x16(w, *i + 16), load_i8x16(x, *i + 16));
+        let (w2, x2) = (load_i8x16(w, *i + 32), load_i8x16(x, *i + 32));
+        let (w3, x3) = (load_i8x16(w, *i + 48), load_i8x16(x, *i + 48));
         a0 = _mm_dpbusd_avx_epi32(a0, _mm_abs_epi8(w0), _mm_sign_epi8(x0, w0));
         a1 = _mm_dpbusd_avx_epi32(a1, _mm_abs_epi8(w1), _mm_sign_epi8(x1, w1));
         a2 = _mm_dpbusd_avx_epi32(a2, _mm_abs_epi8(w2), _mm_sign_epi8(x2, w2));
         a3 = _mm_dpbusd_avx_epi32(a3, _mm_abs_epi8(w3), _mm_sign_epi8(x3, w3));
-        i += 64;
+        *i += 64;
     }
-    let mut acc = _mm_add_epi32(_mm_add_epi32(a0, a1), _mm_add_epi32(a2, a3));
+    _mm_add_epi32(_mm_add_epi32(a0, a1), _mm_add_epi32(a2, a3))
+}
+
+#[target_feature(enable = "avx2,avxvnni")]
+pub unsafe fn dot_i8i8_avxvnni(w: &[i8], x: &[i8]) -> i32 {
+    let n = w.len();
+    let mut i = 0;
+    let mut acc = dot_i8i8_vnni_blocks_of_64(w, x, &mut i);
     while i + 16 <= n {
-        let (wv, xv) = (ld(w, i), ld(x, i));
+        let (wv, xv) = (load_i8x16(w, i), load_i8x16(x, i));
         acc = _mm_dpbusd_avx_epi32(acc, _mm_abs_epi8(wv), _mm_sign_epi8(xv, wv));
         i += 16;
     }
@@ -132,12 +146,25 @@ pub unsafe fn dot_i8i8_avxvnni(w: &[i8], x: &[i8]) -> i32 {
     sum
 }
 
+/// 32 int4 weights from 16 packed bytes as two vectors of signed bytes (low nibbles interleaved with high nibbles,
+/// biased by 8).
+#[inline]
 #[target_feature(enable = "avx2,avxvnni")]
-pub unsafe fn dot_i4i8_avxvnni(w4: &[u8], x: &[i8]) -> i32 {
+unsafe fn unpack_i4x32(by: __m128i, m4: __m128i, b8: __m128i) -> (__m128i, __m128i) {
+    let lo = _mm_and_si128(by, m4);
+    let hi = _mm_and_si128(_mm_srli_epi16::<4>(by), m4);
+    (
+        _mm_sub_epi8(_mm_unpacklo_epi8(lo, hi), b8),
+        _mm_sub_epi8(_mm_unpackhi_epi8(lo, hi), b8),
+    )
+}
+
+/// The blocks of 64 weights of the int4 dot, four accumulators summed in the order of the caller's old code; `i` is
+/// left at the first weight not consumed.
+#[inline]
+#[target_feature(enable = "avx2,avxvnni")]
+unsafe fn dot_i4i8_vnni_blocks_of_64(w4: &[u8], x: &[i8], (m4, b8): (__m128i, __m128i), i: &mut usize) -> __m128i {
     let n = x.len();
-    let mut i = 0;
-    let m4 = _mm_set1_epi8(0x0F);
-    let b8 = _mm_set1_epi8(8);
     let (mut a0, mut a1, mut a2, mut a3) = (
         _mm_setzero_si128(),
         _mm_setzero_si128(),
@@ -145,33 +172,35 @@ pub unsafe fn dot_i4i8_avxvnni(w4: &[u8], x: &[i8]) -> i32 {
         _mm_setzero_si128(),
     );
     let ldb = |k: usize| _mm_loadu_si128(w4.as_ptr().add(k) as *const __m128i);
-    let ldx = |k: usize| _mm_loadu_si128(x.as_ptr().add(k) as *const __m128i);
-    while i + 64 <= n {
-        let by0 = ldb(i >> 1);
-        let by1 = ldb((i >> 1) + 16);
-        let lo0 = _mm_and_si128(by0, m4);
-        let hi0 = _mm_and_si128(_mm_srli_epi16::<4>(by0), m4);
-        let lo1 = _mm_and_si128(by1, m4);
-        let hi1 = _mm_and_si128(_mm_srli_epi16::<4>(by1), m4);
-        let w0 = _mm_sub_epi8(_mm_unpacklo_epi8(lo0, hi0), b8);
-        let w1 = _mm_sub_epi8(_mm_unpackhi_epi8(lo0, hi0), b8);
-        let w2 = _mm_sub_epi8(_mm_unpacklo_epi8(lo1, hi1), b8);
-        let w3 = _mm_sub_epi8(_mm_unpackhi_epi8(lo1, hi1), b8);
-        let (x0, x1, x2, x3) = (ldx(i), ldx(i + 16), ldx(i + 32), ldx(i + 48));
+    while *i + 64 <= n {
+        let (by0, by1) = (ldb(*i >> 1), ldb((*i >> 1) + 16));
+        let (w0, w1) = unpack_i4x32(by0, m4, b8);
+        let (w2, w3) = unpack_i4x32(by1, m4, b8);
+        let (x0, x1, x2, x3) = (
+            load_i8x16(x, *i),
+            load_i8x16(x, *i + 16),
+            load_i8x16(x, *i + 32),
+            load_i8x16(x, *i + 48),
+        );
         a0 = _mm_dpbusd_avx_epi32(a0, _mm_abs_epi8(w0), _mm_sign_epi8(x0, w0));
         a1 = _mm_dpbusd_avx_epi32(a1, _mm_abs_epi8(w1), _mm_sign_epi8(x1, w1));
         a2 = _mm_dpbusd_avx_epi32(a2, _mm_abs_epi8(w2), _mm_sign_epi8(x2, w2));
         a3 = _mm_dpbusd_avx_epi32(a3, _mm_abs_epi8(w3), _mm_sign_epi8(x3, w3));
-        i += 64;
+        *i += 64;
     }
-    let mut acc = _mm_add_epi32(_mm_add_epi32(a0, a1), _mm_add_epi32(a2, a3));
+    _mm_add_epi32(_mm_add_epi32(a0, a1), _mm_add_epi32(a2, a3))
+}
+
+#[target_feature(enable = "avx2,avxvnni")]
+pub unsafe fn dot_i4i8_avxvnni(w4: &[u8], x: &[i8]) -> i32 {
+    let n = x.len();
+    let mut i = 0;
+    let masks = (_mm_set1_epi8(0x0F), _mm_set1_epi8(8));
+    let mut acc = dot_i4i8_vnni_blocks_of_64(w4, x, masks, &mut i);
     while i + 32 <= n {
-        let by = ldb(i >> 1);
-        let lo = _mm_and_si128(by, m4);
-        let hi = _mm_and_si128(_mm_srli_epi16::<4>(by), m4);
-        let w0 = _mm_sub_epi8(_mm_unpacklo_epi8(lo, hi), b8);
-        let w1 = _mm_sub_epi8(_mm_unpackhi_epi8(lo, hi), b8);
-        let (x0, x1) = (ldx(i), ldx(i + 16));
+        let by = _mm_loadu_si128(w4.as_ptr().add(i >> 1) as *const __m128i);
+        let (w0, w1) = unpack_i4x32(by, masks.0, masks.1);
+        let (x0, x1) = (load_i8x16(x, i), load_i8x16(x, i + 16));
         acc = _mm_dpbusd_avx_epi32(acc, _mm_abs_epi8(w0), _mm_sign_epi8(x0, w0));
         acc = _mm_dpbusd_avx_epi32(acc, _mm_abs_epi8(w1), _mm_sign_epi8(x1, w1));
         i += 32;

@@ -1,11 +1,28 @@
 //! Plain-text streaming of a Responses API generation (moved from responses.rs, STRA-338 S6).
 
 use super::*;
+use crate::wire::Done;
+
+/// What the stream is doing between the worker's events: the client connection, the numbering and the text so far.
+struct TextRun {
+    request: CreateRequest,
+    tokenizer: SharedCodec,
+    source: mpsc::Receiver<Result<Event, String>>,
+    env: StreamEnv,
+    sender: mpsc::Sender<Value>,
+    sequence: usize,
+    id: String,
+    item_id: String,
+    created_at: u64,
+    pending_response: Value,
+    output: String,
+    pending_bytes: Vec<u8>,
+}
 
 pub(in crate::responses) fn stream_live_text(
     request: CreateRequest,
-    tokenizer: Arc<dyn TextCodec>,
-    mut source: mpsc::Receiver<Result<Event, String>>,
+    tokenizer: SharedCodec,
+    source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
 ) -> Response {
     if is_structured(&request) || reasoning_enabled(&request, tokenizer.family()) {
@@ -14,148 +31,168 @@ pub(in crate::responses) fn stream_live_text(
     if !request.tools.is_empty() {
         return stream_live_tools(request, tokenizer, source, env);
     }
-    let now = env.now();
-    let id = format!(
-        "resp_{:x}_{:x}",
-        now.as_nanos(),
-        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
-    );
-    let created_at = now.as_secs();
-    let initial = ResponseTrace::build(
-        &request,
+    let (run, receiver, initial_events) = TextRun::start(request, tokenizer, source, env);
+    tokio::spawn(run.run(initial_events));
+    sse_response(receiver)
+}
+
+fn initial_trace(request: &CreateRequest, id: &str, created_at: u64) -> ResponseTrace {
+    ResponseTrace::build(
+        request,
         &[OutputItem::Text { deltas: vec![] }],
-        Usage {
-            input_tokens: 0,
-            output_tokens: 0,
-            reasoning_tokens: 0,
-            cached_tokens: 0,
-        },
-        &id,
+        zero_usage(),
+        id,
         created_at,
         created_at,
     )
-    .expect("validated text request has a valid initial trace");
-    let pending_response = initial.events[0]["response"].clone();
-    let item_id = initial.events[2]["item"]["id"].as_str().unwrap().to_owned();
-    let (sender, receiver) = mpsc::channel::<Value>(16);
-    tokio::spawn(async move {
-        let mut sequence = 0usize;
-        for event in initial.events.into_iter().take(4) {
-            if sender.send(event).await.is_err() {
-                return;
+    .expect("validated text request has a valid initial trace")
+}
+
+impl TextRun {
+    /// The run for a new response, the receiver its events reach the client by and the initial events to send first.
+    fn start(
+        request: CreateRequest,
+        tokenizer: SharedCodec,
+        source: mpsc::Receiver<Result<Event, String>>,
+        env: StreamEnv,
+    ) -> (Self, mpsc::Receiver<Value>, Vec<Value>) {
+        let now = env.now();
+        let id = response_id(now);
+        let created_at = now.as_secs();
+        let initial = initial_trace(&request, &id, created_at);
+        let (sender, receiver) = mpsc::channel::<Value>(16);
+        let run = Self {
+            pending_response: initial.events[0]["response"].clone(),
+            item_id: initial.events[2]["item"]["id"].as_str().unwrap().to_owned(),
+            request,
+            tokenizer,
+            source,
+            env,
+            sender,
+            sequence: 0,
+            id,
+            created_at,
+            output: String::new(),
+            pending_bytes: Vec::new(),
+        };
+        (run, receiver, initial.events)
+    }
+
+    async fn run(mut self, initial_events: Vec<Value>) {
+        let Some(sent) = send_prelude(&self.sender, initial_events, 4).await else {
+            return;
+        };
+        self.sequence = sent;
+        let Some(collected) = self.collect().await else {
+            return;
+        };
+        let mut failure = collected.failure;
+        if let Some(done) = collected.done.filter(|done| done.finish != Finish::Cancel) {
+            match self.complete(&done).await {
+                Flow::Finished => return,
+                Flow::Failed(message) => failure = Some(message),
             }
-            sequence += 1;
         }
-        let terminal = tokenizer.terminal_ids();
-        let mut decoder = tokenizer.decoder();
-        let mut output = String::new();
-        let mut pending_bytes = Vec::new();
+        self.fail(failure).await;
+    }
+
+    /// Read the worker's events until DONE or a failure, streaming the text deltas. `None`: the client is gone.
+    async fn collect(&mut self) -> Option<Collected> {
+        let terminal = self.tokenizer.terminal_ids();
+        let mut decoder = self.tokenizer.decoder();
         let mut text_ended = false;
-        let mut done = None;
-        let mut failure = None;
         while let Some(result) = tokio::select! {
             biased;
-            _ = sender.closed() => return,
-            result = source.recv() => result,
+            _ = self.sender.closed() => return None,
+            result = self.source.recv() => result,
         } {
-            match result {
-                Ok(Event::Token(id_token)) if !text_ended => {
-                    if terminal.contains(&id_token) {
-                        text_ended = true;
-                        continue;
-                    }
-                    let decoded = decoder.push(id_token);
-                    match decoded {
-                        Ok(bytes) => {
-                            pending_bytes.extend_from_slice(&bytes);
-                            let delta = drain_utf8(&mut pending_bytes, false);
-                            if !delta.is_empty() {
-                                output.push_str(&delta);
-                                if !send_stream_event(&sender, &mut sequence, "response.output_text.delta", json!({"response_id": id, "item_id": item_id, "output_index": 0, "content_index": 0, "delta": delta, "logprobs": []})).await { return; }
-                            }
-                        }
-                        Err(error) => {
-                            failure = Some(error);
-                            break;
-                        }
-                    }
-                }
-                Ok(Event::Done(value)) => {
-                    done = Some(value);
-                    break;
-                }
-                Ok(Event::Error(message)) | Err(message) => {
-                    failure = Some(message);
-                    break;
-                }
-                _ => {}
+            match classify(result, text_ended) {
+                Next::Token(token) if terminal.contains(&token) => text_ended = true,
+                Next::Token(token) => match self.push_token(decoder.as_mut(), token).await {
+                    Ok(true) => {}
+                    Ok(false) => return None,
+                    Err(error) => return Some(Collected::failed(error)),
+                },
+                Next::Ended(collected) => return Some(collected),
+                Next::Skip => {}
             }
         }
-        if let Some(value) = done.filter(|value| value.finish != Finish::Cancel) {
-            let delta = drain_utf8(&mut pending_bytes, true);
-            if !delta.is_empty() {
-                output.push_str(&delta);
-                if !send_stream_event(&sender, &mut sequence, "response.output_text.delta", json!({"response_id": id, "item_id": item_id, "output_index": 0, "content_index": 0, "delta": delta, "logprobs": []})).await { return; }
-            }
-            let completed_at = env.now().as_secs();
-            let usage = Usage {
-                input_tokens: value.prompt_tokens,
-                output_tokens: value.generated,
-                reasoning_tokens: 0,
-                cached_tokens: value.reused.unwrap_or(0),
-            };
-            match ResponseTrace::build_with_terminal(
-                &request,
-                &[OutputItem::Text {
-                    deltas: vec![output],
-                }],
-                usage,
-                &id,
-                created_at,
-                completed_at,
-                value.finish == Finish::Length,
-            ) {
-                Ok(trace) => {
-                    if request.store != Some(false)
-                        && let Some(history) = &env.store
-                        && let Err(error) = history
-                            .insert(&id, &request.model, &request.input, &trace.response)
-                            .await
-                    {
-                        failure = Some(error.to_owned());
-                    }
-                    if failure.is_none() {
-                        for mut event in trace.events.into_iter().skip(5) {
-                            event["sequence_number"] = json!(sequence);
-                            if sender.send(event).await.is_err() {
-                                return;
-                            }
-                            sequence += 1;
-                        }
-                        return;
-                    }
-                }
-                Err(message) => failure = Some(message),
-            }
+        Some(Collected::default())
+    }
+
+    /// Decode one token and stream the text it completes; `Ok(false)`: the client is gone.
+    async fn push_token(&mut self, decoder: DecoderRef<'_>, token: u32) -> Result<bool, String> {
+        let bytes = decoder.push(token)?;
+        self.pending_bytes.extend_from_slice(&bytes);
+        Ok(self.send_delta(false).await)
+    }
+
+    /// Stream the complete UTF-8 text gathered so far (all of it at the end); `false`: the client is gone.
+    async fn send_delta(&mut self, finish: bool) -> bool {
+        let delta = drain_utf8(&mut self.pending_bytes, finish);
+        if delta.is_empty() {
+            return true;
         }
-        let message = failure
-            .unwrap_or_else(|| "the worker stopped without a supported DONE event".to_owned());
+        self.output.push_str(&delta);
+        let fields = json!({
+            "response_id": self.id, "item_id": self.item_id, "output_index": 0,
+            "content_index": 0, "delta": delta, "logprobs": [],
+        });
+        send_stream_event(
+            &self.sender,
+            &mut self.sequence,
+            "response.output_text.delta",
+            fields,
+        )
+        .await
+    }
+
+    /// The worker is done: flush the text, assemble and store the response and send the closing events.
+    async fn complete(&mut self, done: &Done) -> Flow {
+        if !self.send_delta(true).await {
+            return Flow::Finished;
+        }
+        let trace = match self.final_trace(done) {
+            Ok(trace) => trace,
+            Err(message) => return Flow::Failed(message),
+        };
+        if let Some(error) =
+            store_response(&self.request, &self.env, &self.id, &trace.response).await
+        {
+            return Flow::Failed(error);
+        }
+        send_trace_tail(&self.sender, &mut self.sequence, trace.events, 5, false).await;
+        Flow::Finished
+    }
+
+    fn final_trace(&mut self, done: &Done) -> Result<ResponseTrace, String> {
+        let completed_at = self.env.now().as_secs();
+        ResponseTrace::build_with_terminal(
+            &self.request,
+            &[OutputItem::Text {
+                deltas: vec![std::mem::take(&mut self.output)],
+            }],
+            done_usage(done),
+            &self.id,
+            self.created_at,
+            completed_at,
+            done.finish == Finish::Length,
+        )
+    }
+
+    async fn fail(mut self, failure: Option<String>) {
+        let message = failure_message(failure);
         log_generation_failure(&message);
-        let mut failed = pending_response;
-        failed["status"] = json!("failed");
-        failed["error"] =
-            json!({"code": crate::memory_view::failure_code(&message), "message": message});
+        let error = json!({"code": crate::memory_view::failure_code(&message), "message": message});
+        let failed = failed_response(self.pending_response, error);
         let _ = send_stream_event(
-            &sender,
-            &mut sequence,
+            &self.sender,
+            &mut self.sequence,
             "response.failed",
             json!({"response": failed}),
         )
         .await;
-    });
-    Sse::new(ResponseEventStream { receiver })
-        .keep_alive(crate::native_events::keep_alive())
-        .into_response()
+    }
 }
 
 // Structured output is withheld until DONE so schema-invalid text cannot be

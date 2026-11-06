@@ -93,44 +93,48 @@ fn a_tool_call_becomes_a_tool_call_block_and_is_closed_by_finish() {
     );
     assert_eq!(
         decode(&c, &ids),
-        "Need weather.</think>\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n<parameter=days>\n3\n</parameter>\n<parameter=deep>\ntrue\n</parameter>\n</function>\n</tool_call>"
+        concat!(
+            "Need weather.</think>\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n",
+            "<parameter=days>\n3\n</parameter>\n<parameter=deep>\ntrue\n</parameter>\n</function>\n</tool_call>"
+        )
     );
 }
+
+const PREAMBLE_AND_TWO_CALLS: &[&str] = &[
+    "<|channel|>",
+    "commentary",
+    "<|message|>",
+    "Checking.",
+    "<|end|>",
+    "<|start|>",
+    "assistant",
+    "<|channel|>",
+    "commentary to=functions.a ",
+    "<|constrain|>",
+    "json",
+    "<|message|>",
+    "{}",
+    "<|end|>",
+    "<|start|>",
+    "assistant",
+    "<|channel|>",
+    "commentary to=functions.b ",
+    "<|constrain|>",
+    "json",
+    "<|message|>",
+    "{\"x\":\"1\"}",
+];
+
+const PREAMBLE_AND_TWO_CALLS_TEXT: &str = concat!(
+    "</think>\n\nChecking.\n\n<tool_call>\n<function=a>\n</function>\n</tool_call>\n\n",
+    "<tool_call>\n<function=b>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>"
+);
 
 #[test]
 fn a_preamble_and_two_calls_keep_their_order() {
     let c = codec();
-    let ids = script(
-        &c,
-        &[
-            "<|channel|>",
-            "commentary",
-            "<|message|>",
-            "Checking.",
-            "<|end|>",
-            "<|start|>",
-            "assistant",
-            "<|channel|>",
-            "commentary to=functions.a ",
-            "<|constrain|>",
-            "json",
-            "<|message|>",
-            "{}",
-            "<|end|>",
-            "<|start|>",
-            "assistant",
-            "<|channel|>",
-            "commentary to=functions.b ",
-            "<|constrain|>",
-            "json",
-            "<|message|>",
-            "{\"x\":\"1\"}",
-        ],
-    );
-    assert_eq!(
-        decode(&c, &ids),
-        "</think>\n\nChecking.\n\n<tool_call>\n<function=a>\n</function>\n</tool_call>\n\n<tool_call>\n<function=b>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>"
-    );
+    let ids = script(&c, PREAMBLE_AND_TWO_CALLS);
+    assert_eq!(decode(&c, &ids), PREAMBLE_AND_TWO_CALLS_TEXT);
 }
 
 #[test]
@@ -146,44 +150,40 @@ fn reasoning_only_closes_the_block_when_its_message_ended() {
     assert_eq!(decode(&c, &cut), "Hmm");
 }
 
+/// Tool calls whose arguments are not a JSON object with identifier keys, as token scripts.
+const INVALID_TOOL_CALLS: [&[&str]; 3] = [
+    &[
+        "<|channel|>",
+        "commentary to=functions.f ",
+        "<|constrain|>",
+        "json",
+        "<|message|>",
+        "{not json",
+        "<|end|>",
+    ],
+    &[
+        "<|channel|>",
+        "commentary to=functions.f ",
+        "<|message|>",
+        "[1]",
+        "<|end|>",
+    ],
+    &[
+        "<|channel|>",
+        "commentary to=functions.f ",
+        "<|message|>",
+        "{\"a b\":1}",
+        "<|end|>",
+    ],
+];
+
 #[test]
 fn invalid_tool_arguments_are_an_error_when_the_call_ends() {
     let c = codec();
-    let ids = script(
-        &c,
-        &[
-            "<|channel|>",
-            "commentary to=functions.f ",
-            "<|constrain|>",
-            "json",
-            "<|message|>",
-            "{not json",
-            "<|end|>",
-        ],
-    );
-    assert!(crate::codec::decode_all(&c, &ids).is_err());
-    let array = script(
-        &c,
-        &[
-            "<|channel|>",
-            "commentary to=functions.f ",
-            "<|message|>",
-            "[1]",
-            "<|end|>",
-        ],
-    );
-    assert!(crate::codec::decode_all(&c, &array).is_err());
-    let bad_name = script(
-        &c,
-        &[
-            "<|channel|>",
-            "commentary to=functions.f ",
-            "<|message|>",
-            "{\"a b\":1}",
-            "<|end|>",
-        ],
-    );
-    assert!(crate::codec::decode_all(&c, &bad_name).is_err());
+    for tokens in INVALID_TOOL_CALLS {
+        let ids = script(&c, tokens);
+        assert!(crate::codec::decode_all(&c, &ids).is_err());
+    }
 }
 
 #[test]

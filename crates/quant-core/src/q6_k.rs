@@ -125,6 +125,25 @@ mod tests {
         }
     }
 
+    fn assert_bad_shapes_rejected(source: &[u8], output: &mut [f32; 2 * BLOCK_ELEMENTS]) {
+        for length in [0, 1, BLOCK_BYTES - 1, BLOCK_BYTES + 1, source.len() - 1] {
+            output.fill(123.0);
+            assert!(decode_into(&source[..length], output).is_err());
+            assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
+        }
+        for length in [
+            0,
+            BLOCK_ELEMENTS - 1,
+            BLOCK_ELEMENTS + 1,
+            2 * BLOCK_ELEMENTS,
+        ] {
+            output.fill(123.0);
+            assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
+            assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
+        }
+        decode_into(&[], &mut []).unwrap();
+    }
+
     #[test]
     fn unaligned_bulk_and_invalid_shapes_preserve_contract() {
         let block = known_block(0x3800);
@@ -140,24 +159,8 @@ mod tests {
         for (value, expected) in output.iter().zip(expected.into_iter().cycle()) {
             assert_eq!(value.to_bits(), expected.to_bits());
         }
-        for length in [0, 1, BLOCK_BYTES - 1, BLOCK_BYTES + 1, source.len() - 1] {
-            output.fill(123.0);
-            assert!(decode_into(&source[..length], &mut output).is_err());
-            assert_eq!(output, [123.0; 2 * BLOCK_ELEMENTS]);
-        }
-        for length in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            2 * BLOCK_ELEMENTS,
-        ] {
-            output.fill(123.0);
-            assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
-            assert_eq!(output, [123.0; 2 * BLOCK_ELEMENTS]);
-        }
-        decode_into(&[], &mut []).unwrap();
+        assert_bad_shapes_rejected(source, &mut output);
     }
-
     #[test]
     fn signed_zero_preserves_signed_scale_and_quant_multiplications() {
         let signs = [
@@ -177,47 +180,50 @@ mod tests {
         }
     }
 
+    const GROUP_NEGATIVE: [bool; 16] = [
+        false, false, false, true, false, false, false, false, true, true, true, false, true, true,
+        true, true,
+    ];
+
+    fn assert_nonfinite_groups(scale: u16, block: &[u8; BLOCK_BYTES]) {
+        let mut output = [0.0; BLOCK_ELEMENTS];
+        decode_into(block, &mut output).unwrap();
+        for (index, (group, negative)) in output
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .zip(GROUP_NEGATIVE)
+            .enumerate()
+        {
+            if scale & 0x03ff != 0 || index == 3 {
+                assert!(group.iter().all(|value| value.is_nan()));
+            } else {
+                let sign = negative ^ (scale & 0x8000 != 0);
+                assert!(
+                    group
+                        .iter()
+                        .all(|value| value.is_infinite() && value.is_sign_negative() == sign)
+                );
+            }
+        }
+    }
+
+    fn assert_zero_factors_are_nan(block: [u8; BLOCK_BYTES]) {
+        let mut zero_quant = block;
+        zero_quant[..128].fill(0);
+        zero_quant[128..192].fill(0xaa); // Every six-bit code is 32, hence quant zero.
+        assert!(decode_block(&zero_quant).unwrap().iter().all(|value| value.is_nan()));
+        let mut zero_subscale = block;
+        zero_subscale[192..208].fill(0);
+        assert!(decode_block(&zero_subscale).unwrap().iter().all(|value| value.is_nan()));
+    }
+
     #[test]
     fn nonfinite_scales_zero_subscales_and_zero_quants_are_admitted() {
-        let signs = [
-            false, false, false, true, false, false, false, false, true, true, true, false, true,
-            true, true, true,
-        ];
         for scale in [0x7c00u16, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00] {
             let block = known_block(scale);
-            let mut output = [0.0; BLOCK_ELEMENTS];
-            decode_into(&block, &mut output).unwrap();
-            for (index, (group, negative)) in
-                output.as_chunks::<16>().0.iter().zip(signs).enumerate()
-            {
-                if scale & 0x03ff != 0 || index == 3 {
-                    assert!(group.iter().all(|value| value.is_nan()));
-                } else {
-                    let sign = negative ^ (scale & 0x8000 != 0);
-                    assert!(
-                        group
-                            .iter()
-                            .all(|value| value.is_infinite() && value.is_sign_negative() == sign)
-                    );
-                }
-            }
-            let mut zero_quant = block;
-            zero_quant[..128].fill(0);
-            zero_quant[128..192].fill(0xaa); // Every six-bit code is 32, hence quant zero.
-            assert!(
-                decode_block(&zero_quant)
-                    .unwrap()
-                    .iter()
-                    .all(|value| value.is_nan())
-            );
-            let mut zero_subscale = block;
-            zero_subscale[192..208].fill(0);
-            assert!(
-                decode_block(&zero_subscale)
-                    .unwrap()
-                    .iter()
-                    .all(|value| value.is_nan())
-            );
+            assert_nonfinite_groups(scale, &block);
+            assert_zero_factors_are_nan(block);
         }
     }
 }

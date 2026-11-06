@@ -1,9 +1,9 @@
 //! Owned local listener + isolated OpenSSH stdio forwards. No remote commands.
 use crate::remote::SshProfile;
+use forward::forward;
 use serde::{Deserialize, Serialize};
 use std::{
     net::SocketAddr,
-    process::Stdio,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -11,12 +11,12 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
-    process::Command,
     sync::{Semaphore, watch},
     task::JoinSet,
 };
+mod forward;
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -131,26 +131,21 @@ impl Tunnel {
         program: &str,
         shutdown: impl Future<Output = ()> + Send,
     ) -> Result<(), String> {
-        let permits = Arc::new(Semaphore::new(self.limit));
         let mut tasks = JoinSet::new();
         let (cancel_tx, cancel) = watch::channel(false);
+        let mut gate = Gate {
+            permits: Arc::new(Semaphore::new(self.limit)),
+            cancel,
+            next_start: tokio::time::Instant::now(),
+        };
         tokio::pin!(shutdown);
-        let mut next_start = tokio::time::Instant::now();
         loop {
             tokio::select! {
-                _=&mut shutdown=>break,
-                Some(_)=tasks.join_next(),if !tasks.is_empty()=>{},
-                accepted=self.listener.accept()=>{
-                    let (stream,_)=accepted.map_err(|_|"tunnel accept failed")?;
-                    let Ok(permit)=permits.clone().try_acquire_owned() else{self.counters.rejected.fetch_add(1,Ordering::Relaxed);drop(stream);continue};
-                    self.counters.accepted.fetch_add(1,Ordering::Relaxed);self.counters.active.fetch_add(1,Ordering::Relaxed);
-                    let args=self.args.clone();let program=program.to_string();let counters=self.counters.clone();let cancel=cancel.clone();
-                    let start=std::cmp::max(next_start,tokio::time::Instant::now());next_start=start+Duration::from_millis(250);
-                    tasks.spawn(async move{
-                        let _permit=permit;let _active=Active(counters.clone());
-                        let result=forward(stream,&program,&args,cancel,start).await;
-                        if result.is_ok(){counters.completed.fetch_add(1,Ordering::Relaxed);}else{counters.failed.fetch_add(1,Ordering::Relaxed);}
-                    });
+                _ = &mut shutdown => break,
+                Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
+                accepted = self.listener.accept() => {
+                    let (stream, _) = accepted.map_err(|_| "tunnel accept failed")?;
+                    self.admit(&mut gate, program, stream, &mut tasks);
                 }
             }
         }
@@ -158,71 +153,58 @@ impl Tunnel {
         while tasks.join_next().await.is_some() {}
         Ok(())
     }
-}
-async fn forward(
-    mut stream: TcpStream,
-    program: &str,
-    args: &[String],
-    mut cancel: watch::Receiver<bool>,
-    start: tokio::time::Instant,
-) -> Result<(), ()> {
-    tokio::select! {_=tokio::time::sleep_until(start)=>{},_=cancel.changed()=>return Ok(())}
-    if *cancel.borrow() {
-        return Ok(());
+    /// Admits the connection within the limit (otherwise it is closed and counted as rejected) and
+    /// starts its forward, at most one every 250 ms.
+    fn admit(&self, gate: &mut Gate, program: &str, stream: TcpStream, tasks: &mut JoinSet<()>) {
+        let Ok(permit) = gate.permits.clone().try_acquire_owned() else {
+            self.counters.rejected.fetch_add(1, Ordering::Relaxed);
+            drop(stream);
+            return;
+        };
+        self.counters.accepted.fetch_add(1, Ordering::Relaxed);
+        self.counters.active.fetch_add(1, Ordering::Relaxed);
+        let start = std::cmp::max(gate.next_start, tokio::time::Instant::now());
+        gate.next_start = start + Duration::from_millis(250);
+        let connection = Connection {
+            program: program.to_string(),
+            args: self.args.clone(),
+            counters: self.counters.clone(),
+            cancel: gate.cancel.clone(),
+            start,
+        };
+        tasks.spawn(connection.serve(stream, permit));
     }
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| ())?;
-    let mut input = child.stdin.take().ok_or(())?;
-    let mut output = child.stdout.take().ok_or(())?;
-    // Both directions are bounded by copy's fixed buffer and pipe/socket backpressure.
-    // EOF ends this SSH connection; no request replay or cross-connection byte reuse.
-    let result = {
-        let (mut read, mut write) = stream.split();
-        let up = async move {
-            let result = tokio::io::copy(&mut read, &mut input).await;
-            let _ = input.shutdown().await;
-            drop(input);
-            result.map(|_| ()).map_err(|_| ())
-        };
-        let down = async {
-            let result = tokio::io::copy(&mut output, &mut write).await;
-            let _ = write.shutdown().await;
-            result.map(|_| ()).map_err(|_| ())
-        };
-        tokio::pin!(up, down);
-        tokio::select! {
-            r=&mut down=>r,
-            r=&mut up=>if r.is_err(){r}else{tokio::select!{r=&mut down=>r,_=cancel.changed()=>Ok(())}},
-            _=cancel.changed()=>Ok(()),
+}
+/// What the accept loop threads between connections.
+struct Gate {
+    permits: Arc<Semaphore>,
+    cancel: watch::Receiver<bool>,
+    next_start: tokio::time::Instant,
+}
+struct Connection {
+    program: String,
+    args: Vec<String>,
+    counters: Counters,
+    cancel: watch::Receiver<bool>,
+    start: tokio::time::Instant,
+}
+impl Connection {
+    async fn serve(self, stream: TcpStream, permit: tokio::sync::OwnedSemaphorePermit) {
+        let _permit = permit;
+        let _active = Active(self.counters.clone());
+        let result = forward(stream, &self.program, &self.args, self.cancel, self.start).await;
+        if result.is_ok() {
+            self.counters.completed.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.counters.failed.fetch_add(1, Ordering::Relaxed);
         }
-    };
-    drop(output);
-    let status = match tokio::time::timeout(Duration::from_millis(100), child.wait()).await {
-        Ok(Ok(s)) => Some(s),
-        _ => {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-            None
-        }
-    };
-    let _ = stream.shutdown().await;
-    if status.is_some_and(|s| !s.success()) {
-        Err(())
-    } else {
-        result
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     fn config() -> Config {
         Config {
             schema_version: 1,
@@ -276,73 +258,89 @@ mod tests {
         assert!(Tunnel::bind(&c).await.is_err());
         assert!(TcpStream::connect(c.listen).await.is_ok());
     }
-    // A direct subprocess exercises backpressure, binary data, half-close, lifetime,
-    // connection admission and recreation independently of an SSH daemon.
+    /// A running tunnel whose connections go to `program` instead of SSH.
     #[cfg(unix)]
-    #[tokio::test]
-    async fn bytes_half_close_reconnect_and_owned_shutdown() {
-        let t = Tunnel::bind(&config()).await.unwrap();
+    struct Running {
+        addr: SocketAddr,
+        stats: Counters,
+        stop: tokio::sync::oneshot::Sender<()>,
+        task: tokio::task::JoinHandle<Result<(), String>>,
+    }
+    #[cfg(unix)]
+    async fn start(config: &Config, program: &'static str) -> Running {
+        let t = Tunnel::bind(config).await.unwrap();
         let addr = t.address();
         let stats = t.counters();
         let (stop, rx) = tokio::sync::oneshot::channel();
         // cat is a byte transport fixture; remove SSH arguments only inside this test.
         let t = Tunnel { args: vec![], ..t };
-        let task = tokio::spawn(t.run("/bin/cat", async {
+        let task = tokio::spawn(t.run(program, async {
             let _ = rx.await;
         }));
-        for _ in 0..2 {
-            let mut stream = TcpStream::connect(addr).await.unwrap();
-            let data: Vec<u8> = (0..300_000).map(|i| (i % 251) as u8).collect();
-            let (mut r, mut w) = stream.split();
-            let writer = async {
-                w.write_all(&data).await.unwrap();
-                w.shutdown().await.unwrap();
-            };
-            let reader = async {
-                let mut out = vec![];
-                r.read_to_end(&mut out).await.unwrap();
-                out
-            };
-            let (_, out) = tokio::time::timeout(Duration::from_secs(4), async {
-                tokio::join!(writer, reader)
-            })
-            .await
-            .unwrap();
-            assert_eq!(out, data);
+        Running {
+            addr,
+            stats,
+            stop,
+            task,
         }
-        let mut a = TcpStream::connect(addr).await.unwrap();
+    }
+    /// Sends 300 kB, half-closes, and expects the same bytes back.
+    #[cfg(unix)]
+    async fn echo_round_trip(addr: SocketAddr) {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        let data: Vec<u8> = (0..300_000).map(|i| (i % 251) as u8).collect();
+        let (mut r, mut w) = stream.split();
+        let writer = async {
+            w.write_all(&data).await.unwrap();
+            w.shutdown().await.unwrap();
+        };
+        let reader = async {
+            let mut out = vec![];
+            r.read_to_end(&mut out).await.unwrap();
+            out
+        };
+        let (_, out) = tokio::time::timeout(Duration::from_secs(4), async {
+            tokio::join!(writer, reader)
+        })
+        .await
+        .unwrap();
+        assert_eq!(out, data);
+    }
+    // A direct subprocess exercises backpressure, binary data, half-close, lifetime,
+    // connection admission and recreation independently of an SSH daemon.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn bytes_half_close_reconnect_and_owned_shutdown() {
+        let t = start(&config(), "/bin/cat").await;
+        for _ in 0..2 {
+            echo_round_trip(t.addr).await;
+        }
+        let mut a = TcpStream::connect(t.addr).await.unwrap();
         a.write_all(b"a").await.unwrap();
         let mut b = [0];
         a.read_exact(&mut b).await.unwrap();
-        stop.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(2), task)
+        t.stop.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), t.task)
             .await
             .unwrap()
             .unwrap()
             .unwrap();
-        assert_eq!(stats.snapshot().active, 0);
-        assert_eq!(stats.snapshot().accepted, 3);
+        assert_eq!(t.stats.snapshot().active, 0);
+        assert_eq!(t.stats.snapshot().accepted, 3);
         assert_eq!(a.read(&mut b).await.unwrap(), 0);
-        assert!(TcpListener::bind(addr).await.is_ok());
+        assert!(TcpListener::bind(t.addr).await.is_ok());
     }
     #[cfg(unix)]
     #[tokio::test]
     async fn failure_isolated_and_connection_limit_enforced() {
         let mut c = config();
         c.max_connections = 1;
-        let t = Tunnel::bind(&c).await.unwrap();
-        let addr = t.address();
-        let stats = t.counters();
-        let (stop, rx) = tokio::sync::oneshot::channel();
-        let t = Tunnel { args: vec![], ..t };
-        let task = tokio::spawn(t.run("/bin/cat", async {
-            let _ = rx.await;
-        }));
-        let mut first = TcpStream::connect(addr).await.unwrap();
+        let t = start(&c, "/bin/cat").await;
+        let mut first = TcpStream::connect(t.addr).await.unwrap();
         first.write_all(b"x").await.unwrap();
         let mut b = [0];
         first.read_exact(&mut b).await.unwrap();
-        let mut second = TcpStream::connect(addr).await.unwrap();
+        let mut second = TcpStream::connect(t.addr).await.unwrap();
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(1), second.read(&mut b))
                 .await
@@ -350,22 +348,15 @@ mod tests {
                 .unwrap(),
             0
         );
-        assert_eq!(stats.snapshot().rejected, 1);
-        stop.send(()).unwrap();
-        task.await.unwrap().unwrap();
-        let t = Tunnel::bind(&c).await.unwrap();
-        let addr = t.address();
-        let stats = t.counters();
-        let (stop, rx) = tokio::sync::oneshot::channel();
-        let t = Tunnel { args: vec![], ..t };
-        let task = tokio::spawn(t.run("/usr/bin/false", async {
-            let _ = rx.await;
-        }));
-        let mut client = TcpStream::connect(addr).await.unwrap();
+        assert_eq!(t.stats.snapshot().rejected, 1);
+        t.stop.send(()).unwrap();
+        t.task.await.unwrap().unwrap();
+        let t = start(&c, "/usr/bin/false").await;
+        let mut client = TcpStream::connect(t.addr).await.unwrap();
         assert_eq!(client.read(&mut b).await.unwrap(), 0);
         tokio::time::sleep(Duration::from_millis(150)).await;
-        assert_eq!(stats.snapshot().failed, 1);
-        stop.send(()).unwrap();
-        task.await.unwrap().unwrap();
+        assert_eq!(t.stats.snapshot().failed, 1);
+        t.stop.send(()).unwrap();
+        t.task.await.unwrap().unwrap();
     }
 }

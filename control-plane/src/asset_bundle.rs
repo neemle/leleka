@@ -67,12 +67,44 @@ async fn ensure(bundle: &AssetBundle, manifest: &model::Manifest) -> Result<()> 
         .directory
         .file_name()
         .ok_or("asset directory has no name")?;
-    let sibling = |suffix: &str| {
-        let mut value = std::ffi::OsString::from(".");
-        value.push(name);
-        value.push(suffix);
-        parent.join(value)
-    };
+    let sibling = |suffix: &str| sibling_path(parent, name, suffix);
+    let _lock = lock_destination(&sibling(".strata-lock"))?;
+    if directory_exists(&bundle.directory)? {
+        return verify_bundle(manifest, &bundle.directory).await;
+    }
+    let stage = sibling(".strata-stage");
+    create_stage(&stage)?;
+    acquire_stage(manifest, &stage).await?;
+    publish_stage(&stage, &bundle.directory, parent)
+}
+
+async fn acquire_stage(manifest: &model::Manifest, stage: &Path) -> Result<()> {
+    // On failure the private stage remains for resumable acquisition. It is
+    // never used by the worker and never replaces an existing bundle.
+    model::fetch(manifest, stage).await?;
+    verify_bundle(manifest, stage).await?;
+    File::open(stage)?.sync_all()?;
+    Ok(())
+}
+
+fn sibling_path(parent: &Path, name: &std::ffi::OsStr, suffix: &str) -> PathBuf {
+    let mut value = std::ffi::OsString::from(".");
+    value.push(name);
+    value.push(suffix);
+    parent.join(value)
+}
+
+fn publish_stage(stage: &Path, destination: &Path, parent: &Path) -> Result<()> {
+    if fs::symlink_metadata(destination).is_ok() {
+        return Err("asset destination appeared during preparation; refusing to replace it".into());
+    }
+    crate::immutable_directory::publish(stage, destination)?;
+    File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
+/// Takes the exclusive lock file of one destination; the lock is held until the returned file is dropped.
+fn lock_destination(path: &Path) -> Result<File> {
     // Keep the lock inode after releasing it: unlinking could let two later
     // preparers lock different inodes for the same destination. OS locks are
     // released on process death, allowing interrupted downloads to resume.
@@ -83,36 +115,26 @@ async fn ensure(bundle: &AssetBundle, manifest: &model::Manifest) -> Result<()> 
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    let lock = options.open(sibling(".strata-lock"))?;
+    let lock = options.open(path)?;
     if !lock.metadata()?.is_file() {
         return Err("asset lock must be a regular file".into());
     }
     lock.try_lock().map_err(
         |_| "asset bundle is busy or cannot be locked; retry after preparation finishes",
     )?;
-    if directory_exists(&bundle.directory)? {
-        return verify_bundle(manifest, &bundle.directory).await;
-    }
-    let stage = sibling(".strata-stage");
-    if !directory_exists(&stage)? {
+    Ok(lock)
+}
+
+fn create_stage(stage: &Path) -> Result<()> {
+    if !directory_exists(stage)? {
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
-        builder.create(&stage)?;
+        builder.create(stage)?;
     }
-    // On failure the private stage remains for resumable acquisition. It is
-    // never used by the worker and never replaces an existing bundle.
-    model::fetch(manifest, &stage).await?;
-    verify_bundle(manifest, &stage).await?;
-    File::open(&stage)?.sync_all()?;
-    if fs::symlink_metadata(&bundle.directory).is_ok() {
-        return Err("asset destination appeared during preparation; refusing to replace it".into());
-    }
-    crate::immutable_directory::publish(&stage, &bundle.directory)?;
-    File::open(parent)?.sync_all()?;
     Ok(())
 }
 

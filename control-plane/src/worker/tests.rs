@@ -188,6 +188,12 @@ fn budget_request(max_new: u32) -> Generate {
 mod deadlines;
 mod generation;
 mod handshake;
+mod harness;
 mod lifecycle;
 mod reasoning;
 mod restart;
+
+use harness::{
+    Rig, answer_within, assert_one_cancelled_then_ready, first_streamed_token, generate_command,
+    join_within, marker_config, start_rig, wait_for_file,
+};

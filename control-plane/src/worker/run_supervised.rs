@@ -1,21 +1,31 @@
-//! Moved out of the parent module by STRA-338: fn run_supervised.
+//! The supervisor loop: load and unload the engine, restart it with a backoff, answer what arrives meanwhile.
 
 #[allow(unused_imports)]
 use super::*;
 
-pub async fn run_supervised(
+/// What the supervisor does after one engine session ended.
+enum AfterSession {
+    Finish,
+    Unloaded,
+    Restart,
+}
+
+/// The supervisor's state across sessions.
+struct Supervisor {
     config: WorkerConfig,
     status: Arc<RwLock<WorkerStatus>>,
-    mut shutdown: watch::Receiver<bool>,
-    mut requests: mpsc::Receiver<GenerationCommand>,
-    mut control: mpsc::Receiver<Control>,
-) {
-    if config.max_restarts > 3 {
-        crate::elog!("worker max_restarts must be between 0 and 3");
-        update(&status, WorkerState::Failed, None).await;
-        return;
-    }
-    // A lazy engine has not reported its context yet: `--max-context N` says what it will be.
+    shutdown: watch::Receiver<bool>,
+    requests: mpsc::Receiver<GenerationCommand>,
+    control: mpsc::Receiver<Control>,
+    waiting: Vec<LoadReply>,
+    inbox: Option<GenerationCommand>,
+    unloaded: bool,
+    started_before: bool,
+    attempt: u32,
+}
+
+/// A lazy engine has not reported its context yet: `--max-context N` says what it will be.
+async fn record_configured_context(config: &WorkerConfig, status: &RwLock<WorkerStatus>) {
     if let Some(configured) = config
         .args
         .windows(2)
@@ -25,112 +35,192 @@ pub async fn run_supervised(
     {
         status.write().await.known_max_context = Some(configured);
     }
-    let mut waiting: Vec<LoadReply> = Vec::new();
-    let mut inbox: Option<GenerationCommand> = None;
-    let mut unloaded = config.lazy;
-    let mut started_before = false;
-    let mut attempt: u32 = 0;
-    loop {
-        if unloaded {
-            update(&status, WorkerState::Unloaded, None).await;
-            match wait_unloaded(&mut shutdown, &mut requests, &mut control, &mut waiting).await {
-                Wake::Shutdown => {
-                    update(&status, WorkerState::Stopping, None).await;
-                    return;
-                }
-                Wake::Load => {}
-                Wake::Command(command) => inbox = Some(*command),
-            }
-            unloaded = false;
-            attempt = 0;
-        }
-        if (started_before || config.lazy)
-            && let Err(error) = reload_gate(&config).await
-        {
-            let message = match &error {
-                LoadError::GpuBusy(m) | LoadError::Failed(m) => m.clone(),
-            };
-            crate::elog!("{message}");
-            fail_loads(&mut waiting, &error).await;
-            if let Some(command) = inbox.take() {
-                send_failure(command.result, message).await;
-            }
-            unloaded = true;
-            continue;
-        }
-        // The image encoder first, as at a start: a GPU encoder takes its VRAM before the engine sizes its cache.
-        if let Some(vision) = &config.vision
-            && let Err(error) = vision.ensure_running().await
-        {
-            let message = error.to_string();
-            crate::elog!("{message}");
-            let error = LoadError::Failed(message.clone());
-            fail_loads(&mut waiting, &error).await;
-            if let Some(command) = inbox.take() {
-                send_failure(command.result, message).await;
-            }
-            unloaded = true;
-            continue;
-        }
-        started_before = true;
-        match run_session(
-            &config,
-            &status,
-            &mut shutdown,
-            &mut requests,
-            &mut control,
-            &mut inbox,
-            &mut waiting,
-        )
-        .await
-        {
-            SessionExit::Stopped => return,
-            SessionExit::StartupFailed => {
-                fail_loads(
-                    &mut waiting,
-                    &LoadError::Failed("the engine failed to start".into()),
-                )
-                .await;
+}
+
+pub async fn run_supervised(
+    config: WorkerConfig,
+    status: Arc<RwLock<WorkerStatus>>,
+    shutdown: watch::Receiver<bool>,
+    requests: mpsc::Receiver<GenerationCommand>,
+    control: mpsc::Receiver<Control>,
+) {
+    if config.max_restarts > 3 {
+        crate::elog!("worker max_restarts must be between 0 and 3");
+        update(&status, WorkerState::Failed, None).await;
+        return;
+    }
+    record_configured_context(&config, &status).await;
+    let unloaded = config.lazy;
+    let mut supervisor = Supervisor {
+        config,
+        status,
+        shutdown,
+        requests,
+        control,
+        waiting: Vec::new(),
+        inbox: None,
+        unloaded,
+        started_before: false,
+        attempt: 0,
+    };
+    supervisor.run().await;
+}
+
+impl Supervisor {
+    async fn run(&mut self) {
+        loop {
+            if self.unloaded && self.wait_until_wanted().await {
                 return;
             }
-            SessionExit::Unloaded => {
-                unloaded = true;
+            if self.load_refused().await {
                 continue;
             }
-            SessionExit::RuntimeFailed if attempt == config.max_restarts => {
-                fail_loads(&mut waiting, &LoadError::Failed("the engine failed".into())).await;
+            self.started_before = true;
+            match self.run_one_session().await {
+                AfterSession::Finish => return,
+                AfterSession::Unloaded => {
+                    self.unloaded = true;
+                    continue;
+                }
+                AfterSession::Restart => {}
+            }
+            let delay = self.announce_restart().await;
+            if self.back_off(delay).await {
                 return;
             }
-            SessionExit::RuntimeFailed => {}
         }
-        update(&status, WorkerState::Restarting, None).await;
-        let delay = Duration::from_secs(2 << attempt);
+    }
+
+    /// Sit unloaded until a load or a request needs the engine; `true` when the supervisor is shutting down.
+    async fn wait_until_wanted(&mut self) -> bool {
+        update(&self.status, WorkerState::Unloaded, None).await;
+        let wake = wait_unloaded(
+            &mut self.shutdown,
+            &mut self.requests,
+            &mut self.control,
+            &mut self.waiting,
+        )
+        .await;
+        match wake {
+            Wake::Shutdown => {
+                update(&self.status, WorkerState::Stopping, None).await;
+                return true;
+            }
+            Wake::Load => {}
+            Wake::Command(command) => self.inbox = Some(*command),
+        }
+        self.unloaded = false;
+        self.attempt = 0;
+        false
+    }
+
+    /// Answer the waiting loads and the request in the inbox with the failure, and go back to unloaded.
+    async fn fail_pending(&mut self, error: LoadError, message: String) {
+        fail_loads(&mut self.waiting, &error).await;
+        if let Some(command) = self.inbox.take() {
+            send_failure(command.result, message).await;
+        }
+        self.unloaded = true;
+    }
+
+    /// The gates before a start (not the first one of an eager engine); `true` when a load is refused.
+    async fn load_refused(&mut self) -> bool {
+        self.reload_refused().await || self.vision_refused().await
+    }
+
+    async fn reload_refused(&mut self) -> bool {
+        if !(self.started_before || self.config.lazy) {
+            return false;
+        }
+        let Err(error) = reload_gate(&self.config).await else {
+            return false;
+        };
+        let message = match &error {
+            LoadError::GpuBusy(m) | LoadError::Failed(m) => m.clone(),
+        };
+        crate::elog!("{message}");
+        self.fail_pending(error, message).await;
+        true
+    }
+
+    /// The image encoder first, as at a start: a GPU encoder takes its VRAM before the engine sizes its cache.
+    async fn vision_refused(&mut self) -> bool {
+        let Some(vision) = &self.config.vision else {
+            return false;
+        };
+        let Err(error) = vision.ensure_running().await else {
+            return false;
+        };
+        let message = error.to_string();
+        crate::elog!("{message}");
+        let error = LoadError::Failed(message.clone());
+        self.fail_pending(error, message).await;
+        true
+    }
+
+    async fn run_one_session(&mut self) -> AfterSession {
+        let exit = run_session(
+            &self.config,
+            &self.status,
+            &mut self.shutdown,
+            &mut self.requests,
+            &mut self.control,
+            &mut self.inbox,
+            &mut self.waiting,
+        )
+        .await;
+        match exit {
+            SessionExit::Stopped => AfterSession::Finish,
+            SessionExit::StartupFailed => {
+                let error = LoadError::Failed("the engine failed to start".into());
+                fail_loads(&mut self.waiting, &error).await;
+                AfterSession::Finish
+            }
+            SessionExit::Unloaded => AfterSession::Unloaded,
+            SessionExit::RuntimeFailed if self.attempt == self.config.max_restarts => {
+                let error = LoadError::Failed("the engine failed".into());
+                fail_loads(&mut self.waiting, &error).await;
+                AfterSession::Finish
+            }
+            SessionExit::RuntimeFailed => AfterSession::Restart,
+        }
+    }
+
+    /// Mark the worker restarting, refuse what queued up, and return the backoff delay.
+    async fn announce_restart(&mut self) -> Duration {
+        update(&self.status, WorkerState::Restarting, None).await;
+        let delay = Duration::from_secs(2 << self.attempt);
         crate::elog!(
             "Strata engine restart {}/{} in {} seconds",
-            attempt + 1,
-            config.max_restarts,
+            self.attempt + 1,
+            self.config.max_restarts,
             delay.as_secs()
         );
-        attempt += 1;
-        while let Ok(command) = requests.try_recv() {
+        self.attempt += 1;
+        while let Ok(command) = self.requests.try_recv() {
             send_failure(
                 command.result,
                 "worker failed; request was not replayed".to_owned(),
             )
             .await;
         }
+        delay
+    }
+
+    /// Wait out the restart delay, refusing requests that arrive; `true` when the supervisor is shutting down.
+    async fn back_off(&mut self, delay: Duration) -> bool {
         let backoff = tokio::time::sleep(delay);
         tokio::pin!(backoff);
-        let mut requests_closed = requests.is_closed() && requests.is_empty();
+        let mut requests_closed = self.requests.is_closed() && self.requests.is_empty();
         loop {
             tokio::select! {
                 biased;
-                _ = shutdown.changed() => {
-                    update(&status, WorkerState::Stopping, None).await;
-                    return;
+                _ = self.shutdown.changed() => {
+                    update(&self.status, WorkerState::Stopping, None).await;
+                    return true;
                 }
-                _ = &mut backoff => break,
-                command = requests.recv(), if !requests_closed => {
+                _ = &mut backoff => return false,
+                command = self.requests.recv(), if !requests_closed => {
                     match command {
                         Some(command) => send_failure(command.result,
                             "worker is restarting; request was not replayed".to_owned()).await,

@@ -24,13 +24,20 @@ pub(super) fn lifecycle(source: KarSource) {
     let mut supervisor = start_supervisor(&fixture, &config, fd);
 
     let ready = fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
+    let pids = check_ready(&fixture, &ready, source);
+    let again = check_engine_restart(&fixture, pids);
+    check_restart_calls(&fixture, source);
+    // The sealed descriptor was reused, not copied again (one process held it the whole time).
+    assert!(!supervisor.try_wait().unwrap().is_some());
+    check_clean_stop(&fixture, &mut supervisor, &again, pids);
+}
+
+/// The ready status: no restarts, the API answers, the archive form is in the engine log, the status file is private.
+/// Returns the pids of the engine, the gateway and the API.
+fn check_ready(fixture: &Fixture, ready: &serde_json::Value, source: KarSource) -> (u64, u64, u64) {
+    let paths = fixture.dirs.paths();
     assert_eq!(ready["engine_restarts"], 0);
     assert_eq!(fixture.http_status("/ready"), 200);
-    let (engine_pid, gateway_pid, api_pid) = (
-        ready["engine_pid"].as_u64().unwrap(),
-        ready["gateway_pid"].as_u64().unwrap(),
-        ready["api_pid"].as_u64().unwrap(),
-    );
     let engine_log = fs::read_to_string(paths.logs().join("engine.log")).unwrap();
     match source {
         KarSource::Memfd => assert!(engine_log.contains("kar fd "), "{engine_log}"),
@@ -49,8 +56,18 @@ pub(super) fn lifecycle(source: KarSource) {
             .unwrap()
             .contains(KEY)
     );
+    (
+        ready["engine_pid"].as_u64().unwrap(),
+        ready["gateway_pid"].as_u64().unwrap(),
+        ready["api_pid"].as_u64().unwrap(),
+    )
+}
 
-    // Kill the engine: the API reports not ready, the supervisor restarts it and loads again.
+/// Kill the engine: the API reports not ready, the supervisor restarts it and loads again.
+fn check_engine_restart(
+    fixture: &Fixture,
+    (engine_pid, gateway_pid, api_pid): (u64, u64, u64),
+) -> serde_json::Value {
     signal(engine_pid, "KILL");
     let again = fixture.wait_for("engine restart", Duration::from_secs(60), |s| {
         s["phase"] == "ready" && s["engine_restarts"] == 1
@@ -67,6 +84,10 @@ pub(super) fn lifecycle(source: KarSource) {
         "the API must survive an engine restart"
     );
     assert_eq!(fixture.http_status("/ready"), 200);
+    again
+}
+
+fn check_restart_calls(fixture: &Fixture, source: KarSource) {
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
     assert_eq!(calls.matches("leleka-inference ").count(), 2, "{calls}");
     assert_eq!(calls.matches("load-mtp").count(), 2, "{calls}");
@@ -91,13 +112,19 @@ pub(super) fn lifecycle(source: KarSource) {
         "{}",
         starts[1]
     );
-    // The sealed descriptor was reused, not copied again (one process held it the whole time).
-    assert!(!supervisor.try_wait().unwrap().is_some());
+}
 
-    // SIGTERM drains and stops everything with status 0.
+/// SIGTERM drains and stops everything with status 0.
+fn check_clean_stop(
+    fixture: &Fixture,
+    supervisor: &mut std::process::Child,
+    again: &serde_json::Value,
+    (_, gateway_pid, api_pid): (u64, u64, u64),
+) {
+    let paths = fixture.dirs.paths();
     let new_engine = again["engine_pid"].as_u64().unwrap();
     signal(u64::from(supervisor.id()), "TERM");
-    let status = wait_exit(&mut supervisor, Duration::from_secs(60))
+    let status = wait_exit(supervisor, Duration::from_secs(60))
         .expect("the supervisor must exit after SIGTERM");
     assert!(status.success(), "exit {status:?}\n{}", fixture.logs());
     assert_eq!(fixture.status().unwrap()["phase"], "stopped");

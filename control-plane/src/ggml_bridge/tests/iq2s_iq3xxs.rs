@@ -1,6 +1,7 @@
 //! IQ2_S and IQ3_XXS tables and bit parity with the pinned C reference.
 
 use super::super::*;
+use super::common::{assert_shape_refusals, with_source};
 
 fn pinned_c_table_bytes(name: &str, count: usize, width: usize) -> Vec<u8> {
     let source = include_str!("../../../third_party/ggml/ggml-common.h");
@@ -31,35 +32,38 @@ fn pinned_c_table_bytes(name: &str, count: usize, width: usize) -> Vec<u8> {
         .collect()
 }
 
+/// (table name, entries, bytes per entry, SHA-256 of the little-endian table bytes) recorded with the port.
+const PINNED_TABLES: [(&str, usize, usize, &str); 4] = [
+    (
+        "iq2s_grid",
+        1024,
+        8,
+        "e1aa1473412b0552c2174c30ef22ab4073f6a181b85a17056e8249bd2932fd88",
+    ),
+    (
+        "iq3xxs_grid",
+        256,
+        4,
+        "46e35f5a997efdee6c99ce57854c8a0d4f0ff8ca57e5e8a60c0793ea580acf5d",
+    ),
+    (
+        "ksigns_iq2xs",
+        128,
+        1,
+        "a76742a603f8beca5212ecce0f1f02f11a4887fd2f7c8b15aca0ea3eb3380c31",
+    ),
+    (
+        "kmask_iq2xs",
+        8,
+        1,
+        "5ac9831b2e30eb285ef34f8501620f878432d5c04331ad1ae47f977a83ba41a5",
+    ),
+];
+
 #[test]
 fn pinned_c_iq2s_iq3xxs_complete_grid_sign_and_mask_bytes_match_port_provenance() {
     use sha2::{Digest, Sha256};
-    for (name, count, width, digest) in [
-        (
-            "iq2s_grid",
-            1024,
-            8,
-            "e1aa1473412b0552c2174c30ef22ab4073f6a181b85a17056e8249bd2932fd88",
-        ),
-        (
-            "iq3xxs_grid",
-            256,
-            4,
-            "46e35f5a997efdee6c99ce57854c8a0d4f0ff8ca57e5e8a60c0793ea580acf5d",
-        ),
-        (
-            "ksigns_iq2xs",
-            128,
-            1,
-            "a76742a603f8beca5212ecce0f1f02f11a4887fd2f7c8b15aca0ea3eb3380c31",
-        ),
-        (
-            "kmask_iq2xs",
-            8,
-            1,
-            "5ac9831b2e30eb285ef34f8501620f878432d5c04331ad1ae47f977a83ba41a5",
-        ),
-    ] {
+    for (name, count, width, digest) in PINNED_TABLES {
         let bytes = pinned_c_table_bytes(name, count, width);
         assert_eq!(hex::encode(Sha256::digest(&bytes)), digest);
         if name.ends_with("_grid") {
@@ -149,63 +153,101 @@ fn pinned_ggml_iq2s_iq3xxs_every_finite_fp16_matches_c_bits() {
     assert_eq!(headers, 63_488);
 }
 
+/// Which grid, sign, subscale and output-sign values each position has produced over the sweep.
+struct GridCoverage {
+    grids: Vec<Vec<bool>>,
+    signs: Vec<Vec<bool>>,
+    scale: Vec<[bool; 16]>,
+    output_signs: Vec<[bool; 2]>,
+}
+
+impl GridCoverage {
+    fn new(kind: u32) -> Self {
+        let grid_count = if kind == 22 { 1024 } else { 256 };
+        let group_count = if kind == 22 { 32 } else { 64 };
+        let sign_count = if kind == 22 { 256 } else { 128 };
+        Self {
+            grids: vec![vec![false; grid_count]; group_count],
+            signs: vec![vec![false; sign_count]; 32],
+            scale: vec![[false; 16]; if kind == 22 { 16 } else { 8 }],
+            output_signs: vec![[false; 2]; 256],
+        }
+    }
+
+    /// Records the grid and sign of one IQ2_S group and returns the sign byte.
+    fn record_iq2s_group(&mut self, block: &[u8], group: usize) -> u8 {
+        let grid = usize::from(block[2 + group])
+            | (usize::from((block[66 + group / 4] >> ((group % 4) * 2)) & 3) << 8);
+        self.grids[group][grid] = true;
+        let sign = usize::from(block[34 + group]);
+        self.signs[group][sign] = true;
+        sign as u8
+    }
+
+    /// Records the two grids and the sign code of one IQ3_XXS group and returns the sign byte.
+    fn record_iq3xxs_group(&mut self, block: &[u8], group: usize, c_signs: &[u8]) -> u8 {
+        let subblock = group / 4;
+        let word = u32::from_le_bytes(
+            block[66 + subblock * 4..70 + subblock * 4]
+                .try_into()
+                .unwrap(),
+        );
+        let code = ((word >> ((group % 4) * 7)) & 127) as usize;
+        self.signs[group][code] = true;
+        self.grids[group * 2][usize::from(block[2 + group * 2])] = true;
+        self.grids[group * 2 + 1][usize::from(block[3 + group * 2])] = true;
+        c_signs[code]
+    }
+
+    fn record_scale(&mut self, kind: u32, block: &[u8], position: usize) {
+        let code = if kind == 22 {
+            (block[74 + position / 2] >> ((position % 2) * 4)) & 15
+        } else {
+            let word = u32::from_le_bytes(
+                block[66 + position * 4..70 + position * 4]
+                    .try_into()
+                    .unwrap(),
+            );
+            (word >> 28) as u8
+        };
+        self.scale[position][usize::from(code)] = true;
+    }
+
+    fn record(&mut self, kind: u32, block: &[u8], c_signs: &[u8]) {
+        for group in 0..32 {
+            let sign = if kind == 22 {
+                self.record_iq2s_group(block, group)
+            } else {
+                self.record_iq3xxs_group(block, group, c_signs)
+            };
+            for lane in 0..8 {
+                self.output_signs[group * 8 + lane][usize::from((sign >> lane) & 1)] = true;
+            }
+        }
+        for position in 0..self.scale.len() {
+            self.record_scale(kind, block, position);
+        }
+    }
+
+    fn assert_complete(&self) {
+        assert!(self.grids.iter().all(|seen| seen.iter().all(|v| *v)));
+        assert!(self.signs.iter().all(|seen| seen.iter().all(|v| *v)));
+        assert!(self.scale.iter().all(|seen| seen.iter().all(|v| *v)));
+        assert!(self.output_signs.iter().all(|seen| seen.iter().all(|v| *v)));
+    }
+}
+
 #[test]
 fn pinned_ggml_iq2s_iq3xxs_all_grid_sign_subscale_positions_match_c_bits() {
     let c_signs = pinned_c_table_bytes("ksigns_iq2xs", 128, 1);
     for kind in [22, 18] {
-        let grid_count = if kind == 22 { 1024 } else { 256 };
-        let group_count = if kind == 22 { 32 } else { 64 };
-        let sign_count = if kind == 22 { 256 } else { 128 };
-        let mut grids = vec![vec![false; grid_count]; group_count];
-        let mut signs = vec![vec![false; sign_count]; 32];
-        let mut scale = vec![[false; 16]; if kind == 22 { 16 } else { 8 }];
-        let mut output_signs = vec![[false; 2]; 256];
+        let mut coverage = GridCoverage::new(kind);
         for pattern in 0..if kind == 22 { 1024 } else { 2048 } {
             let block = synthetic_iq2s_iq3xxs_block(kind, 0xb555, pattern);
             assert_iq2s_iq3xxs_c_bits(kind, &block, true);
-            for group in 0..32 {
-                let sign = if kind == 22 {
-                    let grid = usize::from(block[2 + group])
-                        | (usize::from((block[66 + group / 4] >> ((group % 4) * 2)) & 3) << 8);
-                    grids[group][grid] = true;
-                    let sign = usize::from(block[34 + group]);
-                    signs[group][sign] = true;
-                    sign as u8
-                } else {
-                    let subblock = group / 4;
-                    let word = u32::from_le_bytes(
-                        block[66 + subblock * 4..70 + subblock * 4]
-                            .try_into()
-                            .unwrap(),
-                    );
-                    let code = ((word >> ((group % 4) * 7)) & 127) as usize;
-                    signs[group][code] = true;
-                    grids[group * 2][usize::from(block[2 + group * 2])] = true;
-                    grids[group * 2 + 1][usize::from(block[3 + group * 2])] = true;
-                    c_signs[code]
-                };
-                for lane in 0..8 {
-                    output_signs[group * 8 + lane][usize::from((sign >> lane) & 1)] = true;
-                }
-            }
-            for (position, seen) in scale.iter_mut().enumerate() {
-                let code = if kind == 22 {
-                    (block[74 + position / 2] >> ((position % 2) * 4)) & 15
-                } else {
-                    let word = u32::from_le_bytes(
-                        block[66 + position * 4..70 + position * 4]
-                            .try_into()
-                            .unwrap(),
-                    );
-                    (word >> 28) as u8
-                };
-                seen[usize::from(code)] = true;
-            }
+            coverage.record(kind, &block, &c_signs);
         }
-        assert!(grids.iter().all(|seen| seen.iter().all(|v| *v)));
-        assert!(signs.iter().all(|seen| seen.iter().all(|v| *v)));
-        assert!(scale.iter().all(|seen| seen.iter().all(|v| *v)));
-        assert!(output_signs.iter().all(|seen| seen.iter().all(|v| *v)));
+        coverage.assert_complete();
     }
 }
 
@@ -249,6 +291,26 @@ fn pinned_ggml_iq2s_iq3xxs_all_nonfinite_headers_and_zero_fields_preserve_c_valu
     assert_eq!(headers, 2048);
 }
 
+/// Decodes `edges.len()` blocks of edge headers in `source` and checks the shape refusals.
+fn check_iq2s_iq3xxs_bulk(kind: u32, edges: &[u16], source: &mut [u8]) {
+    let bytes = source.len() / edges.len();
+    for (number, bits) in edges.iter().enumerate() {
+        let block = synthetic_iq2s_iq3xxs_block(kind, *bits, number * 257);
+        source[number * bytes..(number + 1) * bytes].copy_from_slice(&block);
+    }
+    assert_iq2s_iq3xxs_c_bits(kind, source, true);
+    let outputs = edges.len() * 256;
+    let cases = [
+        (0, outputs),
+        (source.len() - 1, outputs),
+        (source.len(), outputs - 1),
+        (source.len(), outputs + 1),
+    ];
+    assert_shape_refusals(kind, source, &cases, |input, output| {
+        rust_iq2s_iq3xxs_into(kind, input, output)
+    });
+}
+
 #[test]
 fn pinned_ggml_iq2s_iq3xxs_aligned_unaligned_bulk_and_shape_sentinels_match() {
     let edges = [
@@ -258,31 +320,9 @@ fn pinned_ggml_iq2s_iq3xxs_aligned_unaligned_bulk_and_shape_sentinels_match() {
     for kind in [22, 18] {
         let bytes = if kind == 22 { 82 } else { 98 };
         for unaligned in [false, true] {
-            let mut storage = vec![0; edges.len() * bytes + 16];
-            let start = storage.as_ptr().align_offset(16) + usize::from(unaligned);
-            let source = &mut storage[start..start + edges.len() * bytes];
-            assert_eq!(
-                source.as_ptr().align_offset(16),
-                if unaligned { 15 } else { 0 }
-            );
-            for (number, bits) in edges.into_iter().enumerate() {
-                source[number * bytes..(number + 1) * bytes]
-                    .copy_from_slice(&synthetic_iq2s_iq3xxs_block(kind, bits, number * 257));
-            }
-            assert_iq2s_iq3xxs_c_bits(kind, source, true);
-            let outputs = edges.len() * 256;
-            for (input_len, output_len) in [
-                (0, outputs),
-                (source.len() - 1, outputs),
-                (source.len(), outputs - 1),
-                (source.len(), outputs + 1),
-            ] {
-                let mut output = vec![123.0; output_len];
-                assert!(rust_iq2s_iq3xxs_into(kind, &source[..input_len], &mut output).is_err());
-                assert!(output.iter().all(|value| *value == 123.0));
-                assert!(decode_into(kind, &source[..input_len], &mut output).is_err());
-                assert!(output.iter().all(|value| *value == 123.0));
-            }
+            with_source(edges.len() * bytes, unaligned, |source| {
+                check_iq2s_iq3xxs_bulk(kind, &edges, source)
+            });
         }
     }
 }

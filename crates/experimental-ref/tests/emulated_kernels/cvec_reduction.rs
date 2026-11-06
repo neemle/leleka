@@ -5,31 +5,49 @@ use super::*;
 
 // ------------------------------------------------------------------------------------ control vector
 
-#[test]
-fn cvec_kernel_matches_the_reduction_tree_twin() {
-    let fx = fixture("emulated_kernels.json");
-    let f = &fx["cvec"];
-    let (n, hc, t_count, layer, l) = (
-        f["n"].as_u64().unwrap() as usize,
-        f["hc"].as_u64().unwrap() as usize,
-        f["T"].as_u64().unwrap() as usize,
-        f["layer"].as_u64().unwrap() as usize,
-        f["L"].as_u64().unwrap() as usize,
-    );
-    let unit = hex_f32(f["unit"].as_str().unwrap());
-    let add_dir = hex_f32(f["add_dir"].as_str().unwrap());
-    let r0 = hex_f32(f["r0"].as_str().unwrap());
-    let bo = hex_f32(f["bo"].as_str().unwrap());
-    let inj = hex_f32(f["inj"].as_str().unwrap());
-    // regenerate and cross-check the inputs
-    let mut g = Lcg::new(71);
-    let v: Vec<f32> = (0..n).map(|_| g.soft()).collect();
-    assert_eq!(
-        v.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
-        add_dir.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
-    );
-    let r_ld = hc * n;
-    let table = |mode: CvecMode, dirv: &[f32], s_val: f32| {
+/// The fixture's geometry and inputs.
+struct CvecCase {
+    n: usize,
+    hc: usize,
+    t_count: usize,
+    layer: usize,
+    l: usize,
+    unit: Vec<f32>,
+    add_dir: Vec<f32>,
+    r0: Vec<f32>,
+    bo: Vec<f32>,
+    inj: Vec<f32>,
+}
+
+impl CvecCase {
+    fn new(f: &serde_json::Value) -> Self {
+        let dim = |key: &str| f[key].as_u64().unwrap() as usize;
+        let hex = |key: &str| hex_f32(f[key].as_str().unwrap());
+        let case = Self {
+            n: dim("n"),
+            hc: dim("hc"),
+            t_count: dim("T"),
+            layer: dim("layer"),
+            l: dim("L"),
+            unit: hex("unit"),
+            add_dir: hex("add_dir"),
+            r0: hex("r0"),
+            bo: hex("bo"),
+            inj: hex("inj"),
+        };
+        // regenerate and cross-check the inputs
+        let mut g = Lcg::new(71);
+        let v: Vec<f32> = (0..case.n).map(|_| g.soft()).collect();
+        assert_eq!(
+            v.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            case.add_dir.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+        );
+        case
+    }
+
+    /// Tables steering `self.layer` with `dirv` and scale `s_val`.
+    fn table(&self, mode: CvecMode, dirv: &[f32], s_val: f32) -> CvecTables {
+        let (n, l, layer) = (self.n, self.l, self.layer);
         let mut dir = vec![0.0f32; l * n];
         let mut s = vec![0.0f32; l];
         dir[layer * n..(layer + 1) * n].copy_from_slice(dirv);
@@ -42,61 +60,61 @@ fn cvec_kernel_matches_the_reduction_tree_twin() {
             first: 1,
             last: l as i64 - 1,
             n_embd: n as i64,
-            hc: hc as i64,
+            hc: self.hc as i64,
             steered,
             summary: String::new(),
         }
-    };
-    let run = |t: &CvecTables, on: bool, layer_used: usize, write: bool| {
-        let mut r = r0.clone();
-        let pending = if write { Some((&bo[..], n, &inj[..], hc)) } else { None };
-        cvec::apply(&mut r, t, on, layer_used, t_count, r_ld, pending);
+    }
+
+    /// The residual after one `apply` of the case's table `spec` on layer `layer_used`.
+    fn run(&self, spec: &CaseSpec, layer_used: usize) -> Vec<f32> {
+        let dirv = if spec.unit { &self.unit } else { &self.add_dir };
+        let t = self.table(spec.mode, dirv, spec.scale);
+        let mut r = self.r0.clone();
+        let pending = if spec.write { Some((&self.bo[..], self.n, &self.inj[..], self.hc)) } else { None };
+        cvec::apply(&mut r, &t, spec.on, layer_used, self.t_count, self.hc * self.n, pending);
         r
-    };
-    let cases: [(&str, Vec<f32>, bool); 8] = [
-        (
-            "project_s1",
-            run(&table(CvecMode::Project, &unit, 1.0), true, layer, false),
-            false,
-        ),
-        (
-            "project_s2",
-            run(&table(CvecMode::Project, &unit, 2.0), true, layer, false),
-            false,
-        ),
-        (
-            "add",
-            run(&table(CvecMode::Add, &add_dir, 1.0), true, layer, false),
-            false,
-        ),
-        (
-            "off",
-            run(&table(CvecMode::Project, &unit, 1.0), false, layer, false),
-            false,
-        ),
-        (
-            "off_write",
-            run(&table(CvecMode::Project, &unit, 1.0), false, layer, true),
-            true,
-        ),
-        (
-            "project_write",
-            run(&table(CvecMode::Project, &unit, 1.0), true, layer, true),
-            true,
-        ),
-        (
-            "add_write",
-            run(&table(CvecMode::Add, &add_dir, 1.0), true, layer, true),
-            true,
-        ),
-        (
-            "no_direction_layer",
-            run(&table(CvecMode::Project, &unit, 1.0), true, 1, false),
-            false,
-        ),
-    ];
-    for (name, got, uses_sigmoid) in cases {
-        if !uses_sigmoid {
+    }
+}
+
+/// One case: the table (mode, which direction, scale), whether steering is on, and whether a write is pending.
+struct CaseSpec {
+    name: &'static str,
+    mode: CvecMode,
+    unit: bool,
+    scale: f32,
+    on: bool,
+    write: bool,
+}
+
+const fn spec(name: &'static str, mode: CvecMode, unit: bool, scale: f32, on: bool, write: bool) -> CaseSpec {
+    CaseSpec { name, mode, unit, scale, on, write }
+}
+
+/// The eight cases of the fixture; the last one runs on layer 1, which has no direction.
+fn case_specs() -> [CaseSpec; 8] {
+    [
+        spec("project_s1", CvecMode::Project, true, 1.0, true, false),
+        spec("project_s2", CvecMode::Project, true, 2.0, true, false),
+        spec("add", CvecMode::Add, false, 1.0, true, false),
+        spec("off", CvecMode::Project, true, 1.0, false, false),
+        spec("off_write", CvecMode::Project, true, 1.0, false, true),
+        spec("project_write", CvecMode::Project, true, 1.0, true, true),
+        spec("add_write", CvecMode::Add, false, 1.0, true, true),
+        spec("no_direction_layer", CvecMode::Project, true, 1.0, true, false),
+    ]
+}
+
+#[test]
+fn cvec_kernel_matches_the_reduction_tree_twin() {
+    let fx = fixture("emulated_kernels.json");
+    let f = &fx["cvec"];
+    let case = CvecCase::new(f);
+    for spec in case_specs() {
+        let layer_used = if spec.name == "no_direction_layer" { 1 } else { case.layer };
+        let got = case.run(&spec, layer_used);
+        let name = spec.name;
+        if !spec.write {
             // no exp involved: bit-exact, including the dot reduction tree
             assert_hex_eq(name, &f32_bytes(&got), &f[name]);
         } else {
@@ -110,5 +128,5 @@ fn cvec_kernel_matches_the_reduction_tree_twin() {
             assert!(worst < 1e-5, "{name}: worst relative difference {worst}");
         }
     }
-    assert_eq!(f32_bytes(&r0), f32_bytes(&hex_f32(f["r0"].as_str().unwrap())));
+    assert_eq!(f32_bytes(&case.r0), f32_bytes(&hex_f32(f["r0"].as_str().unwrap())));
 }

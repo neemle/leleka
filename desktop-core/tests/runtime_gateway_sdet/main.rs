@@ -6,4 +6,5 @@
 mod dispatch_faults;
 mod harness;
 mod lifecycle;
+mod scripted;
 mod text_flow;

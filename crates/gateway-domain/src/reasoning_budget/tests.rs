@@ -7,42 +7,34 @@ fn budget(request: Value, default: Value) -> Result<Option<u64>, String> {
     reasoning_budget(Some(&request), &default)
 }
 
+/// The budget the request's `reasoning_budget_tokens` gives, against the default.
+fn tokens(value: Value, default: i64) -> Result<Option<u64>, String> {
+    budget(json!({"reasoning_budget_tokens": value}), json!(default))
+}
+
 #[test]
 fn budget_rules() {
     assert_eq!(budget(json!({}), json!(0)), Ok(None));
     assert_eq!(budget(json!({}), json!(7)), Ok(Some(7)));
-    assert_eq!(
-        budget(json!({"reasoning_budget_tokens": 5}), json!(7)),
-        Ok(Some(5))
-    );
-    assert_eq!(
-        budget(json!({"reasoning_budget_tokens": 0}), json!(7)),
-        Ok(None)
-    );
-    assert_eq!(
-        budget(json!({"reasoning_budget_tokens": -3}), json!(7)),
-        Ok(None)
-    );
-    assert_eq!(
-        budget(json!({"reasoning_budget_tokens": 4.0}), json!(0)),
-        Ok(Some(4))
-    );
-    assert_eq!(
-        budget(json!({"reasoning_budget_tokens": null}), json!(9)),
-        Ok(Some(9))
-    );
+    assert_eq!(tokens(json!(5), 7), Ok(Some(5)));
+    assert_eq!(tokens(json!(0), 7), Ok(None));
+    assert_eq!(tokens(json!(-3), 7), Ok(None));
+    assert_eq!(tokens(json!(4.0), 0), Ok(Some(4)));
+    assert_eq!(tokens(json!(null), 9), Ok(Some(9)));
     assert_eq!(reasoning_budget(None, &json!(2)), Ok(Some(2)));
+    let whole = "expected a whole number of tokens (0: no budget)";
+    let rejected = |value: Value| tokens(value, 0).unwrap_err();
     assert_eq!(
-        budget(json!({"reasoning_budget_tokens": 1.5}), json!(0)).unwrap_err(),
-        "reasoning_budget_tokens=1.5: expected a whole number of tokens (0: no budget)"
+        rejected(json!(1.5)),
+        format!("reasoning_budget_tokens=1.5: {whole}")
     );
     assert_eq!(
-        budget(json!({"reasoning_budget_tokens": true}), json!(0)).unwrap_err(),
-        "reasoning_budget_tokens=True: expected a whole number of tokens (0: no budget)"
+        rejected(json!(true)),
+        format!("reasoning_budget_tokens=True: {whole}")
     );
     assert_eq!(
-        budget(json!({"reasoning_budget_tokens": "it's"}), json!(0)).unwrap_err(),
-        "reasoning_budget_tokens=\"it's\": expected a whole number of tokens (0: no budget)"
+        rejected(json!("it's")),
+        format!("reasoning_budget_tokens=\"it's\": {whole}")
     );
 }
 
@@ -133,10 +125,7 @@ fn wraps_at_the_budget_and_continues_from_the_longer_prompt() {
 #[test]
 fn no_wrap_when_thinking_ends_first_or_the_room_is_short() {
     let stops = HashSet::from([0u32]);
-    let mut engine = Scripted {
-        streams: vec![ids("ab</think>cd")],
-        calls: Vec::new(),
-    };
+    let mut engine = scripted(vec![ids("ab</think>cd")]);
     let request = RunRequest {
         prompt: &[],
         thinking: true,
@@ -148,10 +137,7 @@ fn no_wrap_when_thinking_ends_first_or_the_room_is_short() {
     assert_eq!(finished.wrapped_after, None);
     assert_eq!(engine.calls.len(), 1);
 
-    let mut engine = Scripted {
-        streams: vec![ids("aaaaaaaa")],
-        calls: Vec::new(),
-    };
+    let mut engine = scripted(vec![ids("aaaaaaaa")]);
     let tight = RunRequest {
         max_new: 3 + Bytes.wrap_up_ids().len(),
         budget: Some(3),
@@ -161,6 +147,14 @@ fn no_wrap_when_thinking_ends_first_or_the_room_is_short() {
     assert_eq!(finished.wrapped_after, None);
     assert_eq!(finished.completion_tokens, 3);
     assert_eq!(engine.calls.len(), 1);
+}
+
+/// An engine that answers each call with the next of the given token streams.
+fn scripted(streams: Vec<Vec<u32>>) -> Scripted {
+    Scripted {
+        streams,
+        calls: Vec::new(),
+    }
 }
 
 #[test]

@@ -1,7 +1,56 @@
 //! The expert matrix product and the weighted combine of expert outputs.
 
 #[allow(unused_imports)]
+use super::recorder_core::product_dims;
+#[allow(unused_imports)]
 use super::*;
+
+/// The bindings of the grouped expert product: the shared GEMM ones, then the tiles and the row map.
+fn moe_entries<'a>(
+    dims_buf: &'a wgpu::Buffer,
+    io: (&'a GpuMatrix, &'a GpuActivations, &'a Buf),
+    (plan, bias_buffer): (&'a MoePlan, &'a wgpu::Buffer),
+) -> [wgpu::BindGroupEntry<'a>; 9] {
+    let [d, wq, ws, aq, a_s, o, b] = super::recorder_core::gemm_entries(dims_buf, io, bias_buffer);
+    [
+        d,
+        wq,
+        ws,
+        aq,
+        a_s,
+        o,
+        b,
+        entry(7, &plan.tiles.buffer),
+        entry(8, &plan.rowmap.buffer),
+    ]
+}
+
+/// The shapes of a grouped expert product; returns the rows per expert (`n`).
+fn check_moe_matmul(
+    w: &GpuMatrix,
+    a: &GpuActivations,
+    plan: &MoePlan,
+    gather: bool,
+    (bias, out): (Option<&Buf>, &Buf),
+) -> Result<usize, GpuError> {
+    if w.kind != WeightKind::Mxfp4 {
+        return Err(GpuError::Shape("grouped products are built for MXFP4 experts".into()));
+    }
+    if w.blocks != a.blocks || !w.rows.is_multiple_of(plan.experts) {
+        return Err(GpuError::Shape(format!(
+            "{} weight rows for {} experts, {} vs {} blocks",
+            w.rows, plan.experts, w.blocks, a.blocks
+        )));
+    }
+    let n = w.rows / plan.experts;
+    if (!gather && a.m < plan.entries) || out.len < plan.entries * n || bias.is_some_and(|b| b.len < w.rows) {
+        return Err(GpuError::Shape(format!(
+            "grouped product of {} entries x {n}",
+            plan.entries
+        )));
+    }
+    Ok(n)
+}
 
 impl Recorder<'_> {
     /// A product over the expert weights `w` (`experts * n` rows) for the compact rows of `plan`: compact row
@@ -16,32 +65,12 @@ impl Recorder<'_> {
         bias: Option<&Buf>,
         out: &Buf,
     ) -> Result<(), GpuError> {
-        if w.kind != WeightKind::Mxfp4 {
-            return Err(GpuError::Shape("grouped products are built for MXFP4 experts".into()));
-        }
-        if w.blocks != a.blocks || !w.rows.is_multiple_of(plan.experts) {
-            return Err(GpuError::Shape(format!(
-                "{} weight rows for {} experts, {} vs {} blocks",
-                w.rows, plan.experts, w.blocks, a.blocks
-            )));
-        }
-        let n = w.rows / plan.experts;
-        if (!gather && a.m < plan.entries) || out.len < plan.entries * n || bias.is_some_and(|b| b.len < w.rows) {
-            return Err(GpuError::Shape(format!(
-                "grouped product of {} entries x {n}",
-                plan.entries
-            )));
-        }
+        let n = check_moe_matmul(w, a, plan, gather, (bias, out))?;
         if plan.entries == 0 {
             return Ok(());
         }
-        let dims = Dims {
-            m: plan.entries as u32,
-            n: n as u32,
-            nb: w.blocks as u32,
-            flags: u32::from(bias.is_some()) | (u32::from(gather) << 2),
-        };
-        let dims_buf = self.uniform(&dims);
+        let flags = u32::from(bias.is_some()) | (u32::from(gather) << 2);
+        let dims_buf = self.uniform(&product_dims(plan.entries, n, w.blocks, flags));
         let bias_buffer = bias.map_or(&self.gpu.no_bias, |b| &b.buffer);
         let groups = (
             n.div_ceil(8 * self.gpu.moe_tile.1 as usize) as u32,
@@ -49,21 +78,8 @@ impl Recorder<'_> {
             1,
         );
         let gpu = self.gpu;
-        self.dispatch(
-            &gpu.gemm_moe,
-            &[
-                entry(0, &dims_buf),
-                entry(1, &w.quants),
-                entry(2, &w.scales),
-                entry(3, &a.quants),
-                entry(4, &a.scales),
-                entry(5, &out.buffer),
-                entry(6, bias_buffer),
-                entry(7, &plan.tiles.buffer),
-                entry(8, &plan.rowmap.buffer),
-            ],
-            groups,
-        );
+        let entries = moe_entries(&dims_buf, (w, a, out), (plan, bias_buffer));
+        self.dispatch(&gpu.gemm_moe, &entries, groups);
         Ok(())
     }
 

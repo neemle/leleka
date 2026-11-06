@@ -282,27 +282,39 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn drain_tracks_body_frames_trailers_and_command_lifetimes_independently() {
-        let lifecycle = Lifecycle::default();
-        let request = lifecycle.admit().unwrap();
-        lifecycle.set_draining(true);
-        assert!(matches!(lifecycle.admit(), Err(AdmissionError::Draining)));
-        // Already admitted work can enqueue after drain was requested.
-        let command = lifecycle.generation();
+    /// A body of one terminal data frame followed by the `x-fixture` trailer (also returned).
+    fn terminal_frame_and_trailers() -> (Frames, axum::http::HeaderMap) {
         let mut trailers = axum::http::HeaderMap::new();
         trailers.insert("x-fixture", "kept".parse().unwrap());
         let frames = Frames(VecDeque::from([
             Frame::data(Bytes::from_static(b"data: terminal\n\n")),
             Frame::trailers(trailers.clone()),
         ]));
-        let mut body = TrackedBody {
-            body: Body::new(StreamBody::new(frames)),
-            guard: Some(request),
-        };
+        (frames, trailers)
+    }
+
+    /// Once the drain is lifted a request is admitted and released by dropping its body.
+    fn assert_admits_again_after_drain(lifecycle: &Lifecycle) {
+        lifecycle.set_draining(false);
+        let guard = lifecycle.admit().unwrap();
+        drop(TrackedBody {
+            body: Body::empty(),
+            guard: Some(guard),
+        });
+        assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
+    }
+
+    /// The data frame and the trailers pass through; the request is released when the body ends.
+    async fn assert_frames_then_release(
+        lifecycle: &Lifecycle,
+        mut body: TrackedBody,
+        trailers: axum::http::HeaderMap,
+    ) {
         assert_eq!(
             body.frame().await.unwrap().unwrap().into_data().unwrap(),
-            "data: terminal\n\n"
+            "data: terminal
+
+"
         );
         assert_eq!(lifecycle.snapshot().requests_in_flight, 1);
         assert_eq!(
@@ -316,15 +328,25 @@ mod tests {
         );
         assert!(body.frame().await.is_none());
         assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
+    }
+
+    #[tokio::test]
+    async fn drain_tracks_body_frames_trailers_and_command_lifetimes_independently() {
+        let lifecycle = Lifecycle::default();
+        let request = lifecycle.admit().unwrap();
+        lifecycle.set_draining(true);
+        assert!(matches!(lifecycle.admit(), Err(AdmissionError::Draining)));
+        // Already admitted work can enqueue after drain was requested.
+        let command = lifecycle.generation();
+        let (frames, trailers) = terminal_frame_and_trailers();
+        let body = TrackedBody {
+            body: Body::new(StreamBody::new(frames)),
+            guard: Some(request),
+        };
+        assert_frames_then_release(&lifecycle, body, trailers).await;
         assert_eq!(lifecycle.snapshot().generation_jobs, 1);
         drop(command);
         assert_eq!(lifecycle.snapshot().generation_jobs, 0);
-        lifecycle.set_draining(false);
-        let guard = lifecycle.admit().unwrap();
-        drop(TrackedBody {
-            body: Body::empty(),
-            guard: Some(guard),
-        });
-        assert_eq!(lifecycle.snapshot().requests_in_flight, 0);
+        assert_admits_again_after_drain(&lifecycle);
     }
 }

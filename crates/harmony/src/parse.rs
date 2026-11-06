@@ -134,56 +134,68 @@ impl HarmonyParser {
     pub fn push(&mut self, piece: Piece) -> Vec<Event> {
         let mut events = Vec::new();
         match piece {
-            Piece::Text(text) => match &self.mode {
-                Mode::Header => self.header.push_str(text),
-                Mode::Body(Body::Reasoning) => events.push(Event::Reasoning(text.to_owned())),
-                Mode::Body(Body::Content) => events.push(Event::Content(text.to_owned())),
-                Mode::Body(Body::Tool) => events.push(Event::ToolCallArguments(text.to_owned())),
-                Mode::Body(Body::Ignored) | Mode::Idle => {}
-            },
-            Piece::Special(Special::Start) => {
-                self.close_message(&mut events);
+            Piece::Text(text) => self.push_text(text, &mut events),
+            Piece::Special(special) => self.push_special(special, &mut events),
+        }
+        events
+    }
+
+    fn push_text(&mut self, text: &str, events: &mut Vec<Event>) {
+        match &self.mode {
+            Mode::Header => self.header.push_str(text),
+            Mode::Body(Body::Reasoning) => events.push(Event::Reasoning(text.to_owned())),
+            Mode::Body(Body::Content) => events.push(Event::Content(text.to_owned())),
+            Mode::Body(Body::Tool) => events.push(Event::ToolCallArguments(text.to_owned())),
+            Mode::Body(Body::Ignored) | Mode::Idle => {}
+        }
+    }
+
+    fn push_special(&mut self, special: Special, events: &mut Vec<Event>) {
+        match special {
+            Special::Start => {
+                self.close_message(events);
                 self.reset_header();
                 self.mode = Mode::Header;
             }
-            Piece::Special(Special::Channel) => {
-                // the text before the marker (a role, or a recipient written after the start) is
-                // not the channel name; the text after it is
-                if self.mode == Mode::Header {
-                    self.absorb_header(false);
-                    self.channel = None;
-                    self.mode = Mode::Header;
-                }
-            }
-            Piece::Special(Special::Constrain) => {
+            Special::Channel => self.begin_channel(),
+            Special::Constrain => {
                 if self.mode == Mode::Header {
                     self.absorb_header(true);
                 }
             }
-            Piece::Special(Special::Message) => {
-                if self.mode == Mode::Header {
-                    self.absorb_header(true);
-                    let body = self.start_body(&mut events);
-                    self.mode = Mode::Body(body);
-                }
-            }
-            Piece::Special(Special::End) => {
-                self.close_message(&mut events);
+            Special::Message => self.begin_body(events),
+            Special::End => {
+                self.close_message(events);
                 self.mode = Mode::Idle;
             }
-            Piece::Special(Special::Call) => {
-                self.close_message(&mut events);
-                events.push(Event::Called);
-                self.mode = Mode::Idle;
-            }
-            Piece::Special(Special::Return) => {
-                self.close_message(&mut events);
-                events.push(Event::Returned);
-                self.mode = Mode::Idle;
-            }
-            Piece::Special(Special::Other) => {}
+            Special::Call => self.end_generation_part(events, Event::Called),
+            Special::Return => self.end_generation_part(events, Event::Returned),
+            Special::Other => {}
         }
-        events
+    }
+
+    fn begin_channel(&mut self) {
+        // the text before the marker (a role, or a recipient written after the start) is
+        // not the channel name; the text after it is
+        if self.mode == Mode::Header {
+            self.absorb_header(false);
+            self.channel = None;
+            self.mode = Mode::Header;
+        }
+    }
+
+    fn begin_body(&mut self, events: &mut Vec<Event>) {
+        if self.mode == Mode::Header {
+            self.absorb_header(true);
+            let body = self.start_body(events);
+            self.mode = Mode::Body(body);
+        }
+    }
+
+    fn end_generation_part(&mut self, events: &mut Vec<Event>, last: Event) {
+        self.close_message(events);
+        events.push(last);
+        self.mode = Mode::Idle;
     }
 
     /// Decide what the message body is from the header just read.

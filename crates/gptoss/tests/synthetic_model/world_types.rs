@@ -31,6 +31,7 @@ pub(super) struct Tensor {
 }
 
 /// Dequantized (reference-side) copies of a layer's weights.
+#[derive(Default)]
 pub(super) struct RefLayer {
     pub(super) attn_norm: Vec<f32>,
     pub(super) wq: Vec<f32>,

@@ -28,151 +28,17 @@ pub fn encode_section<R: Read + Seek>(
     calibration: &kar_codec::Calibration,
     destination: &Path,
 ) -> Result<SectionResult, String> {
-    let levels = calibration.books.len();
-    if elements == 0
-        || !(1..=8).contains(&levels)
-        || calibration.boundaries.len() != (1usize << levels) - 1
-        || calibration
-            .boundaries
-            .iter()
-            .any(|boundary| !boundary.is_finite())
-        || calibration
-            .boundaries
-            .windows(2)
-            .any(|pair| pair[0] >= pair[1])
-        || calibration.books.iter().enumerate().any(|(index, book)| {
-            book.len() != 1usize << (index + 1) || book.iter().any(|bits| bits & 0x7c00 == 0x7c00)
-        })
-    {
-        return Err("invalid streamed KAR calibration".into());
-    }
-    let words = elements.div_ceil(32);
-    let scales_bytes = words.checked_mul(2).ok_or("KAR scales overflow")?;
-    let books_start = round_up(scales_bytes, 16)?;
-    let books_bytes = (1u64 << (levels + 2)) - 4;
-    let planes_start = round_up(
-        books_start
-            .checked_add(books_bytes)
-            .ok_or("KAR books overflow")?,
-        16,
-    )?;
-    let plane_stride = round_up(words.checked_mul(4).ok_or("KAR planes overflow")?, 16)?;
-    if plane_stride > u32::MAX as u64 {
-        return Err("KAR plane stride exceeds format limit".into());
-    }
-    let section_bytes = round_up(
-        planes_start
-            .checked_add(
-                plane_stride
-                    .checked_mul(levels as u64)
-                    .ok_or("KAR planes overflow")?,
-            )
-            .ok_or("KAR section overflow")?,
-        256,
-    )?;
-    let section = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map_err(|error| error.to_string())?;
-    let result = (|| -> Result<SectionResult, String> {
-        section
-            .set_len(section_bytes)
-            .map_err(|error| error.to_string())?;
-        let mut scale_writer = writer_at(destination, 0)?;
-        let mut plane_writers = (0..levels)
-            .map(|level| writer_at(destination, planes_start + level as u64 * plane_stride))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut pending = [0.0f32; 32];
-        let mut filled = 0usize;
-        let mut seen = 0u64;
-        let mut groups = 0u64;
-        let mut error_sum = 0.0f64;
-        let mut reference_sum = 0.0f64;
-        let mut source_hash = Sha256::new();
-        let mut derived_hash = Sha256::new();
-        let decoded_bytes = gguf_f32_stream::visit(
-            reader,
-            absolute_offset,
-            source_kind,
-            source_bytes,
-            |raw, f32_bytes| {
-                source_hash.update(raw);
-                derived_hash.update(f32_bytes);
-                for word in f32_bytes.as_chunks::<4>().0 {
-                    if seen >= elements {
-                        return Err("GGUF tensor decodes beyond its shape".into());
-                    }
-                    pending[filled] = f32::from_le_bytes(*word);
-                    filled += 1;
-                    seen += 1;
-                    if filled == 32 {
-                        write_group(
-                            &pending,
-                            calibration,
-                            &mut scale_writer,
-                            &mut plane_writers,
-                            &mut error_sum,
-                            &mut reference_sum,
-                        )?;
-                        filled = 0;
-                        groups += 1;
-                    }
-                }
-                Ok(())
-            },
-        )?;
-        if seen != elements
-            || decoded_bytes != elements.checked_mul(4).ok_or("F32 size overflow")?
-        {
-            return Err("GGUF decoded tensor shape mismatch".into());
-        }
-        if filled != 0 {
-            write_group(
-                &pending[..filled],
-                calibration,
-                &mut scale_writer,
-                &mut plane_writers,
-                &mut error_sum,
-                &mut reference_sum,
-            )?;
-            groups += 1;
-        }
-        if groups != words {
-            return Err("KAR encoded group count mismatch".into());
-        }
-        scale_writer.flush().map_err(|error| error.to_string())?;
-        for writer in &mut plane_writers {
-            writer.flush().map_err(|error| error.to_string())?;
-        }
-        drop(scale_writer);
-        drop(plane_writers);
-        let mut book_writer = writer_at(destination, books_start)?;
-        for book in &calibration.books {
-            for bits in book {
-                book_writer
-                    .write_all(&bits.to_le_bytes())
-                    .map_err(|error| error.to_string())?;
-            }
-        }
-        book_writer.flush().map_err(|error| error.to_string())?;
-        drop(book_writer);
-        section.sync_all().map_err(|error| error.to_string())?;
-        let digest = hash_file(destination)?;
-        let relative_l2 = if reference_sum == 0.0 {
-            error_sum.sqrt()
-        } else {
-            (error_sum / reference_sum).sqrt()
-        };
-        Ok(SectionResult {
-            bytes: section_bytes,
-            digest,
-            source_digest: source_hash.finalize().into(),
-            derived_digest: derived_hash.finalize().into(),
-            relative_l2,
-        })
-    })();
+    layout::check_calibration(calibration, elements)?;
+    let layout = layout::section_layout(elements, calibration.books.len())?;
+    let section = create_section(destination)?;
+    let source = Source {
+        reader,
+        absolute_offset,
+        source_kind,
+        source_bytes,
+        elements,
+    };
+    let result = fill_section(&section, &layout, source, calibration, destination);
     drop(section);
     if result.is_err() {
         let _ = fs::remove_file(destination);
@@ -180,13 +46,210 @@ pub fn encode_section<R: Read + Seek>(
     result
 }
 
+fn create_section(destination: &Path) -> Result<File, String> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(|error| error.to_string())
+}
+
+/// The tensor bytes to encode: where they sit in the reader and how many elements they decode to.
+struct Source<'a, R> {
+    reader: &'a mut R,
+    absolute_offset: u64,
+    source_kind: u32,
+    source_bytes: u64,
+    elements: u64,
+}
+
+fn fill_section<R: Read + Seek>(
+    section: &File,
+    layout: &layout::Layout,
+    source: Source<'_, R>,
+    calibration: &kar_codec::Calibration,
+    destination: &Path,
+) -> Result<SectionResult, String> {
+    section
+        .set_len(layout.section_bytes)
+        .map_err(|error| error.to_string())?;
+    let mut encoder = Encoder::open(calibration, destination, layout)?;
+    let (source_digest, derived_digest) = encoder.stream(source)?;
+    let relative_l2 = encoder.finish(layout.words)?;
+    write_books(destination, layout.books_start, calibration)?;
+    section.sync_all().map_err(|error| error.to_string())?;
+    let digest = hash_file(destination)?;
+    Ok(SectionResult {
+        bytes: layout.section_bytes,
+        digest,
+        source_digest,
+        derived_digest,
+        relative_l2,
+    })
+}
+
+/// Running state of the group encoder: the open scale and plane writers and the error sums.
+struct Encoder<'a> {
+    calibration: &'a kar_codec::Calibration,
+    scale_writer: BufWriter<File>,
+    plane_writers: Vec<BufWriter<File>>,
+    pending: [f32; 32],
+    filled: usize,
+    seen: u64,
+    groups: u64,
+    sums: ErrorSums,
+}
+
+/// Squared reconstruction error and squared magnitude summed over every weight.
+#[derive(Default)]
+struct ErrorSums {
+    error: f64,
+    reference: f64,
+}
+
+impl ErrorSums {
+    /// Add one weight's squared reconstruction error and squared magnitude.
+    fn add(&mut self, original: f32, rebuilt: f32) {
+        let (original, rebuilt) = (f64::from(original), f64::from(rebuilt));
+        let delta = original - rebuilt;
+        self.error += delta * delta;
+        self.reference += original.powi(2);
+    }
+
+    fn relative_l2(&self) -> f64 {
+        if self.reference == 0.0 {
+            self.error.sqrt()
+        } else {
+            (self.error / self.reference).sqrt()
+        }
+    }
+}
+
+impl<'a> Encoder<'a> {
+    fn open(
+        calibration: &'a kar_codec::Calibration,
+        destination: &Path,
+        layout: &layout::Layout,
+    ) -> Result<Self, String> {
+        let scale_writer = writer_at(destination, 0)?;
+        let plane_writers = (0..calibration.books.len())
+            .map(|level| {
+                writer_at(
+                    destination,
+                    layout.planes_start + level as u64 * layout.plane_stride,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            calibration,
+            scale_writer,
+            plane_writers,
+            pending: [0.0f32; 32],
+            filled: 0,
+            seen: 0,
+            groups: 0,
+            sums: ErrorSums::default(),
+        })
+    }
+
+    /// Decodes the source through the bridge, encoding each full group of 32 weights as it arrives.
+    fn stream<R: Read + Seek>(
+        &mut self,
+        source: Source<'_, R>,
+    ) -> Result<([u8; 32], [u8; 32]), String> {
+        let mut source_hash = Sha256::new();
+        let mut derived_hash = Sha256::new();
+        let decoded_bytes = gguf_f32_stream::visit(
+            source.reader,
+            source.absolute_offset,
+            source.source_kind,
+            source.source_bytes,
+            |raw, f32_bytes| {
+                source_hash.update(raw);
+                derived_hash.update(f32_bytes);
+                self.accept(f32_bytes, source.elements)
+            },
+        )?;
+        if self.seen != source.elements
+            || decoded_bytes != source.elements.checked_mul(4).ok_or("F32 size overflow")?
+        {
+            return Err("GGUF decoded tensor shape mismatch".into());
+        }
+        Ok((
+            source_hash.finalize().into(),
+            derived_hash.finalize().into(),
+        ))
+    }
+
+    fn accept(&mut self, f32_bytes: &[u8], elements: u64) -> Result<(), String> {
+        for word in f32_bytes.as_chunks::<4>().0 {
+            if self.seen >= elements {
+                return Err("GGUF tensor decodes beyond its shape".into());
+            }
+            self.pending[self.filled] = f32::from_le_bytes(*word);
+            self.filled += 1;
+            self.seen += 1;
+            if self.filled == 32 {
+                self.write_pending(32)?;
+                self.filled = 0;
+                self.groups += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_pending(&mut self, count: usize) -> Result<(), String> {
+        write_group(
+            &self.pending[..count],
+            self.calibration,
+            &mut self.scale_writer,
+            &mut self.plane_writers,
+            &mut self.sums,
+        )
+    }
+
+    /// Writes the partial last group, checks the group count, flushes and closes the writers.
+    fn finish(mut self, words: u64) -> Result<f64, String> {
+        if self.filled != 0 {
+            self.write_pending(self.filled)?;
+            self.groups += 1;
+        }
+        if self.groups != words {
+            return Err("KAR encoded group count mismatch".into());
+        }
+        self.scale_writer
+            .flush()
+            .map_err(|error| error.to_string())?;
+        for writer in &mut self.plane_writers {
+            writer.flush().map_err(|error| error.to_string())?;
+        }
+        Ok(self.sums.relative_l2())
+    }
+}
+
+fn write_books(
+    destination: &Path,
+    books_start: u64,
+    calibration: &kar_codec::Calibration,
+) -> Result<(), String> {
+    let mut book_writer = writer_at(destination, books_start)?;
+    for book in &calibration.books {
+        for bits in book {
+            book_writer
+                .write_all(&bits.to_le_bytes())
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    book_writer.flush().map_err(|error| error.to_string())
+}
+
 fn write_group(
     weights: &[f32],
     calibration: &kar_codec::Calibration,
     scales: &mut BufWriter<File>,
     planes: &mut [BufWriter<File>],
-    error_sum: &mut f64,
-    reference_sum: &mut f64,
+    sums: &mut ErrorSums,
 ) -> Result<(), String> {
     let mut normalized = [0.0f32; 32];
     let scale = kar_codec::normalize_group_into(weights, &mut normalized)?;
@@ -204,17 +267,10 @@ fn write_group(
         }
         if let Some(original) = weights.get(position) {
             let rebuilt = kar_codec::f16_bits_to_f32(final_book[index]) * rounded_scale;
-            accumulate_error(f64::from(*original), f64::from(rebuilt), error_sum, reference_sum);
+            sums.add(*original, rebuilt);
         }
     }
     write_plane_words(planes, words)
-}
-
-/// Add one weight's squared reconstruction error and squared magnitude to the running sums.
-fn accumulate_error(original: f64, rebuilt: f64, error_sum: &mut f64, reference_sum: &mut f64) {
-    let delta = original - rebuilt;
-    *error_sum += delta * delta;
-    *reference_sum += original.powi(2);
 }
 
 /// One 32-bit word per level plane, little endian.
@@ -260,5 +316,6 @@ fn hash_file(path: &Path) -> Result<[u8; 32], String> {
     Ok(hash.finalize().into())
 }
 
+mod layout;
 #[cfg(test)]
 mod tests;

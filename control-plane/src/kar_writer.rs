@@ -100,6 +100,8 @@ enum RegionRule {
 #[cfg(test)]
 mod tests;
 
+mod archive_file;
+mod archive_plan;
 mod write_archive;
 #[allow(unused_imports)]
 pub use write_archive::*;

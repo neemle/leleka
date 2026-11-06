@@ -7,11 +7,17 @@ fn document() -> Value {
     json!({
         "model": "qwen \"3.8\"", "up": true, "queue_used": 1, "queue_capacity": 64,
         "generation": {"started": 5, "completed": 3, "cancelled": 1, "failed_or_interrupted": 1},
-        "totals": {"prompt_tokens": 1000, "reused": 400, "output_tokens": 250, "prompt_ms": 2500.0, "decode_ms": 1250.0, "drafts_offered": 90, "drafts_accepted": 60},
+        "totals": {
+            "prompt_tokens": 1000, "reused": 400, "output_tokens": 250, "prompt_ms": 2500.0, "decode_ms": 1250.0,
+            "drafts_offered": 90, "drafts_accepted": 60
+        },
         "memory": {"gate_rejections": 2},
         "live": {"active": true, "elapsed_s": 3.5, "queued": 0},
         "engine": {"max_context": 262144},
-        "hardware": {"gpu_util": 91, "gpu_mem_used": 31457280000u64, "gpu_temp": 61, "gpu_power": 480.5, "cpu": 31.0, "tok_s": 128.4, "tok_s_mean": 120.0, "prefill_tok_s_mean": 5050.0, "ram_used": 5.0e10},
+        "hardware": {
+            "gpu_util": 91, "gpu_mem_used": 31457280000u64, "gpu_temp": 61, "gpu_power": 480.5, "cpu": 31.0,
+            "tok_s": 128.4, "tok_s_mean": 120.0, "prefill_tok_s_mean": 5050.0, "ram_used": 5.0e10
+        },
         "telemetry": {"phase": "decode", "context": {"live_tokens": 101200, "used_pct": 38.6},
                        "throughput": {"decode_tok_s_last": 100.0, "decode_tok_s_lifetime": null},
                        "cache": {"requests": 2, "hit_ratio": 0.5}},
@@ -48,34 +54,46 @@ fn counters_gauges_and_labels_render_in_the_text_format() {
     assert!(text.contains("leleka_info{model=\"qwen \\\"3.8\\\"\"} 1\n"));
 }
 
-#[test]
-fn engine_gauges_counters_and_throttle_reasons_are_exposed_with_fixed_labels() {
+/// The document of a running engine with the supervisor, GPU, speculation and expert-tier figures filled in.
+fn engine_document() -> Value {
     let mut doc = document();
     doc["api_uptime_s"] = json!(120);
     doc["supervisor"] = json!({"uptime_s": 86400, "restarts_total": 3});
     doc["telemetry"]["uptime_s"] = json!(3600);
-    doc["telemetry"]["gpu"] = json!({"mem_clock_mhz": 14001, "pcie_rx_kb_s": 2048, "pcie_tx_kb_s": 1024, "throttle_reasons": 0x44});
+    doc["telemetry"]["gpu"] = json!({
+        "mem_clock_mhz": 14001, "pcie_rx_kb_s": 2048, "pcie_tx_kb_s": 1024, "throttle_reasons": 0x44
+    });
     doc["telemetry"]["spec"] = json!({"rounds": 100, "tokens": 320, "tokens_per_round": 3.2});
-    doc["telemetry"]["expert_tier"] = json!({"vram_entries": 900, "pcie_entries": 60, "cpu_entries": 40, "swaps": 7, "vram_ratio": 0.9});
-    let text = render(&doc);
-    for expected in [
-        "leleka_gpu_pcie_receive_bytes_per_second 2097152\n",
-        "leleka_gpu_pcie_transmit_bytes_per_second 1048576\n",
-        "leleka_gpu_memory_clock_megahertz 14001\n",
-        "# TYPE leleka_engine_restarts_total counter\nleleka_engine_restarts_total 3\n",
-        "leleka_service_uptime_seconds 86400\n",
-        "leleka_api_uptime_seconds 120\n",
-        "leleka_engine_uptime_seconds 3600\n",
-        "leleka_spec_tokens_per_round 3.2\n",
-        "leleka_expert_tier_entries_total{tier=\"vram\"} 900\n",
-        "leleka_expert_tier_entries_total{tier=\"pcie\"} 60\n",
-        "leleka_expert_tier_vram_ratio 0.9\n",
-        "leleka_gpu_throttled{reason=\"hw_thermal\"} 1\n",
-        "leleka_gpu_throttled{reason=\"sw_power_cap\"} 1\n",
-        "leleka_gpu_throttled{reason=\"hw_slowdown\"} 0\n",
-        "leleka_request_ttft_seconds_bucket{le=\"+Inf\"}",
-        "leleka_engine_lost_total ",
-    ] {
+    doc["telemetry"]["expert_tier"] = json!({
+        "vram_entries": 900, "pcie_entries": 60, "cpu_entries": 40, "swaps": 7, "vram_ratio": 0.9
+    });
+    doc
+}
+
+/// What the engine document must expose.
+const ENGINE_LINES: [&str; 16] = [
+    "leleka_gpu_pcie_receive_bytes_per_second 2097152\n",
+    "leleka_gpu_pcie_transmit_bytes_per_second 1048576\n",
+    "leleka_gpu_memory_clock_megahertz 14001\n",
+    "# TYPE leleka_engine_restarts_total counter\nleleka_engine_restarts_total 3\n",
+    "leleka_service_uptime_seconds 86400\n",
+    "leleka_api_uptime_seconds 120\n",
+    "leleka_engine_uptime_seconds 3600\n",
+    "leleka_spec_tokens_per_round 3.2\n",
+    "leleka_expert_tier_entries_total{tier=\"vram\"} 900\n",
+    "leleka_expert_tier_entries_total{tier=\"pcie\"} 60\n",
+    "leleka_expert_tier_vram_ratio 0.9\n",
+    "leleka_gpu_throttled{reason=\"hw_thermal\"} 1\n",
+    "leleka_gpu_throttled{reason=\"sw_power_cap\"} 1\n",
+    "leleka_gpu_throttled{reason=\"hw_slowdown\"} 0\n",
+    "leleka_request_ttft_seconds_bucket{le=\"+Inf\"}",
+    "leleka_engine_lost_total ",
+];
+
+#[test]
+fn engine_gauges_counters_and_throttle_reasons_are_exposed_with_fixed_labels() {
+    let text = render(&engine_document());
+    for expected in ENGINE_LINES {
         assert!(text.contains(expected), "{expected} missing:\n{text}");
     }
     // not eprintln!: tests/log_failure_sse.rs forbids it in this crate (it panics when stderr is unwritable)

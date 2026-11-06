@@ -17,6 +17,20 @@ struct Specimen {
     reasoning: String,
 }
 
+fn specimen_calls(specimen: &Value) -> Vec<(String, Value)> {
+    specimen["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["name"].as_str().unwrap().to_owned(),
+                c["arguments"].clone(),
+            )
+        })
+        .collect()
+}
+
 fn specimens() -> Vec<Specimen> {
     let doc: Value =
         serde_json::from_str(include_str!("../fixtures/tool_corpus/specimens.json")).unwrap();
@@ -33,17 +47,7 @@ fn specimens() -> Vec<Specimen> {
             recover: s["recover"].as_bool().unwrap(),
             length: s["finish"] == "length",
             tools: s["tools"].as_array().unwrap().clone(),
-            calls: s["calls"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|c| {
-                    (
-                        c["name"].as_str().unwrap().to_owned(),
-                        c["arguments"].clone(),
-                    )
-                })
-                .collect(),
+            calls: specimen_calls(s),
             content: s["content"].as_str().map(str::to_owned),
             reasoning: s["reasoning"].as_str().unwrap().to_owned(),
         })
@@ -57,7 +61,8 @@ struct Seen {
     reasoning: String,
 }
 
-/// What `responses.rs::decode_generation_with` does with the bytes of a reasoning request (kept in step with it by hand).
+/// What `responses.rs::decode_generation_with` does with the bytes of a reasoning request (kept in step with it by
+/// hand).
 fn split_reasoning(spec: &Specimen, recovery: bool) -> Result<(String, String), String> {
     if !spec.thinking {
         return Ok((String::new(), spec.text.clone()));
@@ -247,6 +252,17 @@ fn check_listed(
     }
 }
 
+fn print_table_row(spec: &Specimen, off: &Option<String>, on: &Option<String>) {
+    println!(
+        "TABLE | {} | {} | recover={} | {} | {}",
+        spec.name,
+        spec.source,
+        spec.recover,
+        off.as_deref().unwrap_or("ok"),
+        on.as_deref().unwrap_or("ok")
+    );
+}
+
 #[test]
 fn every_qwen_specimen_is_read_as_listed() {
     let table = std::env::var_os("TOOL_CORPUS_TABLE").is_some();
@@ -259,14 +275,7 @@ fn every_qwen_specimen_is_read_as_listed() {
         let off = verdict(&spec, false);
         let on = verdict(&spec, true);
         if table {
-            println!(
-                "TABLE | {} | {} | recover={} | {} | {}",
-                spec.name,
-                spec.source,
-                spec.recover,
-                off.as_deref().unwrap_or("ok"),
-                on.as_deref().unwrap_or("ok")
-            );
+            print_table_row(&spec, &off, &on);
         }
         passed_off += off.is_none() as usize;
         passed_on += on.is_none() as usize;

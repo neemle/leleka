@@ -131,7 +131,10 @@ mod tests {
             "version": 1, "chain_version": 1, "namespace": "00000000000000ab", "block_tokens": 2048,
             "budget_bytes": 1u64 << 30, "used_bytes": 1u64 << 20, "nodes": 2, "blocks": 6, "truncated": false,
             "heads": [{"h": "00000000000000a1", "tokens": 4096}, {"h": "00000000000000a2", "tokens": 12288}],
-            "stats": {"requests": 3, "hits": 1, "shared_hits": 1, "misses": 2, "reused_tokens": 4096, "prompt_tokens": 9000, "admitted": 2, "rejected": 0, "evicted": 0},
+            "stats": {
+                "requests": 3, "hits": 1, "shared_hits": 1, "misses": 2, "reused_tokens": 4096,
+                "prompt_tokens": 9000, "admitted": 2, "rejected": 0, "evicted": 0
+            },
         })
         .to_string()
     }
@@ -167,12 +170,15 @@ mod tests {
             ),
             (Some(12288), Some(2048), Some(true))
         );
-        // a router that only knows the first blocks gets the shallow head
+        assert_shallow_and_unknown_prefixes(&view, &chain);
+    }
+
+    /// A router that knows only the first blocks gets the shallow head; an unknown prefix matches nothing.
+    fn assert_shallow_and_unknown_prefixes(view: &PrefixView, chain: &[String]) {
         assert_eq!(
             view.prefix_match(None, &chain[..2]).unwrap()["cached_tokens"],
             4096
         );
-        // an unknown prefix matches nothing
         assert_eq!(
             view.prefix_match(None, &hashes(&["00000000000000ee"]))
                 .unwrap()["cached_tokens"],

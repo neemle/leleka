@@ -195,24 +195,42 @@ pub async fn capture(
     let response = next
         .run(Request::from_parts(parts, Body::from(bytes)))
         .await;
-    let (mut parts, body) = response.into_parts();
+    let (parts, body) = response.into_parts();
     if let Ok(mut r) = record.lock() {
         r.http_status = Some(parts.status.as_u16());
     }
-    let streaming = parts
+    if is_event_stream(&parts) {
+        return tapped_response(parts, body, record);
+    }
+    buffered_response(parts, body, record).await
+}
+
+/// A streamed response: the body passes through a tap that fills the record as the events go by.
+fn tapped_response(parts: axum::http::response::Parts, body: Body, record: Shared) -> Response {
+    let tap = Tap {
+        inner: body.into_data_stream(),
+        record,
+        pending: Vec::new(),
+        done: false,
+    };
+    Response::from_parts(parts, Body::from_stream(tap))
+}
+
+/// Whether the response is a server-sent event stream.
+fn is_event_stream(parts: &axum::http::response::Parts) -> bool {
+    parts
         .headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("text/event-stream"));
-    if streaming {
-        let tap = Tap {
-            inner: body.into_data_stream(),
-            record,
-            pending: Vec::new(),
-            done: false,
-        };
-        return Response::from_parts(parts, Body::from_stream(tap));
-    }
+        .is_some_and(|v| v.starts_with("text/event-stream"))
+}
+
+/// A response that is sent whole: read it (up to the limit), record it, and hand it on.
+async fn buffered_response(
+    mut parts: axum::http::response::Parts,
+    body: Body,
+    record: Shared,
+) -> Response {
     match axum::body::to_bytes(body, RESPONSE_LIMIT).await {
         Ok(bytes) => {
             if let Ok(mut r) = record.lock() {
@@ -226,16 +244,19 @@ pub async fn capture(
             }
             Response::from_parts(parts, Body::from(bytes))
         }
-        Err(error) => {
-            if let Ok(mut r) = record.lock() {
-                r.settle(Some("disconnected"));
-            }
-            crate::elog!("request monitor: could not read a response body: {error}");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "response body unavailable",
-            )
-                .into_response()
-        }
+        Err(error) => unreadable_response(&record, &error),
     }
+}
+
+/// The answer when a whole response body could not be read.
+fn unreadable_response(record: &Shared, error: &axum::Error) -> Response {
+    if let Ok(mut r) = record.lock() {
+        r.settle(Some("disconnected"));
+    }
+    crate::elog!("request monitor: could not read a response body: {error}");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "response body unavailable",
+    )
+        .into_response()
 }

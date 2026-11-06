@@ -7,8 +7,37 @@ impl RunConfig {
     /// operator-source tuples). `{FD}` stays literal for [`KarArg::Fd`].
     pub fn engine_args(&self, kar: KarArg) -> Vec<String> {
         let paths = self.paths();
+        let mut args = self.fixed_engine_args(&paths);
+        args.extend(archive_engine_args(&paths, kar));
+        args.extend([
+            "--mtp-pack".into(),
+            paths.mtp_pack().display().to_string(),
+            "--mtp-staging".into(),
+            paths.mtp_staging().display().to_string(),
+            "--backend-mode".into(),
+            "original".into(),
+            "--expert-source".into(),
+            self.profile.expert_source.as_str().into(),
+            // The Original drafts over the MTP pack's draft vocabulary (draft_vocab.bin, 106k rows); without this the engine
+            // drafts over the full 248k-row head, about 0.2 ms more per draft step.
+            "--mtp-rt-dir".into(),
+            paths.mtp_pack().display().to_string(),
+        ]);
+        args.extend(self.optional_engine_args());
+        args.extend(self.profile.memory.args());
+        if self.verify_stamps {
+            args.extend([
+                "--verify-stamps".into(),
+                paths.engine_stamps().display().to_string(),
+            ]);
+        }
+        args
+    }
+
+    /// The seven fixed pairs.
+    fn fixed_engine_args(&self, paths: &Paths) -> Vec<String> {
         let profile = &self.profile;
-        let mut args: Vec<String> = vec![
+        vec![
             "--listen".into(),
             self.ports.engine.clone(),
             "--token-env".into(),
@@ -23,35 +52,13 @@ impl RunConfig {
             profile.gpu_budget_bytes.to_string(),
             "--context-tokens".into(),
             profile.context_tokens.to_string(),
-        ];
-        match kar {
-            KarArg::Fd => args.extend(["--kar-archive-fd".into(), "{FD}".into()]),
-            KarArg::File => args.extend([
-                "--kar-archive-file".into(),
-                paths.kar().display().to_string(),
-            ]),
-            KarArg::None => {}
-        }
-        if kar != KarArg::None {
-            args.extend([
-                "--kar-provenance".into(),
-                paths.kar_provenance().display().to_string(),
-            ]);
-        }
-        args.extend([
-            "--mtp-pack".into(),
-            paths.mtp_pack().display().to_string(),
-            "--mtp-staging".into(),
-            paths.mtp_staging().display().to_string(),
-            "--backend-mode".into(),
-            "original".into(),
-            "--expert-source".into(),
-            profile.expert_source.as_str().into(),
-            // The Original drafts over the MTP pack's draft vocabulary (draft_vocab.bin, 106k rows); without this the engine
-            // drafts over the full 248k-row head, about 0.2 ms more per draft step.
-            "--mtp-rt-dir".into(),
-            paths.mtp_pack().display().to_string(),
-        ]);
+        ]
+    }
+
+    /// The pairs that appear only when the profile sets them.
+    fn optional_engine_args(&self) -> Vec<String> {
+        let profile = &self.profile;
+        let mut args = Vec::new();
         if let Some(value) = profile.prefill_capacity {
             args.extend(["--original-prefill-capacity".into(), value.to_string()]);
         }
@@ -66,13 +73,6 @@ impl RunConfig {
         }
         if let Some(value) = profile.spec_min_p {
             args.extend(["--spec-min-p".into(), value.to_string()]);
-        }
-        args.extend(profile.memory.args());
-        if self.verify_stamps {
-            args.extend([
-                "--verify-stamps".into(),
-                paths.engine_stamps().display().to_string(),
-            ]);
         }
         args
     }
@@ -128,4 +128,24 @@ impl RunConfig {
         env.extend(self.engine_env.clone());
         env
     }
+}
+
+/// The archive arguments: the descriptor or the file, and the provenance file that goes with an archive.
+fn archive_engine_args(paths: &Paths, kar: KarArg) -> Vec<String> {
+    let mut args = Vec::new();
+    match kar {
+        KarArg::Fd => args.extend(["--kar-archive-fd".into(), "{FD}".into()]),
+        KarArg::File => args.extend([
+            "--kar-archive-file".into(),
+            paths.kar().display().to_string(),
+        ]),
+        KarArg::None => {}
+    }
+    if kar != KarArg::None {
+        args.extend([
+            "--kar-provenance".into(),
+            paths.kar_provenance().display().to_string(),
+        ]);
+    }
+    args
 }

@@ -126,13 +126,34 @@ pub fn text_only(value: Value) -> Result<String, String> {
 }
 impl Request {
     pub fn into_responses(self) -> Result<(Value, bool), String> {
+        self.check_subset()?;
+        let turns = merge_turns(self.messages)?;
+        let mut input = Vec::new();
+        for (role, parts) in turns {
+            turn_input(&role, parts, &mut input)?;
+        }
+        let tools = tool_values(self.tools);
+        let mut r = json!({"model":self.model,"input":input,"max_output_tokens":self.max_tokens,
+            "stream":self.stream,"store":false,"reasoning":{"effort":"none"},"tools":tools});
+        if let Some(choice) = self.tool_choice {
+            apply_tool_choice(&mut r, choice)?;
+        }
+        if let Some(system) = self.system {
+            r["instructions"] = json!(text_only(system)?);
+        }
+        apply_sampling(&mut r, self.temperature, self.top_p)?;
+        Ok((r, self.stream))
+    }
+
+    fn check_subset(&self) -> Result<(), String> {
         if self
             .thinking
-            .is_some_and(|v| v != json!({"type":"disabled"}))
+            .as_ref()
+            .is_some_and(|v| *v != json!({"type":"disabled"}))
         {
             return Err("only disabled thinking is supported".into());
         }
-        if self.stop_sequences.is_some_and(|s| !s.is_empty()) {
+        if self.stop_sequences.as_ref().is_some_and(|s| !s.is_empty()) {
             return Err("custom stop_sequences are not supported".into());
         }
         if self.messages.first().is_some_and(|m| m.role != "user")
@@ -140,145 +161,200 @@ impl Request {
         {
             return Err("this subset requires first and last user messages; assistant prefill is unsupported".into());
         }
-        let mut turns: Vec<(String, Vec<Block>)> = Vec::new();
-        for message in self.messages {
-            if !matches!(message.role.as_str(), "user" | "assistant") {
-                return Err("messages role must be user or assistant; use top-level system".into());
-            }
-            let parts = blocks(message.content)?;
-            if parts.is_empty() {
-                return Err("message content must not be empty".into());
-            }
-            if let Some((role, previous)) = turns.last_mut()
-                && *role == message.role
-            {
-                previous.extend(parts);
-            } else {
-                turns.push((message.role, parts));
-            }
+        Ok(())
+    }
+}
+
+/// The messages as turns: consecutive messages of one role are one turn.
+fn merge_turns(messages: Vec<Message>) -> Result<Vec<(String, Vec<Block>)>, String> {
+    let mut turns: Vec<(String, Vec<Block>)> = Vec::new();
+    for message in messages {
+        if !matches!(message.role.as_str(), "user" | "assistant") {
+            return Err("messages role must be user or assistant; use top-level system".into());
         }
-        let mut input = Vec::new();
-        for (role, parts) in turns {
-            // Text and pictures of the turn in the order they came; a picture-free run is one text message.
-            let mut run: Vec<Piece> = Vec::new();
-            let flush = |run: &mut Vec<Piece>, input: &mut Vec<Value>| {
-                if run.is_empty() {
-                    return;
-                }
-                if run.iter().any(|piece| matches!(piece, Piece::Image(_))) {
-                    // serve/frontend.py `_parts_of`: the items in order, no separator.
-                    let content: Vec<Value> = run
-                        .drain(..)
-                        .map(|piece| match piece {
-                            Piece::Text(text) => json!({"type":"input_text","text":text}),
-                            Piece::Image(source) => {
-                                json!({"type":"input_image","image_url":source})
-                            }
-                        })
-                        .collect();
-                    input.push(json!({"role":role,"content":content}));
-                } else {
-                    let text: Vec<String> = run
-                        .drain(..)
-                        .filter_map(|piece| match piece {
-                            Piece::Text(text) => Some(text),
-                            Piece::Image(_) => None,
-                        })
-                        .collect();
-                    input.push(json!({"role":role,"content":text.join("\n")}));
-                }
-            };
-            for part in parts {
-                match part {
-                    Block::Text { text: t } => run.push(Piece::Text(t)),
-                    Block::Image { source } if role == "user" => {
-                        run.push(Piece::Image(leleka_serving_policy::vision::image_source(
-                            &json!({"type":"image","source":source}),
-                        )));
-                    }
-                    Block::ToolUse {
-                        id,
-                        name,
-                        input: arguments,
-                    } if role == "assistant" => {
-                        flush(&mut run, &mut input);
-                        if !arguments.is_object() {
-                            return Err("tool_use.input must be an object".into());
-                        }
-                        input.push(json!({"type":"function_call","call_id":id,"name":name,"arguments":arguments.to_string()}));
-                    }
-                    Block::ToolResult {
-                        tool_use_id,
-                        content,
-                        is_error,
-                    } if role == "user" => {
-                        flush(&mut run, &mut input);
-                        let text = text_only(content)?;
-                        // The local template has text tool outputs, not a separate error bit.
-                        // Keep the bit and exact normalized content together in the tool role, as
-                        // `{"content":...,"is_error":true}`: sorted keys, the oracle's bytes
-                        // (`scripts/smoke-messages.py`), whatever serde_json's `preserve_order` says.
-                        let output = if is_error == Some(true) {
-                            crate::json_order::error_result_text(&text)
-                        } else {
-                            text
-                        };
-                        input.push(json!({"type":"function_call_output","call_id":tool_use_id,"output":output}));
-                    }
-                    Block::Image { .. } => {
-                        return Err("images belong to user messages".into());
-                    }
-                    _ => {
-                        return Err(
-                            "tool_use belongs to assistant; tool_result belongs to user".into()
-                        );
-                    }
-                }
-            }
-            flush(&mut run, &mut input);
+        let parts = blocks(message.content)?;
+        if parts.is_empty() {
+            return Err("message content must not be empty".into());
         }
-        let tools: Vec<_> = self
-            .tools
-            .into_iter()
-            .map(|t| {
-                let mut v = json!({"type":"function","name":t.name,"parameters":t.input_schema});
-                if let Some(description) = t.description {
-                    v["description"] = json!(description);
-                }
-                v
+        if let Some((role, previous)) = turns.last_mut()
+            && *role == message.role
+        {
+            previous.extend(parts);
+        } else {
+            turns.push((message.role, parts));
+        }
+    }
+    Ok(turns)
+}
+
+/// The Responses input items of one turn.
+fn turn_input(role: &str, parts: Vec<Block>, input: &mut Vec<Value>) -> Result<(), String> {
+    // Text and pictures of the turn in the order they came; a picture-free run is one text message.
+    let mut run: Vec<Piece> = Vec::new();
+    for part in parts {
+        push_block(role, part, &mut run, input)?;
+    }
+    flush_run(&mut run, role, input);
+    Ok(())
+}
+
+fn push_block(
+    role: &str,
+    part: Block,
+    run: &mut Vec<Piece>,
+    input: &mut Vec<Value>,
+) -> Result<(), String> {
+    match part {
+        Block::Text { text } => run.push(Piece::Text(text)),
+        Block::Image { source } if role == "user" => run.push(image_piece(&source)),
+        Block::Image { .. } => return Err("images belong to user messages".into()),
+        tool => return push_tool_block(role, tool, run, input),
+    }
+    Ok(())
+}
+
+/// A picture of a user turn, by the source the serving policy reads it from.
+fn image_piece(source: &Value) -> Piece {
+    let block = json!({"type":"image","source":source});
+    Piece::Image(leleka_serving_policy::vision::image_source(&block))
+}
+
+/// A tool use (assistant turns) or a tool result (user turns); either ends the run of text and pictures.
+fn push_tool_block(
+    role: &str,
+    part: Block,
+    run: &mut Vec<Piece>,
+    input: &mut Vec<Value>,
+) -> Result<(), String> {
+    match part {
+        Block::ToolUse {
+            id,
+            name,
+            input: arguments,
+        } if role == "assistant" => {
+            flush_run(run, role, input);
+            push_tool_use(input, id, name, arguments)
+        }
+        Block::ToolResult {
+            tool_use_id,
+            content,
+            is_error,
+        } if role == "user" => {
+            flush_run(run, role, input);
+            push_tool_result(input, tool_use_id, content, is_error)
+        }
+        _ => Err("tool_use belongs to assistant; tool_result belongs to user".into()),
+    }
+}
+
+fn push_tool_use(
+    input: &mut Vec<Value>,
+    id: String,
+    name: String,
+    arguments: Value,
+) -> Result<(), String> {
+    if !arguments.is_object() {
+        return Err("tool_use.input must be an object".into());
+    }
+    input.push(
+        json!({"type":"function_call","call_id":id,"name":name,"arguments":arguments.to_string()}),
+    );
+    Ok(())
+}
+
+fn push_tool_result(
+    input: &mut Vec<Value>,
+    tool_use_id: String,
+    content: Value,
+    is_error: Option<bool>,
+) -> Result<(), String> {
+    let text = text_only(content)?;
+    // The local template has text tool outputs, not a separate error bit.
+    // Keep the bit and exact normalized content together in the tool role, as
+    // `{"content":...,"is_error":true}`: sorted keys, the oracle's bytes
+    // (`scripts/smoke-messages.py`), whatever serde_json's `preserve_order` says.
+    let output = if is_error == Some(true) {
+        crate::json_order::error_result_text(&text)
+    } else {
+        text
+    };
+    input.push(json!({"type":"function_call_output","call_id":tool_use_id,"output":output}));
+    Ok(())
+}
+
+/// Ends the run of text and pictures: one message with the parts in order when a picture is among them (as
+/// serve/frontend.py `_parts_of`, no separator), else one text message.
+fn flush_run(run: &mut Vec<Piece>, role: &str, input: &mut Vec<Value>) {
+    if run.is_empty() {
+        return;
+    }
+    if run.iter().any(|piece| matches!(piece, Piece::Image(_))) {
+        let content: Vec<Value> = run
+            .drain(..)
+            .map(|piece| match piece {
+                Piece::Text(text) => json!({"type":"input_text","text":text}),
+                Piece::Image(source) => json!({"type":"input_image","image_url":source}),
             })
             .collect();
-        let mut r = json!({"model":self.model,"input":input,"max_output_tokens":self.max_tokens,"stream":self.stream,"store":false,"reasoning":{"effort":"none"},"tools":tools});
-        if let Some(choice) = self.tool_choice {
-            r["tool_choice"] = match choice.kind.as_str() {
-                "auto" | "none" | "any" if choice.name.is_none() => {
-                    json!(if choice.kind == "any" {
-                        "required"
-                    } else {
-                        &choice.kind
-                    })
-                }
-                "tool" => {
-                    json!({"type":"function","name":choice.name.ok_or("tool choice requires name")?})
-                }
-                _ => return Err("unsupported tool_choice".into()),
-            };
-            if let Some(disabled) = choice.disable_parallel_tool_use {
-                r["parallel_tool_calls"] = json!(!disabled);
-            }
-        }
-        if let Some(system) = self.system {
-            r["instructions"] = json!(text_only(system)?);
-        }
-        if let Some(v) = self.temperature {
-            if !(0.0..=1.0).contains(&v) {
-                return Err("temperature must be in 0..1".into());
-            }
-            r["temperature"] = json!(v);
-        }
-        if let Some(v) = self.top_p {
-            r["top_p"] = json!(v);
-        }
-        Ok((r, self.stream))
+        input.push(json!({"role":role,"content":content}));
+    } else {
+        let text: Vec<String> = run
+            .drain(..)
+            .filter_map(|piece| match piece {
+                Piece::Text(text) => Some(text),
+                Piece::Image(_) => None,
+            })
+            .collect();
+        input.push(json!({"role":role,"content":text.join("\n")}));
     }
+}
+
+fn tool_values(tools: Vec<Tool>) -> Vec<Value> {
+    tools
+        .into_iter()
+        .map(|t| {
+            let mut v = json!({"type":"function","name":t.name,"parameters":t.input_schema});
+            if let Some(description) = t.description {
+                v["description"] = json!(description);
+            }
+            v
+        })
+        .collect()
+}
+
+fn apply_tool_choice(r: &mut Value, choice: Choice) -> Result<(), String> {
+    r["tool_choice"] = match choice.kind.as_str() {
+        "auto" | "none" | "any" if choice.name.is_none() => {
+            json!(if choice.kind == "any" {
+                "required"
+            } else {
+                &choice.kind
+            })
+        }
+        "tool" => {
+            json!({"type":"function","name":choice.name.ok_or("tool choice requires name")?})
+        }
+        _ => return Err("unsupported tool_choice".into()),
+    };
+    if let Some(disabled) = choice.disable_parallel_tool_use {
+        r["parallel_tool_calls"] = json!(!disabled);
+    }
+    Ok(())
+}
+
+fn apply_sampling(
+    r: &mut Value,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
+) -> Result<(), String> {
+    if let Some(v) = temperature {
+        if !(0.0..=1.0).contains(&v) {
+            return Err("temperature must be in 0..1".into());
+        }
+        r["temperature"] = json!(v);
+    }
+    if let Some(v) = top_p {
+        r["top_p"] = json!(v);
+    }
+    Ok(())
 }

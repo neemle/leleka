@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn secret, impl Gateway, fn error, fn models, fn status, fn required_caps.
+//! Moved out of the parent module by STRA-338: fn secret, impl Gateway, fn error, fn models, fn status,
+//! fn required_caps.
 
 #[allow(unused_imports)]
 use super::*;
@@ -49,75 +50,10 @@ impl Gateway {
     }
     /// Explicit token injection is useful for an embedding host and isolated tests.
     pub fn with_token(config: Config, token: String) -> Result<Self, String> {
-        if config.schema_version != 1
-            || !config.listen.ip().is_loopback()
-            || token.len() < 16
-            || config.queue_timeout_ms == 0
-            || config.queue_timeout_ms > 3_600_000
-            || config.request_timeout_ms == 0
-            || config.request_timeout_ms > 86_400_000
-            || config.queue_limit > 64
-            || config.aliases.len() > 256
-        {
-            return Err("invalid gateway limits or non-loopback bind".into());
-        }
-        let mut endpoints = HashSet::new();
-        for d in &config.deployments {
-            let u = reqwest::Url::parse(&d.endpoint).map_err(|_| "invalid endpoint")?;
-            let ip = u
-                .host_str()
-                .unwrap_or("")
-                .trim_matches(['[', ']'])
-                .parse::<IpAddr>()
-                .map_err(|_| "endpoint must use a loopback IP")?;
-            if !ip.is_loopback()
-                || u.scheme() != "http"
-                || u.path() != "/"
-                || u.query().is_some()
-                || u.fragment().is_some()
-                || !u.username().is_empty()
-                || u.password().is_some()
-                || !endpoints.insert(u.to_string())
-                || d.model.is_empty()
-                || d.id.len() > 128
-            {
-                return Err("invalid, duplicate or non-loopback endpoint".into());
-            }
-        }
-        let ids: HashSet<_> = config.deployments.iter().map(|d| d.id.as_str()).collect();
-        for (alias, members) in &config.aliases {
-            if alias.is_empty()
-                || ids.contains(alias.as_str())
-                || members.is_empty()
-                || members.len() > 256
-                || members.iter().any(|m| !ids.contains(m.as_str()))
-            {
-                return Err("invalid pool alias".into());
-            }
-        }
-        let pool = Pool::new(
-            config
-                .deployments
-                .iter()
-                .map(|d| Worker {
-                    id: d.id.clone(),
-                    group: d.group.clone(),
-                    slots: d.slots,
-                    request_bytes: d.request_bytes,
-                })
-                .collect(),
-            config
-                .groups
-                .iter()
-                .map(|g| ResourceGroup {
-                    id: g.id.clone(),
-                    slots: g.slots,
-                    available_bytes: g.available_bytes,
-                })
-                .collect(),
-            config.queue_limit,
-        )
-        .map_err(|_| "invalid resource capacity")?;
+        check_limits(&config, &token)?;
+        check_endpoints(&config)?;
+        check_aliases(&config)?;
+        let pool = build_pool(&config)?;
         let upstream_tokens = config
             .deployments
             .iter()
@@ -204,7 +140,8 @@ pub(super) async fn models(State(g): State<Gateway>, h: HeaderMap) -> Response {
             .iter()
             .map(|d| d.id.clone())
             .chain(g.0.config.aliases.keys().cloned());
-    Json(json!({"object":"list","data":ids.map(|id|json!({"id":id,"object":"model","owned_by":"configured-pool"})).collect::<Vec<_>>()})).into_response()
+    let data = ids.map(|id| json!({"id":id,"object":"model","owned_by":"configured-pool"}));
+    Json(json!({"object":"list","data":data.collect::<Vec<_>>()})).into_response()
 }
 pub(super) async fn status(State(g): State<Gateway>, h: HeaderMap) -> Response {
     if !g.authorized(&h) {
@@ -238,4 +175,90 @@ pub(super) fn required_caps(v: &Value, out: &mut HashSet<&'static str>) {
         }
         _ => {}
     }
+}
+
+fn check_limits(config: &Config, token: &str) -> Result<(), String> {
+    if config.schema_version != 1
+        || !config.listen.ip().is_loopback()
+        || token.len() < 16
+        || config.queue_timeout_ms == 0
+        || config.queue_timeout_ms > 3_600_000
+        || config.request_timeout_ms == 0
+        || config.request_timeout_ms > 86_400_000
+        || config.queue_limit > 64
+        || config.aliases.len() > 256
+    {
+        return Err("invalid gateway limits or non-loopback bind".into());
+    }
+    Ok(())
+}
+
+/// A plain `http://loopback-ip:port/` endpoint without credentials, query or fragment.
+fn plain_loopback_endpoint(u: &reqwest::Url, ip: IpAddr) -> bool {
+    ip.is_loopback()
+        && u.scheme() == "http"
+        && u.path() == "/"
+        && u.query().is_none()
+        && u.fragment().is_none()
+        && u.username().is_empty()
+        && u.password().is_none()
+}
+
+fn check_endpoints(config: &Config) -> Result<(), String> {
+    let mut endpoints = HashSet::new();
+    for d in &config.deployments {
+        let u = reqwest::Url::parse(&d.endpoint).map_err(|_| "invalid endpoint")?;
+        let ip = u
+            .host_str()
+            .unwrap_or("")
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .map_err(|_| "endpoint must use a loopback IP")?;
+        if !plain_loopback_endpoint(&u, ip)
+            || !endpoints.insert(u.to_string())
+            || d.model.is_empty()
+            || d.id.len() > 128
+        {
+            return Err("invalid, duplicate or non-loopback endpoint".into());
+        }
+    }
+    Ok(())
+}
+
+fn check_aliases(config: &Config) -> Result<(), String> {
+    let ids: HashSet<_> = config.deployments.iter().map(|d| d.id.as_str()).collect();
+    for (alias, members) in &config.aliases {
+        if alias.is_empty()
+            || ids.contains(alias.as_str())
+            || members.is_empty()
+            || members.len() > 256
+            || members.iter().any(|m| !ids.contains(m.as_str()))
+        {
+            return Err("invalid pool alias".into());
+        }
+    }
+    Ok(())
+}
+
+fn build_pool(config: &Config) -> Result<Pool, String> {
+    let workers = config
+        .deployments
+        .iter()
+        .map(|d| Worker {
+            id: d.id.clone(),
+            group: d.group.clone(),
+            slots: d.slots,
+            request_bytes: d.request_bytes,
+        })
+        .collect();
+    let groups = config
+        .groups
+        .iter()
+        .map(|g| ResourceGroup {
+            id: g.id.clone(),
+            slots: g.slots,
+            available_bytes: g.available_bytes,
+        })
+        .collect();
+    Pool::new(workers, groups, config.queue_limit).map_err(|_| "invalid resource capacity".into())
 }

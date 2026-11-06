@@ -6,14 +6,8 @@ use serde_json::json;
 use std::time::Duration;
 use strata_control::worker::WorkerState;
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_client_disconnect_cancels_through_grpc_and_the_next_request_is_served() {
-    let runtime = Runtime::start(None).await;
-    runtime.operator_loads_the_model().await;
-    let stack = Stack::start("chain-cancel", runtime.address).await;
-    stack.wait_state(WorkerState::Ready).await;
-
-    runtime.engine.push(Script::hanging_after(&["start"]));
+/// Opens a streaming response and reads until the first text delta arrived.
+async fn stream_until_first_delta(stack: &Stack) -> reqwest::Response {
     let mut response = stack
         .client
         .post(format!("{}/v1/responses", stack.base))
@@ -31,6 +25,18 @@ async fn a_client_disconnect_cancels_through_grpc_and_the_next_request_is_served
             .expect("stream ended early");
         seen.push_str(&String::from_utf8_lossy(&chunk));
     }
+    response
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_disconnect_cancels_through_grpc_and_the_next_request_is_served() {
+    let runtime = Runtime::start(None).await;
+    runtime.operator_loads_the_model().await;
+    let stack = Stack::start("chain-cancel", runtime.address).await;
+    stack.wait_state(WorkerState::Ready).await;
+
+    runtime.engine.push(Script::hanging_after(&["start"]));
+    let response = stream_until_first_delta(&stack).await;
     drop(response);
     tokio::time::timeout(Duration::from_secs(10), async {
         while runtime.engine.is_generating() {

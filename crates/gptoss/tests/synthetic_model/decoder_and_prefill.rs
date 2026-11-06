@@ -96,6 +96,20 @@ fn context_overflow_and_bad_tokens_are_errors() {
     ));
 }
 
+fn bits(v: &[f32]) -> Vec<u32> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+/// A fresh state that was fed `tokens` one at a time, and the greedy token after the last.
+fn feed_one_at_a_time(model: &Model, tokens: &[u32]) -> (State, u32) {
+    let mut state = State::new(&model.config, 16);
+    let mut next = 0;
+    for (pos, t) in tokens.iter().enumerate() {
+        next = model.forward(&mut state, *t, pos).unwrap();
+    }
+    (state, next)
+}
+
 #[test]
 fn chunked_prefill_is_bit_identical_to_feeding_tokens_one_at_a_time() {
     let w = build_world(8);
@@ -103,11 +117,7 @@ fn chunked_prefill_is_bit_identical_to_feeding_tokens_one_at_a_time() {
     let tokens = [5u32, 17, 3, 42, 9, 60, 11, 30, 2, 71, 8];
     for threads in [1usize, 3] {
         let mut model = Model::load(std::sync::Arc::new(w.file.clone()), &gguf, Dispatch::best(), threads).unwrap();
-        let mut seq = State::new(&model.config, 16);
-        let mut seq_next = 0;
-        for (pos, t) in tokens.iter().enumerate() {
-            seq_next = model.forward(&mut seq, *t, pos).unwrap();
-        }
+        let (mut seq, seq_next) = feed_one_at_a_time(&model, &tokens);
         // the continuation after the prompt exercises the cache the prefill filled
         let seq_after = model.forward(&mut seq, 13, tokens.len()).unwrap();
         for chunk in [1usize, 2, 3, 4, 11, 64] {
@@ -119,18 +129,15 @@ fn chunked_prefill_is_bit_identical_to_feeding_tokens_one_at_a_time() {
             let after = model.forward(&mut st, 13, tokens.len()).unwrap();
             assert_eq!(after, seq_after, "chunk {chunk} threads {threads}");
             assert_eq!(
-                st.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                seq.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                bits(&st.logits),
+                bits(&seq.logits),
                 "logits after the continuation, chunk {chunk} threads {threads}"
             );
             // logits right after the prefill, against a fresh sequential run of the same tokens
-            let mut again = State::new(&model.config, 16);
-            for (pos, t) in tokens.iter().enumerate() {
-                model.forward(&mut again, *t, pos).unwrap();
-            }
+            let (again, _) = feed_one_at_a_time(&model, &tokens);
             assert_eq!(
-                prefill_logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                again.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                bits(&prefill_logits),
+                bits(&again.logits),
                 "logits after the prefill, chunk {chunk} threads {threads}"
             );
         }

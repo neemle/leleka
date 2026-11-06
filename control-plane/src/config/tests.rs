@@ -50,24 +50,34 @@ fn control_vector_file(
     path
 }
 
+fn serving_settings_json() -> serde_json::Value {
+    json!({
+        "model": "strata-test",
+        "aliases": ["gpt-local", " strata-test ", "gpt-local"],
+        "cors_origins": ["https://chat.example.com/", "*"],
+        "trusted_origins": "https://strata.example.com",
+        "sampling": {"temperature": 0.6, "top_k": 30, "nonsense": 1},
+        "reasoning_budget_tokens": 128,
+        "engine": {"executable": "/bin/engine", "lazy_load": true, "idle_unload_s": 90,
+                   "min_free_vram_mib": 20000, "before_load": "echo hook",
+                   "stall_timeout_s": 120}
+    })
+}
+
+fn assert_serving_worker(worker: WorkerConfig) {
+    assert!(worker.lazy);
+    assert_eq!(worker.min_free_vram_mib, 20000);
+    assert_eq!(worker.stall_timeout, Some(Duration::from_secs(120)));
+    assert_eq!(
+        worker.before_load,
+        Some(crate::worker::BeforeLoad::Shell("echo hook".into()))
+    );
+}
+
 #[test]
 fn serving_settings_are_read_and_checked_at_start() {
     let dir = temp("serving");
-    let config = load(
-        &dir,
-        json!({
-            "model": "strata-test",
-            "aliases": ["gpt-local", " strata-test ", "gpt-local"],
-            "cors_origins": ["https://chat.example.com/", "*"],
-            "trusted_origins": "https://strata.example.com",
-            "sampling": {"temperature": 0.6, "top_k": 30, "nonsense": 1},
-            "reasoning_budget_tokens": 128,
-            "engine": {"executable": "/bin/engine", "lazy_load": true, "idle_unload_s": 90,
-                       "min_free_vram_mib": 20000, "before_load": "echo hook",
-                       "stall_timeout_s": 120}
-        }),
-    )
-    .unwrap();
+    let config = load(&dir, serving_settings_json()).unwrap();
     assert_eq!(config.aliases, vec!["gpt-local"]);
     assert_eq!(config.cors_origins, vec!["https://chat.example.com", "*"]);
     assert_eq!(config.trusted_origins, vec!["https://strata.example.com"]);
@@ -79,17 +89,9 @@ fn serving_settings_are_read_and_checked_at_start() {
         config.shared_settings_file,
         Some(dir.join("config.shared-settings.json"))
     );
-    let worker = config.worker.unwrap();
-    assert!(worker.lazy);
-    assert_eq!(worker.min_free_vram_mib, 20000);
-    assert_eq!(worker.stall_timeout, Some(Duration::from_secs(120)));
-    assert_eq!(
-        worker.before_load,
-        Some(crate::worker::BeforeLoad::Shell("echo hook".into()))
-    );
+    assert_serving_worker(config.worker.unwrap());
     let _ = fs::remove_dir_all(dir);
 }
-
 #[test]
 fn tool_call_recovery_is_off_unless_the_config_or_the_environment_turns_it_on() {
     let dir = temp("tool-call-recovery");
@@ -154,16 +156,17 @@ fn bad_serving_settings_stop_the_start() {
     let _ = fs::remove_dir_all(dir);
 }
 
-#[test]
-fn a_runtime_block_excludes_every_way_of_starting_an_engine_itself() {
-    let dir = temp("runtime-exclusive");
-    let runtime = json!({
+fn runtime_block() -> serde_json::Value {
+    json!({
         "address": "127.0.0.1:18766", "token_env": "LELEKA_RUNTIME_TOKEN_UNSET_IN_TESTS",
         "tokenizer_dir": "/models/tokenizer",
         "model": {"family": "f", "architecture": "a", "weight_format": "w",
                   "artifact_digest": format!("sha256:{}", "a".repeat(64))},
         "mode": {"type": "native"}, "max_context": 4096
-    });
+    })
+}
+
+fn assert_runtime_refuses_engine_starters(dir: &Path, runtime: &serde_json::Value) {
     for (name, extra) in [
         ("engine", json!({"engine": {"executable": "/bin/e"}})),
         ("native_model", json!({"native_model": {}})),
@@ -174,9 +177,16 @@ fn a_runtime_block_excludes_every_way_of_starting_an_engine_itself() {
         for (key, item) in extra.as_object().unwrap() {
             value[key] = item.clone();
         }
-        let error = load(&dir, value).err().unwrap_or_default();
+        let error = load(dir, value).err().unwrap_or_default();
         assert!(!error.is_empty(), "{name} must be refused");
     }
+}
+
+#[test]
+fn a_runtime_block_excludes_every_way_of_starting_an_engine_itself() {
+    let dir = temp("runtime-exclusive");
+    let runtime = runtime_block();
+    assert_runtime_refuses_engine_starters(&dir, &runtime);
     // Alone it is accepted up to the credential, which comes from the environment.
     let error = load(&dir, json!({"runtime": runtime})).err().unwrap();
     assert!(
@@ -195,7 +205,6 @@ fn a_runtime_block_excludes_every_way_of_starting_an_engine_itself() {
     );
     let _ = fs::remove_dir_all(dir);
 }
-
 /// The documented example stays a valid block: it parses completely and stops only at the
 /// credential, which comes from the environment.
 #[test]
@@ -210,18 +219,7 @@ fn the_runtime_example_config_is_valid_up_to_the_credential() {
     let _ = fs::remove_dir_all(dir);
 }
 
-#[test]
-fn a_control_vector_becomes_engine_arguments_after_a_preflight() {
-    let dir = temp("cvec");
-    let good = control_vector_file(&dir, "good.gguf", "controlvector", 0, 8);
-    let config = load(
-        &dir,
-        json!({"engine": {"executable": "/bin/engine", "args": ["--max-context", "4096"],
-            "control_vector": {"files": [{"path": good, "scale": 0.5}], "mode": "project",
-                               "dir": "single:3", "layer_range": [2, 40]}}}),
-    )
-    .unwrap();
-    let args = config.worker.unwrap().args;
+fn assert_control_vector_arguments(args: &[String], good: &Path) {
     assert_eq!(args[..2], ["--max-context", "4096"]);
     assert_eq!(args[2], "--control-vector-scaled");
     assert_eq!(args[3], format!("{}:0.5", good.display()));
@@ -237,22 +235,28 @@ fn a_control_vector_becomes_engine_arguments_after_a_preflight() {
             "40"
         ]
     );
+}
+
+fn assert_unusable_vector_files_refused(dir: &Path) {
     for (name, value) in [
         (
             "wrong arch",
-            control_vector_file(&dir, "arch.gguf", "llama", 0, 8),
+            control_vector_file(dir, "arch.gguf", "llama", 0, 8),
         ),
         (
             "f16",
-            control_vector_file(&dir, "f16.gguf", "controlvector", 1, 8),
+            control_vector_file(dir, "f16.gguf", "controlvector", 1, 8),
         ),
     ] {
+        let vector = json!({"files": [{"path": value, "scale": 1.0}]});
         let result = load(
-            &dir,
-            json!({"engine": {"executable": "/bin/e", "control_vector": {"files": [{"path": value, "scale": 1.0}]}}}),
+            dir,
+            json!({"engine": {"executable": "/bin/e", "control_vector": vector}}),
         );
         assert!(result.is_err(), "{name}");
     }
+}
+fn assert_bad_control_vectors_refused(dir: &Path, good: &Path) {
     for bad in [
         json!({"files": []}),
         json!({"files": [{"path": "relative.gguf", "scale": 1.0}]}),
@@ -261,15 +265,25 @@ fn a_control_vector_becomes_engine_arguments_after_a_preflight() {
         json!({"files": [{"path": good, "scale": 1.0}], "mode": "mix"}),
         json!({"files": [{"path": good, "scale": 1.0}], "dir": "everywhere"}),
     ] {
-        assert!(
-            load(
-                &dir,
-                json!({"engine": {"executable": "/bin/e", "control_vector": bad}})
-            )
-            .is_err(),
-            "{bad}"
-        );
+        let value = json!({"engine": {"executable": "/bin/e", "control_vector": bad}});
+        assert!(load(dir, value).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_control_vector_becomes_engine_arguments_after_a_preflight() {
+    let dir = temp("cvec");
+    let good = control_vector_file(&dir, "good.gguf", "controlvector", 0, 8);
+    let config = load(
+        &dir,
+        json!({"engine": {"executable": "/bin/engine", "args": ["--max-context", "4096"],
+            "control_vector": {"files": [{"path": good, "scale": 0.5}], "mode": "project",
+                               "dir": "single:3", "layer_range": [2, 40]}}}),
+    )
+    .unwrap();
+    assert_control_vector_arguments(&config.worker.unwrap().args, &good);
+    assert_unusable_vector_files_refused(&dir);
+    assert_bad_control_vectors_refused(&dir, &good);
     assert!(
         load(
             &dir,
@@ -281,12 +295,40 @@ fn a_control_vector_becomes_engine_arguments_after_a_preflight() {
     );
     let _ = fs::remove_dir_all(dir);
 }
+fn vision_json() -> serde_json::Value {
+    json!({"exe": "/v/strata-vision", "mmproj": "/v/mmproj.gguf", "model": "/v/model.gguf",
+           "gpu": true, "threads": 4, "max_tokens": 1024, "cuda_device": 1})
+}
+
+fn assert_vision_refused(dir: &Path, vision: &serde_json::Value) {
+    assert!(
+        load(dir, json!({"vision": vision}))
+            .err()
+            .unwrap()
+            .contains("requires an engine")
+    );
+    assert!(
+        load(
+            dir,
+            json!({"engine": {"executable": "/bin/true", "lazy_load": true}, "vision": vision})
+        )
+        .err()
+        .unwrap()
+        .contains("text-only")
+    );
+    assert!(
+        load(
+            dir,
+            json!({"engine": {"executable": "/bin/true"}, "vision": {"exe": "x"}})
+        )
+        .is_err()
+    );
+}
 
 #[test]
 fn vision_section_needs_an_engine_and_is_text_only_when_lazy() {
     let dir = temp("vision");
-    let vision = json!({"exe": "/v/strata-vision", "mmproj": "/v/mmproj.gguf", "model": "/v/model.gguf",
-                        "gpu": true, "threads": 4, "max_tokens": 1024, "cuda_device": 1});
+    let vision = vision_json();
     let config = load(
         &dir,
         json!({"engine": {"executable": "/bin/true"}, "vision": vision}),
@@ -300,27 +342,6 @@ fn vision_section_needs_an_engine_and_is_text_only_when_lazy() {
         config.worker.unwrap().vision.is_none(),
         "serve hands the started encoder to the worker"
     );
-    assert!(
-        load(&dir, json!({"vision": vision}))
-            .err()
-            .unwrap()
-            .contains("requires an engine")
-    );
-    assert!(
-        load(
-            &dir,
-            json!({"engine": {"executable": "/bin/true", "lazy_load": true}, "vision": vision})
-        )
-        .err()
-        .unwrap()
-        .contains("text-only")
-    );
-    assert!(
-        load(
-            &dir,
-            json!({"engine": {"executable": "/bin/true"}, "vision": {"exe": "x"}})
-        )
-        .is_err()
-    );
+    assert_vision_refused(&dir, &vision);
     let _ = fs::remove_dir_all(dir);
 }

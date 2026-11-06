@@ -60,9 +60,9 @@ fn data_url(bytes: &[u8]) -> String {
     out
 }
 
-#[test]
-fn arguments_and_environment_follow_the_python_server() {
-    let mut config = VisionConfig {
+/// A fully set configuration: GPU on, six threads, a token cap and CUDA device 2.
+fn gpu_config() -> VisionConfig {
+    VisionConfig {
         exe: "/bin/strata-vision".into(),
         mmproj: "/m/p.gguf".into(),
         model: "/m/t.gguf".into(),
@@ -70,7 +70,10 @@ fn arguments_and_environment_follow_the_python_server() {
         threads: Some(6),
         max_tokens: Some(1024),
         cuda_device: Some(2),
-    };
+    }
+}
+
+fn assert_gpu_arguments_and_environment(config: &VisionConfig) {
     assert_eq!(
         config.args(),
         [
@@ -92,6 +95,12 @@ fn arguments_and_environment_follow_the_python_server() {
             ("CUDA_VISIBLE_DEVICES", "2".to_owned())
         ]
     );
+}
+
+#[test]
+fn arguments_and_environment_follow_the_python_server() {
+    let mut config = gpu_config();
+    assert_gpu_arguments_and_environment(&config);
     config.gpu = false;
     config.threads = Some(0);
     config.max_tokens = None;
@@ -175,11 +184,8 @@ async fn http_images_are_fetched_with_the_strata_agent() {
     assert!(server.await.unwrap().iter().all(|a| a.ends_with("strata")));
 }
 
-#[tokio::test]
-async fn encoding_caches_by_content_and_combines_in_prompt_order() {
-    let dir = scratch("encode");
-    let vision = Vision::start(fake(&dir, "ok")).await.unwrap();
-    assert!(vision.alive().await);
+/// Encode two pictures and one repeat: the repeat is answered from the cache, so the encoder ran twice.
+async fn encode_with_cache(vision: &Vision, dir: &Path) -> (Encoded, Encoded) {
     let a = vision.encode(&data_url(&png(1))).await.unwrap();
     let b = vision.encode(&data_url(&png(2))).await.unwrap();
     let again = vision.encode(&data_url(&png(1))).await.unwrap();
@@ -188,6 +194,11 @@ async fn encoding_caches_by_content_and_combines_in_prompt_order() {
     assert_ne!(a.path, b.path);
     let log = std::fs::read_to_string(dir.join("enc.log")).unwrap();
     assert_eq!(log.lines().count(), 2);
+    (a, b)
+}
+
+/// Combining a, b, a concatenates their embedding files in that order; the file goes with its `Keep`.
+async fn assert_combined_in_prompt_order(vision: &Vision, a: &Encoded, b: &Encoded) {
     // The fake writes one SVE1 record whose first float carries the image's first byte count.
     let (combined, keep) = vision
         .combine(&[a.clone(), b.clone(), a.clone()])
@@ -207,6 +218,15 @@ async fn encoding_caches_by_content_and_combines_in_prompt_order() {
         !combined.exists(),
         "the per-request file goes with the request"
     );
+}
+
+#[tokio::test]
+async fn encoding_caches_by_content_and_combines_in_prompt_order() {
+    let dir = scratch("encode");
+    let vision = Vision::start(fake(&dir, "ok")).await.unwrap();
+    assert!(vision.alive().await);
+    let (a, b) = encode_with_cache(&vision, &dir).await;
+    assert_combined_in_prompt_order(&vision, &a, &b).await;
     // The temporary image is gone once its reply arrived.
     assert!(std::fs::read_dir(vision.dir()).unwrap().all(|e| {
         let name = e.unwrap().file_name().into_string().unwrap();

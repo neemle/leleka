@@ -112,22 +112,7 @@ fn a_local_file_is_installed_offline_and_a_wrong_one_is_refused() {
     let mut never = |_: &str, _: &Path| -> Result<(), String> {
         panic!("offline: no download may be attempted")
     };
-    let refused = provision(
-        &Request {
-            dest: &dest,
-            expected: &digest,
-            local: Some(&bad),
-            embedded: None,
-            sources: &["https://x.test/p"],
-        },
-        &mut never,
-    )
-    .unwrap_err();
-    assert!(
-        refused.contains("only the pinned upstream table"),
-        "{refused}"
-    );
-    assert!(!dest.exists());
+    check_wrong_local_file_is_refused(&dest, &bad, &digest, &mut never);
     let outcome = provision(
         &Request {
             dest: &dest,
@@ -147,19 +132,51 @@ fn a_local_file_is_installed_offline_and_a_wrong_one_is_refused() {
         }
     ));
     assert_eq!(std::fs::read(&dest).unwrap(), FIXTURE);
+    check_missing_local_file(&dir, &digest, &mut never);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn check_wrong_local_file_is_refused(
+    dest: &Path,
+    bad: &Path,
+    digest: &str,
+    never: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+) {
+    let refused = provision(
+        &Request {
+            dest,
+            expected: digest,
+            local: Some(bad),
+            embedded: None,
+            sources: &["https://x.test/p"],
+        },
+        never,
+    )
+    .unwrap_err();
+    assert!(
+        refused.contains("only the pinned upstream table"),
+        "{refused}"
+    );
+    assert!(!dest.exists());
+}
+
+fn check_missing_local_file(
+    dir: &Path,
+    digest: &str,
+    never: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+) {
     let missing = provision(
         &Request {
             dest: &dir.join("other.bin"),
-            expected: &digest,
+            expected: digest,
             local: Some(&dir.join("nope.bin")),
             embedded: None,
             sources: &[],
         },
-        &mut never,
+        never,
     )
     .unwrap_err();
     assert!(missing.contains("--expert-profile-file"), "{missing}");
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

@@ -50,7 +50,8 @@ pub(super) fn f32_bytes(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-pub(super) fn build_gguf(tensors: &[Tensor]) -> Vec<u8> {
+/// The metadata key/value section and the number of entries in it.
+fn metadata() -> (Vec<u8>, u64) {
     let mut kvs = Vec::new();
     let u32_keys: [(&str, u32); 12] = [
         ("gpt-oss.block_count", BLOCKS as u32),
@@ -75,8 +76,11 @@ pub(super) fn build_gguf(tensors: &[Tensor]) -> Vec<u8> {
     kv_f32(&mut kvs, "gpt-oss.rope.scaling.factor", FACTOR);
     kv_str(&mut kvs, "gpt-oss.rope.scaling.type", "yarn");
     // 1 architecture + 12 integers + 3 floats + 1 scaling type
-    let count = 1 + u32_keys.len() as u64 + 3 + 1;
+    (kvs, 1 + u32_keys.len() as u64 + 3 + 1)
+}
 
+/// The tensor info section and the 32-byte aligned tensor data.
+fn tensor_sections(tensors: &[Tensor]) -> (Vec<u8>, Vec<u8>) {
     let mut infos = Vec::new();
     let mut data = Vec::new();
     for t in tensors {
@@ -92,6 +96,12 @@ pub(super) fn build_gguf(tensors: &[Tensor]) -> Vec<u8> {
         infos.extend((data.len() as u64).to_le_bytes());
         data.extend(&t.bytes);
     }
+    (infos, data)
+}
+
+pub(super) fn build_gguf(tensors: &[Tensor]) -> Vec<u8> {
+    let (kvs, count) = metadata();
+    let (infos, data) = tensor_sections(tensors);
     let mut out = Vec::new();
     out.extend(b"GGUF");
     out.extend(3u32.to_le_bytes());

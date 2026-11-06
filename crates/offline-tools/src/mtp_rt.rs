@@ -10,10 +10,11 @@
 use std::{
     fs::File,
     io::{BufWriter, Read, Seek, SeekFrom, Write},
+    ops::Range,
     path::Path,
 };
 
-use leleka_model_format::gguf;
+use leleka_model_format::gguf::{self, TensorIndex, TensorInfo};
 
 use crate::{Result, half::f32_to_f16_bits};
 
@@ -88,9 +89,18 @@ pub fn q8_0(values: &[f32]) -> Vec<u8> {
 /// One expert: `gu` is `2 * ff` Q2_0 rows of `h / 64 * 18` bytes (gate rows first, then up rows); `dn` is `h` rows of
 /// `ff / 64 * 18` bytes.
 fn blob_of(gu: &[u8], dn: &[u8], g: &Geometry) -> Vec<u8> {
+    let mut out = Vec::with_capacity(g.blob());
+    push_gate_up(&mut out, gu, g, 2..Q2_BLOCK);
+    push_down(&mut out, dn, g, 2..Q2_BLOCK);
+    push_gate_up(&mut out, gu, g, 0..2);
+    push_down(&mut out, dn, g, 0..2);
+    debug_assert_eq!(out.len(), g.blob());
+    out
+}
+
+/// The `part` bytes of every block of the interleaved gate/up rows.
+fn push_gate_up(out: &mut Vec<u8>, gu: &[u8], g: &Geometry, part: Range<usize>) {
     let gu_blocks = g.h / 64;
-    let dn_blocks = g.ff / 64;
-    let gate_up_rows = 2 * g.ff;
     // inter[2r] = gate r, inter[2r + 1] = up r
     let row = |r: usize| -> &[u8] {
         let source = if r.is_multiple_of(2) {
@@ -100,25 +110,19 @@ fn blob_of(gu: &[u8], dn: &[u8], g: &Geometry) -> Vec<u8> {
         };
         &gu[source * gu_blocks * Q2_BLOCK..(source + 1) * gu_blocks * Q2_BLOCK]
     };
-    let mut out = Vec::with_capacity(g.blob());
-    for r in 0..gate_up_rows {
+    for r in 0..2 * g.ff {
         for b in 0..gu_blocks {
-            out.extend_from_slice(&row(r)[b * Q2_BLOCK + 2..(b + 1) * Q2_BLOCK]);
+            out.extend_from_slice(&row(r)[b * Q2_BLOCK + part.start..b * Q2_BLOCK + part.end]);
         }
     }
+}
+
+/// The `part` bytes of every block of the down rows.
+fn push_down(out: &mut Vec<u8>, dn: &[u8], g: &Geometry, part: Range<usize>) {
+    let dn_blocks = g.ff / 64;
     for block in dn.as_chunks::<Q2_BLOCK>().0.iter().take(g.h * dn_blocks) {
-        out.extend_from_slice(&block[2..]);
+        out.extend_from_slice(&block[part.clone()]);
     }
-    for r in 0..gate_up_rows {
-        for b in 0..gu_blocks {
-            out.extend_from_slice(&row(r)[b * Q2_BLOCK..b * Q2_BLOCK + 2]);
-        }
-    }
-    for block in dn.as_chunks::<Q2_BLOCK>().0.iter().take(g.h * dn_blocks) {
-        out.extend_from_slice(&block[..2]);
-    }
-    debug_assert_eq!(out.len(), g.blob());
-    out
 }
 
 fn read_at(file: &mut File, at: u64, length: usize) -> Result<Vec<u8>> {
@@ -128,10 +132,12 @@ fn read_at(file: &mut File, at: u64, length: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub fn run(gguf_path: &Path, out: &Path, g: &Geometry) -> Result<String> {
-    std::fs::create_dir_all(out)?;
-    let index = gguf::tensor_index(gguf_path)?;
-    let mut file = File::open(gguf_path)?;
+/// The gate/up and down expert tensors, checked against the geometry.
+fn expert_tensors<'a>(
+    index: &'a TensorIndex,
+    gguf_path: &Path,
+    g: &Geometry,
+) -> Result<(&'a TensorInfo, &'a TensorInfo)> {
     let find = |name: &str| {
         index
             .tensors
@@ -152,21 +158,23 @@ pub fn run(gguf_path: &Path, out: &Path, g: &Geometry) -> Result<String> {
         )
         .into());
     }
+    Ok((gu, dn))
+}
+
+fn write_experts(
+    file: &mut File,
+    start: u64,
+    tensors: (&TensorInfo, &TensorInfo),
+    out: &Path,
+    g: &Geometry,
+) -> Result<()> {
+    let (gu, dn) = tensors;
     let gu_bytes = 2 * g.ff * (g.h / 64) * Q2_BLOCK;
     let dn_bytes = g.h * (g.ff / 64) * Q2_BLOCK;
-    let start = index.summary.data_start;
     let mut experts = BufWriter::with_capacity(8 << 20, File::create(out.join("experts.bin"))?);
     for e in 0..g.n_expert {
-        let gu_e = read_at(
-            &mut file,
-            start + gu.offset + (e * gu_bytes) as u64,
-            gu_bytes,
-        )?;
-        let dn_e = read_at(
-            &mut file,
-            start + dn.offset + (e * dn_bytes) as u64,
-            dn_bytes,
-        )?;
+        let gu_e = read_at(file, start + gu.offset + (e * gu_bytes) as u64, gu_bytes)?;
+        let dn_e = read_at(file, start + dn.offset + (e * dn_bytes) as u64, dn_bytes)?;
         experts.write_all(&blob_of(&gu_e, &dn_e, g))?;
     }
     experts.flush()?;
@@ -174,7 +182,81 @@ pub fn run(gguf_path: &Path, out: &Path, g: &Geometry) -> Result<String> {
         .into_inner()
         .map_err(|e| e.into_error())?
         .sync_all()?;
+    Ok(())
+}
 
+/// One dense tensor as written to `dense.bin`: bytes, kind name, rows, columns.
+type DenseEntry = (Vec<u8>, &'static str, usize, usize);
+
+fn dense_entry(tensor: &TensorInfo, short: &str, data: Vec<u8>) -> Result<DenseEntry> {
+    match tensor.kind {
+        0 => Ok(norm_entry(&data)),
+        30 => bf16_entry(tensor, short, data),
+        other => Err(format!("{}: type {other} is neither F32 nor BF16", tensor.name).into()),
+    }
+}
+
+fn norm_entry(data: &[u8]) -> DenseEntry {
+    // F32 norm weights: raw GemmaRMSNorm w -> 1 + w
+    let values: Vec<f32> = data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b) + 1.0)
+        .collect();
+    let n = values.len();
+    (values.iter().flat_map(|v| v.to_le_bytes()).collect(), "f32", 1, n)
+}
+
+fn bf16_entry(tensor: &TensorInfo, short: &str, data: Vec<u8>) -> Result<DenseEntry> {
+    // numpy shape is the GGUF dims reversed; the tool reshapes to (shape[0], -1)
+    let rows = *tensor
+        .dimensions
+        .last()
+        .ok_or("tensor without dimensions")? as usize;
+    let cols = data.len() / 2 / rows;
+    if !Q8.contains(&short) {
+        return Ok((data, "bf16", rows, cols));
+    }
+    let f32s: Vec<f32> = data
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f32::from_bits(u32::from(u16::from_le_bytes(*b)) << 16))
+        .collect();
+    if !f32s.len().is_multiple_of(32) {
+        return Err(format!("{short}: not a whole number of Q8_0 blocks").into());
+    }
+    Ok((q8_0(&f32s), "q8_0", rows, cols))
+}
+
+/// Appends `raw` to `dense.bin` on a 256-byte boundary; returns the offset it starts at and the new end.
+fn append_aligned(dense: &mut impl Write, offset: usize, raw: &[u8]) -> Result<(usize, usize)> {
+    let pad = (256 - offset % 256) % 256;
+    dense.write_all(&vec![0u8; pad])?;
+    dense.write_all(raw)?;
+    Ok((offset + pad, offset + pad + raw.len()))
+}
+
+/// Appends one dense tensor to `dense.bin`; returns its `dense.txt` line.
+fn write_dense_tensor(
+    file: &mut File,
+    dense: &mut impl Write,
+    tensor: &TensorInfo,
+    start: u64,
+    offset: &mut usize,
+) -> Result<String> {
+    let short = tensor.name.strip_prefix("mtp.").unwrap_or(&tensor.name);
+    let short = short.strip_prefix("layers.0.").unwrap_or(short);
+    let data = read_at(file, start + tensor.offset, tensor.bytes as usize)?;
+    let (raw, kind, rows, cols) = dense_entry(tensor, short, data)?;
+    let (at, end) = append_aligned(dense, *offset, &raw)?;
+    *offset = end;
+    Ok(format!("{short} {kind} {rows} {cols} {at} {}", raw.len()))
+}
+
+/// Writes `dense.bin` and `dense.txt`; returns the `dense.txt` lines and the size of `dense.bin`.
+fn write_dense(file: &mut File, index: &TensorIndex, out: &Path) -> Result<(Vec<String>, usize)> {
     let mut lines = Vec::new();
     let mut offset = 0usize;
     let mut dense = BufWriter::new(File::create(out.join("dense.bin"))?);
@@ -182,67 +264,22 @@ pub fn run(gguf_path: &Path, out: &Path, g: &Geometry) -> Result<String> {
         if tensor.name.contains("experts.") {
             continue;
         }
-        let short = tensor.name.strip_prefix("mtp.").unwrap_or(&tensor.name);
-        let short = short.strip_prefix("layers.0.").unwrap_or(short);
-        let data = read_at(&mut file, start + tensor.offset, tensor.bytes as usize)?;
-        let (raw, kind, rows, cols): (Vec<u8>, &str, usize, usize) = match tensor.kind {
-            0 => {
-                // F32 norm weights: raw GemmaRMSNorm w -> 1 + w
-                let values: Vec<f32> = data
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|b| f32::from_le_bytes(*b) + 1.0)
-                    .collect();
-                let n = values.len();
-                (
-                    values.iter().flat_map(|v| v.to_le_bytes()).collect(),
-                    "f32",
-                    1,
-                    n,
-                )
-            }
-            30 => {
-                // numpy shape is the GGUF dims reversed; the tool reshapes to (shape[0], -1)
-                let rows = *tensor
-                    .dimensions
-                    .last()
-                    .ok_or("tensor without dimensions")? as usize;
-                let cols = data.len() / 2 / rows;
-                if Q8.contains(&short) {
-                    let f32s: Vec<f32> = data
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|b| f32::from_bits(u32::from(u16::from_le_bytes(*b)) << 16))
-                        .collect();
-                    if !f32s.len().is_multiple_of(32) {
-                        return Err(format!("{short}: not a whole number of Q8_0 blocks").into());
-                    }
-                    (q8_0(&f32s), "q8_0", rows, cols)
-                } else {
-                    (data, "bf16", rows, cols)
-                }
-            }
-            other => {
-                return Err(
-                    format!("{}: type {other} is neither F32 nor BF16", tensor.name).into(),
-                );
-            }
-        };
-        let pad = (256 - offset % 256) % 256;
-        dense.write_all(&vec![0u8; pad])?;
-        offset += pad;
-        dense.write_all(&raw)?;
-        lines.push(format!(
-            "{short} {kind} {rows} {cols} {offset} {}",
-            raw.len()
-        ));
-        offset += raw.len();
+        let start = index.summary.data_start;
+        lines.push(write_dense_tensor(file, &mut dense, tensor, start, &mut offset)?);
     }
     dense.flush()?;
     dense.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     std::fs::write(out.join("dense.txt"), lines.join("\n") + "\n")?;
+    Ok((lines, offset))
+}
+
+pub fn run(gguf_path: &Path, out: &Path, g: &Geometry) -> Result<String> {
+    std::fs::create_dir_all(out)?;
+    let index = gguf::tensor_index(gguf_path)?;
+    let mut file = File::open(gguf_path)?;
+    let tensors = expert_tensors(&index, gguf_path, g)?;
+    write_experts(&mut file, index.summary.data_start, tensors, out, g)?;
+    let (lines, offset) = write_dense(&mut file, &index, out)?;
     let mut report = format!(
         "experts.bin {} B, dense.bin {offset} B, {} tensors -> {}\n",
         g.n_expert * g.blob(),

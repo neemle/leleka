@@ -43,25 +43,29 @@ thing"
             Some(Event::Error("bad thing".into()))
         );
         for finish in [Finish::Stop, Finish::Length, Finish::Cancel] {
-            let line = lines::done_line(12, 300, 45.12, 88.26, finish, 200);
-            let Some(Event::Done(done)) = parse_line(&line).unwrap() else {
-                panic!("{line}")
-            };
-            assert_eq!(
-                (done.generated, done.prompt_tokens, done.finish, done.reused),
-                (12, 300, finish, Some(200))
-            );
-            assert_eq!((done.prompt_ms, done.decode_ms), (45.1, 88.3));
-            assert_eq!(
-                (
-                    done.drafts_accepted,
-                    done.drafts_offered,
-                    done.expert_hits,
-                    done.expert_lookups
-                ),
-                (Some(0), Some(0), Some(0), Some(0))
-            );
+            assert_done_line_round_trips(finish);
         }
+    }
+
+    fn assert_done_line_round_trips(finish: Finish) {
+        let line = lines::done_line(12, 300, 45.12, 88.26, finish, 200);
+        let Some(Event::Done(done)) = parse_line(&line).unwrap() else {
+            panic!("{line}")
+        };
+        assert_eq!(
+            (done.generated, done.prompt_tokens, done.finish, done.reused),
+            (12, 300, finish, Some(200))
+        );
+        assert_eq!((done.prompt_ms, done.decode_ms), (45.1, 88.3));
+        assert_eq!(
+            (
+                done.drafts_accepted,
+                done.drafts_offered,
+                done.expert_hits,
+                done.expert_lookups
+            ),
+            (Some(0), Some(0), Some(0), Some(0))
+        );
     }
 
     /// The `READY` handshake is not an event: the process supervisor reads it once, `parse_line` never does.

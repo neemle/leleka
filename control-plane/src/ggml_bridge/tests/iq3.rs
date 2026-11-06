@@ -66,15 +66,61 @@ fn assert_exact_iq3_bits(block: &[u8; iq3_s::BLOCK_BYTES], case: u32) {
     }
 }
 
+/// Which values each packed field of an IQ3_S block has taken over the sweep.
+struct Iq3Coverage {
+    low_fields: [[bool; 256]; 64],
+    high_fields: [[bool; 256]; 8],
+    sign_fields: [[bool; 256]; 32],
+    scale_nibbles: [[bool; 16]; 8],
+    grid_indexes: [bool; 512],
+}
+
+impl Iq3Coverage {
+    fn new() -> Self {
+        Self {
+            low_fields: [[false; 256]; 64],
+            high_fields: [[false; 256]; 8],
+            sign_fields: [[false; 256]; 32],
+            scale_nibbles: [[false; 16]; 8],
+            grid_indexes: [false; 512],
+        }
+    }
+
+    fn record(&mut self, block: &[u8; iq3_s::BLOCK_BYTES]) {
+        for (field, value) in block[2..66].iter().enumerate() {
+            self.low_fields[field][usize::from(*value)] = true;
+        }
+        for (field, value) in block[66..74].iter().enumerate() {
+            self.high_fields[field][usize::from(*value)] = true;
+        }
+        for (field, value) in block[74..106].iter().enumerate() {
+            self.sign_fields[field][usize::from(*value)] = true;
+        }
+        for subblock in 0..8 {
+            let nibble = (block[106 + subblock / 2] >> (4 * (subblock % 2))) & 15;
+            self.scale_nibbles[subblock][usize::from(nibble)] = true;
+            for part in 0..8 {
+                let grid = usize::from(block[2 + 8 * subblock + part])
+                    | (usize::from((block[66 + subblock] >> part) & 1) << 8);
+                self.grid_indexes[grid] = true;
+            }
+        }
+    }
+
+    fn assert_complete(&self) {
+        assert!(self.low_fields.iter().flatten().all(|seen| *seen));
+        assert!(self.high_fields.iter().flatten().all(|seen| *seen));
+        assert!(self.sign_fields.iter().flatten().all(|seen| *seen));
+        assert!(self.scale_nibbles.iter().flatten().all(|seen| *seen));
+        assert!(self.grid_indexes.iter().all(|seen| *seen));
+    }
+}
+
 #[test]
 fn pinned_ggml_iq3_matches_rust_bits_for_every_finite_fp16_scale() {
     // Exhaust all 63,488 finite binary16 encodings, including both signed
     // zeros, every subnormal/normal and both signs of the maximum finite.
-    let mut low_fields = [[false; 256]; 64];
-    let mut high_fields = [[false; 256]; 8];
-    let mut sign_fields = [[false; 256]; 32];
-    let mut scale_nibbles = [[false; 16]; 8];
-    let mut grid_indexes = [false; 512];
+    let mut coverage = Iq3Coverage::new();
     let mut compared = 0;
     for scale_bits in 0..=u16::MAX {
         if scale_bits & 0x7c00 == 0x7c00 {
@@ -82,32 +128,11 @@ fn pinned_ggml_iq3_matches_rust_bits_for_every_finite_fp16_scale() {
         }
         let block = synthetic_iq3_block(scale_bits, u32::from(scale_bits));
         assert_exact_iq3_bits(&block, u32::from(scale_bits));
-        for (field, value) in block[2..66].iter().enumerate() {
-            low_fields[field][usize::from(*value)] = true;
-        }
-        for (field, value) in block[66..74].iter().enumerate() {
-            high_fields[field][usize::from(*value)] = true;
-        }
-        for (field, value) in block[74..106].iter().enumerate() {
-            sign_fields[field][usize::from(*value)] = true;
-        }
-        for subblock in 0..8 {
-            let nibble = (block[106 + subblock / 2] >> (4 * (subblock % 2))) & 15;
-            scale_nibbles[subblock][usize::from(nibble)] = true;
-            for part in 0..8 {
-                let grid = usize::from(block[2 + 8 * subblock + part])
-                    | (usize::from((block[66 + subblock] >> part) & 1) << 8);
-                grid_indexes[grid] = true;
-            }
-        }
+        coverage.record(&block);
         compared += 1;
     }
     assert_eq!(compared, 63_488);
-    assert!(low_fields.iter().flatten().all(|seen| *seen));
-    assert!(high_fields.iter().flatten().all(|seen| *seen));
-    assert!(sign_fields.iter().flatten().all(|seen| *seen));
-    assert!(scale_nibbles.iter().flatten().all(|seen| *seen));
-    assert!(grid_indexes.iter().all(|seen| *seen));
+    coverage.assert_complete();
 }
 
 #[test]

@@ -66,29 +66,23 @@ mod imp {
         if ok == 0 {
             return Vec::new();
         }
+        parse_cores(&buffer[..length as usize])
+    }
+
+    /// The cores in the records `GetLogicalProcessorInformationEx` returned (processor group 0 only).
+    fn parse_cores(buffer: &[u8]) -> Vec<Core> {
+        let length = buffer.len();
         let mut cores = Vec::new();
         let mut offset = 0usize;
-        while offset + 32 <= length as usize {
+        while offset + 32 <= length {
             let size =
                 u32::from_le_bytes(buffer[offset + 4..offset + 8].try_into().unwrap()) as usize;
-            if size < 48 || offset + size > length as usize {
+            if size < 48 || offset + size > length {
                 break;
             }
             let flags = buffer[offset + 8];
             let efficiency_class = buffer[offset + 9];
-            let groups =
-                u16::from_le_bytes(buffer[offset + 30..offset + 32].try_into().unwrap()) as usize;
-            let mut mask = 0usize;
-            for g in 0..groups {
-                let base = offset + 32 + g * 16;
-                if base + 10 > offset + size {
-                    break;
-                }
-                let group = u16::from_le_bytes(buffer[base + 8..base + 10].try_into().unwrap());
-                if group == 0 {
-                    mask |= usize::from_le_bytes(buffer[base..base + 8].try_into().unwrap());
-                }
-            }
+            let mask = group_zero_mask(&buffer[offset..offset + size]);
             if mask != 0 {
                 cores.push(Core {
                     efficiency_class,
@@ -99,6 +93,25 @@ mod imp {
             offset += size;
         }
         cores
+    }
+
+    /// The affinity mask of the record's processor group 0 (the mask is 0 when the core has no logical
+    /// processor in it).
+    fn group_zero_mask(record: &[u8]) -> usize {
+        let size = record.len();
+        let groups = u16::from_le_bytes(record[30..32].try_into().unwrap()) as usize;
+        let mut mask = 0usize;
+        for g in 0..groups {
+            let base = 32 + g * 16;
+            if base + 10 > size {
+                break;
+            }
+            let group = u16::from_le_bytes(record[base + 8..base + 10].try_into().unwrap());
+            if group == 0 {
+                mask |= usize::from_le_bytes(record[base..base + 8].try_into().unwrap());
+            }
+        }
+        mask
     }
 
     pub fn pin_current_thread(mask: usize) -> bool {

@@ -11,34 +11,14 @@ pub(super) fn parse_text(
 ) -> Result<Parsed, String> {
     let mut segments = Vec::new();
     let mut notes = Notes::default();
-    loop {
-        let wrapped = text.find("<tool_call>");
-        let bare = if options.recovery {
-            find_bare(text, &code, tools)
-        } else {
-            Bare::None
-        };
-        let (start, is_bare) = match (wrapped, bare) {
-            (wrapped, Bare::Found(at)) if wrapped.is_none_or(|w| at < w) => (at, true),
-            (Some(at), _) => (at, false),
-            _ => break,
-        };
+    while let Some((start, is_bare)) = next_opener(text, &code, tools, options) {
         let raw = &text[..start];
-        let prefix = raw.trim_end_matches('\n');
-        if !prefix.is_empty() {
-            segments.push(Segment::Text(prefix.to_owned()));
-        }
+        push_text_before_call(&mut segments, raw);
         if options.recovery {
             code.feed(raw);
         }
         let body = &text[start + if is_bare { 0 } else { "<tool_call>".len() }..];
-        let (calls, used) = if is_bare {
-            let (call, used, _) = parse_call(body, tools, options, true, true, &mut notes)?;
-            notes.recovered_forms += 1;
-            (vec![call], used)
-        } else {
-            read_wrapped(body, tools, options, true, &mut notes)?
-        };
+        let (calls, used) = read_call(body, tools, options, is_bare, &mut notes)?;
         segments.extend(calls);
         let rest = &body[used..];
         text = rest.trim_start_matches('\n');
@@ -50,6 +30,45 @@ pub(super) fn parse_text(
         segments.push(Segment::Text(text.to_owned()));
     }
     Ok(Parsed { segments, notes })
+}
+
+/// The text before a call, without the newlines that separate it from the call, is a text segment.
+fn push_text_before_call(segments: &mut Vec<Segment>, raw: &str) {
+    let prefix = raw.trim_end_matches('\n');
+    if !prefix.is_empty() {
+        segments.push(Segment::Text(prefix.to_owned()));
+    }
+}
+
+/// Where the next call opens in `text` and whether it is a bare function (else a `<tool_call>` wrapper).
+fn next_opener(text: &str, code: &CodeState, tools: &[Value], options: Options) -> Option<(usize, bool)> {
+    let wrapped = text.find("<tool_call>");
+    let bare = if options.recovery {
+        find_bare(text, code, tools)
+    } else {
+        Bare::None
+    };
+    match (wrapped, bare) {
+        (wrapped, Bare::Found(at)) if wrapped.is_none_or(|w| at < w) => Some((at, true)),
+        (Some(at), _) => Some((at, false)),
+        _ => None,
+    }
+}
+
+/// The calls of one opener and how much of `body` they used.
+fn read_call(
+    body: &str,
+    tools: &[Value],
+    options: Options,
+    is_bare: bool,
+    notes: &mut Notes,
+) -> Result<(Vec<Segment>, usize), String> {
+    if is_bare {
+        let (call, used, _) = parse_call(body, tools, options, true, true, notes)?;
+        notes.recovered_forms += 1;
+        return Ok((vec![call], used));
+    }
+    read_wrapped(body, tools, options, true, notes)
 }
 
 /// A generation that stopped by itself without ever closing its reasoning (`</think>`) and ended on tool calls: the offset
@@ -159,30 +178,11 @@ pub(super) fn json_call(text: &str, tools: &[Value]) -> Option<(Segment, usize)>
     let end = text.find("</tool_call>")?;
     let mut object = text[text.len() - body.len()..end].trim();
     if let Some(fenced) = object.strip_prefix("```") {
-        let after = fenced.trim_start_matches([' ', '\t']);
-        let after = if after
-            .get(..4)
-            .is_some_and(|tag| tag.eq_ignore_ascii_case("json"))
-        {
-            &after[4..]
-        } else {
-            after
-        };
-        let after = after.trim_start_matches([' ', '\t']);
-        let after = after.strip_prefix('\r').unwrap_or(after);
-        object = after.strip_prefix('\n')?.trim();
-        object = object.strip_suffix("```").unwrap_or(object).trim();
+        object = unfence(fenced)?;
     }
     let value: Value = serde_json::from_str(object).ok()?;
-    let name = value.get("name")?.as_str()?;
-    if !is_declared(name, tools) {
-        return None;
-    }
-    let arguments = match value.get("arguments").or_else(|| value.get("parameters")) {
-        None | Some(Value::Null) => json!({}),
-        Some(Value::String(text)) => serde_json::from_str::<Value>(text).ok()?,
-        Some(other) => other.clone(),
-    };
+    let name = declared_name(&value, tools)?;
+    let arguments = json_call_arguments(&value)?;
     arguments.is_object().then(|| {
         (
             Segment::Call {
@@ -191,6 +191,38 @@ pub(super) fn json_call(text: &str, tools: &[Value]) -> Option<(Segment, usize)>
             },
             end + "</tool_call>".len(),
         )
+    })
+}
+
+/// `name` of a JSON call, when it names a declared tool.
+fn declared_name<'v>(value: &'v Value, tools: &[Value]) -> Option<&'v str> {
+    let name = value.get("name")?.as_str()?;
+    is_declared(name, tools).then_some(name)
+}
+
+/// The JSON inside a Markdown fence whose opening backticks are already stripped (`json` tag optional).
+fn unfence(fenced: &str) -> Option<&str> {
+    let after = fenced.trim_start_matches([' ', '\t']);
+    let after = if after
+        .get(..4)
+        .is_some_and(|tag| tag.eq_ignore_ascii_case("json"))
+    {
+        &after[4..]
+    } else {
+        after
+    };
+    let after = after.trim_start_matches([' ', '\t']);
+    let after = after.strip_prefix('\r').unwrap_or(after);
+    let object = after.strip_prefix('\n')?.trim();
+    Some(object.strip_suffix("```").unwrap_or(object).trim())
+}
+
+/// `arguments` (or `parameters`) of a JSON call: absent means none, a string is JSON text.
+fn json_call_arguments(value: &Value) -> Option<Value> {
+    Some(match value.get("arguments").or_else(|| value.get("parameters")) {
+        None | Some(Value::Null) => json!({}),
+        Some(Value::String(text)) => serde_json::from_str::<Value>(text).ok()?,
+        Some(other) => other.clone(),
     })
 }
 
@@ -226,7 +258,16 @@ pub(super) fn drifted_opener<'t>(rest: &'t str, tools: &[Value]) -> Option<(&'t 
     }
     let inner = rest.strip_prefix('<')?;
     let end = inner.find('>')?;
-    let mut head = inner[..end].trim_start();
+    let name = envelope_name(inner[..end].trim_start());
+    let valid = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+    (valid && is_declared(name, tools)).then_some((name, 1 + end + 1))
+}
+
+/// The name in an opener that has a token off: `function=NAME`, `function:NAME`, `=NAME` or `NAME`.
+fn envelope_name(mut head: &str) -> &str {
     if let Some(after) = head.strip_prefix("function")
         && let Some(after) = after.trim_start().strip_prefix(['=', ':'])
     {
@@ -234,10 +275,5 @@ pub(super) fn drifted_opener<'t>(rest: &'t str, tools: &[Value]) -> Option<(&'t 
     } else if let Some(after) = head.strip_prefix('=') {
         head = after.trim_start();
     }
-    let name = head.trim_end();
-    let valid = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
-    (valid && is_declared(name, tools)).then_some((name, 1 + end + 1))
+    head.trim_end()
 }
