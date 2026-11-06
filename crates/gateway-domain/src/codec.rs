@@ -35,6 +35,15 @@ pub trait TextCodec: Send + Sync {
     fn decoder(&self) -> Box<dyn TokenDecoder>;
     /// The decoder of one generation that turns the generated ids into output events (see `crate::output`).
     fn output_decoder<'a>(&self, plan: ReadPlan<'a>) -> OutputDecoder<'a>;
+    /// The model reasons whatever the request's effort says (gpt-oss always opens with its analysis channel).
+    fn always_reasons(&self) -> bool {
+        false
+    }
+    /// What the model's worker cannot sample, in the words of the error a client gets for asking for it; `None`: the
+    /// model takes every sampler of the request.
+    fn sampling_limit(&self) -> Option<&'static str> {
+        None
+    }
     /// Tokens that end the visible output of a generation (they are not part of the text).
     fn terminal_ids(&self) -> Vec<u32>;
     /// Token ids of a rendered prompt, the one tokenization used for generation and for counting. The template's own

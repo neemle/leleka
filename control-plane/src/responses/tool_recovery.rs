@@ -23,7 +23,7 @@ pub(super) fn tool_call_recovery() -> bool {
 /// What the reading at the end of a generation needs for this request and model family.
 pub(super) fn at_end_plan<C: TextCodec + ?Sized>(request: &CreateRequest, codec: &C) -> AtEndPlan {
     AtEndPlan {
-        reasoning: reasoning_enabled(request, codec.family()),
+        reasoning: reasoning_enabled(request, codec),
         tools: (!request.tools.is_empty()).then(|| flat_tools(request)),
         recovery: tool_call_recovery(),
         keep_raw: debug_failed_output(),

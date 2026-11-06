@@ -25,7 +25,7 @@ pub(in crate::responses) fn stream_live_text(
     source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
 ) -> Response {
-    if is_structured(&request) || reasoning_enabled(&request, tokenizer.family()) {
+    if is_structured(&request) || reasoning_enabled(&request, tokenizer.as_ref()) {
         return stream_live_buffered(request, tokenizer, source, env);
     }
     if !request.tools.is_empty() {

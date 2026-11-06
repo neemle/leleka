@@ -50,7 +50,7 @@ pub(super) fn reasoning_plan(
 ) -> Option<crate::wire::ReasoningPlan> {
     // The wrap-up and the byte accounting are the Qwen path's; the Harmony family has no reasoning budget.
     let tokenizer = codec.qwen()?;
-    if !reasoning_enabled(request, codec.family()) {
+    if !reasoning_enabled(request, codec.as_ref()) {
         return None;
     }
     let budget = leleka_serving_policy::reasoning::parse_budget(

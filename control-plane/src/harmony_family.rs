@@ -83,6 +83,15 @@ impl TextCodec for GptOssCodec {
         Ok(ids)
     }
 
+    fn always_reasons(&self) -> bool {
+        true
+    }
+
+    /// The worker's `GEN` line takes temperature, top_p and seed only.
+    fn sampling_limit(&self) -> Option<&'static str> {
+        Some("the gpt-oss family supports temperature, top_p and seed only")
+    }
+
     fn decoder(&self) -> Box<dyn TokenDecoder> {
         Box::new(HarmonyDecoder::new(self.bpe.clone()))
     }
