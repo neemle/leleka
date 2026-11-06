@@ -82,7 +82,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 6 {
         eprintln!(
-            "usage: dump_logprobs_split <model.gguf> <openvino root> <service exe> <device> <ids.txt> <out.jsonl> [top_n] [npu share]"
+            "usage: dump_logprobs_split <model.gguf> <openvino root> <service exe> <device> <ids.txt> <out.jsonl> \
+             [top_n] [npu share]"
         );
         std::process::exit(2);
     }

@@ -109,17 +109,24 @@ fn measure_size(
             &mut m.profiles[arm][n],
             round > 0,
         );
-        // both arms must give the same logits bit for bit
-        match &first_arm {
-            None => first_arm = Some(bits),
-            Some(first) => {
-                assert!(*first == bits, "the arms differ: round {round}, {n} tokens");
-                m.identical += 1;
-            }
-        }
+        m.identical += usize::from(same_logits(&mut first_arm, bits, (round, n)));
         if round > 0 {
             // round 0 is a warm-up
             m.times[arm][n].push(elapsed.as_secs_f64() * 1000.0);
+        }
+    }
+}
+
+/// Keep the first arm's logits; the second arm's must be the same bit for bit (true when compared).
+fn same_logits(first_arm: &mut Option<Vec<Vec<u32>>>, bits: Vec<Vec<u32>>, (round, n): (usize, usize)) -> bool {
+    match first_arm {
+        None => {
+            *first_arm = Some(bits);
+            false
+        }
+        Some(first) => {
+            assert!(*first == bits, "the arms differ: round {round}, {n} tokens");
+            true
         }
     }
 }

@@ -173,6 +173,17 @@ fn cpu_prefill(model: &Model, prompt: &[u32], capacity: usize) -> (State, u32) {
     (cpu, cpu_reuse.next)
 }
 
+/// Open the GPU and say which one it is and how much memory the prompt needs.
+fn open_gpu(model: &Model, tokens: usize, batch: usize) -> GpuPrefill {
+    let accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
+    println!(
+        "gpu: {}, batch {batch}, estimated memory for this prompt {} MiB",
+        accel.adapter_name(),
+        accel.estimate_bytes(model, tokens) >> 20
+    );
+    accel
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
@@ -194,12 +205,7 @@ fn main() {
     let (mut cpu, cpu_next) = cpu_prefill(&model, &prompt, capacity);
 
     // GPU
-    let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
-    println!(
-        "gpu: {}, batch {batch}, estimated memory for this prompt {} MiB",
-        accel.adapter_name(),
-        accel.estimate_bytes(&model, prompt.len()) >> 20
-    );
+    let mut accel = open_gpu(&model, prompt.len(), batch);
     let (mut gpu_state, gpu_next, gpu_s) = gpu_prefill(&model, &mut accel, &prompt, capacity);
     report_gpu_prefill(&accel, prompt.len(), gpu_next, gpu_s);
     let nexts = (cpu_next, gpu_next);
