@@ -1,0 +1,107 @@
+//! The command recorder with its dispatch helper and the dense matrix products.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// Kernel launches recorded for one submission. Nothing runs until [`Recorder::submit`].
+pub struct Recorder<'g> {
+    pub(super) gpu: &'g Gpu,
+    pub(super) encoder: wgpu::CommandEncoder,
+}
+
+impl Recorder<'_> {
+    pub(super) fn dispatch(
+        &mut self,
+        pipeline: &wgpu::ComputePipeline,
+        entries: &[wgpu::BindGroupEntry<'_>],
+        groups: (u32, u32, u32),
+    ) {
+        let bind = self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries,
+        });
+        let mut pass = self.encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups(groups.0, groups.1, groups.2);
+    }
+
+    pub(super) fn uniform<T: bytemuck::Pod>(&self, value: &T) -> wgpu::Buffer {
+        self.gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("params"),
+            contents: bytemuck::bytes_of(value),
+            usage: wgpu::BufferUsages::UNIFORM,
+        })
+    }
+
+    /// `out[m][n] = a x w^T`, plus `bias[n]` when given, plus the previous contents of `out` when
+    /// `accumulate` is set (the residual add of a projection).
+    pub fn matmul(
+        &mut self,
+        w: &GpuMatrix,
+        a: &GpuActivations,
+        out: &Buf,
+        bias: Option<&Buf>,
+        accumulate: bool,
+    ) -> Result<(), GpuError> {
+        self.matmul_rows(w, a, a.m, out, bias, accumulate)
+    }
+
+    /// As [`Recorder::matmul`] for the first `m` rows of `a` (scratch activations are sized for the largest
+    /// batch).
+    pub fn matmul_rows(
+        &mut self,
+        w: &GpuMatrix,
+        a: &GpuActivations,
+        m: usize,
+        out: &Buf,
+        bias: Option<&Buf>,
+        accumulate: bool,
+    ) -> Result<(), GpuError> {
+        if w.blocks != a.blocks || m > a.m {
+            return Err(GpuError::Shape(format!(
+                "weights have {} blocks per row, activations {}; {m} of {} rows",
+                w.blocks, a.blocks, a.m
+            )));
+        }
+        let n = w.rows;
+        if m == 0 || out.len < m * n || bias.is_some_and(|b| b.len < n) {
+            return Err(GpuError::Shape(format!(
+                "output of {} floats or bias too small for {m} x {n}",
+                out.len
+            )));
+        }
+        let dims = Dims {
+            m: m as u32,
+            n: n as u32,
+            nb: w.blocks as u32,
+            flags: u32::from(bias.is_some()) | (u32::from(accumulate) << 1),
+        };
+        let dims_buf = self.uniform(&dims);
+        let pipeline = match w.kind {
+            WeightKind::Q8_0 => &self.gpu.gemm_q8,
+            WeightKind::Mxfp4 => &self.gpu.gemm_mxfp4,
+        };
+        let bias_buffer = bias.map_or(&self.gpu.no_bias, |b| &b.buffer);
+        let groups = (
+            n.div_ceil(8 * self.gpu.tile.1 as usize) as u32,
+            m.div_ceil(8 * self.gpu.tile.0 as usize) as u32,
+            1,
+        );
+        self.dispatch(
+            pipeline,
+            &[
+                entry(0, &dims_buf),
+                entry(1, &w.quants),
+                entry(2, &w.scales),
+                entry(3, &a.quants),
+                entry(4, &a.scales),
+                entry(5, &out.buffer),
+                entry(6, bias_buffer),
+            ],
+            groups,
+        );
+        Ok(())
+    }
+}
