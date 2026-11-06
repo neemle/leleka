@@ -101,6 +101,25 @@ mod tests {
         assert_eq!(actual[240], 1751.5);
     }
 
+    fn assert_bad_shapes_rejected(source: &[u8], output: &mut [f32; 2 * BLOCK_ELEMENTS]) {
+        for length in [0, 1, BLOCK_BYTES - 1, BLOCK_BYTES + 1, source.len() - 1] {
+            output.fill(123.0);
+            assert!(decode_into(&source[..length], output).is_err());
+            assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
+        }
+        for length in [
+            0,
+            BLOCK_ELEMENTS - 1,
+            BLOCK_ELEMENTS + 1,
+            2 * BLOCK_ELEMENTS,
+        ] {
+            output.fill(123.0);
+            assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..length]).is_err());
+            assert_eq!(*output, [123.0; 2 * BLOCK_ELEMENTS]);
+        }
+        decode_into(&[], &mut []).unwrap();
+    }
+
     #[test]
     fn bulk_handles_unaligned_blocks_and_rejects_shapes_before_writes() {
         let blocks = [known_block(0x3800), known_block(0xbc00)];
@@ -121,24 +140,8 @@ mod tests {
                 );
             }
         }
-        for source_len in [0, 1, BLOCK_BYTES - 1, BLOCK_BYTES + 1, source.len() - 1] {
-            output.fill(123.0);
-            assert!(decode_into(&source[..source_len], &mut output).is_err());
-            assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);
-        }
-        for output_len in [
-            0,
-            BLOCK_ELEMENTS - 1,
-            BLOCK_ELEMENTS + 1,
-            BLOCK_ELEMENTS * 2,
-        ] {
-            output.fill(123.0);
-            assert!(decode_into(&source[..BLOCK_BYTES], &mut output[..output_len]).is_err());
-            assert_eq!(output, [123.0; BLOCK_ELEMENTS * 2]);
-        }
-        decode_into(&[], &mut []).unwrap();
+        assert_bad_shapes_rejected(source, &mut output);
     }
-
     #[test]
     fn signed_zero_keeps_both_multiplication_signs() {
         for scale_bits in [0x0000u16, 0x8000] {

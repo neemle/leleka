@@ -282,18 +282,15 @@ impl SamplingParams {
         } else {
             0.0
         };
-        let rp = request.repetition_penalty.filter(|v| *v != 1.0);
-        let pf = request.frequency_penalty.filter(|v| *v != 0.0);
-        let pp = request.presence_penalty.filter(|v| *v != 0.0);
         let penalty_last_n = Self::resolve_last_n(request);
         Ok(Self {
             temperature,
             top_p,
             top_k,
             min_p,
-            penalty_repeat: rp.map_or(1.0, wire_f32),
-            penalty_freq: pf.map_or(0.0, wire_f32),
-            penalty_present: pp.map_or(0.0, wire_f32),
+            penalty_repeat: request.repetition_penalty.filter(|v| *v != 1.0).map_or(1.0, wire_f32),
+            penalty_freq: request.frequency_penalty.filter(|v| *v != 0.0).map_or(0.0, wire_f32),
+            penalty_present: request.presence_penalty.filter(|v| *v != 0.0).map_or(0.0, wire_f32),
             penalty_last_n,
             seed: request.seed.and_then(NonZeroU64::new),
         })

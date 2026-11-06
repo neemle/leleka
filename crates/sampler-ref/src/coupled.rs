@@ -128,20 +128,24 @@ pub fn coupled_penalize(
     let nv = logits.len();
     let mut seen = vec![false; nv];
     for &v in hrow {
-        if v < 0 || v as usize >= id_vocab {
+        let Some(s) = subset_slot(v, id_to_sub, id_vocab, nv) else {
             continue;
-        }
-        let s = id_to_sub.map_or(v, |m| m[v as usize]);
-        if s < 0 || s as usize >= nv {
-            continue;
-        }
-        let s = s as usize;
+        };
         if std::mem::replace(&mut seen[s], true) {
             continue;
         }
         let count = hrow.iter().filter(|&&x| x == v).count() as i32;
         logits[s] = apply_penalties(logits[s], count, p);
     }
+}
+
+/// Subset index of history token `v`, or `None` when it is outside the vocabulary or the subset.
+fn subset_slot(v: i32, id_to_sub: Option<&[i32]>, id_vocab: usize, nv: usize) -> Option<usize> {
+    if v < 0 || v as usize >= id_vocab {
+        return None;
+    }
+    let s = id_to_sub.map_or(v, |m| m[v as usize]);
+    (s >= 0 && (s as usize) < nv).then_some(s as usize)
 }
 
 /// `coupled_draft_sample`: draft `j` of the chain from one row of `nv` logits.
