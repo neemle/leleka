@@ -11,26 +11,46 @@ pub fn build_tables(
     options: Options,
 ) -> Result<Tables, String> {
     let layers = n_layers as i64;
-    let mut data = vec![0.0f32; n_layers * n_embd];
-    let mut have = vec![false; n_layers];
-    let mut warnings = Vec::new();
+    let mut sums = Sums {
+        data: vec![0.0f32; n_layers * n_embd],
+        have: vec![false; n_layers],
+        warnings: Vec::new(),
+        n_embd,
+    };
     for (label, file, scale) in files {
-        accumulate_file(
-            label,
-            file,
-            *scale,
-            &mut data,
-            &mut have,
-            &mut warnings,
-            n_embd,
-        )?;
+        sums.add_file(label, file, *scale)?;
     }
+    let (first, last) = layer_bounds(&options, layers);
+    let single = single_layer(&options, layers, &sums.have)?;
+    let out = sums.steer_layers(first..=last, single, options.mode);
+    if out.steered == 0 {
+        return Err(format!("the control vector has no direction in layers {first}..{last}"));
+    }
+    Ok(Tables {
+        dir: out.dir,
+        s: out.s,
+        mode: options.mode,
+        first,
+        last,
+        steered: out.steered,
+        summary: tables_summary(options.mode, first, last, single),
+        warnings: sums.warnings,
+    })
+}
+
+/// The first and last layer to steer.
+fn layer_bounds(options: &Options, layers: i64) -> (i32, i32) {
     let first = if options.first <= 0 { 1 } else { options.first };
     let last = if options.last <= 0 || i64::from(options.last) >= layers {
         (layers - 1) as i32
     } else {
         options.last
     };
+    (first, last)
+}
+
+/// The `single:L` layer (`-1` = per layer); it must have a direction.
+fn single_layer(options: &Options, layers: i64, have: &[bool]) -> Result<i32, String> {
     let single = if options.mode == Mode::Project {
         options.single
     } else {
@@ -41,77 +61,77 @@ pub fn build_tables(
             "--cvec-dir single:{single}: the vector has no direction for that layer"
         ));
     }
-    let mut out = Steering::new(n_layers, n_embd);
-    for layer in first..=last {
-        let source = if single >= 0 { single } else { layer } as usize;
-        if source >= n_layers || !have[source] || layer as usize >= n_layers {
-            continue;
-        }
-        let d = &data[source * n_embd..(source + 1) * n_embd];
-        out.steer(layer as usize, d, options.mode);
-    }
-    if out.steered == 0 {
-        return Err(format!(
-            "the control vector has no direction in layers {first}..{last}"
-        ));
-    }
-    let summary = tables_summary(options.mode, first, last, single);
-    Ok(Tables {
-        dir: out.dir,
-        s: out.s,
-        mode: options.mode,
-        first,
-        last,
-        steered: out.steered,
-        summary,
-        warnings,
-    })
+    Ok(single)
 }
 
-/// Adds one vector file, scaled, into the per-layer sums; marks the layers it has a direction for.
-fn accumulate_file(
-    label: &str,
-    file: &VectorFile,
-    scale: f32,
-    data: &mut [f32],
-    have: &mut [bool],
-    warnings: &mut Vec<String>,
+/// The scaled per-layer sums of the vector files, the layers that have a direction, and the warnings.
+struct Sums {
+    data: Vec<f32>,
+    have: Vec<bool>,
+    warnings: Vec<String>,
     n_embd: usize,
-) -> Result<(), String> {
-    if file.architecture.as_deref() != Some("controlvector") {
-        return Err(format!(
-            "{label}: not a control vector GGUF (general.architecture is not 'controlvector')"
-        ));
+}
+
+impl Sums {
+    /// Adds one vector file, scaled; marks the layers it has a direction for.
+    fn add_file(&mut self, label: &str, file: &VectorFile, scale: f32) -> Result<(), String> {
+        if file.architecture.as_deref() != Some("controlvector") {
+            return Err(format!(
+                "{label}: not a control vector GGUF (general.architecture is not 'controlvector')"
+            ));
+        }
+        if let Some(hint) = file.model_hint.as_deref()
+            && hint != "qwen4exp"
+        {
+            self.warnings
+                .push(format!("{label} was made for '{hint}', not qwen4exp"));
+        }
+        let mut found = 0;
+        for tensor in &file.tensors {
+            found += usize::from(self.add_tensor(label, tensor, scale)?);
+        }
+        if found == 0 {
+            return Err(format!("{label}: no direction.<layer> tensors"));
+        }
+        Ok(())
     }
-    if let Some(hint) = file.model_hint.as_deref()
-        && hint != "qwen4exp"
-    {
-        warnings.push(format!("{label} was made for '{hint}', not qwen4exp"));
-    }
-    let layers = have.len() as i64;
-    let mut found = 0;
-    for tensor in &file.tensors {
+
+    /// `true` when the tensor is a `direction.<layer>` vector that was added.
+    fn add_tensor(&mut self, label: &str, tensor: &VectorTensor, scale: f32) -> Result<bool, String> {
+        let n_embd = self.n_embd;
         let Some(rest) = tensor.name.strip_prefix("direction.") else {
-            continue;
+            return Ok(false);
         };
         let layer = strtol(rest);
-        if layer < 1 || layer >= layers {
-            continue; // layer 0 has no vector; past the model is ignored, as in llama.cpp
+        if layer < 1 || layer >= self.have.len() as i64 {
+            return Ok(false); // layer 0 has no vector; past the model is ignored, as in llama.cpp
         }
         if tensor.kind != 0 || tensor.elements != n_embd as u64 {
             return Err(format!("{label}: {} must be {n_embd} f32", tensor.name));
         }
-        let row = &mut data[layer as usize * n_embd..(layer as usize + 1) * n_embd];
+        let row = &mut self.data[layer as usize * n_embd..(layer as usize + 1) * n_embd];
         for (target, source) in row.iter_mut().zip(&tensor.values) {
             *target += scale * source;
         }
-        have[layer as usize] = true;
-        found += 1;
+        self.have[layer as usize] = true;
+        Ok(true)
     }
-    if found == 0 {
-        return Err(format!("{label}: no direction.<layer> tensors"));
+
+    /// Fills the tables for the layers of `range`, each from its own direction or from `single`.
+    fn steer_layers(&self, range: std::ops::RangeInclusive<i32>, single: i32, mode: Mode) -> Steering {
+        let n_layers = self.have.len();
+        let n_embd = self.n_embd;
+        let mut out = Steering::new(n_layers, n_embd);
+        for layer in range {
+            let source = if single >= 0 { single } else { layer } as usize;
+            if source >= n_layers || !self.have[source] || layer as usize >= n_layers {
+                continue;
+            }
+            let d = &self.data[source * n_embd..(source + 1) * n_embd];
+            out.steer(layer as usize, d, mode);
+        }
+        out
     }
-    Ok(())
 }
 
 /// The per-layer direction and scale tables being filled, with the count of steered layers.
@@ -136,11 +156,7 @@ impl Steering {
         let n_embd = self.n_embd;
         match mode {
             Mode::Project => {
-                let norm = d
-                    .iter()
-                    .map(|v| f64::from(*v) * f64::from(*v))
-                    .sum::<f64>()
-                    .sqrt();
+                let norm = d.iter().map(|v| f64::from(*v) * f64::from(*v)).sum::<f64>().sqrt();
                 if norm <= 0.0 {
                     return;
                 }
@@ -161,11 +177,7 @@ impl Steering {
 fn tables_summary(mode: Mode, first: i32, last: i32, single: i32) -> String {
     format!(
         "{}:{first}-{last}{}",
-        if mode == Mode::Project {
-            "project"
-        } else {
-            "add"
-        },
+        if mode == Mode::Project { "project" } else { "add" },
         if single >= 0 {
             format!(":single{single}")
         } else {

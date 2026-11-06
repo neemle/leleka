@@ -29,10 +29,7 @@ impl<R: Read> Reader<R> {
         Ok(())
     }
 
-    pub(super) fn array<const N: usize>(
-        &mut self,
-        what: &'static str,
-    ) -> Result<[u8; N], GgufError> {
+    pub(super) fn array<const N: usize>(&mut self, what: &'static str) -> Result<[u8; N], GgufError> {
         let mut buf = [0u8; N];
         self.fill(&mut buf, what)?;
         Ok(buf)
@@ -46,11 +43,7 @@ impl<R: Read> Reader<R> {
         Ok(u64::from_le_bytes(self.array(what)?))
     }
 
-    pub(super) fn string(
-        &mut self,
-        limits: &Limits,
-        what: &'static str,
-    ) -> Result<String, GgufError> {
+    pub(super) fn string(&mut self, limits: &Limits, what: &'static str) -> Result<String, GgufError> {
         let len = self.u64(what)?;
         if len > limits.max_string_bytes {
             return Err(GgufError::LimitExceeded("string length"));
@@ -63,12 +56,7 @@ impl<R: Read> Reader<R> {
         String::from_utf8(bytes).map_err(|_| GgufError::InvalidUtf8)
     }
 
-    pub(super) fn value(
-        &mut self,
-        code: u32,
-        limits: &Limits,
-        depth: u32,
-    ) -> Result<Value, GgufError> {
+    pub(super) fn value(&mut self, code: u32, limits: &Limits, depth: u32) -> Result<Value, GgufError> {
         match code {
             7 => match u8::from_le_bytes(self.array("bool")?) {
                 0 => Ok(Value::Bool(false)),

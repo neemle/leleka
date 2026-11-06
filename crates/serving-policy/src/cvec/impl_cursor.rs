@@ -16,15 +16,11 @@ impl<'a> Cursor<'a> {
     }
 
     pub(super) fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("4 bytes"),
-        ))
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes")))
     }
 
     pub(super) fn u64(&mut self) -> Result<u64, String> {
-        Ok(u64::from_le_bytes(
-            self.take(8)?.try_into().expect("8 bytes"),
-        ))
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes")))
     }
 
     pub(super) fn string(&mut self) -> Result<String, String> {
@@ -73,18 +69,7 @@ struct Info {
 /// Parse a GGUF v2/v3 file held in memory (little endian).
 pub fn parse_gguf(bytes: &[u8]) -> Result<VectorFile, String> {
     let mut cursor = Cursor { bytes, at: 0 };
-    if cursor.take(4)? != b"GGUF" {
-        return Err("not a GGUF file".into());
-    }
-    let version = cursor.u32()?;
-    if !(2..=3).contains(&version) {
-        return Err(format!("unsupported GGUF version {version}"));
-    }
-    let tensors = cursor.u64()?;
-    let entries = cursor.u64()?;
-    if tensors > 1 << 20 || entries > 1 << 20 {
-        return Err("GGUF header counts are implausible".into());
-    }
+    let (tensors, entries) = read_header(&mut cursor)?;
     let mut file = VectorFile::default();
     let alignment = read_metadata(&mut cursor, entries, &mut file)?;
     let infos = read_infos(&mut cursor, tensors)?;
@@ -101,12 +86,25 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<VectorFile, String> {
     Ok(file)
 }
 
+/// Magic, version and the tensor and metadata counts.
+fn read_header(cursor: &mut Cursor<'_>) -> Result<(u64, u64), String> {
+    if cursor.take(4)? != b"GGUF" {
+        return Err("not a GGUF file".into());
+    }
+    let version = cursor.u32()?;
+    if !(2..=3).contains(&version) {
+        return Err(format!("unsupported GGUF version {version}"));
+    }
+    let tensors = cursor.u64()?;
+    let entries = cursor.u64()?;
+    if tensors > 1 << 20 || entries > 1 << 20 {
+        return Err("GGUF header counts are implausible".into());
+    }
+    Ok((tensors, entries))
+}
+
 /// Reads the metadata entries into `file`; returns the data alignment.
-fn read_metadata(
-    cursor: &mut Cursor<'_>,
-    entries: u64,
-    file: &mut VectorFile,
-) -> Result<u64, String> {
+fn read_metadata(cursor: &mut Cursor<'_>, entries: u64, file: &mut VectorFile) -> Result<u64, String> {
     let mut alignment = 32u64;
     for _ in 0..entries {
         let key = cursor.string()?;
@@ -135,9 +133,7 @@ fn read_infos(cursor: &mut Cursor<'_>, tensors: u64) -> Result<Vec<Info>, String
         }
         let mut elements = 1u64;
         for _ in 0..dims {
-            elements = elements
-                .checked_mul(cursor.u64()?)
-                .ok_or("GGUF tensor is too large")?;
+            elements = elements.checked_mul(cursor.u64()?).ok_or("GGUF tensor is too large")?;
         }
         let kind = cursor.u32()?;
         let offset = cursor.u64()?;
@@ -159,24 +155,14 @@ fn read_values(bytes: &[u8], info: &Info, data_start: u64) -> Result<Vec<f32>, S
     let begin = data_start
         .checked_add(info.offset)
         .ok_or("GGUF tensor offset overflows")?;
-    let len = info
-        .elements
-        .checked_mul(4)
-        .ok_or("GGUF tensor is too large")?;
-    let end = begin
-        .checked_add(len)
-        .ok_or("GGUF tensor offset overflows")?;
+    let len = info.elements.checked_mul(4).ok_or("GGUF tensor is too large")?;
+    let end = begin.checked_add(len).ok_or("GGUF tensor offset overflows")?;
     let data = usize::try_from(begin)
         .ok()
         .zip(usize::try_from(end).ok())
         .and_then(|(b, e)| bytes.get(b..e))
         .ok_or("GGUF tensor data is truncated")?;
-    Ok(data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| f32::from_le_bytes(*c))
-        .collect())
+    Ok(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
 }
 
 impl Default for Options {
@@ -200,9 +186,7 @@ pub(super) fn strtol(text: &str) -> i64 {
     };
     let mut value: i64 = 0;
     for byte in digits.bytes().take_while(u8::is_ascii_digit) {
-        value = value
-            .saturating_mul(10)
-            .saturating_add(i64::from(byte - b'0'));
+        value = value.saturating_mul(10).saturating_add(i64::from(byte - b'0'));
     }
     if negative { -value } else { value }
 }

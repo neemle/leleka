@@ -21,11 +21,7 @@ impl Gguf {
         Self::read_with_limits(reader, file_size, Limits::default())
     }
 
-    pub fn read_with_limits<R: Read>(
-        reader: R,
-        file_size: u64,
-        limits: Limits,
-    ) -> Result<Self, GgufError> {
+    pub fn read_with_limits<R: Read>(reader: R, file_size: u64, limits: Limits) -> Result<Self, GgufError> {
         let mut r = Reader {
             inner: reader,
             pos: 0,
@@ -128,11 +124,7 @@ fn data_alignment(metadata: &[(String, Value)]) -> Result<u64, GgufError> {
     Ok(alignment)
 }
 
-fn read_tensors<R: Read>(
-    r: &mut Reader<R>,
-    limits: &Limits,
-    tensor_count: u64,
-) -> Result<Vec<TensorInfo>, GgufError> {
+fn read_tensors<R: Read>(r: &mut Reader<R>, limits: &Limits, tensor_count: u64) -> Result<Vec<TensorInfo>, GgufError> {
     let mut tensors = Vec::new();
     let mut names = HashSet::new();
     for _ in 0..tensor_count {
@@ -146,11 +138,7 @@ fn read_tensors<R: Read>(
 }
 
 /// One tensor-table record after its (already unique) name.
-fn read_tensor<R: Read>(
-    r: &mut Reader<R>,
-    limits: &Limits,
-    name: String,
-) -> Result<TensorInfo, GgufError> {
+fn read_tensor<R: Read>(r: &mut Reader<R>, limits: &Limits, name: String) -> Result<TensorInfo, GgufError> {
     let n_dims = r.u32("tensor dimension count")?;
     if n_dims == 0 || n_dims > limits.max_dims {
         return Err(GgufError::BadShape(name));
@@ -165,18 +153,7 @@ fn read_tensor<R: Read>(
         tensor: name.clone(),
         code,
     })?;
-    let (block_elems, block_bytes) = tensor_type.geometry();
-    let elements = dims
-        .iter()
-        .try_fold(1u64, |acc, d| acc.checked_mul(*d))
-        .filter(|e| *e > 0)
-        .ok_or_else(|| GgufError::BadShape(name.clone()))?;
-    if dims[0] % block_elems != 0 {
-        return Err(GgufError::BadShape(name));
-    }
-    let bytes = (elements / block_elems)
-        .checked_mul(block_bytes)
-        .ok_or_else(|| GgufError::BadShape(name.clone()))?;
+    let (elements, bytes) = tensor_extent(&dims, tensor_type, &name)?;
     Ok(TensorInfo {
         name,
         dims,
@@ -188,12 +165,7 @@ fn read_tensor<R: Read>(
 }
 
 /// Every tensor offset is aligned, inside the data section (when checked) and clear of its neighbours.
-fn check_tensor_spans(
-    tensors: &[TensorInfo],
-    alignment: u64,
-    data_len: u64,
-    limits: &Limits,
-) -> Result<(), GgufError> {
+fn check_tensor_spans(tensors: &[TensorInfo], alignment: u64, data_len: u64, limits: &Limits) -> Result<(), GgufError> {
     let mut spans: Vec<(&TensorInfo, u64)> = Vec::with_capacity(tensors.len());
     for t in tensors {
         if t.offset % alignment != 0 {
@@ -211,11 +183,25 @@ fn check_tensor_spans(
     spans.sort_by_key(|(t, _)| t.offset);
     for pair in spans.windows(2) {
         if pair[0].1 > pair[1].0.offset {
-            return Err(GgufError::Overlap(
-                pair[0].0.name.clone(),
-                pair[1].0.name.clone(),
-            ));
+            return Err(GgufError::Overlap(pair[0].0.name.clone(), pair[1].0.name.clone()));
         }
     }
     Ok(())
+}
+
+/// `(elements, bytes)` of a tensor with these dimensions; the shape must fit the type's blocks.
+fn tensor_extent(dims: &[u64], tensor_type: TensorType, name: &str) -> Result<(u64, u64), GgufError> {
+    let (block_elems, block_bytes) = tensor_type.geometry();
+    let elements = dims
+        .iter()
+        .try_fold(1u64, |acc, d| acc.checked_mul(*d))
+        .filter(|e| *e > 0)
+        .ok_or_else(|| GgufError::BadShape(name.to_owned()))?;
+    if !dims[0].is_multiple_of(block_elems) {
+        return Err(GgufError::BadShape(name.to_owned()));
+    }
+    let bytes = (elements / block_elems)
+        .checked_mul(block_bytes)
+        .ok_or_else(|| GgufError::BadShape(name.to_owned()))?;
+    Ok((elements, bytes))
 }

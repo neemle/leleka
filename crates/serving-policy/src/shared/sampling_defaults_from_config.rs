@@ -60,88 +60,82 @@ fn apply_field(out: &mut ConfigSampling, field: &Field<'_>) -> Result<(), String
     }
 }
 
+/// Stores `value` in `slot`, or names what was expected.
+fn store<T>(value: Option<T>, slot: &mut Option<T>, expected: &'static str) -> Result<(), &'static str> {
+    match value {
+        Some(v) => {
+            *slot = Some(v);
+            Ok(())
+        }
+        None => Err(expected),
+    }
+}
+
 fn range_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
-    let f = field.f;
+    let (f, sampling) = (field.f, &mut out.sampling);
     let stored = match field.key {
-        "temperature" => match f {
-            Some(v) if v >= 0.0 => {
-                out.sampling.temperature = Some(v);
-                Ok(())
-            }
-            _ => Err("expected a number >= 0 (0 = greedy)"),
-        },
-        "top_p" => match f {
-            Some(v) if v > 0.0 && v <= 1.0 => {
-                out.sampling.top_p = Some(v);
-                Ok(())
-            }
-            _ => Err("expected 0 < top_p <= 1"),
-        },
-        "min_p" => match f {
-            Some(v) if (0.0..=1.0).contains(&v) => {
-                out.sampling.min_p = Some(v);
-                Ok(())
-            }
-            _ => Err("expected 0 <= min_p <= 1"),
-        },
+        "temperature" => store(
+            f.filter(|v| *v >= 0.0),
+            &mut sampling.temperature,
+            "expected a number >= 0 (0 = greedy)",
+        ),
+        "top_p" => store(
+            f.filter(|v| *v > 0.0 && *v <= 1.0),
+            &mut sampling.top_p,
+            "expected 0 < top_p <= 1",
+        ),
+        "min_p" => store(
+            f.filter(|v| (0.0..=1.0).contains(v)),
+            &mut sampling.min_p,
+            "expected 0 <= min_p <= 1",
+        ),
         _ => return None,
     };
     Some(stored.map_err(|expected| field.error(expected)))
 }
 
 fn penalty_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
-    let f = field.f;
+    let (f, sampling) = (field.f, &mut out.sampling);
     let stored = match field.key {
-        "presence_penalty" => match f {
-            Some(v) if v >= 0.0 => {
-                out.sampling.presence_penalty = Some(v);
-                Ok(())
-            }
-            _ => Err("expected a number >= 0"),
-        },
-        "frequency_penalty" => match f {
-            Some(v) if v >= 0.0 => {
-                out.sampling.frequency_penalty = Some(v);
-                Ok(())
-            }
-            _ => Err("expected a number >= 0"),
-        },
-        "repetition_penalty" => match f {
-            Some(v) if v > 0.0 => {
-                out.sampling.repetition_penalty = Some(v);
-                Ok(())
-            }
-            _ => Err("expected a number > 0 (1 = off)"),
-        },
+        "presence_penalty" => store(
+            f.filter(|v| *v >= 0.0),
+            &mut sampling.presence_penalty,
+            "expected a number >= 0",
+        ),
+        "frequency_penalty" => store(
+            f.filter(|v| *v >= 0.0),
+            &mut sampling.frequency_penalty,
+            "expected a number >= 0",
+        ),
+        "repetition_penalty" => store(
+            f.filter(|v| *v > 0.0),
+            &mut sampling.repetition_penalty,
+            "expected a number > 0 (1 = off)",
+        ),
         _ => return None,
     };
     Some(stored.map_err(|expected| field.error(expected)))
 }
 
 fn integer_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
-    let (number, int) = (field.number, integral(field.value));
+    let int = integral(field.value).filter(|_| field.number);
+    let sampling = &mut out.sampling;
     let stored = match field.key {
-        "top_k" => match int {
-            Some(k) if number && (1..=64).contains(&k) => {
-                out.sampling.top_k = Some(k as i64);
-                Ok(())
-            }
-            _ => Err("the sampled path takes an integer 1..64"),
-        },
-        "penalty_last_n" => match int {
-            Some(n) if number && (0..=i128::from(i32::MAX)).contains(&n) => {
-                out.sampling.penalty_last_n = Some(n as i64);
-                Ok(())
-            }
-            _ => Err("expected a non-negative integer"),
-        },
-        "seed" => match int {
-            Some(s) if number && s > 0 && s <= i128::from(u64::MAX) => {
-                out.sampling.seed = Some(s as u64);
-                Ok(())
-            }
-            _ => Err("expected a positive integer"),
-        },
+        "top_k" => store(
+            int.filter(|k| (1..=64).contains(k)).map(|k| k as i64),
+            &mut sampling.top_k,
+            "the sampled path takes an integer 1..64",
+        ),
+        "penalty_last_n" => store(
+            int.filter(|n| (0..=i128::from(i32::MAX)).contains(n)).map(|n| n as i64),
+            &mut sampling.penalty_last_n,
+            "expected a non-negative integer",
+        ),
+        "seed" => store(
+            int.filter(|s| *s > 0 && *s <= i128::from(u64::MAX)).map(|s| s as u64),
+            &mut sampling.seed,
+            "expected a positive integer",
+        ),
         _ => return None,
     };
     Some(stored.map_err(|expected| field.error(expected)))
@@ -170,15 +164,11 @@ pub fn normalize_aliases(value: &Value, model: &str) -> Result<Vec<String>, Stri
     let names: Vec<String> = match value {
         Value::Null => Vec::new(),
         Value::String(text) => text.split(',').map(str::to_owned).collect(),
-        Value::Array(items) if items.iter().all(Value::is_string) => items
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect(),
+        Value::Array(items) if items.iter().all(Value::is_string) => {
+            items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+        }
         other => {
-            return Err(format!(
-                "aliases={}: expected a list of model names",
-                py_repr(other)
-            ));
+            return Err(format!("aliases={}: expected a list of model names", py_repr(other)));
         }
     };
     let mut out: Vec<String> = Vec::new();

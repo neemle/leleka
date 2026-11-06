@@ -43,8 +43,7 @@ pub fn parse_embeddings(bytes: &[u8], n_embd: i64) -> Result<Embeddings, String>
         let Some(header) = bytes.get(at..at + 20) else {
             return Err(bad());
         };
-        let word =
-            |i: usize| i32::from_le_bytes(header[4 * i..4 * i + 4].try_into().expect("4 bytes"));
+        let word = |i: usize| i32::from_le_bytes(header[4 * i..4 * i + 4].try_into().expect("4 bytes"));
         let (magic, n, nx, ny, width) = (word(0), word(1), word(2), word(3), word(4));
         if magic != SVE1_MAGIC
             || n < 1
@@ -61,12 +60,8 @@ pub fn parse_embeddings(bytes: &[u8], n_embd: i64) -> Result<Embeddings, String>
             return Err("short embeddings file".to_owned());
         };
         let offset = out.rows.len();
-        out.rows.extend(
-            data.as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| f32::from_le_bytes(*c)),
-        );
+        out.rows
+            .extend(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)));
         at += count * 4;
         out.images.push(Image {
             n: i64::from(n),
@@ -178,12 +173,7 @@ fn put_position(table: &mut [[i32; 3]], c: i64, t: i64, h: i64, w: i64) -> Resul
 }
 
 /// The key of the picture starting at prompt cell `start`: a hash of its grid and its embedding floats.
-fn image_key(
-    embeddings: &Embeddings,
-    image: &Image,
-    start: i64,
-    n_embd: i64,
-) -> Result<ImageKey, String> {
+fn image_key(embeddings: &Embeddings, image: &Image, start: i64, n_embd: i64) -> Result<ImageKey, String> {
     let grid: Vec<u8> = [image.n, image.nx, image.ny]
         .iter()
         .flat_map(|v| v.to_le_bytes())
@@ -199,19 +189,10 @@ fn image_key(
 }
 
 /// The `image.n` cells from `i` on must all be `<|image_pad|>`; `k` numbers the image in messages.
-fn check_pad_rows(
-    ids: &[i64],
-    image: &Image,
-    i: i64,
-    k: usize,
-    image_pad: i64,
-) -> Result<(), String> {
+fn check_pad_rows(ids: &[i64], image: &Image, i: i64, k: usize, image_pad: i64) -> Result<(), String> {
     for j in 0..image.n {
         if i + j >= ids.len() as i64 || ids[(i + j) as usize] != image_pad {
-            return Err(format!(
-                "image {k} has {} rows but fewer <|image_pad|> tokens",
-                image.n
-            ));
+            return Err(format!("image {k} has {} rows but fewer <|image_pad|> tokens", image.n));
         }
     }
     Ok(())
@@ -238,17 +219,11 @@ pub fn image_source(part: &Value) -> String {
         let source = part.get("source").filter(|v| v.is_object());
         let get = |key: &str| source.and_then(|s| s.get(key));
         if get("type").and_then(Value::as_str) == Some("base64") {
-            let media = get("media_type")
-                .and_then(Value::as_str)
-                .unwrap_or("image/png");
+            let media = get("media_type").and_then(Value::as_str).unwrap_or("image/png");
             return format!("data:{media};base64,{}", text(get("data")));
         }
         let url = text(get("url"));
-        return if url.is_empty() {
-            text(get("path"))
-        } else {
-            url
-        };
+        return if url.is_empty() { text(get("path")) } else { url };
     }
     match part.get("image_url") {
         Some(Value::Object(object)) => text(object.get("url")),

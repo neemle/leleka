@@ -53,17 +53,14 @@ pub fn parse_line(line: &str) -> Result<Option<Event>, String> {
         return Err(format!("invalid engine line: {line}"));
     };
     match tag {
-        "T" => Ok(Some(Event::Token(
-            rest.parse().map_err(|_| "invalid T token id")?,
-        ))),
+        "T" => Ok(Some(Event::Token(rest.parse().map_err(|_| "invalid T token id")?))),
         "PP" => parse_progress(rest).map(Some),
         "DONE" => Ok(Some(Event::Done(parse_done(rest)?))),
         "ERR" => Ok(Some(Event::Error(rest.to_owned()))),
         // Upstream announces prefix reuse both before and after prefill.
         // Final usage is reported by DONE; these are nonterminal metadata.
         "RESUME" | "REUSED" => {
-            rest.parse::<u64>()
-                .map_err(|_| format!("invalid {tag} prefix count"))?;
+            rest.parse::<u64>().map_err(|_| format!("invalid {tag} prefix count"))?;
             Ok(None)
         }
         "INFO" => Ok(None),
@@ -104,6 +101,21 @@ impl DoneFields<'_> {
         Ok(value)
     }
 
+    fn done(&self, finish: Finish) -> Result<Done, String> {
+        Ok(Done {
+            generated: self.count(0)?,
+            prompt_tokens: self.count(1)?,
+            prompt_ms: self.timing(2)?,
+            decode_ms: self.timing(3)?,
+            finish,
+            drafts_accepted: self.optional_count(5)?,
+            drafts_offered: self.optional_count(6)?,
+            reused: self.optional_count(7)?,
+            expert_hits: self.optional_count(8)?,
+            expert_lookups: self.optional_count(9)?,
+        })
+    }
+
     fn optional_count(&self, index: usize) -> Result<Option<u64>, String> {
         if self.0.len() > index {
             self.count(index).map(Some)
@@ -118,31 +130,19 @@ fn parse_done(rest: &str) -> Result<Done, String> {
     if fields.0.len() < 5 {
         return Err("DONE needs generated, prompt, timings, and finish".to_owned());
     }
-    let finish = Finish::from_word(fields.0[4])
-        .ok_or_else(|| format!("unknown DONE finish: {}", fields.0[4]))?;
-    let done = Done {
-        generated: fields.count(0)?,
-        prompt_tokens: fields.count(1)?,
-        prompt_ms: fields.timing(2)?,
-        decode_ms: fields.timing(3)?,
-        finish,
-        drafts_accepted: fields.optional_count(5)?,
-        drafts_offered: fields.optional_count(6)?,
-        reused: fields.optional_count(7)?,
-        expert_hits: fields.optional_count(8)?,
-        expert_lookups: fields.optional_count(9)?,
-    };
-    if done
-        .drafts_accepted
-        .zip(done.drafts_offered)
-        .is_some_and(|(a, b)| a > b)
-        || done
-            .reused
-            .is_some_and(|reused| reused > done.prompt_tokens)
-    {
+    let finish = Finish::from_word(fields.0[4]).ok_or_else(|| format!("unknown DONE finish: {}", fields.0[4]))?;
+    let done = fields.done(finish)?;
+    if counters_inconsistent(&done) {
         return Err("inconsistent DONE counters".to_owned());
     }
     Ok(done)
+}
+
+fn counters_inconsistent(done: &Done) -> bool {
+    done.drafts_accepted
+        .zip(done.drafts_offered)
+        .is_some_and(|(a, b)| a > b)
+        || done.reused.is_some_and(|reused| reused > done.prompt_tokens)
 }
 
 #[cfg(test)]
@@ -183,10 +183,7 @@ mod tests {
         assert_eq!(parse_line("T 123\n").unwrap(), Some(Event::Token(123)));
         assert_eq!(
             parse_line("PP 64 128 10 5.0\n").unwrap(),
-            Some(Event::PromptProgress {
-                read: 64,
-                total: 128
-            })
+            Some(Event::PromptProgress { read: 64, total: 128 })
         );
         assert_eq!(
             parse_line("ERR bad request\n").unwrap(),

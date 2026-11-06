@@ -58,19 +58,14 @@ pub fn normalize_group_into(weights: &[f32], output: &mut [f32]) -> Result<u16, 
     }
     let (scale_bits, rounded_scale) = group_scale(weights)?;
     for (position, value) in output.iter_mut().enumerate() {
-        *value = weights
-            .get(position)
-            .map_or(0.0, |weight| *weight / rounded_scale);
+        *value = weights.get(position).map_or(0.0, |weight| *weight / rounded_scale);
     }
     Ok(scale_bits)
 }
 
 /// The f16 scale bits of a group and the scale they round to.
 fn group_scale(weights: &[f32]) -> Result<(u16, f32), String> {
-    let maximum = weights
-        .iter()
-        .map(|value| value.abs())
-        .fold(0.0f32, f32::max);
+    let maximum = weights.iter().map(|value| value.abs()).fold(0.0f32, f32::max);
     if maximum > 65504.0 || (maximum != 0.0 && maximum < f32::from_bits(0x3380_0000)) {
         return Err("KAR scale overflows or underflows f16".into());
     }
@@ -96,16 +91,11 @@ pub struct Calibration {
 /// Fit koference's top-down nested scalar partitions to an already selected,
 /// normalized sample. Sampling policy and rate selection remain external.
 pub fn fit_topdown(sample: &[f32], levels: u8) -> Result<Calibration, String> {
-    if !(1..=16).contains(&levels)
-        || sample.len() < (1usize << levels)
-        || sample.iter().any(|value| !value.is_finite())
+    if !(1..=16).contains(&levels) || sample.len() < (1usize << levels) || sample.iter().any(|value| !value.is_finite())
     {
         return Err("invalid KAR calibration sample or level count".into());
     }
-    let mut sorted = sample
-        .iter()
-        .map(|value| f64::from(*value))
-        .collect::<Vec<_>>();
+    let mut sorted = sample.iter().map(|value| f64::from(*value)).collect::<Vec<_>>();
     sorted.sort_unstable_by(f64::total_cmp);
     let mut boundaries = split_boundaries(&sorted, levels)?;
     boundaries.sort_unstable_by(f32::total_cmp);
@@ -163,11 +153,7 @@ impl Prefix<'_> {
 /// The cell boundaries of `levels` rounds of halving every cell (unsorted).
 fn split_boundaries(sorted: &[f64], levels: u8) -> Result<Vec<f32>, String> {
     let (sums, squares) = prefix_sums(sorted);
-    let prefix = Prefix {
-        sorted,
-        sums,
-        squares,
-    };
+    let prefix = Prefix { sorted, sums, squares };
     let mut cells = vec![(0usize, sorted.len())];
     let mut boundaries = Vec::with_capacity((1usize << levels) - 1);
     for _ in 0..levels {
@@ -199,13 +185,7 @@ fn level_books(sorted: &[f64], boundaries: &[f32], levels: u8) -> Vec<Vec<u16>> 
         books[level - 1] = counts
             .iter()
             .zip(&totals)
-            .map(|(count, total)| {
-                f64_to_f16_bits(if *count == 0 {
-                    0.0
-                } else {
-                    *total / *count as f64
-                })
-            })
+            .map(|(count, total)| f64_to_f16_bits(if *count == 0 { 0.0 } else { *total / *count as f64 }))
             .collect();
         if level > 1 {
             counts = pair_sums(&counts);
@@ -217,12 +197,7 @@ fn level_books(sorted: &[f64], boundaries: &[f32], levels: u8) -> Vec<Vec<u16>> 
 
 /// Adds neighbouring pairs (the next coarser level).
 fn pair_sums<T: Copy + std::ops::Add<Output = T>>(values: &[T]) -> Vec<T> {
-    values
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| pair[0] + pair[1])
-        .collect()
+    values.as_chunks::<2>().0.iter().map(|pair| pair[0] + pair[1]).collect()
 }
 
 /// Decode a bounded range from a selected KAR prefix. `book` is the f16 table
@@ -274,14 +249,15 @@ fn check_decoder_input(
     if end > padded || planes.iter().any(|plane| plane.len() != padded / 32) {
         return Err("KAR decoder range or plane length is invalid".into());
     }
-    if scales[start / group..end.div_ceil(group)]
-        .iter()
-        .any(|bits| bits & 0x7c00 == 0x7c00)
-        || book.iter().any(|bits| bits & 0x7c00 == 0x7c00)
-    {
+    let range = &scales[start / group..end.div_ceil(group)];
+    if has_non_finite(range) || has_non_finite(book) {
         return Err("KAR decoder received non-finite f16 data".into());
     }
     Ok(())
+}
+
+fn has_non_finite(bits: &[u16]) -> bool {
+    bits.iter().any(|bits| bits & 0x7c00 == 0x7c00)
 }
 
 pub fn encode_with_boundaries(
@@ -293,9 +269,7 @@ pub fn encode_with_boundaries(
     if !(1..=16).contains(&levels) || boundaries.len() != (1usize << levels) - 1 {
         return Err("invalid KAR encoder shape or calibration".into());
     }
-    if boundaries.iter().any(|value| !value.is_finite())
-        || boundaries.windows(2).any(|pair| pair[0] >= pair[1])
-    {
+    if boundaries.iter().any(|value| !value.is_finite()) || boundaries.windows(2).any(|pair| pair[0] >= pair[1]) {
         return Err("KAR encoder needs increasing finite boundaries".into());
     }
     let normalized = normalize_for_calibration(weights, group)?;
@@ -344,8 +318,7 @@ pub fn f32_to_f16_bits(value: f32) -> u16 {
         }
         let significand = mantissa | 0x80_0000;
         let shift = (14 - half_exponent) as u32;
-        let rounded =
-            (significand + ((1u32 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
+        let rounded = (significand + ((1u32 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
         return sign | rounded as u16;
     }
     let rounded = mantissa + 0x0fff + ((mantissa >> 13) & 1);
@@ -373,8 +346,7 @@ pub fn f64_to_f16_bits(value: f64) -> u16 {
         }
         let significand = mantissa | 0x0010_0000_0000_0000;
         let shift = (43 - half_exponent) as u32;
-        let rounded =
-            (significand + ((1u64 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
+        let rounded = (significand + ((1u64 << (shift - 1)) - 1) + ((significand >> shift) & 1)) >> shift;
         return sign | rounded as u16;
     }
     let rounded = mantissa + 0x0000_01ff_ffff_ffff + ((mantissa >> 42) & 1);

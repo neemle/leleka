@@ -33,6 +33,19 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         .and_then(|f| f.parse().ok())
         .filter(|n| *n > 0)
         .ok_or("GEN needs a positive max_new")?;
+    let (options, ids) = parse_options(fields)?;
+    let prompt = parse_prompt(ids.ok_or("GEN needs prompt tokens")?)?;
+    Ok(Command::Generate(Generate {
+        max_new,
+        temperature: options.temperature,
+        top_p: options.top_p,
+        seed: options.seed,
+        prompt,
+    }))
+}
+
+/// The options and the token list (if any) among the fields after `max_new`.
+fn parse_options<'a>(fields: impl Iterator<Item = &'a str>) -> Result<(GenOptions, Option<&'a str>), String> {
     let mut options = GenOptions {
         temperature: 0.0,
         top_p: 1.0,
@@ -48,14 +61,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             return Err("GEN has more than one token list".into());
         }
     }
-    let prompt = parse_prompt(ids.ok_or("GEN needs prompt tokens")?)?;
-    Ok(Command::Generate(Generate {
-        max_new,
-        temperature: options.temperature,
-        top_p: options.top_p,
-        seed: options.seed,
-        prompt,
-    }))
+    Ok((options, ids))
 }
 
 /// The `key=value` options of a `GEN` line.
@@ -88,11 +94,7 @@ impl GenOptions {
                 }
             }
             "seed" => {
-                self.seed = Some(
-                    value
-                        .parse::<u64>()
-                        .map_err(|_| "invalid seed value".to_owned())?,
-                );
+                self.seed = Some(value.parse::<u64>().map_err(|_| "invalid seed value".to_owned())?);
             }
             other => return Err(format!("unknown GEN option: {other}")),
         }
@@ -104,10 +106,7 @@ impl GenOptions {
 fn parse_prompt(ids: &str) -> Result<Vec<u32>, String> {
     let prompt = ids
         .split(',')
-        .map(|id| {
-            id.parse::<u32>()
-                .map_err(|_| format!("invalid token id: {id}"))
-        })
+        .map(|id| id.parse::<u32>().map_err(|_| format!("invalid token id: {id}")))
         .collect::<Result<Vec<_>, _>>()?;
     if prompt.is_empty() {
         return Err("GEN needs prompt tokens".into());
