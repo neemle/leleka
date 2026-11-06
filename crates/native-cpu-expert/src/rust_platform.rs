@@ -21,63 +21,79 @@ unsafe extern "C" {
     fn sysconf(name: i32) -> i64;
     fn madvise(addr: *mut u8, len: usize, advice: i32) -> i32;
 }
+/// True when the soft stack limit is a finite value of at most 8 MiB.
+fn check_stack_limit(current: u64) -> bool {
+    current != 0 && current != u64::MAX && current <= 8 * 1024 * 1024
+}
+/// True when the default thread stack size is nonzero and at most 8 MiB.
+fn check_stack_size(size: usize) -> bool {
+    size != 0 && size <= 8 * 1024 * 1024
+}
+/// True when `getrlimit(RLIMIT_STACK)` succeeds and the soft limit passes `check_stack_limit`.
+#[cfg(target_env = "gnu")]
+fn stack_limit_admitted() -> bool {
+    let mut limit = Limit { current: 0, max: 0 };
+    // SAFETY: `limit` is a live, writable local of the exact glibc layout (struct rlimit = 2*u64).
+    let failed = unsafe { getrlimit(3, &mut limit) } != 0;
+    !failed && check_stack_limit(limit.current)
+}
+/// The default thread stack size of the process (glibc default attributes), when readable and admitted.
+#[cfg(target_env = "gnu")]
+fn default_stack_size() -> Option<usize> {
+    let mut attr = Attr { words: [0; 7] };
+    // SAFETY: `attr` is a live, writable local of the exact glibc layout (pthread_attr_t = 56 bytes, align 8).
+    if unsafe { pthread_getattr_default_np(&mut attr) } != 0 {
+        return None;
+    }
+    let mut size = 0;
+    // SAFETY: `attr` was filled by the successful getattr above and is destroyed exactly once, here; `size` is a live
+    // writable word.
+    let (query, release) = unsafe { (pthread_attr_getstacksize(&attr, &mut size), pthread_attr_destroy(&mut attr)) };
+    (query == 0 && release == 0 && check_stack_size(size)).then_some(size)
+}
 pub(super) fn stack_size() -> Result<usize> {
     #[cfg(not(target_env = "gnu"))]
     {
         return Err(Error::Unsupported);
     }
-    // SAFETY: `limit`/`attr`/`size` are live, writable locals of the exact glibc layouts (struct rlimit = 2*u64,
-    // pthread_attr_t = 56 bytes, align 8); the attr is destroyed exactly once, only after a successful getattr.
     #[cfg(target_env = "gnu")]
-    unsafe {
-        let mut limit = Limit { current: 0, max: 0 };
-        if getrlimit(3, &mut limit) != 0
-            || limit.current == 0
-            || limit.current == u64::MAX
-            || limit.current > 8 * 1024 * 1024
-        {
+    {
+        if !stack_limit_admitted() {
             return Err(Error::Unsupported);
         }
-        let mut attr = Attr { words: [0; 7] };
-        if pthread_getattr_default_np(&mut attr) != 0 {
-            return Err(Error::Unsupported);
-        }
-        let mut size = 0;
-        let query = pthread_attr_getstacksize(&attr, &mut size);
-        let release = pthread_attr_destroy(&mut attr);
-        if query != 0 || release != 0 || size == 0 || size > 8 * 1024 * 1024 {
-            Err(Error::Unsupported)
-        } else {
-            Ok(size)
-        }
+        default_stack_size().ok_or(Error::Unsupported)
     }
+}
+/// The leading number of the text of a sysfs file (`topology/core_id`, `cpu_capacity`), -1 when there is none.
+pub(super) fn parse_leading_number(text: &str) -> i64 {
+    text.split_whitespace().next().and_then(|word| word.parse().ok()).unwrap_or(-1)
 }
 fn read_cpu(cpu: i32, key: &str) -> i64 {
     std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/{key}"))
-        .ok()
-        .and_then(|s| s.split_whitespace().next()?.parse().ok())
-        .unwrap_or(-1)
+        .map_or(-1, |text| parse_leading_number(&text))
 }
-pub(super) fn cores(skip_first: bool) -> Vec<i32> {
+/// The logical CPUs set in a `cpu_set_t`-sized mask, ascending.
+pub(super) fn mask_cpus(set: &[usize; 16]) -> Vec<i32> {
+    (0..1024).filter(|i| set[i / 64] & (1usize << (i % 64)) != 0).map(|i| i as i32).collect()
+}
+/// The logical CPUs this process may run on: its affinity mask, else every CPU `sysconf` counts.
+fn allowed_cpus() -> Vec<i32> {
     let mut set = [0usize; 16];
-    let mut allowed = Vec::new();
     // SAFETY: initialized Linux cpu_set_t-sized mask, no pointer retention.
     if unsafe { sched_getaffinity(0, std::mem::size_of_val(&set), set.as_mut_ptr()) } == 0 {
-        for i in 0..1024 {
-            if set[i / 64] & (1usize << (i % 64)) != 0 {
-                allowed.push(i as i32);
-            }
-        }
-    } else {
-        let n = unsafe { sysconf(84) };
-        for i in 0..n.max(0) {
-            allowed.push(i as i32);
-        }
+        return mask_cpus(&set);
     }
+    // SAFETY: `sysconf` takes an integer name and touches no memory of this process (84 = _SC_NPROCESSORS_CONF).
+    let n = unsafe { sysconf(84) };
+    (0..n.max(0)).map(|i| i as i32).collect()
+}
+/// The first logical CPU of every (package, core) pair, in the order of `allowed`; a CPU whose ids are unreadable
+/// (negative) counts as a core of its own. `ids_of` gives the (package, core) ids of a CPU.
+pub(super) fn first_cpu_of_each_core(allowed: &[i32], ids_of: impl Fn(i32) -> (i64, i64)) -> Vec<i32> {
     let mut seen = Vec::new();
     let mut physical = Vec::new();
-    for cpu in allowed {
-        let key = (read_cpu(cpu, "physical_package_id"), read_cpu(cpu, "core_id"));
+    for &cpu in allowed {
+        let key = ids_of(cpu);
         if key.0 >= 0 && key.1 >= 0 {
             if seen.contains(&key) {
                 continue;
@@ -86,6 +102,12 @@ pub(super) fn cores(skip_first: bool) -> Vec<i32> {
         }
         physical.push(cpu);
     }
+    physical
+}
+pub(super) fn cores(skip_first: bool) -> Vec<i32> {
+    let allowed = allowed_cpus();
+    let mut physical =
+        first_cpu_of_each_core(&allowed, |cpu| (read_cpu(cpu, "physical_package_id"), read_cpu(cpu, "core_id")));
     if skip_first && !physical.is_empty() {
         physical.remove(0);
     }
