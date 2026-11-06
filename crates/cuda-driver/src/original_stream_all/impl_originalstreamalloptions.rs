@@ -11,3 +11,5 @@ pub(super) use impl_originalstreamalloptions_2::issuer_thread;
 mod impl_originalexpertstager;
 #[path = "impl_originalstreamalloptions/impl_originalstreamall.rs"]
 mod impl_originalstreamall;
+#[path = "impl_originalstreamalloptions/stream_phases.rs"]
+mod stream_phases;

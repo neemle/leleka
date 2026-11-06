@@ -35,8 +35,8 @@
    "leleka-cuda-driver": {
     "fn_lines": 675,
     "width": 820,
-    "complexity": 663,
-    "nesting": 31
+    "complexity": 661,
+    "nesting": 30
    },
    "leleka-deploy": {
     "fn_lines": 105,
