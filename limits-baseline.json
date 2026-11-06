@@ -55,8 +55,8 @@
    "leleka-engine-qwen35-cuda": {
     "fn_lines": 625,
     "width": 755,
-    "complexity": 593,
-    "nesting": 28
+    "complexity": 591,
+    "nesting": 22
    },
    "leleka-experimental-ref": {
     "fn_lines": 15,
