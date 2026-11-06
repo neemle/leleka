@@ -148,12 +148,7 @@ pub fn attend_group_with_sink(
     scores: &mut [f32],
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    let Group {
-        queries,
-        sinks,
-        scale,
-    } = group;
-    let heads = sinks.len();
+    let heads = group.sinks.len();
     if n == 0 {
         out.fill(0.0);
         return Ok(());
@@ -161,25 +156,45 @@ pub fn attend_group_with_sink(
     let scores = scores
         .get_mut(..heads * n)
         .ok_or(KernelError::LengthMismatch)?;
-    dispatch.attn_scores(queries, heads, kv.keys, kv.stride, n, scale, scores)?;
+    dispatch.attn_scores(group.queries, heads, kv.keys, kv.stride, n, group.scale, scores)?;
     let mut inverse = [0.0f32; 32];
     let inverse = inverse
         .get_mut(..heads)
         .ok_or(KernelError::LengthMismatch)?;
+    softmax_inverse_denominators(dispatch, group.sinks, scores, n, inverse)?;
+    dispatch.attn_weighted_sum(scores, heads, n, kv.values, kv.stride, out)?;
+    scale_heads_by_inverse(out, inverse);
+    Ok(())
+}
+
+/// Per head: the reciprocal of the softmax denominator over its `n` scores and its sink logit (the scores are
+/// shifted by the row maximum, in place, by `exp_shift_sum`).
+#[inline(always)]
+fn softmax_inverse_denominators(
+    dispatch: &Dispatch,
+    sinks: &[f32],
+    scores: &mut [f32],
+    n: usize,
+    inverse: &mut [f32],
+) -> Result<(), KernelError> {
     for (g, sink) in sinks.iter().enumerate() {
         let row = &mut scores[g * n..(g + 1) * n];
         let max = row.iter().fold(*sink, |m, s| m.max(*s));
         let denom = dispatch.exp_shift_sum(row, max)? + (sink - max).exp();
         inverse[g] = 1.0 / denom;
     }
-    dispatch.attn_weighted_sum(scores, heads, n, kv.values, kv.stride, out)?;
-    let hd = out.len() / heads;
+    Ok(())
+}
+
+/// The softmax normalisation: each head's `out` row (`out.len() / heads` values) times its reciprocal denominator.
+#[inline(always)]
+fn scale_heads_by_inverse(out: &mut [f32], inverse: &[f32]) {
+    let hd = out.len() / inverse.len();
     for (g, inv) in inverse.iter().enumerate() {
         for o in &mut out[g * hd..(g + 1) * hd] {
             *o *= inv;
         }
     }
-    Ok(())
 }
 
 /// Indices of the `k` largest logits (ties go to the lower index) and the softmax over exactly

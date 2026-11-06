@@ -20,19 +20,33 @@ pub fn decode_block(block: &[u8; BLOCK_BYTES]) -> Result<[f32; BLOCK_ELEMENTS], 
         let packed = u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]]);
         let scale = base * (0.5 + (packed >> 28) as f32) * 0.5;
         for group in 0..4 {
-            let signs = KSIGNS_IQ2XS[((packed >> (7 * group)) & 127) as usize];
-            for half in 0..2 {
-                let index = usize::from(block[2 + 8 * subblock + 2 * group + half]);
-                let grid = IQ3XXS_GRID[index].to_le_bytes();
-                for (lane, magnitude) in grid.into_iter().enumerate() {
-                    let local = 4 * half + lane;
-                    let sign = if signs & (1 << local) != 0 { -1.0 } else { 1.0 };
-                    output[32 * subblock + 8 * group + local] = scale * f32::from(magnitude) * sign;
-                }
-            }
+            decode_group(block, (subblock, group), packed, scale, &mut output);
         }
     }
     Ok(output)
+}
+
+/// Eight values of subblock `at.0`, group `at.1`: two grid entries sharing one sign pattern, which is 7 bits of
+/// `packed` (the subblock's sign word).
+#[inline(always)]
+fn decode_group(
+    block: &[u8; BLOCK_BYTES],
+    at: (usize, usize),
+    packed: u32,
+    scale: f32,
+    output: &mut [f32; BLOCK_ELEMENTS],
+) {
+    let (subblock, group) = at;
+    let signs = KSIGNS_IQ2XS[((packed >> (7 * group)) & 127) as usize];
+    for half in 0..2 {
+        let index = usize::from(block[2 + 8 * subblock + 2 * group + half]);
+        let grid = IQ3XXS_GRID[index].to_le_bytes();
+        for (lane, magnitude) in grid.into_iter().enumerate() {
+            let local = 4 * half + lane;
+            let sign = if signs & (1 << local) != 0 { -1.0 } else { 1.0 };
+            output[32 * subblock + 8 * group + local] = scale * f32::from(magnitude) * sign;
+        }
+    }
 }
 
 /// Invalid shapes fail before writes. Empty input/output is a zero-block
