@@ -182,18 +182,22 @@ fn part_layout(
         .ok_or("KAR part F32 byte count overflow")?;
     let dimensions = part_dimensions(tensor, part_rows)?;
     Ok(Layout {
-        name: format!(
-            "{}#strata-part-{:03}-of-{:03}",
-            tensor.name,
-            number + 1,
-            plan.count
-        ),
+        name: part_name(tensor, number, plan.count),
         dimensions,
         source_byte_offset: cursors.0,
         source_bytes: part_elements / geometry.block_elements * geometry.block_bytes,
         derived_offset: cursors.1,
         derived_bytes,
     })
+}
+
+fn part_name(tensor: &gguf::TensorInfo, number: u64, count: u64) -> String {
+    format!(
+        "{}#strata-part-{:03}-of-{:03}",
+        tensor.name,
+        number + 1,
+        count
+    )
 }
 
 /// The tensor's dimensions with the outermost one replaced by the part's row count.

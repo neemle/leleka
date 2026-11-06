@@ -25,6 +25,13 @@ struct ParentHashes {
 }
 
 impl ParentHashes {
+    fn new() -> Self {
+        Self {
+            source: Sha256::new(),
+            f32: Sha256::new(),
+        }
+    }
+
     fn matches(self, original: &derived_mixed::TensorIdentity) -> bool {
         self.source.finalize().as_slice() == original.source_sha256
             && self.f32.finalize().as_slice() == original.f32_sha256
@@ -107,10 +114,7 @@ impl<'a> Planner<'a> {
         source: &mut File,
     ) -> Result<Vec<PartIdentity>, String> {
         let split = layouts.len() > 1;
-        let mut parent = ParentHashes {
-            source: Sha256::new(),
-            f32: Sha256::new(),
-        };
+        let mut parent = ParentHashes::new();
         let mut parts = Vec::with_capacity(layouts.len());
         for part in layouts {
             if !self.names.insert(part.name.clone()) {
