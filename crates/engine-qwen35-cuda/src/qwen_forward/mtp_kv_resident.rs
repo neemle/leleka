@@ -37,30 +37,38 @@ impl<'ctx> MtpKvResident<'ctx> {
         next: &DenseKv,
         frame: &MtpFrame,
     ) -> Result<()> {
-        if !self.binding.matches(&binding.identity())
-            || !std::ptr::eq(self.context, context)
-            || !Rc::ptr_eq(&self.owner, owner)
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        self.admit(binding, context, owner)?;
         next.ring_validate(frame)?;
         let position = u32::try_from(frame.position().get()).map_err(|_| Error::Overflow)?;
         if self.prior.as_ref().map(|old| next.ring_same(old, frame)).transpose()?.unwrap_or(false) {
             return Ok(());
         }
         let append = self.prior.as_ref().map(|old| next.ring_append(old, frame)).transpose()?.unwrap_or(false);
-        let result = if append {
-            let (key, value) = next.ring_last(frame)?;
-            self.ring.append(position, key, value).map_err(driver_error)
-        } else {
-            let (keys, values) = next.window(frame)?;
-            self.ring.reload(position, &keys, &values).map_err(driver_error)
-        };
+        let result = self.transport(next, frame, position, append)?;
         // Do not advertise a partial transport or retain a stale proof after it.
         self.prior = None;
         result?;
         self.prior = Some(next.clone());
         Ok(())
+    }
+    fn admit(&self, binding: &ModelBinding, context: &Context<'_>, owner: &Rc<()>) -> Result<()> {
+        if !self.binding.matches(&binding.identity())
+            || !std::ptr::eq(self.context, context)
+            || !Rc::ptr_eq(&self.owner, owner)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    /// Outer error: the payload could not be read and the mirror is untouched; inner: the driver transport.
+    fn transport(&mut self, next: &DenseKv, frame: &MtpFrame, position: u32, append: bool) -> Result<Result<()>> {
+        Ok(if append {
+            let (key, value) = next.ring_last(frame)?;
+            self.ring.append(position, key, value).map_err(driver_error)
+        } else {
+            let (keys, values) = next.window(frame)?;
+            self.ring.reload(position, &keys, &values).map_err(driver_error)
+        })
     }
     pub(super) fn attend(
         &mut self,

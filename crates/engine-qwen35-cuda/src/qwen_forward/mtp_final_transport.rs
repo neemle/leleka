@@ -218,6 +218,17 @@ fn compose_inner(
     gamma: &[f32],
     inputs: Inputs<'_>,
 ) -> Result<Candidate> {
+    let residual = stage_residual(transport, inputs)?;
+    // Same host-gamma finite gate, after original injected-residual readback.
+    validate_values(gamma, STREAMS)?;
+    stage_normalized(transport, matrices[0])?;
+    stage_down(transport, matrices[1])?;
+    stage_activated(transport)?;
+    stage_gates(transport, matrices[2])?;
+    let mixed = stage_mixed(transport)?;
+    Ok(Candidate { streams: residual.values, mixed })
+}
+fn stage_residual(transport: &mut Transport<'_>, inputs: Inputs<'_>) -> Result<Finite> {
     let context = transport.context;
     transport.upload(Role::Streams, inputs.streams)?;
     transport.upload(Role::Block, inputs.block)?;
@@ -236,47 +247,66 @@ fn compose_inner(
     let residual = result?;
     cleanup?;
     transport.validate(&residual, Role::Residual)?;
-    // Same host-gamma finite gate, after original injected-residual readback.
-    validate_values(gamma, STREAMS)?;
+    Ok(residual)
+}
+fn stage_normalized(transport: &mut Transport<'_>, norm: &DeviceBuffer<'_>) -> Result<()> {
+    let context = transport.context;
     let normalized = transport.produce(Role::Normalized, |values, out| {
-        context.gr_norm_f32(at(values, Role::Residual)?, matrices[0], 1e-6, out).map_err(driver_error)
+        context.gr_norm_f32(at(values, Role::Residual)?, norm, 1e-6, out).map_err(driver_error)
     });
     let cleanup = transport.release(Role::Residual);
     let normalized = normalized?;
     cleanup?;
-    transport.validate(&normalized, Role::Normalized)?;
+    transport.validate(&normalized, Role::Normalized)
+}
+fn stage_down(transport: &mut Transport<'_>, matrix: &DeviceBuffer<'_>) -> Result<()> {
+    let context = transport.context;
     let down = transport.produce(Role::Down, |values, out| {
         context
-            .bf16_f32(
-                matrices[1],
-                at(values, Role::Normalized)?,
-                out,
-                Bf16ProjectionShape { rows: H, columns: STREAMS },
-            )
+            .bf16_f32(matrix, at(values, Role::Normalized)?, out, Bf16ProjectionShape { rows: H, columns: STREAMS })
             .map_err(driver_error)
     })?;
-    transport.validate(&down, Role::Down)?;
+    transport.validate(&down, Role::Down)
+}
+fn stage_activated(transport: &mut Transport<'_>) -> Result<()> {
+    let context = transport.context;
     let activated = transport.produce(Role::Activated, |values, out| {
         context.gr_down_silu_hc_f32(at(values, Role::Down)?, out).map_err(driver_error)
     });
     let cleanup = transport.release(Role::Down);
     let activated = activated?;
     cleanup?;
-    transport.validate(&activated, Role::Activated)?;
+    transport.validate(&activated, Role::Activated)
+}
+fn stage_gates(transport: &mut Transport<'_>, matrix: &DeviceBuffer<'_>) -> Result<()> {
+    let context = transport.context;
     let gates = transport.produce(Role::Gates, |values, out| {
         context
-            .bf16_f32(matrices[2], at(values, Role::Activated)?, out, Bf16ProjectionShape { rows: STREAMS, columns: H })
+            .bf16_f32(matrix, at(values, Role::Activated)?, out, Bf16ProjectionShape { rows: STREAMS, columns: H })
             .map_err(driver_error)
     });
     let cleanup = transport.release(Role::Activated);
     let gates = gates?;
     cleanup?;
-    transport.validate(&gates, Role::Gates)?;
+    transport.validate(&gates, Role::Gates)
+}
+fn stage_mixed(transport: &mut Transport<'_>) -> Result<Box<[f32]>> {
     transport.allocate(Role::Products)?;
     transport.allocate(Role::Mixed)?;
-    let (inputs, output) = transport.buffers.split_at_mut(Role::Products as usize);
+    let result = gate_mean_readback(transport.context, &mut transport.buffers);
+    transport.note(&result);
+    let (products, mixed) = result?;
+    let products = transport.finite(Role::Products, products)?;
+    let mixed = transport.finite(Role::Mixed, mixed)?;
+    transport.validate(&products, Role::Products)?;
+    transport.validate(&mixed, Role::Mixed)?;
+    Ok(mixed.values)
+}
+type GateMean = (Box<[f32]>, Box<[f32]>);
+fn gate_mean_readback<'ctx>(context: &Context<'_>, buffers: &mut [Option<DeviceBuffer<'ctx>>; 10]) -> Result<GateMean> {
+    let (inputs, output) = buffers.split_at_mut(Role::Products as usize);
     let (products, mixed) = output.split_at_mut(1);
-    let result = context
+    context
         .gr_gate_mean_final_unfused_f32(
             at(inputs, Role::Normalized)?,
             at(inputs, Role::Gates)?,
@@ -288,14 +318,7 @@ fn compose_inner(
             let products = download(products[0].as_ref().ok_or(Error::IdentityMismatch)?, STREAMS)?;
             let mixed = download(mixed[0].as_ref().ok_or(Error::IdentityMismatch)?, N)?;
             Ok((products, mixed))
-        });
-    transport.note(&result);
-    let (products, mixed) = result?;
-    let products = transport.finite(Role::Products, products)?;
-    let mixed = transport.finite(Role::Mixed, mixed)?;
-    transport.validate(&products, Role::Products)?;
-    transport.validate(&mixed, Role::Mixed)?;
-    Ok(Candidate { streams: residual.values, mixed: mixed.values })
+        })
 }
 
 #[cfg(test)]

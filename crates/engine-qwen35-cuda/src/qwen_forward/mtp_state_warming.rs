@@ -34,6 +34,19 @@ impl MtpKvPrefill {
         original: &MtpSession,
         tokens: &[TokenId],
     ) -> Result<Self> {
+        Self::admit_tokens(tokens)?;
+        binding.mtp_weights().map_err(mtp::binding_error)?.validate_binding(binding).map_err(mtp::binding_error)?;
+        let anchor = target.target_origin()?;
+        anchor.validate(target)?;
+        let mut cells = VecDeque::new();
+        cells.try_reserve_exact(WINDOW).map_err(|_| Error::InputAllocation)?;
+        let mut retained_tokens = mtp::reserve(tokens.len())?;
+        retained_tokens.extend_from_slice(tokens);
+        let owner = Self::fresh(binding, anchor, original, retained_tokens.into_boxed_slice(), cells);
+        owner.validate_original(binding, original, target)?;
+        Ok(owner)
+    }
+    fn admit_tokens(tokens: &[TokenId]) -> Result<()> {
         if tokens.len() < 2 || tokens.len() as u64 > crate::qwen_forward::contract::serving_cells() {
             return Err(Error::InvalidDimension);
         }
@@ -43,29 +56,29 @@ impl MtpKvPrefill {
                 return Err(Error::InvalidToken);
             }
         }
-        binding.mtp_weights().map_err(mtp::binding_error)?.validate_binding(binding).map_err(mtp::binding_error)?;
-        let anchor = target.target_origin()?;
-        anchor.validate(target)?;
-        let mut cells = VecDeque::new();
-        cells.try_reserve_exact(WINDOW).map_err(|_| Error::InputAllocation)?;
-        let mut retained_tokens = mtp::reserve(tokens.len())?;
-        retained_tokens.extend_from_slice(tokens);
-        let owner = Self {
-            tokens: retained_tokens.into_boxed_slice(),
+        Ok(())
+    }
+    fn fresh(
+        binding: &ModelBinding,
+        anchor: TargetStepOrigin,
+        original: &MtpSession,
+        tokens: Box<[TokenId]>,
+        cells: VecDeque<Rc<CellPair>>,
+    ) -> Self {
+        Self {
+            first_needed: tokens.len().saturating_sub(WINDOW + 64),
+            tokens,
             binding: binding.identity(),
             anchor,
             epoch: Rc::clone(&original.epoch),
             generation: original.epoch.get(),
             original_cells: Rc::clone(&original.kv.cells),
             covered: 0,
-            first_needed: tokens.len().saturating_sub(WINDOW + 64),
             cells,
             last: None,
             complete: false,
             completed_cells: None,
-        };
-        owner.validate_original(binding, original, target)?;
-        Ok(owner)
+        }
     }
     fn validate_original(&self, binding: &ModelBinding, original: &MtpSession, target: &QwenSession<'_>) -> Result<()> {
         let origin = target.target_origin()?;
@@ -105,17 +118,8 @@ impl MtpKvPrefill {
             return Err(Error::IdentityMismatch);
         }
         let expected = self.tokens.len().checked_sub(1).ok_or(Error::InvalidDimension)?;
-        if !self.complete
-            || self.covered < expected
-            || !self.binding.matches(&binding.identity())
-            || !original.binding.matches(&self.binding)
-            || !self.anchor.same_branch(&origin)
-            || !Rc::ptr_eq(&self.epoch, &original.epoch)
-            || self.epoch.get() != self.generation
-            || original.next_position != expected as u64
-            || original.kv.next_position != expected as u64
-            || original.kv.cells.len() != expected.min(WINDOW)
-            || self.completed_cells.as_ref().is_none_or(|cells| !Rc::ptr_eq(cells, &original.kv.cells))
+        if self.ready_owner_foreign(binding, original, &origin, expected)
+            || self.ready_original_foreign(original, expected)
         {
             return Err(Error::IdentityMismatch);
         }
@@ -129,114 +133,26 @@ impl MtpKvPrefill {
         }
         mtp::validate_values(original.residual.as_ref().ok_or(Error::IdentityMismatch)?, 10240)
     }
-    pub(in crate::qwen_forward) fn stage_chunk<'owner, 'binding>(
-        &'owner mut self,
-        binding: &'binding ModelBinding,
-        original: &'owner mut MtpSession,
-        txn: &mut QwenChunkTxn<'_, '_>,
-        cache: &MoeWeightCache<'_>,
-        mut cancelled: impl FnMut() -> bool,
-    ) -> Result<ReadyMtpKvPrefill<'owner, 'binding>> {
-        self.validate_original(binding, original, txn.original_session()?)?;
-        let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
-        let end = usize::try_from(txn.end_position()).map_err(|_| Error::Overflow)?;
-        if start != self.covered
-            || end > self.tokens.len()
-            || end <= start
-            || end - start != txn.rows().len()
-            || txn.rows().len() > txn.warm_row_limit()
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let mut cells = VecDeque::new();
-        cells.try_reserve_exact(WINDOW).map_err(|_| Error::InputAllocation)?;
-        cells.extend(self.cells.iter().cloned());
-        let mut last = self.last.clone();
-        let mut full = None;
-        let mut rows = mtp::reserve(txn.rows().len())?;
-        rows.extend(txn.rows().iter().cloned());
-        for (index, row) in rows.iter().enumerate() {
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            let global = start.checked_add(index).ok_or(Error::Overflow)?;
-            let (token, position, next, _) = txn.validate_row(row)?;
-            if position.get() != global as u64
-                || token != self.tokens[global]
-                || next != self.tokens.get(global + 1).copied()
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            if let Some(next) = next {
-                let origin = txn.original_session()?.target_origin()?;
-                let frame = MtpFrame {
-                    binding: self.binding.clone(),
-                    token: next,
-                    position,
-                    origin,
-                    epoch: Rc::clone(&self.epoch),
-                    generation: self.generation,
-                    depth: 0,
-                };
-                frame.validate(binding, txn.original_session()?)?;
-                if global + 2 == self.tokens.len() {
-                    // Hydrate only after actual chronological canonical coverage
-                    // reaches every cell required by the ordinary prior window.
-                    let expected = global.min(WINDOW);
-                    if cells.len() != expected
-                        || (global > 0 && last.as_ref().is_none_or(|f| f.position.get() + 1 != global as u64))
-                    {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    let mut retained = mtp::reserve(expected)?;
-                    retained.extend(cells.iter().cloned());
-                    let kv = DenseKv {
-                        binding: self.binding.clone(),
-                        owner: Rc::clone(&self.epoch),
-                        next_position: global as u64,
-                        cells: Rc::new(retained),
-                        produced: last.clone(),
-                        parent: Weak::new(),
-                    };
-                    let mut candidate = MtpSession {
-                        binding: original.binding.clone(),
-                        epoch: Rc::clone(&original.epoch),
-                        next_position: global as u64,
-                        kv,
-                        residual: None,
-                        target_owner: last.as_ref().map(|f| f.origin.clone()),
-                        retained: Rc::clone(&original.retained),
-                    };
-                    txn.with_mtp_row(row, |target, actual_position, actual_next, streams, anchor| {
-                        if actual_position != frame.position
-                            || actual_next != frame.token
-                            || !anchor.same_prefix(&frame.origin)
-                        {
-                            return Err(Error::IdentityMismatch);
-                        }
-                        let input = MtpInput::compute(binding, target, frame.clone(), streams, cache)?;
-                        mtp::warm_step(binding, target, &mut candidate, input, cache)
-                    })?;
-                    full = Some(candidate);
-                } else if global >= self.first_needed {
-                    let product = mtp::produce_chunk_kv_only(binding, txn, row, &frame, cache)?;
-                    let (produced, key, value) = product.consume(binding, txn.original_session()?, &frame)?;
-                    super::validate_half(&key)?;
-                    super::validate_half(&value)?;
-                    if cells.len() == WINDOW {
-                        cells.pop_front();
-                    }
-                    cells.push_back(Rc::new(CellPair { key, value }));
-                    last = Some(produced);
-                }
-            }
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-        }
-        let ready = ReadyMtpKvPrefill { owner: self, original, binding, start, end, cells, last, full };
-        ready.validate(txn)?;
-        Ok(ready)
+    fn ready_owner_foreign(
+        &self,
+        binding: &ModelBinding,
+        original: &MtpSession,
+        origin: &TargetStepOrigin,
+        expected: usize,
+    ) -> bool {
+        !self.complete
+            || self.covered < expected
+            || !self.binding.matches(&binding.identity())
+            || !original.binding.matches(&self.binding)
+            || !self.anchor.same_branch(origin)
+            || !Rc::ptr_eq(&self.epoch, &original.epoch)
+            || self.epoch.get() != self.generation
+    }
+    fn ready_original_foreign(&self, original: &MtpSession, expected: usize) -> bool {
+        original.next_position != expected as u64
+            || original.kv.next_position != expected as u64
+            || original.kv.cells.len() != expected.min(WINDOW)
+            || self.completed_cells.as_ref().is_none_or(|cells| !Rc::ptr_eq(cells, &original.kv.cells))
     }
 }
 
@@ -255,50 +171,9 @@ pub(in crate::qwen_forward) struct ReadyMtpKvPrefill<'owner, 'binding> {
 impl ChunkDraftPublication for ReadyMtpKvPrefill<'_, '_> {
     fn validate(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<()> {
         self.owner.validate_original(self.binding, self.original, txn.original_session()?)?;
-        if self.start != self.owner.covered
-            || txn.start_position() != self.start as u64
-            || txn.end_position() != self.end as u64
-            || txn.rows().len() != self.end - self.start
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        for (index, row) in txn.rows().iter().enumerate() {
-            let global = self.start.checked_add(index).ok_or(Error::Overflow)?;
-            let (token, position, next, _) = txn.validate_row(row)?;
-            if position.get() != global as u64
-                || token != self.owner.tokens[global]
-                || next != self.owner.tokens.get(global + 1).copied()
-            {
-                return Err(Error::IdentityMismatch);
-            }
-        }
+        self.validate_window(txn)?;
         if self.end >= self.owner.tokens.len() - 1 {
-            match (&self.full, self.owner.tokens.len()) {
-                (Some(candidate), length) if length > 1 => {
-                    let expected = (length - 1) as u64;
-                    if candidate.next_position != expected
-                        || candidate.kv.next_position != expected
-                        || candidate.kv.cells.len() != (length - 1).min(WINDOW)
-                        || !Rc::ptr_eq(&candidate.epoch, &self.owner.epoch)
-                        || !Rc::ptr_eq(&candidate.kv.owner, &self.owner.epoch)
-                        || !candidate.binding.matches(&self.owner.binding)
-                        || !candidate.kv.binding.matches(&self.owner.binding)
-                    {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    let frame = candidate.kv.produced.as_ref().ok_or(Error::IdentityMismatch)?;
-                    frame.validate(self.binding, txn.original_session()?)?;
-                    candidate.kv.ring_validate(frame)?;
-                    if frame.position.get() + 1 != expected
-                        || !frame.origin.same_prefix(&txn.original_session()?.target_origin()?)
-                        || candidate.target_owner.as_ref().is_none_or(|o| !o.same_prefix(&frame.origin))
-                    {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    mtp::validate_values(candidate.residual.as_ref().ok_or(Error::IdentityMismatch)?, 10240)?;
-                }
-                _ => return Err(Error::IdentityMismatch),
-            }
+            self.validate_final(txn)?;
         } else if self.full.is_some() {
             return Err(Error::IdentityMismatch);
         }
@@ -322,3 +197,7 @@ impl ChunkDraftPublication for ReadyMtpKvPrefill<'_, '_> {
         }
     }
 }
+#[path = "mtp_state_warming/stage.rs"]
+mod stage;
+#[path = "mtp_state_warming/validate.rs"]
+mod validate;
