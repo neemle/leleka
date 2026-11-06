@@ -233,12 +233,7 @@ fn check_decoder_input(
     start: usize,
     len: usize,
 ) -> Result<(), String> {
-    if group == 0
-        || group > 1024
-        || !group.is_multiple_of(32)
-        || !(1..=16).contains(&planes.len())
-        || book.len() != 1usize << planes.len()
-    {
+    if !decoder_geometry_ok(book, planes, group) {
         return Err("invalid KAR decoder geometry or book".into());
     }
     let padded = scales
@@ -254,6 +249,14 @@ fn check_decoder_input(
         return Err("KAR decoder received non-finite f16 data".into());
     }
     Ok(())
+}
+
+fn decoder_geometry_ok(book: &[u16], planes: &[&[u32]], group: usize) -> bool {
+    group != 0
+        && group <= 1024
+        && group.is_multiple_of(32)
+        && (1..=16).contains(&planes.len())
+        && book.len() == 1usize << planes.len()
 }
 
 fn has_non_finite(bits: &[u16]) -> bool {

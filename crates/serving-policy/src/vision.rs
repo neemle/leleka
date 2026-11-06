@@ -122,45 +122,77 @@ pub fn build_positions(
     image_pad: i64,
 ) -> Result<Positions, String> {
     let n = ids.len() as i64;
-    let mut table = identity_table(cells);
-    let mut row_offset: Vec<Option<usize>> = vec![None; ids.len()];
-    let mut keys = Vec::new();
-    let (mut p, mut i, mut k) = (0i64, 0i64, 0usize);
-    while i < n {
-        if ids[i as usize] != image_pad {
-            put_position(&mut table, i, p, p, p)?;
-            p += 1;
-            i += 1;
-            continue;
-        }
-        let Some(image) = embeddings.images.get(k) else {
-            return Err("the prompt has more images than the embeddings file".into());
-        };
-        k += 1;
-        keys.push(image_key(embeddings, image, i, n_embd)?);
-        check_pad_rows(ids, image, i, k, image_pad)?;
-        for j in 0..image.n {
-            let (y, x) = (j / image.nx, j % image.nx);
-            put_position(&mut table, i + j, p, p + y, p + x)?;
-            row_offset[(i + j) as usize] = Some(image.offset + (j * n_embd) as usize);
-        }
-        i += image.n;
-        p += image.nx.max(image.ny);
+    let mut walk = Walk {
+        ids,
+        embeddings,
+        n_embd,
+        image_pad,
+        table: identity_table(cells),
+        row_offset: vec![None; ids.len()],
+        keys: Vec::new(),
+        p: 0,
+        i: 0,
+        k: 0,
+    };
+    while walk.i < n {
+        walk.step()?;
     }
-    if k != embeddings.images.len() {
+    if walk.k != embeddings.images.len() {
         return Err("the embeddings file has more images than the prompt".into());
     }
     if n > 0 && ids[(n - 1) as usize] == image_pad {
         return Err("the prompt cannot end in an image".into());
     }
+    let p = walk.p;
     for c in n..cells as i64 {
-        put_position(&mut table, c, p + (c - n), p + (c - n), p + (c - n))?;
+        put_position(&mut walk.table, c, p + (c - n), p + (c - n), p + (c - n))?;
     }
     Ok(Positions {
-        table,
-        row_offset,
-        images: keys,
+        table: walk.table,
+        row_offset: walk.row_offset,
+        images: walk.keys,
     })
+}
+
+/// The walk over the prompt: the cell `i`, the next text position `p` and the number of images seen `k`.
+struct Walk<'a> {
+    ids: &'a [i64],
+    embeddings: &'a Embeddings,
+    n_embd: i64,
+    image_pad: i64,
+    table: Vec<[i32; 3]>,
+    row_offset: Vec<Option<usize>>,
+    keys: Vec<ImageKey>,
+    p: i64,
+    i: i64,
+    k: usize,
+}
+
+impl Walk<'_> {
+    /// Places the text token or the whole image at the current cell.
+    fn step(&mut self) -> Result<(), String> {
+        let (i, p) = (self.i, self.p);
+        if self.ids[i as usize] != self.image_pad {
+            put_position(&mut self.table, i, p, p, p)?;
+            self.p += 1;
+            self.i += 1;
+            return Ok(());
+        }
+        let Some(image) = self.embeddings.images.get(self.k) else {
+            return Err("the prompt has more images than the embeddings file".into());
+        };
+        self.k += 1;
+        self.keys.push(image_key(self.embeddings, image, i, self.n_embd)?);
+        check_pad_rows(self.ids, image, i, self.k, self.image_pad)?;
+        for j in 0..image.n {
+            let (y, x) = (j / image.nx, j % image.nx);
+            put_position(&mut self.table, i + j, p, p + y, p + x)?;
+            self.row_offset[(i + j) as usize] = Some(image.offset + (j * self.n_embd) as usize);
+        }
+        self.i += image.n;
+        self.p += image.nx.max(image.ny);
+        Ok(())
+    }
 }
 
 fn put_position(table: &mut [[i32; 3]], c: i64, t: i64, h: i64, w: i64) -> Result<(), String> {

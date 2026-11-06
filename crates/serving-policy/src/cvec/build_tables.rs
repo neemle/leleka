@@ -11,12 +11,7 @@ pub fn build_tables(
     options: Options,
 ) -> Result<Tables, String> {
     let layers = n_layers as i64;
-    let mut sums = Sums {
-        data: vec![0.0f32; n_layers * n_embd],
-        have: vec![false; n_layers],
-        warnings: Vec::new(),
-        n_embd,
-    };
+    let mut sums = Sums::new(n_layers, n_embd);
     for (label, file, scale) in files {
         sums.add_file(label, file, *scale)?;
     }
@@ -73,6 +68,15 @@ struct Sums {
 }
 
 impl Sums {
+    fn new(n_layers: usize, n_embd: usize) -> Self {
+        Self {
+            data: vec![0.0f32; n_layers * n_embd],
+            have: vec![false; n_layers],
+            warnings: Vec::new(),
+            n_embd,
+        }
+    }
+
     /// Adds one vector file, scaled; marks the layers it has a direction for.
     fn add_file(&mut self, label: &str, file: &VectorFile, scale: f32) -> Result<(), String> {
         if file.architecture.as_deref() != Some("controlvector") {
