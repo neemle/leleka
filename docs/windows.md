@@ -509,7 +509,7 @@ Branch `claude/upstream-speed` (docs/upstream-port-plan.md rows 3.1, 2.3, 0.6). 
 | `LELEKA_CB_WARMUP=off` | Linux only; Windows has no such code path (CPU sets are per thread) | n/a here |
 
 Build (the `sm86` companions as in the Build section; the branch only adds Rust and docs): `powershell -ExecutionPolicy Bypass -File scripts\windows\build-release.ps1`, or for the replay harness
-`cargo test --release -p leleka-runtime --features sm86 --lib --no-run` and use the printed `leleka_runtime-*.exe` as `TEST_BIN`.
+`cargo test --release -p leleka-engine-qwen35-cuda --features sm86 --lib --no-run` and use the printed `leleka_engine_qwen35_cuda-*.exe` as `TEST_BIN`.
 
 Paired A/B on the laptop (one variable at a time, same model digest, same cache state, same prompts; ABBA order, at least 6 requests per arm, record tokens, tok/s per request, the `expert tier:` line and the
 engine's `leleka-serve: ... route tail skip` line):

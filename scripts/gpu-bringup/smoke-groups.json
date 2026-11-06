@@ -47,7 +47,7 @@
       "depends_on": [
         "driver-basic"
       ],
-      "desc": "owned copies, readback, fixed packing, matrix/upload transports (synthetic data)",
+      "desc": "owned copies, readback, fixed packing, matrix/upload transports, device slab views, mapped-table aliases (synthetic data)",
       "match": [
         "async_owned_copy_gpu\\.rs::",
         "owned_gate_up_upload_gpu\\.rs::",
@@ -56,7 +56,11 @@
         "prepared_routed_gate_up_gpu\\.rs::",
         "ple_key_bulk_gpu\\.rs::",
         "crates/cuda-driver/src/lib\\.rs::",
-        "crates/cuda-driver/src/mmq\\.rs::"
+        "crates/cuda-driver/src/mmq\\.rs::",
+        "crates/cuda-driver/src/tests\\.rs::",
+        "device_slab/tests\\.rs::",
+        "mapped_file_dma_stress_gpu\\.rs::",
+        "native_head\\.rs::"
       ]
     },
     {
@@ -110,10 +114,12 @@
       "depends_on": [
         "transport"
       ],
-      "desc": "QSA selected-KV proof; INT8 KV append bit-exactness and KV streaming (resolve, miss copy, staging) vs fully resident attention",
+      "desc": "QSA selected-KV proof; late-position selection/top-k, mapped journal; INT8 KV append bit-exactness and KV streaming (resolve, miss copy, staging) vs fully resident",
       "match": [
         "qsa_selected_kv\\.rs::",
-        "kv_stream_gpu\\.rs::"
+        "kv_stream_gpu\\.rs::",
+        "qsa_late_gpu\\.rs::",
+        "qsa_mapped_journal\\.rs::"
       ]
     },
     {
@@ -137,7 +143,8 @@
       "desc": "MTP dense KV ring and input-prefix proofs",
       "match": [
         "mtp_dense_kv_ring_gpu\\.rs::",
-        "mtp_input_workspace_gpu\\.rs::"
+        "mtp_input_workspace_gpu\\.rs::",
+        "mtp_original_scalar_short_gpu\\.rs::"
       ]
     },
     {
@@ -147,9 +154,9 @@
         "gr",
         "gdn"
       ],
-      "desc": "qwen_dispatch queued GR completion and GDN whole products",
+      "desc": "qwen_dispatch queued GR completion and GDN whole products (installed-driver proofs in qwen_dispatch/)",
       "match": [
-        "qwen_dispatch\\.rs::"
+        "qwen_dispatch(/[a-z_]+)?\\.rs::"
       ]
     },
     {
@@ -158,9 +165,9 @@
       "depends_on": [
         "gr"
       ],
-      "desc": "leleka-runtime GR proofs",
+      "desc": "leleka-engine-qwen35-cuda GR proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/gr[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/gr[a-z_]*\\.rs::"
       ]
     },
     {
@@ -169,9 +176,9 @@
       "depends_on": [
         "gdn"
       ],
-      "desc": "leleka-runtime GDN proofs",
+      "desc": "leleka-engine-qwen35-cuda GDN proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/gdn_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/gdn_[a-z_]*\\.rs::"
       ]
     },
     {
@@ -180,11 +187,12 @@
       "depends_on": [
         "moe-mmq"
       ],
-      "desc": "leleka-runtime MoE/router/expert proofs",
+      "desc": "leleka-engine-qwen35-cuda MoE/router/expert proofs, expert tier residency",
       "match": [
-        "leleka-runtime/src/qwen_forward/moe_[a-z_]*\\.rs::",
-        "leleka-runtime/src/qwen_forward/router_scratch_gpu\\.rs::",
-        "leleka-runtime/src/qwen_forward/mtp_expert_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/moe_[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/router_scratch_gpu\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/mtp_expert_[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/original_serve_residency_gpu\\.rs::"
       ]
     },
     {
@@ -193,9 +201,9 @@
       "depends_on": [
         "qsa"
       ],
-      "desc": "leleka-runtime QSA proofs",
+      "desc": "leleka-engine-qwen35-cuda QSA proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/qsa_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/qsa_[a-z_]*\\.rs::"
       ]
     },
     {
@@ -204,9 +212,9 @@
       "depends_on": [
         "ple"
       ],
-      "desc": "leleka-runtime PLE proofs",
+      "desc": "leleka-engine-qwen35-cuda PLE proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/ple_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/ple_[a-z_]*\\.rs::"
       ]
     },
     {
@@ -215,9 +223,56 @@
       "depends_on": [
         "mtp"
       ],
-      "desc": "leleka-runtime MTP proofs",
+      "desc": "leleka-engine-qwen35-cuda MTP proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/mtp_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/mtp_[a-z_]*\\.rs::"
+      ]
+    },
+    {
+      "name": "prefill-stage",
+      "kind": "device",
+      "depends_on": [
+        "gr",
+        "gdn"
+      ],
+      "desc": "prefill stage kernels (GDN, GR, staged input) bit-for-bit against the originals; deferred status (LELEKA_PREFILL_STAGE_GPU=yes)",
+      "match": [
+        "prefill_stage[a-z_]*_gpu\\.rs::",
+        "deferred_status_gpu\\.rs::"
+      ]
+    },
+    {
+      "name": "pcie-copy",
+      "kind": "device",
+      "depends_on": [
+        "driver-basic"
+      ],
+      "desc": "host-to-device copy paths (production, raw loop, raw batch; pageable, page-locked, mixed) and a bandwidth measurement; the page-locked/mixed raw-batch cases fail with error 700 on the RTX 3080 laptop under Windows",
+      "match": [
+        "original_pcie_copy_gpu_smoke\\.rs::"
+      ]
+    },
+    {
+      "name": "serve-probes",
+      "kind": "device",
+      "depends_on": [
+        "seal-loads"
+      ],
+      "desc": "GPU bring-up probes of the Original serve path without a model: arena, executor, preflight (sealed asset report, device limits, lazy constructors, prefill arena, synthetic MTP owner and verifier)",
+      "match": [
+        "crates/cuda-driver/tests/original_(arena|executor|serve_preflight)_probe\\.rs::"
+      ]
+    },
+    {
+      "name": "cpu-probes",
+      "kind": "cpu",
+      "depends_on": [],
+      "desc": "CPU-only #[ignore] benchmarks, scale simulations and timing probes (no GPU); excluded from the default device run, select with --groups cpu-probes",
+      "match": [
+        "crates/native-cpu-expert/",
+        "crates/engine-core/",
+        "kar_ple_cache\\.rs::scan_against_queue",
+        "original_serve_residency/tests\\.rs::"
       ]
     },
     {

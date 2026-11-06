@@ -13,7 +13,7 @@
 # Items (in this order):
 #   companions        sm86_assets.py check (committed sm_86 set matches the sealed sm_120 PTX; no toolkit needed)
 #   unit-driver       cargo test -p leleka-cuda-driver --features cuda-driver,sm86 --lib (non-ignored)
-#   unit-runtime      same for leleka-runtime --features sm86
+#   unit-runtime      same for leleka-engine-qwen35-cuda --features sm86
 #   build-binaries    release build of leleka-inference/leleka-daemon/leleka-cli with --features sm86
 #   smoke:<group>     the 18 model-free run_gpu_smokes.sh groups (SMOKE_SM86=1, --release)
 #   probe-arena       original_arena_probe          (PROBE_CAPACITY, PROBE_BUDGET_GIB)
@@ -134,7 +134,7 @@ nvidia-smi --query-gpu=name,compute_cap,memory.total,memory.used --format=csv,no
 # ------------------------------------------------------------------ items
 item companions python3 -B scripts/gpu-bringup/sm86_assets.py check
 item unit-driver cargo test --locked --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib
-item unit-runtime cargo test --locked --release -p leleka-runtime --features sm86 --lib
+item unit-runtime cargo test --locked --release -p leleka-engine-qwen35-cuda --features sm86 --lib
 item build-binaries cargo build --locked --release -p strata-desktop-core --features sm86 --bins
 
 # smoke groups: one run of the repo's runner (it orders groups by dependency), reported per group
