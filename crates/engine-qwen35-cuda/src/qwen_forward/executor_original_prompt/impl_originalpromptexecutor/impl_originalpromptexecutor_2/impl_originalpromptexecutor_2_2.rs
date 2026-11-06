@@ -3,6 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The index image and mapped K/V journal of each of the twelve resident QSA layers, by layer slot.
+type QsaOwners<'ctx> =
+    [Option<(leleka_cuda_driver::OriginalQsaResidentIndex<'ctx>, leleka_cuda_driver::OriginalQsaMappedJournal<'ctx>)>;
+        48];
+
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// One-way handoff of the twelve resident QSA layers (index image + mapped K/V) to the native
     /// verifier for a decode phase. All twelve are validated before any is moved, so a refusal leaves the
@@ -26,10 +31,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if self.layers.iter().flatten().count() != 12 {
             return Err(Error::IdentityMismatch);
         }
-        let mut owners: [Option<(
-            leleka_cuda_driver::OriginalQsaResidentIndex<'ctx>,
-            leleka_cuda_driver::OriginalQsaMappedJournal<'ctx>,
-        )>; 48] = std::array::from_fn(|_| None);
+        let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
         for (slot, layer) in self.layers.iter_mut().enumerate() {
             if let Some(layer) = layer.take() {
                 // the session keeps the lineage prior; only the physical owners travel
@@ -44,39 +46,17 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// it (a no-op copy when the last window committed; the repair when a window was abandoned). The
     /// roll-back mints a fresh witness object per layer for the SAME lineage, so the session adopts those
     /// objects before the layers can be used again (a layer and the session must name one witness).
-    #[allow(clippy::type_complexity)]
     pub(in crate::qwen_forward) fn adopt_qsa_owners(
         &mut self,
         binding: &ModelBinding,
         dense: &DenseWeightCache<'ctx>,
         session: &mut QwenSession<'ctx>,
-        owners: [Option<(
-            leleka_cuda_driver::OriginalQsaResidentIndex<'ctx>,
-            leleka_cuda_driver::OriginalQsaMappedJournal<'ctx>,
-        )>; 48],
+        owners: QsaOwners<'ctx>,
     ) -> Result<()> {
         if self.failed || self.context.is_poisoned() || self.layers.iter().any(Option::is_some) {
             return Err(Error::IdentityMismatch);
         }
-        let witnesses = session.original_qsa_witnesses()?;
-        let context = dense.retained_context(binding, session.mtp_context()?)?;
-        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        let mut first = None;
-        for (slot, owner) in owners.into_iter().enumerate() {
-            if let Some((index, kv)) = owner {
-                let rebuilt = witnesses[slot].clone().ok_or(Error::IdentityMismatch).and_then(|prior| {
-                    ResidentQsaLayer::from_verifier_owners(binding, dense, session, index, kv, prior, &mut workspace)
-                });
-                match rebuilt {
-                    Ok(layer) => self.layers[slot] = Some(layer),
-                    Err(error) => {
-                        first.get_or_insert(error);
-                    }
-                }
-            }
-        }
-        drop(workspace);
-        if let Some(error) = first {
+        if let Some(error) = self.rebuild_qsa_layers(binding, dense, session, owners)? {
             self.failed = true;
             return Err(error);
         }
@@ -87,6 +67,34 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             self.failed = true;
         }
         adopted
+    }
+    /// Rebuilds every returned layer at the session's lineage witness; the first refusal is returned, not raised,
+    /// so that every owner is still consumed.
+    fn rebuild_qsa_layers(
+        &mut self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        session: &mut QwenSession<'ctx>,
+        owners: QsaOwners<'ctx>,
+    ) -> Result<Option<Error>> {
+        let witnesses = session.original_qsa_witnesses()?;
+        let context = dense.retained_context(binding, session.mtp_context()?)?;
+        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        let mut first = None;
+        for (slot, owner) in owners.into_iter().enumerate() {
+            let Some((index, kv)) = owner else { continue };
+            let rebuilt = witnesses[slot].clone().ok_or(Error::IdentityMismatch).and_then(|prior| {
+                ResidentQsaLayer::from_verifier_owners(binding, dense, session, index, kv, prior, &mut workspace)
+            });
+            match rebuilt {
+                Ok(layer) => self.layers[slot] = Some(layer),
+                Err(error) => {
+                    first.get_or_insert(error);
+                }
+            }
+        }
+        drop(workspace);
+        Ok(first)
     }
     /// The session's Original checkpoint (position, predecessors, PLE/GDN priors and the twelve resident QSA
     /// witnesses). Refused while the recurrent priors lag a verified-window publication.

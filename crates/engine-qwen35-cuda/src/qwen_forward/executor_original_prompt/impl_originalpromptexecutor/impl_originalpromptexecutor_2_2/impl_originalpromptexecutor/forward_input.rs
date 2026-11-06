@@ -88,13 +88,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     ) -> Result<PromptDeviceRows<'static, 'arena, 'loan, 'ctx>> {
         let drain = Some(self.context as &dyn prof::Drain);
         let init_span = prof::span(PStage::Initialize, drain);
-        let mut sources = Vec::new();
-        sources.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
-        let sources_span = prof::span(PStage::InitSources, None);
-        for local in 0..tokens.len() {
-            sources.push(PromptDeviceSource::from_original(binding, self.context, txn, local)?);
-        }
-        drop(sources_span);
+        let sources = Self::prompt_sources(binding, self.context, txn, tokens.len())?;
         let upload_span = prof::span(PStage::InitUpload, drain);
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
         let lease = arena.begin_rows(tokens.len()).map_err(driver_error)?;
@@ -122,18 +116,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         sources: Vec<PromptDeviceSource<'static, 'ctx>>,
         (input, ple): (&StagedInput, KarPleStaged),
     ) -> Result<PromptDeviceRows<'static, 'arena, 'loan, 'ctx>> {
-        let result = {
-            let (ple_cache, ple_books) = cache.device_parts();
-            let stage = PromptInputStage {
-                embedding_rows: input.embedding_rows(),
-                embedding_index: input.embedding_index(),
-                ple_cache,
-                ple_books,
-                ple_updates: ple.updates(),
-                ple_slots: ple.slots(),
-            };
-            PromptDeviceRows::initialize(binding, dense, context, prompt, lease, sources, Some(stage))
-        };
+        let result = Self::scatter_staged_rows(binding, dense, context, (prompt, cache), (lease, sources, input, &ple));
         match result {
             Ok(rows) => {
                 cache.commit(ple);
@@ -145,6 +128,48 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
                 Err(error)
             }
         }
+    }
+
+    /// One source row per token of the chunk.
+    fn prompt_sources(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        txn: &OriginalPromptTxn<'_, 'ctx>,
+        rows: usize,
+    ) -> Result<Vec<PromptDeviceSource<'static, 'ctx>>> {
+        let mut sources = Vec::new();
+        sources.try_reserve_exact(rows).map_err(|_| Error::InputAllocation)?;
+        let sources_span = prof::span(PStage::InitSources, None);
+        for local in 0..rows {
+            sources.push(PromptDeviceSource::from_original(binding, context, txn, local)?);
+        }
+        drop(sources_span);
+        Ok(sources)
+    }
+
+    /// The device initialization with the embedding rows and the PLE updates of the chunk staged in place.
+    fn scatter_staged_rows<'arena, 'loan>(
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        context: &'ctx Context<'ctx>,
+        (prompt, cache): (&mut OriginalPromptDevice<'ctx>, &mut KarPleCache<'ctx>),
+        (lease, sources, input, ple): (
+            leleka_cuda_driver::OriginalPromptRows<'arena, 'loan, 'ctx>,
+            Vec<PromptDeviceSource<'static, 'ctx>>,
+            &StagedInput,
+            &KarPleStaged,
+        ),
+    ) -> Result<PromptDeviceRows<'static, 'arena, 'loan, 'ctx>> {
+        let (ple_cache, ple_books) = cache.device_parts();
+        let stage = PromptInputStage {
+            embedding_rows: input.embedding_rows(),
+            embedding_index: input.embedding_index(),
+            ple_cache,
+            ple_books,
+            ple_updates: ple.updates(),
+            ple_slots: ple.slots(),
+        };
+        PromptDeviceRows::initialize(binding, dense, context, prompt, lease, sources, Some(stage))
     }
 
     /// The PLE packets of the next chunk are read from the archive on a thread of their own while this chunk computes
