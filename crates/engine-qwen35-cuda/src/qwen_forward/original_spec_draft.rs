@@ -105,6 +105,22 @@ impl DraftPreparation {
         min_p: f32,
         coupled: bool,
     ) -> Result<DraftBatch> {
+        self.check_verified(p, a, outputs, consumed, vetted, min_p)?;
+        let result = self.seed_and_chain(engine, verified, p, a, outputs, consumed, min_p, coupled);
+        let drain = engine.drain_draft();
+        // Preserves stage primary; adapter must retain/poison uncertainty even
+        // when an earlier finite/admission error is returned to the caller.
+        drain_after(result, drain)
+    }
+    fn check_verified(
+        &self,
+        p: i64,
+        a: usize,
+        outputs: &[i32],
+        consumed: &[i32],
+        vetted: &mut PrefixMemo,
+        min_p: f32,
+    ) -> Result<()> {
         if outputs.is_empty()
             || outputs.len() > self.max_t
             || a >= outputs.len()
@@ -121,31 +137,56 @@ impl DraftPreparation {
         {
             return Err(Error::InvalidToken);
         }
-        let result = (|| {
-            if coupled {
-                engine.stage_coupled_history(consumed, outputs[a])?;
-            }
-            engine.replay_target_kv(verified, p, outputs)?;
-            let cell = p.checked_add(a as i64).ok_or(Error::Overflow)?;
-            let mut batch = DraftBatch::empty();
-            batch.push(engine.full_target_seed(verified, a, cell, outputs[a], coupled)?, self.vocabulary)?;
-            let mut j = 1;
-            while j < (self.max_t - 1).min(self.max_drafts) && batch.probabilities[j - 1] >= min_p {
-                let next_cell = cell.checked_add(j as i64).ok_or(Error::Overflow)?;
-                batch.push(engine.full_chain_step(next_cell, j, batch.ids[j - 1], coupled)?, self.vocabulary)?;
-                j += 1;
-            }
-            Ok(batch)
-        })();
-        let drain = engine.drain_draft();
-        // Preserves stage primary; adapter must retain/poison uncertainty even
-        // when an earlier finite/admission error is returned to the caller.
-        match result {
-            Err(e) => Err(e),
-            Ok(b) => {
-                drain?;
-                Ok(b)
-            }
+        Ok(())
+    }
+    fn seed_and_chain<V, E: OriginalDraftEngine<V>>(
+        &self,
+        engine: &mut E,
+        verified: &V,
+        p: i64,
+        a: usize,
+        outputs: &[i32],
+        consumed: &[i32],
+        min_p: f32,
+        coupled: bool,
+    ) -> Result<DraftBatch> {
+        if coupled {
+            engine.stage_coupled_history(consumed, outputs[a])?;
+        }
+        engine.replay_target_kv(verified, p, outputs)?;
+        let cell = p.checked_add(a as i64).ok_or(Error::Overflow)?;
+        let mut batch = DraftBatch::empty();
+        batch.push(engine.full_target_seed(verified, a, cell, outputs[a], coupled)?, self.vocabulary)?;
+        self.chain(&mut batch, cell, min_p, |next_cell, j, previous| {
+            engine.full_chain_step(next_cell, j, previous, coupled)
+        })?;
+        Ok(batch)
+    }
+    /// The confidence-gated chain after the seed: step j runs at cell + j while the previous probability holds `min_p`.
+    fn chain(
+        &self,
+        batch: &mut DraftBatch,
+        cell: i64,
+        min_p: f32,
+        mut step: impl FnMut(i64, usize, i32) -> Result<DraftPick>,
+    ) -> Result<()> {
+        let mut j = 1;
+        while j < (self.max_t - 1).min(self.max_drafts) && batch.probabilities[j - 1] >= min_p {
+            let next_cell = cell.checked_add(j as i64).ok_or(Error::Overflow)?;
+            batch.push(step(next_cell, j, batch.ids[j - 1])?, self.vocabulary)?;
+            j += 1;
+        }
+        Ok(())
+    }
+}
+
+/// The drain outcome only surfaces when the draft itself succeeded.
+fn drain_after(result: Result<DraftBatch>, drain: Result<()>) -> Result<DraftBatch> {
+    match result {
+        Err(e) => Err(e),
+        Ok(b) => {
+            drain?;
+            Ok(b)
         }
     }
 }
@@ -266,26 +307,24 @@ impl DraftPreparation {
         {
             return Err(Error::InvalidDimension);
         }
-        let result = (|| {
-            engine.replay_first_seed_kv(seed, self.max_t, cell, token)?;
-            let mut batch = DraftBatch::empty();
-            batch.push(engine.full_first_seed(seed, cell, token, coupled)?, self.vocabulary)?;
-            let mut j = 1;
-            while j < (self.max_t - 1).min(self.max_drafts) && batch.probabilities[j - 1] >= min_p {
-                let next = cell.checked_add(j as i64).ok_or(Error::Overflow)?;
-                batch.push(engine.first_chain_step(next, j, batch.ids[j - 1], coupled)?, self.vocabulary)?;
-                j += 1;
-            }
-            Ok(batch)
-        })();
+        let result = self.first_seed_and_chain(engine, seed, cell, token, min_p, coupled);
         let drain = engine.drain_first_seed();
-        match result {
-            Err(e) => Err(e),
-            Ok(batch) => {
-                drain?;
-                Ok(batch)
-            }
-        }
+        drain_after(result, drain)
+    }
+    fn first_seed_and_chain<S, E: OriginalFirstDraftEngine<S>>(
+        &self,
+        engine: &mut E,
+        seed: &S,
+        cell: i64,
+        token: i32,
+        min_p: f32,
+        coupled: bool,
+    ) -> Result<DraftBatch> {
+        engine.replay_first_seed_kv(seed, self.max_t, cell, token)?;
+        let mut batch = DraftBatch::empty();
+        batch.push(engine.full_first_seed(seed, cell, token, coupled)?, self.vocabulary)?;
+        self.chain(&mut batch, cell, min_p, |next, j, previous| engine.first_chain_step(next, j, previous, coupled))?;
+        Ok(batch)
     }
 }
 

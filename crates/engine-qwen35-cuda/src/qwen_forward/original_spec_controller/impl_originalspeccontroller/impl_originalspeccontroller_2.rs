@@ -59,44 +59,9 @@ impl OriginalSpecController {
     /// Prompt suffix/history is reset for each request, including resumed ones.
     /// Root reads the prompt only through n-2; row n-1 is first verify input.
     pub(crate) fn begin_request(&mut self, prompt: &[i32], max_new: usize, min_p: f32, eos_ids: &[i32]) -> Result<()> {
-        if self.failed {
-            return Err(Error::IdentityMismatch);
-        }
-        if self.request.as_ref().is_some_and(|r| !r.finished || r.pending_draft) {
-            return Err(Error::IdentityMismatch);
-        }
-        if prompt.is_empty() || prompt.len() > self.config.max_context as usize || !min_p.is_finite() {
-            return Err(Error::InvalidDimension);
-        }
-        let valid = |v: i32| v >= 0 && (v as u32) < self.config.vocabulary;
-        if prompt.iter().chain(eos_ids).any(|&v| !valid(v)) {
-            return Err(Error::InvalidToken);
-        }
-        // Precharge all append capacity BEFORE actual inference. Original
-        // reserves n+max_new+S; max-context+S also bounds accepted overshoot.
-        let cap = prompt
-            .len()
-            .checked_add(max_new)
-            .and_then(|n| n.checked_add(self.config.max_t))
-            .ok_or(Error::Overflow)?
-            .min((self.config.max_context as usize).checked_add(MAX_T).ok_or(Error::Overflow)?);
-        let mut consumed = Vec::new();
-        consumed.try_reserve_exact(cap).map_err(|_| Error::InputAllocation)?;
-        consumed.extend_from_slice(&prompt[..prompt.len() - 1]);
-        let mut eos = Vec::new();
-        eos.try_reserve_exact(eos_ids.len()).map_err(|_| Error::InputAllocation)?;
-        eos.extend_from_slice(eos_ids);
-        // Reserve/admit before resetting the previous suffix state.
-        self.suffix.reserve_reset(prompt.len())?;
-        self.suffix.reset();
-        if self.config.suffix_min_match > 0 {
-            self.suffix.append(prompt)?;
-        }
-        self.plan = None;
-        if let Some(pol) = self.adaptive.as_mut() {
-            pol.begin_request(min_p);
-            self.plan = Some(pol.draft_plan());
-        }
+        self.check_begin(prompt, min_p, eos_ids)?;
+        let (consumed, eos) = self.precharge(prompt, max_new, eos_ids)?;
+        self.reset_for_request(prompt, min_p)?;
         self.request = Some(Request {
             consumed,
             input: prompt[prompt.len() - 1],
@@ -111,6 +76,53 @@ impl OriginalSpecController {
             finished: max_new == 0,
             vetted: PrefixMemo::new(),
         });
+        Ok(())
+    }
+    fn check_begin(&self, prompt: &[i32], min_p: f32, eos_ids: &[i32]) -> Result<()> {
+        if self.failed {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.request.as_ref().is_some_and(|r| !r.finished || r.pending_draft) {
+            return Err(Error::IdentityMismatch);
+        }
+        if prompt.is_empty() || prompt.len() > self.config.max_context as usize || !min_p.is_finite() {
+            return Err(Error::InvalidDimension);
+        }
+        let valid = |v: i32| v >= 0 && (v as u32) < self.config.vocabulary;
+        if prompt.iter().chain(eos_ids).any(|&v| !valid(v)) {
+            return Err(Error::InvalidToken);
+        }
+        Ok(())
+    }
+    /// Precharge all append capacity BEFORE actual inference. Original
+    /// reserves n+max_new+S; max-context+S also bounds accepted overshoot.
+    fn precharge(&self, prompt: &[i32], max_new: usize, eos_ids: &[i32]) -> Result<(Vec<i32>, Vec<i32>)> {
+        let cap = prompt
+            .len()
+            .checked_add(max_new)
+            .and_then(|n| n.checked_add(self.config.max_t))
+            .ok_or(Error::Overflow)?
+            .min((self.config.max_context as usize).checked_add(MAX_T).ok_or(Error::Overflow)?);
+        let mut consumed = Vec::new();
+        consumed.try_reserve_exact(cap).map_err(|_| Error::InputAllocation)?;
+        consumed.extend_from_slice(&prompt[..prompt.len() - 1]);
+        let mut eos = Vec::new();
+        eos.try_reserve_exact(eos_ids.len()).map_err(|_| Error::InputAllocation)?;
+        eos.extend_from_slice(eos_ids);
+        Ok((consumed, eos))
+    }
+    /// Reserve/admit before resetting the previous suffix state.
+    fn reset_for_request(&mut self, prompt: &[i32], min_p: f32) -> Result<()> {
+        self.suffix.reserve_reset(prompt.len())?;
+        self.suffix.reset();
+        if self.config.suffix_min_match > 0 {
+            self.suffix.append(prompt)?;
+        }
+        self.plan = None;
+        if let Some(pol) = self.adaptive.as_mut() {
+            pol.begin_request(min_p);
+            self.plan = Some(pol.draft_plan());
+        }
         Ok(())
     }
     pub(crate) fn host_bytes(&self) -> Result<usize> {

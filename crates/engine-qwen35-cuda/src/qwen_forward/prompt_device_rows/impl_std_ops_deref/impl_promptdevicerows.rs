@@ -4,15 +4,13 @@
 use super::*;
 
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
-    /// Original Prefill consumes only the known-next conditioning prefix.
-    /// Keep the genuine all-row residual on device for the shifted MTP input;
-    /// the final seed is handled by Verifier, not by this prefill producer.
-    pub(in crate::qwen_forward) fn preview_conditioning(
-        &mut self,
+    /// The final phase of `txn` is the one these rows hold: its phase, and the last row's token and position.
+    fn final_point(
+        &self,
         binding: &ModelBinding,
         cache: &DenseWeightCache<'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
-    ) -> Result<PromptDeviceFinal> {
+    ) -> Result<(Rc<OriginalPromptPhase>, TokenId, Position)> {
         self.sources.validate(binding, cache)?;
         txn.validate_phase(GrRole::Final, false)?;
         if self.sources.role != GrRole::Final || self.sources.rows.len() != txn.len() {
@@ -26,6 +24,18 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         if last.input.position().get().checked_add(1) != Some(txn.end_position()) {
             return Err(Error::IdentityMismatch);
         }
+        Ok((phase, last.input.token(), last.input.position()))
+    }
+    /// Original Prefill consumes only the known-next conditioning prefix.
+    /// Keep the genuine all-row residual on device for the shifted MTP input;
+    /// the final seed is handled by Verifier, not by this prefill producer.
+    pub(in crate::qwen_forward) fn preview_conditioning(
+        &mut self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, '_>,
+    ) -> Result<PromptDeviceFinal> {
+        let (phase, token, position) = self.final_point(binding, cache, txn)?;
         let known_next = txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
         let lease_identity = self.device.lease_identity();
         self.device.resolve_guards().map_err(micro_driver_error)?;
@@ -33,8 +43,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         Ok(PromptDeviceFinal {
             binding: binding.identity(),
             phase,
-            token: last.input.token(),
-            position: last.input.position(),
+            token,
+            position,
             product: FinalProduct::DeviceConditioning { known_next },
             lease_identity,
         })
@@ -47,19 +57,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         cache: &DenseWeightCache<'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
     ) -> Result<PromptDeviceFinal> {
-        self.sources.validate(binding, cache)?;
-        txn.validate_phase(GrRole::Final, false)?;
-        if self.sources.role != GrRole::Final || self.sources.rows.len() != txn.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
-        if !phase.same(&txn.phase()) {
-            return Err(Error::IdentityMismatch);
-        }
-        let last = self.sources.rows.last().ok_or(Error::IdentityMismatch)?;
-        if last.input.position().get().checked_add(1) != Some(txn.end_position()) {
-            return Err(Error::IdentityMismatch);
-        }
+        let (phase, token, position) = self.final_point(binding, cache, txn)?;
         let lease_identity = self.device.lease_identity();
         let streams = self.device.read_prompt_row(txn.len() - 1).map_err(micro_driver_error)?;
         self.sources.validate(binding, cache)?;
@@ -70,8 +68,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         Ok(PromptDeviceFinal {
             binding: binding.identity(),
             phase,
-            token: last.input.token(),
-            position: last.input.position(),
+            token,
+            position,
             product: FinalProduct::Host(streams),
             lease_identity,
         })
@@ -138,19 +136,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         cache: &DenseWeightCache<'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
     ) -> Result<PromptDeviceFinal> {
-        self.sources.validate(binding, cache)?;
-        txn.validate_phase(GrRole::Final, false)?;
-        if self.sources.role != GrRole::Final || self.sources.rows.len() != txn.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
-        if !phase.same(&txn.phase()) {
-            return Err(Error::IdentityMismatch);
-        }
-        let last = self.sources.rows.last().ok_or(Error::IdentityMismatch)?;
-        if last.input.position().get().checked_add(1) != Some(txn.end_position()) {
-            return Err(Error::IdentityMismatch);
-        }
+        let (phase, token, position) = self.final_point(binding, cache, txn)?;
         let lease_identity = self.device.lease_identity();
         let streams = self.device.finish_prompt_row(txn.len() - 1).map_err(micro_driver_error)?;
         self.sources.validate(binding, cache)?;
@@ -158,8 +144,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         Ok(PromptDeviceFinal {
             binding: binding.identity(),
             phase,
-            token: last.input.token(),
-            position: last.input.position(),
+            token,
+            position,
             product: FinalProduct::Host(streams),
             lease_identity,
         })
@@ -182,35 +168,33 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         // Only initial real source staging: Original also uploads initial R
         // and PLE embeddings. Later layer phases retain this same device R.
         // The driver stages every row's streams and PLE embedding in place (one pass, same bytes and refusals).
-        let deferred = sources.rows.iter().filter(|s| s.input.is_deferred()).count();
-        if deferred != 0 && (deferred != sources.rows.len() || stage.is_none()) || deferred == 0 && stage.is_some() {
-            return Err(Error::IdentityMismatch);
-        }
-        let result = if let Some(stage) = stage {
-            (|| {
-                let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-                producer.initialize_staged(lease, &mut workspace, stage).map_err(micro_driver_error)
-            })()
-        } else {
-            let mut slices = Vec::new();
-            slices.try_reserve_exact(sources.rows.len()).map_err(|_| Error::InputAllocation)?;
-            for s in &sources.rows {
-                slices.push((s.input.streams().values(), s.input.ple_embedding()));
-            }
-            (|| {
-                let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-                producer.initialize_rows(lease, &mut workspace, &slices).map_err(micro_driver_error)
-            })()
-        };
-        if producer.is_failed() {
-            cache.transport_failure_flag(binding, context)?.set(true)
-        }
-        let device = result?;
-        sources.validate(binding, cache)?;
-        if let Some(phase) = sources.original_phase()? {
-            phase.initialize(sources.rows.len())?;
-        }
+        sources.check_staging(stage.is_some())?;
+        let device = Self::stage_rows(binding, cache, context, producer, lease, &sources, stage)?;
+        sources.finish_initialize(binding, cache)?;
         Ok(Self { sources, device })
+    }
+    fn stage_rows(
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        context: &Context<'_>,
+        producer: &mut OriginalPromptDevice<'ctx>,
+        lease: OriginalPromptRows<'arena, 'loan, 'ctx>,
+        sources: &Sources<'source, 'ctx>,
+        stage: Option<leleka_cuda_driver::PromptInputStage<'_, 'ctx>>,
+    ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
+        if let Some(stage) = stage {
+            return run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+                producer.initialize_staged(lease, workspace, stage).map_err(micro_driver_error)
+            });
+        }
+        let mut slices = Vec::new();
+        slices.try_reserve_exact(sources.rows.len()).map_err(|_| Error::InputAllocation)?;
+        for s in &sources.rows {
+            slices.push((s.input.streams().values(), s.input.ple_embedding()));
+        }
+        run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+            producer.initialize_rows(lease, workspace, &slices).map_err(micro_driver_error)
+        })
     }
     pub(in crate::qwen_forward) fn validate_original_rows(
         &mut self,

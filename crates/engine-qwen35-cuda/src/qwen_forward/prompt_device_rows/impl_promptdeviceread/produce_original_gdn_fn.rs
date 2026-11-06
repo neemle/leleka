@@ -3,6 +3,101 @@
 #[allow(unused_imports)]
 use super::*;
 
+use super::super::super::gdn::GdnPrior;
+use super::super::super::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
+use super::super::super::qsa_index::prompt_device::resident_device::{
+    ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSelection,
+};
+use super::super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
+use std::cell::RefMut;
+
+/// Host timing laps of one prompt layer producer (`command_profile`): recorded only when that is enabled.
+pub(super) struct Lap {
+    timed: bool,
+    mark: std::time::Instant,
+    tag: &'static str,
+}
+impl Lap {
+    pub(super) fn new(tag: &'static str) -> Self {
+        Self { timed: leleka_cuda_driver::command_profile::enabled(), mark: std::time::Instant::now(), tag }
+    }
+    /// A lap that never records.
+    pub(super) fn off() -> Self {
+        Self { timed: false, mark: std::time::Instant::now(), tag: "" }
+    }
+    pub(super) fn at(&mut self, index: usize, label: &'static str) {
+        if self.timed {
+            leleka_cuda_driver::command_profile::record(self.tag, index, label, self.mark.elapsed());
+            self.mark = std::time::Instant::now();
+        }
+    }
+}
+
+/// One prompt GDN layer between its state-in and its state-out: the prior, the chunk start and the device owner.
+pub(super) struct GdnLayer<'ctx> {
+    context: &'ctx Context<'ctx>,
+    layer: LayerId,
+    prior: GdnPrior,
+    start: GdnChunkStart,
+    owner: GdnChunkDevice<'ctx>,
+}
+impl<'ctx> GdnLayer<'ctx> {
+    pub(super) fn enter(
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, '_>,
+        context: &'ctx Context<'ctx>,
+        layer: LayerId,
+        lap: &mut Lap,
+    ) -> Result<(Self, Vec<GdnChunkRow>)> {
+        let prior = txn.gdn_prior(layer)?;
+        lap.at(1, "in: gdn_prior");
+        let (start, rows) = GdnChunkStart::from_original_prompt(txn, layer, &prior)?;
+        lap.at(2, "in: chunk start + row keys");
+        let owner = GdnChunkDevice::new(binding, context, dense, start.clone())?;
+        lap.at(3, "in: chunk device (state upload, alloc)");
+        Ok((Self { context, layer, prior, start, owner }, rows))
+    }
+    pub(super) fn compute<'arena, 'loan>(
+        &mut self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        rows: Vec<GdnChunkRow>,
+        read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+        gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
+    ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Vec<ChunkEdge>)> {
+        let context = self.context;
+        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        super::super::super::gdn::GdnStage::produce_prompt_device(
+            binding,
+            self.layer,
+            dense,
+            context,
+            &mut self.owner,
+            rows,
+            read,
+            gdn,
+            &mut workspace,
+        )
+    }
+    pub(super) fn leave(
+        self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, '_>,
+        edges: Vec<ChunkEdge>,
+        lap: &mut Lap,
+    ) -> Result<()> {
+        let seal = GdnChunkSeal::from_original_prompt(txn, &self.start, edges)?;
+        lap.at(5, "out: seal (row edges)");
+        let next = self.owner.finish(seal, binding, dense)?;
+        lap.at(6, "out: owner.finish (download, mirror)");
+        txn.stage_gdn(&self.prior, next)?;
+        lap.at(7, "out: stage_gdn");
+        Ok(())
+    }
+}
+
 /// End-state is staged only from the same completed whole-layer producer.
 pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
     binding: &ModelBinding,
@@ -15,49 +110,113 @@ pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
     use super::super::super::prefill_profile::{Drain, Stage as P, span};
     let drain = Some(context as &dyn Drain);
-    let timed = leleka_cuda_driver::command_profile::enabled();
-    let mut mark = std::time::Instant::now();
-    let mut lap = |index: usize, label: &'static str| {
-        if timed {
-            leleka_cuda_driver::command_profile::record("gdn-host", index, label, mark.elapsed());
-            mark = std::time::Instant::now();
-        }
-    };
+    let mut lap = Lap::new("gdn-host");
     let state_in = span(P::GdnStateIn, drain);
-    let prior = txn.gdn_prior(layer)?;
-    lap(1, "in: gdn_prior");
-    let (start, rows) = super::super::super::session::chunk::GdnChunkStart::from_original_prompt(txn, layer, &prior)?;
-    lap(2, "in: chunk start + row keys");
-    let mut owner =
-        super::super::super::gdn::chunk_device::GdnChunkDevice::new(binding, context, dense, start.clone())?;
-    lap(3, "in: chunk device (state upload, alloc)");
+    let (mut state, rows) = GdnLayer::enter(binding, dense, txn, context, layer, &mut lap)?;
     drop(state_in);
     let compute = span(P::GdnCompute, drain);
-    let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-    let (block, edges) = super::super::super::gdn::GdnStage::produce_prompt_device(
-        binding,
-        layer,
-        dense,
-        context,
-        &mut owner,
-        rows,
-        read,
-        gdn,
-        &mut workspace,
-    )?;
-    drop(workspace);
+    let (block, edges) = state.compute(binding, dense, rows, read, gdn)?;
     drop(compute);
-    lap(4, "compute: produce_prompt_device");
+    lap.at(4, "compute: produce_prompt_device");
     let _state_out = span(P::GdnStateOut, drain);
-    let seal = super::super::super::session::chunk::GdnChunkSeal::from_original_prompt(txn, &start, edges)?;
-    lap(5, "out: seal (row edges)");
-    let next = owner.finish(seal, binding, dense)?;
-    lap(6, "out: owner.finish (download, mirror)");
-    txn.stage_gdn(&prior, next)?;
-    lap(7, "out: stage_gdn");
+    state.leave(binding, dense, txn, edges, &mut lap)?;
     Ok(block)
 }
-#[allow(clippy::too_many_arguments)]
+
+/// The devices of one resident QSA layer: its index/KV owner, the prompt producer, the transport and the attention.
+pub(in super::super) struct QsaLayerDevices<'a, 'ctx> {
+    pub(in super::super) layer_owner: &'a mut ResidentQsaLayer<'ctx>,
+    pub(in super::super) qsa: &'a mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
+    pub(in super::super) transport: &'a mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
+    pub(in super::super) attention: &'a mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
+}
+
+/// One prompt QSA layer between its host setup and its stage: inputs, prior and the batch workspace.
+struct QsaLayerRun<'a, 's, 'ctx> {
+    binding: &'a ModelBinding,
+    dense: &'a DenseWeightCache<'ctx>,
+    txn: &'a OriginalPromptTxn<'s, 'ctx>,
+    inputs: Vec<&'a InputReady>,
+    prior: ResidentQsaPrior<'ctx>,
+    workspace: RefMut<'a, leleka_cuda_driver::NativeBatchWorkspace<'ctx>>,
+    lap: Lap,
+}
+impl<'a, 's, 'ctx> QsaLayerRun<'a, 's, 'ctx> {
+    fn new(
+        binding: &'a ModelBinding,
+        dense: &'a DenseWeightCache<'ctx>,
+        txn: &'a OriginalPromptTxn<'s, 'ctx>,
+        context: &'ctx Context<'ctx>,
+        layer: LayerId,
+    ) -> Result<Self> {
+        let mut lap = Lap::new("qsa-host");
+        txn.validate_phase(GrRole::Attention(layer.get()), true)?;
+        let inputs = txn.input_references()?;
+        let prior = txn.qsa_prior(binding, layer)?;
+        let workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        lap.at(1, "host setup");
+        Ok(Self { binding, dense, txn, inputs, prior, workspace, lap })
+    }
+    /// The layer's prior-KV prefix copy starts on a side stream now and overlaps the projections and the indexer
+    /// (a no-op unless LELEKA_PREFILL_QSA_PREFETCH).
+    fn prepare<'lease, 'index, 'arena, 'loan>(
+        &mut self,
+        layer_owner: &'index mut ResidentQsaLayer<'ctx>,
+        qsa: &'lease mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
+        transport: &mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
+        read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+    ) -> Result<ResidentQsaSelection<'lease, 'index, 'a, 'arena, 'loan, 'ctx>> {
+        layer_owner.begin_prefix(&mut self.workspace, transport, &self.prior, &read)?;
+        let session = self.txn.original_session();
+        let prepared = layer_owner.prepare(
+            self.binding,
+            self.dense,
+            session,
+            &self.inputs,
+            &self.prior,
+            qsa,
+            read,
+            &mut self.workspace,
+        );
+        let selected = match prepared {
+            Ok(selected) => selected,
+            Err(error) => {
+                let _ = transport.cancel_prefix();
+                return Err(error);
+            }
+        };
+        self.lap.at(2, "prepare (index, projections)");
+        Ok(selected)
+    }
+    fn complete<'lease, 'index, 'arena, 'loan>(
+        &mut self,
+        selected: ResidentQsaSelection<'lease, 'index, 'a, 'arena, 'loan, 'ctx>,
+        transport: &mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
+        attention: &mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
+    ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, ResidentQsaCompleted<'index, 'a, 'ctx>)> {
+        let session = self.txn.original_session();
+        let done = selected.complete(self.binding, self.dense, session, &mut self.workspace, transport, attention)?;
+        self.lap.at(3, "complete (kv, attention, out)");
+        Ok(done)
+    }
+    fn seal(
+        mut self,
+        completed: ResidentQsaCompleted<'_, '_, 'ctx>,
+        qsa: &mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
+    ) -> Result<()> {
+        let session = self.txn.original_session();
+        completed.validate_rows(self.binding, self.dense, session, &self.inputs)?;
+        self.lap.at(4, "validate_rows");
+        let accepted = self.txn.len();
+        let ws = &mut self.workspace;
+        let seal = completed.seal_prefix(self.binding, self.dense, session, &self.inputs, qsa, ws, accepted)?;
+        self.lap.at(5, "seal_prefix");
+        drop(self.workspace);
+        self.txn.stage_qsa(self.binding, self.dense, seal)?;
+        self.lap.at(6, "stage_qsa");
+        Ok(())
+    }
+}
 pub(in super::super) fn produce_original_qsa<'arena, 'loan, 'ctx>(
     binding: &ModelBinding,
     dense: &DenseWeightCache<'ctx>,
@@ -65,46 +224,13 @@ pub(in super::super) fn produce_original_qsa<'arena, 'loan, 'ctx>(
     context: &'ctx Context<'ctx>,
     layer: LayerId,
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
-    layer_owner: &mut super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaLayer<'ctx>,
-    qsa: &mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
-    transport: &mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
-    attention: &mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
+    devices: QsaLayerDevices<'_, 'ctx>,
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
-    let timed = leleka_cuda_driver::command_profile::enabled();
-    let mut mark = std::time::Instant::now();
-    let mut lap = |index: usize, label: &'static str| {
-        if timed {
-            leleka_cuda_driver::command_profile::record("qsa-host", index, label, mark.elapsed());
-            mark = std::time::Instant::now();
-        }
-    };
-    txn.validate_phase(GrRole::Attention(layer.get()), true)?;
-    let inputs = txn.input_references()?;
-    let prior = txn.qsa_prior(binding, layer)?;
-    let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-    lap(1, "host setup");
-    // the layer's prior-KV prefix copy starts on a side stream now and overlaps the projections and the indexer (a no-op unless LELEKA_PREFILL_QSA_PREFETCH)
-    layer_owner.begin_prefix(&mut workspace, transport, &prior, &read)?;
-    let selected =
-        match layer_owner.prepare(binding, dense, txn.original_session(), &inputs, &prior, qsa, read, &mut workspace) {
-            Ok(selected) => selected,
-            Err(error) => {
-                let _ = transport.cancel_prefix();
-                return Err(error);
-            }
-        };
-    lap(2, "prepare (index, projections)");
-    let (block, completed) =
-        selected.complete(binding, dense, txn.original_session(), &mut workspace, transport, attention)?;
-    lap(3, "complete (kv, attention, out)");
-    completed.validate_rows(binding, dense, txn.original_session(), &inputs)?;
-    lap(4, "validate_rows");
-    let seal =
-        completed.seal_prefix(binding, dense, txn.original_session(), &inputs, qsa, &mut workspace, txn.len())?;
-    lap(5, "seal_prefix");
-    drop(workspace);
-    txn.stage_qsa(binding, dense, seal)?;
-    lap(6, "stage_qsa");
+    let QsaLayerDevices { layer_owner, qsa, transport, attention } = devices;
+    let mut run = QsaLayerRun::new(binding, dense, txn, context, layer)?;
+    let selected = run.prepare(layer_owner, qsa, transport, read)?;
+    let (block, completed) = run.complete(selected, transport, attention)?;
+    run.seal(completed, qsa)?;
     Ok(block)
 }
 impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx> {
@@ -136,29 +262,9 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
         cache: &DenseWeightCache<'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
     ) -> Result<PromptDeviceRead<'source, 'arena, 'loan, 'ctx>> {
-        self.sources.validate(binding, cache)?;
-        if self.sources.validated != self.sources.rows.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        if let Some(phase) = self.sources.original_phase()? {
-            phase.prepare_read(self.sources.role)?;
-        }
+        self.sources.begin_read(binding, cache, self.sources.role)?;
         let context = self.sources.context;
-        let resident = cache.gr(binding, self.sources.role)?;
-        if !resident.weights.matches(&binding.identity(), self.sources.role) {
-            return Err(Error::IdentityMismatch);
-        }
-        let [gamma, down, up, inject] = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
-        let result = (|| {
-            let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-            producer
-                .read_gr_normed(self.device, &mut workspace, [gamma?, down?, up?, inject?], resident.weights.epsilon())
-                .map_err(micro_driver_error)
-        })();
-        if producer.is_failed() {
-            cache.transport_failure_flag(binding, context)?.set(true)
-        }
-        let device = result?;
+        let device = Self::read_device(self.device, binding, cache, context, producer, self.sources.role)?;
         self.sources.validate(binding, cache)?;
         if let Some(phase) = self.sources.original_phase()? {
             phase.read(self.sources.role)?;
@@ -166,6 +272,25 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
         let mut sources = self.sources;
         sources.validated = 0;
         Ok(PromptDeviceRead { sources, device })
+    }
+    fn read_device(
+        device: OriginalDeviceNormedResidual<'weight, 'arena, 'loan, 'ctx>,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        context: &Context<'_>,
+        producer: &mut OriginalPromptDevice<'ctx>,
+        role: GrRole,
+    ) -> Result<OriginalDeviceGrRead<'arena, 'loan, 'ctx>> {
+        let resident = cache.gr(binding, role)?;
+        if !resident.weights.matches(&binding.identity(), role) {
+            return Err(Error::IdentityMismatch);
+        }
+        let [gamma, down, up, inject] = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
+        run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+            producer
+                .read_gr_normed(device, workspace, [gamma?, down?, up?, inject?], resident.weights.epsilon())
+                .map_err(micro_driver_error)
+        })
     }
 }
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx> {
@@ -180,6 +305,30 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         next_role: GrRole,
         produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
+        self.check_normed_step(binding, cache, next_role)?;
+        let (gamma, epsilon) = normed_gamma(binding, cache, next_role)?;
+        let block = produce_block(self.device, produce)?;
+        self.sources.validate(binding, cache)?;
+        let context = self.sources.context;
+        let span = inject_span(context);
+        let device = run_transfer(binding, cache, context, producer, span, |producer, workspace| {
+            producer.inject_gr_fused(block, workspace, gamma, epsilon).map_err(micro_driver_error)
+        })?;
+        self.sources.validate(binding, cache)?;
+        if let Some(phase) = self.sources.original_phase()? {
+            phase.inject(self.sources.role, next_role)?;
+        }
+        let mut sources = self.sources;
+        sources.role = next_role;
+        sources.validated = 0;
+        Ok(PromptDeviceNormedRows { sources, device })
+    }
+    fn check_normed_step(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        next_role: GrRole,
+    ) -> Result<()> {
         self.sources.validate(binding, cache)?;
         if self.sources.validated != self.sources.rows.len() {
             return Err(Error::IdentityMismatch);
@@ -196,40 +345,39 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         if next_role != expected || next_role == GrRole::Attention(1) || layer >= binding.layer_count() {
             return Err(Error::IdentityMismatch);
         }
-        let resident = cache.gr(binding, next_role)?;
-        if !resident.weights.matches(&binding.identity(), next_role) {
-            return Err(Error::IdentityMismatch);
-        }
-        let gamma = cache.gr_buffers(resident)?[0].ok_or(Error::IdentityMismatch)?;
-        let identity = self.device.lease_identity();
-        let block = produce(self.device)?;
-        if !identity.same_lease(&block.lease_identity()) {
-            return Err(Error::IdentityMismatch);
-        }
-        self.sources.validate(binding, cache)?;
-        let context = self.sources.context;
-        let inject_span = super::super::super::prefill_profile::span(
-            super::super::super::prefill_profile::Stage::Inject,
-            Some(context as &dyn super::super::super::prefill_profile::Drain),
-        );
-        let result = (|| {
-            let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-            producer
-                .inject_gr_fused(block, &mut workspace, gamma, resident.weights.epsilon())
-                .map_err(micro_driver_error)
-        })();
-        drop(inject_span);
-        if producer.is_failed() {
-            cache.transport_failure_flag(binding, context)?.set(true)
-        }
-        let device = result?;
-        self.sources.validate(binding, cache)?;
-        if let Some(phase) = self.sources.original_phase()? {
-            phase.inject(self.sources.role, next_role)?;
-        }
-        let mut sources = self.sources;
-        sources.role = next_role;
-        sources.validated = 0;
-        Ok(PromptDeviceNormedRows { sources, device })
+        Ok(())
     }
+}
+
+/// The next layer's gamma (the norm the fused injection carries) and its epsilon.
+fn normed_gamma<'w, 'ctx>(
+    binding: &ModelBinding,
+    cache: &'w DenseWeightCache<'ctx>,
+    role: GrRole,
+) -> Result<(&'w leleka_cuda_driver::DeviceBuffer<'ctx>, f32)> {
+    let resident = cache.gr(binding, role)?;
+    if !resident.weights.matches(&binding.identity(), role) {
+        return Err(Error::IdentityMismatch);
+    }
+    let gamma = cache.gr_buffers(resident)?[0].ok_or(Error::IdentityMismatch)?;
+    Ok((gamma, resident.weights.epsilon()))
+}
+
+/// The producer consumes the device read and must return a block of the very same lease.
+pub(super) fn produce_block<'arena, 'loan, 'ctx>(
+    device: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+    produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>>,
+) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
+    let identity = device.lease_identity();
+    let block = produce(device)?;
+    if !identity.same_lease(&block.lease_identity()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(block)
+}
+
+/// The profiling span of the GR injection, synchronized with the context when `LELEKA_PREFILL_PROFILE_SYNC` is set.
+pub(super) fn inject_span<'a>(context: &'a Context<'_>) -> super::super::super::prefill_profile::Span<'a> {
+    use super::super::super::prefill_profile::{Drain, Stage, span};
+    span(Stage::Inject, Some(context as &dyn Drain))
 }

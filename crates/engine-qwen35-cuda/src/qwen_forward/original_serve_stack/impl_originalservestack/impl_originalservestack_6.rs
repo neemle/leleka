@@ -13,55 +13,29 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         count: usize,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
-        let Self {
-            binding,
-            moe,
-            arena,
-            layout,
-            expert_cache,
-            loan,
-            loan_tiers,
-            executor,
-            draft,
-            session,
-            kar,
-            dense,
-            embedding,
-            scalar_policy,
-            ..
-        } = self;
         let mut chunk = PromptChunk {
-            binding: *binding,
-            executor: &mut *executor,
-            dense: &*dense,
-            session: &mut *session,
+            binding: self.binding,
+            executor: &mut self.executor,
+            dense: &self.dense,
+            session: &mut self.session,
             source,
-            kar: kar.as_mut(),
-            moe: &mut *moe,
-            draft: &mut *draft,
-            embedding: &*embedding,
-            scalar_policy: &*scalar_policy,
+            kar: self.kar.as_mut(),
+            moe: &mut self.moe,
+            draft: &mut self.draft,
+            embedding: &self.embedding,
+            scalar_policy: &self.scalar_policy,
         };
         let first = chunk.session.target_origin().map(|o| o.next_position()).unwrap_or(0);
         super::super::super::prefill_profile::begin_chunk();
-        let ran = match (*loan, expert_cache.as_mut(), arena.as_mut()) {
-            (Some(slots), Some(cache), _) => match {
-                let _span =
-                    super::super::super::prefill_profile::span(super::super::super::prefill_profile::Stage::Lend, None);
-                // the smallest rung of the ladder that holds the chunk
-                let (slots, options) = tier_for(loan_tiers, count).map_or((slots, *layout), |t| (t.slots, t.layout));
-                cache.lend_prefill_tail(slots, options)
-            } {
+        let ran = match (self.loan, self.expert_cache.as_mut(), self.arena.as_mut()) {
+            (Some(slots), Some(cache), _) => match lend_tail(cache, &self.loan_tiers, self.layout, slots, count) {
                 Ok(mut lent) => chunk.run(count, &mut lent, cancel),
                 Err(e) => Err(SpecError::Forward(super::super::super::original_serve_verifier::driver_error(&e))),
             },
             (_, _, Some(own)) => chunk.run(count, own, cancel),
             _ => Err(Error::IdentityMismatch.into()),
         };
-        if ran.is_ok() {
-            super::super::super::prefill_profile::end_chunk(first, count);
-        }
-        ran
+        ran.inspect(|()| super::super::super::prefill_profile::end_chunk(first, count))
     }
 
     /// The prefix cache at the end of the prefill: with `TailMode::Prompt` or `Reply` a checkpoint at `n - 1`, where the next turn of
@@ -169,4 +143,17 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
         self.conversation = Some(conversation);
     }
+}
+
+/// The chunk's loan from the expert cache: the smallest rung of the ladder that holds `count` rows, else the full loan.
+fn lend_tail<'l, 'ctx>(
+    cache: &'l mut OriginalExpertCache<'ctx>,
+    tiers: &[LoanTier],
+    layout: PrefillLayoutOptions,
+    slots: usize,
+    count: usize,
+) -> std::result::Result<OriginalPrefillArena<'l, 'ctx>, leleka_cuda_driver::Error> {
+    let _span = super::super::super::prefill_profile::span(super::super::super::prefill_profile::Stage::Lend, None);
+    let (slots, options) = tier_for(tiers, count).map_or((slots, layout), |t| (t.slots, t.layout));
+    cache.lend_prefill_tail(slots, options)
 }

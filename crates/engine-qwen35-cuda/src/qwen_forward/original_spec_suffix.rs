@@ -139,7 +139,23 @@ impl SuffixDrafter {
         let Some(i) = self.find_slot(key, false) else {
             return 0;
         };
-        let slot = self.table[i];
+        let (best_end, best_len) = self.longest_match(self.table[i], cur);
+        if best_len < self.min_match {
+            return 0;
+        }
+        self.last_match = best_len;
+        let mut k = 0;
+        for q in best_end + 1..=cur {
+            if k == out.len() {
+                break;
+            }
+            out[k] = self.history[q];
+            k += 1;
+        }
+        k
+    }
+    /// The earlier occurrence in `slot` that shares the longest suffix with the history ending at `cur`: (end, length).
+    fn longest_match(&self, slot: Slot, cur: usize) -> (usize, usize) {
         let (mut best_end, mut best_len) = (0, 0);
         for w in 0..slot.n as usize {
             let p = slot.pos[w] as usize;
@@ -155,19 +171,7 @@ impl SuffixDrafter {
                 best_end = p;
             }
         }
-        if best_len < self.min_match {
-            return 0;
-        }
-        self.last_match = best_len;
-        let mut k = 0;
-        for q in best_end + 1..=cur {
-            if k == out.len() {
-                break;
-            }
-            out[k] = self.history[q];
-            k += 1;
-        }
-        k
+        (best_end, best_len)
     }
     pub(crate) fn last_match(&self) -> usize {
         self.last_match

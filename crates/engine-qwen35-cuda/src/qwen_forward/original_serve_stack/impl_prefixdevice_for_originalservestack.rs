@@ -150,62 +150,11 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
             (true, Some(consumed)) if self.broken.is_none() => self.prefix_after_decode(&consumed),
             _ => {}
         }
-        // an exit before the decode phase queued the refill still refills now; one before it waited still waits
-        if std::mem::take(&mut self.refill_due) {
-            if let Some(cache) = self.expert_cache.as_mut() {
-                if let Err(error) = original_serve_residency::refill_lent(
-                    self.binding,
-                    &self.moe,
-                    cache,
-                    &mut self.residency.spans,
-                    false,
-                ) {
-                    self.mark_broken(error);
-                }
-            }
-        }
-        if std::mem::take(&mut self.refill_pending) {
-            if let Some(cache) = self.expert_cache.as_mut() {
-                if let Err(error) = original_serve_residency::settle_refill(cache) {
-                    self.mark_broken(error);
-                }
-            }
-        }
+        self.settle_lent_refills();
         self.timing.1 = self.config.clock.since(started).as_secs_f64() * 1e3;
         profile::add("decode.phase", self.timing.1);
-        if profile::enabled() {
-            let t1 = self.residency.stats;
-            let (v, p, c) = (
-                t1.vram_entries - tier0.vram_entries,
-                t1.pcie_entries - tier0.pcie_entries,
-                t1.cpu_entries - tier0.cpu_entries,
-            );
-            let all = (v + p + c).max(1) as f64;
-            // the Original's hit rate: VRAM entries over VRAM + CPU entries (PCIe entries are in neither count)
-            eprintln!(
-                "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) hit_rate_original_def {:.1}% adaptations {} swaps {} pcie_num {}",
-                100.0 * v as f64 / all,
-                100.0 * p as f64 / all,
-                100.0 * c as f64 / all,
-                100.0 * v as f64 / ((v + c).max(1) as f64),
-                t1.adaptations - tier0.adaptations,
-                t1.swaps - tier0.swaps,
-                self.residency
-                    .pcie_lag
-                    .as_ref()
-                    .map(|l| l.pcie_num())
-                    .or_else(|| self.residency.pcie_auto.as_ref().map(|a| a.pcie_num()))
-                    .unwrap_or(self.config.expert_tier.pcie_num())
-            );
-        }
-        // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts
-        let (capture_ms, instantiate_ms, _) = leleka_cuda_driver::original_capture_timing::take();
-        profile::add("mtp.capture", capture_ms);
-        profile::add("mtp.instantiate", instantiate_ms);
-        profile::add("prefill.phase", self.timing.0);
-        profile::report("request");
-        self.residency.flush_routing();
-        self.seed_coverage_trace();
+        self.report_tier_request(tier0);
+        self.report_request_profile();
         result
     }
     fn finish(&mut self, ended: std::result::Result<(), ServeError>) {
@@ -246,5 +195,72 @@ impl<'a, 'ctx> ServeDevice for OriginalServeStack<'a, 'ctx> {
     }
     fn expert_tier_stats(&self) -> Option<original_serve_residency::ResidencyStats> {
         OriginalServeStack::expert_tier_stats(self)
+    }
+}
+
+impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
+    /// An exit before the decode phase queued the refill still refills now; one before it waited still waits.
+    fn settle_lent_refills(&mut self) {
+        if std::mem::take(&mut self.refill_due) {
+            if let Some(cache) = self.expert_cache.as_mut() {
+                if let Err(error) = original_serve_residency::refill_lent(
+                    self.binding,
+                    &self.moe,
+                    cache,
+                    &mut self.residency.spans,
+                    false,
+                ) {
+                    self.mark_broken(error);
+                }
+            }
+        }
+        if std::mem::take(&mut self.refill_pending) {
+            if let Some(cache) = self.expert_cache.as_mut() {
+                if let Err(error) = original_serve_residency::settle_refill(cache) {
+                    self.mark_broken(error);
+                }
+            }
+        }
+    }
+    fn report_tier_request(&self, tier0: original_serve_residency::ResidencyStats) {
+        if profile::enabled() {
+            let t1 = self.residency.stats;
+            let (v, p, c) = (
+                t1.vram_entries - tier0.vram_entries,
+                t1.pcie_entries - tier0.pcie_entries,
+                t1.cpu_entries - tier0.cpu_entries,
+            );
+            let all = (v + p + c).max(1) as f64;
+            // the Original's hit rate: VRAM entries over VRAM + CPU entries (PCIe entries are in neither count)
+            eprintln!(
+                "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) \
+                 hit_rate_original_def {:.1}% adaptations {} swaps {} pcie_num {}",
+                100.0 * v as f64 / all,
+                100.0 * p as f64 / all,
+                100.0 * c as f64 / all,
+                100.0 * v as f64 / ((v + c).max(1) as f64),
+                t1.adaptations - tier0.adaptations,
+                t1.swaps - tier0.swaps,
+                self.pcie_num_for_report()
+            );
+        }
+    }
+    fn pcie_num_for_report(&self) -> u32 {
+        self.residency
+            .pcie_lag
+            .as_ref()
+            .map(|l| l.pcie_num())
+            .or_else(|| self.residency.pcie_auto.as_ref().map(|a| a.pcie_num()))
+            .unwrap_or(self.config.expert_tier.pcie_num())
+    }
+    fn report_request_profile(&mut self) {
+        // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts
+        let (capture_ms, instantiate_ms, _) = leleka_cuda_driver::original_capture_timing::take();
+        profile::add("mtp.capture", capture_ms);
+        profile::add("mtp.instantiate", instantiate_ms);
+        profile::add("prefill.phase", self.timing.0);
+        profile::report("request");
+        self.residency.flush_routing();
+        self.seed_coverage_trace();
     }
 }

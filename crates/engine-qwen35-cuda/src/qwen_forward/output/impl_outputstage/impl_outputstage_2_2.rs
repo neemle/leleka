@@ -30,25 +30,8 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         Ok(FiniteLogits { values: LogitValues::Selected(token), ..logits })
     }
 
-    pub(in super::super) fn project_mixed(
-        &self,
-        identity: BindingIdentity,
-        token: TokenId,
-        position: Position,
-        mixed: &[f32],
-        context: &Context<'_>,
-        force_full: bool,
-    ) -> Result<FiniteLogits> {
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope =
-            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Head);
-        if self.compact.try_borrow().map_err(|_| Error::IdentityMismatch)?.is_some()
-            && !force_full
-            && !self.full_head_observer_active()
-        {
-            return self.project_mixed_compact(identity, token, position, mixed, context);
-        }
-        if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
+    fn check_projection(&self, identity: &BindingIdentity, mixed: &[f32], context: &Context<'_>) -> Result<()> {
+        if !self.binding.matches(identity) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
         if mixed.len() != EMBEDDING {
@@ -62,6 +45,43 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if required > context.budget_bytes() {
             return Err(Error::InputAllocation);
         }
+        Ok(())
+    }
+
+    /// Upload the activation, project it through the Q6_K head into a candidate logit buffer and hand that to `consume`.
+    /// Both short-lived buffers are explicitly accounted for before the result is published; any teardown failure is a
+    /// refusal, and the first error stays primary.
+    fn with_projected(
+        &self,
+        context: &Context<'_>,
+        mixed: &[f32],
+        consume: impl FnOnce(&DeviceBuffer<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let activation = Self::upload_activation(context, mixed)?;
+        let mut candidate = match context.allocate(LOGIT_BYTES) {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                let primary = driver_error(error);
+                return combine(Err(primary), activation.release().map_err(driver_error));
+            }
+        };
+        let projection = context.q6_k_q8_1(
+            &self.weights,
+            &activation,
+            &mut candidate,
+            Q6KProjectionShape { rows: VOCABULARY, columns: EMBEDDING },
+        );
+        let mut result = projection.map_err(driver_error);
+        if result.is_ok() {
+            result = consume(&candidate);
+        }
+        let candidate_release = candidate.release().map_err(driver_error);
+        let activation_release = activation.release().map_err(driver_error);
+        let result = combine(result, candidate_release);
+        combine(result, activation_release)
+    }
+
+    fn upload_activation<'c>(context: &'c Context<'_>, mixed: &[f32]) -> Result<DeviceBuffer<'c>> {
         // This limit was preflighted at load() as the persistent head plus all
         // transient buffers and the Q6 driver's fixed scratch/status bytes.
         let activation_bytes = encode_activation(mixed)?;
@@ -70,47 +90,55 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             let primary = driver_error(error);
             return combine(Err(primary), activation.release().map_err(driver_error));
         }
+        Ok(activation)
+    }
 
-        let mut candidate = match context.allocate(LOGIT_BYTES) {
-            Ok(buffer) => buffer,
-            Err(error) => {
-                let primary = driver_error(error);
-                return combine(Err(primary), activation.release().map_err(driver_error));
-            }
-        };
+    fn read_logits(candidate: &DeviceBuffer<'_>) -> Result<Vec<FiniteF32>> {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(LOGIT_BYTES).map_err(|_| Error::InputAllocation)?;
+        bytes.resize(LOGIT_BYTES, 0);
+        candidate.copy_to(&mut bytes).map_err(driver_error)?;
+        decode_logits(&bytes)
+    }
 
-        let projection = context.q6_k_q8_1(
-            &self.weights,
-            &activation,
-            &mut candidate,
-            Q6KProjectionShape { rows: VOCABULARY, columns: EMBEDDING },
-        );
-        let mut result = projection.map_err(driver_error);
-        let mut decoded_logits = None;
-        if result.is_ok() {
-            let mut bytes = Vec::new();
-            if bytes.try_reserve_exact(LOGIT_BYTES).is_err() {
-                result = Err(Error::InputAllocation);
-            } else {
-                bytes.resize(LOGIT_BYTES, 0);
-                if let Err(error) = candidate.copy_to(&mut bytes) {
-                    result = Err(driver_error(error));
-                } else {
-                    match decode_logits(&bytes) {
-                        Ok(values) => decoded_logits = Some(values),
-                        Err(error) => result = Err(error),
-                    }
-                }
-            }
+    fn select_compact(&self, candidate: &DeviceBuffer<'_>) -> Result<HeadGreedySelection> {
+        // The exclusive loan ends before either source buffer is
+        // released. No immutable weight/cache callback is reentered.
+        let mut owner = self.compact.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+        let workspace = owner.as_mut().ok_or(Error::IdentityMismatch)?;
+        if workspace.allocated_bytes() != HEAD_GREEDY_WORKSPACE_BYTES {
+            return Err(Error::InvalidDimension);
         }
+        workspace.select(candidate).map_err(driver_error)?.ok_or(Error::NonFinite)
+    }
 
-        // Explicitly account for both short-lived buffers before publishing
-        // the stage-owned candidate. Any teardown failure is a refusal.
-        let candidate_release = candidate.release().map_err(driver_error);
-        let activation_release = activation.release().map_err(driver_error);
-        let result = combine(result, candidate_release);
-        let result = combine(result, activation_release);
-        result?;
+    fn wants_compact(&self, force_full: bool) -> Result<bool> {
+        Ok(self.compact.try_borrow().map_err(|_| Error::IdentityMismatch)?.is_some()
+            && !force_full
+            && !self.full_head_observer_active())
+    }
+
+    pub(in super::super) fn project_mixed(
+        &self,
+        identity: BindingIdentity,
+        token: TokenId,
+        position: Position,
+        mixed: &[f32],
+        context: &Context<'_>,
+        force_full: bool,
+    ) -> Result<FiniteLogits> {
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Head);
+        if self.wants_compact(force_full)? {
+            return self.project_mixed_compact(identity, token, position, mixed, context);
+        }
+        self.check_projection(&identity, mixed, context)?;
+        let mut decoded_logits = None;
+        self.with_projected(context, mixed, |candidate| {
+            decoded_logits = Some(Self::read_logits(candidate)?);
+            Ok(())
+        })?;
         let raw_logits = decoded_logits.ok_or(Error::InvalidDimension)?;
 
         Ok(FiniteLogits {
@@ -150,66 +178,12 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         mixed: &[f32],
         context: &Context<'_>,
     ) -> Result<FiniteLogits> {
-        if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
-            return Err(Error::IdentityMismatch);
-        }
-        if mixed.len() != EMBEDDING {
-            return Err(Error::InvalidDimension);
-        }
-        if mixed.iter().any(|v| !v.is_finite()) {
-            return Err(Error::NonFinite);
-        }
-        let required =
-            context.allocated_bytes().checked_add(OUTPUT_STAGE_BUDGET - OUTPUT_WEIGHT_BYTES).ok_or(Error::Overflow)?;
-        if required > context.budget_bytes() {
-            return Err(Error::InputAllocation);
-        }
-        // This limit was preflighted at load() as the persistent head plus all
-        // transient buffers and the Q6 driver's fixed scratch/status bytes.
-        let activation_bytes = encode_activation(mixed)?;
-        let mut activation = context.allocate(ACTIVATION_BYTES).map_err(driver_error)?;
-        if let Err(error) = activation.copy_from(&activation_bytes) {
-            let primary = driver_error(error);
-            return combine(Err(primary), activation.release().map_err(driver_error));
-        }
-
-        let mut candidate = match context.allocate(LOGIT_BYTES) {
-            Ok(buffer) => buffer,
-            Err(error) => {
-                let primary = driver_error(error);
-                return combine(Err(primary), activation.release().map_err(driver_error));
-            }
-        };
-
-        let projection = context.q6_k_q8_1(
-            &self.weights,
-            &activation,
-            &mut candidate,
-            Q6KProjectionShape { rows: VOCABULARY, columns: EMBEDDING },
-        );
+        self.check_projection(&identity, mixed, context)?;
         let mut selection = None;
-        let mut result = projection.map_err(driver_error);
-        if result.is_ok() {
-            result = (|| {
-                // The exclusive loan ends before either source buffer is
-                // released. No immutable weight/cache callback is reentered.
-                let mut owner = self.compact.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-                let workspace = owner.as_mut().ok_or(Error::IdentityMismatch)?;
-                if workspace.allocated_bytes() != HEAD_GREEDY_WORKSPACE_BYTES {
-                    return Err(Error::InvalidDimension);
-                }
-                selection = workspace.select(&candidate).map_err(driver_error)?;
-                if selection.is_none() {
-                    return Err(Error::NonFinite);
-                }
-                Ok(())
-            })();
-        }
-        let candidate_release = candidate.release().map_err(driver_error);
-        let activation_release = activation.release().map_err(driver_error);
-        let result = combine(result, candidate_release);
-        let result = combine(result, activation_release);
-        result?;
+        self.with_projected(context, mixed, |candidate| {
+            selection = Some(self.select_compact(candidate)?);
+            Ok(())
+        })?;
         if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
