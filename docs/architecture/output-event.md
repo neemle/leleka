@@ -95,7 +95,7 @@ no consumer changes.
 
 ## Identity proof
 
-`responses::tests::output_golden` drives the real `create` handler with 66 scripted token sequences (33 per family) in both modes
+`responses::tests::output_golden` drives the real `create` handler with 66 scripted token sequences (37 Qwen3.5, 29 gpt-oss) in both modes
 (stream and buffered), 132 captures, and compares status, content type and body bytes (SSE framing included; ids made of the clock and
 a counter, and timestamps, are replaced) with `output_events.json`. The scripts cover: plain text, multi-byte text split over tokens,
 a terminal token followed by more tokens, tools with text, one call, two calls, unknown tool, schema violation, an unfinished call
@@ -105,6 +105,18 @@ refusal), and for gpt-oss: analysis and final, final only, analysis only, a cut 
 and two calls, calls without declared tools, unknown tool, schema violation, invalid JSON, a non-object, a bad argument name, empty
 arguments, a cut call, two finals, analysis after the answer, multi-byte text, trailing newlines. The captures were recorded on
 `cbc1a9587` and have not been rewritten since. Scripts are synthetic.
+
+Results: the golden passed unchanged after each migration step. `cargo test --no-fail-fast --all-targets` for `strata-control`,
+`leleka-gateway-domain`, `leleka-gateway-text`, `leleka-harmony`, `leleka-tokenizer` and `leleka-runtime-client` on Linux (WSL), before
+(`cbc1a9587`) and after, compared with `scripts/dev/test-outcomes.py compare`: 0 missing, 0 outcome changes, 13 new ids (10 unit
+tests of `output/` in `leleka-gateway-domain`, the two golden tests and the ignored `regenerate_output_golden`); 515 ok / 1 ignored
+before, 527 ok / 2 ignored after. The tests that read the replaced code (`reasoning_marker_and_unicode_split_at_every_byte`, the
+unclosed-reasoning test, the utf8 test) keep their ids and now read through the new decoder. `cargo check --all-targets` and
+`cargo clippy --no-deps --all-targets -- -D warnings` for `strata-control` and `leleka-gateway-domain`: 0 warnings. `rustfmt --check`
+on the changed files: no diff. `check-limits.py --base origin/claude/hexagonal-integ`, `check-architecture.py` and
+`check-ci-coverage.py`: green; `architecture-baseline.json` tightened (`dyn-trait` gateway-domain 5 to 4, strata-control 14 to 12).
+No performance claim is made: the buffered readings now decode each token as it arrives instead of once at the end, which was
+not measured.
 
 ## Behaviours kept on purpose
 
