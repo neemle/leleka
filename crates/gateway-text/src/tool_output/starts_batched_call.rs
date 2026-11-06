@@ -28,9 +28,7 @@ pub(super) fn parse_call(
     if name.is_empty() {
         return Err("tool call function name is empty".to_owned());
     }
-    let tool = tools
-        .iter()
-        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name));
+    let tool = find_tool(tools, name);
     // The model sometimes calls `apply_patch` as a function although the agent declared none (Codex runs patches as
     // `apply_patch <<'PATCH'` through its shell tool): run it that way instead of failing the stream, which the agent
     // would only retry into the same call until the turn dies.
@@ -44,31 +42,31 @@ pub(super) fn parse_call(
         // take that for the end of its turn). The client sees a failed response and retries.
         return Err(format!("undeclared function in tool call: {name}"));
     }
-    let mut scan = CallScan {
-        text,
-        tools,
-        options,
-        closes_call,
-        bare,
-        offset,
-        arguments: Map::new(),
-        found: Notes::default(),
-        more: false,
-    };
+    let mut scan = CallScan::new(text, tools, options, (closes_call, bare), offset);
     while scan.step(tool)? {}
     notes.absorb(&scan.found);
+    let (offset, more) = (scan.offset, scan.more);
     if let Some(shell) = &patch_shell {
         let (name, arguments) = shell.rewrite(&scan.arguments);
-        return Ok((Segment::Call { name, arguments }, scan.offset, scan.more));
+        return Ok((Segment::Call { name, arguments }, offset, more));
     }
-    Ok((
-        Segment::Call {
-            name: name.to_owned(),
-            arguments: Value::Object(scan.arguments),
-        },
-        scan.offset,
-        scan.more,
-    ))
+    let arguments = Value::Object(scan.arguments);
+    Ok((Segment::Call { name: name.to_owned(), arguments }, offset, more))
+}
+
+/// The declared tool called `name`.
+fn find_tool<'t>(tools: &'t [Value], name: &str) -> Option<&'t Value> {
+    tools
+        .iter()
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
+}
+
+/// The declared JSON type of `parameter` in the schema of `tool`.
+fn declared_type<'t>(tool: Option<&'t Value>, parameter: &str) -> Option<&'t Value> {
+    tool.and_then(|tool| tool.get("parameters"))
+        .and_then(|value| value.get("properties"))
+        .and_then(|value| value.get(parameter))
+        .and_then(|value| value.get("type"))
 }
 
 /// The state of one call being read: the text, how far it is consumed, and what was found so far.
@@ -85,6 +83,21 @@ struct CallScan<'a> {
 }
 
 impl<'a> CallScan<'a> {
+    /// `wrapping`: `(closes_call, bare)` of `parse_call`.
+    fn new(text: &'a str, tools: &'a [Value], options: Options, wrapping: (bool, bool), offset: usize) -> Self {
+        Self {
+            text,
+            tools,
+            options,
+            closes_call: wrapping.0,
+            bare: wrapping.1,
+            offset,
+            arguments: Map::new(),
+            found: Notes::default(),
+            more: false,
+        }
+    }
+
     fn skip_space(&mut self) {
         let rest = &self.text[self.offset..];
         self.offset += rest.len() - rest.trim_start().len();
@@ -139,12 +152,8 @@ impl<'a> CallScan<'a> {
         let mut value = &text[self.offset..self.offset + value_end];
         value = value.strip_prefix('\n').unwrap_or(value);
         value = value.strip_suffix('\n').unwrap_or(value);
-        let declared = tool
-            .and_then(|tool| tool.get("parameters"))
-            .and_then(|value| value.get("properties"))
-            .and_then(|value| value.get(parameter))
-            .and_then(|value| value.get("type"));
-        let parsed = parameter_value(value, declared, self.options.recovery, &mut self.found);
+        let declared = declared_type(tool, parameter);
+        let parsed = parameter_value(value, declared,self.options.recovery, &mut self.found);
         if self.arguments.insert(parameter.to_owned(), parsed).is_some() {
             return Err(format!("duplicate tool parameter: {parameter}"));
         }
@@ -187,10 +196,7 @@ pub(super) fn patch_shell(tools: &[Value]) -> Option<PatchShell> {
         ("shell_command", "command", false),
         ("shell", "command", true),
     ] {
-        let Some(tool) = tools
-            .iter()
-            .find(|tool| tool.get("name").and_then(Value::as_str) == Some(tool_name))
-        else {
+        let Some(tool) = find_tool(tools, tool_name) else {
             continue;
         };
         if let Some(kind) = property(tool, argument) {

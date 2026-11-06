@@ -71,16 +71,7 @@ impl Catalog {
         }
         let name = tool["name"].as_str().ok_or("function needs a name")?;
         let alias = alias(name, namespace)?;
-        if self
-            .identities
-            .insert(
-                alias.clone(),
-                (name.to_owned(), namespace.map(str::to_owned), custom),
-            )
-            .is_some()
-        {
-            return Err("duplicate tool identity or alias collision");
-        }
+        self.register(&alias, name, namespace, custom)?;
         let mut flat = tool.clone();
         if custom {
             flat = self.custom_function(tool, name, &alias, grammar);
@@ -93,6 +84,21 @@ impl Catalog {
             ));
         }
         self.flat.push(flat);
+        Ok(())
+    }
+
+    /// Records the identity behind `alias`; a second tool with the same alias is refused.
+    fn register(
+        &mut self,
+        alias: &str,
+        name: &str,
+        namespace: Option<&str>,
+        custom: bool,
+    ) -> Result<(), &'static str> {
+        let identity = (name.to_owned(), namespace.map(str::to_owned), custom);
+        if self.identities.insert(alias.to_owned(), identity).is_some() {
+            return Err("duplicate tool identity or alias collision");
+        }
         Ok(())
     }
 
@@ -204,7 +210,6 @@ impl Catalog {
 }
 
 fn compile_regex(definition: &str) -> Result<regex::Regex, &'static str> {
-    use regex_syntax::ast::{Ast, Flag, Flags, FlagsItemKind};
     if definition.is_empty() || definition.len() > 8192 || definition.contains(['\n', '\r']) {
         return Err("regex definition requires 1..8192 bytes on one line");
     }
@@ -213,15 +218,29 @@ fn compile_regex(definition: &str) -> Result<regex::Regex, &'static str> {
         .build()
         .parse(definition)
         .map_err(|_| "invalid or unsupported regex grammar")?;
-    fn flags_supported(flags: &Flags) -> bool {
-        !flags.items.iter().any(|item| {
-            matches!(
-                item.kind,
-                FlagsItemKind::Flag(Flag::IgnoreWhitespace | Flag::SwapGreed)
-            )
-        })
-    }
-    let mut pending = vec![&ast];
+    check_supported(&ast)?;
+    regex::RegexBuilder::new(&format!(r"\A(?:{definition})\z"))
+        .nest_limit(66)
+        .size_limit(1024 * 1024)
+        .dfa_size_limit(1024 * 1024)
+        .build()
+        .map_err(|_| "invalid regex grammar or compiled regex exceeds 1 MiB")
+}
+
+fn flags_supported(flags: &regex_syntax::ast::Flags) -> bool {
+    use regex_syntax::ast::{Flag, FlagsItemKind};
+    !flags.items.iter().any(|item| {
+        matches!(
+            item.kind,
+            FlagsItemKind::Flag(Flag::IgnoreWhitespace | Flag::SwapGreed)
+        )
+    })
+}
+
+/// Refuses the regex features the grammar of a custom tool does not support.
+fn check_supported(ast: &regex_syntax::ast::Ast) -> Result<(), &'static str> {
+    use regex_syntax::ast::Ast;
+    let mut pending = vec![ast];
     while let Some(node) = pending.pop() {
         match node {
             Ast::Flags(flags) if !flags_supported(&flags.flags) => {
@@ -244,12 +263,7 @@ fn compile_regex(definition: &str) -> Result<regex::Regex, &'static str> {
             _ => {}
         }
     }
-    regex::RegexBuilder::new(&format!(r"\A(?:{definition})\z"))
-        .nest_limit(66)
-        .size_limit(1024 * 1024)
-        .dfa_size_limit(1024 * 1024)
-        .build()
-        .map_err(|_| "invalid regex grammar or compiled regex exceeds 1 MiB")
+    Ok(())
 }
 
 fn custom_input(arguments: &str, pending: bool) -> Result<String, String> {
