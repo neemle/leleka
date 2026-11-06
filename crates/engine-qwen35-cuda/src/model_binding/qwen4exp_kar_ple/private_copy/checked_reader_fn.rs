@@ -32,11 +32,7 @@ pub(super) fn copy_exact_reporting<R: Read, W: Write, F: FnMut(IoPhase, &std::io
     bytes: u64,
     mut report: F,
 ) -> InputResult<()> {
-    let mut buffer = Vec::new();
-    buffer
-        .try_reserve_exact(COPY_BUFFER)
-        .map_err(|_| input_failure(LoadPhase::CopyAllocation, InputBindingError::Allocation))?;
-    buffer.resize(COPY_BUFFER, 0);
+    let mut buffer = copy_buffer()?;
     let mut remaining = bytes;
     while remaining != 0 {
         let count = remaining.min(COPY_BUFFER as u64) as usize;
@@ -50,7 +46,25 @@ pub(super) fn copy_exact_reporting<R: Read, W: Write, F: FnMut(IoPhase, &std::io
         })?;
         remaining -= count as u64;
     }
-    if source.read(&mut buffer[..1]).map_err(|e| {
+    expect_eof(source, &mut buffer[..1], report)
+}
+
+fn copy_buffer() -> InputResult<Vec<u8>> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(COPY_BUFFER)
+        .map_err(|_| input_failure(LoadPhase::CopyAllocation, InputBindingError::Allocation))?;
+    buffer.resize(COPY_BUFFER, 0);
+    Ok(buffer)
+}
+
+/// The source holds nothing past the copied bytes.
+fn expect_eof<R: Read>(
+    source: &mut R,
+    probe: &mut [u8],
+    mut report: impl FnMut(IoPhase, &std::io::Error),
+) -> InputResult<()> {
+    if source.read(probe).map_err(|e| {
         report(IoPhase::CopyEof, &e);
         InputBindingError::Read
     })? != 0

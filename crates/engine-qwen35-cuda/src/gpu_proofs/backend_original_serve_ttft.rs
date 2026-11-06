@@ -21,14 +21,12 @@ fn required_path(name: &str) -> PathBuf {
     env::var_os(name).map(PathBuf::from).unwrap_or_else(|| panic!("missing operator-owned input {name}"))
 }
 
-#[test]
-#[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; time-to-first-token sweep"]
-fn original_serve_ttft_sweep() {
-    let _ = dbg_el();
-    assert!(env::var("LELEKA_ORIGINAL_SERVE_REPLAY").is_ok_and(|v| v == "yes"), "explicit replay opt-in required");
-    let number = |name: &str, default: usize| -> usize {
-        env::var(name).ok().map(|v| v.parse().unwrap_or_else(|_| panic!("{name} must be a count"))).unwrap_or(default)
-    };
+fn count_env(name: &str, default: usize) -> usize {
+    env::var(name).ok().map(|v| v.parse().unwrap_or_else(|_| panic!("{name} must be a count"))).unwrap_or(default)
+}
+
+/// The first captured prompt of at least `LELEKA_SWEEP_CONTEXT` tokens.
+fn find_base_prompt() -> Vec<i32> {
     let dir = required_path("LELEKA_REPLAY_DIR");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .expect("capture directory unreadable")
@@ -38,7 +36,7 @@ fn original_serve_ttft_sweep() {
         })
         .collect();
     files.sort();
-    let want = number("LELEKA_SWEEP_CONTEXT", 52_000);
+    let want = count_env("LELEKA_SWEEP_CONTEXT", 52_000);
     let mut base: Option<Vec<i32>> = None;
     for file in &files {
         let doc: serde_json::Value =
@@ -50,13 +48,17 @@ fn original_serve_ttft_sweep() {
             break;
         }
     }
-    let base = base.expect("no captured prompt is long enough for the sweep");
-    let ks: Vec<usize> = env::var("LELEKA_SWEEP_KS")
-        .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SWEEP_KS: counts")).collect())
-        .unwrap_or_else(|_| vec![1, 16, 64, 128, 256, 340, 512, 1024]);
-    let max_new = number("LELEKA_SWEEP_MAX_NEW", 4);
-    let reps = number("LELEKA_SWEEP_REPS", 3);
+    base.expect("no captured prompt is long enough for the sweep")
+}
 
+/// The bound model with its resident expert source; the archive handle stays alive beside it.
+struct Loaded {
+    binding: ModelBinding,
+    eos: u32,
+    _inherited: InheritedKarArchive,
+}
+
+fn load_sweep_binding() -> Loaded {
     let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
         .expect("missing inherited sealed archive descriptor")
         .parse()
@@ -77,15 +79,12 @@ fn original_serve_ttft_sweep() {
     )
     .expect("actual pinned KAR+MTP binding failed");
     binding.load_resident_expert_source().expect("resident expert source load failed");
-    let driver = Driver::load().expect("CUDA driver load failed");
-    let device = driver.device(0).expect("CUDA device 0 unavailable");
-    let context = Rc::new(
-        device
-            .create_context(number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 24) << 30)
-            .expect("bounded Context unavailable"),
-    );
-    let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
-    config.capacity = number("LELEKA_REPLAY_CAPACITY", 2048);
+    Loaded { binding, eos, _inherited: inherited }
+}
+
+fn sweep_stack_config() -> StackConfig {
+    let mut config = StackConfig::new(count_env("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
+    config.capacity = count_env("LELEKA_REPLAY_CAPACITY", 2048);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
@@ -98,59 +97,107 @@ fn original_serve_ttft_sweep() {
         },
         ..PrefixConfig::auto()
     });
+    config
+}
+
+fn sweep_ks() -> Vec<usize> {
+    env::var("LELEKA_SWEEP_KS")
+        .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SWEEP_KS: counts")).collect())
+        .unwrap_or_else(|_| vec![1, 16, 64, 128, 256, 340, 512, 1024])
+}
+
+/// Serve the first `n` tokens of `base` and print the `SWEEP` line with every stage timed.
+fn sweep_serve(
+    stack: &mut OriginalServeStack<'_, '_>,
+    (base, max_new, eos): (&[i32], usize, u32),
+    (n, label): (usize, &str),
+) {
+    let prompt = base[..n].to_vec();
+    let started = std::time::Instant::now();
+    let mut first: Option<f64> = None;
+    let served = stack.serve(
+        &ServeRequest::new(prompt, max_new, None, 7, 0.0, vec![eos as i32]),
+        &mut |_round| {
+            if first.is_none() {
+                first = Some(started.elapsed().as_secs_f64() * 1e3);
+            }
+            Ok(())
+        },
+        &mut || false,
+    );
+    match served {
+        Ok(_) => eprintln!("{}", sweep_line(stack, (n, label), first.unwrap_or(f64::NAN))),
+        Err(e) => panic!("SWEEP {label} failed: {e:?} health={:?}", stack.health()),
+    }
+}
+
+/// The `SWEEP` line of a served request: time to the first round and every stage between the marks.
+fn sweep_line(stack: &OriginalServeStack<'_, '_>, (n, label): (usize, &str), ttft_ms: f64) -> String {
+    let m = stack.ttft_marks();
+    let reused = stack.reused_tokens();
+    format!(
+        "SWEEP {label} n={n} reused={reused} reprefill={} ttft_ms={ttft_ms:.1} resume_ms={:.1} prefill_ms={:.1} \
+         assemble_ms={:.1} first_round_ms={:.1}",
+        n - reused,
+        m[0],
+        m[1] - m[0],
+        m[2] - m[1],
+        m[3] - m[2]
+    )
+}
+
+/// The cache node the sweep extends: a node every `capacity` tokens (and every 8192 for the coarse capacity), so N
+/// is a multiple of both.
+fn sweep_node(base_len: usize, ks: &[usize]) -> usize {
+    let max_k = ks.iter().copied().max().unwrap_or(0);
+    let node = (base_len.saturating_sub(max_k + 8) / 8192) * 8192;
+    assert!(node >= 8192 && node + max_k + 2 <= base_len, "the base prompt is too short");
+    node
+}
+
+/// The cold read, the same prompt warm, then every suffix length `reps` times.
+fn run_sweep(
+    stack: &mut OriginalServeStack<'_, '_>,
+    shared: (&[i32], usize, u32),
+    (node, ks, reps): (usize, &[usize], usize),
+) {
+    // the cold read builds the nodes (the last grid point at or below `node + 100` is `node`)
+    sweep_serve(stack, shared, (node + 101, "cold"));
+    sweep_serve(stack, shared, (node + 101, "warm-same"));
+    for rep in 0..reps {
+        for &k in ks {
+            sweep_serve(stack, shared, (node + k + 1, &format!("k={k} rep={rep}")));
+        }
+    }
+}
+
+#[test]
+#[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; time-to-first-token sweep"]
+fn original_serve_ttft_sweep() {
+    let _ = dbg_el();
+    assert!(env::var("LELEKA_ORIGINAL_SERVE_REPLAY").is_ok_and(|v| v == "yes"), "explicit replay opt-in required");
+    let base = find_base_prompt();
+    let ks = sweep_ks();
+    let max_new = count_env("LELEKA_SWEEP_MAX_NEW", 4);
+    let reps = count_env("LELEKA_SWEEP_REPS", 3);
+    let loaded = load_sweep_binding();
+    let driver = Driver::load().expect("CUDA driver load failed");
+    let device = driver.device(0).expect("CUDA device 0 unavailable");
+    let budget = count_env("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 24) << 30;
+    let context = Rc::new(device.create_context(budget).expect("bounded Context unavailable"));
+    let config = sweep_stack_config();
     let capacity = config.capacity;
     eprintln!(
         "SWEEP config: base prompt {} tokens, capacity {capacity}, ks {ks:?}, reps {reps}, tier {:?}",
         base.len(),
         config.expert_tier
     );
-    let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
+    let mut stack = match OriginalServeStack::open(&loaded.binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
-    let max_k = ks.iter().copied().max().unwrap_or(0);
-    // a node every `capacity` tokens (and every 8192 for the coarse capacity): N is a multiple of both
-    let node = (base.len().saturating_sub(max_k + 8) / 8192) * 8192;
-    assert!(node >= 8192 && node + max_k + 2 <= base.len(), "the base prompt is too short");
-    let serve = |stack: &mut OriginalServeStack<'_, '_>, n: usize, label: &str| {
-        let prompt = base[..n].to_vec();
-        let started = std::time::Instant::now();
-        let mut first: Option<f64> = None;
-        let served = stack.serve(
-            &ServeRequest::new(prompt, max_new, None, 7, 0.0, vec![eos as i32]),
-            &mut |_round| {
-                if first.is_none() {
-                    first = Some(started.elapsed().as_secs_f64() * 1e3);
-                }
-                Ok(())
-            },
-            &mut || false,
-        );
-        match served {
-            Ok(_) => {
-                let m = stack.ttft_marks();
-                let reused = stack.reused_tokens();
-                eprintln!(
-                    "SWEEP {label} n={n} reused={reused} reprefill={} ttft_ms={:.1} resume_ms={:.1} prefill_ms={:.1} assemble_ms={:.1} first_round_ms={:.1}",
-                    n - reused,
-                    first.unwrap_or(f64::NAN),
-                    m[0],
-                    m[1] - m[0],
-                    m[2] - m[1],
-                    m[3] - m[2]
-                );
-            }
-            Err(e) => panic!("SWEEP {label} failed: {e:?} health={:?}", stack.health()),
-        }
-    };
-    // the cold read builds the nodes (the last grid point at or below `node + 100` is `node`)
-    serve(&mut stack, node + 101, "cold");
-    serve(&mut stack, node + 101, "warm-same");
-    for rep in 0..reps {
-        for &k in &ks {
-            serve(&mut stack, node + k + 1, &format!("k={k} rep={rep}"));
-        }
-    }
+    let node = sweep_node(base.len(), &ks);
+    run_sweep(&mut stack, (base.as_slice(), max_new, loaded.eos), (node, &ks, reps));
     eprintln!("SWEEP done: node {node}");
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");

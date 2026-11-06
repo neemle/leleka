@@ -185,17 +185,7 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
     if !crate::settings::process().serve.public_evaluation {
         return Err(invalid("explicit public evaluation required"));
     }
-    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
-        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
-    }
-    if config.kar_ple_inherited.is_none()
-        || config.kar_ple_source.is_some()
-        || config.mtp_source.is_none()
-        || ranked_profile.path.as_os_str().is_empty()
-        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
-    {
-        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
-    }
+    check_streamed_spill_inputs(&config, &ranked_profile)?;
     spawn_backend_configured(
         config,
         Some(observer),
@@ -208,4 +198,22 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
             }),
         },
     )
+}
+/// The platform and inputs every streamed-spill owner policy requires.
+fn check_streamed_spill_inputs(
+    config: &NativeBackendConfig,
+    ranked_profile: &RankedExpertProfileSource,
+) -> Result<(), BackendError> {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
+    }
+    if config.kar_ple_inherited.is_none()
+        || config.kar_ple_source.is_some()
+        || config.mtp_source.is_none()
+        || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+    {
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
+    }
+    Ok(())
 }

@@ -149,6 +149,18 @@ impl<C: Clock> Recorder<C> {
     pub(super) fn decoded(&mut self) {
         self.decode = self.prefill.and_then(|p| self.clock.since(self.start).checked_sub(p));
     }
+    /// The prefill and decode times of a recorder that saw no failure and whose usage matches what it recorded.
+    fn completed_times(&self, usage: Option<(u64, u64, u64)>) -> Result<(Duration, Duration), MeasurementFailure> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let prefill = self.prefill.ok_or(MeasurementFailure::Incomplete)?;
+        let decode = self.decode.ok_or(MeasurementFailure::Incomplete)?;
+        if usage != Some((self.input.len() as u64, self.output.len() as u64, self.retained as u64)) {
+            return Err(MeasurementFailure::Incomplete);
+        }
+        Ok((prefill, decode))
+    }
     pub(super) fn finish(
         self,
         before: CacheCounts,
@@ -158,34 +170,9 @@ impl<C: Clock> Recorder<C> {
         published: bool,
         usage: Option<(u64, u64, u64)>,
     ) -> Result<EvaluationMeasurement, MeasurementFailure> {
-        if let Some(error) = self.failed {
-            return Err(error);
-        }
-        let prefill = self.prefill.ok_or(MeasurementFailure::Incomplete)?;
-        let decode = self.decode.ok_or(MeasurementFailure::Incomplete)?;
-        if usage != Some((self.input.len() as u64, self.output.len() as u64, self.retained as u64)) {
-            return Err(MeasurementFailure::Incomplete);
-        }
-        let a = [
-            before.expert_hits,
-            before.expert_misses,
-            before.expert_source_bytes,
-            before.expert_upload_bytes,
-            before.expert_eviction_bytes,
-            before.dense_hits,
-            before.dense_source_bytes,
-            before.dense_upload_bytes,
-        ];
-        let b = [
-            after.expert_hits,
-            after.expert_misses,
-            after.expert_source_bytes,
-            after.expert_upload_bytes,
-            after.expert_eviction_bytes,
-            after.dense_hits,
-            after.dense_source_bytes,
-            after.dense_upload_bytes,
-        ];
+        let (prefill, decode) = self.completed_times(usage)?;
+        let a = counters(&before);
+        let b = counters(&after);
         if a.iter().zip(b).any(|(a, b)| b < *a) {
             return Err(MeasurementFailure::CounterRewind);
         }
@@ -203,6 +190,18 @@ impl<C: Clock> Recorder<C> {
             terminal_published: published,
         })
     }
+}
+fn counters(counts: &CacheCounts) -> [u64; 8] {
+    [
+        counts.expert_hits,
+        counts.expert_misses,
+        counts.expert_source_bytes,
+        counts.expert_upload_bytes,
+        counts.expert_eviction_bytes,
+        counts.dense_hits,
+        counts.dense_source_bytes,
+        counts.dense_upload_bytes,
+    ]
 }
 pub(super) fn notify(observer: &EvaluationObserver, result: Result<EvaluationMeasurement, MeasurementFailure>) -> bool {
     // Callback failure cannot unwind or replace the actor's actual terminal.

@@ -1,5 +1,7 @@
 //! Independent bookkeeping proof only; no model, timing or throughput oracle.
-use super::measurement::{CacheCounts, EvaluationObserver, MeasurementFailure, Recorder, notify};
+use super::measurement::{
+    CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, Recorder, notify,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -26,8 +28,19 @@ fn finished_one() -> Recorder {
     record
 }
 
-#[test]
-fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
+/// The one recorded window is the anchor with its two accepted drafts, flagged as ended by the authoritative EOS.
+fn assert_framed_window(measured: &EvaluationMeasurement) {
+    assert_eq!(measured.windows.len(), 1);
+    let window = measured.windows[0];
+    assert_eq!(window.verified_ids, [7, 8, 9, 0]);
+    assert_eq!(window.verified_count, 3);
+    assert_eq!(window.accepted_non_eos_drafts, 2);
+    assert_eq!(window.draft_steps, 3);
+    assert!(window.authoritative_eos);
+}
+
+/// The verifier emits anchor7 plus matched drafts8/9; authoritative EOS13 is an output token.
+fn framed_eos_is_an_output_token_not_a_draft() {
     // The verifier emits anchor7 plus matched drafts8/9; authoritative EOS13
     // is an output token, never an accepted draft or a persistent target ID.
     let mut record = Recorder::new(&[4, 5, 4], 4);
@@ -52,16 +65,13 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
     assert_eq!(measured.output_token_ids, [7, 8, 9, 13]);
     assert_eq!(measured.retained_prefix_tokens, 2);
     assert!(measured.completed && measured.stopped && measured.terminal_published);
-    assert_eq!(measured.windows.len(), 1);
-    let window = measured.windows[0];
-    assert_eq!(window.verified_ids, [7, 8, 9, 0]);
-    assert_eq!(window.verified_count, 3);
-    assert_eq!(window.accepted_non_eos_drafts, 2);
-    assert_eq!(window.draft_steps, 3);
-    assert!(window.authoritative_eos);
+    assert_framed_window(&measured);
     assert_eq!(measured.cache_before.expert_source_bytes, 13);
     assert_eq!(measured.cache_after.expert_source_bytes, 33);
+}
 
+/// Every bound of the recorder refuses with `Bounds`.
+fn out_of_bounds_recordings_are_refused() {
     let oversized = vec![0; 262145];
     let mut bounds = vec![Recorder::new(&oversized, 1), Recorder::new(&[4], 4097)];
     let mut invalid_retained = finished_one();
@@ -87,7 +97,10 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
             Some(MeasurementFailure::Bounds)
         );
     }
+}
 
+/// A complete event stream must reconcile usage; failures never become a measurement.
+fn usage_must_reconcile_and_incomplete_recordings_fail() {
     // A complete event stream must exactly reconcile input/output/retained
     // usage; failures never become a successful measurement by default.
     for usage in [None, Some((2, 1, 0)), Some((3, 2, 0)), Some((3, 1, 1))] {
@@ -108,6 +121,10 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
             Some(MeasurementFailure::Incomplete)
         );
     }
+}
+
+/// A rewound cache counter fails; the outcome flags describe, never invent.
+fn rewound_counters_fail_and_flags_never_invent_completion() {
     for field in 0..8 {
         let mut rewound = [10; 8];
         rewound[field] = 9;
@@ -121,7 +138,10 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
         .finish(counts([0; 8]), counts([0; 8]), false, false, false, Some((3, 1, 0)))
         .expect("flags describe outcome, never invent completion");
     assert!(!unpublished.completed && !unpublished.stopped && !unpublished.terminal_published);
+}
 
+/// A refusing or panicking observer cannot unwind or block later delivery.
+fn callback_failures_are_isolated() {
     let deliveries = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&deliveries);
     let accepting: EvaluationObserver = Arc::new(move |result| {
@@ -138,4 +158,13 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
     // A caught callback failure leaves later independent delivery possible.
     assert!(notify(&accepting, Err(MeasurementFailure::Incomplete)));
     assert_eq!(deliveries.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
+    framed_eos_is_an_output_token_not_a_draft();
+    out_of_bounds_recordings_are_refused();
+    usage_must_reconcile_and_incomplete_recordings_fail();
+    rewound_counters_fail_and_flags_never_invent_completion();
+    callback_failures_are_isolated();
 }

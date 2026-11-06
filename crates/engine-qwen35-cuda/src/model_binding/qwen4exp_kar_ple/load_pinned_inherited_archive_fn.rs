@@ -3,17 +3,22 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The read handle of the inherited archive: a read-only reopen of the file, or the sealed memfd itself.
 #[cfg(target_os = "linux")]
-pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
+fn open_archive_reader(source: &InheritedKarArchive) -> InputResult<File> {
     use std::os::fd::AsRawFd;
-    let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
-    let reader = if source.file_backed {
-        reopen_read_only_archive(&source.archive, PINNED_ARCHIVE_BYTES)
-            .map_err(|e| input_failure(LoadPhase::Source, e))?
+    if source.file_backed {
+        reopen_read_only_archive(&source.archive, PINNED_ARCHIVE_BYTES).map_err(|e| input_failure(LoadPhase::Source, e))
     } else {
         let fd = u32::try_from(source.archive.as_raw_fd()).map_err(|_| InputBindingError::Range)?;
-        open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES).map_err(|e| input_failure(LoadPhase::Source, e))?
-    };
+        open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES).map_err(|e| input_failure(LoadPhase::Source, e))
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
+    let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
+    let reader = open_archive_reader(source)?;
     verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
         .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
     let inspection =

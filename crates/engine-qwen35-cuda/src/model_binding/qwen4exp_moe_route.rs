@@ -58,24 +58,34 @@ impl ModelBinding {
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let tensor = artifact.tensor(weights.role).map_err(|_| E::Geometry)?;
         validate_descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length())?;
-        let limit = count.checked_mul(ROW_BYTES).ok_or(E::Geometry)?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
-        artifact
-            .stream_rows(weights.role, first as u64, count as u64, |chunk| {
-                if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
-                    return Err(std::io::ErrorKind::InvalidData.into());
-                }
-                bytes.extend_from_slice(chunk);
-                Ok(())
-            })
-            .map_err(|_| E::Read)?;
-        if bytes.len() != limit {
-            return Err(E::Read);
-        }
+        let bytes = read_route_rows(&mut artifact, weights.role, (first, count))?;
         validate_bf16(&bytes)?;
         Ok(MoeRouteWeightBlock { bytes: bytes.into_boxed_slice() })
     }
+}
+
+/// Exactly `count` router rows from `first`, streamed into one bounded allocation.
+fn read_route_rows(
+    artifact: &mut leleka_model_format::qwen4exp::Qwen4ExpArtifact,
+    role: TensorRole,
+    (first, count): (usize, usize),
+) -> InputResult<Vec<u8>> {
+    let limit = count.checked_mul(ROW_BYTES).ok_or(E::Geometry)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
+    artifact
+        .stream_rows(role, first as u64, count as u64, |chunk| {
+            if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })
+        .map_err(|_| E::Read)?;
+    if bytes.len() != limit {
+        return Err(E::Read);
+    }
+    Ok(bytes)
 }
 
 fn validate_descriptor(kind: u32, dimensions: &[u64], bytes: u64) -> InputResult<()> {

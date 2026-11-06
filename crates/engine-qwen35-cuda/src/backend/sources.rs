@@ -13,6 +13,20 @@ pub(super) struct VerifiedSources {
 
 pub(super) type InputResultKar = Result<leleka_model_format::kar::VerifiedKarPleArtifact, InputBindingError>;
 
+fn verify_shard1(config: &NativeBackendConfig, clock: &impl Clock) -> Result<VerifiedGgufFile, String> {
+    let started = clock.now();
+    let result = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|e| e.to_string());
+    crate::load_clock::span("shard1_sha256_and_index", started);
+    result
+}
+
+fn verify_kar_archive(archive: &InheritedKarArchive, clock: &impl Clock) -> InputResultKar {
+    let started = clock.now();
+    let result = crate::model_binding::qwen4exp_kar_ple::load_pinned_inherited_archive(archive);
+    crate::load_clock::span("kar_inspect_verify", started);
+    result
+}
+
 /// Verify shard 0, shard 1 and the inherited KAR archive at the same time. They are independent files; the
 /// SHA-256 of each is sequential, so the wall time is the slowest one instead of their sum. Each verification
 /// is the very function the sequential load used (full hash, strict index, pinned profile), and the results are
@@ -24,20 +38,12 @@ pub(super) fn verify_sources_parallel(
 ) -> VerifiedSources {
     let begun = clock.now();
     let result = std::thread::scope(|scope| {
-        let shard1 = scope.spawn(|| {
-            let started = clock.now();
-            let result = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|e| e.to_string());
-            crate::load_clock::span("shard1_sha256_and_index", started);
-            result
-        });
-        let kar = config.kar_ple_inherited.as_ref().filter(|_| want_kar).map(|archive| {
-            scope.spawn(move || {
-                let started = clock.now();
-                let result = crate::model_binding::qwen4exp_kar_ple::load_pinned_inherited_archive(archive);
-                crate::load_clock::span("kar_inspect_verify", started);
-                result
-            })
-        });
+        let shard1 = scope.spawn(|| verify_shard1(config, clock));
+        let kar = config
+            .kar_ple_inherited
+            .as_ref()
+            .filter(|_| want_kar)
+            .map(|archive| scope.spawn(move || verify_kar_archive(archive, clock)));
         let started = clock.now();
         let shard0 = VerifiedGgufFile::open(&config.shard0, SHARD0).map_err(|e| e.to_string());
         crate::load_clock::span("shard0_sha256_and_index", started);

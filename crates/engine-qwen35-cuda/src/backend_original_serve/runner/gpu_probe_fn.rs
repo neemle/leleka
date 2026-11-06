@@ -28,6 +28,28 @@ pub(super) fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
     }
 }
 
+fn prefix_config(prefix: &super::super::PrefixCacheOptions) -> crate::qwen_forward::original_serve_stack::PrefixConfig {
+    use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
+    let mut prefix_config = PrefixConfig {
+        tail: match prefix.tail {
+            PrefixTail::Off => TailMode::Off,
+            PrefixTail::Prompt => TailMode::Prompt,
+            PrefixTail::Reply => TailMode::Reply,
+        },
+        budget: match prefix.budget_bytes {
+            None => PrefixBudget::Auto,
+            Some(0) => PrefixBudget::Off,
+            Some(bytes) => PrefixBudget::Bytes(bytes),
+        },
+        block_tokens: prefix.block_tokens,
+        ..PrefixConfig::auto()
+    };
+    if let Some(seconds) = prefix.retention_s {
+        prefix_config.policy.retention_ms = seconds.saturating_mul(1000);
+    }
+    prefix_config
+}
+
 /// The serve stack's configuration for these settings (everything except the weights, which stay loaded).
 pub(super) fn stack_config(options: &OriginalServeOptions, context_tokens: u32) -> Result<StackConfig, BackendError> {
     let mut config = StackConfig::new(i64::from(context_tokens));
@@ -46,25 +68,7 @@ pub(super) fn stack_config(options: &OriginalServeOptions, context_tokens: u32) 
     }
     config.conversation = options.conversation();
     if let Some(prefix) = options.prefix_cache.as_ref() {
-        use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
-        let mut prefix_config = PrefixConfig {
-            tail: match prefix.tail {
-                PrefixTail::Off => TailMode::Off,
-                PrefixTail::Prompt => TailMode::Prompt,
-                PrefixTail::Reply => TailMode::Reply,
-            },
-            budget: match prefix.budget_bytes {
-                None => PrefixBudget::Auto,
-                Some(0) => PrefixBudget::Off,
-                Some(bytes) => PrefixBudget::Bytes(bytes),
-            },
-            block_tokens: prefix.block_tokens,
-            ..PrefixConfig::auto()
-        };
-        if let Some(seconds) = prefix.retention_s {
-            prefix_config.policy.retention_ms = seconds.saturating_mul(1000);
-        }
-        config.prefix = Some(prefix_config);
+        config.prefix = Some(prefix_config(prefix));
     }
     // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
     config.expert_tier =
@@ -77,33 +81,41 @@ pub(super) fn stack_config(options: &OriginalServeOptions, context_tokens: u32) 
     Ok(config)
 }
 
+fn prefix_tail_label(tail: Option<crate::qwen_forward::original_serve_stack::TailMode>) -> &'static str {
+    use crate::qwen_forward::original_serve_stack::TailMode;
+    match tail {
+        None => "none",
+        Some(TailMode::Off) => "off",
+        Some(TailMode::Prompt) => "prompt",
+        Some(TailMode::Reply) => "reply",
+    }
+}
+
+fn expert_tier_label(slots: i32) -> String {
+    match slots {
+        0 => "off".to_owned(),
+        n if n < 0 => "auto".to_owned(),
+        n => n.to_string(),
+    }
+}
+
 /// The effective tuning of a stack configuration as plain values for the start-up report (`serve_meta`); reads nothing else.
 pub(super) fn meta_facts(
     config: &StackConfig,
     options: &OriginalServeOptions,
     context_tokens: u32,
 ) -> crate::serve_meta::ConfigFacts {
-    use crate::qwen_forward::original_serve_stack::{PrefixBudget, TailMode};
+    use crate::qwen_forward::original_serve_stack::PrefixBudget;
     let prefix = config.prefix.as_ref().filter(|p| !matches!(p.budget, PrefixBudget::Off));
-    let slots = config.expert_tier.effective_slots();
     crate::serve_meta::ConfigFacts {
         context_tokens,
         chunk: config.capacity,
         prefix_block: prefix.map(|p| p.resolved_block(config.capacity)),
-        prefix_tail: match prefix.map(|p| p.tail) {
-            None => "none",
-            Some(TailMode::Off) => "off",
-            Some(TailMode::Prompt) => "prompt",
-            Some(TailMode::Reply) => "reply",
-        },
+        prefix_tail: prefix_tail_label(prefix.map(|p| p.tail)),
         cpu_workers: config.cpu_workers,
         kv: config.kv_format.name().to_owned(),
         kv_resident_cells: config.kv_resident,
-        expert_tier: match slots {
-            0 => "off".to_owned(),
-            n if n < 0 => "auto".to_owned(),
-            n => n.to_string(),
-        },
+        expert_tier: expert_tier_label(config.expert_tier.effective_slots()),
         expert_per_layer: config.expert_tier.per_layer,
         expert_profile: config.expert_tier.profile.is_some(),
         pcie_frac: config.expert_tier.pcie_frac,
@@ -142,6 +154,14 @@ pub(super) fn admission_error(admission: Admission) -> BackendError {
     }
 }
 
+/// The tier's share of this request alone: the counters now against those the previous request left.
+fn tier_shares_since_previous(now: leleka_memory::telemetry::TierCounters) -> (f64, f64, f64) {
+    let mut previous = PREVIOUS_TIER.lock().unwrap_or_else(|p| p.into_inner());
+    let shares = leleka_memory::telemetry::tier_shares(previous.as_ref(), &now);
+    *previous = Some(now);
+    shares
+}
+
 /// The engine's one structured line per finished request (`engine.log`), keyed by the id the API gave the request, so
 /// `leleka logs --request ID` can join it with the API's record: tokens, the speculative loop (tokens committed per
 /// verified round), the expert tier's share served from VRAM / over PCIe / by the CPU for this request alone.
@@ -154,12 +174,7 @@ pub(super) fn log_request_end(
     rounds: u64,
     tier: Option<leleka_memory::telemetry::TierCounters>,
 ) {
-    let shares = tier.map(|now| {
-        let mut previous = PREVIOUS_TIER.lock().unwrap_or_else(|p| p.into_inner());
-        let shares = leleka_memory::telemetry::tier_shares(previous.as_ref(), &now);
-        *previous = Some(now);
-        shares
-    });
+    let shares = tier.map(tier_shares_since_previous);
     leleka_obs::emit_always(
         leleka_obs::Level::Info,
         "engine",
@@ -176,6 +191,44 @@ pub(super) fn log_request_end(
             shares,
         }),
     );
+}
+
+fn capture_opt<T: std::fmt::Display>(v: Option<T>) -> String {
+    v.map_or_else(|| "null".to_owned(), |v| v.to_string())
+}
+
+/// The sampling fields of a capture record.
+fn capture_sampling(request: &GenerationRequest) -> String {
+    let s = &request.sampling;
+    format!(
+        "\"top_p_micro\":{},\"top_k\":{},\"min_p_micro\":{},\"repetition_penalty_micro\":{},\
+         \"frequency_penalty_micro\":{},\"presence_penalty_micro\":{},\"penalty_last_n\":{},\"seed\":{}",
+        capture_opt(s.top_p_micro),
+        capture_opt(s.top_k),
+        capture_opt(s.min_p_micro),
+        capture_opt(s.repetition_penalty_micro),
+        capture_opt(s.frequency_penalty_micro),
+        capture_opt(s.presence_penalty_micro),
+        capture_opt(s.penalty_last_n),
+        capture_opt(s.seed)
+    )
+}
+
+/// The `req-NNNNNN.json` record of one request; `lines` are its prompt and generated id lines.
+fn capture_json(
+    index: u64,
+    request: &GenerationRequest,
+    lines: (&str, &str),
+    (rounds, reused, prompt_tokens, produced): (u64, u64, usize, usize),
+) -> String {
+    let (prompt_line, generated_line) = lines;
+    let sampling = capture_sampling(request);
+    format!(
+        "{{\"index\":{index},\"max_new\":{},\"temperature_milli\":{},{sampling},\"prompt_tokens\":{prompt_tokens},\
+         \"reused\":{reused},\"rounds\":{rounds},\"produced\":{produced},\"prompt_ids\":[{prompt_line}],\
+         \"generated_ids\":[{generated_line}]}}\n",
+        request.max_output_tokens, request.temperature_milli
+    )
 }
 
 /// `LELEKA_CAPTURE_DIR`: keep the prompt ids and the generated ids of every completed request for offline replay
@@ -195,16 +248,8 @@ pub(super) fn capture_request(
     let join = |ids: &mut dyn Iterator<Item = i64>| ids.map(|t| t.to_string()).collect::<Vec<_>>().join(",");
     let prompt_line = join(&mut prompt.iter().map(|&t| i64::from(t)));
     let generated_line = join(&mut generated.iter().map(|&t| i64::from(t)));
-    let s = &request.sampling;
-    fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
-        v.map_or_else(|| "null".to_owned(), |v| v.to_string())
-    }
-    let json = format!(
-        "{{\"index\":{index},\"max_new\":{},\"temperature_milli\":{},\"top_p_micro\":{},\"top_k\":{},\"min_p_micro\":{},\"repetition_penalty_micro\":{},\"frequency_penalty_micro\":{},\"presence_penalty_micro\":{},\"penalty_last_n\":{},\"seed\":{},\"prompt_tokens\":{},\"reused\":{reused},\"rounds\":{rounds},\"produced\":{},\"prompt_ids\":[{prompt_line}],\"generated_ids\":[{generated_line}]}}
-",
-        request.max_output_tokens, request.temperature_milli, opt(s.top_p_micro), opt(s.top_k), opt(s.min_p_micro), opt(s.repetition_penalty_micro),
-        opt(s.frequency_penalty_micro), opt(s.presence_penalty_micro), opt(s.penalty_last_n), opt(s.seed), prompt.len(), generated.len()
-    );
+    let lines = (prompt_line.as_str(), generated_line.as_str());
+    let json = capture_json(index, request, lines, (rounds, reused, prompt.len(), generated.len()));
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }

@@ -127,6 +127,108 @@ fn descriptor(
     }
     Ok(())
 }
+/// The GDN geometry and epsilon the artifact's metadata must carry.
+fn check_gdn_topology(artifact: &mut Qwen4ExpArtifact) -> InputResult<()> {
+    let t = artifact.topology();
+    if (
+        t.ssm_conv_kernel(),
+        t.ssm_state_size(),
+        t.ssm_group_count(),
+        t.ssm_time_step_rank(),
+        t.ssm_inner_size(),
+        t.embedding_length(),
+    ) != (4, 128, 16, 48, 6144, 2560)
+    {
+        return Err(E::Metadata);
+    }
+    let metadata_epsilon = t.rms_epsilon() as f32;
+    if !metadata_epsilon.is_finite() || metadata_epsilon < 0.0 {
+        return Err(E::Metadata);
+    }
+    Ok(())
+}
+fn gdn_role(layer: u8, role: LayerRole) -> TensorRole {
+    TensorRole::Layer { layer, role }
+}
+/// The five projection matrices of a GDN layer, each admitted against its expected geometry.
+fn gdn_matrices(artifact: &mut Qwen4ExpArtifact, layer: u8) -> InputResult<[Matrix; 5]> {
+    let definitions = [
+        (LayerRole::AttnQkv, 2560, 10240),
+        (LayerRole::AttnGate, 2560, 6144),
+        (LayerRole::SsmAlpha, 2560, 48),
+        (LayerRole::SsmBeta, 2560, 48),
+        (LayerRole::SsmOut, 6144, 2560),
+    ];
+    let mut matrices = [Matrix { role: gdn_role(layer, LayerRole::AttnQkv), kind: 0, columns: 0, rows: 0 }; 5];
+    for (i, (r, c, n)) in definitions.into_iter().enumerate() {
+        let r = gdn_role(layer, r);
+        let d = artifact.tensor(r).map_err(|_| E::Geometry)?;
+        descriptor(d.kind(), d.dimensions(), d.byte_length(), c, n, i == 2 || i == 3)?;
+        matrices[i] = Matrix { role: r, kind: d.kind(), columns: c, rows: n };
+    }
+    Ok(matrices)
+}
+/// Whole small-weight set admitted before allocation/read.
+fn admit_small_weights(artifact: &mut Qwen4ExpArtifact, layer: u8) -> InputResult<()> {
+    for (r, shape, count) in [
+        (LayerRole::SsmConv1d, &[4, 10240][..], 40960),
+        (LayerRole::SsmA, &[48][..], 48),
+        (LayerRole::SsmDtBias, &[48][..], 48),
+        (LayerRole::SsmNorm, &[128][..], 128),
+    ] {
+        let d = artifact.tensor(gdn_role(layer, r)).map_err(|_| E::Geometry)?;
+        if d.kind() != 0 || d.dimensions() != shape || d.byte_length() != count * 4 {
+            return Err(E::Geometry);
+        }
+    }
+    Ok(())
+}
+/// The packed source rows `[first, first + count)` of a matrix, exactly `row_size * count` bytes.
+fn read_packed_rows(
+    artifact: &mut Qwen4ExpArtifact,
+    m: &Matrix,
+    (first, count): (usize, usize),
+    row_size: usize,
+) -> InputResult<Vec<u8>> {
+    let mut packed = Vec::new();
+    let limit = row_size.checked_mul(count).ok_or(E::Geometry)?;
+    packed.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
+    artifact
+        .stream_rows(m.role, first as u64, count as u64, |chunk| {
+            if packed.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            packed.extend_from_slice(chunk);
+            Ok(())
+        })
+        .map_err(|_| E::Read)?;
+    if packed.len() != limit {
+        return Err(E::Read);
+    }
+    Ok(packed)
+}
+/// The device representation of the packed rows: BF16 words narrowed exactly, quantised rows validated and kept.
+fn append_gdn_rows(bytes: &mut Vec<u8>, packed: &[u8], m: &Matrix, row_size: usize) -> InputResult<()> {
+    for row in packed.chunks_exact(row_size) {
+        if m.kind == 0 {
+            for word in row.as_chunks::<4>().0 {
+                bytes.extend_from_slice(&exact_bf16(u32::from_le_bytes(*word))?.to_le_bytes());
+            }
+        } else {
+            let _finite_row = super::decode::row(m.kind, row, m.columns)?;
+            bytes.extend_from_slice(row);
+        }
+    }
+    Ok(())
+}
+/// The bound tensor of a matrix still has the kind, shape and extent the matrix was admitted with.
+fn admit_block_tensor(artifact: &mut Qwen4ExpArtifact, m: &Matrix, bf16_only: bool) -> InputResult<()> {
+    let d = artifact.tensor(m.role).map_err(|_| E::Geometry)?;
+    if d.kind() != m.kind {
+        return Err(E::Geometry);
+    }
+    descriptor(d.kind(), d.dimensions(), d.byte_length(), m.columns, m.rows, bf16_only)
+}
 impl ModelBinding {
     pub(crate) fn gdn_weights(&self, layer: u32) -> InputResult<GdnWeights> {
         let d = self.ordered_layers().get(layer as usize).ok_or(E::Range)?;
@@ -134,55 +236,15 @@ impl ModelBinding {
             return Err(E::Geometry);
         }
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let t = artifact.topology();
-        if (
-            t.ssm_conv_kernel(),
-            t.ssm_state_size(),
-            t.ssm_group_count(),
-            t.ssm_time_step_rank(),
-            t.ssm_inner_size(),
-            t.embedding_length(),
-        ) != (4, 128, 16, 48, 6144, 2560)
-        {
-            return Err(E::Metadata);
-        }
-        let metadata_epsilon = t.rms_epsilon() as f32;
+        check_gdn_topology(&mut artifact)?;
         let epsilon = NATIVE_EPSILON;
-        if !metadata_epsilon.is_finite() || metadata_epsilon < 0.0 {
-            return Err(E::Metadata);
-        }
         let layer8 = u8::try_from(layer).map_err(|_| E::Range)?;
-        let role = |role| TensorRole::Layer { layer: layer8, role };
-        let definitions = [
-            (LayerRole::AttnQkv, 2560, 10240),
-            (LayerRole::AttnGate, 2560, 6144),
-            (LayerRole::SsmAlpha, 2560, 48),
-            (LayerRole::SsmBeta, 2560, 48),
-            (LayerRole::SsmOut, 6144, 2560),
-        ];
-        let mut matrices = [Matrix { role: role(LayerRole::AttnQkv), kind: 0, columns: 0, rows: 0 }; 5];
-        for (i, (r, c, n)) in definitions.into_iter().enumerate() {
-            let r = role(r);
-            let d = artifact.tensor(r).map_err(|_| E::Geometry)?;
-            descriptor(d.kind(), d.dimensions(), d.byte_length(), c, n, i == 2 || i == 3)?;
-            matrices[i] = Matrix { role: r, kind: d.kind(), columns: c, rows: n };
-        }
-        // Whole small-weight set admitted before allocation/read.
-        for (r, shape, count) in [
-            (LayerRole::SsmConv1d, &[4, 10240][..], 40960),
-            (LayerRole::SsmA, &[48][..], 48),
-            (LayerRole::SsmDtBias, &[48][..], 48),
-            (LayerRole::SsmNorm, &[128][..], 128),
-        ] {
-            let d = artifact.tensor(role(r)).map_err(|_| E::Geometry)?;
-            if d.kind() != 0 || d.dimensions() != shape || d.byte_length() != count * 4 {
-                return Err(E::Geometry);
-            }
-        }
-        let conv = read_f32(&mut artifact, role(LayerRole::SsmConv1d), 4, 10240)?;
-        let a = read_f32(&mut artifact, role(LayerRole::SsmA), 48, 1)?;
-        let dt = read_f32(&mut artifact, role(LayerRole::SsmDtBias), 48, 1)?;
-        let norm = read_f32(&mut artifact, role(LayerRole::SsmNorm), 128, 1)?;
+        let matrices = gdn_matrices(&mut artifact, layer8)?;
+        admit_small_weights(&mut artifact, layer8)?;
+        let conv = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmConv1d), 4, 10240)?;
+        let a = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmA), 48, 1)?;
+        let dt = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmDtBias), 48, 1)?;
+        let norm = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmNorm), 128, 1)?;
         Ok(GdnWeights { binding: self.identity(), layer, matrices, conv, a, dt, norm, epsilon })
     }
     pub(crate) fn gdn_matrix_block(
@@ -200,47 +262,14 @@ impl ModelBinding {
             block_range(first, count, m.rows)?;
         }
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let d = artifact.tensor(m.role).map_err(|_| E::Geometry)?;
-        if d.kind() != m.kind {
-            return Err(E::Geometry);
-        }
-        descriptor(
-            d.kind(),
-            d.dimensions(),
-            d.byte_length(),
-            m.columns,
-            m.rows,
-            matches!(role, GdnMatrixRole::Alpha | GdnMatrixRole::Beta),
-        )?;
+        let bf16_only = matches!(role, GdnMatrixRole::Alpha | GdnMatrixRole::Beta);
+        admit_block_tensor(&mut artifact, &m, bf16_only)?;
         let row_size = super::decode::row_bytes(m.kind, m.columns)?;
         let output_row = if m.kind == 0 { m.columns.checked_mul(2).ok_or(E::Geometry)? } else { row_size };
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(output_row.checked_mul(count).ok_or(E::Geometry)?).map_err(|_| E::Allocation)?;
-        let mut packed = Vec::new();
-        let limit = row_size.checked_mul(count).ok_or(E::Geometry)?;
-        packed.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
-        artifact
-            .stream_rows(m.role, first as u64, count as u64, |chunk| {
-                if packed.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
-                    return Err(std::io::ErrorKind::InvalidData.into());
-                }
-                packed.extend_from_slice(chunk);
-                Ok(())
-            })
-            .map_err(|_| E::Read)?;
-        if packed.len() != limit {
-            return Err(E::Read);
-        }
-        for row in packed.chunks_exact(row_size) {
-            if m.kind == 0 {
-                for word in row.as_chunks::<4>().0 {
-                    bytes.extend_from_slice(&exact_bf16(u32::from_le_bytes(*word))?.to_le_bytes());
-                }
-            } else {
-                let _finite_row = super::decode::row(m.kind, row, m.columns)?;
-                bytes.extend_from_slice(row);
-            }
-        }
+        let packed = read_packed_rows(&mut artifact, &m, (first, count), row_size)?;
+        append_gdn_rows(&mut bytes, &packed, &m, row_size)?;
         Ok(GdnWeightBlock {
             kind: kind(m.kind, false)?,
             columns: m.columns,
