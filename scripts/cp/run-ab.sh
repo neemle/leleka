@@ -5,7 +5,7 @@
 #   run-ab.sh BASE_TREE NEW_TREE TOKENIZER_DIR SESSION.json OUT_DIR [REPS] [cp_replay args...]
 #
 # BASE_TREE / NEW_TREE: source trees (e.g. `git archive dbf487b` and a checkout of the new head), each already carrying
-# control-plane/examples/cp_replay.rs and desktop-core/examples/cp_replay_grpc.rs (the baseline needs `encode_reference` and
+# control-plane/examples/cp_replay/main.rs and desktop-core/examples/cp_replay_grpc.rs (the baseline needs `encode_reference` and
 # `decodes_to` shims on its Tokenizer for --verify only, not for timing). CARGO_TARGET_DIR_BASE / _NEW choose the target dirs.
 # Writes OUT_DIR/{base,new}-{proc,grpc}-N.{json,txt}; `python3 scripts/cp/summarize.py OUT_DIR` prints the tables.
 set -euo pipefail

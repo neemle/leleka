@@ -29,9 +29,9 @@ struct Events(mpsc::Receiver<Event>);
 #[cfg(test)]
 mod tests;
 
-mod impl_countrequest;
+mod count_tokens;
 #[allow(unused_imports)]
-pub use impl_countrequest::*;
+pub use count_tokens::*;
 mod error_type;
 #[allow(unused_imports)]
 pub use error_type::*;

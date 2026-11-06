@@ -207,9 +207,9 @@ pub struct Fetcher {
 mod repo_url;
 #[allow(unused_imports)]
 pub use repo_url::*;
-mod impl_fetcher;
+mod fetcher;
 #[allow(unused_imports)]
-pub use impl_fetcher::*;
+pub use fetcher::*;
 mod mtime_ns;
 #[allow(unused_imports)]
 pub use mtime_ns::*;

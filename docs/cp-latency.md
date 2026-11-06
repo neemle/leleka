@@ -20,7 +20,7 @@ text tagged so no two items are identical) to reach 196k tokens. Check: renderin
 last captured round gives **exactly the 123,239 captured prompt ids** (and 82,315 for the other session), through the real HTTP
 layer. The captures and the synthesized sessions stay outside Git.
 
-**Driver.** `control-plane/examples/cp_replay.rs`: real axum router, real `backend_worker`, real tokenizer, real loopback HTTP
+**Driver.** `control-plane/examples/cp_replay/main.rs`: real axum router, real `backend_worker`, real tokenizer, real loopback HTTP
 (keep-alive, SSE), request bodies exactly as Codex sends them (`reasoning.effort` medium, `store: false`, 12 tools, `stream`).
 For each history size (20k, 60k, 120k, 180k tokens, picked by the server's own `/v1/responses/input_tokens`) it replays 16
 consecutive rounds of the session on a fresh stack: turn 0 is **cold** (nothing cached), turns 1.. are the **steady state** of a

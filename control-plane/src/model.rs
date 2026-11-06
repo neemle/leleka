@@ -43,9 +43,9 @@ pub struct ModelFile {
 #[cfg(test)]
 mod tests;
 
-mod impl_manifest;
+mod manifest_fetch;
 #[allow(unused_imports)]
-pub use impl_manifest::*;
+pub use manifest_fetch::*;
 mod fetch_one;
 #[allow(unused_imports)]
 pub use fetch_one::*;

@@ -1,0 +1,102 @@
+//! Request, history and tokenizer builders shared by the Responses handler tests.
+
+use super::super::*;
+use crate::tokenizer::Tokenizer;
+use crate::tokenizer_assets::QWEN35_PATTERN;
+use std::fs;
+use std::sync::Arc;
+
+pub(in super::super) fn make_request(extra: Value) -> CreateRequest {
+    let mut value = json!({"model": "strata-local", "input": "test", "stream": true});
+    value
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    serde_json::from_value(value).unwrap()
+}
+
+pub(in super::super) fn usage() -> Usage {
+    Usage {
+        input_tokens: 7,
+        output_tokens: 3,
+        reasoning_tokens: 1,
+        cached_tokens: 2,
+    }
+}
+
+pub(in super::super) fn test_tokenizer() -> (Arc<crate::codec::QwenCodec>, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!(
+        "strata-response-preview-{}-{}",
+        std::process::id(),
+        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&root).unwrap();
+    let mut vocabulary = Map::new();
+    for (id, ch) in crate::tokenizer::byte_alphabet().0.iter().enumerate() {
+        vocabulary.insert(ch.to_string(), json!(id));
+    }
+    for (offset, token) in ["<|im_start|>", "<|im_end|>", "<think>", "</think>"]
+        .iter()
+        .enumerate()
+    {
+        vocabulary.insert((*token).into(), json!(256 + offset));
+    }
+    fs::write(
+        root.join("vocab.json"),
+        serde_json::to_vec(&vocabulary).unwrap(),
+    )
+    .unwrap();
+    fs::write(root.join("merges.txt"), "").unwrap();
+    let mut token_types = vec![1u8; 260];
+    token_types[256..].fill(3);
+    fs::write(
+        root.join("token_type.json"),
+        serde_json::to_vec(&token_types).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("tokenizer.json"),
+        serde_json::to_vec(&json!({
+            "model": "gpt2", "pre": "qwen35", "vocab_size": 260,
+            "n_merges": 0, "pre_pattern": QWEN35_PATTERN,
+            "special_ids": {"tokenizer.ggml.eos_token_id": 257}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    (
+        Arc::new(crate::codec::qwen_codec(
+            Tokenizer::from_assets(&root).unwrap(),
+        )),
+        root,
+    )
+}
+
+pub(in super::super) fn parse_sse(bytes: &[u8]) -> Value {
+    let text = std::str::from_utf8(bytes).unwrap();
+    let data = text
+        .lines()
+        .find_map(|line| line.strip_prefix("data: "))
+        .unwrap();
+    serde_json::from_str(data).unwrap()
+}
+
+/// The marks of the special literals of the real Qwen3.5 vocabulary (the ones the template or the model writes).
+pub(in super::super) fn test_marks() -> LiteralMarks {
+    LiteralMarks::new([
+        "<think>",
+        "</think>",
+        "<tool_call>",
+        "</tool_call>",
+        "<tool_response>",
+        "</tool_response>",
+        "<|im_start|>",
+        "<|im_end|>",
+        "<|endoftext|>",
+        "<|vision_start|>",
+        "<|vision_end|>",
+        "<|image_pad|>",
+        "<|video_pad|>",
+    ])
+    .unwrap()
+}

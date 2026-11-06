@@ -94,9 +94,9 @@ mod tests;
 mod now_unix;
 #[allow(unused_imports)]
 pub use now_unix::*;
-mod impl_record;
+mod record;
 #[allow(unused_imports)]
-pub use impl_record::*;
-mod impl_requestmonitor;
+pub use record::*;
+mod capture;
 #[allow(unused_imports)]
-pub use impl_requestmonitor::*;
+pub use capture::*;

@@ -177,9 +177,9 @@ pub struct Summary {
     pub provenance_path: PathBuf,
 }
 
-mod impl_baseprovenance;
+mod base_provenance;
 #[allow(unused_imports)]
-pub use impl_baseprovenance::*;
+pub use base_provenance::*;
 mod resolve_verified;
 #[allow(unused_imports)]
 pub use resolve_verified::*;
