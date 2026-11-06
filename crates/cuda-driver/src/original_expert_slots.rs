@@ -49,6 +49,13 @@ impl OriginalExpertSlots {
         if sizes.is_empty() || sizes.contains(&0) {
             return Err(Error::InvalidSize);
         }
+        let offsets = Self::aligned_offsets(sizes)?;
+        let mut table =
+            Self::uniform(sizes.len(), layers, experts, sizes.iter().copied().max().ok_or(Error::InvalidSize)?)?;
+        table.offsets = Some(offsets);
+        Ok(table)
+    }
+    fn aligned_offsets(sizes: &[usize]) -> Result<Vec<usize>> {
         let mut offsets = Vec::new();
         offsets
             .try_reserve_exact(sizes.len().checked_add(1).ok_or(Error::InvalidSize)?)
@@ -60,10 +67,7 @@ impl OriginalExpertSlots {
                 offsets.last().copied().ok_or(Error::InvalidSize)?.checked_add(aligned).ok_or(Error::InvalidSize)?,
             );
         }
-        let mut table =
-            Self::uniform(sizes.len(), layers, experts, sizes.iter().copied().max().ok_or(Error::InvalidSize)?)?;
-        table.offsets = Some(offsets);
-        Ok(table)
+        Ok(offsets)
     }
     fn reset_layer_cursors(&mut self) {
         let q = self.slots / self.n_layers;

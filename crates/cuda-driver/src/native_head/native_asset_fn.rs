@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn native_asset, fn iq_asset, fn sampler_asset, impl Default_for_NativeHeadDispatch, impl NativeHeadDispatch, fn native_head_supported ....
+//! Moved out of the parent module by STRA-338: fn native_asset, fn iq_asset, fn sampler_asset, impl
+//! Default_for_NativeHeadDispatch, impl NativeHeadDispatch, fn native_head_supported ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -40,26 +41,34 @@ pub fn native_head_supported(kind: u32) -> bool {
 pub fn native_embed_supported(kind: u32) -> bool {
     matches!(kind, 7 | 8 | 11 | 12 | 13 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 30 | 42)
 }
+/// `(kind, elements per block, bytes per block)` of every quantisation kind the native head reads.
+const ROW_FORMATS: [(u32, usize, usize); 17] = [
+    (2, 32, 18),
+    (20, 32, 18),
+    (6, 32, 22),
+    (7, 32, 24),
+    (8, 32, 34),
+    (11, 256, 110),
+    (21, 256, 110),
+    (12, 256, 144),
+    (13, 256, 176),
+    (14, 256, 210),
+    (16, 256, 66),
+    (17, 256, 74),
+    (18, 256, 98),
+    (22, 256, 82),
+    (23, 256, 136),
+    (29, 256, 56),
+    (42, 64, 18),
+];
+fn row_format(kind: u32) -> Option<(usize, usize)> {
+    if kind == 30 {
+        return Some((1, 2));
+    }
+    ROW_FORMATS.iter().find(|f| f.0 == kind).map(|f| (f.1, f.2))
+}
 pub fn native_head_row_bytes(kind: u32, n: usize) -> Result<usize> {
-    let (block, bytes) = match kind {
-        2 | 20 => (32, 18),
-        6 => (32, 22),
-        7 => (32, 24),
-        8 => (32, 34),
-        11 | 21 => (256, 110),
-        12 => (256, 144),
-        13 => (256, 176),
-        14 => (256, 210),
-        16 => (256, 66),
-        17 => (256, 74),
-        18 => (256, 98),
-        22 => (256, 82),
-        23 => (256, 136),
-        29 => (256, 56),
-        42 => (64, 18),
-        30 => (1, 2),
-        _ => return Err(Error::UnsupportedQwenOperation),
-    };
+    let (block, bytes) = row_format(kind).ok_or(Error::UnsupportedQwenOperation)?;
     if n == 0 || n % block != 0 {
         return Err(Error::InvalidQwenShape);
     }
@@ -116,7 +125,8 @@ pub(super) fn disjoint(a: &DeviceBuffer<'_>, b: &DeviceBuffer<'_>) -> Result<()>
         Ok(())
     }
 }
-/// The greedy argmax entry: the Original's, or the load-hoisted chain variant (bit-identical picks) when `LELEKA_CHAIN=head`.
+/// The greedy argmax entry: the Original's, or the load-hoisted chain variant (bit-identical picks) when
+/// `LELEKA_CHAIN=head`.
 pub(super) fn greedy_entry() -> &'static str {
     if crate::original_verify::chain::flags().head {
         crate::original_verify::chain::E_SAMPLER_GREEDY
@@ -133,20 +143,21 @@ impl Kernels {
         let i = iq_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let s = sampler_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let mut owner = Self { native: None, iq: None, sampler: None, chain: None };
-        let op = (|| {
-            owner.native = Some(Module::load(n, NATIVE_ENTRIES)?);
-            owner.iq = Some(Module::load(i, IQ_ENTRIES)?);
-            owner.sampler = Some(Module::load(s, SAMPLER_ENTRIES)?);
-            if crate::original_verify::chain::flags().head {
-                let chain = &crate::original_verify::chain::CHAIN;
-                owner.chain = Some(Module::load(chain.sealed()?, chain.entries)?);
-            }
-            Ok(())
-        })();
+        let op = owner.load_modules([n, i, s]);
         if let Err(primary) = op {
             return combine(Err(primary), owner.close());
         }
         Ok(owner)
+    }
+    fn load_modules(&mut self, [n, i, s]: [&'static [u8]; 3]) -> Result<()> {
+        self.native = Some(Module::load(n, NATIVE_ENTRIES)?);
+        self.iq = Some(Module::load(i, IQ_ENTRIES)?);
+        self.sampler = Some(Module::load(s, SAMPLER_ENTRIES)?);
+        if crate::original_verify::chain::flags().head {
+            let chain = &crate::original_verify::chain::CHAIN;
+            self.chain = Some(Module::load(chain.sealed()?, chain.entries)?);
+        }
+        Ok(())
     }
     pub(super) fn module(&self, name: &str) -> Result<&Module> {
         let m = if name.starts_with("chain_") {

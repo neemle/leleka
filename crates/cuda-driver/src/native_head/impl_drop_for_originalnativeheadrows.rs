@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalNativeHeadRows, impl resources_Sealed_for, impl OriginalGraphResources_for_OriginalNativeHeadRows, impl NativeHeadFlight, impl Drop_for_NativeHeadFlight, impl NativeHeadSelection ....
+//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalNativeHeadRows, impl resources_Sealed_for, impl
+//! OriginalGraphResources_for_OriginalNativeHeadRows, impl NativeHeadFlight, impl Drop_for_NativeHeadFlight, impl
+//! NativeHeadSelection ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -71,19 +73,19 @@ impl EmbedOwned<'_> {
         self.failed.set(true);
         let sync = self.context.synchronize();
         if sync.is_err() || self.context.is_poisoned() {
-            self.context.poison();
-            self.context.retain_driver();
-            if let Some(m) = self.mapped.take() {
-                std::mem::forget(m);
-            }
-            if let Some(d) = self.device.take() {
-                std::mem::forget(d);
-            }
-            if let Some(k) = self.kernels.take() {
-                std::mem::forget(k);
-            }
-            return combine(sync, Err(Error::ContextPoisoned));
+            return self.leak_after_failed_drain(sync);
         }
+        self.release_drained()
+    }
+    fn leak_after_failed_drain(&mut self, sync: Result<()>) -> Result<()> {
+        self.context.poison();
+        self.context.retain_driver();
+        std::mem::forget(self.mapped.take());
+        std::mem::forget(self.device.take());
+        std::mem::forget(self.kernels.take());
+        combine(sync, Err(Error::ContextPoisoned))
+    }
+    fn release_drained(&mut self) -> Result<()> {
         let device = self.device.take().map_or(Ok(()), DeviceBuffer::release);
         let guard = self.context.enter()?;
         let mapped = self.mapped.take().map_or(Ok(()), |mut m| m.close());

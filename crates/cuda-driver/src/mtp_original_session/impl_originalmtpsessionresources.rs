@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpSessionResources, fn session_native_asset, fn session_legacy_asset, impl SessionOwned.
+//! Moved out of the parent module by STRA-338: impl OriginalMtpSessionResources, fn session_native_asset, fn
+//! session_legacy_asset, impl SessionOwned.
 
 #[allow(unused_imports)]
 use super::*;
@@ -255,13 +256,17 @@ pub(super) fn session_legacy_asset() -> Option<&'static [u8]> {
     )
 }
 impl SessionOwned<'_> {
-    pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {
+    fn check_live(&self, c: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(c, self.context) {
             return Err(Error::ContextMismatch);
         }
         if c.is_poisoned() || self.failed.get() || self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
+        Ok(())
+    }
+    pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {
+        self.check_live(c)?;
         checked(c, &self.tables, self.tables.bytes)?;
         let whole = self.tables.handle.ok_or(Error::ContextPoisoned)?;
         for offset in self.table_offsets {

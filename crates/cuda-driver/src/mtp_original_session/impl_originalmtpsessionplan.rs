@@ -10,6 +10,9 @@ impl OriginalMtpSessionPlan {
             return Err(Error::InvalidQwenShape);
         }
         let w = if window > 0 && (window as u64) < max_cells as u64 { window as usize } else { 0 };
+        Self::sized(max_cells, k, max_t, w)
+    }
+    fn sized(max_cells: usize, k: usize, max_t: usize, w: usize) -> Result<Self> {
         let ring_cells = if w == 0 { 0 } else { w.checked_add(4 * max_t + 64).ok_or(Error::InvalidSize)? };
         let cap = if w > 0 { w } else { max_cells }.checked_add(63).ok_or(Error::InvalidSize)? / 64 * 64;
         let pages = max_cells.div_ceil(4);

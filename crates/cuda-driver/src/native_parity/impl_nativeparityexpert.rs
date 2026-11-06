@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl NativeParityExpert, impl Drop_for_NativeParityExpert, impl Temporary, impl Drop_for_Temporary, fn read, fn gu_entry ....
+//! Moved out of the parent module by STRA-338: impl NativeParityExpert, impl Drop_for_NativeParityExpert, impl
+//! Temporary, impl Drop_for_Temporary, fn read, fn gu_entry ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -89,28 +90,32 @@ pub(super) fn read(state: &State<'_>, b: &DeviceBuffer<'_>, bytes: usize) -> Ben
     copy?;
     Ok(output)
 }
+/// `(kind, multi, entry)` of every gate/up kernel the parity harness can launch.
+const GU_ENTRIES: [(i32, bool, &str); 19] = [
+    (16, false, "parity_gu_16_mono"),
+    (16, true, "parity_gu_16_multi"),
+    (17, false, "parity_gu_17_mono"),
+    (17, true, "parity_gu_17_multi"),
+    (18, false, "parity_gu_18_mono"),
+    (18, true, "parity_gu_18_multi"),
+    (21, false, "parity_gu_21_mono"),
+    (21, true, "parity_gu_21_multi"),
+    (22, false, "parity_gu_22_mono"),
+    (22, true, "parity_gu_22_multi"),
+    (23, false, "parity_gu_23_mono"),
+    (23, true, "parity_gu_23_multi"),
+    (29, false, "parity_gu_29_mono"),
+    (29, true, "parity_gu_29_multi"),
+    (42, false, "parity_gu_42_mono"),
+    (42, true, "parity_gu_42_multi"),
+    (12, false, "parity_gu_12_mono"),
+    (13, false, "parity_gu_13_mono"),
+    (8, false, "parity_gu_8_mono"),
+];
 pub(super) fn gu_entry(kind: i32, multi: bool) -> BenchResult<&'static str> {
-    match (kind, multi) {
-        (16, false) => Ok("parity_gu_16_mono"),
-        (16, true) => Ok("parity_gu_16_multi"),
-        (17, false) => Ok("parity_gu_17_mono"),
-        (17, true) => Ok("parity_gu_17_multi"),
-        (18, false) => Ok("parity_gu_18_mono"),
-        (18, true) => Ok("parity_gu_18_multi"),
-        (21, false) => Ok("parity_gu_21_mono"),
-        (21, true) => Ok("parity_gu_21_multi"),
-        (22, false) => Ok("parity_gu_22_mono"),
-        (22, true) => Ok("parity_gu_22_multi"),
-        (23, false) => Ok("parity_gu_23_mono"),
-        (23, true) => Ok("parity_gu_23_multi"),
-        (29, false) => Ok("parity_gu_29_mono"),
-        (29, true) => Ok("parity_gu_29_multi"),
-        (42, false) => Ok("parity_gu_42_mono"),
-        (42, true) => Ok("parity_gu_42_multi"),
-        (12, false) => Ok("parity_gu_12_mono"),
-        (13, false) => Ok("parity_gu_13_mono"),
-        (8, false) => Ok("parity_gu_8_mono"),
-        _ => Err("Original kernel format/split dispatch".into()),
+    match GU_ENTRIES.iter().find(|e| e.0 == kind && e.1 == multi) {
+        Some(e) => Ok(e.2),
+        None => Err("Original kernel format/split dispatch".into()),
     }
 }
 pub(super) fn down_entry(kind: i32, multi: bool) -> BenchResult<&'static str> {

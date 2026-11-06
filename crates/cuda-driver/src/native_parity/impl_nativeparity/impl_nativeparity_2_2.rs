@@ -3,6 +3,27 @@
 #[allow(unused_imports)]
 use super::*;
 
+fn check_gate_rows(rows: &[i32], e: &NativeParityExpert<'_>) -> BenchResult<()> {
+    if rows.len() != FF || rows.iter().enumerate().any(|(i, &r)| r != (FF - 1 - i) as i32) || e.enqueued.get() {
+        return Err("Original gate embedding token extent/order".into());
+    }
+    Ok(())
+}
+fn gate_embed_command(e: &NativeParityExpert<'_>, diag: &[DeviceBuffer<'_>]) -> BenchResult<Command> {
+    command(
+        "parity_embed",
+        [10, FF as u32, 1],
+        [32, 1, 1],
+        vec![
+            Arg::I32(e.layout.gu),
+            Arg::Address(address(&e.buffers[0], 0, e.layout.up as usize)?),
+            Arg::U64(e.layout.gu_row),
+            Arg::Address(address(&diag[2], 0, FF * 4)?),
+            Arg::I64(H as i64),
+            Arg::Address(address(&diag[0], 0, H * FF * 4)?),
+        ],
+    )
+}
 impl<'ctx> NativeParity<'ctx> {
     pub fn dequantize_expert_role(
         &mut self,
@@ -32,24 +53,10 @@ impl<'ctx> NativeParity<'ctx> {
     }
     pub fn embed_expert_gate(&mut self, e: &NativeParityExpert<'ctx>, rows: &[i32]) -> BenchResult<Vec<f32>> {
         self.expert(e)?;
-        if rows.len() != FF || rows.iter().enumerate().any(|(i, &r)| r != (FF - 1 - i) as i32) || e.enqueued.get() {
-            return Err("Original gate embedding token extent/order".into());
-        }
+        check_gate_rows(rows, e)?;
         e.diagnostics()?;
         let diag = e.diagnostic.borrow();
-        self.state.enqueue(vec![command(
-            "parity_embed",
-            [10, FF as u32, 1],
-            [32, 1, 1],
-            vec![
-                Arg::I32(e.layout.gu),
-                Arg::Address(address(&e.buffers[0], 0, e.layout.up as usize)?),
-                Arg::U64(e.layout.gu_row),
-                Arg::Address(address(&diag[2], 0, FF * 4)?),
-                Arg::I64(H as i64),
-                Arg::Address(address(&diag[0], 0, H * FF * 4)?),
-            ],
-        )?])?;
+        self.state.enqueue(vec![gate_embed_command(e, &diag)?])?;
         self.state.drain()?;
         floats(read(&self.state, &diag[0], H * FF * 4)?)
     }
