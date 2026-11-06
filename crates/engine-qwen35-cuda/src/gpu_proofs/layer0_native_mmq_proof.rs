@@ -1,7 +1,5 @@
 //! Private sole new changed-path model gate; actual source identity/load preserved.
-use super::combined_changed_boundary_proof::rig::{
-    DEVICE_BUDGET, Owners, bind_pinned, fresh_owner_phase, require_opt_in,
-};
+use super::combined_changed_boundary_proof::rig::{DEVICE_BUDGET, Owners, bind_pinned, require_opt_in};
 use super::*;
 use std::{env, panic::resume_unwind};
 
@@ -32,10 +30,7 @@ fn pinned_single_load_layer0_native_first_mmq_diagnostic() {
     let device = driver.device(0).expect("prefix CUDA device0 unavailable");
     let context = Rc::new(device.create_context(DEVICE_BUDGET).expect("bounded prefix Context unavailable"));
     let mut owners = Owners::load(&binding, context.as_ref(), (native_resident_mmq, NATIVE_MOE_REFUSAL));
-    let numerical = fresh_owner_phase(&binding, &context, |chunk| {
-        let o = &mut owners;
-        QwenForward::test_layer0_pair_on_loaded(&binding, chunk, &o.output, &mut o.kar, &mut o.moe, &o.dense)
-    });
+    let numerical = owners.run(&binding, &context, QwenForward::test_layer0_pair_on_loaded);
     let mut teardown = owners.close(true);
     teardown.close_context(context);
     drop((binding, inherited));

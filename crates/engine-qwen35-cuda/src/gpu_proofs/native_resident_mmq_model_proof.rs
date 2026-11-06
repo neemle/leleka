@@ -1,7 +1,5 @@
 //! Private sole new changed-path model gate; actual source identity/load preserved.
-use super::combined_changed_boundary_proof::rig::{
-    DEVICE_BUDGET, Owners, bind_pinned, fresh_owner_phase, require_opt_in,
-};
+use super::combined_changed_boundary_proof::rig::{DEVICE_BUDGET, Owners, bind_pinned, require_opt_in};
 use super::*;
 use std::{env, panic::resume_unwind};
 
@@ -22,18 +20,10 @@ fn native_resident_mmq<'ctx>(
 }
 const NATIVE_MOE_REFUSAL: &str = "actual native-certified MoE/MTP device cache unavailable";
 
-/// Run the native-resident MMQ comparison on a fresh target owner. The returned closure prints the observations
-/// and asserts the greedy equalities of its report; the caller runs it once the teardown is done.
-fn native_phase<'d>(
-    binding: &ModelBinding,
-    context: &Rc<leleka_cuda_driver::Context<'d>>,
-    owners: &mut Owners<'d>,
-) -> std::thread::Result<impl FnOnce() + use<>> {
-    let report = fresh_owner_phase(binding, context, |chunk| {
-        let o = owners;
-        QwenForward::test_native_mmq_on_loaded(binding, chunk, &o.output, &mut o.kar, &mut o.moe, &o.dense)
-    })?;
-    Ok(move || {
+/// The observation lines of the two full-head comparisons and the state, then the strict greedy assertions.
+macro_rules! report_native_mmq {
+    ($report:expr) => {{
+        let report = &$report;
         for (phase, head) in [("final", &report.final_head), ("continuation", &report.continuation_head)] {
             eprintln!(
                 "native-resident MMQ observation phase={} fullhead_words={} different={} max_abs={} native_greedy={} \
@@ -64,7 +54,7 @@ fn native_phase<'d>(
             report.continuation_head.baseline_greedy, report.continuation_head.candidate_greedy,
             "native-resident MMQ continuation greedy mismatch"
         );
-    })
+    }};
 }
 
 // New root-only phase: fresh real target owner; no repeated capture/prefix phases.
@@ -77,18 +67,18 @@ fn pinned_single_load_native_resident_mmq_model_numeric() {
     let device = driver.device(0).expect("prefix CUDA device0 unavailable");
     let context = Rc::new(device.create_context(DEVICE_BUDGET).expect("bounded prefix Context unavailable"));
     let mut owners = Owners::load(&binding, context.as_ref(), (native_resident_mmq, NATIVE_MOE_REFUSAL));
-    let numerical = native_phase(&binding, &context, &mut owners);
+    let numerical = owners.run(&binding, &context, QwenForward::test_native_mmq_on_loaded);
     let mut teardown = owners.close(true);
     teardown.close_context(context);
     drop((binding, inherited));
-    let report_and_assert = match numerical {
-        Ok(report_and_assert) => report_and_assert,
+    let report = match numerical {
+        Ok(report) => report,
         Err(primary) => resume_unwind(primary),
     };
     teardown.assert_clean();
     // No GPU/cache/session owners remain when diagnosis and strict quality
     // assertions run. Tensor exactness remains reported, as in the frozen gate.
-    report_and_assert();
+    report_native_mmq!(report);
     eprintln!(
         "native-resident MMQ bounded greedy GateB PASS rows=4 layers=48 actual_final_outputs=2 \
          early_cancelled_prefix_unchanged=true canceled_actual_mtp_warm=true allocated_bytes=0 GateC=false \

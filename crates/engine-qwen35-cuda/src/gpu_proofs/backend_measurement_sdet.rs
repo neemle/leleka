@@ -1,5 +1,7 @@
 //! Independent bookkeeping proof only; no model, timing or throughput oracle.
-use super::measurement::{CacheCounts, EvaluationObserver, MeasurementFailure, Recorder, notify};
+use super::measurement::{
+    CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, Recorder, notify,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -24,6 +26,17 @@ fn finished_one() -> Recorder {
     record.token(7);
     record.decoded();
     record
+}
+
+/// The one recorded window is the anchor with its two accepted drafts, flagged as ended by the authoritative EOS.
+fn assert_framed_window(measured: &EvaluationMeasurement) {
+    assert_eq!(measured.windows.len(), 1);
+    let window = measured.windows[0];
+    assert_eq!(window.verified_ids, [7, 8, 9, 0]);
+    assert_eq!(window.verified_count, 3);
+    assert_eq!(window.accepted_non_eos_drafts, 2);
+    assert_eq!(window.draft_steps, 3);
+    assert!(window.authoritative_eos);
 }
 
 /// The verifier emits anchor7 plus matched drafts8/9; authoritative EOS13 is an output token.
@@ -52,13 +65,7 @@ fn framed_eos_is_an_output_token_not_a_draft() {
     assert_eq!(measured.output_token_ids, [7, 8, 9, 13]);
     assert_eq!(measured.retained_prefix_tokens, 2);
     assert!(measured.completed && measured.stopped && measured.terminal_published);
-    assert_eq!(measured.windows.len(), 1);
-    let window = measured.windows[0];
-    assert_eq!(window.verified_ids, [7, 8, 9, 0]);
-    assert_eq!(window.verified_count, 3);
-    assert_eq!(window.accepted_non_eos_drafts, 2);
-    assert_eq!(window.draft_steps, 3);
-    assert!(window.authoritative_eos);
+    assert_framed_window(&measured);
     assert_eq!(measured.cache_before.expert_source_bytes, 13);
     assert_eq!(measured.cache_after.expert_source_bytes, 33);
 }

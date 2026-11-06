@@ -28,7 +28,8 @@ fn refused(message: &'static str) -> io::Error {
 fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
-fn encoded(tokenizer: &Tokenizer, repeats: usize) -> io::Result<(String, String, Vec<u32>)> {
+/// The public body: the prefix, `repeats` filler words and the suffix, within the byte cap.
+fn public_body(repeats: usize) -> io::Result<String> {
     let body_bytes = PREFIX
         .len()
         .checked_add(repeats.checked_mul(2).ok_or_else(|| refused("repeat overflow"))?)
@@ -43,6 +44,10 @@ fn encoded(tokenizer: &Tokenizer, repeats: usize) -> io::Result<(String, String,
         body.push_str(" a");
     }
     body.push_str(SUFFIX);
+    Ok(body)
+}
+/// The body framed by the actual public renderer, within the byte cap.
+fn framed_prompt(body: &str) -> io::Result<String> {
     let prompt = public_renderer::render(
         &[
             public_renderer::Message {
@@ -51,12 +56,7 @@ fn encoded(tokenizer: &Tokenizer, repeats: usize) -> io::Result<(String, String,
                 reasoning: None,
                 parts: None,
             },
-            public_renderer::Message {
-                role: public_renderer::Role::User,
-                content: &body,
-                reasoning: None,
-                parts: None,
-            },
+            public_renderer::Message { role: public_renderer::Role::User, content: body, reasoning: None, parts: None },
         ],
         public_renderer::Effort::None,
     )
@@ -64,12 +64,37 @@ fn encoded(tokenizer: &Tokenizer, repeats: usize) -> io::Result<(String, String,
     if prompt.len() > BYTE_CAP {
         return Err(refused("framed prompt exceeds byte cap"));
     }
+    Ok(prompt)
+}
+fn encoded(tokenizer: &Tokenizer, repeats: usize) -> io::Result<(String, String, Vec<u32>)> {
+    let body = public_body(repeats)?;
+    let prompt = framed_prompt(&body)?;
     // Exactly the runtime parse-special choice; no padding/truncation/relabelled IDs.
     let ids = tokenizer.encode(&prompt, true).map_err(|_| refused("actual tokenizer refused public frame"))?;
     if ids.is_empty() {
         return Err(refused("empty public frame"));
     }
     Ok((body, prompt, ids))
+}
+/// Where a probed count falls relative to the target band.
+enum Probe {
+    Found,
+    Below,
+    Above,
+}
+/// Classify `count` against the band `lower..=upper` and the bracket counts; a count outside the bracket or past
+/// the context is refused.
+fn probe_band(count: usize, (lower, upper): (usize, usize), (lo_count, hi_count): (usize, usize)) -> io::Result<Probe> {
+    if count < lo_count || count > hi_count {
+        return Err(refused("nonmonotone public filler count"));
+    }
+    if (lower..=upper).contains(&count) {
+        if count.checked_add(OUTPUT).is_none_or(|n| n > CONTEXT) {
+            return Err(refused("context admission failed"));
+        }
+        return Ok(Probe::Found);
+    }
+    Ok(if count < lower { Probe::Below } else { Probe::Above })
 }
 fn request_for_band(tokenizer: &Tokenizer, lower: usize) -> io::Result<(String, String, Vec<u32>)> {
     // Search is bounded and every count is from the complete real frame. The
@@ -89,21 +114,10 @@ fn request_for_band(tokenizer: &Tokenizer, lower: usize) -> io::Result<(String, 
         let mid = lo + (hi - lo) / 2;
         let value = encoded(tokenizer, mid)?;
         let count = value.2.len();
-        if count < lo_count || count > hi_count {
-            return Err(refused("nonmonotone public filler count"));
-        }
-        if (lower..=upper).contains(&count) {
-            if count.checked_add(OUTPUT).is_none_or(|n| n > CONTEXT) {
-                return Err(refused("context admission failed"));
-            }
-            return Ok(value);
-        }
-        if count < lower {
-            lo = mid;
-            lo_count = count;
-        } else {
-            hi = mid;
-            hi_count = count;
+        match probe_band(count, (lower, upper), (lo_count, hi_count))? {
+            Probe::Found => return Ok(value),
+            Probe::Below => (lo, lo_count) = (mid, count),
+            Probe::Above => (hi, hi_count) = (mid, count),
         }
     }
     Err(refused("exact public count band unavailable within bounded search"))
@@ -116,6 +130,79 @@ fn json_bytes(value: &Value) -> io::Result<Vec<u8>> {
     let mut bytes = serde_json::to_vec(value).map_err(|_| refused("JSON serialization failed"))?;
     bytes.push(b'\n');
     Ok(bytes)
+}
+/// The artifacts of one band: its request, framed prompt and IDs are appended to `artifacts`; returns its frame entry.
+fn band_frame(tokenizer: &Tokenizer, lower: usize, artifacts: &mut Vec<Artifact>) -> io::Result<Value> {
+    let (body, prompt, ids) = request_for_band(tokenizer, lower)?;
+    let request = json!({"model":"pinned-native-model","instructions":INSTRUCTIONS,"input":body,"tools":[],"max_output_tokens":OUTPUT,"temperature":0,"stream":true,"store":false});
+    let request_bytes = json_bytes(&request)?;
+    if request_bytes.len() > BYTE_CAP || prompt.len() > BYTE_CAP || ids.len() + OUTPUT > CONTEXT {
+        return Err(refused("actual request/prompt/context cap"));
+    }
+    let mut binary = Vec::with_capacity(ids.len().checked_mul(4).ok_or_else(|| refused("ID extent overflow"))?);
+    for id in &ids {
+        binary.extend_from_slice(&id.to_le_bytes());
+    }
+    let request_name = format!("{lower}.request.json");
+    let prompt_name = format!("{lower}.prompt.utf8");
+    let ids_name = format!("{lower}.ids.u32le");
+    let frame = json!({
+        "target_band":[lower,lower+255],"framed_count":ids.len(),"max_output_tokens":OUTPUT,
+        "context_tokens":CONTEXT,"request_file":request_name,"request_bytes":request_bytes.len(),
+        "request_sha256":digest(&request_bytes),"prompt_file":prompt_name,"prompt_bytes":prompt.len(),
+        "prompt_sha256":digest(prompt.as_bytes()),"ids_file":ids_name,"ids_bytes":binary.len(),
+        "ids_sha256":digest(&binary),"ids_encoding":"u32-le","expected_answer":"314159",
+        "numeric_prefix":"fresh; retained reuse not claimed"
+    });
+    artifacts.push(Artifact { name: request_name, bytes: request_bytes });
+    artifacts.push(Artifact { name: prompt_name, bytes: prompt.into_bytes() });
+    artifacts.push(Artifact { name: ids_name, bytes: binary });
+    Ok(frame)
+}
+/// The shared FRAME summary of the band entries, appended to `artifacts` as `FRAME.json`; returns the summary.
+fn push_frame_summary(
+    frames: Vec<Value>,
+    bound_model_digest: &str,
+    artifacts: &mut Vec<Artifact>,
+) -> io::Result<Value> {
+    let renderer = digest(include_bytes!("../../../../../crates/gateway-text/src/prompt.rs"));
+    let frame = json!({
+        "schema":"public-long-preflight-v1","model_digest":bound_model_digest,
+        "renderer_source_sha256":renderer,
+        "tokenizer_implementation_source_sha256":"e675d8cbcccc071ff1ae69574e6042dc33b6b71e26bb756f7c65ae527dfcd38b",
+        "tokenizer_provenance":"caller must supply the actual already-bound pinned model tokenizer",
+        "parse_special":true,"effort":"none","public_fixture":true,"frames":frames,
+        "aggregate_cap_bytes":ARTIFACT_CAP,"request_cap_bytes":BYTE_CAP,"prompt_cap_bytes":BYTE_CAP,
+        "inference_executed":false,"KV_artifacts":false,"MTP_exercised":false,"quality_or_speed_claim":false
+    });
+    let frame_bytes = json_bytes(&frame)?;
+    if frame_bytes.len() > 65536 {
+        return Err(refused("shared frame summary cap"));
+    }
+    artifacts.push(Artifact { name: "FRAME.json".into(), bytes: frame_bytes });
+    Ok(frame)
+}
+/// The output directory is fresh, absolute and has a canonical parent.
+fn check_fresh_output(output: &Path) -> io::Result<()> {
+    if !output.is_absolute()
+        || output.exists()
+        || output.parent().is_none_or(|p| p.canonicalize().ok().as_deref() != Some(p))
+    {
+        return Err(refused("fresh canonical-parent output required"));
+    }
+    Ok(())
+}
+/// Create the owner-only directory and write every artifact exclusively.
+fn write_artifacts(output: &Path, artifacts: Vec<Artifact>) -> io::Result<()> {
+    std::fs::create_dir(output)?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(output, std::fs::Permissions::from_mode(0o700))?;
+    for artifact in artifacts {
+        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(output.join(artifact.name))?;
+        file.write_all(&artifact.bytes)?;
+        file.sync_data()?;
+    }
+    Ok(())
 }
 /// Returns compact shared FRAME metadata after writing all public artifacts.
 /// Caller supplies the actual ModelBinding digest and its already-built tokenizer;
@@ -130,39 +217,13 @@ pub(crate) fn produce_on_bound_tokenizer(
     if bound_model_digest != MODEL {
         return Err(refused("wrong bound model"));
     }
-    if !output.is_absolute()
-        || output.exists()
-        || output.parent().is_none_or(|p| p.canonicalize().ok().as_deref() != Some(p))
-    {
-        return Err(refused("fresh canonical-parent output required"));
-    }
+    check_fresh_output(output)?;
     let mut artifacts = Vec::<Artifact>::new();
     let mut frames = Vec::<Value>::new();
     for lower in [170000usize, 190000usize] {
-        let (body, prompt, ids) = request_for_band(tokenizer, lower)?;
-        let request = json!({"model":"pinned-native-model","instructions":INSTRUCTIONS,"input":body,"tools":[],"max_output_tokens":OUTPUT,"temperature":0,"stream":true,"store":false});
-        let request_bytes = json_bytes(&request)?;
-        if request_bytes.len() > BYTE_CAP || prompt.len() > BYTE_CAP || ids.len() + OUTPUT > CONTEXT {
-            return Err(refused("actual request/prompt/context cap"));
-        }
-        let mut binary = Vec::with_capacity(ids.len().checked_mul(4).ok_or_else(|| refused("ID extent overflow"))?);
-        for id in &ids {
-            binary.extend_from_slice(&id.to_le_bytes());
-        }
-        let request_name = format!("{lower}.request.json");
-        let prompt_name = format!("{lower}.prompt.utf8");
-        let ids_name = format!("{lower}.ids.u32le");
-        frames.push(json!({"target_band":[lower,lower+255],"framed_count":ids.len(),"max_output_tokens":OUTPUT,"context_tokens":CONTEXT,"request_file":request_name,"request_bytes":request_bytes.len(),"request_sha256":digest(&request_bytes),"prompt_file":prompt_name,"prompt_bytes":prompt.len(),"prompt_sha256":digest(prompt.as_bytes()),"ids_file":ids_name,"ids_bytes":binary.len(),"ids_sha256":digest(&binary),"ids_encoding":"u32-le","expected_answer":"314159","numeric_prefix":"fresh; retained reuse not claimed"}));
-        artifacts.push(Artifact { name: request_name, bytes: request_bytes });
-        artifacts.push(Artifact { name: prompt_name, bytes: prompt.into_bytes() });
-        artifacts.push(Artifact { name: ids_name, bytes: binary });
+        frames.push(band_frame(tokenizer, lower, &mut artifacts)?);
     }
-    let frame = json!({"schema":"public-long-preflight-v1","model_digest":bound_model_digest,"renderer_source_sha256":digest(include_bytes!("../../../../../crates/gateway-text/src/prompt.rs")),"tokenizer_implementation_source_sha256":"e675d8cbcccc071ff1ae69574e6042dc33b6b71e26bb756f7c65ae527dfcd38b","tokenizer_provenance":"caller must supply the actual already-bound pinned model tokenizer","parse_special":true,"effort":"none","public_fixture":true,"frames":frames,"aggregate_cap_bytes":ARTIFACT_CAP,"request_cap_bytes":BYTE_CAP,"prompt_cap_bytes":BYTE_CAP,"inference_executed":false,"KV_artifacts":false,"MTP_exercised":false,"quality_or_speed_claim":false});
-    let frame_bytes = json_bytes(&frame)?;
-    if frame_bytes.len() > 65536 {
-        return Err(refused("shared frame summary cap"));
-    }
-    artifacts.push(Artifact { name: "FRAME.json".into(), bytes: frame_bytes });
+    let frame = push_frame_summary(frames, bound_model_digest, &mut artifacts)?;
     let total = artifacts
         .iter()
         .try_fold(0usize, |n, a| n.checked_add(a.bytes.len()).ok_or_else(|| refused("artifact total overflow")))?;
@@ -173,13 +234,6 @@ pub(crate) fn produce_on_bound_tokenizer(
     // whole-package budget before writes, including FRAME JSON newline.
     reserve(total)?;
     // All serialization/count/extent admission precedes any file creation.
-    std::fs::create_dir(output)?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(output, std::fs::Permissions::from_mode(0o700))?;
-    for artifact in artifacts {
-        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(output.join(artifact.name))?;
-        file.write_all(&artifact.bytes)?;
-        file.sync_data()?;
-    }
+    write_artifacts(output, artifacts)?;
     Ok((frame, total))
 }

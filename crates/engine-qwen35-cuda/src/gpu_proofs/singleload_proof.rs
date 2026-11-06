@@ -2,8 +2,7 @@
 //! combined prefix/QSA/headfree and chunk numeric equivalence, one verification/load.
 //! This never proves Stop-only actor publication or long-context performance.
 use super::combined_changed_boundary_proof::rig::{
-    DEVICE_BUDGET, MOE_REFUSAL, Owners, PinnedTokenizer, bind_pinned, bind_pinned_with_tokenizer, fresh_owner_phase,
-    require_opt_in,
+    DEVICE_BUDGET, MOE_REFUSAL, Owners, PinnedTokenizer, bind_pinned, bind_pinned_with_tokenizer, require_opt_in,
 };
 use super::*;
 use std::{
@@ -15,13 +14,8 @@ fn required_path(name: &str) -> PathBuf {
     env::var_os(name).map(PathBuf::from).expect("missing operator-owned prefix test path")
 }
 
-/// The three phases of the first proof: capture of two tokens, the combined prefix comparison, the chunk numeric.
-fn capture_prefix_and_chunk<'d>(
-    binding: &ModelBinding,
-    context: &Rc<leleka_cuda_driver::Context<'d>>,
-    owners: &mut Owners<'d>,
-    (tokenizer, eos): (&Tokenizer, u32),
-) {
+/// Capture of two tokens on a fresh owner, then the observation cleanup.
+fn capture_two<'d>(binding: &ModelBinding, context: &Rc<leleka_cuda_driver::Context<'d>>, owners: &mut Owners<'d>) {
     let mut captured = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
     let capture = crate::qwen_forward::oracle_capture::check_on_loaded(
         binding,
@@ -38,9 +32,18 @@ fn capture_prefix_and_chunk<'d>(
     // Capture's complete target state must not coexist with two full numeric
     // snapshots. Drop this owner before starting reference-FIRST comparison.
     drop(captured);
+}
+
+/// The combined prefix comparison on two fresh sessions, dropped before the next phase.
+fn combined_prefix<'d>(
+    binding: &ModelBinding,
+    context: &Rc<leleka_cuda_driver::Context<'d>>,
+    owners: &mut Owners<'d>,
+    (tokenizer, eos): (&Tokenizer, u32),
+) {
     let mut resumed = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
     let mut fresh = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
-    let o = &mut *owners;
+    let o = owners;
     super::combined_prefix_numeric::check_on_loaded(
         binding,
         &o.output,
@@ -54,7 +57,19 @@ fn capture_prefix_and_chunk<'d>(
     );
     drop(resumed);
     drop(fresh);
+}
+
+/// The three phases of the first proof: capture of two tokens, the combined prefix comparison, the chunk numeric.
+fn capture_prefix_and_chunk<'d>(
+    binding: &ModelBinding,
+    context: &Rc<leleka_cuda_driver::Context<'d>>,
+    owners: &mut Owners<'d>,
+    tokenizer: (&Tokenizer, u32),
+) {
+    capture_two(binding, context, owners);
+    combined_prefix(binding, context, owners, tokenizer);
     let mut chunk = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
+    let o = owners;
     QwenForward::test_chunk_on_loaded(binding, &mut chunk, &o.output, &mut o.kar, &mut o.moe, &o.dense);
     drop(chunk);
 }
@@ -91,10 +106,7 @@ fn pinned_single_load_grouped_certified_chunk_numeric() {
     let device = driver.device(0).expect("prefix CUDA device0 unavailable");
     let context = Rc::new(device.create_context(DEVICE_BUDGET).expect("bounded prefix Context unavailable"));
     let mut owners = Owners::load(&binding, context.as_ref(), (MoeWeightCache::new, MOE_REFUSAL));
-    let numerical = fresh_owner_phase(&binding, &context, |chunk| {
-        let o = &mut owners;
-        QwenForward::test_chunk_on_loaded(&binding, chunk, &o.output, &mut o.kar, &mut o.moe, &o.dense);
-    });
+    let numerical = owners.run(&binding, &context, QwenForward::test_chunk_on_loaded);
     let mut teardown = owners.close(true);
     teardown.close_context(context);
     drop((binding, inherited));

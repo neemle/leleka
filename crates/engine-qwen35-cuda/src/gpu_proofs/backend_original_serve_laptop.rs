@@ -33,6 +33,10 @@ use crate::qwen_forward::{
 };
 use std::env;
 
+#[path = "backend_original_serve_laptop/soak.rs"]
+mod soak;
+use soak::*;
+
 fn required_path(name: &str) -> PathBuf {
     env::var_os(name).map(PathBuf::from).unwrap_or_else(|| panic!("missing operator-owned bench input {name}"))
 }
@@ -163,6 +167,13 @@ fn laptop_prefix() -> Option<crate::qwen_forward::original_serve_stack::PrefixCo
     })
 }
 
+fn print_config(config: &StackConfig, budget_gib: usize) {
+    eprintln!(
+        "LAPTOP config: capacity {} cpu_workers {} max_context {} kv_resident {} budget {budget_gib} GiB tier {:?}",
+        config.capacity, config.cpu_workers, config.max_context, config.kv_resident, config.expert_tier
+    );
+}
+
 fn laptop_stack_config() -> StackConfig {
     let mut config = StackConfig::new(number("LELEKA_LAPTOP_MAX_CONTEXT", 8192) as i64);
     config.capacity = number("LELEKA_ORIGINAL_SERVE_CAPACITY", 2048);
@@ -201,6 +212,13 @@ struct Plan {
     eos: u32,
 }
 
+fn laptop_plan(eos: u32) -> Plan {
+    let (max_new, repeat) = (number("LELEKA_LAPTOP_MAX_NEW", 128), number("LELEKA_LAPTOP_REPEAT", 2).max(1));
+    let spec_min_p: f32 =
+        env::var("LELEKA_LAPTOP_SPEC_MIN_P").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SPEC_MIN_P")).unwrap_or(0.5);
+    Plan { max_new, repeat, spec_min_p, eos }
+}
+
 fn laptop_request(ids: Vec<i32>, plan: &Plan) -> ServeRequest {
     ServeRequest::new(
         ids,
@@ -235,142 +253,6 @@ fn run_arms(stack: &mut OriginalServeStack<'_, '_>, prompts: &[Vec<i32>], plan: 
     }
 }
 
-/// The serving sequence and the soak limits.
-struct Soak {
-    sequence: Vec<usize>,
-    soak_s: f64,
-    skip_failed: bool,
-}
-
-fn soak_settings(prompt_count: usize) -> Soak {
-    let sequence: Vec<usize> = env::var("LELEKA_LAPTOP_SEQUENCE")
-        .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_LAPTOP_SEQUENCE: indices")).collect())
-        .unwrap_or_else(|_| (0..prompt_count).collect());
-    assert!(sequence.iter().all(|&i| i < prompt_count), "LELEKA_LAPTOP_SEQUENCE index out of range");
-    let soak_s: f64 =
-        env::var("LELEKA_LAPTOP_SOAK_S").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SOAK_S")).unwrap_or(0.0);
-    let skip_failed = env::var("LELEKA_LAPTOP_SKIP_FAILED").is_ok_and(|v| v == "1");
-    Soak { sequence, soak_s, skip_failed }
-}
-
-/// Progress of the serving passes.
-struct SoakRun {
-    served_from: std::time::Instant,
-    done_requests: usize,
-}
-
-/// The wall times of one request in milliseconds: time to the first round, the whole request, and the stack's
-/// own prompt and decode phases.
-struct RequestTimes {
-    ttft: f64,
-    total: f64,
-    prompt_ms: f64,
-    decode_ms: f64,
-}
-
-/// The `LAPTOP request` line of one served request.
-fn request_line(
-    (index, pass): (usize, usize),
-    (prompt_len, out_len, rounds): (usize, usize, usize),
-    times: &RequestTimes,
-    run: &SoakRun,
-) -> String {
-    let RequestTimes { ttft, total, prompt_ms, decode_ms } = *times;
-    let prefill = if prompt_ms > 0.0 { prompt_len as f64 * 1e3 / prompt_ms } else { 0.0 };
-    let decode = if decode_ms > 0.0 { out_len as f64 * 1e3 / decode_ms } else { 0.0 };
-    format!(
-        "LAPTOP request p{} pass={pass} prompt={} produced={} rounds={} \
-         ttft_ms={ttft:.1} prompt_ms={prompt_ms:.1}                         \
-         decode_ms={decode_ms:.1} total_ms={total:.1} prefill_tok_s={prefill:.1} decode_tok_s={decode:.2} t={:.1}; {}",
-        index + 1,
-        prompt_len,
-        out_len,
-        rounds,
-        run.served_from.elapsed().as_secs_f64(),
-        memory_line()
-    )
-}
-
-/// Serve `request`, collecting its tokens and the wall times (the stack's phase times are read after the serve).
-fn serve_timed(
-    stack: &mut OriginalServeStack<'_, '_>,
-    request: &ServeRequest,
-) -> (Result<ServeOutcome, ServeError>, Vec<i32>, RequestTimes) {
-    let mut out = Vec::new();
-    let begun = std::time::Instant::now();
-    let mut first = None;
-    let served = stack.serve(
-        request,
-        &mut |round| {
-            if first.is_none() {
-                first = Some(begun.elapsed());
-            }
-            out.extend_from_slice(round);
-            Ok(())
-        },
-        &mut || false,
-    );
-    let total = begun.elapsed().as_secs_f64() * 1e3;
-    let ttft = first.map_or(total, |d| d.as_secs_f64() * 1e3);
-    let (prompt_ms, decode_ms) = stack.last_timing();
-    (served, out, RequestTimes { ttft, total, prompt_ms, decode_ms })
-}
-
-/// Serve prompt `index` of `pass`; false when a failed request ended the soak (`LELEKA_LAPTOP_SKIP_FAILED=1`).
-fn serve_index(
-    stack: &mut OriginalServeStack<'_, '_>,
-    (index, pass): (usize, usize),
-    (ids, plan, soak): (&[i32], &Plan, &Soak),
-    run: &mut SoakRun,
-) -> bool {
-    let request = laptop_request(ids.to_vec(), plan);
-    let (served, out, times) = serve_timed(stack, &request);
-    match served {
-        Ok(outcome) => {
-            run.done_requests += 1;
-            eprintln!("{}", request_line((index, pass), (ids.len(), out.len(), outcome.rounds), &times, run));
-            if let Some(stats) = stack.expert_tier_stats() {
-                eprintln!("LAPTOP tier p{} pass={pass}: {}", index + 1, stats.describe());
-            }
-            if pass == 0 {
-                let line = out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",");
-                eprintln!("LAPTOP output p{}: {line}", index + 1);
-            }
-            true
-        }
-        Err(e) if soak.skip_failed => {
-            let done = run.done_requests;
-            eprintln!(
-                "LAPTOP failed p{} pass={pass} after {done} requests: {e:?} health={:?}; {}",
-                index + 1,
-                stack.health(),
-                memory_line()
-            );
-            false
-        }
-        Err(e) => panic!("request p{} pass {pass} failed: {e:?} health={:?}", index + 1, stack.health()),
-    }
-}
-
-/// Serve the sequence `repeat` times, then keep going until the soak time has passed (at a request boundary).
-fn serve_passes(stack: &mut OriginalServeStack<'_, '_>, prompts: &[Vec<i32>], plan: &Plan, soak: &Soak) -> SoakRun {
-    let mut run = SoakRun { served_from: std::time::Instant::now(), done_requests: 0 };
-    'passes: for pass in 0.. {
-        if pass >= plan.repeat && (soak.soak_s <= 0.0 || run.served_from.elapsed().as_secs_f64() >= soak.soak_s) {
-            break;
-        }
-        for &index in &soak.sequence {
-            if pass >= plan.repeat && run.served_from.elapsed().as_secs_f64() >= soak.soak_s {
-                break 'passes;
-            }
-            if !serve_index(stack, (index, pass), (&prompts[index], plan, soak), &mut run) {
-                break 'passes;
-            }
-        }
-    }
-    run
-}
-
 /// The context goes after the stack that borrowed it has been closed.
 fn close_context(context: Rc<leleka_cuda_driver::Context<'_>>) {
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
@@ -388,10 +270,7 @@ fn original_serve_laptop_bench() {
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
     let config = laptop_stack_config();
-    eprintln!(
-        "LAPTOP config: capacity {} cpu_workers {} max_context {} kv_resident {} budget {budget_gib} GiB tier {:?}",
-        config.capacity, config.cpu_workers, config.max_context, config.kv_resident, config.expert_tier
-    );
+    print_config(&config, budget_gib);
     let mut stack = match OriginalServeStack::open(&loaded.binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
@@ -399,10 +278,7 @@ fn original_serve_laptop_bench() {
     eprintln!("LAPTOP load: stack open at {:.1} s; {}", elapsed(start), memory_line());
 
     let prompts = read_prompts();
-    let (max_new, repeat) = (number("LELEKA_LAPTOP_MAX_NEW", 128), number("LELEKA_LAPTOP_REPEAT", 2).max(1));
-    let spec_min_p: f32 =
-        env::var("LELEKA_LAPTOP_SPEC_MIN_P").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SPEC_MIN_P")).unwrap_or(0.5);
-    let plan = Plan { max_new, repeat, spec_min_p, eos: loaded.eos };
+    let plan = laptop_plan(loaded.eos);
     if let Ok(arms) = env::var("LELEKA_LAPTOP_ARMS") {
         run_arms(&mut stack, &prompts, &plan, &arms);
         stack.close().expect("stack cleanup failed");

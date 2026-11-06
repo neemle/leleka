@@ -135,25 +135,23 @@ fn check_ids(ids: &[u32], entry: &Value) {
     assert_eq!(wire.len() as u64, number(entry, "wire_bytes"));
     assert_eq!(sha(wire.as_bytes()), text(entry, "wire_sha256"));
 }
+const ENTRY_FIELDS: [&str; 8] = [
+    "ordinal",
+    "case_id",
+    "frame_file",
+    "frame_sha256",
+    "framed_count",
+    "input_ids_sha256",
+    "wire_sha256",
+    "wire_bytes",
+];
 /// One manifest entry admitted against its sealed frame and the actual tokenizer; `earlier` are the admitted cases.
 fn admit_case(
     (i, entry): (usize, &Value),
     (tokenizer, renderer, uid): (&Tokenizer, &str, u32),
     earlier: &[Case],
 ) -> Case {
-    fields(
-        entry,
-        &[
-            "ordinal",
-            "case_id",
-            "frame_file",
-            "frame_sha256",
-            "framed_count",
-            "input_ids_sha256",
-            "wire_sha256",
-            "wire_bytes",
-        ],
-    );
+    fields(entry, &ENTRY_FIELDS);
     assert_eq!(number(entry, "ordinal"), i as u64);
     assert_eq!(text(entry, "case_id"), PHASES[i]);
     let frame = pinned_json(std::path::Path::new(text(entry, "frame_file")), text(entry, "frame_sha256"), uid);

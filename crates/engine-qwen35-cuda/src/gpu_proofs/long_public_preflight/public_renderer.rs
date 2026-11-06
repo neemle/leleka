@@ -134,6 +134,27 @@ fn push_system_block(
     Ok(())
 }
 
+/// The user and assistant turns after the system block.
+fn push_turns(prompt: &mut String, turns: &[Message<'_>]) {
+    for message in turns {
+        match message.role {
+            Role::User => {
+                prompt.push_str("<|im_start|>user\n");
+                prompt.push_str(message.content.trim());
+                prompt.push_str("<|im_end|>\n");
+            }
+            Role::Assistant => {
+                prompt.push_str("<|im_start|>assistant\n<think>\n");
+                prompt.push_str(message.reasoning.unwrap_or("").trim());
+                prompt.push_str("\n</think>\n\n");
+                prompt.push_str(message.content.trim());
+                prompt.push_str("<|im_end|>\n");
+            }
+            Role::System | Role::Developer => unreachable!(),
+        }
+    }
+}
+
 pub fn render_with_tools(
     messages: &[Message<'_>],
     effort: Effort,
@@ -153,23 +174,7 @@ pub fn render_with_tools(
     };
     let mut prompt = String::new();
     push_system_block(&mut prompt, instruction, &system, tools)?;
-    for message in &messages[first_non_system..] {
-        match message.role {
-            Role::User => {
-                prompt.push_str("<|im_start|>user\n");
-                prompt.push_str(message.content.trim());
-                prompt.push_str("<|im_end|>\n");
-            }
-            Role::Assistant => {
-                prompt.push_str("<|im_start|>assistant\n<think>\n");
-                prompt.push_str(message.reasoning.unwrap_or("").trim());
-                prompt.push_str("\n</think>\n\n");
-                prompt.push_str(message.content.trim());
-                prompt.push_str("<|im_end|>\n");
-            }
-            Role::System | Role::Developer => unreachable!(),
-        }
-    }
+    push_turns(&mut prompt, &messages[first_non_system..]);
     prompt.push_str("<|im_start|>assistant\n<think>\n");
     if effort == Effort::None {
         prompt.push_str("\n</think>\n\n");

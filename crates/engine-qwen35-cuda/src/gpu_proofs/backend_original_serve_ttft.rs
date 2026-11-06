@@ -100,6 +100,12 @@ fn sweep_stack_config() -> StackConfig {
     config
 }
 
+fn sweep_ks() -> Vec<usize> {
+    env::var("LELEKA_SWEEP_KS")
+        .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SWEEP_KS: counts")).collect())
+        .unwrap_or_else(|_| vec![1, 16, 64, 128, 256, 340, 512, 1024])
+}
+
 /// Serve the first `n` tokens of `base` and print the `SWEEP` line with every stage timed.
 fn sweep_serve(
     stack: &mut OriginalServeStack<'_, '_>,
@@ -120,21 +126,48 @@ fn sweep_serve(
         &mut || false,
     );
     match served {
-        Ok(_) => {
-            let m = stack.ttft_marks();
-            let reused = stack.reused_tokens();
-            eprintln!(
-                "SWEEP {label} n={n} reused={reused} reprefill={} ttft_ms={:.1} resume_ms={:.1} prefill_ms={:.1} \
-                 assemble_ms={:.1} first_round_ms={:.1}",
-                n - reused,
-                first.unwrap_or(f64::NAN),
-                m[0],
-                m[1] - m[0],
-                m[2] - m[1],
-                m[3] - m[2]
-            );
-        }
+        Ok(_) => eprintln!("{}", sweep_line(stack, (n, label), first.unwrap_or(f64::NAN))),
         Err(e) => panic!("SWEEP {label} failed: {e:?} health={:?}", stack.health()),
+    }
+}
+
+/// The `SWEEP` line of a served request: time to the first round and every stage between the marks.
+fn sweep_line(stack: &OriginalServeStack<'_, '_>, (n, label): (usize, &str), ttft_ms: f64) -> String {
+    let m = stack.ttft_marks();
+    let reused = stack.reused_tokens();
+    format!(
+        "SWEEP {label} n={n} reused={reused} reprefill={} ttft_ms={ttft_ms:.1} resume_ms={:.1} prefill_ms={:.1} \
+         assemble_ms={:.1} first_round_ms={:.1}",
+        n - reused,
+        m[0],
+        m[1] - m[0],
+        m[2] - m[1],
+        m[3] - m[2]
+    )
+}
+
+/// The cache node the sweep extends: a node every `capacity` tokens (and every 8192 for the coarse capacity), so N
+/// is a multiple of both.
+fn sweep_node(base_len: usize, ks: &[usize]) -> usize {
+    let max_k = ks.iter().copied().max().unwrap_or(0);
+    let node = (base_len.saturating_sub(max_k + 8) / 8192) * 8192;
+    assert!(node >= 8192 && node + max_k + 2 <= base_len, "the base prompt is too short");
+    node
+}
+
+/// The cold read, the same prompt warm, then every suffix length `reps` times.
+fn run_sweep(
+    stack: &mut OriginalServeStack<'_, '_>,
+    shared: (&[i32], usize, u32),
+    (node, ks, reps): (usize, &[usize], usize),
+) {
+    // the cold read builds the nodes (the last grid point at or below `node + 100` is `node`)
+    sweep_serve(stack, shared, (node + 101, "cold"));
+    sweep_serve(stack, shared, (node + 101, "warm-same"));
+    for rep in 0..reps {
+        for &k in ks {
+            sweep_serve(stack, shared, (node + k + 1, &format!("k={k} rep={rep}")));
+        }
     }
 }
 
@@ -144,9 +177,7 @@ fn original_serve_ttft_sweep() {
     let _ = dbg_el();
     assert!(env::var("LELEKA_ORIGINAL_SERVE_REPLAY").is_ok_and(|v| v == "yes"), "explicit replay opt-in required");
     let base = find_base_prompt();
-    let ks: Vec<usize> = env::var("LELEKA_SWEEP_KS")
-        .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SWEEP_KS: counts")).collect())
-        .unwrap_or_else(|_| vec![1, 16, 64, 128, 256, 340, 512, 1024]);
+    let ks = sweep_ks();
     let max_new = count_env("LELEKA_SWEEP_MAX_NEW", 4);
     let reps = count_env("LELEKA_SWEEP_REPS", 3);
     let loaded = load_sweep_binding();
@@ -165,19 +196,8 @@ fn original_serve_ttft_sweep() {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
-    let max_k = ks.iter().copied().max().unwrap_or(0);
-    // a node every `capacity` tokens (and every 8192 for the coarse capacity): N is a multiple of both
-    let node = (base.len().saturating_sub(max_k + 8) / 8192) * 8192;
-    assert!(node >= 8192 && node + max_k + 2 <= base.len(), "the base prompt is too short");
-    let shared = (base.as_slice(), max_new, loaded.eos);
-    // the cold read builds the nodes (the last grid point at or below `node + 100` is `node`)
-    sweep_serve(&mut stack, shared, (node + 101, "cold"));
-    sweep_serve(&mut stack, shared, (node + 101, "warm-same"));
-    for rep in 0..reps {
-        for &k in &ks {
-            sweep_serve(&mut stack, shared, (node + k + 1, &format!("k={k} rep={rep}")));
-        }
-    }
+    let node = sweep_node(base.len(), &ks);
+    run_sweep(&mut stack, (base.as_slice(), max_new, loaded.eos), (node, &ks, reps));
     eprintln!("SWEEP done: node {node}");
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");

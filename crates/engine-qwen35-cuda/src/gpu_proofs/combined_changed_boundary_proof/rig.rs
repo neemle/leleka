@@ -116,6 +116,25 @@ impl<'ctx> Owners<'ctx> {
         Owners { output, kar, moe, dense }
     }
 
+    /// Run a `test_*_on_loaded` phase on a genuine fresh target owner, catching a numerical panic.
+    pub(in super::super) fn run<R>(
+        &mut self,
+        binding: &ModelBinding,
+        context: &Rc<leleka_cuda_driver::Context<'ctx>>,
+        test: impl FnOnce(
+            &ModelBinding,
+            &mut QwenSession<'ctx>,
+            &OutputStage<'ctx, 'ctx>,
+            &mut KarPleCache<'ctx>,
+            &mut MoeWeightCache<'ctx>,
+            &DenseWeightCache<'ctx>,
+        ) -> R,
+    ) -> std::thread::Result<R> {
+        fresh_owner_phase(binding, context, |chunk| {
+            test(binding, chunk, &self.output, &mut self.kar, &mut self.moe, &self.dense)
+        })
+    }
+
     /// Attempt teardown even after a numerical assertion: no new device work, no poison reset, no current live
     /// runtime/process is involved. `disable_capture` also detaches the capture observation from the output head.
     pub(in super::super) fn close(self, disable_capture: bool) -> Teardown {
@@ -142,15 +161,7 @@ pub(in super::super) struct Teardown {
 impl Teardown {
     /// Synchronize, count what is still allocated and close the Context when nothing else holds it.
     pub(in super::super) fn close_context(&mut self, context: Rc<leleka_cuda_driver::Context<'_>>) {
-        self.synchronized = context.synchronize().is_ok();
-        self.allocated = context.allocated_bytes();
-        self.closed = match Rc::try_unwrap(context) {
-            Ok(context) => context.close().is_ok(),
-            Err(context) => {
-                drop(context);
-                false
-            }
-        };
+        (self.synchronized, self.allocated, self.closed) = close_context_flags(context);
     }
 
     pub(in super::super) fn assert_clean(&self) {
@@ -161,6 +172,21 @@ impl Teardown {
         assert_eq!(self.allocated, 0, "prefix proof retained owned device buffers");
         assert!(self.closed, "prefix Context teardown failed");
     }
+}
+
+/// Synchronize, count what is still allocated and close the Context when nothing else holds it:
+/// (synchronized, allocated bytes, Context closed).
+pub(in super::super) fn close_context_flags(context: Rc<leleka_cuda_driver::Context<'_>>) -> (bool, usize, bool) {
+    let synchronized = context.synchronize().is_ok();
+    let allocated = context.allocated_bytes();
+    let closed = match Rc::try_unwrap(context) {
+        Ok(context) => context.close().is_ok(),
+        Err(context) => {
+            drop(context);
+            false
+        }
+    };
+    (synchronized, allocated, closed)
 }
 
 /// Run one phase on a genuine fresh target owner of the admitted binding/context, catching a numerical panic.

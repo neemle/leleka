@@ -53,6 +53,38 @@ fn fresh_frames_root() -> (PathBuf, u32) {
     (root, owner.uid())
 }
 
+/// Variant `index` of the public document under its own instruction prefix.
+fn variant_request(tokenizer: &Tokenizer, document: &str, index: usize) -> (GenerationRequest, Vec<u32>) {
+    let instructions = format!("{} Use only the public document. Preserve the requested word order.", VARIANTS[index]);
+    let prompt = public_renderer::render(
+        &[
+            public_renderer::Message {
+                role: public_renderer::Role::System,
+                content: &instructions,
+                reasoning: None,
+                parts: None,
+            },
+            public_renderer::Message {
+                role: public_renderer::Role::User,
+                content: document,
+                reasoning: None,
+                parts: None,
+            },
+        ],
+        public_renderer::Effort::None,
+    )
+    .expect("actual public renderer refused frame variant");
+    let req = GenerationRequest {
+        request_id: CASE_IDS[index + 1].into(),
+        prompt,
+        max_output_tokens: CAP,
+        temperature_milli: 0,
+        sampling: Default::default(),
+    };
+    let ids = prepare_prompt(tokenizer, &req, 262144).expect("actual admitted tokenizer refused public frame variant");
+    (req, ids)
+}
+
 /// The five genuine requests: case 1 is the ENTIRE original request producer, without a new template or guessed
 /// tokens; the others reuse only its sanitized public document.
 fn build_requests(inputs: &Inputs<'_, '_, '_>) -> Vec<(GenerationRequest, Vec<u32>)> {
@@ -62,36 +94,8 @@ fn build_requests(inputs: &Inputs<'_, '_, '_>) -> Vec<(GenerationRequest, Vec<u3
     assert_eq!(original.temperature_milli, 0);
     let document = canonical["input"].as_str().expect("public source document missing");
     let mut requests = vec![(original, original_ids)];
-    for (index, prefix) in VARIANTS.iter().enumerate() {
-        let instructions = format!("{prefix} Use only the public document. Preserve the requested word order.");
-        let prompt = public_renderer::render(
-            &[
-                public_renderer::Message {
-                    role: public_renderer::Role::System,
-                    content: &instructions,
-                    reasoning: None,
-                    parts: None,
-                },
-                public_renderer::Message {
-                    role: public_renderer::Role::User,
-                    content: document,
-                    reasoning: None,
-                    parts: None,
-                },
-            ],
-            public_renderer::Effort::None,
-        )
-        .expect("actual public renderer refused frame variant");
-        let req = GenerationRequest {
-            request_id: CASE_IDS[index + 1].into(),
-            prompt,
-            max_output_tokens: CAP,
-            temperature_milli: 0,
-            sampling: Default::default(),
-        };
-        let ids = prepare_prompt(inputs.tokenizer, &req, 262144)
-            .expect("actual admitted tokenizer refused public frame variant");
-        requests.push((req, ids));
+    for index in 0..VARIANTS.len() {
+        requests.push(variant_request(inputs.tokenizer, document, index));
     }
     requests
 }
