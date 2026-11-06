@@ -69,19 +69,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
     // before the existing head load and before the caller's profile preload.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn load_compact(binding: &ModelBinding, context: &'context Context<'driver>) -> Result<Self> {
-        let required = context
-            .allocated_bytes()
-            .checked_add(OUTPUT_STAGE_BUDGET)
-            .and_then(|bytes| bytes.checked_add(HEAD_GREEDY_WORKSPACE_BYTES))
-            .ok_or(Error::Overflow)?;
-        let physical = HEAD_GREEDY_WORKSPACE_BYTES.checked_add(128 * 1024 * 1024).ok_or(Error::Overflow)?;
-        if required > context.budget_bytes() {
-            return Err(Error::InputAllocation);
-        }
-        let (free, _) = context.memory_info().map_err(driver_error)?;
-        if free < physical {
-            return Err(Error::InputAllocation);
-        }
+        Self::check_compact_budget(context)?;
         let workspace = context.head_greedy_workspace().map_err(driver_error)?;
         if workspace.allocated_bytes() != HEAD_GREEDY_WORKSPACE_BYTES {
             let primary = Error::InvalidDimension;
@@ -102,6 +90,24 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         }
     }
 
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn check_compact_budget(context: &Context<'driver>) -> Result<()> {
+        let required = context
+            .allocated_bytes()
+            .checked_add(OUTPUT_STAGE_BUDGET)
+            .and_then(|bytes| bytes.checked_add(HEAD_GREEDY_WORKSPACE_BYTES))
+            .ok_or(Error::Overflow)?;
+        let physical = HEAD_GREEDY_WORKSPACE_BYTES.checked_add(128 * 1024 * 1024).ok_or(Error::Overflow)?;
+        if required > context.budget_bytes() {
+            return Err(Error::InputAllocation);
+        }
+        let (free, _) = context.memory_info().map_err(driver_error)?;
+        if free < physical {
+            return Err(Error::InputAllocation);
+        }
+        Ok(())
+    }
+
     pub(in super::super::super) fn logits(
         &self,
         binding: &ModelBinding,
@@ -119,16 +125,33 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         cache: Option<&super::super::super::dense_weight_cache::DenseWeightCache<'_>>,
     ) -> Result<FiniteLogits> {
         let identity = binding.identity();
+        let (token, position, layer) = self.check_step(binding, residual, txn)?;
+        let mixed = Self::checked_final_mix(binding, residual, txn, cache)?;
+
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if super::super::super::oracle_capture::enabled() {
+            super::super::super::oracle_capture::stage_f32(-1, "final_head_mixed", &mixed)?;
+        }
+        let logits = self.head_logits(identity, (token, position), &mixed, txn)?;
+        if matches!(&logits.values, LogitValues::Compact(_)) {
+            self.finish_compact_step(binding, residual, txn, layer, &logits)?;
+        }
+        Ok(logits)
+    }
+
+    /// The step transaction, stage and residual all describe the same final-layer step: (token, position, layer).
+    fn check_step(
+        &self,
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        txn: &mut QwenStepTxn,
+    ) -> Result<(TokenId, Position, LayerId)> {
+        let identity = binding.identity();
         txn.validate_binding(&identity)?;
         if !self.binding.matches(&identity) {
             return Err(Error::IdentityMismatch);
         }
-        {
-            let context = txn.cuda_context()?;
-            if !std::ptr::eq(self.context, context) {
-                return Err(Error::IdentityMismatch);
-            }
-        }
+        self.require_context(txn.cuda_context()?)?;
 
         let token = txn.token();
         let position = txn.position();
@@ -136,7 +159,15 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         let layer = LayerId::new(u64::from(final_layer), Dimension::new(u64::from(binding.layer_count()))?)?;
         residual.identity().validate(token, position, layer)?;
         txn.validate_input(token, position)?;
+        Ok((token, position, layer))
+    }
 
+    fn checked_final_mix(
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        txn: &mut QwenStepTxn,
+        cache: Option<&super::super::super::dense_weight_cache::DenseWeightCache<'_>>,
+    ) -> Result<Box<[f32]>> {
         // STRA-162 owns this complete final output_hc computation. This is the
         // sole call; output.rs never duplicates or reorders its GR arithmetic.
         let mixed = GrStage::final_mix(binding, residual, txn, cache)?;
@@ -146,33 +177,49 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if mixed.iter().any(|value| !value.is_finite()) {
             return Err(Error::NonFinite);
         }
+        Ok(mixed)
+    }
 
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if super::super::super::oracle_capture::enabled() {
-            super::super::super::oracle_capture::stage_f32(-1, "final_head_mixed", &mixed)?;
-        }
-        // A request sampler needs the complete vector, never the compact device argmax.
+    /// A request sampler needs the complete vector, never the compact device argmax.
+    fn head_logits(
+        &self,
+        identity: BindingIdentity,
+        (token, position): (TokenId, Position),
+        mixed: &[f32],
+        txn: &mut QwenStepTxn,
+    ) -> Result<FiniteLogits> {
         let sampled = self.sampler_wants(position)?;
-        let mut logits = self.project_mixed(identity, token, position, &mixed, txn.cuda_context()?, sampled)?;
-        if sampled {
-            logits = self.sample_complete(logits)?;
+        let logits = self.project_mixed(identity, token, position, mixed, txn.cuda_context()?, sampled)?;
+        if sampled { self.sample_complete(logits) } else { Ok(logits) }
+    }
+    /// The compact argmax is only accepted when the step is still the one it was computed for.
+    fn finish_compact_step(
+        &self,
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        txn: &mut QwenStepTxn,
+        layer: LayerId,
+        logits: &FiniteLogits,
+    ) -> Result<()> {
+        let (token, position) = (txn.token(), txn.position());
+        let current = binding.identity();
+        txn.validate_binding(&current)?;
+        txn.validate_input(token, position)?;
+        residual.identity().validate(token, position, layer)?;
+        let context = txn.cuda_context()?;
+        self.require_context(context)?;
+        if context.is_poisoned() {
+            return Err(Error::CudaExecution);
         }
-        if matches!(&logits.values, LogitValues::Compact(_)) {
-            let current = binding.identity();
-            txn.validate_binding(&current)?;
-            txn.validate_input(token, position)?;
-            residual.identity().validate(token, position, layer)?;
-            let context = txn.cuda_context()?;
-            if !std::ptr::eq(self.context, context) {
-                return Err(Error::IdentityMismatch);
-            }
-            if context.is_poisoned() {
-                return Err(Error::CudaExecution);
-            }
-            logits.validate_for(&current, token, position)?;
-            self.record_compact_completion()?;
+        logits.validate_for(&current, token, position)?;
+        self.record_compact_completion()
+    }
+
+    fn require_context(&self, context: &Context<'_>) -> Result<()> {
+        if !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
         }
-        Ok(logits)
+        Ok(())
     }
 
     pub(in super::super::super) fn mtp_greedy(
@@ -200,18 +247,26 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             false,
         )?;
         if matches!(&logits.values, LogitValues::Compact(_)) {
-            mixed.frame().validate(binding, session)?;
-            let current = session.mtp_context()?;
-            if !std::ptr::eq(self.context, current) {
-                return Err(Error::IdentityMismatch);
-            }
-            if current.is_poisoned() {
-                return Err(Error::CudaExecution);
-            }
-            logits.validate_for(&binding.identity(), mixed.frame().token(), mixed.frame().position())?;
-            self.record_compact_completion()?;
+            self.finish_compact_mtp(binding, mixed, session, &logits)?;
         }
         greedy(logits)
+    }
+
+    fn finish_compact_mtp(
+        &self,
+        binding: &ModelBinding,
+        mixed: &super::super::super::mtp::MtpFinalMixed,
+        session: &super::super::super::session::QwenSession<'_>,
+        logits: &FiniteLogits,
+    ) -> Result<()> {
+        mixed.frame().validate(binding, session)?;
+        let current = session.mtp_context()?;
+        self.require_context(current)?;
+        if current.is_poisoned() {
+            return Err(Error::CudaExecution);
+        }
+        logits.validate_for(&binding.identity(), mixed.frame().token(), mixed.frame().position())?;
+        self.record_compact_completion()
     }
 
     /// Arm the per-request sampler for the plain decode path. One request at a time.

@@ -62,22 +62,27 @@ impl<'ctx> QsaInputScratch<'ctx> {
         }
         validate_values(source, 2560)?;
         admit_budget(context)?;
-        if slot.buffer.len() != INPUT_BYTES {
+        slot.upload(source)?;
+        Ok(QsaInputLease { slot, source, layer })
+    }
+    /// The source row uploaded into the input buffer; a failed copy marks the scratch failed.
+    fn upload(&mut self, source: &[f32]) -> Result<()> {
+        if self.buffer.len() != INPUT_BYTES {
             return Err(Error::InvalidDimension);
         }
         let mut bytes = [0u8; INPUT_BYTES];
         for (value, word) in source.iter().zip(bytes.as_chunks_mut::<4>().0) {
             *word = value.to_le_bytes();
         }
-        if let Err(error) = slot.buffer.copy_from(&bytes) {
-            slot.failed.set(true);
+        if let Err(error) = self.buffer.copy_from(&bytes) {
+            self.failed.set(true);
             return Err(driver_error(error));
         }
         #[cfg(test)]
         {
-            slot.uploads += 1;
+            self.uploads += 1;
         }
-        Ok(QsaInputLease { slot, source, layer })
+        Ok(())
     }
     pub(in crate::qwen_forward) fn close(self) -> Result<()> {
         let primary = self.failed.get().then_some(Error::CudaExecution);

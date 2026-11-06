@@ -65,6 +65,19 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
         input: &ResidualReady,
         role: Role,
     ) -> Result<()> {
+        self.check_identity(binding, cache, txn, layer, input, role)?;
+        self.check_provider(binding, cache, layer, role)?;
+        self.check_row(role)
+    }
+    fn check_identity(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        txn: &QwenStepTxn<'_, '_>,
+        layer: LayerId,
+        input: &ResidualReady,
+        role: Role,
+    ) -> Result<()> {
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         let context = txn.cuda_context()?;
@@ -79,6 +92,15 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
             return Err(Error::IdentityMismatch);
         }
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        Ok(())
+    }
+    fn check_provider(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        layer: LayerId,
+        role: Role,
+    ) -> Result<()> {
         match &self.provider {
             Provider::Gdn(weights) => {
                 let entry = cache.gdn(binding, layer.get())?;
@@ -93,6 +115,9 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
                 }
             }
         }
+        Ok(())
+    }
+    fn check_row(&self, role: Role) -> Result<()> {
         match (&self.values, &self.retained) {
             (Some(values), None) => validate_values(values, role.rows())?,
             (None, Some((columns, row))) => {

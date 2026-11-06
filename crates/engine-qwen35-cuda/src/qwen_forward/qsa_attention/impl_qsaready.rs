@@ -1,7 +1,16 @@
 //! Moved out of the parent module by STRA-338: impl QsaReady, impl QsaAttentionStage, impl QsaGated, fn decode_cached.
 
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use super::super::{
+    qsa_decode_attention::{NativeDecodeAttentionRow, NativeDecodeDevices, complete},
+    qsa_decode_index::QsaDecodeIndex,
+    qsa_index::QsaPrior,
+    qsa_native_resources::NativeQsaResources,
+};
 #[allow(unused_imports)]
 use super::*;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use leleka_cuda_driver::NativeBatchWorkspace;
 
 impl QsaReady {
     pub(in super::super) fn identity(&self) -> TokenLayer {
@@ -29,40 +38,32 @@ impl QsaAttentionStage {
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let mut resources = cache.native_qsa(binding, context)?;
         let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        let slot = super::super::qsa_native_resources::NativeQsaResources::layer_slot(layer.get())?;
-        let super::super::qsa_native_resources::NativeQsaResources { index, stage, decode, gate, kv, .. } =
-            &mut *resources;
-        let kv = kv.get_mut(slot).ok_or(Error::InvalidLayer)?;
-        let prior = txn.native_qsa_prior(layer, kv)?;
-        let selected = super::super::qsa_decode_index::QsaDecodeIndex::prepare(
-            binding,
-            cache,
-            txn,
-            layer,
-            input,
-            &prior,
-            index.as_mut().ok_or(Error::IdentityMismatch)?,
-            &mut workspace,
-        )?;
-        let completed = super::super::qsa_decode_attention::complete(
-            binding,
-            cache,
-            txn,
-            layer,
-            input,
-            &prior,
-            selected,
-            decode.as_mut().ok_or(Error::IdentityMismatch)?,
-            kv,
-            stage.as_mut().ok_or(Error::IdentityMismatch)?,
-            gate.as_mut().ok_or(Error::IdentityMismatch)?,
-            &mut workspace,
-        )?;
+        let slot = NativeQsaResources::layer_slot(layer.get())?;
+        let owners = (&mut *resources, &mut *workspace);
+        let (prior, completed) = Self::complete_native(binding, (layer, slot), input, (txn, cache), owners)?;
         let (identity, output, pending) = completed.into_parts(binding, cache, txn, layer, input)?;
         // Only the actual native completion can reach the canonical pending
         // journal. The ordinary joint transaction still owns publication.
         txn.stage_qsa(&prior, pending)?;
         Ok(QsaReady { identity, binding: binding.identity(), output })
+    }
+    /// The native index selection and attention of the layer's slot: the prior it started from and the completed row.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn complete_native<'source, 'ctx>(
+        binding: &ModelBinding,
+        (layer, slot): (LayerId, usize),
+        input: &'source super::super::gr::ResidualReady,
+        (txn, cache): (&mut QwenStepTxn<'_, '_>, &DenseWeightCache<'ctx>),
+        (resources, workspace): (&mut NativeQsaResources<'ctx>, &mut NativeBatchWorkspace<'ctx>),
+    ) -> Result<(QsaPrior, NativeDecodeAttentionRow<'source, 'ctx>)> {
+        let NativeQsaResources { index, stage, decode, gate, kv, .. } = resources;
+        let kv = kv.get_mut(slot).ok_or(Error::InvalidLayer)?;
+        let prior = txn.native_qsa_prior(layer, kv)?;
+        let index = index.as_mut().ok_or(Error::IdentityMismatch)?;
+        let selected = QsaDecodeIndex::prepare(binding, cache, txn, layer, input, &prior, index, workspace)?;
+        let devices = NativeDecodeDevices::bind(decode, kv, stage, gate, workspace)?;
+        let completed = complete(binding, cache, txn, layer, input, &prior, selected, devices)?;
+        Ok((prior, completed))
     }
     pub(in super::super) fn decode(
         binding: &ModelBinding,
@@ -74,6 +75,43 @@ impl QsaAttentionStage {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
+        let width = Self::admit_decode(binding, layer, &prepared, txn)?;
+        // Only the explicitly constructed selected cache enters this lossless byte path.
+        if let Some(cache) = cache
+            && cache.has_qsa_selected()
+            && let Some(ready) = Self::decode_selected(binding, layer, &prepared, txn, cache)?
+        {
+            return Ok(ready);
+        }
+        // Checked host page lookup copies canonical halfwords, never computes attention.
+        let (k, v) = prepared.selected_kv()?;
+        let context = txn.cuda_context()?;
+        admit_budget(context)?;
+        if let Some(cache) = cache {
+            return decode_cached(binding, &prepared, context, cache, &k, &v, width);
+        }
+        Self::decode_host(binding, &prepared, context, (&k, &v), width)
+    }
+    /// The selected cache's lossless byte path, when the cache holds a selected cache for the layer.
+    fn decode_selected(
+        binding: &ModelBinding,
+        layer: LayerId,
+        prepared: &QsaPrepared,
+        txn: &mut QwenStepTxn,
+        cache: &DenseWeightCache<'_>,
+    ) -> Result<Option<QsaReady>> {
+        let context = txn.cuda_context()?;
+        admit_budget(context)?;
+        let Some(mut selected) = cache.qsa_selected(binding, layer.get(), context)? else { return Ok(None) };
+        decode_selected_cached(binding, prepared, context, cache, &mut selected).map(Some)
+    }
+    /// The prepared product is the step's own and carries a legal selection; returns the selection width.
+    pub(super) fn admit_decode(
+        binding: &ModelBinding,
+        layer: LayerId,
+        prepared: &QsaPrepared,
+        txn: &mut QwenStepTxn,
+    ) -> Result<u32> {
         txn.validate_binding(&binding.identity())?;
         prepared.validate_binding(&binding.identity())?;
         prepared.validate_for(txn.token(), txn.position(), layer)?;
@@ -84,40 +122,46 @@ impl QsaAttentionStage {
         if width == 0 || width > 2051 {
             return Err(Error::InvalidDimension);
         }
-        // Only the explicitly constructed selected cache enters this lossless byte path.
-        if let Some(cache) = cache
-            && cache.has_qsa_selected()
-        {
-            let context = txn.cuda_context()?;
-            admit_budget(context)?;
-            if let Some(mut selected) = cache.qsa_selected(binding, layer.get(), context)? {
-                return decode_selected_cached(binding, &prepared, context, cache, &mut selected);
-            }
-        }
-        // Checked host page lookup copies canonical halfwords, never computes attention.
-        let (k, v) = prepared.selected_kv()?;
-        let context = txn.cuda_context()?;
-        admit_budget(context)?;
-        if let Some(cache) = cache {
-            return decode_cached(binding, &prepared, context, cache, &k, &v, width);
-        }
+        Ok(width)
+    }
+    /// The uncached path: everything uploaded per call, attended, gated and projected by the binding's own matrix.
+    fn decode_host(
+        binding: &ModelBinding,
+        prepared: &QsaPrepared,
+        context: &Context<'_>,
+        (k, v): (&[u8], &[u8]),
+        width: u32,
+    ) -> Result<QsaReady> {
+        let attended = Self::attend_uncached(context, prepared, (k, v), width)?;
+        let activation = Self::gate_uncached(context, prepared, &attended)?;
+        let output = project(context, binding, prepared.weights(), QsaMatrixRole::Out, &activation, None)?;
+        validate_values(&output, 2560)?;
+        Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
+    }
+    fn attend_uncached(
+        context: &Context<'_>,
+        prepared: &QsaPrepared,
+        (k, v): (&[u8], &[u8]),
+        width: u32,
+    ) -> Result<Box<[f32]>> {
         let q = upload(context, prepared.q())?;
-        let k = upload_bytes(context, &k)?;
-        let v = upload_bytes(context, &v)?;
+        let k = upload_bytes(context, k)?;
+        let v = upload_bytes(context, v)?;
         let mut y = allocate(context, Q)?;
         context.qsa_attend(&q, &k, &v, &mut y, width).map_err(attention_driver_error)?;
         // Refuse failure-only NaN before a following gate could mask it.
         let attended = download(&y, Q)?;
         release([q, k, v, y])?;
-        let a = upload(context, &attended)?;
+        Ok(attended)
+    }
+    fn gate_uncached(context: &Context<'_>, prepared: &QsaPrepared, attended: &[f32]) -> Result<Box<[f32]>> {
+        let a = upload(context, attended)?;
         let gate = upload(context, prepared.gate())?;
         let mut gated = allocate(context, Q)?;
         context.qsa_gate_f32(&a, &gate, &mut gated).map_err(attention_driver_error)?;
         let activation = download(&gated, Q)?;
         release([a, gate, gated])?;
-        let output = project(context, binding, prepared.weights(), QsaMatrixRole::Out, &activation, cache)?;
-        validate_values(&output, 2560)?;
-        Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
+        Ok(activation)
     }
 }
 impl<'ctx> QsaGated<'ctx> {

@@ -25,6 +25,10 @@ pub(super) fn update(old: &QsaPrior, next: &QsaPrior) -> Result<Update> {
     {
         return Err(Error::IdentityMismatch);
     }
+    append_rows(old, next)
+}
+/// The consecutive successor appends its new pooled row, or only a changed spare row.
+fn append_rows(old: &QsaPrior, next: &QsaPrior) -> Result<Update> {
     if old.0.pooled.len() == next.0.pooled.len() {
         // QsaPending has proved spare row invariant for positions after zero.
         if old.0.dead.iter().zip(&next.0.dead).all(|(a, b)| a.to_bits() == b.to_bits()) {
@@ -87,18 +91,7 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        let bytes = Self::layer_bytes()?;
-        let total = bytes.checked_mul(12).ok_or(Error::Overflow)?;
-        // lazy: only the transient peak of one selection must fit; eager: the whole mirror too
-        let charge = if eager { total } else { 0 };
-        if context
-            .allocated_bytes()
-            .checked_add(charge)
-            .and_then(|n| n.checked_add(device_peak()))
-            .is_none_or(|n| n > context.budget_bytes())
-        {
-            return Err(Error::InputAllocation);
-        }
+        Self::admit_mirror(context, eager)?;
         let mut cache = Self {
             binding,
             context,
@@ -116,6 +109,21 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
             }
         }
         Ok(cache)
+    }
+    /// Lazy: only the transient peak of one selection must fit; eager: the whole mirror too.
+    fn admit_mirror(context: &Context<'_>, eager: bool) -> Result<()> {
+        let bytes = Self::layer_bytes()?;
+        let total = bytes.checked_mul(12).ok_or(Error::Overflow)?;
+        let charge = if eager { total } else { 0 };
+        if context
+            .allocated_bytes()
+            .checked_add(charge)
+            .and_then(|n| n.checked_add(device_peak()))
+            .is_none_or(|n| n > context.budget_bytes())
+        {
+            return Err(Error::InputAllocation);
+        }
+        Ok(())
     }
     /// The layer's mirror, allocated when it is first needed.
     pub(super) fn ensure(&mut self, slot: usize) -> Result<&mut Entry<'ctx>> {
@@ -141,6 +149,24 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
+        self.check_select(binding, context, next, iq, p)?;
+        let slot = next.layer().get() as usize / 4;
+        let rows = next.0.pooled.len().checked_add(1).ok_or(Error::Overflow)?;
+        let action = self.plan(slot, rows, next)?;
+        let result = self.apply_action(slot, action, next, iq, p);
+        if result.is_err() {
+            self.failed.set(true);
+        }
+        result
+    }
+    fn check_select(
+        &self,
+        binding: &BindingIdentity,
+        context: &Context<'_>,
+        next: &QsaPrior,
+        iq: &[f32],
+        p: u32,
+    ) -> Result<()> {
         if !self.binding.matches(binding)
             || !next.0.binding.matches(binding)
             || !std::ptr::eq(self.context, context)
@@ -154,61 +180,59 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         next.validate_extent()?;
         validate_values(iq, 512)?;
         validate_values(&next.0.dead, 128)?;
-        admit_budget(context)?;
-        let context = self.context;
-        let slot = next.layer().get() as usize / 4;
-        let rows = next.0.pooled.len().checked_add(1).ok_or(Error::Overflow)?;
-        #[cfg(test)]
-        let needed = rows.checked_mul(ROW_BYTES).ok_or(Error::Overflow)?;
+        admit_budget(context)
+    }
+    /// The layer's mirror is sized for `rows`; how it is brought up to `next`.
+    fn plan(&mut self, slot: usize, rows: usize, next: &QsaPrior) -> Result<Update> {
         let entry = self.ensure(slot)?;
         if entry.buffer.len() != capacity(rows)?.checked_mul(ROW_BYTES).ok_or(Error::Overflow)? {
             return Err(Error::InvalidDimension);
         }
-        let action = entry.prior.as_ref().map(|old| update(old, next)).transpose()?.unwrap_or(Update::Reload);
-        let result = (|| -> Result<Box<[i32]>> {
-            match action {
-                Update::Reload => {
-                    let values = next.score_keys()?;
-                    let bytes = upload_words(&values)?;
-                    let entry = self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?;
-                    entry.buffer.copy_from_range(0, &bytes).map_err(driver_error)?;
-                    entry.prior = Some(next.clone());
-                    #[cfg(test)]
-                    {
-                        self.uploads += needed;
-                    }
-                }
-                Update::Append(row) => {
-                    let bytes = delta(next, row)?;
-                    let entry = self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?;
-                    entry
-                        .buffer
-                        .copy_from_range(row.checked_mul(ROW_BYTES).ok_or(Error::Overflow)?, &bytes)
-                        .map_err(driver_error)?;
-                    entry.prior = Some(next.clone());
-                    #[cfg(test)]
-                    {
-                        self.uploads += bytes.len();
-                    }
-                }
-                Update::Reuse => {
-                    self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?.prior = Some(next.clone());
-                }
+        Ok(entry.prior.as_ref().map(|old| update(old, next)).transpose()?.unwrap_or(Update::Reload))
+    }
+    fn apply_action(&mut self, slot: usize, action: Update, next: &QsaPrior, iq: &[f32], p: u32) -> Result<Box<[i32]>> {
+        match action {
+            Update::Reload => self.reload(slot, next)?,
+            Update::Append(row) => self.append_row(slot, next, row)?,
+            Update::Reuse => {
+                self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?.prior = Some(next.clone());
             }
-            let entry = self.entries[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-            let ids = select_with_keys(context, &entry.buffer, &next.0.dead, iq, p, true)?;
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            combined_qsa_observer::action(match action {
-                Update::Reload => 0,
-                Update::Append(_) => 1,
-                Update::Reuse => 2,
-            });
-            Ok(ids)
-        })();
-        if result.is_err() {
-            self.failed.set(true);
         }
-        result
+        let entry = self.entries[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+        let ids = select_with_keys(self.context, &entry.buffer, &next.0.dead, iq, p, true)?;
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        combined_qsa_observer::action(match action {
+            Update::Reload => 0,
+            Update::Append(_) => 1,
+            Update::Reuse => 2,
+        });
+        Ok(ids)
+    }
+    fn reload(&mut self, slot: usize, next: &QsaPrior) -> Result<()> {
+        let values = next.score_keys()?;
+        let bytes = upload_words(&values)?;
+        let entry = self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?;
+        entry.buffer.copy_from_range(0, &bytes).map_err(driver_error)?;
+        entry.prior = Some(next.clone());
+        #[cfg(test)]
+        {
+            self.uploads += (next.0.pooled.len() + 1) * ROW_BYTES;
+        }
+        Ok(())
+    }
+    fn append_row(&mut self, slot: usize, next: &QsaPrior, row: usize) -> Result<()> {
+        let bytes = delta(next, row)?;
+        let entry = self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?;
+        entry
+            .buffer
+            .copy_from_range(row.checked_mul(ROW_BYTES).ok_or(Error::Overflow)?, &bytes)
+            .map_err(driver_error)?;
+        entry.prior = Some(next.clone());
+        #[cfg(test)]
+        {
+            self.uploads += bytes.len();
+        }
+        Ok(())
     }
     pub(in crate::qwen_forward) fn close(self) -> Result<()> {
         let mut error = self.failed.get().then_some(Error::CudaExecution);

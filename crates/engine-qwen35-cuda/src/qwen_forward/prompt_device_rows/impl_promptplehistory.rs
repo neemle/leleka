@@ -53,3 +53,25 @@ pub(super) fn micro_driver_error(error: leleka_cuda_driver::Error) -> Error {
         _ => Error::CudaExecution,
     }
 }
+
+/// One producer transfer under the cache's native batch workspace. `span` (a profiling guard, or `()`) ends as soon as
+/// the transfer has returned; a producer that failed then marks the transport failed, before the transfer's own result
+/// is handed back.
+pub(super) fn run_transfer<'ctx, T>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    context: &Context<'_>,
+    producer: &mut OriginalPromptDevice<'ctx>,
+    span: impl Sized,
+    transfer: impl FnOnce(&mut OriginalPromptDevice<'ctx>, &mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>) -> Result<T>,
+) -> Result<T> {
+    let result = (|| {
+        let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        transfer(&mut *producer, &mut workspace)
+    })();
+    drop(span);
+    if producer.is_failed() {
+        cache.transport_failure_flag(binding, context)?.set(true)
+    }
+    result
+}

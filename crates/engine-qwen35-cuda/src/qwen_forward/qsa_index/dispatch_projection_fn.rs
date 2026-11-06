@@ -143,15 +143,7 @@ pub(super) fn project_device(
     if failed.get() {
         return Err(Error::CudaExecution);
     }
-    let mut output = match allocate(context, rows) {
-        Ok(buffer) => buffer,
-        Err(error) => {
-            if error == Error::CudaExecution {
-                failed.set(true);
-            }
-            return Err(error);
-        }
-    };
+    let mut output = allocate(context, rows).inspect_err(|error| note_failure(error, failed))?;
     let operation = (|| {
         dispatch_projection(context, matrix, activation, &mut output, kind, columns, rows).map_err(driver_error)?;
         download(&output, rows)
@@ -163,6 +155,13 @@ pub(super) fn project_device(
     let values = operation?;
     cleanup?;
     Ok(values)
+}
+
+/// A device failure marks the projection transport failed.
+fn note_failure(error: &Error, failed: &Cell<bool>) {
+    if *error == Error::CudaExecution {
+        failed.set(true);
+    }
 }
 
 pub(in super::super) fn admit_budget(context: &Context<'_>) -> Result<()> {

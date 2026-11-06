@@ -5,6 +5,20 @@ use super::*;
 
 impl QsaPending {
     pub(super) fn new(prior: &QsaPrior, identity: TokenLayer, k: &[u8], v: &[u8], index: &[f32]) -> Result<Self> {
+        let pos = Self::admit(prior, identity, k, v, index)?;
+        let page = Rc::new(Self::next_page(prior, pos, k, v)?);
+        let pages = if pos % 4 == 0 { prior.0.pages.appended(page)? } else { prior.0.pages.replace_last(page)? };
+        let pooled = if pos % 4 == 3 {
+            prior.0.pooled.appended(Rc::new(index[512..640].try_into().map_err(|_| Error::InvalidDimension)?))?
+        } else {
+            prior.0.pooled.clone()
+        };
+        let (tail, dead) = Self::next_tail(prior, pos, index)?;
+        let next = Self::successor(prior, pages, pooled, tail, dead)?;
+        Ok(Self { prior: prior.clone(), next, identity })
+    }
+    /// The prior is the state the step starts from; returns the step's position.
+    fn admit(prior: &QsaPrior, identity: TokenLayer, k: &[u8], v: &[u8], index: &[f32]) -> Result<usize> {
         prior.validate_extent()?;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if prior.0.native_kv.is_some() {
@@ -21,6 +35,10 @@ impl QsaPending {
         if pos >= context() {
             return Err(Error::InvalidPosition);
         }
+        Ok(pos)
+    }
+    /// The KV page the step writes: a fresh one at a page boundary, else a copy of the last with the step's cell set.
+    fn next_page(prior: &QsaPrior, pos: usize, k: &[u8], v: &[u8]) -> Result<KvPage> {
         let mut page = if pos % 4 == 0 {
             KvPage { k: Box::new([0; PAGE]), v: Box::new([0; PAGE]) }
         } else {
@@ -43,19 +61,24 @@ impl QsaPending {
                 page.v[dst] = vh;
             }
         }
-        let page = Rc::new(page);
-        let pages = if pos % 4 == 0 { prior.0.pages.appended(page)? } else { prior.0.pages.replace_last(page)? };
-        let pooled = if pos % 4 == 3 {
-            prior.0.pooled.appended(Rc::new(index[512..640].try_into().map_err(|_| Error::InvalidDimension)?))?
-        } else {
-            prior.0.pooled.clone()
-        };
+        Ok(page)
+    }
+    fn next_tail(prior: &QsaPrior, pos: usize, index: &[f32]) -> Result<([f32; 384], [f32; 128])> {
         let tail: [f32; 384] = index[..384].try_into().map_err(|_| Error::InvalidDimension)?;
         let dead: [f32; 128] = index[384..512].try_into().map_err(|_| Error::InvalidDimension)?;
         // The position-zero spare remains byte-identical on every later append.
         if pos != 0 && dead.iter().zip(prior.0.dead.iter()).any(|(a, b)| a.to_bits() != b.to_bits()) {
             return Err(Error::IdentityMismatch);
         }
+        Ok((tail, dead))
+    }
+    fn successor(
+        prior: &QsaPrior,
+        pages: Directory<KvPage>,
+        pooled: Directory<[f32; 128]>,
+        tail: [f32; 384],
+        dead: [f32; 128],
+    ) -> Result<QsaPrior> {
         let next = QsaPrior(Rc::new(State {
             parent: Rc::downgrade(&prior.0),
             binding: prior.0.binding.clone(),
@@ -70,7 +93,7 @@ impl QsaPending {
             native_kv: None,
         }));
         next.validate_extent()?;
-        Ok(Self { prior: prior.clone(), next, identity })
+        Ok(next)
     }
     pub(in super::super) fn validate(&self, prior: &QsaPrior, identity: TokenLayer) -> Result<()> {
         if !self.prior.same_state(prior) || self.identity != identity {

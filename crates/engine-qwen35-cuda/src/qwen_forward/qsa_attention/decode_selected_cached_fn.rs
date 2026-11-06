@@ -13,32 +13,10 @@ pub(super) fn decode_selected_cached(
     let context = cache.retained_context(binding, context)?;
     let failed = cache.transport_failure_flag(binding, context)?;
     let (mut q, mut y) = (None, None);
-    let result: Result<Box<[f32]>> = (|| {
-        validate_values(prepared.q(), Q)?;
-        q = Some(upload_retained_f32(context, prepared.q(), &failed)?);
-        y = Some(allocate(context, Q)?);
-        selected.attend(
-            &binding.identity(),
-            context,
-            prepared,
-            q.as_ref().ok_or(Error::CudaExecution)?,
-            y.as_mut().ok_or(Error::CudaExecution)?,
-        )?;
-        // Full original finite boundary remains before gating can mask an invalid value.
-        download(y.as_ref().ok_or(Error::CudaExecution)?, Q)
-    })();
+    let result = attend_selected(binding, prepared, context, selected, &failed, (&mut q, &mut y));
     let cleanup = release_retained([q]);
-    if result.is_err() || cleanup.is_err() {
-        let y_cleanup = release_retained([y]);
-        if cleanup.is_err() || y_cleanup.is_err() || result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
-            failed.set(true);
-        }
-        let _ = result?;
-        cleanup?;
-        y_cleanup?;
-        return Err(Error::CudaExecution);
-    }
-    let attended = QsaAttended { context, buffer: y, values: result?, failed };
+    let values = settle_retained(result, cleanup, &mut y, &failed)?;
+    let attended = QsaAttended { context, buffer: y, values, failed };
     let gated = gate_retained(context, attended, prepared.gate())?;
     let result = project_cached_out(context, binding, prepared.weights(), &gated, cache);
     let cleanup = gated.close();
@@ -46,6 +24,72 @@ pub(super) fn decode_selected_cached(
     cleanup?;
     validate_values(&output, 2560)?;
     Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
+}
+/// The selected cache attends the uploaded query into `y`; the output is read back whole.
+fn attend_selected<'ctx>(
+    binding: &ModelBinding,
+    prepared: &QsaPrepared,
+    context: &'ctx Context<'ctx>,
+    selected: &mut QsaSelectedCache<'_>,
+    failed: &Cell<bool>,
+    (q, y): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
+) -> Result<Box<[f32]>> {
+    validate_values(prepared.q(), Q)?;
+    *q = Some(upload_retained_f32(context, prepared.q(), failed)?);
+    *y = Some(allocate(context, Q)?);
+    let (query, output) = (q.as_ref().ok_or(Error::CudaExecution)?, y.as_mut().ok_or(Error::CudaExecution)?);
+    selected.attend(&binding.identity(), context, prepared, query, output)?;
+    // Full original finite boundary remains before gating can mask an invalid value.
+    download(y.as_ref().ok_or(Error::CudaExecution)?, Q)
+}
+/// A launch that failed, or whose cleanup did: the output buffer is released too, the shared fence is marked failed
+/// unless the failure was a plain refusal, and the first error is returned.
+fn settle_retained<T>(
+    result: Result<T>,
+    cleanup: Result<()>,
+    output: &mut Option<DeviceBuffer<'_>>,
+    failed: &Cell<bool>,
+) -> Result<T> {
+    if result.is_ok() && cleanup.is_ok() {
+        return result;
+    }
+    let output_cleanup = release_retained([output.take()]);
+    if cleanup.is_err() || output_cleanup.is_err() || result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
+        failed.set(true);
+    }
+    let _ = result?;
+    cleanup?;
+    output_cleanup?;
+    Err(Error::CudaExecution)
+}
+#[derive(Default)]
+struct AttendBuffers<'ctx> {
+    q: Option<DeviceBuffer<'ctx>>,
+    k: Option<DeviceBuffer<'ctx>>,
+    v: Option<DeviceBuffer<'ctx>>,
+    y: Option<DeviceBuffer<'ctx>>,
+}
+impl<'ctx> AttendBuffers<'ctx> {
+    fn launch(
+        &mut self,
+        context: &'ctx Context<'ctx>,
+        query: &[f32],
+        (keys, values): (&[u8], &[u8]),
+        width: u32,
+        failed: &Cell<bool>,
+    ) -> Result<Box<[f32]>> {
+        self.q = Some(upload_retained_f32(context, query, failed)?);
+        self.k = Some(upload_retained_bytes(context, keys, failed)?);
+        self.v = Some(upload_retained_bytes(context, values, failed)?);
+        self.y = Some(allocate(context, Q)?);
+        let (q, k, v) = (self.q.as_ref(), self.k.as_ref(), self.v.as_ref());
+        let (q, k, v) =
+            (q.ok_or(Error::CudaExecution)?, k.ok_or(Error::CudaExecution)?, v.ok_or(Error::CudaExecution)?);
+        let y = self.y.as_mut().ok_or(Error::CudaExecution)?;
+        context.qsa_attend(q, k, v, y, width).map_err(attention_driver_error)?;
+        // Refuse failure-only NaN before a following gate could mask it.
+        download(self.y.as_ref().ok_or(Error::CudaExecution)?, Q)
+    }
 }
 pub(super) fn attend_retained<'ctx>(
     context: &'ctx Context<'ctx>,
@@ -58,6 +102,14 @@ pub(super) fn attend_retained<'ctx>(
     if failed.get() {
         return Err(Error::CudaExecution);
     }
+    check_attend(query, keys, values, width)?;
+    let mut buffers = AttendBuffers::default();
+    let result = buffers.launch(context, query, (keys, values), width, &failed);
+    let cleanup = release_retained([buffers.q.take(), buffers.k.take(), buffers.v.take()]);
+    let read = settle_retained(result, cleanup, &mut buffers.y, &failed)?;
+    Ok(QsaAttended { context, buffer: buffers.y, values: read, failed })
+}
+fn check_attend(query: &[f32], keys: &[u8], values: &[u8], width: u32) -> Result<()> {
     validate_values(query, Q)?;
     if width == 0 || width > 2051 {
         return Err(Error::InvalidDimension);
@@ -73,36 +125,7 @@ pub(super) fn attend_retained<'ctx>(
             return Err(Error::NonFinite);
         }
     }
-    let (mut q, mut k, mut v, mut y) = (None, None, None, None);
-    let result: Result<Box<[f32]>> = (|| {
-        q = Some(upload_retained_f32(context, query, &failed)?);
-        k = Some(upload_retained_bytes(context, keys, &failed)?);
-        v = Some(upload_retained_bytes(context, values, &failed)?);
-        y = Some(allocate(context, Q)?);
-        context
-            .qsa_attend(
-                q.as_ref().ok_or(Error::CudaExecution)?,
-                k.as_ref().ok_or(Error::CudaExecution)?,
-                v.as_ref().ok_or(Error::CudaExecution)?,
-                y.as_mut().ok_or(Error::CudaExecution)?,
-                width,
-            )
-            .map_err(attention_driver_error)?;
-        // Refuse failure-only NaN before a following gate could mask it.
-        download(y.as_ref().ok_or(Error::CudaExecution)?, Q)
-    })();
-    let cleanup = release_retained([q, k, v]);
-    if result.is_err() || cleanup.is_err() {
-        let y_cleanup = release_retained([y]);
-        if cleanup.is_err() || y_cleanup.is_err() || result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
-            failed.set(true);
-        }
-        let _ = result?;
-        cleanup?;
-        y_cleanup?;
-        return Err(Error::CudaExecution);
-    }
-    Ok(QsaAttended { context, buffer: y, values: result?, failed })
+    Ok(())
 }
 pub(super) fn gate_retained<'ctx>(
     context: &'ctx Context<'ctx>,
@@ -110,42 +133,35 @@ pub(super) fn gate_retained<'ctx>(
     gate_values: &[f32],
 ) -> Result<QsaGated<'ctx>> {
     let (mut gate, mut gated) = (None, None);
-    let result: Result<Box<[f32]>> = (|| {
-        if !std::ptr::eq(context, attended.context) {
-            return Err(Error::IdentityMismatch);
-        }
-        if attended.failed.get() {
-            return Err(Error::CudaExecution);
-        }
-        validate_values(&attended.values, Q)?;
-        validate_values(gate_values, Q)?;
-        let actual = attended.buffer.as_ref().ok_or(Error::CudaExecution)?;
-        if actual.len() != Q * 4 {
-            return Err(Error::InvalidDimension);
-        }
-        gate = Some(upload_retained_f32(context, gate_values, &attended.failed)?);
-        gated = Some(allocate(context, Q)?);
-        context
-            .qsa_gate_f32(
-                actual,
-                gate.as_ref().ok_or(Error::CudaExecution)?,
-                gated.as_mut().ok_or(Error::CudaExecution)?,
-            )
-            .map_err(attention_driver_error)?;
-        download(gated.as_ref().ok_or(Error::CudaExecution)?, Q)
-    })();
+    let result = launch_gate(context, &attended, gate_values, (&mut gate, &mut gated));
     let cleanup = release_retained([attended.buffer.take(), gate]);
-    if result.is_err() || cleanup.is_err() {
-        let gated_cleanup = release_retained([gated]);
-        if cleanup.is_err() || gated_cleanup.is_err() || result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
-            attended.failed.set(true);
-        }
-        let _ = result?;
-        cleanup?;
-        gated_cleanup?;
+    let read = settle_retained(result, cleanup, &mut gated, &attended.failed)?;
+    Ok(QsaGated { context, buffer: gated, values: read, failed: attended.failed })
+}
+fn launch_gate<'ctx>(
+    context: &'ctx Context<'ctx>,
+    attended: &QsaAttended<'ctx>,
+    gate_values: &[f32],
+    (gate, gated): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
+) -> Result<Box<[f32]>> {
+    if !std::ptr::eq(context, attended.context) {
+        return Err(Error::IdentityMismatch);
+    }
+    if attended.failed.get() {
         return Err(Error::CudaExecution);
     }
-    Ok(QsaGated { context, buffer: gated, values: result?, failed: attended.failed })
+    validate_values(&attended.values, Q)?;
+    validate_values(gate_values, Q)?;
+    let actual = attended.buffer.as_ref().ok_or(Error::CudaExecution)?;
+    if actual.len() != Q * 4 {
+        return Err(Error::InvalidDimension);
+    }
+    *gate = Some(upload_retained_f32(context, gate_values, &attended.failed)?);
+    *gated = Some(allocate(context, Q)?);
+    let (gate_buffer, output) =
+        (gate.as_ref().ok_or(Error::CudaExecution)?, gated.as_mut().ok_or(Error::CudaExecution)?);
+    context.qsa_gate_f32(actual, gate_buffer, output).map_err(attention_driver_error)?;
+    download(gated.as_ref().ok_or(Error::CudaExecution)?, Q)
 }
 pub(super) fn upload_retained_bytes<'ctx>(
     context: &'ctx Context<'ctx>,

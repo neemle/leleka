@@ -65,6 +65,24 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
         dispatch: NativeHeadDispatch,
         with_embedding: bool,
     ) -> Result<Self> {
+        let head = Self::load_head(binding, context, dispatch)?;
+        let mut owner = Self { binding: binding.identity(), context, head: Some(head), embed: None };
+        if with_embedding {
+            match Self::load_embedding(binding, context) {
+                Ok(embed) => owner.embed = Some(embed),
+                Err(primary) => {
+                    let _ = owner.close();
+                    return Err(primary);
+                }
+            }
+        }
+        Ok(owner)
+    }
+    fn load_head(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        dispatch: NativeHeadDispatch,
+    ) -> Result<OriginalNativeHead<'ctx>> {
         // A refusal here is reported with its cause on stderr: the class alone (InvalidDimension) hides which of the
         // binding, the weight block or the driver refused.
         let weights = binding.native_output_block(NativeOutputRole::Head).map_err(|e| {
@@ -74,43 +92,27 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
         if !weights.matches(&binding.identity()) {
             return Err(Error::IdentityMismatch);
         }
-        let head = context
+        context
             .original_native_head(weights.kind(), weights.columns(), weights.vocabulary(), weights.bytes(), dispatch)
             .map_err(|e| {
                 eprintln!("OriginalNativeOutput::load: native head refused: {e:?}");
                 driver(e)
-            })?;
-        let mut owner = Self { binding: binding.identity(), context, head: Some(head), embed: None };
-        let operation = (|| {
-            if with_embedding {
-                let embedding = binding.native_output_block(NativeOutputRole::Embedding).map_err(|e| {
-                    eprintln!("OriginalNativeOutput::load: embedding block refused: {e:?}");
-                    Error::InvalidDimension
-                })?;
-                if !embedding.matches(&binding.identity()) {
-                    return Err(Error::IdentityMismatch);
-                }
-                owner.embed = Some(
-                    context
-                        .original_native_embed(
-                            embedding.kind(),
-                            embedding.columns(),
-                            embedding.vocabulary(),
-                            embedding.bytes(),
-                        )
-                        .map_err(|e| {
-                            eprintln!("OriginalNativeOutput::load: native embedding refused: {e:?}");
-                            driver(e)
-                        })?,
-                );
-            }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
-            let _ = owner.close();
-            return Err(primary);
+            })
+    }
+    fn load_embedding(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<OriginalNativeEmbed<'ctx>> {
+        let embedding = binding.native_output_block(NativeOutputRole::Embedding).map_err(|e| {
+            eprintln!("OriginalNativeOutput::load: embedding block refused: {e:?}");
+            Error::InvalidDimension
+        })?;
+        if !embedding.matches(&binding.identity()) {
+            return Err(Error::IdentityMismatch);
         }
-        Ok(owner)
+        context
+            .original_native_embed(embedding.kind(), embedding.columns(), embedding.vocabulary(), embedding.bytes())
+            .map_err(|e| {
+                eprintln!("OriginalNativeOutput::load: native embedding refused: {e:?}");
+                driver(e)
+            })
     }
     fn validate(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
         if !self.binding.matches(&binding.identity()) || !std::ptr::eq(context, self.context) {

@@ -32,37 +32,46 @@ impl NanGuard {
         self.inject_times = times;
         self
     }
-    /// From the three values; a malformed one is refused with its name (a guard that silently differs from what the operator wrote is worse than none).
-    pub(crate) fn parse(
-        switch: Option<&str>,
-        retries: Option<&str>,
-        inject: Option<&str>,
-    ) -> std::result::Result<Self, String> {
-        let on = match switch.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+    fn parse_switch(switch: Option<&str>) -> std::result::Result<bool, String> {
+        Ok(match switch.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
             None | Some("") => Self::DEFAULT_ON,
             Some("on" | "1" | "yes" | "true") => true,
             Some("off" | "0" | "no" | "false") => false,
             Some(other) => return Err(format!("LELEKA_ORIGINAL_SERVE_NAN_GUARD={other}: expected on or off")),
-        };
-        let retries = match retries.map(str::trim).filter(|v| !v.is_empty()) {
+        })
+    }
+    fn parse_retries(retries: Option<&str>) -> std::result::Result<u32, String> {
+        Ok(match retries.map(str::trim).filter(|v| !v.is_empty()) {
             None => Self::DEFAULT_RETRIES,
             Some(v) => v
                 .parse::<u32>()
                 .ok()
                 .filter(|&n| n <= 8)
                 .ok_or_else(|| format!("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES={v}: expected 0..=8"))?,
+        })
+    }
+    fn parse_injection(v: &str) -> std::result::Result<(u64, u32), String> {
+        let (at, times) = match v.split_once('x') {
+            Some((a, k)) => (a, k),
+            None => (v, "1"),
         };
+        let bad = || format!("LELEKA_ORIGINAL_SERVE_NAN_INJECT={v}: expected n or nxK");
+        Ok((
+            at.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(bad)?,
+            times.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(bad)?,
+        ))
+    }
+    /// From the three values; a malformed one is refused with its name (a guard that silently differs from what the operator wrote is worse than none).
+    pub(crate) fn parse(
+        switch: Option<&str>,
+        retries: Option<&str>,
+        inject: Option<&str>,
+    ) -> std::result::Result<Self, String> {
+        let on = Self::parse_switch(switch)?;
+        let retries = Self::parse_retries(retries)?;
         let mut guard = if on { Self::with_retries(retries) } else { Self::off() };
         if let Some(v) = inject.map(str::trim).filter(|v| !v.is_empty()) {
-            let (at, times) = match v.split_once('x') {
-                Some((a, k)) => (a, k),
-                None => (v, "1"),
-            };
-            let bad = || format!("LELEKA_ORIGINAL_SERVE_NAN_INJECT={v}: expected n or nxK");
-            let (at, times) = (
-                at.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(bad)?,
-                times.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(bad)?,
-            );
+            let (at, times) = Self::parse_injection(v)?;
             guard = guard.with_injection(at, times);
         }
         Ok(guard)

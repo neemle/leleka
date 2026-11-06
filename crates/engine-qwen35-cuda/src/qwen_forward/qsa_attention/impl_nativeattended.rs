@@ -1,5 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl NativeAttended, impl NativePromptAttentionBatch.
 
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use super::super::qsa_index::QsaPending;
 #[allow(unused_imports)]
 use super::*;
 
@@ -98,29 +100,9 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         chunk.validate_prompt_qsa_prior(layer, prior)?;
         let snapshot = prior.native_snapshot(kv)?.clone();
         let t = index.rows();
-        let append = index.with_completed_before_causal(binding, cache, chunk, |k, v, _, _, _| {
-            let inputs = leleka_cuda_driver::QsaKvInputs::new(k, v, t).map_err(attention_driver_error)?;
-            if t > 64 {
-                kv.append_for_prompt(workspace, stage, &snapshot, &inputs)
-            } else {
-                kv.append(workspace, stage, &snapshot, &inputs)
-            }
-            .map_err(attention_driver_error)
-        })?;
-        if append.rows() != t {
-            return Err(Error::IdentityMismatch);
-        }
-        let values = index.with_completed_before_causal(binding, cache, chunk, |_, _, q, ids, steps| {
-            let inputs =
-                leleka_cuda_driver::QsaAttentionInputs::new(q, ids, steps, t).map_err(attention_driver_error)?;
-            let completed = attention
-                .attend(workspace, stage, kv, append.final_snapshot(), &inputs)
-                .map_err(attention_driver_error)?;
-            if completed.rows() != t {
-                return Err(Error::IdentityMismatch);
-            }
-            completed.into_values().map_err(attention_driver_error)
-        })?;
+        let mut devices = PromptDevices { kv, stage, attention, workspace };
+        let append = devices.append(&index, binding, cache, chunk, &snapshot)?;
+        let values = devices.attend(&index, binding, cache, chunk, &append)?;
         validate_values(&values, t * Q)?;
         chunk.validate_prompt_qsa_prior(layer, prior)?;
         let provider = cache.qsa(binding, layer.get())?.weights.clone();
@@ -136,16 +118,28 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         input: &super::super::gr::ResidualReady,
         kv: &leleka_cuda_driver::QsaPromptKv<'ctx>,
     ) -> Result<NativeAttended<'source, 'ctx>> {
+        let local = self.locate(binding, cache, txn, layer, input)?;
+        let prior = txn.qsa_prior(layer)?;
+        let prefix = self.index.prefix_for_txn(binding, cache, txn, layer, input, &prior)?;
+        let snapshot = self.append.snapshot_after(local).map_err(attention_driver_error)?;
+        let pending = QsaPending::from_prompt_completion(&prior, input.identity(), snapshot, prefix, kv)?;
+        let (values, gate) = self.row_values(local)?;
+        txn.stage_qsa(&prior, pending)?;
+        self.attended_row(input, local, values, gate)
+    }
+    /// The row of the batch this step is at: its local index, once the step, layer and input are the batch's own.
+    fn locate(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &mut QwenStepTxn<'_, '_>,
+        layer: LayerId,
+        input: &super::super::gr::ResidualReady,
+    ) -> Result<usize> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_projection_branch(&self.origin)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
-        let local = usize::try_from(
-            txn.position()
-                .get()
-                .checked_sub(self.index.source(0)?.identity().position().get())
-                .ok_or(Error::InvalidPosition)?,
-        )
-        .map_err(|_| Error::Overflow)?;
+        let local = self.local_index(txn)?;
         if !self.binding.matches(&binding.identity())
             || layer != self.layer
             || !std::ptr::eq(context, self.context)
@@ -155,16 +149,16 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
             return Err(Error::IdentityMismatch);
         }
         input.identity().validate(txn.token(), txn.position(), layer)?;
-        let prior = txn.qsa_prior(layer)?;
-        let prefix = self.index.prefix_for_txn(binding, cache, txn, layer, input, &prior)?;
-        let snapshot = self.append.snapshot_after(local).map_err(attention_driver_error)?;
-        let pending = super::super::qsa_index::QsaPending::from_prompt_completion(
-            &prior,
-            input.identity(),
-            snapshot,
-            prefix,
-            kv,
-        )?;
+        Ok(local)
+    }
+    /// The step's position as a row of the batch.
+    fn local_index(&self, txn: &QwenStepTxn<'_, '_>) -> Result<usize> {
+        let first = self.index.source(0)?.identity().position().get();
+        let offset = txn.position().get().checked_sub(first).ok_or(Error::InvalidPosition)?;
+        usize::try_from(offset).map_err(|_| Error::Overflow)
+    }
+    /// The attended values and the gate of row `local`, checked finite.
+    fn row_values(&self, local: usize) -> Result<RowWords> {
         let mut values = Vec::new();
         let mut gate = Vec::new();
         values.try_reserve_exact(Q).map_err(|_| Error::InputAllocation)?;
@@ -173,7 +167,15 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         gate.extend_from_slice(self.index.gate(local)?);
         validate_values(&values, Q)?;
         validate_values(&gate, Q)?;
-        txn.stage_qsa(&prior, pending)?;
+        Ok((values.into_boxed_slice(), gate.into_boxed_slice()))
+    }
+    fn attended_row(
+        &self,
+        input: &super::super::gr::ResidualReady,
+        local: usize,
+        values: Box<[f32]>,
+        gate: Box<[f32]>,
+    ) -> Result<NativeAttended<'source, 'ctx>> {
         Ok(NativeAttended {
             identity: input.identity(),
             binding: self.binding.clone(),
@@ -181,11 +183,74 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
             source: self.index.source(local)?,
             context: self.context,
             origin: self.origin.clone(),
-            values: values.into_boxed_slice(),
-            gate: gate.into_boxed_slice(),
+            values,
+            gate,
         })
     }
     pub(in super::super) fn close(self) -> Result<()> {
         self.index.close()
+    }
+}
+
+/// The attended values and the gate of one row.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+type RowWords = (Box<[f32]>, Box<[f32]>);
+
+/// The prompt KV, its stage, the attention and the workspace of one native QSA layer.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+struct PromptDevices<'a, 'ctx> {
+    kv: &'a mut leleka_cuda_driver::QsaPromptKv<'ctx>,
+    stage: &'a mut leleka_cuda_driver::QsaPromptStage<'ctx>,
+    attention: &'a mut leleka_cuda_driver::QsaPromptAttention<'ctx>,
+    workspace: &'a mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>,
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+impl<'ctx> PromptDevices<'_, 'ctx> {
+    /// The batch's K/V rows appended to the prompt KV.
+    fn append(
+        &mut self,
+        index: &super::super::qsa_prompt_index::PromptIndexBatch<'_, '_, 'ctx>,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        snapshot: &leleka_cuda_driver::QsaKvSnapshot,
+    ) -> Result<leleka_cuda_driver::CompletedQsaKvAppend> {
+        let t = index.rows();
+        let append = index.with_completed_before_causal(binding, cache, chunk, |k, v, _, _, _| {
+            let inputs = leleka_cuda_driver::QsaKvInputs::new(k, v, t).map_err(attention_driver_error)?;
+            if t > 64 {
+                self.kv.append_for_prompt(self.workspace, self.stage, snapshot, &inputs)
+            } else {
+                self.kv.append(self.workspace, self.stage, snapshot, &inputs)
+            }
+            .map_err(attention_driver_error)
+        })?;
+        if append.rows() != t {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(append)
+    }
+    /// The attended values of every row of the batch.
+    fn attend(
+        &mut self,
+        index: &super::super::qsa_prompt_index::PromptIndexBatch<'_, '_, 'ctx>,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        append: &leleka_cuda_driver::CompletedQsaKvAppend,
+    ) -> Result<Box<[f32]>> {
+        let t = index.rows();
+        index.with_completed_before_causal(binding, cache, chunk, |_, _, q, ids, steps| {
+            let inputs =
+                leleka_cuda_driver::QsaAttentionInputs::new(q, ids, steps, t).map_err(attention_driver_error)?;
+            let completed = self
+                .attention
+                .attend(self.workspace, self.stage, self.kv, append.final_snapshot(), &inputs)
+                .map_err(attention_driver_error)?;
+            if completed.rows() != t {
+                return Err(Error::IdentityMismatch);
+            }
+            completed.into_values().map_err(attention_driver_error)
+        })
     }
 }
