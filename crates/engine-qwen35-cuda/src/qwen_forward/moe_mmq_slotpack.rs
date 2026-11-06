@@ -221,30 +221,15 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         activation: &DeviceBuffer<'_>,
         cache: &mut MoeWeightCache<'_>,
     ) -> Result<Box<[f32]>> {
+        let (context, binding, scope) = (self.context, self.binding, self.scope);
         if use_shared_tail(cache) {
-            packed.with_completed(self.scope, |packet| {
-                finish_shared_queued(
-                    self.context,
-                    self.binding,
-                    row.row(),
-                    activation,
-                    cache,
-                    self.scope,
-                    origin,
-                    packet,
-                )
+            packed.with_completed(scope, |packet| {
+                finish_shared_queued(context, binding, row.row(), activation, cache, scope, origin, packet)
             })
         } else {
-            finish_shared_with(
-                self.context,
-                self.binding,
-                row.row(),
-                activation,
-                cache,
-                self.scope,
-                origin,
-                |weights, scaled| packed.combine(self.scope, weights, scaled),
-            )
+            finish_shared_with(context, binding, row.row(), activation, cache, scope, origin, |weights, scaled| {
+                packed.combine(scope, weights, scaled)
+            })
         }
     }
     pub(super) fn finish_row(

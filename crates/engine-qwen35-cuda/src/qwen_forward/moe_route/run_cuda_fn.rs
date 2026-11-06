@@ -2,12 +2,46 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::DeviceBuffer;
 
-pub(super) fn run_cuda(context: &Context<'_>, values: &[f32; EXPERTS]) -> Result<([i32; SELECTED], [f32; SELECTED])> {
+fn logits_to_bytes(values: &[f32; EXPERTS]) -> [u8; LOGITS_BYTES] {
     let mut logits_bytes = [0_u8; LOGITS_BYTES];
     for (chunk, value) in logits_bytes.as_chunks_mut::<{ std::mem::size_of::<f32>() }>().0.iter_mut().zip(values) {
         chunk.copy_from_slice(&value.to_ne_bytes());
     }
+    logits_bytes
+}
+
+fn decode_route(
+    ids_bytes: &[u8; IDS_BYTES],
+    weights_bytes: &[u8; WEIGHTS_BYTES],
+) -> ([i32; SELECTED], [f32; SELECTED]) {
+    let ids = std::array::from_fn(|index| {
+        let start = index * std::mem::size_of::<i32>();
+        i32::from_ne_bytes(ids_bytes[start..start + 4].try_into().expect("fixed ID extent"))
+    });
+    let weights = std::array::from_fn(|index| {
+        let start = index * std::mem::size_of::<f32>();
+        f32::from_ne_bytes(weights_bytes[start..start + 4].try_into().expect("fixed weight extent"))
+    });
+    (ids, weights)
+}
+
+/// Explicit releases are part of success: a cleanup/restoration failure
+/// withholds the host result. On an earlier error, Drop remains best-effort
+/// and the poisoned Driver retains uncertain resources as its contract says.
+fn release_route_buffers(
+    input: DeviceBuffer<'_>,
+    ids_buffer: DeviceBuffer<'_>,
+    weights_buffer: DeviceBuffer<'_>,
+) -> Result<()> {
+    weights_buffer.release().map_err(map_driver_error)?;
+    ids_buffer.release().map_err(map_driver_error)?;
+    input.release().map_err(map_driver_error)
+}
+
+pub(super) fn run_cuda(context: &Context<'_>, values: &[f32; EXPERTS]) -> Result<([i32; SELECTED], [f32; SELECTED])> {
+    let logits_bytes = logits_to_bytes(values);
 
     let mut input = context.allocate(LOGITS_BYTES).map_err(map_driver_error)?;
     let mut ids_buffer = context.allocate(IDS_BYTES).map_err(map_driver_error)?;
@@ -21,22 +55,9 @@ pub(super) fn run_cuda(context: &Context<'_>, values: &[f32; EXPERTS]) -> Result
     ids_buffer.copy_to(&mut ids_bytes).map_err(map_driver_error)?;
     weights_buffer.copy_to(&mut weights_bytes).map_err(map_driver_error)?;
 
-    // Explicit releases are part of success: a cleanup/restoration failure
-    // withholds the host result. On an earlier error, Drop remains best-effort
-    // and the poisoned Driver retains uncertain resources as its contract says.
-    weights_buffer.release().map_err(map_driver_error)?;
-    ids_buffer.release().map_err(map_driver_error)?;
-    input.release().map_err(map_driver_error)?;
+    release_route_buffers(input, ids_buffer, weights_buffer)?;
 
-    let ids = std::array::from_fn(|index| {
-        let start = index * std::mem::size_of::<i32>();
-        i32::from_ne_bytes(ids_bytes[start..start + 4].try_into().expect("fixed ID extent"))
-    });
-    let weights = std::array::from_fn(|index| {
-        let start = index * std::mem::size_of::<f32>();
-        f32::from_ne_bytes(weights_bytes[start..start + 4].try_into().expect("fixed weight extent"))
-    });
-    Ok((ids, weights))
+    Ok(decode_route(&ids_bytes, &weights_bytes))
 }
 
 pub(in super::super) fn map_driver_error(error: DriverError) -> Error {
