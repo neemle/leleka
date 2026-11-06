@@ -70,6 +70,143 @@ fn identity(prior: &GdnPrior, seed: usize) -> TokenLayer {
     )
 }
 
+// The context, tags and the one mirror every stage of the proof drives.
+struct Run<'c> {
+    context: &'c Context<'c>,
+    binding: BindingIdentity,
+    owner: GdnOwner,
+    layer: LayerId,
+    failed: Rc<Cell<bool>>,
+    mirror: GdnStateMirror<'c>,
+}
+
+impl<'c> Run<'c> {
+    fn into_mirror(self) -> GdnStateMirror<'c> {
+        self.mirror
+    }
+
+    // Four primary steps, each published; returns the prior accepted after the first step (the rollback point).
+    fn primary_steps(&mut self) -> GdnPrior {
+        let mut prior = GdnPrior::zero(self.binding.clone(), &self.owner, self.layer).unwrap();
+        let mut rollback = None;
+        for seed in 0..4 {
+            let next = pair(self.context, &mut self.mirror, &prior, seed);
+            let candidate = self.mirror.publish(next, identity(&prior, seed), prior.history().into()).unwrap();
+            assert_eq!(candidate.validate(&prior.clone(), identity(&prior, seed)), Ok(()));
+            if seed == 0 {
+                let rival = GdnPrior::zero(self.binding.clone(), &self.owner, self.layer).unwrap();
+                assert!(!prior.same_state(&rival));
+                assert_eq!(candidate.validate(&rival, identity(&prior, seed)), Err(Error::IdentityMismatch));
+            }
+            prior = candidate.into_prior();
+            if seed == 0 {
+                rollback = Some(prior.clone());
+            }
+            assert_eq!(prior.next_position(), (seed + 1) as u64);
+            assert_eq!(self.context.allocated_bytes(), MIRROR_BYTES);
+        }
+        assert_eq!((self.mirror.hits, self.mirror.misses), (3, 1));
+        rollback.unwrap()
+    }
+
+    // A rollback to the first accepted prior misses the key and is published again.
+    fn rollback_step(&mut self, restored: &GdnPrior) -> GdnPrior {
+        assert_eq!(restored.next_position(), 1);
+        let next = pair(self.context, &mut self.mirror, restored, 4);
+        let candidate = self.mirror.publish(next, identity(restored, 4), restored.history().into()).unwrap();
+        assert_eq!((self.mirror.hits, self.mirror.misses), (3, 2));
+        let accepted_restored = candidate.into_prior();
+        assert_eq!(accepted_restored.next_position(), 2);
+        accepted_restored
+    }
+
+    // A reset prior misses the key; payload and exact source Rc are sealed into the actual candidate, so a wrong
+    // position must reclaim it without installing a mirror key.
+    fn reset_step(&mut self, accepted_restored: &GdnPrior) -> GdnPrior {
+        let reset_owner = GdnOwner::new();
+        let reset = GdnPrior::zero(self.binding.clone(), &reset_owner, self.layer).unwrap();
+        let next = pair(self.context, &mut self.mirror, &reset, 5);
+        assert_eq!((self.mirror.hits, self.mirror.misses), (3, 3));
+        let wrong_identity = TokenLayer::new(
+            TokenId::new(5, Dimension::new(248320).unwrap()).unwrap(),
+            Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            self.layer,
+        );
+        assert_eq!(
+            self.mirror.publish(next, wrong_identity, reset.history().into()).err(),
+            Some(Error::IdentityMismatch)
+        );
+        assert_eq!(self.context.allocated_bytes(), MIRROR_BYTES);
+        assert!(self.mirror.key.as_ref().is_some_and(|key| key.matches(accepted_restored)));
+        assert_eq!(reset.next_position(), 0);
+        assert!(reset.values().iter().all(|v| v.to_bits() == 0));
+        assert_eq!(reset.history().len(), HISTORY_ELEMENTS);
+        reset
+    }
+
+    // Early refusals (NaN input, wrong layer, wrong tag) leave the allocation and the counters untouched;
+    // returns the allocation they were checked against.
+    fn early_refusals(&mut self, reset: &GdnPrior) -> usize {
+        let ordinary = inputs(6);
+        let initial = self.context.allocated_bytes();
+        let mut malformed = ordinary.q.clone();
+        malformed[2047] = f32::from_bits(0x7fc00001);
+        assert_eq!(
+            self.mirror.compute(reset, &malformed, &ordinary.k, &ordinary.v, &ordinary.gate, &ordinary.beta).err(),
+            Some(Error::NonFinite)
+        );
+        assert_eq!(self.context.allocated_bytes(), initial);
+        assert_eq!((self.mirror.hits, self.mirror.misses), (3, 3));
+        let wrong_layer =
+            GdnPrior::zero(self.binding.clone(), &self.owner, LayerId::new(1, Dimension::new(48).unwrap()).unwrap())
+                .unwrap();
+        let (q, k, v, gate, beta) = (&ordinary.q, &ordinary.k, &ordinary.v, &ordinary.gate, &ordinary.beta);
+        assert_eq!(self.mirror.compute(&wrong_layer, q, k, v, gate, beta).err(), Some(Error::IdentityMismatch));
+        let wrong_binding = GdnPrior::zero(BindingIdentity::test_identity(), &self.owner, self.layer).unwrap();
+        assert_eq!(self.mirror.compute(&wrong_binding, q, k, v, gate, beta).err(), Some(Error::IdentityMismatch));
+        assert_eq!(self.context.allocated_bytes(), initial);
+        assert!(!self.failed.get());
+        initial
+    }
+
+    // Finite raw inputs can overflow the native recurrence. Unlike the early NaN refusal above, this reaches full
+    // D2H validation and candidate cleanup; then a real completed next is discarded on a downstream abort. That is
+    // a lifecycle check, not another independently paired numerical case.
+    fn overflow_and_discard(&mut self, accepted_restored: &GdnPrior, initial: usize) {
+        let mut preserved = vec![0; MIRROR_BYTES];
+        self.mirror.buffer.as_ref().unwrap().copy_to(&mut preserved).unwrap();
+        let mut overflow = inputs(6);
+        overflow.v.fill(f32::MAX);
+        overflow.beta.fill(f32::MAX);
+        assert_eq!(
+            self.mirror
+                .compute(accepted_restored, &overflow.q, &overflow.k, &overflow.v, &overflow.gate, &overflow.beta)
+                .err(),
+            Some(Error::NonFinite)
+        );
+        assert_eq!(self.context.allocated_bytes(), initial);
+        assert!(self.mirror.key.as_ref().is_some_and(|key| key.matches(accepted_restored)));
+        let mut after = vec![0; MIRROR_BYTES];
+        self.mirror.buffer.as_ref().unwrap().copy_to(&mut after).unwrap();
+        assert_eq!(after, preserved);
+        assert!(!self.failed.get());
+        assert_eq!((self.mirror.hits, self.mirror.misses), (4, 3));
+
+        let valid = inputs(7);
+        let (readout, next) =
+            self.mirror.compute(accepted_restored, &valid.q, &valid.k, &valid.v, &valid.gate, &valid.beta).unwrap();
+        assert!(readout.iter().chain(next.values.iter()).all(|v| v.is_finite()));
+        assert_eq!(self.context.allocated_bytes(), initial + MIRROR_BYTES);
+        self.mirror.discard(next).unwrap();
+        assert_eq!(self.context.allocated_bytes(), initial);
+        assert!(self.mirror.key.as_ref().is_some_and(|key| key.matches(accepted_restored)));
+        self.mirror.buffer.as_ref().unwrap().copy_to(&mut after).unwrap();
+        assert_eq!(after, preserved);
+        assert!(!self.failed.get());
+        assert_eq!((self.mirror.hits, self.mirror.misses), (5, 3));
+    }
+}
+
 #[test]
 #[ignore = "root schedules one changed GDN mirror component proof"]
 fn mirror_matches_uncached_steps_and_exact_rollback_reset_identity() {
@@ -79,114 +216,17 @@ fn mirror_matches_uncached_steps_and_exact_rollback_reset_identity() {
     // reserve. This budget does not mean the fixture allocates 160MiB.
     let context = device.create_context(160 * 1024 * 1024).unwrap();
     let binding = BindingIdentity::test_identity(); // Identity tag, never a pinned ModelBinding.
-    let owner = GdnOwner::new();
     let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
     let failed = Rc::new(Cell::new(false));
-    let mut mirror = GdnStateMirror::new(binding.clone(), 0, &context, failed.clone()).unwrap();
+    let mirror = GdnStateMirror::new(binding.clone(), 0, &context, failed.clone()).unwrap();
     assert_eq!(context.allocated_bytes(), 3145728);
-    let mut prior = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
-    let mut rollback = None;
-    for seed in 0..4 {
-        let next = pair(&context, &mut mirror, &prior, seed);
-        let candidate = mirror.publish(next, identity(&prior, seed), prior.history().into()).unwrap();
-        assert_eq!(candidate.validate(&prior.clone(), identity(&prior, seed)), Ok(()));
-        if seed == 0 {
-            let rival = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
-            assert!(!prior.same_state(&rival));
-            assert_eq!(candidate.validate(&rival, identity(&prior, seed)), Err(Error::IdentityMismatch));
-        }
-        prior = candidate.into_prior();
-        if seed == 0 {
-            rollback = Some(prior.clone());
-        }
-        assert_eq!(prior.next_position(), (seed + 1) as u64);
-        assert_eq!(context.allocated_bytes(), MIRROR_BYTES);
-    }
-    assert_eq!((mirror.hits, mirror.misses), (3, 1));
-    let restored = rollback.unwrap();
-    assert_eq!(restored.next_position(), 1);
-    let next = pair(&context, &mut mirror, &restored, 4);
-    let candidate = mirror.publish(next, identity(&restored, 4), restored.history().into()).unwrap();
-    assert_eq!((mirror.hits, mirror.misses), (3, 2));
-    let accepted_restored = candidate.into_prior();
-    assert_eq!(accepted_restored.next_position(), 2);
-
-    let reset_owner = GdnOwner::new();
-    let reset = GdnPrior::zero(binding.clone(), &reset_owner, layer).unwrap();
-    let next = pair(&context, &mut mirror, &reset, 5);
-    assert_eq!((mirror.hits, mirror.misses), (3, 3));
-    // Payload and exact source Rc are sealed into the actual candidate. A
-    // wrong position must reclaim it without installing a mirror key.
-    let wrong_identity = TokenLayer::new(
-        TokenId::new(5, Dimension::new(248320).unwrap()).unwrap(),
-        Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap(),
-        layer,
-    );
-    assert_eq!(mirror.publish(next, wrong_identity, reset.history().into()).err(), Some(Error::IdentityMismatch));
-    assert_eq!(context.allocated_bytes(), MIRROR_BYTES);
-    assert!(mirror.key.as_ref().is_some_and(|key| key.matches(&accepted_restored)));
-    assert_eq!(reset.next_position(), 0);
-    assert!(reset.values().iter().all(|v| v.to_bits() == 0));
-    assert_eq!(reset.history().len(), HISTORY_ELEMENTS);
-
-    let ordinary = inputs(6);
-    let initial = context.allocated_bytes();
-    let mut malformed = ordinary.q.clone();
-    malformed[2047] = f32::from_bits(0x7fc00001);
-    assert_eq!(
-        mirror.compute(&reset, &malformed, &ordinary.k, &ordinary.v, &ordinary.gate, &ordinary.beta).err(),
-        Some(Error::NonFinite)
-    );
-    assert_eq!(context.allocated_bytes(), initial);
-    assert_eq!((mirror.hits, mirror.misses), (3, 3));
-    let wrong_layer =
-        GdnPrior::zero(binding.clone(), &owner, LayerId::new(1, Dimension::new(48).unwrap()).unwrap()).unwrap();
-    assert_eq!(
-        mirror.compute(&wrong_layer, &ordinary.q, &ordinary.k, &ordinary.v, &ordinary.gate, &ordinary.beta).err(),
-        Some(Error::IdentityMismatch)
-    );
-    let wrong_binding = GdnPrior::zero(BindingIdentity::test_identity(), &owner, layer).unwrap();
-    assert_eq!(
-        mirror.compute(&wrong_binding, &ordinary.q, &ordinary.k, &ordinary.v, &ordinary.gate, &ordinary.beta).err(),
-        Some(Error::IdentityMismatch)
-    );
-    assert_eq!(context.allocated_bytes(), initial);
-    assert!(!failed.get());
-
-    // Finite raw inputs can overflow the native recurrence. Unlike the early
-    // NaN refusal above, this reaches full D2H validation and candidate cleanup.
-    let mut preserved = vec![0; MIRROR_BYTES];
-    mirror.buffer.as_ref().unwrap().copy_to(&mut preserved).unwrap();
-    let mut overflow = inputs(6);
-    overflow.v.fill(f32::MAX);
-    overflow.beta.fill(f32::MAX);
-    assert_eq!(
-        mirror.compute(&accepted_restored, &overflow.q, &overflow.k, &overflow.v, &overflow.gate, &overflow.beta).err(),
-        Some(Error::NonFinite)
-    );
-    assert_eq!(context.allocated_bytes(), initial);
-    assert!(mirror.key.as_ref().is_some_and(|key| key.matches(&accepted_restored)));
-    let mut after = vec![0; MIRROR_BYTES];
-    mirror.buffer.as_ref().unwrap().copy_to(&mut after).unwrap();
-    assert_eq!(after, preserved);
-    assert!(!failed.get());
-    assert_eq!((mirror.hits, mirror.misses), (4, 3));
-
-    // Real completed next is discarded on a downstream abort. This is a
-    // lifecycle check, not another independently paired numerical case.
-    let valid = inputs(7);
-    let (readout, next) =
-        mirror.compute(&accepted_restored, &valid.q, &valid.k, &valid.v, &valid.gate, &valid.beta).unwrap();
-    assert!(readout.iter().chain(next.values.iter()).all(|v| v.is_finite()));
-    assert_eq!(context.allocated_bytes(), initial + MIRROR_BYTES);
-    mirror.discard(next).unwrap();
-    assert_eq!(context.allocated_bytes(), initial);
-    assert!(mirror.key.as_ref().is_some_and(|key| key.matches(&accepted_restored)));
-    mirror.buffer.as_ref().unwrap().copy_to(&mut after).unwrap();
-    assert_eq!(after, preserved);
-    assert!(!failed.get());
-    assert_eq!((mirror.hits, mirror.misses), (5, 3));
-    mirror.close().unwrap();
+    let mut run = Run { context: &context, binding: binding.clone(), owner: GdnOwner::new(), layer, failed, mirror };
+    let restored = run.primary_steps();
+    let accepted_restored = run.rollback_step(&restored);
+    let reset = run.reset_step(&accepted_restored);
+    let initial = run.early_refusals(&reset);
+    run.overflow_and_discard(&accepted_restored, initial);
+    run.into_mirror().close().unwrap();
     assert_eq!(context.allocated_bytes(), 0);
     context.synchronize().unwrap();
     context.close().unwrap();
@@ -196,6 +236,7 @@ fn mirror_matches_uncached_steps_and_exact_rollback_reset_identity() {
     assert_eq!(small.allocated_bytes(), 0);
     small.close().unwrap();
     println!(
-        "GDN_MIRROR COMPLETE primary_steps=4 rollback_reset_pairs=2 exact_words=4755456 preserved_mirror_words=1572864 hits=5 misses=3 refusals=6 discard=1 allocated=0"
+        "GDN_MIRROR COMPLETE primary_steps=4 rollback_reset_pairs=2 exact_words=4755456 \
+         preserved_mirror_words=1572864 hits=5 misses=3 refusals=6 discard=1 allocated=0"
     );
 }
