@@ -23,37 +23,42 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         admit(context, Self::device_bytes())?;
         let mut s =
             Self { context, table: None, status: None, module: None, transfer: None, failed: false, prefix: None };
-        let r = (|| -> Result<()> {
-            s.transfer = Some(crate::qsa_prompt_index::resident_transfer::Transfer::new()?);
-            let g = context.enter().map_err(|e| {
-                context.poison();
-                context.retain_driver();
-                e
-            })?;
-            let load = Module::load(
-                include_bytes!("qsa_prompt_kv.ptx"),
-                &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"],
-            );
-            let pop = g.finish();
-            if pop.is_err() {
-                context.poison();
-                context.retain_driver()
-            }
-            s.module = Some(load?);
-            pop?;
-            let mut table = context.allocate(crate::serving_context::geometry().page_table_bytes())?;
-            table.copy_from(&bytes_i32((0..crate::serving_context::geometry().pages()).map(|p| p as i32))?)?;
-            s.table = Some(table);
-            s.status = Some(context.allocate(4)?);
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = r {
+        if let Err(e) = s.init() {
             return combine(Err(e), s.close());
         }
         Ok(s)
+    }
+    fn init(&mut self) -> Result<()> {
+        let context = self.context;
+        self.transfer = Some(crate::qsa_prompt_index::resident_transfer::Transfer::new()?);
+        let g = context.enter().map_err(|e| {
+            context.poison();
+            context.retain_driver();
+            e
+        })?;
+        let load = Module::load(
+            include_bytes!("qsa_prompt_kv.ptx"),
+            &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"],
+        );
+        let pop = g.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver()
+        }
+        self.module = Some(load?);
+        pop?;
+        self.init_table()?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn init_table(&mut self) -> Result<()> {
+        let mut table = self.context.allocate(crate::serving_context::geometry().page_table_bytes())?;
+        table.copy_from(&bytes_i32((0..crate::serving_context::geometry().pages()).map(|p| p as i32))?)?;
+        self.table = Some(table);
+        self.status = Some(self.context.allocate(4)?);
+        Ok(())
     }
     pub fn allocated_bytes(&self) -> usize {
         self.table.as_ref().map_or(0, DeviceBuffer::len) + self.status.as_ref().map_or(0, DeviceBuffer::len)
@@ -110,34 +115,33 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         w.validate_context(self.context)?;
         let c = self.context;
         let g = c.enter().map_err(|e| {
-            self.failed = true;
-            w.mark_failed();
-            c.poison();
-            c.retain_driver();
+            self.fail_run(w);
             e
         })?;
-        let op = c.driver.api.synchronize().and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                index,
-                grid,
-                block,
-                0,
-                w.blas()?.stream(),
-                &mut a,
-            )
-        });
+        let op = c.driver.api.synchronize().and_then(|()| self.launch_run(w, (index, grid, block), &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if op.is_err() || sync.is_err() || pop.is_err() {
-            self.failed = true;
-            w.mark_failed();
-            c.poison();
-            c.retain_driver()
+            self.fail_run(w)
         }
         if sync.is_err() || pop.is_err() {
             std::mem::forget(a)
         }
         combine(combine(op, sync), pop)
+    }
+    fn launch_run(
+        &self,
+        w: &mut NativeBatchWorkspace<'ctx>,
+        (index, grid, block): (usize, [u32; 3], u32),
+        a: &mut Arguments,
+    ) -> Result<()> {
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, grid, block, 0, w.blas()?.stream(), a)
+    }
+    fn fail_run(&mut self, w: &mut NativeBatchWorkspace<'ctx>) {
+        self.failed = true;
+        w.mark_failed();
+        self.context.poison();
+        self.context.retain_driver()
     }
 
     fn prefix_ranges(
@@ -183,11 +187,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         if pages > crate::serving_context::geometry().pages() {
             return Err(Error::InvalidQwenShape);
         }
-        if let Some(t) = self.transfer.as_ref() {
-            if t.is_pending() {
-                t.cancel(self.context)?;
-            }
-        }
+        self.cancel_pending()?;
         self.prefix = None;
         if pages == 0 || !Self::prefetch_enabled() || !self.transfer.as_ref().is_some_and(|t| t.can_overlap()) {
             return Ok(());
@@ -197,13 +197,16 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         if result.is_err() {
             self.failed = true
         } else {
-            self.prefix = Some((
-                host,
-                [stage[0].qwen_address(), stage[1].qwen_address(), stage[2].qwen_address(), stage[3].qwen_address()],
-                pages,
-            ))
+            self.prefix = Some((host, stage_addresses(&stage), pages))
         }
         result
+    }
+    /// Host wait for a side copy that is still pending.
+    fn cancel_pending(&self) -> Result<()> {
+        match self.transfer.as_ref() {
+            Some(t) if t.is_pending() => t.cancel(self.context),
+            _ => Ok(()),
+        }
     }
     /// Abandon a started prefetch (host wait): nothing may reuse or free the stage under the copy.
     pub fn cancel_prefix(&mut self) -> Result<()> {
@@ -229,27 +232,20 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         }
         let ranges = self.prefix_ranges(w, host, stage, pages)?;
         // a prefix started at the layer's beginning for exactly these ranges: order the compute stream after it
-        if let Some((h, s, p)) = self.prefix.take() {
-            if h == host
-                && p == pages
-                && s == [
-                    stage[0].qwen_address(),
-                    stage[1].qwen_address(),
-                    stage[2].qwen_address(),
-                    stage[3].qwen_address(),
-                ]
-            {
+        if let Some(started) = self.prefix.take() {
+            if started == (host, stage_addresses(&stage), pages) {
                 let result = self.transfer.as_ref().ok_or(Error::ContextPoisoned)?.wait_pending(self.context, w);
-                if result.is_err() {
-                    self.failed = true
-                }
-                return result;
+                return self.flag(result);
             }
             if let Some(t) = self.transfer.as_ref() {
                 t.cancel(self.context)?;
             }
         }
         let result = self.transfer.as_ref().ok_or(Error::ContextPoisoned)?.copy(self.context, w, &ranges);
+        self.flag(result)
+    }
+    /// A failed transfer fails the transport.
+    fn flag(&mut self, result: Result<()>) -> Result<()> {
         if result.is_err() {
             self.failed = true
         }
@@ -260,7 +256,19 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
     }
     fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
-        let mut r = Ok(());
+        let r = self.close_transfer(Ok(()));
+        let mut r = self.close_module(r);
+        for b in [self.status.take(), self.table.take()].into_iter().flatten() {
+            if self.context.is_poisoned() {
+                std::mem::forget(b);
+                r = combine(r, Err(Error::ContextPoisoned))
+            } else {
+                r = combine(r, b.release())
+            }
+        }
+        r
+    }
+    fn close_transfer(&mut self, mut r: Result<()>) -> Result<()> {
         if let Some(t) = self.transfer.take() {
             if !self.context.is_poisoned() {
                 let _ = t.cancel(self.context);
@@ -272,39 +280,42 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
                 drop(t)
             }
         }
+        r
+    }
+    fn close_module(&mut self, mut r: Result<()>) -> Result<()> {
         if let Some(m) = self.module.take() {
             if self.context.is_poisoned() {
                 std::mem::forget(m);
                 r = Err(Error::ContextPoisoned)
             } else {
-                match self.context.enter() {
-                    Ok(g) => {
-                        let x = combine(m.close(), g.finish());
-                        if x.is_err() {
-                            self.context.poison();
-                            self.context.retain_driver()
-                        }
-                        r = combine(r, x)
-                    }
-                    Err(e) => {
-                        self.context.poison();
-                        self.context.retain_driver();
-                        std::mem::forget(m);
-                        r = combine(r, Err(e))
-                    }
-                }
-            }
-        }
-        for b in [self.status.take(), self.table.take()].into_iter().flatten() {
-            if self.context.is_poisoned() {
-                std::mem::forget(b);
-                r = combine(r, Err(Error::ContextPoisoned))
-            } else {
-                r = combine(r, b.release())
+                r = combine(r, self.close_entered(m))
             }
         }
         r
     }
+    /// Close the module inside the context; a context that cannot be entered is poisoned and the module leaked.
+    fn close_entered(&self, m: Module) -> Result<()> {
+        match self.context.enter() {
+            Ok(g) => {
+                let x = combine(m.close(), g.finish());
+                if x.is_err() {
+                    self.context.poison();
+                    self.context.retain_driver()
+                }
+                x
+            }
+            Err(e) => {
+                self.context.poison();
+                self.context.retain_driver();
+                std::mem::forget(m);
+                Err(e)
+            }
+        }
+    }
+}
+/// The device addresses of the four stage spans.
+fn stage_addresses(stage: &[crate::ffi::BufferHandle; 4]) -> [u64; 4] {
+    [stage[0].qwen_address(), stage[1].qwen_address(), stage[2].qwen_address(), stage[3].qwen_address()]
 }
 /// Per-arm override of `LELEKA_PREFILL_QSA_PREFETCH` (-1: none, 0: off, 1: on).
 static PREFETCH_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);

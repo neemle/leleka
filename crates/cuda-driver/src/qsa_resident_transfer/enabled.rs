@@ -26,6 +26,61 @@ pub(crate) struct Transfer {
     handles: std::cell::Cell<Option<(usize, usize, usize)>>,
     pending: std::cell::Cell<bool>,
 }
+/// The exit code of a driver call as a result.
+fn driver_code(operation: &'static str, code: i32) -> Result<()> {
+    if code != 0 {
+        return Err(Error::Driver { operation, code });
+    }
+    Ok(())
+}
+/// Poison the context after a failed copy; the workspace is dead with it.
+fn poison_failed(c: &Context<'_>, w: &mut NativeBatchWorkspace<'_>) {
+    w.mark_failed();
+    c.poison();
+    c.retain_driver()
+}
+/// Every range needs a nonzero size and addresses, and its source and destination must not overlap.
+fn check_ranges(ranges: &[(u64, u64, usize)]) -> Result<()> {
+    for (src, dst, n) in ranges {
+        if *n == 0 || *src == 0 || *dst == 0 {
+            return Err(Error::InvalidSize);
+        }
+        let se = src.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
+        let de = dst.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
+        if *src < de && *dst < se {
+            return Err(Error::OutputAliasesInput);
+        }
+    }
+    Ok(())
+}
+/// The side-stream symbols of `library`, or `None` when it lacks any of them.
+fn load_side(library: *mut c_void) -> Option<Side> {
+    let sym = |n: &std::ffi::CStr| -> *mut c_void { unsafe { libc::dlsym(library, n.as_ptr()) } };
+    let (a, b, c, d, e, f, g) = (
+        sym(c"cuStreamCreate"),
+        sym(c"cuEventCreate"),
+        sym(c"cuEventRecord"),
+        sym(c"cuStreamWaitEvent"),
+        sym(c"cuStreamSynchronize"),
+        sym(c"cuStreamDestroy_v2"),
+        sym(c"cuEventDestroy_v2"),
+    );
+    if [a, b, c, d, e, f, g].iter().any(|p| p.is_null()) {
+        return None;
+    }
+    // SAFETY: the exact libcuda signatures of the seven calls; used only when all of them resolved.
+    unsafe {
+        Some(Side {
+            stream_create: std::mem::transmute::<*mut c_void, StreamCreate>(a),
+            event_create: std::mem::transmute::<*mut c_void, EventCreate>(b),
+            event_record: std::mem::transmute::<*mut c_void, EventRecord>(c),
+            stream_wait: std::mem::transmute::<*mut c_void, StreamWait>(d),
+            stream_sync: std::mem::transmute::<*mut c_void, StreamSync>(e),
+            stream_destroy: std::mem::transmute::<*mut c_void, Destroy>(f),
+            event_destroy: std::mem::transmute::<*mut c_void, Destroy>(g),
+        })
+    }
+}
 impl Transfer {
     pub(crate) fn new() -> Result<Self> {
         // SAFETY: fixed libcuda ABI; no caller resolver or host pointer conversion. The handle is owned by `Transfer`
@@ -43,32 +98,7 @@ impl Transfer {
         }
         // SAFETY: `Copy` is the exact cuMemcpyAsync(dst, src, bytes, stream) signature.
         let copy = unsafe { std::mem::transmute::<*mut c_void, Copy>(p) };
-        let sym = |n: &std::ffi::CStr| -> *mut c_void { unsafe { libc::dlsym(library, n.as_ptr()) } };
-        let (a, b, c, d, e, f, g) = (
-            sym(c"cuStreamCreate"),
-            sym(c"cuEventCreate"),
-            sym(c"cuEventRecord"),
-            sym(c"cuStreamWaitEvent"),
-            sym(c"cuStreamSynchronize"),
-            sym(c"cuStreamDestroy_v2"),
-            sym(c"cuEventDestroy_v2"),
-        );
-        // SAFETY: the exact libcuda signatures of the seven calls; used only when all of them resolved.
-        let side = if [a, b, c, d, e, f, g].iter().any(|p| p.is_null()) {
-            None
-        } else {
-            unsafe {
-                Some(Side {
-                    stream_create: std::mem::transmute::<*mut c_void, StreamCreate>(a),
-                    event_create: std::mem::transmute::<*mut c_void, EventCreate>(b),
-                    event_record: std::mem::transmute::<*mut c_void, EventRecord>(c),
-                    stream_wait: std::mem::transmute::<*mut c_void, StreamWait>(d),
-                    stream_sync: std::mem::transmute::<*mut c_void, StreamSync>(e),
-                    stream_destroy: std::mem::transmute::<*mut c_void, Destroy>(f),
-                    event_destroy: std::mem::transmute::<*mut c_void, Destroy>(g),
-                })
-            }
-        };
+        let side = load_side(library);
         Ok(Self { library, copy, side, handles: std::cell::Cell::new(None), pending: std::cell::Cell::new(false) })
     }
     /// Whether `begin` can run (the driver exports the stream / event calls).
@@ -95,76 +125,53 @@ impl Transfer {
         if self.pending.get() {
             self.cancel(c)?;
         }
-        for (src, dst, n) in ranges {
-            if *n == 0 || *src == 0 || *dst == 0 {
-                return Err(Error::InvalidSize);
-            }
-            let se = src.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
-            let de = dst.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
-            if *src < de && *dst < se {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
+        check_ranges(ranges)?;
         let g = c.enter().map_err(|e| {
-            w.mark_failed();
-            c.poison();
-            c.retain_driver();
+            poison_failed(c, w);
             e
         })?;
         let b = w.blas()?;
-        let op = (|| -> Result<()> {
-            let (stream, e1, e2) = match self.handles.get() {
-                Some(h) => h,
-                None => {
-                    let (mut s, mut x, mut y) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
-                    // SAFETY: fresh out-pointers; CU_STREAM_NON_BLOCKING = 1, CU_EVENT_DISABLE_TIMING = 2; the handles are owned by this Transfer and destroyed in Drop.
-                    let code = unsafe { (side.stream_create)(&mut s, 1) };
-                    if code != 0 {
-                        return Err(Error::Driver { operation: "cuStreamCreate", code });
-                    }
-                    let code = unsafe { (side.event_create)(&mut x, 2) };
-                    if code != 0 {
-                        return Err(Error::Driver { operation: "cuEventCreate", code });
-                    }
-                    let code = unsafe { (side.event_create)(&mut y, 2) };
-                    if code != 0 {
-                        return Err(Error::Driver { operation: "cuEventCreate", code });
-                    }
-                    let h = (s as usize, x as usize, y as usize);
-                    self.handles.set(Some(h));
-                    h
-                }
-            };
-            // SAFETY: live handles of this context; the compute stream is the workspace's retained stream.
-            let code = unsafe { (side.event_record)(e1 as *mut c_void, b.stream() as *mut c_void) };
-            if code != 0 {
-                return Err(Error::Driver { operation: "cuEventRecord", code });
-            }
-            let code = unsafe { (side.stream_wait)(stream as *mut c_void, e1 as *mut c_void, 0) };
-            if code != 0 {
-                return Err(Error::Driver { operation: "cuStreamWaitEvent", code });
-            }
-            for (src, dst, n) in ranges {
-                // SAFETY: as `copy`: checked extents of live owners; the owners stay leased until `wait_pending` / `cancel` / the chunk's final drain.
-                let code = unsafe { (self.copy)(*dst, *src, *n, stream as *mut c_void) };
-                if code != 0 {
-                    return Err(Error::Driver { operation: "cuMemcpyAsync", code });
-                }
-            }
-            let code = unsafe { (side.event_record)(e2 as *mut c_void, stream as *mut c_void) };
-            if code != 0 {
-                return Err(Error::Driver { operation: "cuEventRecord", code });
-            }
-            self.pending.set(true);
-            Ok(())
-        })();
+        let op = self.enqueue_side(side, b.stream() as *mut c_void, ranges);
         let pop = g.finish();
         if op.is_err() || pop.is_err() {
-            w.mark_failed();
-            c.poison();
-            c.retain_driver()
+            poison_failed(c, w)
         }
         combine(op, pop)
+    }
+    /// The side stream and its two events, created on first use (owned by this Transfer, destroyed in Drop).
+    fn side_handles(&self, side: &Side) -> Result<(usize, usize, usize)> {
+        if let Some(h) = self.handles.get() {
+            return Ok(h);
+        }
+        let (mut s, mut x, mut y) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: fresh out-pointers; CU_STREAM_NON_BLOCKING = 1, CU_EVENT_DISABLE_TIMING = 2; the handles are owned by this Transfer and destroyed in Drop.
+        driver_code("cuStreamCreate", unsafe { (side.stream_create)(&mut s, 1) })?;
+        driver_code("cuEventCreate", unsafe { (side.event_create)(&mut x, 2) })?;
+        driver_code("cuEventCreate", unsafe { (side.event_create)(&mut y, 2) })?;
+        let h = (s as usize, x as usize, y as usize);
+        self.handles.set(Some(h));
+        Ok(h)
+    }
+    /// Queue the side copy behind the compute stream's work so far and mark it pending.
+    fn enqueue_side(&self, side: &Side, compute: *mut c_void, ranges: &[(u64, u64, usize)]) -> Result<()> {
+        let (stream, e1, e2) = self.side_handles(side)?;
+        // SAFETY: live handles of this context; the compute stream is the workspace's retained stream.
+        driver_code("cuEventRecord", unsafe { (side.event_record)(e1 as *mut c_void, compute) })?;
+        driver_code("cuStreamWaitEvent", unsafe { (side.stream_wait)(stream as *mut c_void, e1 as *mut c_void, 0) })?;
+        // SAFETY: as `copy`: checked extents of live owners; the owners stay leased until `wait_pending` / `cancel` / the chunk's final drain.
+        self.enqueue_copies(ranges, stream as *mut c_void)?;
+        driver_code("cuEventRecord", unsafe { (side.event_record)(e2 as *mut c_void, stream as *mut c_void) })?;
+        self.pending.set(true);
+        Ok(())
+    }
+    /// Enqueue every copy of `ranges` on `stream`.
+    fn enqueue_copies(&self, ranges: &[(u64, u64, usize)], stream: *mut c_void) -> Result<()> {
+        for (src, dst, n) in ranges {
+            // SAFETY: actual checked owner extents, real Context and a live stream;
+            // source/destination leases live through the caller's drain or wait.
+            driver_code("cuMemcpyAsync", unsafe { (self.copy)(*dst, *src, *n, stream) })?;
+        }
+        Ok(())
     }
     /// Order the compute stream after the side copy (no host wait). A no-op when nothing is pending.
     pub(crate) fn wait_pending<'ctx>(&self, c: &'ctx Context<'ctx>, w: &mut NativeBatchWorkspace<'ctx>) -> Result<()> {
@@ -232,41 +239,17 @@ impl Transfer {
         }
         // Private callers derive each address and checked byte extent from actual
         // initialized mapped/device owners; reject overflow and overlap prewrite.
-        for (src, dst, n) in ranges {
-            if *n == 0 || *src == 0 || *dst == 0 {
-                return Err(Error::InvalidSize);
-            }
-            let se = src.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
-            let de = dst.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
-            if *src < de && *dst < se {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
+        check_ranges(ranges)?;
         let g = c.enter().map_err(|e| {
-            w.mark_failed();
-            c.poison();
-            c.retain_driver();
+            poison_failed(c, w);
             e
         })?;
         let b = w.blas()?;
-        let op = (|| -> Result<()> {
-            c.driver.api.synchronize()?;
-            for (src, dst, n) in ranges {
-                // SAFETY: actual checked owner extents, real Context and retained stream;
-                // source/destination leases live through the final synchronize below.
-                let code = unsafe { (self.copy)(*dst, *src, *n, b.stream() as *mut c_void) };
-                if code != 0 {
-                    return Err(Error::Driver { operation: "cuMemcpyAsync", code });
-                }
-            }
-            Ok(())
-        })();
+        let op = c.driver.api.synchronize().and_then(|()| self.enqueue_copies(ranges, b.stream() as *mut c_void));
         let sync = b.synchronize();
         let pop = g.finish();
         if op.is_err() || sync.is_err() || pop.is_err() {
-            w.mark_failed();
-            c.poison();
-            c.retain_driver()
+            poison_failed(c, w)
         }
         combine(combine(op, sync), pop)
     }
@@ -282,39 +265,18 @@ impl Transfer {
         if c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        for (src, dst, n) in ranges {
-            if *n == 0 || *src == 0 || *dst == 0 {
-                return Err(Error::InvalidSize);
-            }
-            let se = src.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
-            let de = dst.checked_add(*n as u64).ok_or(Error::InvalidSize)?;
-            if *src < de && *dst < se {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
+        check_ranges(ranges)?;
         let g = c.enter().map_err(|e| {
-            w.mark_failed();
-            c.poison();
-            c.retain_driver();
+            poison_failed(c, w);
             e
         })?;
         let b = w.blas()?;
-        let op = (|| -> Result<()> {
-            for (src, dst, n) in ranges {
-                // SAFETY: as `copy`; the caller's fence replaces the context synchronize.
-                let code = unsafe { (self.copy)(*dst, *src, *n, b.stream() as *mut c_void) };
-                if code != 0 {
-                    return Err(Error::Driver { operation: "cuMemcpyAsync", code });
-                }
-            }
-            Ok(())
-        })();
+        // The caller's fence replaces the context synchronize.
+        let op = self.enqueue_copies(ranges, b.stream() as *mut c_void);
         let sync = b.synchronize();
         let pop = g.finish();
         if op.is_err() || sync.is_err() || pop.is_err() {
-            w.mark_failed();
-            c.poison();
-            c.retain_driver()
+            poison_failed(c, w)
         }
         combine(combine(op, sync), pop)
     }
