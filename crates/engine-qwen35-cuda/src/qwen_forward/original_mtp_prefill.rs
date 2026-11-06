@@ -21,6 +21,23 @@ pub(in crate::qwen_forward) struct OriginalDraftKvPending {
     completed: CompletedDraftKv,
 }
 impl OriginalDraftKvPending {
+    fn new(
+        binding: &ModelBinding,
+        txn: &OriginalPromptTxn<'_, '_>,
+        phase: Rc<OriginalPromptPhase>,
+        last_next: TokenId,
+        completed: CompletedDraftKv,
+    ) -> Self {
+        Self {
+            binding: binding.identity(),
+            phase,
+            first: txn.start_position(),
+            end: txn.end_position(),
+            last_next,
+            completed,
+        }
+    }
+
     pub(in crate::qwen_forward) fn validate(
         &self,
         binding: &ModelBinding,
@@ -68,6 +85,90 @@ pub(in crate::qwen_forward) enum OriginalPromptDraftOutcome {
     Cancelled,
     Completed(OriginalDraftKvPending),
 }
+/// `last_next` must be a token of the 248,320-token vocabulary.
+fn check_vocabulary(last_next: TokenId) -> Result<()> {
+    let vocab = Dimension::new(248320)?;
+    if last_next != TokenId::new(u64::from(last_next.get()), vocab)? {
+        return Err(Error::InvalidToken);
+    }
+    Ok(())
+}
+
+impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
+    /// The pending prompt, the Final phase and the lease the draft conditioning reads must be one and the same.
+    fn check_final_sources(
+        &self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, '_>,
+        preview: &PromptDeviceFinal,
+        last_next: TokenId,
+    ) -> Result<Rc<OriginalPromptPhase>> {
+        self.sources.validate(binding, dense)?;
+        txn.validate_final(preview)?;
+        preview.validate_conditioning(last_next)?;
+        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
+        if self.sources.role != GrRole::Final
+            || self.sources.rows.len() != txn.len()
+            || !phase.same(&txn.phase())
+            || !self.device.context_matches(self.sources.context)
+            || !std::ptr::eq(txn.context()?, self.sources.context)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        check_vocabulary(last_next)?;
+        Ok(phase)
+    }
+
+    /// The next-IDs the draft rows condition on: the prompt's own inputs shifted by one, then `last_next`.
+    fn shifted_next_ids(&self, txn: &OriginalPromptTxn<'_, '_>, last_next: TokenId) -> Result<Vec<i32>> {
+        let mut next = Vec::new();
+        next.try_reserve_exact(txn.len()).map_err(|_| Error::InputAllocation)?;
+        for index in 1..txn.len() {
+            let actual = txn.input(index)?;
+            if !Rc::ptr_eq(
+                &actual,
+                &match &self.sources.rows[index].input {
+                    SourceInput::Owned(actual) => Rc::clone(actual),
+                    SourceInput::Borrowed(_) => return Err(Error::IdentityMismatch),
+                },
+            ) {
+                return Err(Error::IdentityMismatch);
+            }
+            next.push(actual.token().get() as i32);
+        }
+        next.push(last_next.get() as i32);
+        Ok(next)
+    }
+
+    /// After the producer: the sources and the phase are unchanged, and the outcome carries the pending receipt.
+    fn finish_draft_kv(
+        &self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        pending: (&OriginalPromptTxn<'_, '_>, &PromptDeviceFinal, TokenId),
+        phase: Rc<OriginalPromptPhase>,
+        result: DraftKvOutcome,
+        ring: &MtpOriginalInt8<'ctx>,
+    ) -> Result<OriginalPromptDraftOutcome> {
+        let (txn, preview, last_next) = pending;
+        self.sources.validate(binding, dense)?;
+        txn.validate_final(preview)?;
+        if !phase.same(&txn.phase()) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(match result {
+            DraftKvOutcome::Fallback(reason) => OriginalPromptDraftOutcome::Fallback(reason),
+            DraftKvOutcome::Skipped => OriginalPromptDraftOutcome::Skipped,
+            DraftKvOutcome::Cancelled => OriginalPromptDraftOutcome::Cancelled,
+            DraftKvOutcome::Completed(completed) => {
+                let pending = OriginalDraftKvPending::new(binding, txn, phase, last_next, completed);
+                pending.validate_current(binding, txn, preview, ring)?;
+                OriginalPromptDraftOutcome::Completed(pending)
+            }
+        })
+    }
+}
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// Called after the genuine all-row conditioning phase while its physical R
     /// loan survives. `last_next` must match that phase's known next prompt ID.
@@ -90,38 +191,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         policy: &DraftKvPolicy,
         cancelled: impl FnMut() -> bool,
     ) -> Result<OriginalPromptDraftOutcome> {
-        self.sources.validate(binding, dense)?;
-        txn.validate_final(preview)?;
-        preview.validate_conditioning(last_next)?;
-        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
-        if self.sources.role != GrRole::Final
-            || self.sources.rows.len() != txn.len()
-            || !phase.same(&txn.phase())
-            || !self.device.context_matches(self.sources.context)
-            || !std::ptr::eq(txn.context()?, self.sources.context)
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let vocab = Dimension::new(248320)?;
-        if last_next != TokenId::new(u64::from(last_next.get()), vocab)? {
-            return Err(Error::InvalidToken);
-        }
-        let mut next = Vec::new();
-        next.try_reserve_exact(txn.len()).map_err(|_| Error::InputAllocation)?;
-        for index in 1..txn.len() {
-            let actual = txn.input(index)?;
-            if !Rc::ptr_eq(
-                &actual,
-                &match &self.sources.rows[index].input {
-                    SourceInput::Owned(actual) => Rc::clone(actual),
-                    SourceInput::Borrowed(_) => return Err(Error::IdentityMismatch),
-                },
-            ) {
-                return Err(Error::IdentityMismatch);
-            }
-            next.push(actual.token().get() as i32);
-        }
-        next.push(last_next.get() as i32);
+        let phase = self.check_final_sources(binding, dense, txn, preview, last_next)?;
+        let next = self.shifted_next_ids(txn, last_next)?;
         let context = self.sources.context;
         // Exact Original acquisition order, authentic pack descriptor checks.
         let matrix = |role, expected| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
@@ -160,28 +231,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
                 cancelled,
             )
             .map_err(micro_driver_error)?;
-        self.sources.validate(binding, dense)?;
-        txn.validate_final(preview)?;
-        if !phase.same(&txn.phase()) {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(match result {
-            DraftKvOutcome::Fallback(reason) => OriginalPromptDraftOutcome::Fallback(reason),
-            DraftKvOutcome::Skipped => OriginalPromptDraftOutcome::Skipped,
-            DraftKvOutcome::Cancelled => OriginalPromptDraftOutcome::Cancelled,
-            DraftKvOutcome::Completed(completed) => {
-                let pending = OriginalDraftKvPending {
-                    binding: binding.identity(),
-                    phase,
-                    first: txn.start_position(),
-                    end: txn.end_position(),
-                    last_next,
-                    completed,
-                };
-                pending.validate_current(binding, txn, preview, ring)?;
-                OriginalPromptDraftOutcome::Completed(pending)
-            }
-        })
+        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
     }
 }
 

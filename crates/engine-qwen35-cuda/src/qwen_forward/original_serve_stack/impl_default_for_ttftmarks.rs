@@ -15,6 +15,12 @@ impl TtftMarks {
     pub(super) fn since(&self, clock: &impl Clock) -> f64 {
         self.started.map_or(f64::NAN, |at| clock.since(at).as_secs_f64() * 1e3)
     }
+    /// The first round of the request delivered tokens: mark it once.
+    pub(super) fn note_first_round(&mut self, clock: &impl Clock) {
+        if self.first_round.is_nan() {
+            self.first_round = self.since(clock);
+        }
+    }
     pub(super) fn as_array(&self) -> [f64; 4] {
         [self.resumed, self.prefilled, self.assembled, self.first_round]
     }

@@ -118,4 +118,6 @@ use impl_requestsampling::adapt_defer;
 use impl_requestsampling::operator_line;
 #[allow(unused_imports)]
 use impl_requestsampling::serial_publish;
+mod window_parts;
+use window_parts::{report_window, run_pool_group};
 mod impl_nativeservehost_for_originalservehost;

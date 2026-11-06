@@ -113,6 +113,18 @@ use gpu_probe_fn::stack_config;
 mod generate_fn;
 #[allow(unused_imports)]
 pub(in super::super) use generate_fn::generate;
+#[path = "runner/run_parts.rs"]
+mod run_parts;
+#[cfg(target_os = "linux")]
+use run_parts::drop_model_page_cache;
+#[allow(unused_imports)]
+use run_parts::{
+    GenerateEnv, abandon_stack, close_context, close_stack, emit_cache_line, open_run_stack, serve_generate, sweep_idle,
+};
+#[path = "runner/reconfigure_parts.rs"]
+mod reconfigure_parts;
+#[allow(unused_imports)]
+use reconfigure_parts::{Live, ReopenEnv, reconfigure};
 #[path = "runner/run_fn.rs"]
 mod run_fn;
 #[allow(unused_imports)]
