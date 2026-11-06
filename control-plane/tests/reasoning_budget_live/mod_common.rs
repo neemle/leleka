@@ -60,7 +60,7 @@ async fn post_with_budget(client: &reqwest::Client, base: &str, stream: bool) ->
     }
 }
 
-fn assert_thought_and_usage(completed: &Value, wrap_up_len: usize) {
+fn assert_thought_and_answer_text(completed: &Value) {
     let output = completed["output"].as_array().unwrap();
     let reasoning = &output[0];
     assert_eq!(reasoning["type"], "reasoning", "{completed}");
@@ -73,6 +73,9 @@ fn assert_thought_and_usage(completed: &Value, wrap_up_len: usize) {
         )
     );
     assert_eq!(output[1]["content"][0]["text"], "Yes");
+}
+
+fn assert_output_token_count(completed: &Value, wrap_up_len: usize) {
     let usage = &completed["usage"];
     assert_eq!(usage["output_tokens"], 3 + wrap_up_len + 4, "{completed}");
 }
@@ -137,7 +140,8 @@ pub async fn run() {
     for stream in [false, true] {
         let _ = std::fs::remove_file(dir.join("requests"));
         let completed = post_with_budget(&client, &base, stream).await;
-        assert_thought_and_usage(&completed, wrap_up.len());
+        assert_thought_and_answer_text(&completed);
+        assert_output_token_count(&completed, wrap_up.len());
         assert_engine_requests(&dir, &wrap_up);
     }
     server.abort();

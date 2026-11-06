@@ -345,17 +345,21 @@ mod tests {
         assert_eq!(listed[0]["finish"], "error");
         assert!(listed[0]["prompt_tokens"].is_null() && listed[0]["decode_tok_s"].is_null());
         assert_eq!(listed[1]["finish"], "disconnect");
-        assert_oldest_and_totals(history);
+        assert_oldest_request_figures(history);
+        assert_history_totals(history);
     }
 
     /// The oldest settled request is the length-limited one, and the totals add up all three.
-    fn assert_oldest_and_totals(history: &History) {
+    fn assert_oldest_request_figures(history: &History) {
         let all = history.requests(None);
         assert_eq!(all[2]["finish"], "length");
         assert_eq!(all[2]["prompt_tokens"], 100);
         assert_eq!(all[2]["output_tokens"], 20);
         assert_eq!(all[2]["decode_tok_s"], 20.0);
         assert!(all[2]["hit_rate"].is_null());
+    }
+
+    fn assert_history_totals(history: &History) {
         let totals = history.totals();
         assert_eq!(totals["requests"], 3);
         assert_eq!(totals["prompt_tokens"], 150);

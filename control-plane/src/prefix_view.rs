@@ -170,15 +170,19 @@ mod tests {
             ),
             (Some(12288), Some(2048), Some(true))
         );
-        assert_shallow_and_unknown_prefixes(&view, &chain);
+        assert_shallow_prefix_is_cached(&view, &chain);
+        assert_unknown_prefix_is_not_cached(&view);
     }
 
     /// A router that knows only the first blocks gets the shallow head; an unknown prefix matches nothing.
-    fn assert_shallow_and_unknown_prefixes(view: &PrefixView, chain: &[String]) {
+    fn assert_shallow_prefix_is_cached(view: &PrefixView, chain: &[String]) {
         assert_eq!(
             view.prefix_match(None, &chain[..2]).unwrap()["cached_tokens"],
             4096
         );
+    }
+
+    fn assert_unknown_prefix_is_not_cached(view: &PrefixView) {
         assert_eq!(
             view.prefix_match(None, &hashes(&["00000000000000ee"]))
                 .unwrap()["cached_tokens"],

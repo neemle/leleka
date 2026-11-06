@@ -110,7 +110,7 @@ pub(super) async fn first_streamed_token(events: &mut mpsc::Receiver<Result<Even
 }
 
 /// One generation was cancelled, none failed, and the worker is idle and `Ready` after the second request.
-pub(super) async fn assert_one_cancelled_then_ready(status: &RwLock<WorkerStatus>) {
+pub(super) async fn assert_one_request_cancelled(status: &RwLock<WorkerStatus>) {
     let metrics = status.read().await.metrics;
     assert_eq!(
         (metrics.started, metrics.completed, metrics.cancelled),
@@ -118,5 +118,8 @@ pub(super) async fn assert_one_cancelled_then_ready(status: &RwLock<WorkerStatus
     );
     assert_eq!(metrics.failed_or_interrupted, 0);
     assert!(metrics.active_since.is_none());
+}
+
+pub(super) async fn assert_worker_is_ready(status: &RwLock<WorkerStatus>) {
     assert_eq!(status.read().await.state, WorkerState::Ready);
 }

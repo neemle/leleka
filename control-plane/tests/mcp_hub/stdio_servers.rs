@@ -86,16 +86,20 @@ async fn assert_calls_answer_or_fail_in_text(hub: &Hub) {
     let r = hub.call("fake__fail", json!({}), None).await.unwrap();
     assert!(!r.ok);
     assert_eq!(r.text, "error: it failed on purpose");
-    assert_unknown_tool_and_bad_arguments(hub).await;
+    assert_unknown_tool_is_refused(hub).await;
+    assert_non_object_arguments_become_empty(hub).await;
 }
 
-async fn assert_unknown_tool_and_bad_arguments(hub: &Hub) {
+async fn assert_unknown_tool_is_refused(hub: &Hub) {
     let r = hub.call("nobody__nothing", json!({}), None).await.unwrap();
     assert!(
         !r.ok && r.text.starts_with("error: there is no tool"),
         "{}",
         r.text
     );
+}
+
+async fn assert_non_object_arguments_become_empty(hub: &Hub) {
     // arguments that are not an object are sent as {}
     assert_eq!(
         hub.call("fake__echo", json!("x"), None).await.unwrap().text,
@@ -119,7 +123,7 @@ async fn assert_a_json_rpc_error_is_reported(hub: &Hub) {
 }
 
 /// a call that outlasts the timeout, then the server still answers
-async fn assert_a_slow_call_times_out_and_the_server_survives(hub: &Hub) {
+async fn assert_a_slow_call_times_out(hub: &Hub) {
     let started = std::time::Instant::now();
     let r = hub
         .call("fake__sleep", json!({"seconds": 5}), None)
@@ -128,6 +132,9 @@ async fn assert_a_slow_call_times_out_and_the_server_survives(hub: &Hub) {
     assert!(started.elapsed().as_secs_f64() < 4.0);
     assert!(!r.ok);
     assert!(r.text.contains("timed out after 1.5 s"), "{}", r.text);
+}
+
+async fn assert_the_server_answers_after_a_timeout(hub: &Hub) {
     assert_eq!(
         hub.call("fake__echo", json!({"text": "still here"}), None)
             .await
@@ -212,7 +219,8 @@ async fn stdio_servers_list_call_and_fail_like_the_python_hub() {
     assert_template_tools(&hub).await;
     assert_calls_answer_or_fail_in_text(&hub).await;
     assert_a_json_rpc_error_is_reported(&hub).await;
-    assert_a_slow_call_times_out_and_the_server_survives(&hub).await;
+    assert_a_slow_call_times_out(&hub).await;
+    assert_the_server_answers_after_a_timeout(&hub).await;
     assert_a_big_result_is_capped(&hub).await;
     assert_cancellation_reaches_the_server(&hub, &log).await;
 
