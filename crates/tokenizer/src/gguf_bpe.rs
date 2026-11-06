@@ -74,5 +74,6 @@ mod impl_ggufbpe;
 #[allow(unused_imports)]
 pub use impl_ggufbpe::*;
 mod impl_utf8stream;
+mod symbols;
 #[allow(unused_imports)]
 pub use impl_utf8stream::*;

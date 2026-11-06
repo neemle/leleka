@@ -26,7 +26,7 @@ pub(super) fn byte_ids(ids: &HashMap<String, u32>, byte_char: &[char; 256]) -> R
 }
 
 /// `(left id, right id)` to `(rank, merged id)`.
-type MergeMap = HashMap<(u32, u32), (u32, u32)>;
+pub(super) type MergeMap = HashMap<(u32, u32), (u32, u32)>;
 
 pub(super) fn merge_ranks(merges: &[&str], ids: &HashMap<String, u32>) -> Result<MergeMap, TokenizerError> {
     let mut merge_map = HashMap::with_capacity(merges.len());
@@ -72,4 +72,83 @@ pub(super) fn check_special_ids(n_tokens: usize, specials: [Option<u32>; 3]) -> 
         }
     }
     Ok(())
+}
+
+/// The tokenizer must be the GPT-2 model with the GPT-4o pre-tokenizer.
+pub(super) fn check_model(g: &Gguf) -> Result<(), TokenizerError> {
+    match g.get_str("tokenizer.ggml.model") {
+        Some("gpt2") => {}
+        other => return Err(TokenizerError::Unsupported(format!("model {other:?}"))),
+    }
+    match g.get_str("tokenizer.ggml.pre") {
+        Some("gpt-4o") => {}
+        other => {
+            return Err(TokenizerError::Unsupported(format!("pre-tokenizer {other:?}")));
+        }
+    }
+    Ok(())
+}
+
+/// The strings of the array under `key`.
+pub(super) fn string_list<'a>(g: &'a Gguf, key: &str) -> Result<Vec<&'a str>, TokenizerError> {
+    g.get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| TokenizerError::Missing(key.into()))?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .ok_or_else(|| TokenizerError::Invalid(format!("{key}: not a string")))
+        })
+        .collect()
+}
+
+/// The token types; every token is normal when the file has none.
+pub(super) fn token_types(g: &Gguf, n_tokens: usize) -> Result<Vec<i64>, TokenizerError> {
+    match g.get("tokenizer.ggml.token_type") {
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|v| match v {
+                Value::I32(t) => Ok(i64::from(*t)),
+                Value::U32(t) => Ok(i64::from(*t)),
+                _ => Err(TokenizerError::Invalid("token_type: not an integer".into())),
+            })
+            .collect::<Result<_, _>>(),
+        _ => Ok(vec![1; n_tokens]),
+    }
+}
+
+/// What `from_parts` derives from the pieces before the special tokens and the pre-tokenizer.
+pub(super) struct Vocabulary {
+    pub(super) ids: HashMap<String, u32>,
+    pub(super) byte_char: [char; 256],
+    pub(super) char_byte: HashMap<char, u8>,
+    pub(super) byte_id: [u32; 256],
+    pub(super) merges: MergeMap,
+}
+
+pub(super) fn vocabulary(tokens: &[&str], types: &[i64], merges: &[&str]) -> Result<Vocabulary, TokenizerError> {
+    if tokens.is_empty() || types.len() != tokens.len() {
+        return Err(TokenizerError::Invalid("token and type counts differ or are zero".into()));
+    }
+    let ids = token_ids(tokens)?;
+    let byte_char = byte_chars();
+    let char_byte: HashMap<char, u8> = byte_char.iter().enumerate().map(|(b, c)| (*c, b as u8)).collect();
+    let byte_id = byte_ids(&ids, &byte_char)?;
+    let merges = merge_ranks(merges, &ids)?;
+    Ok(Vocabulary {
+        ids,
+        byte_char,
+        char_byte,
+        byte_id,
+        merges,
+    })
+}
+
+/// Whether each token is a control or user-defined (special) token.
+pub(super) fn special_flags(types: &[i64]) -> Vec<bool> {
+    types.iter().map(|t| *t == TYPE_CONTROL || *t == TYPE_USER_DEFINED).collect()
+}
+
+pub(super) fn pre_tokenizer() -> Result<Regex, TokenizerError> {
+    Regex::new(GPT4O_PATTERN).map_err(|e| TokenizerError::Invalid(format!("pre-tokenizer expression: {e}")))
 }

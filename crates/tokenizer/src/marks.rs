@@ -9,8 +9,8 @@
 //!
 //! 1. **before the template renders**, [`LiteralMarks::mark`] swaps each special literal in a message's text for one
 //!    private-use character (plane 15, `U+F0E01` upward). The template then prints the mark like any other text.
-//! 2. **when the rendered prompt is encoded**, [`crate::Tokenizer::encode_marked`] parses the template's own literals as
-//!    special tokens as before, and turns each mark back into its literal text and encodes that as ordinary text.
+//! 2. **when the rendered prompt is encoded**, [`crate::Tokenizer::encode_marked`] parses the template's own literals
+//!    as special tokens as before, and turns each mark back into its literal text and encodes that as ordinary text.
 //!
 //! Text that already contains one of the mark characters is escaped with `U+F0E00` by `mark`, so a round trip
 //! (`unmark(mark(text)) == text`) holds for every string and a client cannot forge a mark.
@@ -135,17 +135,7 @@ impl LiteralMarks {
         let mut changed = false;
         while let Some(c) = chars.next() {
             if c == ESCAPE {
-                match chars.next() {
-                    Some(next) if self.owns(next) => {
-                        out.push(next);
-                        changed = true;
-                    }
-                    Some(next) => {
-                        out.push(c);
-                        out.push(next);
-                    }
-                    None => out.push(c),
-                }
+                changed |= self.unescape(&mut chars, &mut out);
             } else if let Some(literal) = self.literal_of(c) {
                 out.push_str(literal);
                 changed = true;
@@ -157,6 +147,25 @@ impl LiteralMarks {
             Cow::Owned(out)
         } else {
             Cow::Borrowed(text)
+        }
+    }
+
+    /// Resolve the character after an escape into `out`; whether it dropped the escape.
+    fn unescape(&self, chars: &mut std::str::Chars, out: &mut String) -> bool {
+        match chars.next() {
+            Some(next) if self.owns(next) => {
+                out.push(next);
+                true
+            }
+            Some(next) => {
+                out.push(ESCAPE);
+                out.push(next);
+                false
+            }
+            None => {
+                out.push(ESCAPE);
+                false
+            }
         }
     }
 
