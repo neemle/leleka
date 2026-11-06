@@ -128,12 +128,17 @@ fn warm_up(model: &Model, accel: &mut GpuPrefill, prompt: &[u32]) {
         .expect("warm gpu");
 }
 
-/// Alternating pairs of runs; the seconds of each path and the speed-up ratios.
-fn run_pairs(model: &Model, accel: &mut GpuPrefill, prompt: &[u32], pairs: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+/// The column header of the per-pair lines.
+fn print_pairs_header() {
     println!(
         "{:>4} {:>6} {:>10} {:>10} {:>9}  next tokens",
         "pair", "first", "cpu s", "gpu s", "speed-up"
     );
+}
+
+/// Alternating pairs of runs; the seconds of each path and the speed-up ratios.
+fn run_pairs(model: &Model, accel: &mut GpuPrefill, prompt: &[u32], pairs: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    print_pairs_header();
     let (mut cpu_s, mut gpu_s, mut ratios) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..pairs {
         let gpu_first = i % 2 == 1;
@@ -188,6 +193,17 @@ fn summarise(n: usize, pairs: usize, (cpu_s, gpu_s, ratios): (&[f64], &[f64], &[
     );
 }
 
+/// Each prompt size: warm-up, alternating pairs and the summary.
+fn run_sizes(model: &Model, accel: &mut GpuPrefill, sizes: &[usize], pairs: usize) {
+    for &n in sizes {
+        let prompt = synth(n);
+        warm_up(model, accel, &prompt);
+        println!("\n## {n} prompt tokens, {pairs} pairs");
+        let (cpu_s, gpu_s, ratios) = run_pairs(model, accel, &prompt, pairs);
+        summarise(n, pairs, (&cpu_s, &gpu_s, &ratios));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 3 {
@@ -208,14 +224,5 @@ fn main() {
     let (model, isa, size) = load_model(path, threads);
     let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
     print_header(path, size, (threads, isa), (&accel, batch));
-    for n in sizes {
-        let prompt = synth(n);
-        warm_up(&model, &mut accel, &prompt);
-        println!(
-            "
-## {n} prompt tokens, {pairs} pairs"
-        );
-        let (cpu_s, gpu_s, ratios) = run_pairs(&model, &mut accel, &prompt, pairs);
-        summarise(n, pairs, (&cpu_s, &gpu_s, &ratios));
-    }
+    run_sizes(&model, &mut accel, &sizes, pairs);
 }
