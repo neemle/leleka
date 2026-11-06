@@ -89,7 +89,11 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         Ok(())
     }
 
-    fn prefix_reject_ring_overlap(ring: &MtpOriginalInt8<'ctx>, h: BufferHandle, bytes: usize) -> Result<()> {
+    pub(in super::super) fn prefix_reject_ring_overlap(
+        ring: &MtpOriginalInt8<'ctx>,
+        h: BufferHandle,
+        bytes: usize,
+    ) -> Result<()> {
         for output in ring.buffers()?.iter().flatten() {
             if h.overlaps(bytes, output.handle.ok_or(Error::ContextPoisoned)?, output.bytes) {
                 return Err(Error::OutputAliasesInput);

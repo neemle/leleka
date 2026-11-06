@@ -39,7 +39,7 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
                 }
                 match cmd {
                     ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
-                        self.program.prefix_modules[*asset].launch(*index, *grid, *block, *shared, stream, args)?
+                        self.program.owners.modules[*asset].launch(*index, *grid, *block, *shared, stream, args)?
                     }
                     ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
                 }

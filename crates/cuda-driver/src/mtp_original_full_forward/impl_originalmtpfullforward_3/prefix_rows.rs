@@ -123,34 +123,15 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         ring: &MtpOriginalInt8<'ctx>,
         (step, k, v): (u64, u64, u64),
     ) -> Result<()> {
-        let mut host = [0u64; 8];
-        host[2..6].copy_from_slice(&ring.host_addresses()?);
+        let host = ring.host_addresses()?;
         // Literal step append kernel and actual private step record, not batched prompt arithmetic.
-        OriginalMtpScalarPrefill::kernel(
-            cmds,
-            5,
-            0,
-            [2, 4, 2],
-            [64, 1, 1],
-            0,
-            vec![
-                Arg::U64(ring.address(0)?),
-                Arg::U64(ring.address(1)?),
-                Arg::U64(ring.address(2)?),
-                Arg::U64(ring.address(3)?),
-                Arg::U64(ring.address(4)?),
-                Arg::U64(step),
-                Arg::U64(k),
-                Arg::U64(v),
-                Arg::I32(2),
-                Arg::I32(256),
-                Arg::I32(4),
-                Arg::U64(host[2]),
-                Arg::U64(host[3]),
-                Arg::U64(host[4]),
-                Arg::U64(host[5]),
-            ],
-        )
+        let mut values = Vec::with_capacity(15);
+        for i in 0..5 {
+            values.push(Arg::U64(ring.address(i)?));
+        }
+        values.extend([Arg::U64(step), Arg::U64(k), Arg::U64(v), Arg::I32(2), Arg::I32(256), Arg::I32(4)]);
+        values.extend(host.map(Arg::U64));
+        OriginalMtpScalarPrefill::kernel(cmds, 5, 0, [2, 4, 2], [64, 1, 1], 0, values)
     }
 
     fn prefix_row_rope(cmds: &mut Vec<ScalarCommand>, kv: &DraftKvPolicy, k: u64, position: u64) -> Result<()> {

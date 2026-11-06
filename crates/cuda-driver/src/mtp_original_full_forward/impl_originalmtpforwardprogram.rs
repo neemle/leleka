@@ -13,7 +13,7 @@ impl OriginalMtpForwardProgram<'_> {
         if let Some(stage) = &mut self.coupled_stage {
             self.tail.modules[20].launch(1, [1, 1, 1], [256, 1, 1], 0, stream, stage)?;
         }
-        self.prefix_modules[0].launch(11, [1, 1, 1], [256, 1, 1], 0, stream, &mut self.tail_reset)?;
+        self.owners.modules[0].launch(11, [1, 1, 1], [256, 1, 1], 0, stream, &mut self.args.reset)?;
         for (i, command) in self.prefix.iter_mut().enumerate() {
             if i == 1
                 && let Some(e) = &mut self.native_embedding
@@ -22,7 +22,7 @@ impl OriginalMtpForwardProgram<'_> {
             }
             match command {
                 ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
-                    self.prefix_modules[*asset].launch(*index, *grid, *block, *shared, stream, args)?
+                    self.owners.modules[*asset].launch(*index, *grid, *block, *shared, stream, args)?
                 }
                 ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
             }
@@ -31,7 +31,7 @@ impl OriginalMtpForwardProgram<'_> {
         // window_ids positions in record_forward, before attention launch.
         for command in self.tail_commands.iter_mut() {
             if command.asset == 16 && command.index == 0 {
-                self.tail.modules[13].copy2d(&self.split, stream)?;
+                self.tail.modules[13].copy2d(&self.args.split, stream)?;
             }
             if (command.asset == 19 || command.asset == symbols::DAILY_ASSET) && command.index == 0 {
                 self.ring.physical.modules[1].as_ref().ok_or(Error::ContextPoisoned)?.launch(
@@ -40,7 +40,7 @@ impl OriginalMtpForwardProgram<'_> {
                     [256, 1, 1],
                     0,
                     stream,
-                    &mut self.window,
+                    &mut self.args.window,
                 )?;
             }
             self.tail.modules[command.asset].launch(
@@ -55,8 +55,8 @@ impl OriginalMtpForwardProgram<'_> {
         Ok(())
     }
     pub fn metadata_bytes(&self) -> Result<usize> {
-        let mut n = self.window.metadata_bytes()
-            + self.tail_reset.metadata_bytes()
+        let mut n = self.args.window.metadata_bytes()
+            + self.args.reset.metadata_bytes()
             + self.native_embedding.as_ref().map_or(0, OriginalMtpNativeGather::metadata_bytes)
             + self.coupled_stage.as_ref().map_or(0, FA::metadata_bytes)
             + std::mem::size_of::<Self>()
@@ -87,8 +87,8 @@ impl OriginalMtpForwardProgram<'_> {
         })?;
         let copies = (|| {
             self.context.driver.api.copy_to(
-                self.prefix_status.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
-                    self.prefix_status.bytes,
+                self.owners.status.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
+                    self.owners.status.bytes,
                     0,
                     64,
                 )?,
