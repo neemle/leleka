@@ -39,50 +39,47 @@ fn exact(value: f64, scale: f64) -> Option<i64> {
 const PRECISION_MILLI: &str = "a decimal with at most 3 fractional digits";
 const PRECISION_MICRO: &str = "a decimal with at most 6 fractional digits";
 
+/// A micro-unit field: exact to 6 fractional digits and in range of `T`.
+fn micro<T: TryFrom<i64>>(field: &'static str, value: Option<f64>) -> Result<Option<T>, SamplingError> {
+    value
+        .map(|v| {
+            exact(v, 1_000_000.0)
+                .and_then(|n| T::try_from(n).ok())
+                .ok_or_else(|| err(field, PRECISION_MICRO))
+        })
+        .transpose()
+}
+
+/// `temperature` in thousandths (unset = 0).
+fn temperature_milli(temperature: Option<f64>) -> Result<u32, SamplingError> {
+    match temperature {
+        None => Ok(0),
+        Some(t) => exact(t, 1000.0)
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| err("temperature", PRECISION_MILLI)),
+    }
+}
+
+fn penalty_last_n(value: Option<i64>) -> Result<Option<u32>, SamplingError> {
+    value
+        .map(|n| u32::try_from(n).map_err(|_| err("penalty_last_n", "an integer in 0..=2147483647")))
+        .transpose()
+}
+
 /// Validate and convert. Order of checks: the request contract first
 /// ([`RequestSampling::validate`]), then representability.
 pub fn to_fixed_point(sampling: &RequestSampling) -> Result<FixedPoint, SamplingError> {
     sampling.validate()?;
-    let micro_u32 =
-        |field: &'static str, value: Option<f64>| -> Result<Option<u32>, SamplingError> {
-            value
-                .map(|v| {
-                    exact(v, 1_000_000.0)
-                        .and_then(|n| u32::try_from(n).ok())
-                        .ok_or_else(|| err(field, PRECISION_MICRO))
-                })
-                .transpose()
-        };
-    let micro_i32 =
-        |field: &'static str, value: Option<f64>| -> Result<Option<i32>, SamplingError> {
-            value
-                .map(|v| {
-                    exact(v, 1_000_000.0)
-                        .and_then(|n| i32::try_from(n).ok())
-                        .ok_or_else(|| err(field, PRECISION_MICRO))
-                })
-                .transpose()
-        };
-    let temperature_milli = match sampling.temperature {
-        None => 0,
-        Some(t) => exact(t, 1000.0)
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or_else(|| err("temperature", PRECISION_MILLI))?,
-    };
+    let temperature_milli = temperature_milli(sampling.temperature)?;
     Ok(FixedPoint {
         temperature_milli,
-        top_p_micro: micro_u32("top_p", sampling.top_p)?,
+        top_p_micro: micro("top_p", sampling.top_p)?,
         top_k: sampling.top_k.map(|k| u32::try_from(k).unwrap_or(u32::MAX)),
-        min_p_micro: micro_u32("min_p", sampling.min_p)?,
-        repetition_penalty_micro: micro_u32("repetition_penalty", sampling.repetition_penalty)?,
-        frequency_penalty_micro: micro_i32("frequency_penalty", sampling.frequency_penalty)?,
-        presence_penalty_micro: micro_i32("presence_penalty", sampling.presence_penalty)?,
-        penalty_last_n: sampling
-            .penalty_last_n
-            .map(|n| {
-                u32::try_from(n).map_err(|_| err("penalty_last_n", "an integer in 0..=2147483647"))
-            })
-            .transpose()?,
+        min_p_micro: micro("min_p", sampling.min_p)?,
+        repetition_penalty_micro: micro("repetition_penalty", sampling.repetition_penalty)?,
+        frequency_penalty_micro: micro("frequency_penalty", sampling.frequency_penalty)?,
+        presence_penalty_micro: micro("presence_penalty", sampling.presence_penalty)?,
+        penalty_last_n: penalty_last_n(sampling.penalty_last_n)?,
         seed: sampling.seed,
     })
 }
@@ -106,19 +103,18 @@ fn integer(object: &Map<String, Value>, key: &'static str) -> Result<Option<i64>
     }
 }
 
-/// Read the sampling fields of a JSON request object (unrelated keys are ignored here; the caller
-/// owns the allow-list of the rest of its request). Types are strict: `top_k` must be an integer,
-/// `seed` an unsigned integer. Ranges are checked by [`RequestSampling::validate`].
-pub fn sampling_from_object(object: &Map<String, Value>) -> Result<RequestSampling, SamplingError> {
-    let seed = match object.get("seed") {
-        None | Some(Value::Null) => None,
-        Some(Value::Number(n)) => Some(
-            n.as_u64()
-                .ok_or_else(|| err("seed", "an unsigned integer"))?,
-        ),
-        Some(_) => return Err(err("seed", "an unsigned integer")),
-    };
-    let sampling = RequestSampling {
+fn seed(object: &Map<String, Value>) -> Result<Option<u64>, SamplingError> {
+    match object.get("seed") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(Some(n.as_u64().ok_or_else(|| err("seed", "an unsigned integer"))?)),
+        Some(_) => Err(err("seed", "an unsigned integer")),
+    }
+}
+
+/// The nine fields in the order the contract checks their types.
+fn read_fields(object: &Map<String, Value>) -> Result<RequestSampling, SamplingError> {
+    let seed = seed(object)?;
+    Ok(RequestSampling {
         temperature: number(object, "temperature")?,
         top_p: number(object, "top_p")?,
         top_k: integer(object, "top_k")?,
@@ -128,7 +124,14 @@ pub fn sampling_from_object(object: &Map<String, Value>) -> Result<RequestSampli
         presence_penalty: number(object, "presence_penalty")?,
         penalty_last_n: integer(object, "penalty_last_n")?,
         seed,
-    };
+    })
+}
+
+/// Read the sampling fields of a JSON request object (unrelated keys are ignored here; the caller
+/// owns the allow-list of the rest of its request). Types are strict: `top_k` must be an integer,
+/// `seed` an unsigned integer. Ranges are checked by [`RequestSampling::validate`].
+pub fn sampling_from_object(object: &Map<String, Value>) -> Result<RequestSampling, SamplingError> {
+    let sampling = read_fields(object)?;
     sampling.validate()?;
     Ok(sampling)
 }

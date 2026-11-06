@@ -53,30 +53,7 @@ pub(super) fn render_via_template(
     effort: Effort,
     tools: &[Plain],
 ) -> Result<(String, Vec<String>), String> {
-    let chat: Vec<Json> = messages
-        .iter()
-        .map(|message| {
-            let content = match message.parts {
-                None => Json::str(message.content),
-                Some(parts) => Json::Array(
-                    parts
-                        .iter()
-                        .map(|part| match part {
-                            Part::Text(text) => Json::object([("type", Json::str("text")), ("text", Json::str(text))]),
-                            Part::Image(source) => {
-                                Json::object([("type", Json::str("image")), ("source", Json::str(source))])
-                            }
-                        })
-                        .collect(),
-                ),
-            };
-            let mut fields = vec![("role".to_owned(), Json::str(message.role.name())), ("content".to_owned(), content)];
-            if let Some(reasoning) = message.reasoning {
-                fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
-            }
-            Json::Object(fields)
-        })
-        .collect();
+    let chat: Vec<Json> = messages.iter().map(template_message).collect();
     let images = messages
         .iter()
         .flat_map(|message| message.parts.unwrap_or(&[]))
@@ -94,4 +71,24 @@ pub(super) fn render_via_template(
             kwargs: effort.kwargs(),
         })
         .map(|prompt| (prompt, images))
+}
+
+/// One message as the template reads it: text, or a list of text and image parts.
+fn template_message(message: &Message<'_>) -> Json {
+    let content = match message.parts {
+        None => Json::str(message.content),
+        Some(parts) => Json::Array(parts.iter().map(template_part).collect()),
+    };
+    let mut fields = vec![("role".to_owned(), Json::str(message.role.name())), ("content".to_owned(), content)];
+    if let Some(reasoning) = message.reasoning {
+        fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
+    }
+    Json::Object(fields)
+}
+
+fn template_part(part: &Part) -> Json {
+    match part {
+        Part::Text(text) => Json::object([("type", Json::str("text")), ("text", Json::str(text))]),
+        Part::Image(source) => Json::object([("type", Json::str("image")), ("source", Json::str(source))]),
+    }
 }

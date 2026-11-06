@@ -3,7 +3,10 @@
 //! `tests/fixtures/tools_oracle.json` is written by `scripts/offline/gen_goldens.py tools_oracle`, which runs the
 //! unmodified `engine/strata/tools/{embd_bf16_pack,ple_fp8_pack,draft_vocab,make_profile,mtp_rt}.py` on tiny
 //! synthetic inputs. `scripts/offline/diff_tools.py` is the live differential over more cases.
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use leleka_offline_tools::{draft_vocab, make_profile, mtp_rt, packs};
 use serde_json::Value;
@@ -77,6 +80,48 @@ fn embd_refuses_a_non_bf16_table() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// Writes the case's base ids to `base.bin` when the case has any.
+fn write_draft_base(root: &Path, case: &Value) -> Option<PathBuf> {
+    case["base"].as_array().map(|ids| {
+        let path = root.join("base.bin");
+        let bytes: Vec<u8> = ids
+            .iter()
+            .flat_map(|i| (i.as_i64().unwrap() as i32).to_le_bytes())
+            .collect();
+        fs::write(&path, bytes).unwrap();
+        path
+    })
+}
+
+fn check_draft_case(root: &Path, gguf: &Path, case: &Value) {
+    let base = write_draft_base(root, case);
+    let out = root.join("out.bin");
+    let printed = draft_vocab::run(&draft_vocab::Options {
+        gguf,
+        base: base.as_deref(),
+        add: case["add"].as_str().unwrap(),
+        out: Some(&out),
+        stats: true,
+    })
+    .unwrap();
+    assert_eq!(
+        fs::read(&out).unwrap(),
+        unhex(case["output"].as_str().unwrap()),
+        "{case}"
+    );
+    let lines: Vec<&str> = printed
+        .lines()
+        .filter(|l| !l.starts_with("wrote "))
+        .collect();
+    let wanted: Vec<&str> = case["printed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+        .collect();
+    assert_eq!(lines, wanted, "{case}");
+}
+
 #[test]
 fn draft_vocab_subsets_match_the_oracle() {
     let golden = golden();
@@ -88,42 +133,30 @@ fn draft_vocab_subsets_match_the_oracle() {
     )
     .unwrap();
     for case in golden["draft_vocab"]["cases"].as_array().unwrap() {
-        let base = case["base"].as_array().map(|ids| {
-            let path = root.join("base.bin");
-            let bytes: Vec<u8> = ids
-                .iter()
-                .flat_map(|i| (i.as_i64().unwrap() as i32).to_le_bytes())
-                .collect();
-            fs::write(&path, bytes).unwrap();
-            path
-        });
-        let out = root.join("out.bin");
-        let printed = draft_vocab::run(&draft_vocab::Options {
-            gguf: &gguf,
-            base: base.as_deref(),
-            add: case["add"].as_str().unwrap(),
-            out: Some(&out),
-            stats: true,
-        })
-        .unwrap();
-        assert_eq!(
-            fs::read(&out).unwrap(),
-            unhex(case["output"].as_str().unwrap()),
-            "{case}"
-        );
-        let lines: Vec<&str> = printed
-            .lines()
-            .filter(|l| !l.starts_with("wrote "))
-            .collect();
-        let wanted: Vec<&str> = case["printed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|l| l.as_str().unwrap())
-            .collect();
-        assert_eq!(lines, wanted, "{case}");
+        check_draft_case(&root, &gguf, case);
     }
     let _ = fs::remove_dir_all(root);
+}
+
+fn check_profile_run(root: &Path, run: &Value, n_expert: usize) {
+    let out = root.join("p.bin");
+    let base = root.join("base.prof");
+    let trace = root.join("trace.bin");
+    let summary = make_profile::run(&make_profile::Options {
+        traces: &[trace.as_path()],
+        base: run["base"].as_bool().unwrap().then_some(base.as_path()),
+        out: &out,
+        n_expert,
+    })
+    .unwrap();
+    assert_eq!(
+        fs::read(&out).unwrap(),
+        unhex(run["output"].as_str().unwrap())
+    );
+    assert_eq!(
+        summary.split_once(": ").unwrap().1.trim(),
+        run["summary"].as_str().unwrap()
+    );
 }
 
 #[test]
@@ -143,24 +176,7 @@ fn expert_profiles_match_the_oracle() {
     )
     .unwrap();
     for run in spec["runs"].as_array().unwrap() {
-        let out = root.join("p.bin");
-        let base = root.join("base.prof");
-        let trace = root.join("trace.bin");
-        let summary = make_profile::run(&make_profile::Options {
-            traces: &[trace.as_path()],
-            base: run["base"].as_bool().unwrap().then_some(base.as_path()),
-            out: &out,
-            n_expert,
-        })
-        .unwrap();
-        assert_eq!(
-            fs::read(&out).unwrap(),
-            unhex(run["output"].as_str().unwrap())
-        );
-        assert_eq!(
-            summary.split_once(": ").unwrap().1.trim(),
-            run["summary"].as_str().unwrap()
-        );
+        check_profile_run(&root, run, n_expert);
     }
     let _ = fs::remove_dir_all(root);
 }
@@ -202,65 +218,56 @@ fn gguf_string(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
-fn mtp_fixture(seed: u64, n_expert: usize) -> Vec<u8> {
+/// How a fixture tensor's bytes are drawn from the generator.
+enum Fill {
+    Bytes(usize),
+    Bf16(usize),
+    F32(usize),
+}
+
+type FixtureTensor = (&'static str, Vec<u64>, u32, Fill);
+
+impl Fill {
+    fn draw(&self, rng: &mut SplitMix) -> Vec<u8> {
+        match *self {
+            Fill::Bytes(n) => rng.bytes(n),
+            Fill::Bf16(n) => rng.bf16(n).iter().flat_map(|v| v.to_le_bytes()).collect(),
+            Fill::F32(n) => rng
+                .bf16(n)
+                .iter()
+                .flat_map(|v| (u32::from(*v) << 16).to_le_bytes())
+                .collect(),
+        }
+    }
+}
+
+/// The experts and the first dense tensors, in the order the oracle draws them.
+fn mtp_leading_layout(n_expert: usize) -> Vec<FixtureTensor> {
     let (h, ff) = (mtp_rt::H, mtp_rt::FF);
-    let mut rng = SplitMix(seed);
-    let bf = |rng: &mut SplitMix, n: usize| -> Vec<u8> {
-        rng.bf16(n).iter().flat_map(|v| v.to_le_bytes()).collect()
-    };
-    let f32s = |rng: &mut SplitMix, n: usize| -> Vec<u8> {
-        rng.bf16(n)
-            .iter()
-            .flat_map(|v| (u32::from(*v) << 16).to_le_bytes())
-            .collect()
-    };
-    let gate_up = rng.bytes(n_expert * 2 * ff * (h / 64) * 18);
-    let embedding = bf(&mut rng, 64 * 8);
-    let hidden_norm = f32s(&mut rng, 24);
-    let down = rng.bytes(n_expert * h * (ff / 64) * 18);
-    let q_proj = bf(&mut rng, 32 * 6);
-    let gate = bf(&mut rng, 16 * 4);
-    let q_norm = f32s(&mut rng, 16);
-    let shared = bf(&mut rng, 96 * 5);
-    let mixer = bf(&mut rng, 40 * 3);
     let e = n_expert as u64;
-    #[allow(clippy::type_complexity)]
-    let tensors: Vec<(&str, Vec<u64>, u32, Vec<u8>)> = vec![
-        (
-            "mtp.layers.0.mlp.experts.gate_up_proj",
-            vec![h as u64, 2 * ff as u64, e],
-            42,
-            gate_up,
-        ),
-        ("mtp.fc_embedding.weight", vec![64, 8], 30, embedding),
-        ("mtp.pre_fc_norm_hidden.weight", vec![24], 0, hidden_norm),
-        (
-            "mtp.layers.0.mlp.experts.down_proj",
-            vec![ff as u64, h as u64, e],
-            42,
-            down,
-        ),
-        (
-            "mtp.layers.0.self_attn.q_proj.weight",
-            vec![32, 6],
-            30,
-            q_proj,
-        ),
-        ("mtp.layers.0.mlp.gate.weight", vec![16, 4], 30, gate),
-        ("mtp.layers.0.self_attn.q_norm.weight", vec![16], 0, q_norm),
-        (
-            "mtp.layers.0.mlp.shared_expert.down_proj.weight",
-            vec![96, 5],
-            30,
-            shared,
-        ),
-        (
-            "mtp.hyper_connection_mixer.input_mix_weight_up.weight",
-            vec![40, 3],
-            30,
-            mixer,
-        ),
-    ];
+    let gate_up = Fill::Bytes(n_expert * 2 * ff * (h / 64) * 18);
+    let down = Fill::Bytes(n_expert * h * (ff / 64) * 18);
+    vec![
+        ("mtp.layers.0.mlp.experts.gate_up_proj", vec![h as u64, 2 * ff as u64, e], 42, gate_up),
+        ("mtp.fc_embedding.weight", vec![64, 8], 30, Fill::Bf16(64 * 8)),
+        ("mtp.pre_fc_norm_hidden.weight", vec![24], 0, Fill::F32(24)),
+        ("mtp.layers.0.mlp.experts.down_proj", vec![ff as u64, h as u64, e], 42, down),
+    ]
+}
+
+/// The remaining dense tensors, in the order the oracle draws them.
+fn mtp_trailing_layout() -> Vec<FixtureTensor> {
+    vec![
+        ("mtp.layers.0.self_attn.q_proj.weight", vec![32, 6], 30, Fill::Bf16(32 * 6)),
+        ("mtp.layers.0.mlp.gate.weight", vec![16, 4], 30, Fill::Bf16(16 * 4)),
+        ("mtp.layers.0.self_attn.q_norm.weight", vec![16], 0, Fill::F32(16)),
+        ("mtp.layers.0.mlp.shared_expert.down_proj.weight", vec![96, 5], 30, Fill::Bf16(96 * 5)),
+        ("mtp.hyper_connection_mixer.input_mix_weight_up.weight", vec![40, 3], 30, Fill::Bf16(40 * 3)),
+    ]
+}
+
+/// The GGUF header: one string KV and the tensor infos, padded to 32 bytes.
+fn mtp_header(tensors: &[(&str, Vec<u64>, u32, Vec<u8>)]) -> Vec<u8> {
     let mut head = b"GGUF".to_vec();
     head.extend_from_slice(&3u32.to_le_bytes());
     head.extend_from_slice(&(tensors.len() as u64).to_le_bytes());
@@ -269,7 +276,7 @@ fn mtp_fixture(seed: u64, n_expert: usize) -> Vec<u8> {
     head.extend_from_slice(&8u32.to_le_bytes());
     gguf_string(&mut head, "qwen4exp-mtp");
     let mut offset = 0u64;
-    for (name, dims, kind, data) in &tensors {
+    for (name, dims, kind, data) in tensors {
         gguf_string(&mut head, name);
         head.extend_from_slice(&(dims.len() as u32).to_le_bytes());
         for d in dims {
@@ -280,6 +287,18 @@ fn mtp_fixture(seed: u64, n_expert: usize) -> Vec<u8> {
         offset += (data.len() as u64).next_multiple_of(32);
     }
     head.resize(head.len().next_multiple_of(32), 0);
+    head
+}
+
+fn mtp_fixture(seed: u64, n_expert: usize) -> Vec<u8> {
+    let mut rng = SplitMix(seed);
+    let mut layout = mtp_leading_layout(n_expert);
+    layout.extend(mtp_trailing_layout());
+    let tensors: Vec<(&str, Vec<u64>, u32, Vec<u8>)> = layout
+        .into_iter()
+        .map(|(name, dims, kind, fill)| (name, dims, kind, fill.draw(&mut rng)))
+        .collect();
+    let mut head = mtp_header(&tensors);
     for (_, _, _, data) in &tensors {
         head.extend_from_slice(data);
         head.resize(head.len().next_multiple_of(32), 0);

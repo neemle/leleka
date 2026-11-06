@@ -3,8 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[test]
-fn hostile_counts_and_lengths_are_bounded_before_allocation() {
+fn assert_huge_tensor_count_is_limited() {
     // 2^40 tensors
     let mut bytes = Builder::new().build();
     bytes[8..16].copy_from_slice(&(1u64 << 40).to_le_bytes());
@@ -14,6 +13,9 @@ fn hostile_counts_and_lengths_are_bounded_before_allocation() {
     b.kvs.extend((1u64 << 50).to_le_bytes());
     b.kv_count = 1;
     assert!(matches!(read(&b.build()).unwrap_err(), GgufError::LimitExceeded(_)));
+}
+
+fn assert_array_longer_than_the_file_is_truncated() {
     // an array claiming more elements than the file has bytes
     let mut b = Builder::new();
     put_str(&mut b.kvs, "k");
@@ -22,6 +24,12 @@ fn hostile_counts_and_lengths_are_bounded_before_allocation() {
     b.kvs.extend((1_000_000u64).to_le_bytes());
     b.kv_count = 1;
     assert_eq!(read(&b.build()).unwrap_err(), GgufError::Truncated("array"));
+}
+
+#[test]
+fn hostile_counts_and_lengths_are_bounded_before_allocation() {
+    assert_huge_tensor_count_is_limited();
+    assert_array_longer_than_the_file_is_truncated();
     // nesting beyond the limit
     let mut b = Builder::new();
     put_str(&mut b.kvs, "k");

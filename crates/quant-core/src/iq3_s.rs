@@ -96,8 +96,7 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    #[test]
-    fn decodes_constant_and_pinned_mixed_block() {
+    fn assert_grid_digest() {
         let mut table_bytes = Vec::with_capacity(512 * 4);
         for value in IQ3S_GRID {
             table_bytes.extend_from_slice(&value.to_le_bytes());
@@ -106,6 +105,9 @@ mod tests {
             hex::encode(Sha256::digest(table_bytes)),
             "bd1af4945a1717c65610b0284e4628b9a1ba3b306fae3a06f6e5f597356e349f"
         );
+    }
+
+    fn assert_constant_and_bulk_blocks() {
         let mut block = [0u8; BLOCK_BYTES];
         block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
         assert_eq!(decode_block(&block).unwrap(), [1.0; BLOCK_ELEMENTS]);
@@ -120,6 +122,9 @@ mod tests {
         decode_into(&blocks, &mut decoded).unwrap();
         assert_eq!(decoded[0], -1.0);
         assert_eq!(decoded[BLOCK_ELEMENTS], 1.0);
+    }
+
+    fn assert_mixed_block() {
         let mut mixed = [0u8; BLOCK_BYTES];
         for (index, byte) in mixed.iter_mut().enumerate() {
             *byte = (index as u8).wrapping_mul(73).wrapping_add(19);
@@ -138,5 +143,12 @@ mod tests {
         mixed[..2].copy_from_slice(&0x7c00u16.to_le_bytes());
         assert!(decode_block(&mixed).is_err());
         assert!(decode_into(&mixed[..109], &mut [0.0; BLOCK_ELEMENTS]).is_err());
+    }
+
+    #[test]
+    fn decodes_constant_and_pinned_mixed_block() {
+        assert_grid_digest();
+        assert_constant_and_bulk_blocks();
+        assert_mixed_block();
     }
 }

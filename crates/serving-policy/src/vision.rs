@@ -43,30 +43,15 @@ pub fn parse_embeddings(bytes: &[u8], n_embd: i64) -> Result<Embeddings, String>
         let Some(header) = bytes.get(at..at + 20) else {
             return Err(bad());
         };
-        let word =
-            |i: usize| i32::from_le_bytes(header[4 * i..4 * i + 4].try_into().expect("4 bytes"));
-        let (magic, n, nx, ny, width) = (word(0), word(1), word(2), word(3), word(4));
-        if magic != SVE1_MAGIC
-            || n < 1
-            || nx < 1
-            || ny < 1
-            || i64::from(nx) * i64::from(ny) != i64::from(n)
-            || i64::from(width) != n_embd
-        {
-            return Err(bad());
-        }
+        let (n, nx, ny, width) = sve1_header(header, n_embd).ok_or_else(bad)?;
         at += 20;
         let count = usize::try_from(i64::from(n) * i64::from(width)).map_err(|_| bad())?;
         let Some(data) = bytes.get(at..at + count * 4) else {
             return Err("short embeddings file".to_owned());
         };
         let offset = out.rows.len();
-        out.rows.extend(
-            data.as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| f32::from_le_bytes(*c)),
-        );
+        out.rows
+            .extend(data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)));
         at += count * 4;
         out.images.push(Image {
             n: i64::from(n),
@@ -76,6 +61,19 @@ pub fn parse_embeddings(bytes: &[u8], n_embd: i64) -> Result<Embeddings, String>
         });
     }
     Ok(out)
+}
+
+/// `(n, nx, ny, width)` of a valid strata-vision record header.
+fn sve1_header(header: &[u8], n_embd: i64) -> Option<(i32, i32, i32, i32)> {
+    let word = |i: usize| i32::from_le_bytes(header[4 * i..4 * i + 4].try_into().expect("4 bytes"));
+    let (magic, n, nx, ny, width) = (word(0), word(1), word(2), word(3), word(4));
+    let valid = magic == SVE1_MAGIC
+        && n >= 1
+        && nx >= 1
+        && ny >= 1
+        && i64::from(nx) * i64::from(ny) == i64::from(n)
+        && i64::from(width) == n_embd;
+    valid.then_some((n, nx, ny, width))
 }
 
 /// FNV-1a (`fnv1a` in generate.cpp), continuing from `h`.
@@ -127,73 +125,117 @@ pub fn build_positions(
     image_pad: i64,
 ) -> Result<Positions, String> {
     let n = ids.len() as i64;
-    let mut table = identity_table(cells);
-    let mut row_offset: Vec<Option<usize>> = vec![None; ids.len()];
-    let mut keys = Vec::new();
-    let put = |table: &mut Vec<[i32; 3]>, c: i64, t: i64, h: i64, w: i64| -> Result<(), String> {
-        let slot = usize::try_from(c)
-            .ok()
-            .and_then(|c| table.get_mut(c))
-            .ok_or_else(|| "the prompt is longer than the position table".to_owned())?;
-        *slot = [t as i32, h as i32, w as i32];
-        Ok(())
+    let mut walk = Walk {
+        ids,
+        embeddings,
+        n_embd,
+        image_pad,
+        table: identity_table(cells),
+        row_offset: vec![None; ids.len()],
+        keys: Vec::new(),
+        p: 0,
+        i: 0,
+        k: 0,
     };
-    let (mut p, mut i, mut k) = (0i64, 0i64, 0usize);
-    while i < n {
-        if ids[i as usize] != image_pad {
-            put(&mut table, i, p, p, p)?;
-            p += 1;
-            i += 1;
-            continue;
+    while walk.i < n {
+        walk.step()?;
+    }
+    walk.finish(cells)
+}
+
+/// The walk over the prompt: the cell `i`, the next text position `p` and the number of images seen `k`.
+struct Walk<'a> {
+    ids: &'a [i64],
+    embeddings: &'a Embeddings,
+    n_embd: i64,
+    image_pad: i64,
+    table: Vec<[i32; 3]>,
+    row_offset: Vec<Option<usize>>,
+    keys: Vec<ImageKey>,
+    p: i64,
+    i: i64,
+    k: usize,
+}
+
+impl Walk<'_> {
+    /// The end checks, then the positions of the cells past the prompt.
+    fn finish(mut self, cells: usize) -> Result<Positions, String> {
+        let (ids, n, p) = (self.ids, self.ids.len() as i64, self.p);
+        if self.k != self.embeddings.images.len() {
+            return Err("the embeddings file has more images than the prompt".into());
         }
-        let Some(image) = embeddings.images.get(k) else {
+        if n > 0 && ids[(n - 1) as usize] == self.image_pad {
+            return Err("the prompt cannot end in an image".into());
+        }
+        for c in n..cells as i64 {
+            put_position(&mut self.table, c, p + (c - n), p + (c - n), p + (c - n))?;
+        }
+        Ok(Positions {
+            table: self.table,
+            row_offset: self.row_offset,
+            images: self.keys,
+        })
+    }
+
+    /// Places the text token or the whole image at the current cell.
+    fn step(&mut self) -> Result<(), String> {
+        let (i, p) = (self.i, self.p);
+        if self.ids[i as usize] != self.image_pad {
+            put_position(&mut self.table, i, p, p, p)?;
+            self.p += 1;
+            self.i += 1;
+            return Ok(());
+        }
+        let Some(image) = self.embeddings.images.get(self.k) else {
             return Err("the prompt has more images than the embeddings file".into());
         };
-        k += 1;
-        let float_bytes = |from: usize, count: usize| -> Vec<u8> {
-            embeddings.rows[from..from + count]
-                .iter()
-                .flat_map(|f| f.to_le_bytes())
-                .collect()
-        };
-        let grid: Vec<u8> = [image.n, image.nx, image.ny]
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
-            .collect();
-        let mut hash = fnv1a(&grid, FNV_OFFSET);
-        let count = usize::try_from(image.n * n_embd).map_err(|_| "bad image size".to_owned())?;
-        hash = fnv1a(&float_bytes(image.offset, count), hash);
-        keys.push(ImageKey { start: i, hash });
-        for j in 0..image.n {
-            if i + j >= n || ids[(i + j) as usize] != image_pad {
-                return Err(format!(
-                    "image {k} has {} rows but fewer <|image_pad|> tokens",
-                    image.n
-                ));
-            }
-        }
+        self.k += 1;
+        self.keys.push(image_key(self.embeddings, image, i, self.n_embd)?);
+        check_pad_rows(self.ids, image, i, self.k, self.image_pad)?;
         for j in 0..image.n {
             let (y, x) = (j / image.nx, j % image.nx);
-            put(&mut table, i + j, p, p + y, p + x)?;
-            row_offset[(i + j) as usize] = Some(image.offset + (j * n_embd) as usize);
+            put_position(&mut self.table, i + j, p, p + y, p + x)?;
+            self.row_offset[(i + j) as usize] = Some(image.offset + (j * self.n_embd) as usize);
         }
-        i += image.n;
-        p += image.nx.max(image.ny);
+        self.i += image.n;
+        self.p += image.nx.max(image.ny);
+        Ok(())
     }
-    if k != embeddings.images.len() {
-        return Err("the embeddings file has more images than the prompt".into());
+}
+
+fn put_position(table: &mut [[i32; 3]], c: i64, t: i64, h: i64, w: i64) -> Result<(), String> {
+    let slot = usize::try_from(c)
+        .ok()
+        .and_then(|c| table.get_mut(c))
+        .ok_or_else(|| "the prompt is longer than the position table".to_owned())?;
+    *slot = [t as i32, h as i32, w as i32];
+    Ok(())
+}
+
+/// The key of the picture starting at prompt cell `start`: a hash of its grid and its embedding floats.
+fn image_key(embeddings: &Embeddings, image: &Image, start: i64, n_embd: i64) -> Result<ImageKey, String> {
+    let grid: Vec<u8> = [image.n, image.nx, image.ny]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let mut hash = fnv1a(&grid, FNV_OFFSET);
+    let count = usize::try_from(image.n * n_embd).map_err(|_| "bad image size".to_owned())?;
+    let floats: Vec<u8> = embeddings.rows[image.offset..image.offset + count]
+        .iter()
+        .flat_map(|f| f.to_le_bytes())
+        .collect();
+    hash = fnv1a(&floats, hash);
+    Ok(ImageKey { start, hash })
+}
+
+/// The `image.n` cells from `i` on must all be `<|image_pad|>`; `k` numbers the image in messages.
+fn check_pad_rows(ids: &[i64], image: &Image, i: i64, k: usize, image_pad: i64) -> Result<(), String> {
+    for j in 0..image.n {
+        if i + j >= ids.len() as i64 || ids[(i + j) as usize] != image_pad {
+            return Err(format!("image {k} has {} rows but fewer <|image_pad|> tokens", image.n));
+        }
     }
-    if n > 0 && ids[(n - 1) as usize] == image_pad {
-        return Err("the prompt cannot end in an image".into());
-    }
-    for c in n..cells as i64 {
-        put(&mut table, c, p + (c - n), p + (c - n), p + (c - n))?;
-    }
-    Ok(Positions {
-        table,
-        row_offset,
-        images: keys,
-    })
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------------ sources
@@ -217,17 +259,11 @@ pub fn image_source(part: &Value) -> String {
         let source = part.get("source").filter(|v| v.is_object());
         let get = |key: &str| source.and_then(|s| s.get(key));
         if get("type").and_then(Value::as_str) == Some("base64") {
-            let media = get("media_type")
-                .and_then(Value::as_str)
-                .unwrap_or("image/png");
+            let media = get("media_type").and_then(Value::as_str).unwrap_or("image/png");
             return format!("data:{media};base64,{}", text(get("data")));
         }
         let url = text(get("url"));
-        return if url.is_empty() {
-            text(get("path"))
-        } else {
-            url
-        };
+        return if url.is_empty() { text(get("path")) } else { url };
     }
     match part.get("image_url") {
         Some(Value::Object(object)) => text(object.get("url")),
@@ -239,60 +275,82 @@ pub fn image_source(part: &Value) -> String {
 /// (and `\r`, `\n`, space) are skipped; a complete pad sequence ends the data; what is left over
 /// is an error with CPython's wording.
 pub fn b64decode(text: &str) -> Result<Vec<u8>, String> {
-    let value = |c: u8| -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
+    let mut decoder = B64Decoder {
+        out: Vec::with_capacity(text.len() / 4 * 3),
+        quad: 0,
+        left: 0,
     };
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let (mut quad, mut left, mut pads) = (0u8, 0u8, 0u8);
+    let mut pads = 0u8;
     for byte in text.bytes() {
         if byte > 0x7f || matches!(byte, b'\r' | b'\n' | b' ') {
             continue;
         }
         if byte == b'=' {
             pads += 1;
-            if quad >= 2 && quad + pads >= 4 {
-                return Ok(out); // a complete pad sequence: no more input is read
+            if decoder.quad >= 2 && decoder.quad + pads >= 4 {
+                return Ok(decoder.out); // a complete pad sequence: no more input is read
             }
             continue;
         }
-        let Some(v) = value(byte) else { continue };
+        let Some(v) = b64_value(byte) else { continue };
         pads = 0;
-        match quad {
+        decoder.push(v);
+    }
+    decoder.finish()
+}
+
+fn b64_value(c: u8) -> Option<u8> {
+    match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+/// The decoded bytes, the position in the current group of four characters and the carried bits.
+struct B64Decoder {
+    out: Vec<u8>,
+    quad: u8,
+    left: u8,
+}
+
+impl B64Decoder {
+    fn push(&mut self, v: u8) {
+        match self.quad {
             0 => {
-                quad = 1;
-                left = v;
+                self.quad = 1;
+                self.left = v;
             }
             1 => {
-                quad = 2;
-                out.push((left << 2) | (v >> 4));
-                left = v & 0x0f;
+                self.quad = 2;
+                self.out.push((self.left << 2) | (v >> 4));
+                self.left = v & 0x0f;
             }
             2 => {
-                quad = 3;
-                out.push((left << 4) | (v >> 2));
-                left = v & 0x03;
+                self.quad = 3;
+                self.out.push((self.left << 4) | (v >> 2));
+                self.left = v & 0x03;
             }
             _ => {
-                quad = 0;
-                out.push((left << 6) | v);
-                left = 0;
+                self.quad = 0;
+                self.out.push((self.left << 6) | v);
+                self.left = 0;
             }
         }
     }
-    match quad {
-        0 => Ok(out),
-        1 => Err(format!(
-            "Invalid base64-encoded string: number of data characters ({}) cannot be 1 more than a multiple of 4",
-            out.len() / 3 * 4 + 1
-        )),
-        _ => Err("Incorrect padding".into()),
+
+    fn finish(self) -> Result<Vec<u8>, String> {
+        match self.quad {
+            0 => Ok(self.out),
+            1 => Err(format!(
+                "Invalid base64-encoded string: number of data characters ({}) cannot be 1 more than a multiple of 4",
+                self.out.len() / 3 * 4 + 1
+            )),
+            _ => Err("Incorrect padding".into()),
+        }
     }
 }
 

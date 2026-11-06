@@ -1,5 +1,5 @@
-//! The Anthropic Messages reply as the native Responses object says it: message, content blocks, stop reason, usage, and
-//! the error envelope.
+//! The Anthropic Messages reply as the native Responses object says it: message, content blocks, stop reason,
+//! usage, and the error envelope.
 
 use serde_json::{Value, json};
 
@@ -23,7 +23,12 @@ pub fn usage(r: &Value) -> Value {
     let cached = u["input_tokens_details"]["cached_tokens"]
         .as_u64()
         .unwrap_or(0);
-    json!({"input_tokens":u["input_tokens"].as_u64().unwrap_or(0).saturating_sub(cached),"output_tokens":u["output_tokens"].as_u64().unwrap_or(0),"cache_read_input_tokens":cached,"cache_creation_input_tokens":0})
+    json!({
+        "input_tokens": u["input_tokens"].as_u64().unwrap_or(0).saturating_sub(cached),
+        "output_tokens": u["output_tokens"].as_u64().unwrap_or(0),
+        "cache_read_input_tokens": cached,
+        "cache_creation_input_tokens": 0
+    })
 }
 pub fn stop(r: &Value) -> &'static str {
     if r["status"] == "incomplete" {
@@ -53,21 +58,35 @@ pub fn message(r: &Value, initial: bool) -> Result<Value, &'static str> {
     let mut content = Vec::new();
     if !initial && let Some(items) = r["output"].as_array() {
         for item in items {
-            if item["type"] == "function_call" {
-                content.push(tool(item)?);
-            }
-            if item["type"] == "message"
-                && let Some(parts) = item["content"].as_array()
-            {
-                for p in parts {
-                    if p["type"] == "output_text" {
-                        content.push(json!({"type":"text","text":p["text"]}));
-                    }
-                }
+            push_item_blocks(&mut content, item)?;
+        }
+    }
+    let stop_reason = if initial { Value::Null } else { json!(stop(r)) };
+    Ok(json!({
+        "id": format!("msg_{}", r["id"].as_str().unwrap_or("unknown")),
+        "type": "message",
+        "role": "assistant",
+        "model": r["model"],
+        "content": content,
+        "stop_reason": stop_reason,
+        "stop_sequence": null,
+        "usage": usage(r),
+    }))
+}
+
+/// The content blocks one output item adds: a tool use, or the text parts of a message.
+fn push_item_blocks(content: &mut Vec<Value>, item: &Value) -> Result<(), &'static str> {
+    if item["type"] == "function_call" {
+        content.push(tool(item)?);
+    }
+    if item["type"] == "message"
+        && let Some(parts) = item["content"].as_array()
+    {
+        for p in parts {
+            if p["type"] == "output_text" {
+                content.push(json!({"type":"text","text":p["text"]}));
             }
         }
     }
-    Ok(
-        json!({"id":format!("msg_{}",r["id"].as_str().unwrap_or("unknown")),"type":"message","role":"assistant","model":r["model"],"content":content,"stop_reason":if initial{Value::Null}else{json!(stop(r))},"stop_sequence":null,"usage":usage(r)}),
-    )
+    Ok(())
 }

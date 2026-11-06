@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RenderOptions, fn err, fn truthy, fn to_json, fn write_json_string, fn write_json ....
+//! Moved out of the parent module by STRA-338: impl RenderOptions, fn err, fn truthy, fn to_json,
+//! fn write_json_string, fn write_json ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -46,19 +47,23 @@ pub(crate) fn to_json(v: &Value) -> String {
 pub(super) fn write_json_string(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
+        write_json_char(c, out);
     }
     out.push('"');
+}
+
+fn write_json_char(c: char, out: &mut String) {
+    match c {
+        '"' => out.push_str("\\\""),
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        '\u{8}' => out.push_str("\\b"),
+        '\u{c}' => out.push_str("\\f"),
+        c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+        c => out.push(c),
+    }
 }
 
 pub(super) fn write_json(v: &Value, out: &mut String) {
@@ -67,29 +72,33 @@ pub(super) fn write_json(v: &Value, out: &mut String) {
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Number(n) => out.push_str(&n.to_string()),
         Value::String(s) => write_json_string(s, out),
-        Value::Array(a) => {
-            out.push('[');
-            for (i, item) in a.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                write_json(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(o) => {
-            out.push('{');
-            for (i, (k, item)) in o.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                write_json_string(k, out);
-                out.push_str(": ");
-                write_json(item, out);
-            }
-            out.push('}');
-        }
+        Value::Array(a) => write_json_array(a, out),
+        Value::Object(o) => write_json_object(o, out),
     }
+}
+
+fn write_json_array(a: &[Value], out: &mut String) {
+    out.push('[');
+    for (i, item) in a.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        write_json(item, out);
+    }
+    out.push(']');
+}
+
+fn write_json_object(o: &Map<String, Value>, out: &mut String) {
+    out.push('{');
+    for (i, (k, item)) in o.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        write_json_string(k, out);
+        out.push_str(": ");
+        write_json(item, out);
+    }
+    out.push('}');
 }
 
 /// A JSON value as Jinja's string concatenation would take it (only strings concatenate).
@@ -106,124 +115,137 @@ pub(super) fn as_concat_str(v: &Value, what: &str) -> Result<String, HarmonyErro
 pub(super) fn render_type(spec: &Value) -> Result<String, HarmonyError> {
     let get = |k: &str| spec.get(k);
     let ty = get("type");
-    let mut out = String::new();
     if ty.and_then(Value::as_str) == Some("array") {
-        let items = get("items");
-        if truthy(items) {
-            let items = items.expect("truthy");
-            match items.get("type").and_then(Value::as_str) {
-                Some("string") => out.push_str("string[]"),
-                Some("number") | Some("integer") => out.push_str("number[]"),
-                Some("boolean") => out.push_str("boolean[]"),
-                _ => {
-                    let inner = render_type(items)?;
-                    if inner == "object | object" || inner.chars().count() > 50 {
-                        out.push_str("any[]");
-                    } else {
-                        out.push_str(&inner);
-                        out.push_str("[]");
-                    }
-                }
-            }
-        } else {
-            out.push_str("any[]");
-        }
-        if truthy(get("nullable")) {
-            out.push_str(" | null");
-        }
-        return Ok(out);
+        return render_array_type(spec);
     }
     if let Some(Value::Array(types)) = ty
         && !types.is_empty()
     {
-        // a list of types such as ["string", "null"]
-        let names: Vec<String> = types
-            .iter()
-            .map(|t| as_concat_str(t, "a type name"))
-            .collect::<Result<_, _>>()?;
-        return Ok(if names.len() > 1 {
-            names.join(" | ")
-        } else {
-            names[0].clone()
-        });
+        return render_type_list(types);
     }
     if truthy(get("oneOf")) {
-        // The template tests for object variants with a `set` inside a loop, which does not leak out of
-        // the loop in Jinja, so its "any" shortcut never applies: every alternative is rendered.
-        let variants = get("oneOf")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for (i, variant) in variants.iter().enumerate() {
-            out.push_str(&render_type(variant)?);
-            if truthy(variant.get("description")) {
-                out.push_str("// ");
-                out.push_str(&as_concat_str(&variant["description"], "a description")?);
-            }
-            if let Some(default) = variant.get("default") {
-                out.push_str(ONE_OF_DEFAULT_INDENT);
-                out.push_str("// default: ");
-                out.push_str(&to_json(default));
-            }
-            if i + 1 < variants.len() {
-                out.push_str(" | \n");
-            }
-        }
-        return Ok(out);
+        return render_one_of(spec);
     }
     match ty.and_then(Value::as_str) {
-        Some("string") => {
-            let en = get("enum");
-            if truthy(en) {
-                let names: Vec<String> = en
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .map(|v| as_concat_str(v, "an enum value"))
-                            .collect()
-                    })
-                    .unwrap_or_else(|| Ok(Vec::new()))?;
-                out.push('"');
-                out.push_str(&names.join("\" | \""));
-                out.push('"');
-            } else {
-                out.push_str("string");
-                if truthy(get("nullable")) {
-                    out.push_str(" | null");
-                }
-            }
-        }
-        Some("number") | Some("integer") => out.push_str("number"),
-        Some("boolean") => out.push_str("boolean"),
-        Some("object") => {
-            let props = get("properties");
-            if truthy(props) {
-                let props: &Map<String, Value> = props
-                    .and_then(Value::as_object)
-                    .ok_or_else(|| err("properties must be an object"))?;
-                let required = required_names(spec)?;
-                out.push_str("{\n");
-                let last = props.len() - 1;
-                for (i, (name, prop)) in props.iter().enumerate() {
-                    out.push_str(name);
-                    if !required.contains(name) {
-                        out.push('?');
-                    }
-                    out.push_str(": ");
-                    out.push('\n');
-                    out.push_str(NESTED_INDENT);
-                    out.push_str(&render_type(prop)?);
-                    if i != last {
-                        out.push_str(", ");
-                    }
-                }
-                out.push('}');
-            } else {
-                out.push_str("object");
-            }
-        }
-        _ => out.push_str("any"),
+        Some("string") => render_string_type(spec),
+        Some("number") | Some("integer") => Ok("number".to_owned()),
+        Some("boolean") => Ok("boolean".to_owned()),
+        Some("object") => render_object_type(spec),
+        _ => Ok("any".to_owned()),
     }
+}
+
+fn render_array_type(spec: &Value) -> Result<String, HarmonyError> {
+    let mut out = String::new();
+    let items = spec.get("items");
+    if truthy(items) {
+        out.push_str(&render_array_of(items.expect("truthy"))?);
+    } else {
+        out.push_str("any[]");
+    }
+    if truthy(spec.get("nullable")) {
+        out.push_str(" | null");
+    }
+    Ok(out)
+}
+
+fn render_array_of(items: &Value) -> Result<String, HarmonyError> {
+    Ok(match items.get("type").and_then(Value::as_str) {
+        Some("string") => "string[]".to_owned(),
+        Some("number") | Some("integer") => "number[]".to_owned(),
+        Some("boolean") => "boolean[]".to_owned(),
+        _ => {
+            let inner = render_type(items)?;
+            if inner == "object | object" || inner.chars().count() > 50 {
+                "any[]".to_owned()
+            } else {
+                format!("{inner}[]")
+            }
+        }
+    })
+}
+
+/// A list of types such as ["string", "null"].
+fn render_type_list(types: &[Value]) -> Result<String, HarmonyError> {
+    let names: Vec<String> = types
+        .iter()
+        .map(|t| as_concat_str(t, "a type name"))
+        .collect::<Result<_, _>>()?;
+    Ok(if names.len() > 1 {
+        names.join(" | ")
+    } else {
+        names[0].clone()
+    })
+}
+
+fn render_one_of(spec: &Value) -> Result<String, HarmonyError> {
+    // The template tests for object variants with a `set` inside a loop, which does not leak out of
+    // the loop in Jinja, so its "any" shortcut never applies: every alternative is rendered.
+    let mut out = String::new();
+    let variants = spec
+        .get("oneOf")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for (i, variant) in variants.iter().enumerate() {
+        out.push_str(&render_type(variant)?);
+        if truthy(variant.get("description")) {
+            out.push_str("// ");
+            out.push_str(&as_concat_str(&variant["description"], "a description")?);
+        }
+        if let Some(default) = variant.get("default") {
+            out.push_str(ONE_OF_DEFAULT_INDENT);
+            out.push_str("// default: ");
+            out.push_str(&to_json(default));
+        }
+        if i + 1 < variants.len() {
+            out.push_str(" | \n");
+        }
+    }
+    Ok(out)
+}
+
+fn render_string_type(spec: &Value) -> Result<String, HarmonyError> {
+    let en = spec.get("enum");
+    if truthy(en) {
+        let names: Vec<String> = en
+            .and_then(Value::as_array)
+            .map(|a| a.iter().map(|v| as_concat_str(v, "an enum value")).collect())
+            .unwrap_or_else(|| Ok(Vec::new()))?;
+        return Ok(format!("\"{}\"", names.join("\" | \"")));
+    }
+    let mut out = String::from("string");
+    if truthy(spec.get("nullable")) {
+        out.push_str(" | null");
+    }
+    Ok(out)
+}
+
+fn render_object_type(spec: &Value) -> Result<String, HarmonyError> {
+    let props = spec.get("properties");
+    if !truthy(props) {
+        return Ok("object".to_owned());
+    }
+    let props: &Map<String, Value> = props
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("properties must be an object"))?;
+    let required = required_names(spec)?;
+    let mut out = String::from("{\n");
+    let last = props.len() - 1;
+    for (i, (name, prop)) in props.iter().enumerate() {
+        out.push_str(name);
+        if !required.contains(name) {
+            out.push('?');
+        }
+        out.push_str(": ");
+        out.push('\n');
+        out.push_str(NESTED_INDENT);
+        out.push_str(&render_type(prop)?);
+        if i != last {
+            out.push_str(", ");
+        }
+    }
+    out.push('}');
     Ok(out)
 }
 

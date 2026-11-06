@@ -121,36 +121,8 @@ impl Inventory {
         let expert_used_count = gguf.get_u64(&format!("{architecture}.expert_used_count"));
         let mut notes = Vec::new();
 
-        let has_output_head = gguf.tensors.iter().any(|t| t.name == "output.weight");
-        let mut groups: BTreeMap<Group, GroupTotals> = BTreeMap::new();
-        let mut bytes_by_type: BTreeMap<TensorType, u64> = BTreeMap::new();
-        for t in &gguf.tensors {
-            let group = classify(&t.name);
-            let per_token = per_token_bytes(t, group, expert_count, expert_used_count, &mut notes);
-            let g = groups.entry(group).or_default();
-            g.tensors += 1;
-            g.resident_bytes += t.bytes;
-            g.per_token_bytes += per_token;
-            *bytes_by_type.entry(t.tensor_type).or_default() += t.bytes;
-        }
-        if !has_output_head {
-            // Tied embeddings: the token embedding doubles as the output head and is read in full.
-            if let Some(embedding) = gguf
-                .tensors
-                .iter()
-                .find(|t| classify(&t.name) == Group::Embedding)
-            {
-                let row = row_bytes(embedding);
-                let g = groups.entry(Group::Output).or_default();
-                g.per_token_bytes += embedding.bytes as f64 - row;
-                notes.push("no output.weight: the token embedding is used as the output head and is counted in full".into());
-            }
-        }
-        if expert_count.is_none() && groups.contains_key(&Group::Experts) {
-            notes.push(format!(
-                "{architecture}.expert_count is missing: expert tensors are counted in full"
-            ));
-        }
+        let (mut groups, bytes_by_type) = totals_by_group(gguf, expert_count, expert_used_count, &mut notes);
+        note_head_and_experts(gguf, &architecture, expert_count, &mut groups, &mut notes);
         let resident_bytes = groups.values().map(|g| g.resident_bytes).sum();
         let per_token_bytes = groups.values().map(|g| g.per_token_bytes).sum();
         Ok(Self {
@@ -171,13 +143,16 @@ impl Inventory {
         gb_per_second * 1e9 / self.per_token_bytes
     }
 
-    /// Machine-readable report (JSON), written by hand to keep the crate dependency free.
-    pub fn to_json(&self) -> String {
-        let mut s = String::new();
+    /// The object head: identity, counts and totals; leaves `"groups":{` open.
+    fn write_json_head(&self, s: &mut String) {
         let opt = |v: Option<u64>| v.map_or("null".to_string(), |x| x.to_string());
         let _ = write!(
             s,
-            "{{\"architecture\":{},\"block_count\":{},\"expert_count\":{},\"expert_used_count\":{},\"resident_bytes\":{},\"per_token_bytes\":{:.0},\"groups\":{{",
+            concat!(
+                "{{\"architecture\":{},\"block_count\":{},\"expert_count\":{},",
+                "\"expert_used_count\":{},\"resident_bytes\":{},\"per_token_bytes\":{:.0},",
+                "\"groups\":{{"
+            ),
             json_str(&self.architecture),
             opt(self.block_count),
             opt(self.expert_count),
@@ -185,6 +160,10 @@ impl Inventory {
             self.resident_bytes,
             self.per_token_bytes
         );
+    }
+
+    /// The per-group totals, in the fixed group order.
+    fn write_json_groups(&self, s: &mut String) {
         for (i, group) in Group::ALL.iter().enumerate() {
             let g = self.groups.get(group).cloned().unwrap_or_default();
             if i > 0 {
@@ -199,6 +178,13 @@ impl Inventory {
                 g.per_token_bytes
             );
         }
+    }
+
+    /// Machine-readable report (JSON), written by hand to keep the crate dependency free.
+    pub fn to_json(&self) -> String {
+        let mut s = String::new();
+        self.write_json_head(&mut s);
+        self.write_json_groups(&mut s);
         s.push_str("},\"bytes_by_type\":{");
         for (i, (t, b)) in self.bytes_by_type.iter().enumerate() {
             if i > 0 {
@@ -215,6 +201,61 @@ impl Inventory {
         }
         s.push_str("]}");
         s
+    }
+}
+
+type GroupMap = BTreeMap<Group, GroupTotals>;
+
+/// Every tensor's resident and per-token bytes, summed per group and per tensor type.
+fn totals_by_group(
+    gguf: &Gguf,
+    expert_count: Option<u64>,
+    expert_used_count: Option<u64>,
+    notes: &mut Vec<String>,
+) -> (GroupMap, BTreeMap<TensorType, u64>) {
+    let mut groups: GroupMap = BTreeMap::new();
+    let mut bytes_by_type: BTreeMap<TensorType, u64> = BTreeMap::new();
+    for t in &gguf.tensors {
+        let group = classify(&t.name);
+        let per_token = per_token_bytes(t, group, expert_count, expert_used_count, notes);
+        let g = groups.entry(group).or_default();
+        g.tensors += 1;
+        g.resident_bytes += t.bytes;
+        g.per_token_bytes += per_token;
+        *bytes_by_type.entry(t.tensor_type).or_default() += t.bytes;
+    }
+    (groups, bytes_by_type)
+}
+
+/// The corrections after the per-tensor sums: a tied output head, and experts counted in full.
+fn note_head_and_experts(
+    gguf: &Gguf,
+    architecture: &str,
+    expert_count: Option<u64>,
+    groups: &mut GroupMap,
+    notes: &mut Vec<String>,
+) {
+    let has_output_head = gguf.tensors.iter().any(|t| t.name == "output.weight");
+    if !has_output_head {
+        count_tied_output_head(gguf, groups, notes);
+    }
+    if expert_count.is_none() && groups.contains_key(&Group::Experts) {
+        notes.push(format!(
+            "{architecture}.expert_count is missing: expert tensors are counted in full"
+        ));
+    }
+}
+
+/// Tied embeddings: the token embedding doubles as the output head and is read in full.
+fn count_tied_output_head(gguf: &Gguf, groups: &mut GroupMap, notes: &mut Vec<String>) {
+    let embedding = gguf.tensors.iter().find(|t| classify(&t.name) == Group::Embedding);
+    if let Some(embedding) = embedding {
+        let row = row_bytes(embedding);
+        let g = groups.entry(Group::Output).or_default();
+        g.per_token_bytes += embedding.bytes as f64 - row;
+        notes.push(
+            "no output.weight: the token embedding is used as the output head and is counted in full".into(),
+        );
     }
 }
 

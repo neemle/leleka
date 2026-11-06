@@ -3,6 +3,136 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// What one token did to the loop.
+enum Step {
+    Continue,
+    Stop,
+    Wrap,
+}
+
+/// The variables the generation loop of `Service.run` threads through its stages.
+struct RunState<'r> {
+    request: &'r RunRequest<'r>,
+    budget: Option<u64>,
+    scan: ReasoningScan,
+    detok: Utf8Stream,
+    prompt: Vec<u32>,
+    thought: u64,
+    n: usize,
+    finish: Finish,
+    raw_ids: Vec<u32>,
+    text: String,
+    wrapped_after: Option<u64>,
+}
+
+impl<'r> RunState<'r> {
+    fn new(request: &'r RunRequest<'r>) -> Self {
+        Self {
+            request,
+            budget: if request.thinking {
+                request.budget
+            } else {
+                None
+            },
+            scan: ReasoningScan {
+                reasoning: request.thinking,
+                held: String::new(),
+            },
+            detok: Utf8Stream::default(),
+            prompt: request.prompt.to_vec(),
+            thought: 0,
+            n: 0,
+            finish: Finish::Length,
+            raw_ids: Vec::new(),
+            text: String::new(),
+            wrapped_after: None,
+        }
+    }
+
+    /// The token's text goes through the decoder and the reasoning scan into the output text.
+    fn feed_token<C: TokenCodec>(&mut self, codec: &C, token: u32) {
+        let delta = self.detok.push(&codec.token_bytes(token));
+        self.scan.feed(&delta);
+        self.text.push_str(&delta);
+    }
+
+    fn on_token<C: TokenCodec>(&mut self, codec: &C, token: u32, segment: &mut Vec<u32>) -> Step {
+        self.n += 1;
+        if self.request.stop_ids.contains(&token) {
+            self.finish = Finish::Stop;
+            self.raw_ids.push(token);
+            return Step::Stop;
+        }
+        self.raw_ids.push(token);
+        segment.push(token);
+        self.feed_token(codec, token);
+        if self.budget.is_some() && self.scan.reasoning {
+            self.thought += 1;
+            // at a clean point: no tag held back, no character split across tokens
+            if self.thought >= self.budget.unwrap_or(u64::MAX)
+                && self.scan.held.is_empty()
+                && !self.detok.pending()
+            {
+                return Step::Wrap;
+            }
+        }
+        Step::Continue
+    }
+
+    /// One pass of the engine over the prompt: the tokens it produced and whether the budget asks to wrap up.
+    fn segment<E: TokenEngine, C: TokenCodec>(
+        &mut self,
+        engine: &mut E,
+        codec: &C,
+    ) -> Result<(Vec<u32>, bool), String> {
+        let mut segment = Vec::new();
+        let max_new = self.request.max_new.saturating_sub(self.n);
+        let tokens = engine.generate(&self.prompt, max_new);
+        for token in tokens {
+            match self.on_token(codec, token?, &mut segment) {
+                Step::Continue => {}
+                Step::Stop => return Ok((segment, false)),
+                Step::Wrap => return Ok((segment, true)),
+            }
+        }
+        Ok((segment, false))
+    }
+
+    /// Closes the thinking; false when no room is left to answer ("length", as without a budget).
+    fn wrap_up<C: TokenCodec>(&mut self, codec: &C, segment: &[u32]) -> bool {
+        self.budget = None;
+        let extra = codec.wrap_up_ids();
+        if self
+            .request
+            .max_new
+            .saturating_sub(self.n)
+            .saturating_sub(extra.len())
+            < 1
+        {
+            return false;
+        }
+        self.wrapped_after = Some(self.thought);
+        for &token in &extra {
+            self.n += 1;
+            self.raw_ids.push(token);
+            self.feed_token(codec, token);
+        }
+        self.prompt.extend_from_slice(segment);
+        self.prompt.extend_from_slice(&extra);
+        true
+    }
+
+    fn into_run(self) -> Run {
+        Run {
+            finish: self.finish,
+            completion_tokens: self.n,
+            generated: self.raw_ids,
+            wrapped_after: self.wrapped_after,
+            text: self.text,
+        }
+    }
+}
+
 /// The generation loop of `Service.run`. `cancel` is polled where Python reads `cancel.is_set()`.
 pub fn run<E: TokenEngine, C: TokenCodec>(
     engine: &mut E,
@@ -10,82 +140,18 @@ pub fn run<E: TokenEngine, C: TokenCodec>(
     request: &RunRequest<'_>,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Run, String> {
-    let mut budget = if request.thinking {
-        request.budget
-    } else {
-        None
-    };
-    let mut scan = ReasoningScan {
-        reasoning: request.thinking,
-        held: String::new(),
-    };
-    let mut detok = Utf8Stream::default();
-    let (mut prompt, mut thought, mut n) = (request.prompt.to_vec(), 0u64, 0usize);
-    let mut finish = Finish::Length;
-    let (mut raw_ids, mut text, mut wrapped_after) = (Vec::new(), String::new(), None);
+    let mut state = RunState::new(request);
     loop {
-        let mut segment = Vec::new();
-        let mut wrap = false;
-        {
-            let tokens = engine.generate(&prompt, request.max_new.saturating_sub(n));
-            for token in tokens {
-                let token = token?;
-                n += 1;
-                if request.stop_ids.contains(&token) {
-                    finish = Finish::Stop;
-                    raw_ids.push(token);
-                    break;
-                }
-                raw_ids.push(token);
-                segment.push(token);
-                let delta = detok.push(&codec.token_bytes(token));
-                scan.feed(&delta);
-                text.push_str(&delta);
-                if budget.is_some() && scan.reasoning {
-                    thought += 1;
-                    // at a clean point: no tag held back, no character split across tokens
-                    if thought >= budget.unwrap_or(u64::MAX)
-                        && scan.held.is_empty()
-                        && !detok.pending()
-                    {
-                        wrap = true;
-                        break;
-                    }
-                }
-            }
-        }
+        let (segment, wrap) = state.segment(engine, codec)?;
         if !wrap || cancel() {
             break;
         }
-        budget = None;
-        let extra = codec.wrap_up_ids();
-        if request
-            .max_new
-            .saturating_sub(n)
-            .saturating_sub(extra.len())
-            < 1
-        {
-            break; // no room left to answer: "length", as without a budget
+        if !state.wrap_up(codec, &segment) {
+            break;
         }
-        wrapped_after = Some(thought);
-        for &token in &extra {
-            n += 1;
-            raw_ids.push(token);
-            let delta = detok.push(&codec.token_bytes(token));
-            scan.feed(&delta);
-            text.push_str(&delta);
-        }
-        prompt.extend_from_slice(&segment);
-        prompt.extend_from_slice(&extra);
     }
     if cancel() {
-        finish = Finish::Cancel;
+        state.finish = Finish::Cancel;
     }
-    Ok(Run {
-        finish,
-        completion_tokens: n,
-        generated: raw_ids,
-        wrapped_after,
-        text,
-    })
+    Ok(state.into_run())
 }

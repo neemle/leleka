@@ -28,56 +28,34 @@ fn a_missing_wrapper_close_is_confirmed_only_by_the_next_call_or_a_natural_end()
     assert_eq!(calls_of(parse_complete(&whole, &tools).unwrap()), want);
     // ends on `</function>`: whole only when the generation stopped by itself
     assert!(parse_complete(open, &tools).is_err());
-    assert!(
-        parse_with(
-            open,
-            &tools,
-            Options {
-                natural_stop: false,
-                ..Options::default()
-            }
-        )
-        .is_err()
-    );
-    assert_eq!(
-        calls_of(
-            parse_with(
-                open,
-                &tools,
-                Options {
-                    natural_stop: true,
-                    ..Options::default()
-                }
-            )
-            .unwrap()
-            .segments
-        ),
-        want
-    );
+    assert!(parse_with(open, &tools, stop_option(false)).is_err());
+    assert_eq!(calls_of(parse_with(open, &tools, stop_option(true)).unwrap().segments), want);
     assert!(stream(&tools, open, 3, false).is_err());
     assert_eq!(calls_of(stream(&tools, open, 3, true).unwrap().0), want);
     // prose after `</function>` does not confirm it
     let prose = format!("{open}\nand then I will");
-    assert!(
-        parse_with(
-            &prose,
-            &tools,
-            Options {
-                natural_stop: true,
-                ..Options::default()
-            }
-        )
-        .is_err()
-    );
-    // the next call's opener does
+    assert!(parse_with(&prose, &tools, stop_option(true)).is_err());
+    next_call_confirms_the_close(open, &tools, &want);
+}
+
+/// The default options, with `natural_stop` as given.
+fn stop_option(natural_stop: bool) -> Options {
+    Options {
+        natural_stop,
+        ..Options::default()
+    }
+}
+
+/// The next call's opener confirms the missing wrapper close of the call before it.
+fn next_call_confirms_the_close(open: &str, tools: &[Value], want: &[(String, Value)]) {
     let next = format!(
         "{open}\n<tool_call>\n<function=read>\n<parameter=path>\nb.txt\n</parameter>\n</function>\n</tool_call>"
     );
     let both = vec![want[0].clone(), ("read".to_owned(), json!({"path":"b.txt"}))];
-    assert_eq!(calls_of(parse_complete(&next, &tools).unwrap()), both);
+    assert_eq!(calls_of(parse_complete(&next, tools).unwrap()), both);
     for size in [1, 4, next.len()] {
         assert_eq!(
-            calls_of(stream(&tools, &next, size, false).unwrap().0),
+            calls_of(stream(tools, &next, size, false).unwrap().0),
             both,
             "pieces of {size}"
         );

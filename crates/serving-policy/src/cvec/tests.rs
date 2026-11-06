@@ -72,6 +72,10 @@ fn loader_errors_use_the_engines_words() {
         build_tables(&[("f".into(), none, 1.0)], 4, 3, Options::default()).unwrap_err(),
         "f: no direction.<layer> tensors"
     );
+    assert_range_and_single_errors(ok);
+}
+
+fn assert_range_and_single_errors(ok: VectorFile) {
     assert_eq!(
         build_tables(
             &[("f".into(), ok.clone(), 1.0)],

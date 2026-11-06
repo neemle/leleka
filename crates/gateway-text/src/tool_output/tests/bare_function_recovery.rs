@@ -3,18 +3,23 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[test]
-fn a_bare_function_is_a_call_only_at_a_line_start_outside_code() {
-    let tools = write_tools();
-    let bare = format!("<function=write>\n{BODY}");
-    for text in [
+/// The same bare call written as text in contexts where it is not a call.
+fn bare_function_texts(bare: &str) -> Vec<String> {
+    vec![
         format!("```\n{bare}\n```"),
         format!("~~~\n{bare}\n~~~"),
         format!("the opener `{bare}"),
         format!("so I call it with {bare}"),
         "A call starts with <function=write> in the template.".to_owned(),
         "<function=write".to_owned(),
-    ] {
+    ]
+}
+
+#[test]
+fn a_bare_function_is_a_call_only_at_a_line_start_outside_code() {
+    let tools = write_tools();
+    let bare = format!("<function=write>\n{BODY}");
+    for text in bare_function_texts(&bare) {
         assert_eq!(read_on(&tools, &text), vec![Segment::Text(text.clone())], "{text:?}");
     }
     // after a closed fence and after a blank line it is a call again

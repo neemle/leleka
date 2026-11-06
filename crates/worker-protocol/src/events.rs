@@ -53,28 +53,14 @@ pub fn parse_line(line: &str) -> Result<Option<Event>, String> {
         return Err(format!("invalid engine line: {line}"));
     };
     match tag {
-        "T" => Ok(Some(Event::Token(
-            rest.parse().map_err(|_| "invalid T token id")?,
-        ))),
-        "PP" => {
-            let fields: Vec<_> = rest.split_whitespace().collect();
-            if fields.len() < 2 {
-                return Err("invalid PP progress line".to_owned());
-            }
-            let read: u64 = fields[0].parse().map_err(|_| "invalid PP read count")?;
-            let total: u64 = fields[1].parse().map_err(|_| "invalid PP total count")?;
-            if read > total {
-                return Err("PP read count exceeds total".to_owned());
-            }
-            Ok(Some(Event::PromptProgress { read, total }))
-        }
+        "T" => Ok(Some(Event::Token(rest.parse().map_err(|_| "invalid T token id")?))),
+        "PP" => parse_progress(rest).map(Some),
         "DONE" => Ok(Some(Event::Done(parse_done(rest)?))),
         "ERR" => Ok(Some(Event::Error(rest.to_owned()))),
         // Upstream announces prefix reuse both before and after prefill.
         // Final usage is reported by DONE; these are nonterminal metadata.
         "RESUME" | "REUSED" => {
-            rest.parse::<u64>()
-                .map_err(|_| format!("invalid {tag} prefix count"))?;
+            rest.parse::<u64>().map_err(|_| format!("invalid {tag} prefix count"))?;
             Ok(None)
         }
         "INFO" => Ok(None),
@@ -82,57 +68,81 @@ pub fn parse_line(line: &str) -> Result<Option<Event>, String> {
     }
 }
 
-fn parse_done(rest: &str) -> Result<Done, String> {
+fn parse_progress(rest: &str) -> Result<Event, String> {
     let fields: Vec<_> = rest.split_whitespace().collect();
-    if fields.len() < 5 {
-        return Err("DONE needs generated, prompt, timings, and finish".to_owned());
+    if fields.len() < 2 {
+        return Err("invalid PP progress line".to_owned());
     }
-    let count = |index: usize| -> Result<u64, String> {
-        fields[index]
+    let read: u64 = fields[0].parse().map_err(|_| "invalid PP read count")?;
+    let total: u64 = fields[1].parse().map_err(|_| "invalid PP total count")?;
+    if read > total {
+        return Err("PP read count exceeds total".to_owned());
+    }
+    Ok(Event::PromptProgress { read, total })
+}
+
+/// The whitespace-separated fields of a `DONE` line.
+struct DoneFields<'a>(Vec<&'a str>);
+
+impl DoneFields<'_> {
+    fn count(&self, index: usize) -> Result<u64, String> {
+        self.0[index]
             .parse()
             .map_err(|_| format!("invalid DONE count at field {index}"))
-    };
-    let timing = |index: usize| -> Result<f64, String> {
-        let value: f64 = fields[index]
+    }
+
+    fn timing(&self, index: usize) -> Result<f64, String> {
+        let value: f64 = self.0[index]
             .parse()
             .map_err(|_| format!("invalid DONE timing at field {index}"))?;
         if !value.is_finite() || value < 0.0 {
             return Err(format!("invalid DONE timing at field {index}"));
         }
         Ok(value)
-    };
-    let optional_count = |index: usize| -> Result<Option<u64>, String> {
-        if fields.len() > index {
-            count(index).map(Some)
+    }
+
+    fn done(&self, finish: Finish) -> Result<Done, String> {
+        Ok(Done {
+            generated: self.count(0)?,
+            prompt_tokens: self.count(1)?,
+            prompt_ms: self.timing(2)?,
+            decode_ms: self.timing(3)?,
+            finish,
+            drafts_accepted: self.optional_count(5)?,
+            drafts_offered: self.optional_count(6)?,
+            reused: self.optional_count(7)?,
+            expert_hits: self.optional_count(8)?,
+            expert_lookups: self.optional_count(9)?,
+        })
+    }
+
+    fn optional_count(&self, index: usize) -> Result<Option<u64>, String> {
+        if self.0.len() > index {
+            self.count(index).map(Some)
         } else {
             Ok(None)
         }
-    };
-    let finish = Finish::from_word(fields[4])
-        .ok_or_else(|| format!("unknown DONE finish: {}", fields[4]))?;
-    let done = Done {
-        generated: count(0)?,
-        prompt_tokens: count(1)?,
-        prompt_ms: timing(2)?,
-        decode_ms: timing(3)?,
-        finish,
-        drafts_accepted: optional_count(5)?,
-        drafts_offered: optional_count(6)?,
-        reused: optional_count(7)?,
-        expert_hits: optional_count(8)?,
-        expert_lookups: optional_count(9)?,
-    };
-    if done
-        .drafts_accepted
-        .zip(done.drafts_offered)
-        .is_some_and(|(a, b)| a > b)
-        || done
-            .reused
-            .is_some_and(|reused| reused > done.prompt_tokens)
-    {
+    }
+}
+
+fn parse_done(rest: &str) -> Result<Done, String> {
+    let fields = DoneFields(rest.split_whitespace().collect());
+    if fields.0.len() < 5 {
+        return Err("DONE needs generated, prompt, timings, and finish".to_owned());
+    }
+    let finish = Finish::from_word(fields.0[4]).ok_or_else(|| format!("unknown DONE finish: {}", fields.0[4]))?;
+    let done = fields.done(finish)?;
+    if counters_inconsistent(&done) {
         return Err("inconsistent DONE counters".to_owned());
     }
     Ok(done)
+}
+
+fn counters_inconsistent(done: &Done) -> bool {
+    done.drafts_accepted
+        .zip(done.drafts_offered)
+        .is_some_and(|(a, b)| a > b)
+        || done.reused.is_some_and(|reused| reused > done.prompt_tokens)
 }
 
 #[cfg(test)]
@@ -173,10 +183,7 @@ mod tests {
         assert_eq!(parse_line("T 123\n").unwrap(), Some(Event::Token(123)));
         assert_eq!(
             parse_line("PP 64 128 10 5.0\n").unwrap(),
-            Some(Event::PromptProgress {
-                read: 64,
-                total: 128
-            })
+            Some(Event::PromptProgress { read: 64, total: 128 })
         );
         assert_eq!(
             parse_line("ERR bad request\n").unwrap(),

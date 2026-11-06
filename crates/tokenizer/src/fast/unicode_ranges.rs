@@ -22,34 +22,43 @@ pub(super) fn contains(ranges: &[(u32, u32)], code: u32) -> bool {
     at > 0 && ranges[at - 1].1 >= code
 }
 
+type ClassSets = [(u8, Vec<(u32, u32)>); 4];
+
+fn class_flags(sets: &ClassSets, code: u32) -> u8 {
+    sets.iter()
+        .filter(|(_, ranges)| contains(ranges, code))
+        .fold(0u8, |bits, (flag, _)| bits | flag)
+}
+
+/// Every code point where the class flags may change, sorted and without duplicates.
+fn class_bounds(sets: &ClassSets) -> Vec<u32> {
+    let mut bounds = vec![0u32];
+    for (_, ranges) in sets {
+        for &(start, end) in ranges {
+            bounds.push(start);
+            bounds.push(end + 1);
+        }
+    }
+    bounds.sort_unstable();
+    bounds.dedup();
+    bounds.retain(|&b| b <= 0x10FFFF);
+    bounds
+}
+
 impl Classes {
     pub fn new() -> Result<Self, String> {
-        let sets = [
+        let sets: ClassSets = [
             (LETTER, unicode_ranges(r"\p{L}")?),
             (MARK, unicode_ranges(r"\p{M}")?),
             (NUMBER, unicode_ranges(r"\p{N}")?),
             (SPACE, unicode_ranges(r"\s")?),
         ];
-        let flags_of = |code: u32| {
-            sets.iter()
-                .filter(|(_, ranges)| contains(ranges, code))
-                .fold(0u8, |bits, (flag, _)| bits | flag)
-        };
         let mut ascii = [0u8; 128];
         for (code, slot) in ascii.iter_mut().enumerate() {
-            *slot = flags_of(code as u32);
+            *slot = class_flags(&sets, code as u32);
         }
-        let mut bounds = vec![0u32];
-        for (_, ranges) in &sets {
-            for &(start, end) in ranges {
-                bounds.push(start);
-                bounds.push(end + 1);
-            }
-        }
-        bounds.sort_unstable();
-        bounds.dedup();
-        bounds.retain(|&b| b <= 0x10FFFF);
-        let flags = bounds.iter().map(|&start| flags_of(start)).collect();
+        let bounds = class_bounds(&sets);
+        let flags = bounds.iter().map(|&start| class_flags(&sets, start)).collect();
         Ok(Self {
             ascii,
             starts: bounds,
@@ -103,26 +112,35 @@ impl Classes {
     /// |\s+
     /// ```
     ///
-    /// with leftmost-first alternation and backtracking quantifiers. Every scalar value falls in exactly one of letter/mark,
-    /// number, symbol (none of the three and not white space) or white space, so some alternative always matches.
+    /// with leftmost-first alternation and backtracking quantifiers. Every scalar value falls in exactly one of
+    /// letter/mark, number, symbol (none of the three and not white space) or white space, so some alternative always
+    /// matches.
     pub fn piece_end(&self, text: &str, i: usize) -> usize {
-        let bytes = text.as_bytes();
         let (flags, c, len) = self.at(text, i).expect("piece_end past the end");
-        // 1: contractions
-        if c == '\'' {
-            let at = |k: usize| bytes.get(i + k).copied();
-            match at(1) {
-                Some(b's' | b'S' | b't' | b'T' | b'm' | b'M' | b'd' | b'D') => return i + 2,
-                Some(b'r' | b'R' | b'v' | b'V') if matches!(at(2), Some(b'e' | b'E')) => {
-                    return i + 3;
-                }
-                Some(b'l' | b'L') if matches!(at(2), Some(b'l' | b'L')) => return i + 3,
-                _ => {}
-            }
+        if c == '\''
+            && let Some(end) = contraction_end(text.as_bytes(), i)
+        {
+            return end;
         }
-        // 2: [^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+ (a mark is both a possible prefix and a letter; either reading ends in the same place)
+        if let Some(end) = self.prefixed_letters_end(text, i, (flags, c, len)) {
+            return end;
+        }
+        if flags & NUMBER != 0 {
+            return i + len;
+        }
+        if let Some(end) = self.symbols_end(text, i, c) {
+            return end;
+        }
+        debug_assert!(flags & SPACE != 0);
+        self.white_space_end(text, i)
+    }
+
+    /// 2: `[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+` (a mark is both a possible prefix and a letter; either reading ends in the
+    /// same place).
+    #[inline]
+    fn prefixed_letters_end(&self, text: &str, i: usize, (flags, c, len): (u8, char, usize)) -> Option<usize> {
         if flags & LETTER_OR_MARK != 0 {
-            return self.letters_end(text, i + len);
+            return Some(self.letters_end(text, i + len));
         }
         if c != '\r'
             && c != '\n'
@@ -130,32 +148,36 @@ impl Classes {
             && let Some((next, _, _)) = self.at(text, i + len)
             && next & LETTER_OR_MARK != 0
         {
-            return self.letters_end(text, i + len);
+            return Some(self.letters_end(text, i + len));
         }
-        // 3: \p{N}
-        if flags & NUMBER != 0 {
-            return i + len;
-        }
-        // 4:  ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*
+        None
+    }
+
+    /// 4: ` ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*`
+    #[inline]
+    fn symbols_end(&self, text: &str, i: usize, c: char) -> Option<usize> {
         let start = if c == ' ' { i + 1 } else { i };
-        if let Some((first, _, _)) = self.at(text, start)
-            && first & (SPACE | LETTER | MARK | NUMBER) == 0
-        {
-            let mut end = start;
-            while let Some((f, _, l)) = self.at(text, end) {
-                if f & (SPACE | LETTER | MARK | NUMBER) != 0 {
-                    break;
-                }
-                end += l;
-            }
-            while matches!(bytes.get(end), Some(b'\r' | b'\n')) {
-                end += 1;
-            }
-            return end;
+        let (first, _, _) = self.at(text, start)?;
+        if first & (SPACE | LETTER | MARK | NUMBER) != 0 {
+            return None;
         }
-        // 5-7: white space. \s*[\r\n]+ ends at the last line break of the run; \s+(?!\S) gives the run back one character
-        // unless the text ends; \s+ takes a lone character.
-        debug_assert!(flags & SPACE != 0);
+        let mut end = start;
+        while let Some((f, _, l)) = self.at(text, end) {
+            if f & (SPACE | LETTER | MARK | NUMBER) != 0 {
+                break;
+            }
+            end += l;
+        }
+        while matches!(text.as_bytes().get(end), Some(b'\r' | b'\n')) {
+            end += 1;
+        }
+        Some(end)
+    }
+
+    /// 5-7: white space. `\s*[\r\n]+` ends at the last line break of the run; `\s+(?!\S)` gives the run back one
+    /// character unless the text ends; `\s+` takes a lone character.
+    #[inline]
+    fn white_space_end(&self, text: &str, i: usize) -> usize {
         let mut end = i;
         let mut last_break = 0;
         let mut last_len = 0;
@@ -178,6 +200,18 @@ impl Classes {
             return end;
         }
         end - last_len
+    }
+}
+
+/// 1: contractions
+#[inline]
+fn contraction_end(bytes: &[u8], i: usize) -> Option<usize> {
+    let at = |k: usize| bytes.get(i + k).copied();
+    match at(1) {
+        Some(b's' | b'S' | b't' | b'T' | b'm' | b'M' | b'd' | b'D') => Some(i + 2),
+        Some(b'r' | b'R' | b'v' | b'V') if matches!(at(2), Some(b'e' | b'E')) => Some(i + 3),
+        Some(b'l' | b'L') if matches!(at(2), Some(b'l' | b'L')) => Some(i + 3),
+        _ => None,
     }
 }
 

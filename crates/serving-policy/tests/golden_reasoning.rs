@@ -19,6 +19,17 @@ fn wrap_up_text_is_the_originals() {
     assert_eq!(fixture()["wrap_up"].as_str().unwrap(), WRAP_UP);
 }
 
+/// The index of the piece after which the tracker asks to wrap up, if any.
+fn first_wrap(budget: u64, pieces: &[Vec<u8>]) -> Option<u64> {
+    let mut tracker = BudgetTracker::new(budget);
+    for (index, piece) in pieces.iter().enumerate() {
+        if tracker.push(piece) == Verdict::WrapUp {
+            return Some(index as u64);
+        }
+    }
+    None
+}
+
 #[test]
 fn wrap_up_points_equal_python_for_every_sequence_and_budget() {
     let fixture = fixture();
@@ -32,14 +43,7 @@ fn wrap_up_points_equal_python_for_every_sequence_and_budget() {
             .map(|v| unhex(v.as_str().unwrap()))
             .collect();
         for (budget, want) in case["wrap_at"].as_object().unwrap() {
-            let mut tracker = BudgetTracker::new(budget.parse().unwrap());
-            let mut got = None;
-            for (index, piece) in pieces.iter().enumerate() {
-                if tracker.push(piece) == Verdict::WrapUp {
-                    got = Some(index as u64);
-                    break;
-                }
-            }
+            let got = first_wrap(budget.parse().unwrap(), &pieces);
             assert_eq!(
                 got,
                 want.as_u64(),

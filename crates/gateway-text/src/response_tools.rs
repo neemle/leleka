@@ -67,65 +67,14 @@ impl Catalog {
         }
         let mut grammar = None;
         if custom {
-            let fields = tool.as_object().ok_or("custom tool must be an object")?;
-            if fields
-                .keys()
-                .any(|key| !matches!(key.as_str(), "type" | "name" | "description" | "format"))
-            {
-                return Err("unsupported custom tool field");
-            }
-            if tool
-                .get("description")
-                .is_some_and(|value| !value.is_string())
-            {
-                return Err("custom tool description must be text");
-            }
-            if let Some(format) = tool.get("format")
-                && format != &json!({"type":"text"})
-            {
-                let fields = format.as_object().ok_or("invalid custom tool format")?;
-                if fields.len() != 3 || format["type"] != "grammar" || format["syntax"] != "regex" {
-                    return Err(
-                        "custom tools support text or validated regex format; Lark is not implemented",
-                    );
-                }
-                let definition = format["definition"]
-                    .as_str()
-                    .ok_or("regex definition must be text")?;
-                if self.grammars.len() >= 32
-                    || self.grammar_bytes.saturating_add(definition.len()) > 64 * 1024
-                {
-                    return Err("request exceeds 32 regex tools or 64 KiB of regex definitions");
-                }
-                grammar = Some((definition, compile_regex(definition)?));
-            }
+            grammar = self.custom_grammar(tool)?;
         }
         let name = tool["name"].as_str().ok_or("function needs a name")?;
         let alias = alias(name, namespace)?;
-        if self
-            .identities
-            .insert(
-                alias.clone(),
-                (name.to_owned(), namespace.map(str::to_owned), custom),
-            )
-            .is_some()
-        {
-            return Err("duplicate tool identity or alias collision");
-        }
+        self.register(&alias, name, namespace, custom)?;
         let mut flat = tool.clone();
         if custom {
-            flat = json!({"type":"function", "name":name,
-                "description":tool["description"].as_str().unwrap_or(""),
-                "parameters":{"type":"object","properties":{"input":{"type":"string"}},
-                    "required":["input"],"additionalProperties":false}});
-            if let Some((definition, compiled)) = grammar {
-                flat["parameters"]["properties"]["input"]["description"] = json!(format!(
-                    "The complete input must match this Rust regex exactly: {}",
-                    serde_json::to_string(definition).expect("string serialization")
-                ));
-                self.grammar_bytes += definition.len();
-                self.grammars.insert(alias.clone(), compiled);
-            }
+            flat = self.custom_function(tool, name, &alias, grammar);
         }
         flat["name"] = Value::String(alias);
         if let Some(namespace) = namespace {
@@ -136,6 +85,91 @@ impl Catalog {
         }
         self.flat.push(flat);
         Ok(())
+    }
+
+    /// Records the identity behind `alias`; a second tool with the same alias is refused.
+    fn register(
+        &mut self,
+        alias: &str,
+        name: &str,
+        namespace: Option<&str>,
+        custom: bool,
+    ) -> Result<(), &'static str> {
+        let identity = (name.to_owned(), namespace.map(str::to_owned), custom);
+        if self.identities.insert(alias.to_owned(), identity).is_some() {
+            return Err("duplicate tool identity or alias collision");
+        }
+        Ok(())
+    }
+
+    /// Validates the fields of a custom tool and compiles its regex grammar, if it declares one.
+    fn custom_grammar<'t>(
+        &self,
+        tool: &'t Value,
+    ) -> Result<Option<(&'t str, regex::Regex)>, &'static str> {
+        let fields = tool.as_object().ok_or("custom tool must be an object")?;
+        if fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "type" | "name" | "description" | "format"))
+        {
+            return Err("unsupported custom tool field");
+        }
+        if tool
+            .get("description")
+            .is_some_and(|value| !value.is_string())
+        {
+            return Err("custom tool description must be text");
+        }
+        match tool.get("format") {
+            Some(format) if format != &json!({"type":"text"}) => {
+                self.regex_format(format).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn regex_format<'t>(
+        &self,
+        format: &'t Value,
+    ) -> Result<(&'t str, regex::Regex), &'static str> {
+        let fields = format.as_object().ok_or("invalid custom tool format")?;
+        if fields.len() != 3 || format["type"] != "grammar" || format["syntax"] != "regex" {
+            return Err(
+                "custom tools support text or validated regex format; Lark is not implemented",
+            );
+        }
+        let definition = format["definition"]
+            .as_str()
+            .ok_or("regex definition must be text")?;
+        if self.grammars.len() >= 32
+            || self.grammar_bytes.saturating_add(definition.len()) > 64 * 1024
+        {
+            return Err("request exceeds 32 regex tools or 64 KiB of regex definitions");
+        }
+        Ok((definition, compile_regex(definition)?))
+    }
+
+    /// The flat function that stands for a custom tool: one text `input` (matching its regex, when it has one).
+    fn custom_function(
+        &mut self,
+        tool: &Value,
+        name: &str,
+        alias: &str,
+        grammar: Option<(&str, regex::Regex)>,
+    ) -> Value {
+        let mut flat = json!({"type":"function", "name":name,
+            "description":tool["description"].as_str().unwrap_or(""),
+            "parameters":{"type":"object","properties":{"input":{"type":"string"}},
+                "required":["input"],"additionalProperties":false}});
+        if let Some((definition, compiled)) = grammar {
+            flat["parameters"]["properties"]["input"]["description"] = json!(format!(
+                "The complete input must match this Rust regex exactly: {}",
+                serde_json::to_string(definition).expect("string serialization")
+            ));
+            self.grammar_bytes += definition.len();
+            self.grammars.insert(alias.to_owned(), compiled);
+        }
+        flat
     }
 
     pub fn restore(&self, item: &mut Value) -> Result<(), String> {
@@ -176,7 +210,6 @@ impl Catalog {
 }
 
 fn compile_regex(definition: &str) -> Result<regex::Regex, &'static str> {
-    use regex_syntax::ast::{Ast, Flag, Flags, FlagsItemKind};
     if definition.is_empty() || definition.len() > 8192 || definition.contains(['\n', '\r']) {
         return Err("regex definition requires 1..8192 bytes on one line");
     }
@@ -185,15 +218,29 @@ fn compile_regex(definition: &str) -> Result<regex::Regex, &'static str> {
         .build()
         .parse(definition)
         .map_err(|_| "invalid or unsupported regex grammar")?;
-    fn flags_supported(flags: &Flags) -> bool {
-        !flags.items.iter().any(|item| {
-            matches!(
-                item.kind,
-                FlagsItemKind::Flag(Flag::IgnoreWhitespace | Flag::SwapGreed)
-            )
-        })
-    }
-    let mut pending = vec![&ast];
+    check_supported(&ast)?;
+    regex::RegexBuilder::new(&format!(r"\A(?:{definition})\z"))
+        .nest_limit(66)
+        .size_limit(1024 * 1024)
+        .dfa_size_limit(1024 * 1024)
+        .build()
+        .map_err(|_| "invalid regex grammar or compiled regex exceeds 1 MiB")
+}
+
+fn flags_supported(flags: &regex_syntax::ast::Flags) -> bool {
+    use regex_syntax::ast::{Flag, FlagsItemKind};
+    !flags.items.iter().any(|item| {
+        matches!(
+            item.kind,
+            FlagsItemKind::Flag(Flag::IgnoreWhitespace | Flag::SwapGreed)
+        )
+    })
+}
+
+/// Refuses the regex features the grammar of a custom tool does not support.
+fn check_supported(ast: &regex_syntax::ast::Ast) -> Result<(), &'static str> {
+    use regex_syntax::ast::Ast;
+    let mut pending = vec![ast];
     while let Some(node) = pending.pop() {
         match node {
             Ast::Flags(flags) if !flags_supported(&flags.flags) => {
@@ -216,12 +263,7 @@ fn compile_regex(definition: &str) -> Result<regex::Regex, &'static str> {
             _ => {}
         }
     }
-    regex::RegexBuilder::new(&format!(r"\A(?:{definition})\z"))
-        .nest_limit(66)
-        .size_limit(1024 * 1024)
-        .dfa_size_limit(1024 * 1024)
-        .build()
-        .map_err(|_| "invalid regex grammar or compiled regex exceeds 1 MiB")
+    Ok(())
 }
 
 fn custom_input(arguments: &str, pending: bool) -> Result<String, String> {
@@ -262,8 +304,7 @@ mod tests {
         json!({"type":"custom","name":name,"format":{"type":"grammar","syntax":"regex","definition":definition}})
     }
 
-    #[test]
-    fn regex_whole_input_validation_preserves_unicode_and_namespaces() {
+    fn assert_regex_whole_input_cases() {
         let catalog = Catalog::new(&[
             json!({"type":"namespace","name":"code","tools":[tool("run", r"(?s)\n  Привіт 🌍\n")]}),
         ])
@@ -279,7 +320,9 @@ mod tests {
             ("Привіт 🌍", false),
             ("\n  Привіт 🌍\nextra", false),
         ] {
-            let mut item = json!({"name":alias("run",Some("code")).unwrap(),"status":"completed","arguments":json!({"input":input}).to_string()});
+            let arguments = json!({"input":input}).to_string();
+            let name = alias("run", Some("code")).unwrap();
+            let mut item = json!({"name":name,"status":"completed","arguments":arguments});
             assert_eq!(catalog.restore(&mut item).is_ok(), valid);
             if valid {
                 assert_eq!(item["input"], input);
@@ -287,6 +330,11 @@ mod tests {
                 assert_eq!(item["name"], "run");
             }
         }
+    }
+
+    #[test]
+    fn regex_whole_input_validation_preserves_unicode_and_namespaces() {
+        assert_regex_whole_input_cases();
         let accepts_empty = compile_regex("a*").unwrap();
         assert!(accepts_empty.is_match(""));
         assert!(!compile_regex("a+").unwrap().is_match(""));

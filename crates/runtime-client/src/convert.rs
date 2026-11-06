@@ -71,22 +71,25 @@ pub fn mode_to_proto(mode: &api::InferenceMode) -> proto::InferenceMode {
             profile_id: profile_id.clone(),
         }),
         api::InferenceMode::ExperimentalKarExperts(e) => {
-            Selection::KarExperts(proto::KarExpertsMode {
-                bundle_directory: e.bundle_directory.clone(),
-                archive_file: e.archive_file.clone(),
-                binding_file: e.binding_file.clone(),
-                provenance_file: e.provenance_file.clone(),
-                levels: u32::from(e.levels),
-                cache_mib: e.cache_mib,
-                prefill_mode: match e.prefill_mode {
-                    api::KarPrefillMode::DecodeOnly => 1,
-                    api::KarPrefillMode::AllRoutedBatched => 2,
-                },
-            })
+            Selection::KarExperts(kar_experts_to_proto(e))
         }
     };
     proto::InferenceMode {
         selection: Some(selection),
+    }
+}
+fn kar_experts_to_proto(e: &api::KarExpertLoad) -> proto::KarExpertsMode {
+    proto::KarExpertsMode {
+        bundle_directory: e.bundle_directory.clone(),
+        archive_file: e.archive_file.clone(),
+        binding_file: e.binding_file.clone(),
+        provenance_file: e.provenance_file.clone(),
+        levels: u32::from(e.levels),
+        cache_mib: e.cache_mib,
+        prefill_mode: match e.prefill_mode {
+            api::KarPrefillMode::DecodeOnly => 1,
+            api::KarPrefillMode::AllRoutedBatched => 2,
+        },
     }
 }
 pub fn config_to_proto(config: &api::RuntimeConfig) -> proto::LoadConfig {
@@ -98,43 +101,7 @@ pub fn config_to_proto(config: &api::RuntimeConfig) -> proto::LoadConfig {
     }
 }
 pub fn config_from_proto(config: &proto::LoadConfig) -> Result<api::RuntimeConfig, Status> {
-    use proto::inference_mode::Selection;
-    let mode = match config.mode.as_ref().and_then(|m| m.selection.as_ref()) {
-        Some(Selection::Native(_)) => api::InferenceMode::Native,
-        Some(Selection::KarPle(p)) => api::InferenceMode::ExperimentalKarPle {
-            profile_id: p.profile_id.clone(),
-        },
-        Some(Selection::Mtp(p)) => api::InferenceMode::ExperimentalMtp {
-            profile_id: p.profile_id.clone(),
-        },
-        Some(Selection::KarExperts(e)) => {
-            api::InferenceMode::ExperimentalKarExperts(api::KarExpertLoad {
-                bundle_directory: e.bundle_directory.clone(),
-                archive_file: e.archive_file.clone(),
-                binding_file: e.binding_file.clone(),
-                provenance_file: e.provenance_file.clone(),
-                levels: u8::try_from(e.levels)
-                    .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_expert_levels"))?,
-                cache_mib: e.cache_mib,
-                prefill_mode: match e.prefill_mode {
-                    1 => api::KarPrefillMode::DecodeOnly,
-                    2 => api::KarPrefillMode::AllRoutedBatched,
-                    _ => {
-                        return Err(refusal(
-                            tonic::Code::InvalidArgument,
-                            "invalid_expert_prefill",
-                        ));
-                    }
-                },
-            })
-        }
-        None => {
-            return Err(refusal(
-                tonic::Code::InvalidArgument,
-                "missing_inference_mode",
-            ));
-        }
-    };
+    let mode = mode_from_proto(config.mode.as_ref().and_then(|m| m.selection.as_ref()))?;
     let value = api::RuntimeConfig {
         load_config_version: u16::try_from(config.version)
             .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_load_version"))?,
@@ -146,6 +113,50 @@ pub fn config_from_proto(config: &proto::LoadConfig) -> Result<api::RuntimeConfi
         .validate()
         .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_load_config"))?;
     Ok(value)
+}
+fn mode_from_proto(
+    selection: Option<&proto::inference_mode::Selection>,
+) -> Result<api::InferenceMode, Status> {
+    use proto::inference_mode::Selection;
+    Ok(match selection {
+        Some(Selection::Native(_)) => api::InferenceMode::Native,
+        Some(Selection::KarPle(p)) => api::InferenceMode::ExperimentalKarPle {
+            profile_id: p.profile_id.clone(),
+        },
+        Some(Selection::Mtp(p)) => api::InferenceMode::ExperimentalMtp {
+            profile_id: p.profile_id.clone(),
+        },
+        Some(Selection::KarExperts(e)) => {
+            api::InferenceMode::ExperimentalKarExperts(kar_experts_from_proto(e)?)
+        }
+        None => {
+            return Err(refusal(
+                tonic::Code::InvalidArgument,
+                "missing_inference_mode",
+            ));
+        }
+    })
+}
+fn kar_experts_from_proto(e: &proto::KarExpertsMode) -> Result<api::KarExpertLoad, Status> {
+    Ok(api::KarExpertLoad {
+        bundle_directory: e.bundle_directory.clone(),
+        archive_file: e.archive_file.clone(),
+        binding_file: e.binding_file.clone(),
+        provenance_file: e.provenance_file.clone(),
+        levels: u8::try_from(e.levels)
+            .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_expert_levels"))?,
+        cache_mib: e.cache_mib,
+        prefill_mode: match e.prefill_mode {
+            1 => api::KarPrefillMode::DecodeOnly,
+            2 => api::KarPrefillMode::AllRoutedBatched,
+            _ => {
+                return Err(refusal(
+                    tonic::Code::InvalidArgument,
+                    "invalid_expert_prefill",
+                ));
+            }
+        },
+    })
 }
 pub fn loaded_to_proto(value: &api::LoadedModel) -> proto::LoadedModel {
     proto::LoadedModel {
@@ -223,36 +234,50 @@ pub fn event_from_proto(
             arguments_delta: tool.arguments_delta,
         },
         Payload::Usage(usage) => api::GenerationEvent::Usage(usage_from_proto(&usage)),
-        Payload::Terminal(terminal) => api::GenerationEvent::Terminal(match terminal.state {
-            1 => api::GenerationTerminal::Completed {
-                reason: match terminal.reason.as_str() {
-                    "stop" => api::FinishReason::Stop,
-                    "length" => api::FinishReason::Length,
-                    "tool_calls" => api::FinishReason::ToolCalls,
-                    _ => return Err(Status::data_loss("unknown_finish_reason")),
-                },
-                usage: usage_from_proto(
-                    terminal
-                        .usage
-                        .as_ref()
-                        .ok_or_else(|| Status::data_loss("missing_terminal_usage"))?,
-                ),
-            },
-            2 => api::GenerationTerminal::Failed {
-                code: match terminal.error_code.as_str() {
-                    "invalid_request" => api::ErrorCode::InvalidRequest,
-                    "unsupported_model" => api::ErrorCode::UnsupportedModel,
-                    "resource_exhausted" => api::ErrorCode::ResourceExhausted,
-                    "backend_unavailable" => api::ErrorCode::BackendUnavailable,
-                    _ => api::ErrorCode::Internal,
-                },
-                message: terminal.reason,
-                retryable: terminal.retryable,
-            },
-            3 => api::GenerationTerminal::Cancelled,
-            _ => return Err(Status::data_loss("invalid_generation_terminal")),
-        }),
+        Payload::Terminal(terminal) => {
+            api::GenerationEvent::Terminal(terminal_from_proto(terminal)?)
+        }
     })
+}
+
+fn terminal_from_proto(terminal: proto::Terminal) -> Result<api::GenerationTerminal, Status> {
+    Ok(match terminal.state {
+        1 => completed_from_proto(&terminal)?,
+        2 => api::GenerationTerminal::Failed {
+            code: error_code_from_wire(terminal.error_code.as_str()),
+            message: terminal.reason,
+            retryable: terminal.retryable,
+        },
+        3 => api::GenerationTerminal::Cancelled,
+        _ => return Err(Status::data_loss("invalid_generation_terminal")),
+    })
+}
+
+fn completed_from_proto(terminal: &proto::Terminal) -> Result<api::GenerationTerminal, Status> {
+    Ok(api::GenerationTerminal::Completed {
+        reason: match terminal.reason.as_str() {
+            "stop" => api::FinishReason::Stop,
+            "length" => api::FinishReason::Length,
+            "tool_calls" => api::FinishReason::ToolCalls,
+            _ => return Err(Status::data_loss("unknown_finish_reason")),
+        },
+        usage: usage_from_proto(
+            terminal
+                .usage
+                .as_ref()
+                .ok_or_else(|| Status::data_loss("missing_terminal_usage"))?,
+        ),
+    })
+}
+
+fn error_code_from_wire(code: &str) -> api::ErrorCode {
+    match code {
+        "invalid_request" => api::ErrorCode::InvalidRequest,
+        "unsupported_model" => api::ErrorCode::UnsupportedModel,
+        "resource_exhausted" => api::ErrorCode::ResourceExhausted,
+        "backend_unavailable" => api::ErrorCode::BackendUnavailable,
+        _ => api::ErrorCode::Internal,
+    }
 }
 
 /// The prompt and sampling controls of a backend request as wire fields.

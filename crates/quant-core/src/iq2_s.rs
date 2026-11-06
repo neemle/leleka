@@ -95,30 +95,13 @@ mod tests {
         assert_eq!(decode_block(&block).unwrap(), [5.375; BLOCK_ELEMENTS]);
     }
 
-    #[test]
-    fn raw_eight_bit_signs_signed_zero_and_nonfinite_scales_are_admitted() {
-        let mut block = [0u8; BLOCK_BYTES];
-        block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-        for signs in 0..=u8::MAX {
-            block[34..66].fill(signs);
-            for (element, value) in decode_block(&block).unwrap().into_iter().enumerate() {
-                assert_eq!(
-                    value,
-                    if signs & (1 << (element % 8)) != 0 {
-                        -1.0
-                    } else {
-                        1.0
-                    }
-                );
-            }
-        }
-        block[34..66].fill(0x81);
+    fn assert_scale_policy(block: &mut [u8; BLOCK_BYTES]) {
         for scale in [
             0x0000u16, 0x8000, 0x7c00, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00,
         ] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             let mut output = [0.0; BLOCK_ELEMENTS];
-            decode_into(&block, &mut output).unwrap();
+            decode_into(block, &mut output).unwrap();
             for (element, value) in output.into_iter().enumerate() {
                 let negative = (scale & 0x8000 != 0) ^ matches!(element % 8, 0 | 7);
                 if scale & 0x7c00 == 0x7c00 {
@@ -135,6 +118,23 @@ mod tests {
         }
     }
 
+    fn assert_signs(block: &[u8; BLOCK_BYTES], signs: u8) {
+        for (element, value) in decode_block(block).unwrap().into_iter().enumerate() {
+            assert_eq!(value, if signs & (1 << (element % 8)) != 0 { -1.0 } else { 1.0 });
+        }
+    }
+
+    #[test]
+    fn raw_eight_bit_signs_signed_zero_and_nonfinite_scales_are_admitted() {
+        let mut block = [0u8; BLOCK_BYTES];
+        block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+        for signs in 0..=u8::MAX {
+            block[34..66].fill(signs);
+            assert_signs(&block, signs);
+        }
+        block[34..66].fill(0x81);
+        assert_scale_policy(&mut block);
+    }
     #[test]
     fn unaligned_bulk_and_bad_shapes_preserve_output_contract() {
         let mut block = [0u8; BLOCK_BYTES];

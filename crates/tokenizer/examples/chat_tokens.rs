@@ -16,20 +16,18 @@ fn main() -> ExitCode {
         eprintln!("usage: chat_tokens TOKENIZER_DIR PROMPTS.txt");
         return ExitCode::from(2);
     }
-    let tokenizer = match Tokenizer::from_assets(Path::new(&args[1])) {
-        Ok(t) => t,
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("chat_tokens: tokenizer: {e}");
-            return ExitCode::FAILURE;
+            eprintln!("chat_tokens: {e}");
+            ExitCode::FAILURE
         }
-    };
-    let text = match fs::read_to_string(&args[2]) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("chat_tokens: {}: {e}", args[2]);
-            return ExitCode::FAILURE;
-        }
-    };
+    }
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let tokenizer = Tokenizer::from_assets(Path::new(&args[1])).map_err(|e| format!("tokenizer: {e}"))?;
+    let text = fs::read_to_string(&args[2]).map_err(|e| format!("{}: {e}", args[2]))?;
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -37,16 +35,11 @@ fn main() -> ExitCode {
         let turn = format!(
             "<|im_start|>user\n{line}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
         );
-        match tokenizer.encode(&turn, true) {
-            Ok(ids) => {
-                let ids: Vec<String> = ids.iter().map(u32::to_string).collect();
-                println!("{}", ids.join(","));
-            }
-            Err(e) => {
-                eprintln!("chat_tokens: encode: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
+        let ids = tokenizer
+            .encode(&turn, true)
+            .map_err(|e| format!("encode: {e}"))?;
+        let ids: Vec<String> = ids.iter().map(u32::to_string).collect();
+        println!("{}", ids.join(","));
     }
-    ExitCode::SUCCESS
+    Ok(())
 }

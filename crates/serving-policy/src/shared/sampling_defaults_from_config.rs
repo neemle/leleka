@@ -16,80 +16,145 @@ pub fn sampling_defaults_from_config(block: &Value) -> Result<ConfigSampling, St
             continue;
         }
         let number = is_number(value);
-        let f = as_f64(value).filter(|_| number);
-        match key.as_str() {
-            "temperature" => match f {
-                Some(v) if v >= 0.0 => out.sampling.temperature = Some(v),
-                _ => {
-                    return Err(config_error(
-                        key,
-                        value,
-                        "expected a number >= 0 (0 = greedy)",
-                    ));
-                }
-            },
-            "top_p" => match f {
-                Some(v) if v > 0.0 && v <= 1.0 => out.sampling.top_p = Some(v),
-                _ => return Err(config_error(key, value, "expected 0 < top_p <= 1")),
-            },
-            "min_p" => match f {
-                Some(v) if (0.0..=1.0).contains(&v) => out.sampling.min_p = Some(v),
-                _ => return Err(config_error(key, value, "expected 0 <= min_p <= 1")),
-            },
-            "top_k" => match integral(value) {
-                Some(k) if number && (1..=64).contains(&k) => out.sampling.top_k = Some(k as i64),
-                _ => {
-                    return Err(config_error(
-                        key,
-                        value,
-                        "the sampled path takes an integer 1..64",
-                    ));
-                }
-            },
-            "presence_penalty" => match f {
-                Some(v) if v >= 0.0 => out.sampling.presence_penalty = Some(v),
-                _ => return Err(config_error(key, value, "expected a number >= 0")),
-            },
-            "frequency_penalty" => match f {
-                Some(v) if v >= 0.0 => out.sampling.frequency_penalty = Some(v),
-                _ => return Err(config_error(key, value, "expected a number >= 0")),
-            },
-            "repetition_penalty" => match f {
-                Some(v) if v > 0.0 => out.sampling.repetition_penalty = Some(v),
-                _ => return Err(config_error(key, value, "expected a number > 0 (1 = off)")),
-            },
-            "penalty_last_n" => match integral(value) {
-                Some(n) if number && (0..=i128::from(i32::MAX)).contains(&n) => {
-                    out.sampling.penalty_last_n = Some(n as i64);
-                }
-                _ => {
-                    return Err(config_error(key, value, "expected a non-negative integer"));
-                }
-            },
-            "seed" => match integral(value) {
-                Some(s) if number && s > 0 && s <= i128::from(u64::MAX) => {
-                    out.sampling.seed = Some(s as u64);
-                }
-                _ => return Err(config_error(key, value, "expected a positive integer")),
-            },
-            "experimental_speed_projection" => match value.as_bool() {
-                Some(b) => out.experimental_speed_projection = Some(b),
-                None => {
-                    return Err(config_error(
-                        key,
-                        value,
-                        "expected true or false (the default for requests that leave it out, when the engine has the vector)",
-                    ));
-                }
-            },
-            other => out.ignored.push(other.to_owned()),
-        }
+        let field = Field {
+            key,
+            value,
+            number,
+            f: as_f64(value).filter(|_| number),
+        };
+        apply_field(&mut out, &field)?;
     }
     // The request boundary of this port refuses temperatures above 2; a default must be usable.
     out.sampling
         .validate_config_defaults()
         .map_err(|e| format!("[strata] config sampling.{}: {}", e.field, e.expected))?;
     Ok(out)
+}
+
+/// One non-null entry of the `sampling` object with its numeric reading.
+struct Field<'a> {
+    key: &'a str,
+    value: &'a Value,
+    number: bool,
+    f: Option<f64>,
+}
+
+impl Field<'_> {
+    fn error(&self, expected: &str) -> String {
+        config_error(self.key, self.value, expected)
+    }
+}
+
+/// Stores one entry in `out`; a key no group knows is listed as ignored.
+fn apply_field(out: &mut ConfigSampling, field: &Field<'_>) -> Result<(), String> {
+    let handled = range_field(out, field)
+        .or_else(|| penalty_field(out, field))
+        .or_else(|| integer_field(out, field))
+        .or_else(|| flag_field(out, field));
+    match handled {
+        Some(result) => result,
+        None => {
+            out.ignored.push(field.key.to_owned());
+            Ok(())
+        }
+    }
+}
+
+/// Stores `value` in `slot`, or names what was expected.
+fn store<T>(value: Option<T>, slot: &mut Option<T>, expected: &'static str) -> Result<(), &'static str> {
+    match value {
+        Some(v) => {
+            *slot = Some(v);
+            Ok(())
+        }
+        None => Err(expected),
+    }
+}
+
+fn range_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
+    let (f, sampling) = (field.f, &mut out.sampling);
+    let stored = match field.key {
+        "temperature" => store(
+            f.filter(|v| *v >= 0.0),
+            &mut sampling.temperature,
+            "expected a number >= 0 (0 = greedy)",
+        ),
+        "top_p" => store(
+            f.filter(|v| *v > 0.0 && *v <= 1.0),
+            &mut sampling.top_p,
+            "expected 0 < top_p <= 1",
+        ),
+        "min_p" => store(
+            f.filter(|v| (0.0..=1.0).contains(v)),
+            &mut sampling.min_p,
+            "expected 0 <= min_p <= 1",
+        ),
+        _ => return None,
+    };
+    Some(stored.map_err(|expected| field.error(expected)))
+}
+
+fn penalty_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
+    let (f, sampling) = (field.f, &mut out.sampling);
+    let stored = match field.key {
+        "presence_penalty" => store(
+            f.filter(|v| *v >= 0.0),
+            &mut sampling.presence_penalty,
+            "expected a number >= 0",
+        ),
+        "frequency_penalty" => store(
+            f.filter(|v| *v >= 0.0),
+            &mut sampling.frequency_penalty,
+            "expected a number >= 0",
+        ),
+        "repetition_penalty" => store(
+            f.filter(|v| *v > 0.0),
+            &mut sampling.repetition_penalty,
+            "expected a number > 0 (1 = off)",
+        ),
+        _ => return None,
+    };
+    Some(stored.map_err(|expected| field.error(expected)))
+}
+
+fn integer_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
+    let int = integral(field.value).filter(|_| field.number);
+    let sampling = &mut out.sampling;
+    let stored = match field.key {
+        "top_k" => store(
+            int.filter(|k| (1..=64).contains(k)).map(|k| k as i64),
+            &mut sampling.top_k,
+            "the sampled path takes an integer 1..64",
+        ),
+        "penalty_last_n" => store(
+            int.filter(|n| (0..=i128::from(i32::MAX)).contains(n)).map(|n| n as i64),
+            &mut sampling.penalty_last_n,
+            "expected a non-negative integer",
+        ),
+        "seed" => store(
+            int.filter(|s| *s > 0 && *s <= i128::from(u64::MAX)).map(|s| s as u64),
+            &mut sampling.seed,
+            "expected a positive integer",
+        ),
+        _ => return None,
+    };
+    Some(stored.map_err(|expected| field.error(expected)))
+}
+
+fn flag_field(out: &mut ConfigSampling, field: &Field<'_>) -> Option<Result<(), String>> {
+    if field.key != "experimental_speed_projection" {
+        return None;
+    }
+    Some(match field.value.as_bool() {
+        Some(b) => {
+            out.experimental_speed_projection = Some(b);
+            Ok(())
+        }
+        None => Err(field.error(concat!(
+            "expected true or false (the default for requests that leave it out, ",
+            "when the engine has the vector)"
+        ))),
+    })
 }
 
 /// `Service.set_aliases`: the config's `aliases` - a list of names (or one comma-separated string), like
@@ -99,15 +164,11 @@ pub fn normalize_aliases(value: &Value, model: &str) -> Result<Vec<String>, Stri
     let names: Vec<String> = match value {
         Value::Null => Vec::new(),
         Value::String(text) => text.split(',').map(str::to_owned).collect(),
-        Value::Array(items) if items.iter().all(Value::is_string) => items
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect(),
+        Value::Array(items) if items.iter().all(Value::is_string) => {
+            items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+        }
         other => {
-            return Err(format!(
-                "aliases={}: expected a list of model names",
-                py_repr(other)
-            ));
+            return Err(format!("aliases={}: expected a list of model names", py_repr(other)));
         }
     };
     let mut out: Vec<String> = Vec::new();

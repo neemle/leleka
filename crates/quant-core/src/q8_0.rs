@@ -80,45 +80,44 @@ mod tests {
         decode_into(&[], &mut []).unwrap();
     }
 
-    #[test]
-    fn signed_zero_and_infinity_times_zero_preserve_value_policy() {
-        let mut block = [0u8; BLOCK_BYTES];
-        block[3] = 255;
-        block[4] = 1;
+    fn assert_signed_zero_scales(block: &mut [u8; BLOCK_BYTES]) {
         for (scale, zero, negative, positive) in [
             (0x0000u16, 0, 0x8000_0000, 0),
             (0x8000, 0x8000_0000, 0, 0x8000_0000),
         ] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
-            let output = decode_block(&block).unwrap();
+            let output = decode_block(block).unwrap();
             assert_eq!(output[0].to_bits(), zero);
             assert_eq!(output[1].to_bits(), negative);
             assert_eq!(output[2].to_bits(), positive);
         }
+    }
+
+    fn assert_infinite_scale_edges(scale: u16, output: &[f32]) {
+        if scale & 0x03ff != 0 {
+            assert!(output.iter().all(|value| value.is_nan()));
+            return;
+        }
+        let (negative, positive) = if scale == 0x7c00 {
+            (0xff80_0000, 0x7f80_0000)
+        } else {
+            (0x7f80_0000, 0xff80_0000)
+        };
+        assert_eq!(output[1].to_bits(), negative);
+        assert_eq!(output[2].to_bits(), positive);
+    }
+
+    #[test]
+    fn signed_zero_and_infinity_times_zero_preserve_value_policy() {
+        let mut block = [0u8; BLOCK_BYTES];
+        block[3] = 255;
+        block[4] = 1;
+        assert_signed_zero_scales(&mut block);
         for scale in [0x7c00u16, 0xfc00, 0x7c01, 0xfc01] {
             block[..2].copy_from_slice(&scale.to_le_bytes());
             let output = decode_block(&block).unwrap();
             assert!(output[0].is_nan());
-            if scale & 0x03ff == 0 {
-                assert_eq!(
-                    output[1].to_bits(),
-                    if scale == 0x7c00 {
-                        0xff80_0000
-                    } else {
-                        0x7f80_0000
-                    }
-                );
-                assert_eq!(
-                    output[2].to_bits(),
-                    if scale == 0x7c00 {
-                        0x7f80_0000
-                    } else {
-                        0xff80_0000
-                    }
-                );
-            } else {
-                assert!(output.iter().all(|value| value.is_nan()));
-            }
+            assert_infinite_scale_edges(scale, &output);
         }
     }
 }

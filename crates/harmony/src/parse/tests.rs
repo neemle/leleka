@@ -96,60 +96,50 @@ fn tool_call_with_recipient_in_the_start_header() {
     );
 }
 
+/// The pieces of a follow-up message:
+/// `<|start|>assistant<|channel|>HEADER[<|constrain|>json]<|message|>BODY` and its close.
+fn turn<'a>(header: &'a str, constrained: bool, body: &'a str, close: Special) -> Vec<Piece<'a>> {
+    let mut pieces = vec![S(Special::Start), T("assistant"), S(Special::Channel), T(header)];
+    if constrained {
+        pieces.extend([S(Special::Constrain), T("json")]);
+    }
+    pieces.extend([S(Special::Message), T(body), S(close)]);
+    pieces
+}
+
+fn call_events(index: u32, name: &str, arguments: &str) -> [Event; 3] {
+    [
+        Event::ToolCallStart {
+            index,
+            name: name.into(),
+        },
+        Event::ToolCallArguments(arguments.into()),
+        Event::ToolCallEnd,
+    ]
+}
+
 #[test]
 fn analysis_a_preamble_and_two_tool_calls_in_one_generation() {
-    let events = run(&[
+    let first = [
         S(Special::Channel),
         T("analysis"),
         S(Special::Message),
         T("plan"),
         S(Special::End),
-        S(Special::Start),
-        T("assistant"),
-        S(Special::Channel),
-        T("commentary"),
-        S(Special::Message),
-        T("I will check."),
-        S(Special::End),
-        S(Special::Start),
-        T("assistant"),
-        S(Special::Channel),
-        T("commentary to=functions.a "),
-        S(Special::Constrain),
-        T("json"),
-        S(Special::Message),
-        T("{}"),
-        S(Special::End),
-        S(Special::Start),
-        T("assistant"),
-        S(Special::Channel),
-        T("commentary to=functions.b "),
-        S(Special::Constrain),
-        T("json"),
-        S(Special::Message),
-        T("{\"x\":1}"),
-        S(Special::Call),
-    ]);
-    assert_eq!(
-        events,
-        vec![
-            reasoning("plan"),
-            content("I will check."),
-            Event::ToolCallStart {
-                index: 0,
-                name: "a".into()
-            },
-            Event::ToolCallArguments("{}".into()),
-            Event::ToolCallEnd,
-            Event::ToolCallStart {
-                index: 1,
-                name: "b".into()
-            },
-            Event::ToolCallArguments("{\"x\":1}".into()),
-            Event::ToolCallEnd,
-            Event::Called
-        ]
-    );
+    ];
+    let pieces = [
+        first.to_vec(),
+        turn("commentary", false, "I will check.", Special::End),
+        turn("commentary to=functions.a ", true, "{}", Special::End),
+        turn("commentary to=functions.b ", true, "{\"x\":1}", Special::Call),
+    ]
+    .concat();
+    let events = run(&pieces);
+    let mut want = vec![reasoning("plan"), content("I will check.")];
+    want.extend(call_events(0, "a", "{}"));
+    want.extend(call_events(1, "b", "{\"x\":1}"));
+    want.push(Event::Called);
+    assert_eq!(events, want);
 }
 
 #[test]

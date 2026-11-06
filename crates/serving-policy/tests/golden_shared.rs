@@ -1,7 +1,7 @@
 //! `clean_shared_defaults` / `sampling_defaults_from_config` against the Original's real Python output
 //! (fixture from `control-plane/tests/golden/gen_goldens.py shared`).
 
-use leleka_serving_policy::shared::{clean_shared_defaults, sampling_defaults_from_config};
+use leleka_serving_policy::shared::{ConfigSampling, clean_shared_defaults, sampling_defaults_from_config};
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
@@ -30,6 +30,31 @@ fn settings_cleaning_equals_python() {
     assert!(agreed_errors >= 20);
 }
 
+/// Python returns the dict of accepted keys: compare through the same names.
+fn accepted_keys(got: &ConfigSampling) -> Value {
+    let s = &got.sampling;
+    let mut mine = serde_json::Map::new();
+    let mut put = |k: &str, v: Option<Value>| {
+        if let Some(v) = v {
+            mine.insert(k.into(), v);
+        }
+    };
+    put("temperature", s.temperature.map(|v| json!(v)));
+    put("top_p", s.top_p.map(|v| json!(v)));
+    put("min_p", s.min_p.map(|v| json!(v)));
+    put("top_k", s.top_k.map(|v| json!(v)));
+    put("presence_penalty", s.presence_penalty.map(|v| json!(v)));
+    put("frequency_penalty", s.frequency_penalty.map(|v| json!(v)));
+    put("repetition_penalty", s.repetition_penalty.map(|v| json!(v)));
+    put("penalty_last_n", s.penalty_last_n.map(|v| json!(v)));
+    put("seed", s.seed.map(|v| json!(v)));
+    put(
+        "experimental_speed_projection",
+        got.experimental_speed_projection.map(|v| json!(v)),
+    );
+    Value::Object(mine)
+}
+
 #[test]
 fn config_sampling_block_equals_python() {
     let fixture = fixture();
@@ -40,28 +65,8 @@ fn config_sampling_block_equals_python() {
         match (case.get("ok"), case.get("error")) {
             (Some(ok), None) => {
                 let got = got.unwrap_or_else(|e| panic!("{input}: unexpected error {e}"));
-                // Python returns the dict of accepted keys: compare through the same names.
-                let s = &got.sampling;
-                let mut mine = serde_json::Map::new();
-                let mut put = |k: &str, v: Option<Value>| {
-                    if let Some(v) = v {
-                        mine.insert(k.into(), v);
-                    }
-                };
-                put("temperature", s.temperature.map(|v| json!(v)));
-                put("top_p", s.top_p.map(|v| json!(v)));
-                put("min_p", s.min_p.map(|v| json!(v)));
-                put("top_k", s.top_k.map(|v| json!(v)));
-                put("presence_penalty", s.presence_penalty.map(|v| json!(v)));
-                put("frequency_penalty", s.frequency_penalty.map(|v| json!(v)));
-                put("repetition_penalty", s.repetition_penalty.map(|v| json!(v)));
-                put("penalty_last_n", s.penalty_last_n.map(|v| json!(v)));
-                put("seed", s.seed.map(|v| json!(v)));
-                put(
-                    "experimental_speed_projection",
-                    got.experimental_speed_projection.map(|v| json!(v)),
-                );
-                assert_eq!(&Value::Object(mine), ok, "{input}");
+                let mine = accepted_keys(&got);
+                assert_eq!(&mine, ok, "{input}");
                 assert_eq!(
                     got.ignored.len(),
                     case["ignored"].as_array().unwrap().len(),

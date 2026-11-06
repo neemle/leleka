@@ -114,18 +114,7 @@ impl ServeSampling {
         consumed: &[i32],
         window: &[i32],
     ) -> Result<WindowStage, ServeError> {
-        let rows = window.len();
-        if rows == 0 || rows > MAX_WINDOW {
-            return Err(ServeError::WindowRows);
-        }
-        if p.checked_add(rows as u64)
-            .is_none_or(|end| end > i64::MAX as u64)
-        {
-            return Err(ServeError::Position);
-        }
-        if consumed.iter().chain(window).any(|&t| t < 0) {
-            return Err(ServeError::Token);
-        }
+        let rows = check_window(p, consumed, window)?;
         let mut params = self.params;
         params.counter = p;
         let history = if self.hist_n > 0 {
@@ -228,6 +217,23 @@ pub fn settle_window(
         emitted,
         eos,
     }
+}
+
+/// The window checks of [`ServeSampling::window`]: the row count, the position range and the token ids.
+fn check_window(p: u64, consumed: &[i32], window: &[i32]) -> Result<usize, ServeError> {
+        let rows = window.len();
+        if rows == 0 || rows > MAX_WINDOW {
+            return Err(ServeError::WindowRows);
+        }
+        if p.checked_add(rows as u64)
+            .is_none_or(|end| end > i64::MAX as u64)
+        {
+            return Err(ServeError::Position);
+        }
+        if consumed.iter().chain(window).any(|&t| t < 0) {
+            return Err(ServeError::Token);
+        }
+    Ok(rows)
 }
 
 #[cfg(test)]

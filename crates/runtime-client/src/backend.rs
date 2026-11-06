@@ -55,6 +55,7 @@ struct ActiveRequest {
 }
 
 mod log_status;
+mod probe;
 #[allow(unused_imports)]
 pub use log_status::*;
 mod impl_api_backend_for;

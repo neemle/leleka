@@ -66,6 +66,7 @@ pub struct Utf8Stream {
 #[cfg(test)]
 mod tests;
 
+mod build;
 mod impl_fmt_display_for;
 #[allow(unused_imports)]
 pub use impl_fmt_display_for::*;
@@ -73,5 +74,6 @@ mod impl_ggufbpe;
 #[allow(unused_imports)]
 pub use impl_ggufbpe::*;
 mod impl_utf8stream;
+mod symbols;
 #[allow(unused_imports)]
 pub use impl_utf8stream::*;
