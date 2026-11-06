@@ -30,140 +30,20 @@ impl MoePrefillStage {
         gemm: &dyn GdnGemm,
     ) -> Result<MoeMicroProducts<'ctx>> {
         resources.validate_context(current)?;
-        let tokens = reads.len();
-        if tokens == 0 || tokens > MOE_BATCH_MAX_TOKENS {
-            return Err(Error::IdentityMismatch);
-        }
-        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
-        if expected != layer {
-            return Err(Error::IdentityMismatch);
-        }
-        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
-            return Err(Error::InvalidDimension);
-        }
-        // The layer's router weights must be this binding's own (as in `route_from_ffn`).
-        let route_weights = binding.moe_route_weights(layer.get()).map_err(|_| Error::IdentityMismatch)?;
-        if !route_weights.matches(&binding.identity(), layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
-        // Genuine reads only: origin, layer, and strictly consecutive positions.
-        let mut host = Vec::new();
-        host.try_reserve_exact(tokens * MIXED).map_err(|_| Error::InputAllocation)?;
-        let mut identities: Vec<TokenLayer> = Vec::new();
-        identities.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
-        for read in reads {
-            read.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
-            let identity = read.identity();
-            if identity.layer() != layer {
-                return Err(Error::IdentityMismatch);
-            }
-            if let Some(previous) = identities.last().copied()
-                && previous.position().get().checked_add(1) != Some(identity.position().get())
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            let values = read.mixed();
-            if values.len() != MIXED {
-                return Err(Error::InvalidDimension);
-            }
-            if values.iter().any(|v| !v.is_finite()) {
-                return Err(Error::NonFinite);
-            }
-            host.extend_from_slice(values);
-            identities.push(identity);
-        }
-        // The shared expert's real descriptors, sizes and formats.
-        validate_descriptors(weights.keys)?;
-        // `validate_descriptors` makes all four keys agree; they must also be THIS layer's, before any CUDA write.
-        if weights.keys.iter().any(|key| key.layer != layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
-        for (buffer, key) in weights.buffers.iter().zip(weights.keys) {
-            if buffer.len() != key.bytes {
-                return Err(Error::IdentityMismatch);
-            }
-        }
-        let gate_format = gate_up_format(weights.keys[0])?;
-        let up_format = gate_up_format(weights.keys[1])?;
-        let down = down_format(weights.keys[2])?;
-        if router.len() != EXPERTS * MIXED * 2 {
-            return Err(Error::InvalidDimension);
-        }
+        let plan = validate_micro(binding, layer, reads, router, &weights, combine.as_ref())?;
         let profile = resources.profile;
-        let with_combine = combine.is_some();
-        if let Some(input) = &combine
-            && (input.slot.len() != tokens * SELECTED || input.dm.len() != tokens * SELECTED * MIXED * 4)
-        {
-            return Err(Error::InvalidDimension);
-        }
-        admit(current, device_bytes(tokens, profile, with_combine)?)?;
-        let mixed_bytes = f32_bytes(&host)?;
-        let mut buffers = Buffers::new(current, tokens, profile, with_combine)?;
-
-        let operation = (|| -> Result<MoeRouteBatch> {
-            buffers.mixed.copy_from(&mixed_bytes).map_err(driver_error)?;
-            let MoePrefillResources { batch, scratch, .. } = &mut *resources;
-            let batch = batch.as_mut().ok_or(Error::IdentityMismatch)?;
-            let scratch = scratch.as_ref().ok_or(Error::IdentityMismatch)?;
-            let mut prefix = batch.begin(tokens, gemm).map_err(driver_error)?;
-            let program = (|| -> std::result::Result<(), leleka_cuda_driver::Error> {
-                prefix.pack_mixed(&buffers.mixed, &buffers.mixed_h, &buffers.mixed_bf, buffers.mixed_bf_lo.as_ref())?;
-                prefix.route(router, &buffers.logits, &buffers.ids, &buffers.weights)?;
-                prefix.shared_gate(gate_format, weights.buffers[0], scratch, &buffers.sgate)?;
-                prefix.shared_up(up_format, weights.buffers[1], scratch, &buffers.sup)?;
-                prefix.swiglu(&buffers.sh_h)?;
-                prefix.shared_down(down, weights.buffers[2], scratch, &buffers.shared)?;
-                prefix.shared_scalar(weights.buffers[3], &buffers.sg)?;
-                if let (Some(input), Some(bo)) = (&combine, buffers.bo.as_ref()) {
-                    prefix.combine(input.dm, input.slot, bo)?;
-                }
-                Ok(())
-            })();
-            // `finish` drains what was admitted and itself returns the latched admission error only when the
-            // drain showed no numerical refusal, so an earlier non-finite stage outranks a later admission error.
-            let _ = program;
-            let completion = prefix.finish().map_err(driver_error)?;
-            completion.into_route().map_err(|_| Error::NonFinite)
-        })();
-        let route = match operation {
-            Ok(route) => route,
-            Err(primary) => {
-                let _ = buffers.release();
-                return Err(primary);
-            }
+        admit(current, device_bytes(plan.tokens, profile, plan.with_combine)?)?;
+        let mixed_bytes = f32_bytes(&plan.host)?;
+        let buffers = Buffers::new(current, plan.tokens, profile, plan.with_combine)?;
+        let inputs = MicroInputs {
+            router,
+            weights: &weights,
+            combine: combine.as_ref(),
+            formats: plan.formats,
+            tokens: plan.tokens,
         };
-        let mut rows = Vec::new();
-        rows.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
-        let assembled = (|| -> Result<()> {
-            if route.ids.len() != tokens * SELECTED || route.weights.len() != tokens * SELECTED {
-                return Err(Error::InvalidDimension);
-            }
-            for (index, identity) in identities.into_iter().enumerate() {
-                let ids: [i32; SELECTED] = std::array::from_fn(|k| route.ids[index * SELECTED + k]);
-                let row_weights: [f32; SELECTED] = std::array::from_fn(|k| route.weights[index * SELECTED + k]);
-                validate_route_row(&ids, &row_weights)?;
-                rows.push(RouteRow {
-                    binding: binding.identity(),
-                    origin: GrRole::Ffn(layer.get()),
-                    identity,
-                    ids,
-                    weights: row_weights,
-                    _sealed: (),
-                });
-            }
-            Ok(())
-        })();
-        if let Err(primary) = assembled {
-            let _ = buffers.release();
-            return Err(primary);
-        }
-        let ((shared, sg, bo, route_weights), internal) = buffers.into_outputs(!with_combine);
-        let products = MoeMicroProducts { rows, shared: Some(shared), sg: Some(sg), bo, route_weights };
-        if let Err(error) = internal {
-            drop(products);
-            return Err(error);
-        }
-        Ok(products)
+        let (buffers, route) = route_on_device(buffers, resources, gemm, &inputs, &mixed_bytes)?;
+        assemble_products(binding, layer, buffers, &route, plan)
     }
 
     /// The separate Original `moe_combine` of a window whose `route_shared_micro` ran with `combine = None`. Runs
@@ -187,43 +67,11 @@ impl MoePrefillStage {
         gemm: &dyn GdnGemm,
     ) -> Result<()> {
         resources.validate_context(current)?;
-        let tokens = expected.len();
-        if tokens == 0 || tokens > MOE_BATCH_MAX_TOKENS {
-            return Err(Error::IdentityMismatch);
-        }
-        let checked = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
-        if checked != layer {
-            return Err(Error::IdentityMismatch);
-        }
-        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
-            return Err(Error::InvalidDimension);
-        }
-        // The window's own origin: actual binding, FFN role of this layer, exactly the caller's rows.
-        products.validate_window(&binding.identity(), layer, expected)?;
-        if products.bo.is_some() || products.route_weights.is_none() {
-            return Err(Error::IdentityMismatch);
-        }
-        if combine.slot.len() != tokens * SELECTED || combine.dm.len() != tokens * SELECTED * MIXED * 4 {
-            return Err(Error::InvalidDimension);
-        }
+        let tokens = check_combine_window(binding, layer, expected, products, &combine)?;
         let bytes = tokens * MIXED * 4;
         admit(current, bytes)?;
         let bo = current.allocate(bytes).map_err(driver_error)?;
-        let operation = (|| -> Result<()> {
-            let batch = resources.batch.as_mut().ok_or(Error::IdentityMismatch)?;
-            let route_weights = products.route_weights.as_ref().ok_or(Error::IdentityMismatch)?;
-            let shared = products.shared.as_ref().ok_or(Error::IdentityMismatch)?;
-            let sg = products.sg.as_ref().ok_or(Error::IdentityMismatch)?;
-            let mut prefix = batch.begin_combine(tokens, gemm).map_err(driver_error)?;
-            // As in `route_shared_micro`: `finish` alone decides, so an admission error here is reported only when
-            // the drain showed no numerical refusal.
-            let _ = prefix.combine_from(route_weights, shared, sg, combine.dm, combine.slot, &bo);
-            let completion = prefix.finish().map_err(driver_error)?;
-            if completion.numerical_refusal().is_some() {
-                return Err(Error::NonFinite);
-            }
-            Ok(())
-        })();
+        let operation = combine_on_device(resources, products, tokens, gemm, &combine, &bo);
         if let Err(primary) = operation {
             let _ = bo.release();
             return Err(primary);

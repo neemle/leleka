@@ -111,6 +111,11 @@ pub(crate) struct MoePrefillStage;
 #[cfg(test)]
 mod tests;
 
+#[path = "moe_prefill_batch/route_micro_fns.rs"]
+mod route_micro_fns;
+use route_micro_fns::{
+    MicroInputs, assemble_products, check_combine_window, combine_on_device, route_on_device, validate_micro,
+};
 #[path = "moe_prefill_batch/impl_moeprefillresources.rs"]
 mod impl_moeprefillresources;
 #[allow(unused_imports)]
