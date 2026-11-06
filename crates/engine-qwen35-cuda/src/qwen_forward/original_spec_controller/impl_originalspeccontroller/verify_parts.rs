@@ -164,6 +164,17 @@ impl OriginalSpecController {
         Ok(plan)
     }
 
+    fn shrink_window(plan: &mut WindowPlan, room: i64) {
+        if (plan.t as i64) > room {
+            // A shrunk window is not the policy's offer: its observation would teach the wrong width.
+            plan.t = room as usize;
+            plan.choice = None;
+            if plan.t == 1 {
+                plan.lookup = false;
+            }
+        }
+    }
+
     /// Rows p .. p+t-1 each need a cell: past `max_context` there is none. Upstream 41cf05a0 (`e85567b6`, generate.cpp
     /// `room`): near the context's end the window takes only the rows that fit (the admission checked the prompt,
     /// `max_new`
@@ -178,14 +189,7 @@ impl OriginalSpecController {
             self.request.as_mut().ok_or(Error::IdentityMismatch)?.finished = true;
             return Ok(false);
         }
-        if (plan.t as i64) > room {
-            // A shrunk window is not the policy's offer: its observation would teach the wrong width.
-            plan.t = room as usize;
-            plan.choice = None;
-            if plan.t == 1 {
-                plan.lookup = false;
-            }
-        }
+        Self::shrink_window(plan, room);
         if r.consumed.len().checked_add(plan.t).ok_or(Error::Overflow)? > r.consumed.capacity() {
             return Err(Error::InputAllocation.into());
         }

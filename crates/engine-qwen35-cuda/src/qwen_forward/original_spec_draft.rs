@@ -201,6 +201,14 @@ pub(crate) struct PrefillRecords {
 impl PrefillRecords {
     pub(crate) fn new(next_tokens: &[i32], cell0: i64, vocabulary: u32) -> Result<Self> {
         let n = next_tokens.len();
+        Self::check_geometry(n, cell0, vocabulary)?;
+        if next_tokens.iter().any(|&v| v < 0 || v as u32 >= vocabulary) {
+            return Err(Error::InvalidToken);
+        }
+        let rec = Self::build_records(next_tokens, cell0)?;
+        Ok(Self { records: rec.into_boxed_slice(), rows: n, cell0 })
+    }
+    fn check_geometry(n: usize, cell0: i64, vocabulary: u32) -> Result<()> {
         if n == 0
             || (n as i64) > (crate::qwen_forward::contract::serving_cells() as i64)
             || cell0 < 0
@@ -212,22 +220,27 @@ impl PrefillRecords {
         {
             return Err(Error::InvalidDimension);
         }
-        if next_tokens.iter().any(|&v| v < 0 || v as u32 >= vocabulary) {
-            return Err(Error::InvalidToken);
-        }
+        Ok(())
+    }
+    fn build_records(next_tokens: &[i32], cell0: i64) -> Result<Vec<i32>> {
+        let n = next_tokens.len();
         let count = n.checked_mul(29).ok_or(Error::Overflow)?;
         let mut rec = Vec::new();
         rec.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
         rec.resize(count, 0);
         rec[..n].copy_from_slice(next_tokens);
         for i in 0..n {
-            let cell = i32::try_from(cell0.checked_add(i as i64).ok_or(Error::Overflow)?)
-                .map_err(|_| Error::InvalidPosition)?;
-            let next = cell.checked_add(1).ok_or(Error::Overflow)?;
-            rec[n + i * 4..n + (i + 1) * 4].copy_from_slice(&[cell, next, next / 4, next]);
-            rec[5 * n + i * 24..5 * n + (i + 1) * 24].fill(cell);
+            Self::fill_row(&mut rec, n, i, cell0)?;
         }
-        Ok(Self { records: rec.into_boxed_slice(), rows: n, cell0 })
+        Ok(rec)
+    }
+    fn fill_row(rec: &mut [i32], n: usize, i: usize, cell0: i64) -> Result<()> {
+        let cell =
+            i32::try_from(cell0.checked_add(i as i64).ok_or(Error::Overflow)?).map_err(|_| Error::InvalidPosition)?;
+        let next = cell.checked_add(1).ok_or(Error::Overflow)?;
+        rec[n + i * 4..n + (i + 1) * 4].copy_from_slice(&[cell, next, next / 4, next]);
+        rec[5 * n + i * 24..5 * n + (i + 1) * 24].fill(cell);
+        Ok(())
     }
     pub(crate) fn tokens(&self) -> &[i32] {
         &self.records[..self.rows]

@@ -41,6 +41,10 @@ impl OutputStage<'_, '_> {
         if !self.reset_replay_record.get() {
             return Ok(());
         }
+        self.store_replay_logits(logits, values)
+    }
+
+    fn store_replay_logits(&self, logits: &FiniteLogits, values: &[FiniteF32]) -> Result<()> {
         if !self.binding.matches(&logits.binding) || values.len() != VOCABULARY {
             return Err(Error::IdentityMismatch);
         }

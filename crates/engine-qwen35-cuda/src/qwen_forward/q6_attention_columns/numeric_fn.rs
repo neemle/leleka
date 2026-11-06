@@ -84,7 +84,8 @@ impl<'ctx> Q6Job<'_, 'ctx> {
         #[cfg(test)]
         if let Err(error) = &operation {
             eprintln!(
-                "PUBLIC CUDA stage={driver_stage} rows={} columns={} allocated={} budget={} shared_failed={} context_poisoned={} error={error:?}",
+                "PUBLIC CUDA stage={driver_stage} rows={} columns={} allocated={} budget={} shared_failed={} \
+                 context_poisoned={} error={error:?}",
                 self.rows,
                 self.tokens,
                 self.context.allocated_bytes(),

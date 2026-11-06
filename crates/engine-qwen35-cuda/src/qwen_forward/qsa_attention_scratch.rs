@@ -139,47 +139,56 @@ impl<'ctx> ScratchBuffers<'ctx> {
         query: &[f32],
         attend: impl FnOnce(&DeviceBuffer<'ctx>, &mut DeviceBuffer<'ctx>) -> Result<()>,
     ) -> Result<()> {
-        let result = (|| {
-            self.validate()?;
-            if self.attended.is_some() || self.gated.is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-            self.put_f32(0, query)?;
-            let (q, rest) = self.roles.split_at_mut(1);
-            attend(q[0].as_ref().ok_or(Error::CudaExecution)?, rest[0].as_mut().ok_or(Error::CudaExecution)?)?;
-            // Same full original attended finite readback BEFORE the gate.
-            self.attended = Some(download(self.roles[1].as_ref().ok_or(Error::CudaExecution)?, Q)?);
-            Ok(())
-        })();
+        let result = self.attend_checked(query, attend);
         if let Err(error) = result {
             self.note(error);
         }
         result
     }
+    fn attend_checked(
+        &mut self,
+        query: &[f32],
+        attend: impl FnOnce(&DeviceBuffer<'ctx>, &mut DeviceBuffer<'ctx>) -> Result<()>,
+    ) -> Result<()> {
+        self.validate()?;
+        if self.attended.is_some() || self.gated.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.put_f32(0, query)?;
+        let (q, rest) = self.roles.split_at_mut(1);
+        attend(q[0].as_ref().ok_or(Error::CudaExecution)?, rest[0].as_mut().ok_or(Error::CudaExecution)?)?;
+        // Same full original attended finite readback BEFORE the gate.
+        self.attended = Some(download(self.roles[1].as_ref().ok_or(Error::CudaExecution)?, Q)?);
+        Ok(())
+    }
     fn gate(&mut self, values: &[f32]) -> Result<()> {
-        let result = (|| {
-            self.validate()?;
-            validate_values(self.attended.as_deref().ok_or(Error::IdentityMismatch)?, Q)?;
-            if self.gated.is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-            validate_values(values, Q)?;
-            self.put_f32(2, values)?;
-            let (inputs, outputs) = self.roles.split_at_mut(3);
-            self.context
-                .qsa_gate_f32(
-                    inputs[1].as_ref().ok_or(Error::CudaExecution)?,
-                    inputs[2].as_ref().ok_or(Error::CudaExecution)?,
-                    outputs[0].as_mut().ok_or(Error::CudaExecution)?,
-                )
-                .map_err(attention_driver_error)?;
-            self.gated = Some(download(outputs[0].as_ref().ok_or(Error::CudaExecution)?, Q)?);
-            Ok(())
-        })();
+        let result = self.gate_checked(values);
         if let Err(error) = result {
             self.note(error);
         }
         result
+    }
+    fn gate_checked(&mut self, values: &[f32]) -> Result<()> {
+        self.check_gate_inputs(values)?;
+        self.put_f32(2, values)?;
+        let (inputs, outputs) = self.roles.split_at_mut(3);
+        self.context
+            .qsa_gate_f32(
+                inputs[1].as_ref().ok_or(Error::CudaExecution)?,
+                inputs[2].as_ref().ok_or(Error::CudaExecution)?,
+                outputs[0].as_mut().ok_or(Error::CudaExecution)?,
+            )
+            .map_err(attention_driver_error)?;
+        self.gated = Some(download(outputs[0].as_ref().ok_or(Error::CudaExecution)?, Q)?);
+        Ok(())
+    }
+    fn check_gate_inputs(&self, values: &[f32]) -> Result<()> {
+        self.validate()?;
+        validate_values(self.attended.as_deref().ok_or(Error::IdentityMismatch)?, Q)?;
+        if self.gated.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(values, Q)
     }
     fn close(mut self) -> Result<()> {
         let primary = (self.failed.get() || self.context.is_poisoned()).then_some(Error::CudaExecution);

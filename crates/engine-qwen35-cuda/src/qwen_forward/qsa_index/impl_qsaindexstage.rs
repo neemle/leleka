@@ -77,8 +77,7 @@ impl QsaIndexStage {
         let candidate = pending.next.clone();
         let full = prep.project_column(QsaMatrixRole::Q, txn, cache, source, columns)?;
         let (q, gate) = prep.query_stage(&full)?;
-        let iq = prep.index_query(&prep.project(QsaMatrixRole::IndexQ, cache, source)?)?;
-        let ids = prep.select_ids(cache, &candidate, &iq)?;
+        let ids = prep.index_ids(cache, source, &candidate)?;
         drop(input_lease);
         Ok(prep.prepared(q, gate, ids, candidate, pending))
     }
@@ -205,7 +204,7 @@ impl QsaPrep<'_, '_, '_> {
         let k = norm(context, k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
         let k = rope(context, &k, p, Norm::K)?;
         let (kh, vh) = pack(context, &k, v)?;
-        let index = append(context, raw, weights.index_k_norm(), &self.prior.raw_prior()?, p, norms.map(|v| v[3]))?;
+        let index = append(context, (raw, weights.index_k_norm()), &self.prior.raw_prior()?, p, norms.map(|v| v[3]))?;
         QsaPending::new(self.prior, self.input.identity(), &kh, &vh, &index)
     }
     /// The query and the gate out of the full Q projection.
@@ -213,6 +212,16 @@ impl QsaPrep<'_, '_, '_> {
         let (q, gate) = split(self.context, full)?;
         let q = norm(self.context, &q, self.weights.q_norm(), Norm::Q, self.norms.map(|v| v[0]))?;
         Ok((rope(self.context, &q, self.p, Norm::Q)?, gate))
+    }
+    /// The index query projected, normed and rotated, and the blocks it selects over the candidate.
+    fn index_ids(
+        &self,
+        cache: Option<&DenseWeightCache<'_>>,
+        source: Option<&QsaInputLease<'_, '_, '_>>,
+        candidate: &QsaPrior,
+    ) -> Result<Box<[i32]>> {
+        let iq = self.index_query(&self.project(QsaMatrixRole::IndexQ, cache, source)?)?;
+        self.select_ids(cache, candidate, &iq)
     }
     fn index_query(&self, iq: &[f32]) -> Result<Box<[f32]>> {
         let iq = norm(self.context, iq, self.weights.index_q_norm(), Norm::Index, self.norms.map(|v| v[2]))?;

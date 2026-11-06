@@ -8,14 +8,18 @@ impl QsaPending {
         let pos = Self::admit(prior, identity, k, v, index)?;
         let page = Rc::new(Self::next_page(prior, pos, k, v)?);
         let pages = if pos % 4 == 0 { prior.0.pages.appended(page)? } else { prior.0.pages.replace_last(page)? };
-        let pooled = if pos % 4 == 3 {
-            prior.0.pooled.appended(Rc::new(index[512..640].try_into().map_err(|_| Error::InvalidDimension)?))?
-        } else {
-            prior.0.pooled.clone()
-        };
+        let pooled = Self::next_pooled(prior, pos, index)?;
         let (tail, dead) = Self::next_tail(prior, pos, index)?;
         let next = Self::successor(prior, pages, pooled, tail, dead)?;
         Ok(Self { prior: prior.clone(), next, identity })
+    }
+    /// The pooled keys of the successor: one more when the step completes a block of four.
+    fn next_pooled(prior: &QsaPrior, pos: usize, index: &[f32]) -> Result<Directory<[f32; 128]>> {
+        if pos % 4 == 3 {
+            prior.0.pooled.appended(Rc::new(index[512..640].try_into().map_err(|_| Error::InvalidDimension)?))
+        } else {
+            Ok(prior.0.pooled.clone())
+        }
     }
     /// The prior is the state the step starts from; returns the step's position.
     fn admit(prior: &QsaPrior, identity: TokenLayer, k: &[u8], v: &[u8], index: &[f32]) -> Result<usize> {

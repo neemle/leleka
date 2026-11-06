@@ -74,13 +74,7 @@ impl QsaPending {
         (old, pos, end): (&QsaKvSnapshot, usize, usize),
         kv: &QsaPromptKv<'_>,
     ) -> Result<()> {
-        if end > context()
-            || identity.layer() != prior.layer()
-            || identity.position().get() != pos as u64
-            || snapshot.next_position() != end
-            || index.end_position() as usize != end
-            || !old.owner_id().same_owner(&snapshot.owner_id())
-        {
+        if Self::foreign_completion(prior, identity, (snapshot, index), (old, pos, end)) {
             return Err(Error::IdentityMismatch);
         }
         kv.validate_snapshot(snapshot).map_err(driver_error)?;
@@ -91,6 +85,20 @@ impl QsaPending {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
+    }
+    /// The completion is past the context, or not the prior's next cell of the same owner.
+    fn foreign_completion(
+        prior: &QsaPrior,
+        identity: TokenLayer,
+        (snapshot, index): (&QsaKvSnapshot, &QsaPromptIndexPrefix<'_>),
+        (old, pos, end): (&QsaKvSnapshot, usize, usize),
+    ) -> bool {
+        end > context()
+            || identity.layer() != prior.layer()
+            || identity.position().get() != pos as u64
+            || snapshot.next_position() != end
+            || index.end_position() as usize != end
+            || !old.owner_id().same_owner(&snapshot.owner_id())
     }
     /// Preserve the persistent predecessor directory. A completed block adds
     /// one genuine key; future batch keys are never inserted in this prefix.

@@ -171,7 +171,8 @@ fn load_moe<'ctx>(
     );
     if !super::super::super::original_serve_config::mtp_pack_experts_needed(config.rt_directory.is_some()) {
         operator_note(
-            "footprint: the pinned MTP pack's expert bank (675 MiB) is not uploaded: the draft layer is loaded from the RT directory and never reads it (LELEKA_FOOTPRINT_LEGACY=1 keeps it)",
+            "footprint: the pinned MTP pack's expert bank (675 MiB) is not uploaded: the draft layer is loaded from \
+             the RT directory and never reads it (LELEKA_FOOTPRINT_LEGACY=1 keeps it)",
         );
     }
     Ok(moe)
@@ -241,7 +242,8 @@ pub(super) fn share_rt_dense_roles<'ctx>(
         if let Some(retained) = executor.retained_mtp_weights() {
             let share = moe.share_rt_mtp_dense(retained).map_err(at("share_rt_mtp_dense"))?;
             operator_note(&format!(
-                "footprint: MTP dense roles shared with the RT bank (byte-equal): {} shared, {} kept ({} differing), {:.1} MiB released",
+                "footprint: MTP dense roles shared with the RT bank (byte-equal): {} shared, {} kept ({} differing), \
+                 {:.1} MiB released",
                 share.shared,
                 share.kept,
                 share.differing,
@@ -285,7 +287,8 @@ pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState
 
 fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, available: Option<u64>) {
     operator_note(&format!(
-        "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, host memory available {:?} MiB, namespace {}",
+        "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, \
+         host memory available {:?} MiB, namespace {}",
         serve.block_tokens(),
         bytes >> 20,
         PARKED_STATE_ESTIMATE >> 20,
@@ -328,7 +331,8 @@ pub(super) fn open_expert_cache<'ctx>(
 
 fn note_expert_cache(cache: &OriginalExpertCache<'_>, filled: usize, loan: Option<usize>) {
     operator_note(&format!(
-        "expert cache {} slots ({:.2} GiB, {}), {filled} filled from the profile; the prompt path {}; GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity)",
+        "expert cache {} slots ({:.2} GiB, {}), {filled} filled from the profile; the prompt path {}; \
+         GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity)",
         cache.slots(),
         cache.bytes() as f64 / f64::from(1u32 << 30),
         if cache.per_layer_admission() { "per layer" } else { "global" },

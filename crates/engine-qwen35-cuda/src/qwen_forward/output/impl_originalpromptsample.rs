@@ -51,13 +51,27 @@ impl OriginalPromptSample {
         txn: &super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
     ) -> Result<()> {
         txn.validate_final(completed)?;
-        if !self.binding.matches(&binding.identity())
-            || !self.phase.same(&txn.phase())
-            || self.token != completed.token()
-            || self.position != completed.position()
-        {
+        if !self.matches_final(binding, completed, txn) {
             return Err(Error::IdentityMismatch);
         }
+        self.check_known_next(completed, txn)
+    }
+    fn matches_final(
+        &self,
+        binding: &ModelBinding,
+        completed: &super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+    ) -> bool {
+        self.binding.matches(&binding.identity())
+            && self.phase.same(&txn.phase())
+            && self.token == completed.token()
+            && self.position == completed.position()
+    }
+    fn check_known_next(
+        &self,
+        completed: &super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+    ) -> Result<()> {
         if self.conditioning {
             if txn.known_prompt_next() != Ok(Some(self.next)) {
                 return Err(Error::IdentityMismatch);
