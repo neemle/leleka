@@ -62,9 +62,8 @@ impl Drop for OwnFixture {
     }
 }
 
-#[test]
-fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle() {
-    let fixture = OwnFixture::new();
+/// A sealed memfd opens as an independent owned handle that outlives the original description.
+fn sealed_reader_survives_source() -> File {
     let mut source = memfd(&PAYLOAD, required());
     assert!(source.metadata().unwrap().is_file());
     assert_eq!(source.metadata().unwrap().len(), 8);
@@ -89,7 +88,11 @@ fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle
     reader.read_exact(&mut bytes).unwrap();
     assert_eq!(bytes, PAYLOAD); // Parent/original closure cannot invalidate owner.
     assert_eq!(reader.metadata().unwrap().nlink(), 0);
+    reader
+}
 
+/// A memfd without every seal, or of the wrong size, is refused.
+fn seal_and_size_refusals() {
     let unsealed = memfd(&PAYLOAD, SealFlags::empty());
     assert_eq!(open_sealed_archive_fd(descriptor(&unsealed), 8).err(), Some(InputBindingError::Metadata));
     drop(unsealed);
@@ -103,6 +106,10 @@ fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle
         assert_eq!(open_sealed_archive_fd(descriptor(&wrong), 8).err(), Some(InputBindingError::Range));
         drop(wrong);
     }
+}
+
+/// Regular files, directories, closed and out-of-range descriptors are refused; returns the opened regular file.
+fn descriptor_refusals(fixture: &OwnFixture) -> File {
     let regular = File::open(&fixture.path).unwrap();
     assert_eq!(regular.metadata().unwrap().nlink(), 1);
     assert_eq!(open_sealed_archive_fd(descriptor(&regular), 8).err(), Some(InputBindingError::Range));
@@ -116,17 +123,12 @@ fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle
     for fd in [0, u32::MAX] {
         assert_eq!(open_sealed_archive_fd(fd, 8).err(), Some(InputBindingError::Range));
     }
+    regular
+}
 
-    // Public admission never uses the tiny override. It cannot return a loader
-    // capability for this legitimate sealed8B inode, even with a real provenance.
-    assert_eq!(PINNED_ARCHIVE_BYTES, 55_295_529_472);
-    assert_eq!(
-        InheritedKarArchive::open(descriptor(&reader), fixture.path.clone()).err(),
-        Some("inherited KAR descriptor is not a pinned sealed archive")
-    );
-    // Exercise the actual bounded pread SHA verifier; independent literal digest
-    // acceptance is metadata-only, never substituted for production pins.
-    let mut regular = regular;
+/// Exercise the actual bounded pread SHA verifier; independent literal digest
+/// acceptance is metadata-only, never substituted for production pins.
+fn provenance_checks(mut regular: File) {
     regular.seek(SeekFrom::Start(3)).unwrap();
     assert_eq!(verify_open_provenance(&regular, PAYLOAD_SHA), Ok(()));
     assert_eq!(regular.stream_position().unwrap(), 3);
@@ -135,7 +137,23 @@ fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle
     assert_eq!(verify_open_provenance(&regular, corrupt), Err(InputBindingError::Metadata));
     assert_eq!(verify_open_provenance(&regular, PROVENANCE_DIGEST), Err(InputBindingError::Metadata));
     assert_eq!(regular.stream_position().unwrap(), 3);
-    drop(regular);
+}
+
+#[test]
+fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle() {
+    let fixture = OwnFixture::new();
+    let reader = sealed_reader_survives_source();
+    seal_and_size_refusals();
+    let regular = descriptor_refusals(&fixture);
+
+    // Public admission never uses the tiny override. It cannot return a loader
+    // capability for this legitimate sealed8B inode, even with a real provenance.
+    assert_eq!(PINNED_ARCHIVE_BYTES, 55_295_529_472);
+    assert_eq!(
+        InheritedKarArchive::open(descriptor(&reader), fixture.path.clone()).err(),
+        Some("inherited KAR descriptor is not a pinned sealed archive")
+    );
+    provenance_checks(regular);
     drop(reader);
     let directory = fixture.directory.clone();
     drop(fixture);

@@ -79,10 +79,36 @@ pub(crate) fn install(laptop: bool, settings: &Settings) -> Result<&'static Gove
     Ok(g)
 }
 
-/// Plan the host budget before a single model byte is read; refuse with numbers when the fixed footprint does not fit.
-pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static Governor, BackendError> {
-    let laptop = args.expert_source_mapped || args.kar_file_backed == Some(true);
-    let g = install(laptop, settings)?;
+/// The expert bank's line of the fixed footprint; also publishes the mapped working set the cache budgets subtract.
+fn bank_item(g: &Governor, args: &StartArgs, settings: &Settings) -> FixedItem {
+    if args.expert_source_mapped {
+        let total = g.probe().effective_total().unwrap_or(0);
+        // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop competes for RAM (the workstation
+        // preset on Windows sets it; the OS still decides what is really resident, this is the accounting of the start check and the cache budgets).
+        let reserve = settings.serve.mapped_working_set_gib.map_or_else(
+            || mapped_working_set(total, RESIDENT_BANK_BYTES),
+            |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
+        );
+        MAPPED_WORKING_SET.store(reserve, std::sync::atomic::Ordering::Release);
+        FixedItem::new(
+            "expert_bank_working_set",
+            reserve,
+            Space::HostMapped,
+            "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched",
+        )
+    } else {
+        MAPPED_WORKING_SET.store(0, std::sync::atomic::Ordering::Release);
+        FixedItem::new(
+            "expert_bank_resident",
+            RESIDENT_BANK_BYTES,
+            Space::HostPinned,
+            "routed experts of shard 0 as a RAM copy (--expert-source resident)",
+        )
+    }
+}
+
+/// The fixed host footprint the plan must fit.
+fn fixed_items(g: &Governor, args: &StartArgs, settings: &Settings) -> Vec<FixedItem> {
     let footprint = leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(args.kv_resident).ok();
     let mut fixed = Vec::new();
     if let Some(f) = footprint {
@@ -93,42 +119,40 @@ pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static 
             &format!("12 QSA layers x {} cells x 1056 B (the pinned host image of the whole serving context)", f.cells),
         ));
     }
-    if args.expert_source_mapped {
-        let total = g.probe().effective_total().unwrap_or(0);
-        // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop competes for RAM (the workstation
-        // preset on Windows sets it; the OS still decides what is really resident, this is the accounting of the start check and the cache budgets).
-        let reserve = settings.serve.mapped_working_set_gib.map_or_else(
-            || mapped_working_set(total, RESIDENT_BANK_BYTES),
-            |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
-        );
-        MAPPED_WORKING_SET.store(reserve, std::sync::atomic::Ordering::Release);
-        fixed.push(FixedItem::new(
-            "expert_bank_working_set",
-            reserve,
-            Space::HostMapped,
-            "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched",
-        ));
-    } else {
-        MAPPED_WORKING_SET.store(0, std::sync::atomic::Ordering::Release);
-        fixed.push(FixedItem::new(
-            "expert_bank_resident",
-            RESIDENT_BANK_BYTES,
-            Space::HostPinned,
-            "routed experts of shard 0 as a RAM copy (--expert-source resident)",
-        ));
-    }
+    fixed.push(bank_item(g, args, settings));
     fixed.push(FixedItem::new(
         "rings_staging_pool_checkpoints",
         if args.expert_source_mapped { OTHER_FIXED_ESTIMATE } else { OTHER_FIXED_ESTIMATE_RESIDENT },
         Space::HostPinned,
         "dense weights host side, native head, MoE arena, MTP pins, CPU pool, empty-prompt checkpoints (measured, docs/memory-safety.md section 3)",
     ));
-    let kar = match args.kar_file_backed {
+    fixed
+}
+
+fn kar_form(args: &StartArgs) -> KarForm {
+    match args.kar_file_backed {
         Some(true) => KarForm::File { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
         _ => KarForm::MemfdInherited {
             bytes: args.kar_sparse_bytes.unwrap_or(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES),
         },
-    };
+    }
+}
+
+/// The prefix cache the operator asked for: `None` and an explicit zero are off, an empty budget is automatic.
+fn prefix_wish(prefix: Option<Option<u64>>) -> CacheWish {
+    match prefix {
+        None | Some(Some(0)) => CacheWish::Off,
+        Some(None) => CacheWish::Auto,
+        Some(Some(bytes)) => CacheWish::Bytes(bytes),
+    }
+}
+
+/// Plan the host budget before a single model byte is read; refuse with numbers when the fixed footprint does not fit.
+pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static Governor, BackendError> {
+    let laptop = args.expert_source_mapped || args.kar_file_backed == Some(true);
+    let g = install(laptop, settings)?;
+    let fixed = fixed_items(g, args, settings);
+    let kar = kar_form(args);
     let host = g.probe();
     let resident_complement = settings
         .serve
@@ -140,11 +164,7 @@ pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static 
         policy: g.policy(),
         kar,
         fixed,
-        prefix: match args.prefix {
-            None | Some(Some(0)) => CacheWish::Off,
-            Some(None) => CacheWish::Auto,
-            Some(Some(bytes)) => CacheWish::Bytes(bytes),
-        },
+        prefix: prefix_wish(args.prefix),
         conversation_checkpoints: if args.prefix.is_some_and(|p| p != Some(0)) { 0 } else { args.prompt_cache as u64 },
         checkpoint_bytes: CHECKPOINT_BYTES,
         resident_complement,
@@ -176,22 +196,29 @@ pub(crate) fn guard_archive(
     )
     .map(|_| ())
     .map_err(|r| refusal_error(r.to_string()))?;
-    let (bytes, what) = match &extents {
-        Some(spans) => (
-            leleka_memory::lock::spans_bytes(spans),
-            "the pinned level-2 archive as a SPARSE sealed memfd: only the extents the serve path reads (PLE rows, header, directory); the rest is a hole",
-        ),
-        None => (
-            crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES,
-            "the pinned level-2 archive, sealed memfd (55,295,529,472 B), shared with the holder",
-        ),
-    };
+    let (bytes, what) = archive_inventory(extents.as_deref());
     g.inventory().set(
         Entry::new("kar", "memfd", Space::HostShmem, When::Startup, what)
             .bytes(bytes)
             .swappable(g.report()["archive"]["lock"]["outcome"]["outcome"] != "locked"),
     );
     Ok(())
+}
+
+/// The inventory line of the sealed memfd: the bytes it holds and what they are.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn archive_inventory(extents: Option<&[(u64, u64)]>) -> (u64, &'static str) {
+    match extents {
+        Some(spans) => (
+            leleka_memory::lock::spans_bytes(spans),
+            "the pinned level-2 archive as a SPARSE sealed memfd: only the extents the serve path reads \
+             (PLE rows, header, directory); the rest is a hole",
+        ),
+        None => (
+            crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES,
+            "the pinned level-2 archive, sealed memfd (55,295,529,472 B), shared with the holder",
+        ),
+    }
 }
 
 /// The device reading for a ledger stage.
@@ -283,18 +310,34 @@ pub(crate) fn resolve_prefix_budget(
             let (granted, elastic) =
                 leleka_memory::plan::explicit_prefix_budget(wish, available, &policy, complement_pending);
             if granted < wish {
-                g.log(&format!(
-                    "note: prefix cache clamped from {} MiB to {} MiB: only {} MiB are elastic above the {} MiB soft floor",
-                    wish >> 20,
-                    granted >> 20,
-                    elastic >> 20,
-                    policy.soft_floor >> 20
-                ));
+                g.log(&clamp_note(wish, granted, elastic, &policy));
             }
             granted
         }
     };
-    g.log(&format!(
+    g.log(&budget_line(budget, bytes, available, &policy));
+    g.set_prefix_budget(bytes);
+    Some(bytes)
+}
+
+fn clamp_note(wish: u64, granted: u64, elastic: u64, policy: &leleka_memory::Policy) -> String {
+    format!(
+        "note: prefix cache clamped from {} MiB to {} MiB: only {} MiB are elastic above the {} MiB soft floor",
+        wish >> 20,
+        granted >> 20,
+        elastic >> 20,
+        policy.soft_floor >> 20
+    )
+}
+
+fn budget_line(
+    budget: crate::qwen_forward::original_serve_stack::PrefixBudget,
+    bytes: u64,
+    available: Option<u64>,
+    policy: &leleka_memory::Policy,
+) -> String {
+    use crate::qwen_forward::original_serve_stack::PrefixBudget as View;
+    format!(
         "prefix cache budget: {} MiB ({}; {} MiB available at open, {} MiB soft floor, {} MiB reserve)",
         bytes >> 20,
         match budget {
@@ -305,9 +348,7 @@ pub(crate) fn resolve_prefix_budget(
         available.map_or(0, |a| a >> 20),
         policy.soft_floor >> 20,
         policy.reserve >> 20
-    ));
-    g.set_prefix_budget(bytes);
-    Some(bytes)
+    )
 }
 
 /// Room for the page-locked resident complement: available memory less the soft floor and the reserve.
