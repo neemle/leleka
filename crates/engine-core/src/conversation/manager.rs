@@ -28,7 +28,7 @@ use super::memory::memory_admit;
 use super::model::{ConvError, ConvResult};
 use super::retention::eviction_victim;
 use super::snapshot::{ConversationView, RestoreOutcome};
-use crate::backend::original_prompt::{PromptAction, PromptPath};
+use crate::prompt::{PromptAction, PromptPath};
 
 /// Everything the policy needs from the device side.
 pub trait SessionEngine {

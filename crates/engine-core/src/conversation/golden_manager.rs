@@ -12,7 +12,7 @@ use super::cache::{
 use super::manager::{ConversationManager, ConversationOptions, SessionEngine};
 use super::model::{ConvError, ConvResult};
 use super::snapshot::{ConversationView, RestoreOutcome};
-use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
+use crate::prompt::{PromptOptions, PromptPath, PromptPlan};
 use serde_json::Value;
 
 const PAYLOAD: usize = 100;

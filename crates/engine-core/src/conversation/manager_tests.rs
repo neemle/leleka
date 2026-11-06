@@ -18,7 +18,7 @@ use super::model::{
 use super::snapshot_tests::{Fixture, kv_region};
 use super::state::state_sizes;
 use super::testing::HostMemory;
-use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
+use crate::prompt::{PromptOptions, PromptPath, PromptPlan};
 
 const TURN: i32 = 248045;
 const MAX_CELLS: usize = 256;

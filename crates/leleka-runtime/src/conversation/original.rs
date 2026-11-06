@@ -218,6 +218,10 @@ impl<T: OriginalSessionBytes + OriginalSessionControl> SessionDevice for Origina
         self.session.restore_draft(resume).map_err(text)
     }
 
+    fn available_memory(&mut self) -> Option<u64> {
+        super::memory::available_memory()
+    }
+
     fn set_steering(&mut self, enabled: bool) {
         self.session.set_steering(enabled);
     }

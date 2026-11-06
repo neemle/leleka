@@ -6,7 +6,6 @@
 
 use super::cache::{ConversationCheckpoint, ConversationKvReuse, SavedConversation};
 use super::manager::SessionEngine;
-use super::memory::available_memory;
 use super::model::{ConvError, ConvResult, ModelGeometry, QsaDesc, SessionSpec, StateMemory};
 use super::snapshot::{
     ConversationView, RestoreOutcome, snapshot_bytes, snapshot_capture_bytes, snapshot_restore,
@@ -22,10 +21,9 @@ pub trait SessionDevice: StateMemory {
     fn restore_draft(&mut self, resume: usize) -> Result<(), String>;
     /// Control-vector enable state for the next request.
     fn set_steering(&mut self, _enabled: bool) {}
-    /// Available host physical memory; unknown by default off Linux.
-    fn available_memory(&mut self) -> Option<u64> {
-        available_memory()
-    }
+    /// Available host physical memory right now; `None` when unknown. The runtime's devices read the memory governor
+    /// or `/proc/meminfo` (`leleka-runtime::conversation::memory::available_memory`).
+    fn available_memory(&mut self) -> Option<u64>;
 }
 
 /// [`SessionEngine`] over one session's geometry, carve and draft state.

@@ -210,7 +210,7 @@ impl ConversationManager {
     /// and the turn/root checkpoint when the action ends its segment.
     // Used by the Original-path prompt driver (the plan type is crate-private).
     #[allow(dead_code)]
-    pub(crate) fn after_prompt_action(
+    pub fn after_prompt_action(
         &mut self,
         engine: &mut dyn SessionEngine,
         ids: &[i32],

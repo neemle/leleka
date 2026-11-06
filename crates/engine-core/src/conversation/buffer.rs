@@ -229,7 +229,7 @@ impl ConversationBuffer {
 
     /// Address of the first byte of the first segment (tests only).
     #[cfg(test)]
-    pub(crate) fn first_address(&self) -> Option<*const u8> {
+    pub fn first_address(&self) -> Option<*const u8> {
         self.segments.first().map(|segment| segment.as_ptr())
     }
 

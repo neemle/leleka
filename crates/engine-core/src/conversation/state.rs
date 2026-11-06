@@ -142,7 +142,7 @@ pub fn checkpoint_targets(
 
 /// `exact_zeroed`: a zero-filled vector whose capacity is exactly `n` (the
 /// cache charges capacity), reporting allocation failure instead of aborting.
-pub(crate) fn exact_zeroed(n: usize) -> ConvResult<Vec<u8>> {
+pub fn exact_zeroed(n: usize) -> ConvResult<Vec<u8>> {
     let mut v = Vec::new();
     v.try_reserve_exact(n)
         .map_err(|_| ConvError("conversation snapshot: allocation failed".into()))?;

@@ -334,7 +334,7 @@ impl std::error::Error for ConvError {}
 
 pub type ConvResult<T> = Result<T, ConvError>;
 
-pub(crate) fn fail<T>(message: &str) -> ConvResult<T> {
+pub fn fail<T>(message: &str) -> ConvResult<T> {
     Err(ConvError(format!("conversation snapshot: {message}")))
 }
 
