@@ -231,18 +231,28 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
             return Ok(());
         }
         let ranges = self.prefix_ranges(w, host, stage, pages)?;
-        // a prefix started at the layer's beginning for exactly these ranges: order the compute stream after it
-        if let Some(started) = self.prefix.take() {
-            if started == (host, stage_addresses(&stage), pages) {
-                let result = self.transfer.as_ref().ok_or(Error::ContextPoisoned)?.wait_pending(self.context, w);
-                return self.flag(result);
-            }
-            if let Some(t) = self.transfer.as_ref() {
-                t.cancel(self.context)?;
-            }
+        if let Some(result) = self.finish_started(w, (host, stage_addresses(&stage), pages))? {
+            return self.flag(result);
         }
         let result = self.transfer.as_ref().ok_or(Error::ContextPoisoned)?.copy(self.context, w, &ranges);
         self.flag(result)
+    }
+    /// A prefix started at the layer's beginning for exactly these ranges: order the compute stream after it. Any
+    /// other started prefix is waited for. `None` when the caller still has to copy.
+    fn finish_started(
+        &mut self,
+        w: &mut NativeBatchWorkspace<'ctx>,
+        key: ([u64; 4], [u64; 4], usize),
+    ) -> Result<Option<Result<()>>> {
+        let Some(started) = self.prefix.take() else { return Ok(None) };
+        if started == key {
+            let result = self.transfer.as_ref().ok_or(Error::ContextPoisoned)?.wait_pending(self.context, w);
+            return Ok(Some(result));
+        }
+        if let Some(t) = self.transfer.as_ref() {
+            t.cancel(self.context)?;
+        }
+        Ok(None)
     }
     /// A failed transfer fails the transport.
     fn flag(&mut self, result: Result<()>) -> Result<()> {

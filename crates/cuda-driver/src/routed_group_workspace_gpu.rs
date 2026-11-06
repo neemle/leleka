@@ -104,6 +104,21 @@ struct GuIo<'b, 'a> {
     reference: &'b mut DeviceBuffer<'a>,
     output: &'b mut DeviceBuffer<'a>,
 }
+impl<'a> GuOwners<'a> {
+    /// The original and workspace products of a case.
+    fn allocate_products(&mut self, context: &'a Context<'_>, total: usize) -> Result<()> {
+        self.reference = Some(context.allocate(total * 2560)?);
+        self.output = Some(context.allocate(total * 2560)?);
+        Ok(())
+    }
+    /// The owners as the buffers of a case, and the dual-format weights when there are any.
+    fn split(&mut self) -> Result<(GuIo<'_, 'a>, Option<&MmqWeights<'a>>)> {
+        let matrix = self.matrix.as_ref().ok_or(Error::ContextPoisoned)?;
+        let reference = self.reference.as_mut().ok_or(Error::ContextPoisoned)?;
+        let output = self.output.as_mut().ok_or(Error::ContextPoisoned)?;
+        Ok((GuIo { matrix, reference, output }, self.dual.as_ref()))
+    }
+}
 fn release_gu(inputs: Vec<DeviceBuffer<'_>>, owners: GuOwners<'_>) -> Result<()> {
     let mut cleanup = Ok(());
     for input in inputs {
@@ -165,14 +180,10 @@ fn gu_products<'a>(
     if changed {
         refs.reverse();
     }
-    owners.reference = Some(context.allocate(total * 2560)?);
-    owners.output = Some(context.allocate(total * 2560)?);
-    let matrix = owners.matrix.as_ref().ok_or(Error::ContextPoisoned)?;
-    let reference = owners.reference.as_mut().ok_or(Error::ContextPoisoned)?;
-    let output = owners.output.as_mut().ok_or(Error::ContextPoisoned)?;
-    let mut io = GuIo { matrix, reference, output };
+    owners.allocate_products(context, total)?;
+    let (mut io, dual) = owners.split()?;
     let allocated = gu_first(context, workspace, &mut io, &refs, (format, total), report)?;
-    if let Some(dual) = owners.dual.as_ref() {
+    if let Some(dual) = dual {
         compare_dual(workspace, dual, &refs, &mut io, report)?;
     }
     gu_repeat(context, workspace, &mut io, &mut refs, (format, allocated), report)?;
@@ -277,6 +288,17 @@ struct DownIo<'b, 'a> {
     total: usize,
     format: RoutedFormat,
 }
+impl<'a> DownOwners<'a> {
+    /// The owners as the buffers of a case, and the dual-format weights.
+    fn split(&mut self, total: usize, format: RoutedFormat) -> Result<(DownIo<'_, 'a>, &MmqWeights<'a>)> {
+        let matrix = self.matrix.as_ref().ok_or(Error::ContextPoisoned)?;
+        let hidden = self.hidden.as_mut().ok_or(Error::ContextPoisoned)?;
+        let reference = self.reference.as_mut().ok_or(Error::ContextPoisoned)?;
+        let output = self.output.as_mut().ok_or(Error::ContextPoisoned)?;
+        let dual = self.dual.as_ref().ok_or(Error::ContextPoisoned)?;
+        Ok((DownIo { matrix, hidden, reference, output, total, format }, dual))
+    }
+}
 fn release_down(owners: DownOwners<'_>) -> Result<()> {
     let mut cleanup = Ok(());
     for buffer in owners.reference.into_iter().chain(owners.output).chain(owners.hidden).chain(owners.matrix) {
@@ -325,13 +347,8 @@ fn down_run<'a>(
     report: &mut Report,
 ) -> Result<()> {
     let valid = down_alloc(context, owners, (format, total, changed))?;
-    let matrix = owners.matrix.as_ref().ok_or(Error::ContextPoisoned)?;
-    let hidden = owners.hidden.as_mut().ok_or(Error::ContextPoisoned)?;
-    let reference = owners.reference.as_mut().ok_or(Error::ContextPoisoned)?;
-    let output = owners.output.as_mut().ok_or(Error::ContextPoisoned)?;
-    let mut io = DownIo { matrix, hidden, reference, output, total, format };
+    let (mut io, dual) = owners.split(total, format)?;
     let allocated = down_first(context, workspace, &mut io, report)?;
-    let dual = owners.dual.as_ref().ok_or(Error::ContextPoisoned)?;
     compare_dual_down(workspace, dual, &mut io, report)?;
     // Genuine active T5/max geometry for numerical faults, not extent refusal.
     for bits in [0x7fc0_0001u32, 0x7f80_0000, 0xff80_0000] {
@@ -355,10 +372,15 @@ fn down_first(
     workspace.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&u32::MAX.to_le_bytes())?;
     workspace.project_down_columns(io.matrix, io.hidden, io.output, io.total, io.format)?;
     compare(&original, &read(io.output)?, report);
-    let q8 = read(workspace.q8.as_ref().ok_or(Error::ContextPoisoned)?)?;
-    report.witness_errors += usize::from(q8[io.total * 720..].iter().any(|b| *b != 0xa5));
-    report.witness_errors += usize::from(read(workspace.status.as_ref().ok_or(Error::ContextPoisoned)?)? != [0; 4]);
+    scratch_witnesses(workspace, io.total, report)?;
     Ok(allocated)
+}
+/// Only the active scratch prefix was written and the status was reset.
+fn scratch_witnesses(workspace: &RoutedGroupWorkspace<'_>, total: usize, report: &mut Report) -> Result<()> {
+    let q8 = read(workspace.q8.as_ref().ok_or(Error::ContextPoisoned)?)?;
+    report.witness_errors += usize::from(q8[total * 720..].iter().any(|b| *b != 0xa5));
+    report.witness_errors += usize::from(read(workspace.status.as_ref().ok_or(Error::ContextPoisoned)?)? != [0; 4]);
+    Ok(())
 }
 fn compare_dual_down(
     workspace: &mut RoutedGroupWorkspace<'_>,

@@ -190,16 +190,8 @@ fn case_products<'a>(
     report: &mut Report,
 ) -> Result<()> {
     let mut refs: Vec<_> = prepared.iter().collect();
-    owners.original = Some(context.allocate(2560 * total)?);
-    owners.output = Some(context.allocate(2560 * total)?);
-    owners.short = Some(context.allocate(2560 * total - 4)?);
-    let gate = owners.gate.as_ref().ok_or(Error::ContextPoisoned)?;
-    let up = owners.up.as_ref().ok_or(Error::ContextPoisoned)?;
-    let foreign_weight = owners.foreign_weight.as_ref().ok_or(Error::ContextPoisoned)?;
-    let original = owners.original.as_mut().ok_or(Error::ContextPoisoned)?;
-    let output = owners.output.as_mut().ok_or(Error::ContextPoisoned)?;
-    let short = owners.short.as_mut().ok_or(Error::ContextPoisoned)?;
-    let mut io = LoanIo { gate, up, foreign_weight, original, output, short, format, total };
+    owners.allocate_products(context, total)?;
+    let (mut io, duals) = owners.split(format, total)?;
     // Original Gate/Up completion and complete finite bytes precede loan.
     let expected = original_pair(context, &mut io, &refs)?;
     let allocated = context.allocated_bytes();
@@ -207,10 +199,31 @@ fn case_products<'a>(
     if total == 64 {
         refs.reverse();
         fresh_loan(context, workspace, finite, &mut io, &refs, report)?;
-        let duals = (&mut owners.dual_gate, &mut owners.dual_up);
         dual_loan(context, workspace, finite, (duals, &mut io), (&refs, raws), report)?;
     }
     invalid_columns(workspace, &mut io, &prepared[0], report)
+}
+/// The dual-format weights slots of a case: gate and up.
+type DualSlots<'b, 'a> = (&'b mut Option<MmqWeights<'a>>, &'b mut Option<MmqWeights<'a>>);
+impl<'a> CaseOwners<'a> {
+    /// The original, workspace and short products of a case.
+    fn allocate_products(&mut self, context: &'a Context<'_>, total: usize) -> Result<()> {
+        self.original = Some(context.allocate(2560 * total)?);
+        self.output = Some(context.allocate(2560 * total)?);
+        self.short = Some(context.allocate(2560 * total - 4)?);
+        Ok(())
+    }
+    /// The owners as the weights and products of a case, and the slots for the dual-format weights.
+    fn split(&mut self, format: RoutedFormat, total: usize) -> Result<(LoanIo<'_, 'a>, DualSlots<'_, 'a>)> {
+        let gate = self.gate.as_ref().ok_or(Error::ContextPoisoned)?;
+        let up = self.up.as_ref().ok_or(Error::ContextPoisoned)?;
+        let foreign_weight = self.foreign_weight.as_ref().ok_or(Error::ContextPoisoned)?;
+        let original = self.original.as_mut().ok_or(Error::ContextPoisoned)?;
+        let output = self.output.as_mut().ok_or(Error::ContextPoisoned)?;
+        let short = self.short.as_mut().ok_or(Error::ContextPoisoned)?;
+        let io = LoanIo { gate, up, foreign_weight, original, output, short, format, total };
+        Ok((io, (&mut self.dual_gate, &mut self.dual_up)))
+    }
 }
 /// The original grouped gate and up products of the columns, read back.
 fn original_pair(
@@ -287,25 +300,37 @@ fn fresh_loan(
     fresh.project_gate_up(io.up, io.output, io.format)?;
     verify_stage(finite, io.output, (RoutedFiniteStage::Up, io.total), (&expected_up, report))
 }
+/// The dual-format weights of the formats that have them.
+fn dual_format_of(format: RoutedFormat) -> Option<MmqFormat> {
+    match format {
+        RoutedFormat::IQ3_XXS => Some(MmqFormat::Iq3XxsGateUp),
+        RoutedFormat::IQ2_S => Some(MmqFormat::Iq2SGateUp),
+        _ => None,
+    }
+}
 /// The native dual-format loans agree with the original path (the two gate/up formats that have one).
 fn dual_loan<'a>(
     context: &'a Context<'_>,
     workspace: &mut RoutedGroupWorkspace<'_>,
     finite: &mut RoutedStageFiniteGuard<'_>,
-    ((dual_gate, dual_up), io): ((&mut Option<MmqWeights<'a>>, &mut Option<MmqWeights<'a>>), &mut LoanIo<'_, '_>),
+    ((dual_gate, dual_up), io): (DualSlots<'_, 'a>, &mut LoanIo<'_, '_>),
     (refs, (gate_raw, up_raw)): (&[&RoutedGateUpQ8<'_>], (&[u8], &[u8])),
     report: &mut Report,
 ) -> Result<()> {
-    let kind = match io.format {
-        RoutedFormat::IQ3_XXS => Some(MmqFormat::Iq3XxsGateUp),
-        RoutedFormat::IQ2_S => Some(MmqFormat::Iq2SGateUp),
-        _ => None,
-    };
-    let Some(kind) = kind else { return Ok(()) };
+    let Some(kind) = dual_format_of(io.format) else { return Ok(()) };
     *dual_gate = Some(context.mmq_weights(kind, gate_raw)?);
     *dual_up = Some(context.mmq_weights(kind, up_raw)?);
     let gate = dual_gate.as_ref().ok_or(Error::ContextPoisoned)?;
     let up = dual_up.as_ref().ok_or(Error::ContextPoisoned)?;
+    dual_stages(workspace, finite, (gate, up), (refs, io), report)
+}
+fn dual_stages(
+    workspace: &mut RoutedGroupWorkspace<'_>,
+    finite: &mut RoutedStageFiniteGuard<'_>,
+    (gate, up): (&MmqWeights<'_>, &MmqWeights<'_>),
+    (refs, io): (&[&RoutedGateUpQ8<'_>], &mut LoanIo<'_, '_>),
+    report: &mut Report,
+) -> Result<()> {
     gate.native_gate_up_columns(refs, io.original)?;
     let expected_gate = read(io.original)?;
     up.native_gate_up_columns(refs, io.original)?;

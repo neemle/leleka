@@ -214,13 +214,17 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         inputs.check()?;
+        Self::admit_scalar_budget(context)?;
+        Ok(p)
+    }
+    fn admit_scalar_budget(context: &Context<'_>) -> Result<()> {
         let peak = 2564 + 512 + (512 * 2 + 6144 + CAP + 4) * 4 + RESERVE;
         if context.allocated_bytes().checked_add(peak).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < peak
         {
             return Err(Error::BudgetExceeded);
         }
-        Ok(p)
+        Ok(())
     }
     /// The five output buffers with K and V uploaded, and the inputs uploaded into the index workspace.
     fn stage_outputs(

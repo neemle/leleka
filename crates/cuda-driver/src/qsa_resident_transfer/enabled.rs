@@ -297,7 +297,8 @@ impl Transfer {
 // every `Transfer::copy*` drains its stream before returning, so no enqueued copy outlives the dlclose.
 impl Drop for Transfer {
     fn drop(&mut self) {
-        // the side copy is waited for by `cancel` before a context goes away; here only the handles are released (errors ignored)
+        // the side copy is waited for by `cancel` before a context goes away; here only the handles are
+        // released (errors ignored)
         if let (Some(side), Some((s, x, y))) = (self.side.as_ref(), self.handles.get()) {
             unsafe {
                 (side.stream_sync)(s as *mut c_void);

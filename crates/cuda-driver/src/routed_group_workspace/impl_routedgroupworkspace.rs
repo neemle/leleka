@@ -98,10 +98,7 @@ impl RoutedGroupWorkspace<'_> {
     ) -> Result<(FixedOperation, DownIo)> {
         self.validate()?;
         let weights = weight_owner.buffer()?;
-        for buffer in [weights, hidden, output] {
-            self.disjoint(buffer)?;
-            buffer.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(buffer.bytes, 4)?;
-        }
+        self.check_down_buffers([weights, hidden, output])?;
         let operation = down_operation(format)?;
         let shape = check_down_shape(&weight_owner, format, (total, hidden.bytes, output.bytes))?;
         let handles = [weights.handle.unwrap(), hidden.handle.unwrap(), output.handle.unwrap()];
@@ -109,6 +106,14 @@ impl RoutedGroupWorkspace<'_> {
         let io = DownIo { handles, sizes: [weights.bytes, hidden.bytes, output.bytes] };
         io.check_grouped_extents()?;
         Ok((operation, io))
+    }
+    /// Every buffer is disjoint from the workspace and has a valid extent.
+    fn check_down_buffers(&self, buffers: [&DeviceBuffer<'_>; 3]) -> Result<()> {
+        for buffer in buffers {
+            self.disjoint(buffer)?;
+            buffer.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(buffer.bytes, 4)?;
+        }
+        Ok(())
     }
     /// The Q8 scratch and the status flag: valid, and overlapping neither the buffers nor each other.
     fn down_scratch(&self, io: &DownIo, scratch_bytes: usize) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {

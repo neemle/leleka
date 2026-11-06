@@ -106,6 +106,9 @@ fn original_first_shared_tail_all_products_status_reset_and_cleanup() {
     assert!(budget_refused && tiny_empty && tiny_close.is_ok());
     assert!(drained.all_ok());
     assert_eq!((drained.allocated, drained.foreign_allocated), (0, 0));
+    assert_totals(&report);
+}
+fn assert_totals(report: &Report) {
     assert_eq!(report.cases, 8);
     assert_eq!(report.words, 42 * PRODUCT_WORDS);
     assert_eq!(report.differences, 0);
