@@ -67,8 +67,8 @@ pub(super) fn reference_logits(w: &World, tokens: &[u32]) -> Vec<Vec<f64>> {
     all
 }
 
-/// Attention of layer `l` at `pos`: appends the position's half precision key and value to the cache.
-fn attention_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h: &[f64]) -> Vec<f64> {
+/// The rotated query of layer `l` at `pos`; the position's rotated key and value go into the cache as half precision.
+fn project_qkv_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h: &[f64]) -> Vec<f64> {
     let mut q = matvec(&layer.wq, E, h, Some(&layer.bq));
     let mut k = matvec(&layer.wk, E, h, Some(&layer.bk));
     let v = matvec(&layer.wv, E, h, Some(&layer.bv));
@@ -81,6 +81,12 @@ fn attention_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h
     // the decoder's cache holds half precision, so the reference does too
     cache.ks[l].push(k.iter().map(|x| half_round(*x)).collect());
     cache.vs[l].push(v.iter().map(|x| half_round(*x)).collect());
+    q
+}
+
+/// Attention of layer `l` at `pos`: appends the position's half precision key and value to the cache.
+fn attention_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h: &[f64]) -> Vec<f64> {
+    let q = project_qkv_ref(layer, cache, l, pos, h);
     let mut attn = vec![0.0f64; QW];
     let first = if l % 2 == 0 {
         (pos + 1).saturating_sub(WINDOW)
@@ -88,24 +94,38 @@ fn attention_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h
         0
     };
     for head in 0..HEADS {
-        let kvh = head / (HEADS / KV_HEADS);
-        let qh = &q[head * HD..(head + 1) * HD];
-        let mut logits: Vec<f64> = (first..=pos)
-            .map(|p| (0..HD).map(|d| qh[d] * cache.ks[l][p][kvh * HD + d]).sum::<f64>() / (HD as f64).sqrt())
-            .collect();
-        let sink = f64::from(layer.sinks[head]);
-        let m = logits.iter().cloned().fold(sink, f64::max);
-        let z: f64 = logits.iter().map(|s| (s - m).exp()).sum::<f64>() + (sink - m).exp();
-        for s in &mut logits {
-            *s = (*s - m).exp() / z;
-        }
-        for d in 0..HD {
-            attn[head * HD + d] = (first..=pos)
-                .map(|p| logits[p - first] * cache.vs[l][p][kvh * HD + d])
-                .sum();
-        }
+        let out = attend_head_ref(layer, cache, l, (first, pos), (&q, head));
+        attn[head * HD..(head + 1) * HD].copy_from_slice(&out);
     }
     attn
+}
+
+/// One query head over the cached positions `first..=pos` with its sink: the softmax-weighted values.
+fn attend_head_ref(
+    layer: &RefLayer,
+    cache: &RefCache,
+    l: usize,
+    (first, pos): (usize, usize),
+    (q, head): (&[f64], usize),
+) -> Vec<f64> {
+    let kvh = head / (HEADS / KV_HEADS);
+    let qh = &q[head * HD..(head + 1) * HD];
+    let mut logits: Vec<f64> = (first..=pos)
+        .map(|p| (0..HD).map(|d| qh[d] * cache.ks[l][p][kvh * HD + d]).sum::<f64>() / (HD as f64).sqrt())
+        .collect();
+    let sink = f64::from(layer.sinks[head]);
+    let m = logits.iter().cloned().fold(sink, f64::max);
+    let z: f64 = logits.iter().map(|s| (s - m).exp()).sum::<f64>() + (sink - m).exp();
+    for s in &mut logits {
+        *s = (*s - m).exp() / z;
+    }
+    (0..HD)
+        .map(|d| {
+            (first..=pos)
+                .map(|p| logits[p - first] * cache.vs[l][p][kvh * HD + d])
+                .sum()
+        })
+        .collect()
 }
 
 /// The experts a token is routed to, best first, and the softmax-normalised weight of each.

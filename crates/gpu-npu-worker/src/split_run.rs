@@ -33,31 +33,44 @@ pub(super) fn run_parts(
     let npu_done = AtomicU64::new(0);
     std::thread::scope(|scope| {
         let npu_job = scope.spawn(|| run_npu_part(npu, job, &first, &npu_done, &stop));
-        let t = Instant::now();
-        let gpu_result = gpu.prefill_part(
-            job.model,
-            second,
-            &job.tokens[job.split..],
-            job.pos0 + job.split,
-            &mut |fraction| {
-                let npu_fraction = npu_done.load(Ordering::Relaxed) as f64 / 1e6;
-                let go_on = progress(fraction.min(npu_fraction));
-                if !go_on {
-                    stop.store(true, Ordering::Relaxed);
-                }
-                go_on
-            },
-            job.all_hidden,
-        );
-        let gpu_time = t.elapsed();
-        if !matches!(gpu_result, Ok(Some(_))) {
-            stop.store(true, Ordering::Relaxed);
-        }
+        let gpu_outcome = run_gpu_part(gpu, job, second, progress, (&npu_done, &stop));
         let npu_outcome = npu_job
             .join()
             .unwrap_or_else(|_| (Err(ModelError::Invalid("the NPU part panicked".into())), Duration::ZERO));
-        (npu_outcome, (gpu_result, gpu_time))
+        (npu_outcome, gpu_outcome)
     })
+}
+
+/// The GPU part: the rest of the tokens; its progress is held back to the NPU part's, and a stop request or a
+/// failure stops the NPU part.
+fn run_gpu_part(
+    gpu: &mut GpuPrefill,
+    job: &SplitJob<'_>,
+    second: &SecondPart<'_>,
+    progress: &mut dyn FnMut(f64) -> bool,
+    (npu_done, stop): (&AtomicU64, &AtomicBool),
+) -> PartOutcome {
+    let t = Instant::now();
+    let result = gpu.prefill_part(
+        job.model,
+        second,
+        &job.tokens[job.split..],
+        job.pos0 + job.split,
+        &mut |fraction| {
+            let npu_fraction = npu_done.load(Ordering::Relaxed) as f64 / 1e6;
+            let go_on = progress(fraction.min(npu_fraction));
+            if !go_on {
+                stop.store(true, Ordering::Relaxed);
+            }
+            go_on
+        },
+        job.all_hidden,
+    );
+    let time = t.elapsed();
+    if !matches!(result, Ok(Some(_))) {
+        stop.store(true, Ordering::Relaxed);
+    }
+    (result, time)
 }
 
 /// The NPU part: the first tokens, announcing every stored layer; the hand-off is abandoned if it does not finish.
