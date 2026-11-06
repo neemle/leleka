@@ -46,7 +46,10 @@ fn decoded_bytes(tokenizer: &Tokenizer, ids: &[u32]) -> usize {
 
 fn report(text: &str, ids: &[u32], (encode, decode): (Duration, Duration), bytes: usize) {
     eprintln!(
-        "text {} bytes -> {} tokens: encode {:.1} ms ({:.2} Mtok/s); decode_bytes one id at a time {:.2} us/token ({} bytes)",
+        concat!(
+            "text {} bytes -> {} tokens: encode {:.1} ms ({:.2} Mtok/s); ",
+            "decode_bytes one id at a time {:.2} us/token ({} bytes)"
+        ),
         text.len(),
         ids.len(),
         encode.as_secs_f64() * 1e3,
