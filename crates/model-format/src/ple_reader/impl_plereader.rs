@@ -8,43 +8,13 @@ impl PleReader {
     /// `table_offset` (the caller's GGUF parse checks that; the length is
     /// checked here too).
     pub fn open(source: Arc<dyn PageSource>, cfg: PleReaderConfig) -> Result<Self, PleError> {
-        if cfg.max_inflight == 0 || cfg.max_inflight > 1024 {
-            return err("max_inflight must be 1..1024");
-        }
-        if cfg.row_bytes == 0 || cfg.row_bytes > PAGE {
-            return err("row_bytes must be 1..4096");
-        }
-        if cfg.n_rows > u64::from(EMPTY) {
-            return err("the row count exceeds the 32-bit row index");
-        }
-        let table_end =
-            cfg.n_rows.checked_mul(cfg.row_bytes as u64).and_then(|bytes| bytes.checked_add(cfg.table_offset));
-        let len = source.len().map_err(|e| PleError(format!("PleReader: cannot size the table file ({e})")))?;
-        if table_end.is_none_or(|end| end > len) {
-            return err("the table extends past the end of the file");
-        }
-        if cfg.expected_len.is_some_and(|expected| expected != len) {
-            return err("the table file changed size after verification");
-        }
+        check_config(&cfg)?;
+        check_table(source.as_ref(), &cfg)?;
         let threads = match cfg.io_threads {
             None => cfg.max_inflight.min(DEFAULT_IO_THREADS),
             Some(n) => n.min(cfg.max_inflight),
         };
-        let seed = 0x9E37_79B9_7F4A_7C15
-            ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_micros() as u64);
-        let state = State {
-            queue: VecDeque::new(),
-            tickets: HashMap::new(),
-            next_ticket: 1,
-            cache: RowCache::new(cfg.cache_rows, cfg.row_bytes),
-            stats: ReaderStats::default(),
-            ring_pos: 0,
-            delay: Duration::ZERO,
-            error: None,
-            stop: false,
-            inflight: 0,
-            keep: KeepAlive { rng: if seed == 0 { 1 } else { seed }, ..KeepAlive::default() },
-        };
+        let state = initial_state(&cfg);
         let shared = Arc::new(Shared {
             source,
             inline: threads == 0,
@@ -89,14 +59,7 @@ impl PleReader {
         let mut out = vec![0u8; rows.len() * rb];
         let State { cache, stats, .. } = &mut *st;
         let reads = plan_reads(rows, &shared.cfg, cache, &mut out, stats);
-        let mut pending = reads.len();
-        if st.error.is_some() {
-            pending = 0; // the reader failed: `collect` reports it, nothing is queued
-        } else {
-            for read in reads {
-                st.queue.push_back(Job { read, ticket: id, keepalive: false });
-            }
-        }
+        let pending = st.enqueue(reads, id);
         st.tickets.insert(id, TicketState { pending, out });
         drop(st);
         if pending > 0 {
@@ -119,39 +82,14 @@ impl PleReader {
         if !st.tickets.contains_key(&ticket.id) {
             return err("unknown ticket");
         }
-        loop {
-            let pending = st.tickets.get(&ticket.id).map_or(0, |t| t.pending);
-            if pending == 0 {
-                break;
-            }
-            if shared.inline {
-                // No workers: this thread performs the reads itself.
-                if let Some((job, issued, delay)) = shared.start(&mut st) {
-                    drop(st);
-                    shared.run(job, issued, delay);
-                    st = lock(&shared.state);
-                    continue;
-                }
-            }
-            st = shared.done.wait(st).unwrap_or_else(|p| p.into_inner());
-        }
+        st = shared.wait_for_ticket(st, ticket.id);
         if let Some(e) = st.error.clone() {
             return Err(e);
         }
         st.stats.wait_us += start.elapsed().as_secs_f64() * 1e6;
         let out = st.tickets.remove(&ticket.id).map(|t| t.out);
         drop(st);
-        // The same-FD size observation the verified GGUF reader makes around its streams.
-        if let Some(expected) = shared.cfg.expected_len {
-            match shared.source.len() {
-                Ok(len) if len == expected => {}
-                _ => {
-                    let mut st = lock(&shared.state);
-                    st.fail("the table file changed size after verification");
-                    return Err(st.error.clone().unwrap_or_else(|| PleError("PleReader: size check failed".into())));
-                }
-            }
-        }
+        shared.check_expected_len()?;
         out.ok_or_else(|| PleError("PleReader: unknown ticket".into()))
     }
 
@@ -223,5 +161,49 @@ impl PleReader {
         if let Some(handle) = self.keepalive.take() {
             let _ = handle.join();
         }
+    }
+}
+
+fn check_config(cfg: &PleReaderConfig) -> Result<(), PleError> {
+    if cfg.max_inflight == 0 || cfg.max_inflight > 1024 {
+        return err("max_inflight must be 1..1024");
+    }
+    if cfg.row_bytes == 0 || cfg.row_bytes > PAGE {
+        return err("row_bytes must be 1..4096");
+    }
+    if cfg.n_rows > u64::from(EMPTY) {
+        return err("the row count exceeds the 32-bit row index");
+    }
+    Ok(())
+}
+
+/// The table fits in the file from `table_offset`, and the file is the size it was verified at.
+fn check_table(source: &dyn PageSource, cfg: &PleReaderConfig) -> Result<(), PleError> {
+    let table_end = cfg.n_rows.checked_mul(cfg.row_bytes as u64).and_then(|bytes| bytes.checked_add(cfg.table_offset));
+    let len = source.len().map_err(|e| PleError(format!("PleReader: cannot size the table file ({e})")))?;
+    if table_end.is_none_or(|end| end > len) {
+        return err("the table extends past the end of the file");
+    }
+    if cfg.expected_len.is_some_and(|expected| expected != len) {
+        return err("the table file changed size after verification");
+    }
+    Ok(())
+}
+
+fn initial_state(cfg: &PleReaderConfig) -> State {
+    let seed = 0x9E37_79B9_7F4A_7C15
+        ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_micros() as u64);
+    State {
+        queue: VecDeque::new(),
+        tickets: HashMap::new(),
+        next_ticket: 1,
+        cache: RowCache::new(cfg.cache_rows, cfg.row_bytes),
+        stats: ReaderStats::default(),
+        ring_pos: 0,
+        delay: Duration::ZERO,
+        error: None,
+        stop: false,
+        inflight: 0,
+        keep: KeepAlive { rng: if seed == 0 { 1 } else { seed }, ..KeepAlive::default() },
     }
 }

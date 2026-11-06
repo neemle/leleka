@@ -16,53 +16,15 @@ where
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the span is beyond the end of the file"));
     }
     let chunk = (plan.chunk.max(ALIGN) / ALIGN * ALIGN) as u64;
-    let mut strategy = plan.strategy;
-    let mut direct = None;
-    if strategy == Strategy::Direct {
-        match open_direct(file) {
-            Ok(handle) => direct = Some(handle),
-            Err(_) => strategy = Strategy::Advise,
-        }
-    }
+    let (strategy, direct) = open_strategy(file, plan.strategy);
     if len == 0 {
         return Ok(Report { strategy, bytes: 0, elapsed: began.elapsed() });
     }
     // The block that reaches the file's last bytes may be shorter than its aligned length: `read_full` stops at the end.
     let threads = plan.threads.clamp(1, len.div_ceil(chunk) as usize);
-    let buffer_len = chunk as usize + 2 * ALIGN;
-    let mut buffers = Vec::with_capacity(threads);
-    for _ in 0..threads {
-        buffers.push(Aligned::new(buffer_len)?);
-    }
-    let mut shared = Shared {
-        file,
-        direct,
-        strategy,
-        start,
-        len,
-        file_len,
-        chunk,
-        ahead: plan.ahead,
-        next: AtomicU64::new(0),
-        advised_to: AtomicU64::new(start),
-        failure: Mutex::new(None),
-        sink: &sink,
-    };
-    if strategy == Strategy::Advise {
-        // The first window before any reader asks.
-        shared.keep_ahead(start);
-    }
-    // A direct handle that the file system accepted at open but refuses at read (EINVAL): retry the first block
-    // once with the buffered strategy instead of failing the whole load.
-    if let (Some(direct), Strategy::Direct) = (&shared.direct, shared.strategy) {
-        let mut probe = Aligned::new(ALIGN)?;
-        let aligned = start - start % ALIGN as u64;
-        if read_full(direct, probe.bytes(), aligned).is_err() {
-            shared.direct = None;
-            shared.strategy = Strategy::Advise;
-            shared.keep_ahead(start);
-        }
-    }
+    let mut buffers = aligned_buffers(threads, chunk as usize + 2 * ALIGN)?;
+    let mut shared = Shared::new(file, (strategy, direct), (start, len, file_len, chunk), plan.ahead, &sink);
+    shared.begin(start)?;
     let used = shared.strategy;
     thread::scope(|scope| {
         let shared = &shared;
@@ -77,6 +39,71 @@ where
         evict(file, start, len);
     }
     Ok(Report { strategy: used, bytes: len, elapsed: began.elapsed() })
+}
+
+/// The strategy that will run and, for `Direct`, the handle it reads through (`Advise` where `O_DIRECT` is refused).
+fn open_strategy(file: &File, strategy: Strategy) -> (Strategy, Option<File>) {
+    if strategy != Strategy::Direct {
+        return (strategy, None);
+    }
+    match open_direct(file) {
+        Ok(handle) => (Strategy::Direct, Some(handle)),
+        Err(_) => (Strategy::Advise, None),
+    }
+}
+
+fn aligned_buffers(count: usize, len: usize) -> io::Result<Vec<Aligned>> {
+    let mut buffers = Vec::with_capacity(count);
+    for _ in 0..count {
+        buffers.push(Aligned::new(len)?);
+    }
+    Ok(buffers)
+}
+
+impl<'a, F: Fn(u64, &[u8]) -> io::Result<()> + Sync> Shared<'a, F> {
+    /// The shared state of a read of `span = (start, len, file_len, chunk)` with the strategy that was opened.
+    fn new(
+        file: &'a File,
+        (strategy, direct): (Strategy, Option<File>),
+        (start, len, file_len, chunk): (u64, u64, u64, u64),
+        ahead: u64,
+        sink: &'a F,
+    ) -> Self {
+        Shared {
+            file,
+            direct,
+            strategy,
+            start,
+            len,
+            file_len,
+            chunk,
+            ahead,
+            next: AtomicU64::new(0),
+            advised_to: AtomicU64::new(start),
+            failure: Mutex::new(None),
+            sink,
+        }
+    }
+
+    /// Before the readers start: the first `WILLNEED` window, and the probe of a direct handle.
+    fn begin(&mut self, start: u64) -> io::Result<()> {
+        if self.strategy == Strategy::Advise {
+            // The first window before any reader asks.
+            self.keep_ahead(start);
+        }
+        // A direct handle that the file system accepted at open but refuses at read (EINVAL): retry the first block
+        // once with the buffered strategy instead of failing the whole load.
+        if let (Some(direct), Strategy::Direct) = (&self.direct, self.strategy) {
+            let mut probe = Aligned::new(ALIGN)?;
+            let aligned = start - start % ALIGN as u64;
+            if read_full(direct, probe.bytes(), aligned).is_err() {
+                self.direct = None;
+                self.strategy = Strategy::Advise;
+                self.keep_ahead(start);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Fill `dest` with `file[start .. start + dest.len()]`.
