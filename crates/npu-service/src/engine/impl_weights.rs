@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Weights {
     pub(super) fn matrix(&self, name: &str, expert: Option<usize>) -> Result<Matrix<'_>, String> {
         let info = self
@@ -24,29 +23,14 @@ impl Weights {
             return Err(format!("{name} has {k} columns, not a multiple of {GROUP}"));
         }
         let row_bytes = k / GROUP * format.block_bytes();
-        let total_rows = info.dims[1..].iter().product::<u64>() as usize;
-        let (first, n) = match expert {
-            None => (0, total_rows),
-            Some(e) => {
-                if info.dims.len() != 3 || e >= info.dims[2] as usize {
-                    return Err(format!("{name} has no expert {e}"));
-                }
-                let per = info.dims[1] as usize;
-                (e * per, per)
-            }
-        };
+        let (first, n) = expert_rows(name, info, expert)?;
         let start = self.gguf.absolute_offset(info) as usize + first * row_bytes;
         let bytes = self
             .map
             .as_bytes()
             .get(start..start + n * row_bytes)
             .ok_or_else(|| format!("{name} lies outside the model file"))?;
-        Ok(Matrix {
-            format,
-            n,
-            k,
-            bytes,
-        })
+        Ok(Matrix { format, n, k, bytes })
     }
 }
 
@@ -59,10 +43,8 @@ impl Runtime {
         let (k, n, bucket) = key;
         let g = k / GROUP;
         let mut request = self.graphs[&key].request().map_err(ov_error)?;
-        let x =
-            Tensor::new(&self.ov, Element::F16, &[bucket as i64, k as i64]).map_err(ov_error)?;
-        let w = Tensor::new(&self.ov, Element::I8, &[n as i64, g as i64, GROUP as i64])
-            .map_err(ov_error)?;
+        let x = Tensor::new(&self.ov, Element::F16, &[bucket as i64, k as i64]).map_err(ov_error)?;
+        let w = Tensor::new(&self.ov, Element::I8, &[n as i64, g as i64, GROUP as i64]).map_err(ov_error)?;
         let s = Tensor::new(&self.ov, Element::F16, &[n as i64, g as i64, 1]).map_err(ov_error)?;
         request.set_input(0, &x).map_err(ov_error)?;
         request.set_input(1, &w).map_err(ov_error)?;
@@ -84,10 +66,7 @@ impl Runtime {
         }
         if !self.graphs.contains_key(&key) {
             let (xml, bin) = graph::matmul_ir(key.2, key.0, key.1);
-            let compiled = self
-                .core
-                .compile(&self.device, &xml, &bin)
-                .map_err(ov_error)?;
+            let compiled = self.core.compile(&self.device, &xml, &bin).map_err(ov_error)?;
             self.graphs.insert(key, compiled);
         }
         let pair = Pair {
@@ -151,4 +130,19 @@ pub(super) fn plan<'a>(weights: &'a Weights, p: &Product) -> Result<Plan<'a>, St
         key,
         id: (p.name.clone(), p.expert),
     })
+}
+
+/// The first row and the row count of the matrix a tensor (or one expert of a stacked tensor) holds.
+fn expert_rows(name: &str, info: &leleka_gguf::TensorInfo, expert: Option<usize>) -> Result<(usize, usize), String> {
+    let total_rows = info.dims[1..].iter().product::<u64>() as usize;
+    match expert {
+        None => Ok((0, total_rows)),
+        Some(e) => {
+            if info.dims.len() != 3 || e >= info.dims[2] as usize {
+                return Err(format!("{name} has no expert {e}"));
+            }
+            let per = info.dims[1] as usize;
+            Ok((e * per, per))
+        }
+    }
 }
