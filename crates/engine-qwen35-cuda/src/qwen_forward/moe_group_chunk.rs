@@ -70,6 +70,8 @@ mod adaptive;
 mod impl_preparedmoerow;
 #[allow(unused_imports)]
 use impl_preparedmoerow::grouped_pairs;
+#[path = "moe_group_chunk/bound_rows_fn.rs"]
+mod bound_rows_fn;
 #[path = "moe_group_chunk/execute_bound_fn.rs"]
 mod execute_bound_fn;
 #[allow(unused_imports)]

@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: fn execute_bound.
 
+use super::bound_rows_fn::BoundRows;
 #[allow(unused_imports)]
 use super::*;
 
@@ -14,33 +15,15 @@ pub(super) fn execute_bound<'ctx>(
         prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
     >,
 ) -> Result<Vec<ExpertReady>> {
-    // The same binding/pointer validation returns the stable actor Context.
-    // This keeps a finite-guard loan independent of the immutable matrix loan.
     let context = cache.mmq_context(binding, context)?;
-    let extended_group = is_extended_group(cache, rows)?;
-    reserve_and_admit(binding, rows, cache, context, extended_group)?;
-    let grouped = grouped_mode(cache, rows, extended_group)?;
-    let failed = Rc::new(Cell::new(false));
-    let scope = down_scope(binding, cache, context, &failed)?;
-    let mut activations = Vec::new();
-    activations.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-    let mut prepared = Vec::new();
-    prepared.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-    let mut admission = upload_activations(rows, &scope, cancelled, &mut activations);
-    if admission.is_ok() {
-        admission = prepare_owners(context, cancelled, &activations, &mut prepared);
-    }
+    let (grouped, scope, failed) = open_bound(binding, rows, cache, context)?;
+    let (mut activations, mut prepared) = (reserved(rows.len())?, reserved(rows.len())?);
+    let admission = upload_activations(rows, &scope, cancelled, &mut activations)
+        .and_then(|()| prepare_owners(context, cancelled, &activations, &mut prepared));
     let result = admission.and_then(|()| {
         let bound = BoundRows { context, binding, rows, scope: &scope, activations: &activations, prepared: &prepared };
-        if !grouped {
-            return bound.execute_ungrouped(
-                cache,
-                cancelled,
-                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                native,
-            );
-        }
-        bound.execute_grouped(
+        bound.execute(
+            grouped,
             cache,
             cancelled,
             actual,
@@ -49,11 +32,34 @@ pub(super) fn execute_bound<'ctx>(
         )
     });
     scope.record(&result);
-    let mut cleanup = close_prepared(prepared);
-    let activations_closed = close_activations(activations);
-    if cleanup.is_ok() {
-        cleanup = activations_closed;
-    }
+    finish_bound(&failed, cache, result, close_prepared(prepared), activations)
+}
+
+/// The same binding/pointer validation returns the stable actor Context. This keeps a finite-guard loan
+/// independent of the immutable matrix loan. Admission, grouping mode and the Down scope follow in order.
+fn open_bound<'ctx>(
+    binding: &ModelBinding,
+    rows: &[ChunkFfnRow],
+    cache: &mut MoeWeightCache<'ctx>,
+    context: &'ctx Context<'ctx>,
+) -> Result<(bool, DownScope<'ctx>, Rc<Cell<bool>>)> {
+    let extended_group = is_extended_group(cache, rows)?;
+    reserve_and_admit(binding, rows, cache, context, extended_group)?;
+    let grouped = grouped_mode(cache, rows, extended_group)?;
+    let failed = Rc::new(Cell::new(false));
+    let scope = down_scope(binding, cache, context, &failed)?;
+    Ok((grouped, scope, failed))
+}
+
+/// Close the activations after the Q8 owners; any failure marks the transport as failed.
+fn finish_bound(
+    failed: &Rc<Cell<bool>>,
+    cache: &mut MoeWeightCache<'_>,
+    result: Result<Vec<ExpertReady>>,
+    prepared_closed: Result<()>,
+    activations: Vec<TransportBuffer<'_>>,
+) -> Result<Vec<ExpertReady>> {
+    let cleanup = prepared_closed.and(close_activations(activations));
     if failed.get() || cleanup.is_err() {
         cache.note_transport_failure();
     }
@@ -149,6 +155,12 @@ fn down_scope<'ctx>(
     })
 }
 
+fn reserved<T>(count: usize) -> Result<Vec<T>> {
+    let mut items = Vec::new();
+    items.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    Ok(items)
+}
+
 fn upload_activations<'ctx>(
     rows: &[ChunkFfnRow],
     scope: &DownScope<'ctx>,
@@ -205,193 +217,4 @@ fn close_activations(activations: Vec<TransportBuffer<'_>>) -> Result<()> {
         }
     }
     cleanup
-}
-
-/// The uploaded rows of one chunk: activations and Q8 owners all alive for the whole execution.
-struct BoundRows<'a, 'ctx> {
-    context: &'ctx Context<'ctx>,
-    binding: &'a ModelBinding,
-    rows: &'a [ChunkFfnRow],
-    scope: &'a DownScope<'ctx>,
-    activations: &'a [TransportBuffer<'ctx>],
-    prepared: &'a [RoutedGateUpQ8<'a>],
-}
-
-impl<'a, 'ctx> BoundRows<'a, 'ctx> {
-    fn execute_ungrouped(
-        &self,
-        cache: &mut MoeWeightCache<'ctx>,
-        cancelled: &mut impl FnMut() -> bool,
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
-            prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-        >,
-    ) -> Result<Vec<ExpertReady>> {
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if native.is_some() {
-            return Err(Error::IdentityMismatch);
-        }
-        let rows = self.rows;
-        let mut outputs = Vec::new();
-        outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        for i in 0..rows.len() {
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            outputs.push(self.ungrouped_row(cache, i)?);
-        }
-        Ok(outputs)
-    }
-
-    fn ungrouped_row(&self, cache: &mut MoeWeightCache<'ctx>, i: usize) -> Result<ExpertReady> {
-        let row = self.rows[i].row();
-        let values = execute_cuda_cached(
-            self.context,
-            self.binding,
-            &row.weights,
-            self.activations[i].buffer()?,
-            &row.route,
-            cache,
-            Some(&self.prepared[i]),
-        )?;
-        ExpertReady::from_completed(self.binding.identity(), row.route.identity(), values)
-    }
-
-    fn execute_grouped(
-        &self,
-        cache: &mut MoeWeightCache<'ctx>,
-        cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
-            prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-        >,
-    ) -> Result<Vec<ExpertReady>> {
-        let (binding, rows) = (self.binding, self.rows);
-        let mut ids = Vec::new();
-        ids.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        for row in rows {
-            ids.push(std::array::from_fn(|i| row.row().route.experts()[i].get()));
-        }
-        let groups = grouped_pairs(&ids)?;
-        let mut origins = Vec::new();
-        origins.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        for row in rows {
-            origins.push(Rc::new(DownOrigin { binding: binding.identity(), identity: row.row().route.identity() }));
-        }
-        if use_direct_packets(cache) {
-            return execute_direct_packets(
-                self.context,
-                binding,
-                rows,
-                &groups,
-                cache,
-                self.prepared,
-                self.activations,
-                self.scope,
-                &origins,
-                cancelled,
-                actual.ok_or(Error::IdentityMismatch)?,
-                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                native,
-            );
-        }
-        self.execute_scalar_down(cache, cancelled, actual, &groups, &origins)
-    }
-
-    fn execute_scalar_down(
-        &self,
-        cache: &mut MoeWeightCache<'ctx>,
-        cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        groups: &[Vec<Pair>],
-        origins: &[Rc<DownOrigin>],
-    ) -> Result<Vec<ExpertReady>> {
-        let mut down = Vec::new();
-        down.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
-        down.resize_with(self.rows.len(), || std::array::from_fn::<_, K, _>(|_| None));
-        let operation = self.project_and_combine(cache, cancelled, actual, groups, origins, &mut down);
-        let mut close = Ok(());
-        for actual in down.into_iter().flatten().flatten() {
-            let next = actual.output.close();
-            if close.is_ok() {
-                close = next;
-            }
-        }
-        operation.and_then(|values| close.map(|()| values))
-    }
-
-    fn project_and_combine(
-        &self,
-        cache: &mut MoeWeightCache<'ctx>,
-        cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        groups: &[Vec<Pair>],
-        origins: &[Rc<DownOrigin>],
-        down: &mut Vec<[Option<ActualDown<'ctx>>; K]>,
-    ) -> Result<Vec<ExpertReady>> {
-        let (context, binding, rows, scope) = (self.context, self.binding, self.rows, self.scope);
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if cache.uses_strata_adaptive_experts() {
-            adaptive::project_adaptive_groups(
-                context,
-                binding,
-                rows,
-                groups,
-                cache,
-                self.prepared,
-                scope,
-                origins,
-                down,
-                cancelled,
-                actual,
-            )?;
-        }
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        let _ = actual;
-        let adaptive_done = uses_adaptive(cache);
-        for pairs in groups.iter().filter(|group| !group.is_empty() && !adaptive_done) {
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            project_group(context, binding, rows, pairs, cache, self.prepared, scope, origins, down, cancelled)?;
-        }
-        let mut outputs = Vec::new();
-        outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        // Sorting compute by expert never changes the original slot 0..9
-        // order of the exact f64 combine kernel.
-        for i in 0..rows.len() {
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            outputs.push(self.combine_row(cache, i, &mut down[i], &origins[i])?);
-        }
-        Ok(outputs)
-    }
-
-    fn combine_row(
-        &self,
-        cache: &mut MoeWeightCache<'ctx>,
-        i: usize,
-        down_row: &mut [Option<ActualDown<'ctx>>; K],
-        origin: &Rc<DownOrigin>,
-    ) -> Result<ExpertReady> {
-        let (context, binding, scope) = (self.context, self.binding, self.scope);
-        let row = self.rows[i].row();
-        let mut packed = PackedDown::new(scope)?;
-        let output = (|| {
-            for (slot, cell) in down_row.iter_mut().enumerate() {
-                let actual = cell.take().ok_or(Error::IdentityMismatch)?;
-                packed.pack(
-                    scope,
-                    actual.take(origin, binding, row.route.identity(), MoeExpertSelection::Routed { slot })?,
-                )?;
-            }
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            packed.with_completed(scope, |packet| direct_gpu::observe_packet(packet))?;
-            finish_shared(context, binding, row, self.activations[i].buffer()?, cache, scope, origin, &packed)
-        })();
-        let close = packed.close();
-        let values = output?;
-        close?;
-        ExpertReady::from_completed(binding.identity(), row.route.identity(), values)
-    }
 }
