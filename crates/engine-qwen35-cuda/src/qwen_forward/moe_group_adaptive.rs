@@ -203,7 +203,7 @@ fn split_resident_misses<'g>(
 }
 
 /// End of the next CPU batch: at most 16 miss groups with distinct experts.
-fn miss_batch_end(rows: &[ChunkFfnRow], misses: &[&[Pair]], offset: usize) -> Result<usize> {
+pub(super) fn miss_batch_end(rows: &[ChunkFfnRow], misses: &[&[Pair]], offset: usize) -> Result<usize> {
     let mut end = offset;
     let mut seen = [false; 512];
     while end < misses.len() && end - offset < 16 {
@@ -247,7 +247,7 @@ fn project_residents<'ctx>(
 }
 
 /// Prepare the owned CPU jobs of one batch under the 48MiB wave allowance.
-fn prepare_cpu_jobs(
+pub(super) fn prepare_cpu_jobs(
     binding: &ModelBinding,
     rows: &[ChunkFfnRow],
     batch: &[&[Pair]],
