@@ -191,9 +191,8 @@ fn resolved_fixed_point(f: &FixedPoint) -> SamplingParams {
     SamplingParams::resolve(&RequestSampling::from_fixed_point(f)).unwrap()
 }
 
-#[test]
-fn fixed_point_requests_match_the_decimal_the_client_wrote() {
-    let f = FixedPoint {
+fn client_fixed_point() -> FixedPoint {
+    FixedPoint {
         temperature_milli: 700,
         top_p_micro: Some(950_000),
         top_k: Some(40),
@@ -203,8 +202,12 @@ fn fixed_point_requests_match_the_decimal_the_client_wrote() {
         presence_penalty_micro: Some(500_000),
         penalty_last_n: Some(128),
         seed: Some(9),
-    };
-    let r = RequestSampling::from_fixed_point(&f);
+    }
+}
+
+#[test]
+fn fixed_point_requests_match_the_decimal_the_client_wrote() {
+    let r = RequestSampling::from_fixed_point(&client_fixed_point());
     assert_eq!(r.temperature, Some(0.7));
     assert_eq!(r.top_p, Some(0.95));
     assert_eq!(r.min_p, Some(0.05));

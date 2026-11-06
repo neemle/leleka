@@ -76,18 +76,7 @@ pub(super) fn check_shapes(
     history: Option<(&[i32], usize)>,
     p: &SamplerParams,
 ) -> Result<(), SamplerError> {
-    let expected = n_tokens
-        .checked_mul(n_vocab)
-        .ok_or(SamplerError::LogitsLength {
-            expected: usize::MAX,
-            actual: logits_len,
-        })?;
-    if logits_len != expected {
-        return Err(SamplerError::LogitsLength {
-            expected,
-            actual: logits_len,
-        });
-    }
+    check_logits_len(logits_len, n_tokens, n_vocab)?;
     let hl = history.map_or(0, |(_, hl)| hl);
     if p.penalty_last_n > 0 && (history.is_none() || hl == 0) {
         return Err(SamplerError::HistoryRequired);
@@ -98,6 +87,22 @@ pub(super) fn check_shapes(
         return Err(SamplerError::HistoryShape {
             expected: n_tokens * hl,
             actual: h.len(),
+        });
+    }
+    Ok(())
+}
+
+fn check_logits_len(logits_len: usize, n_tokens: usize, n_vocab: usize) -> Result<(), SamplerError> {
+    let expected = n_tokens
+        .checked_mul(n_vocab)
+        .ok_or(SamplerError::LogitsLength {
+            expected: usize::MAX,
+            actual: logits_len,
+        })?;
+    if logits_len != expected {
+        return Err(SamplerError::LogitsLength {
+            expected,
+            actual: logits_len,
         });
     }
     Ok(())

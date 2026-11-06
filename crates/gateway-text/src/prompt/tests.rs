@@ -111,25 +111,18 @@ const ATOMS: &[&str] = &[
     "[1, 2]", "{\"a\": 1}",
 ];
 
+const EXEC_TOOL: &str = concat!(
+    r#"{"type":"function","name":"exec","description":"Run a command","parameters":{"type":"object","#,
+    r#""properties":{"cmd":{"type":"string"},"n":{"type":"number"}},"required":["cmd"]}}"#
+);
+const PLAN_TOOL: &str = concat!(
+    r#"{"type":"function","name":"plan","parameters":{"type":"object","properties":{"items":"#,
+    r#"{"type":"array","items":{"type":"object","properties":{"step":{"type":"string"}}}}}},"strict":false}"#
+);
+const BARE_TOOL: &str = r#"{"type":"function","name":"bare"}"#;
+
 fn tools_pool() -> [serde_json::Value; 3] {
-    [
-        json!({
-            "type": "function", "name": "exec", "description": "Run a command",
-            "parameters": {
-                "type": "object",
-                "properties": {"cmd": {"type": "string"}, "n": {"type": "number"}},
-                "required": ["cmd"]
-            }
-        }),
-        json!({
-            "type": "function", "name": "plan", "strict": false,
-            "parameters": {"type": "object", "properties": {"items": {
-                "type": "array",
-                "items": {"type": "object", "properties": {"step": {"type": "string"}}}
-            }}}
-        }),
-        json!({"type":"function","name":"bare"}),
-    ]
+    [EXEC_TOOL, PLAN_TOOL, BARE_TOOL].map(|tool| serde_json::from_str(tool).unwrap())
 }
 
 fn random_text(rng: &mut Rng) -> String {
@@ -264,9 +257,10 @@ fn assert_turns_kept() {
     assert_eq!(got.matches("<|im_start|>assistant").count(), 1, "{got}");
 }
 
-/// Strata 0.1.50 `ChatTemplate.render` (#843): completed empty assistant turns are not rendered, the final message is kept
-/// whatever it is, and a reasoning content does not keep a turn. The expectation is the unmodified `serve/frontend.py`'s
-/// (`scripts/offline/diff_chat_template.py` runs the same comparison over thousands of generated conversations).
+/// Strata 0.1.50 `ChatTemplate.render` (#843): completed empty assistant turns are not rendered, the final message
+/// is kept whatever it is, and a reasoning content does not keep a turn. The expectation is the unmodified
+/// `serve/frontend.py`'s (`scripts/offline/diff_chat_template.py` runs the same comparison over thousands of
+/// generated conversations).
 #[test]
 fn completed_empty_assistant_turns_are_not_rendered() {
     let tail = format!("{EMPTY_TURN_HEAD}<|im_start|>user\nhi<|im_end|>\n<|im_start|>user\nagain<|im_end|>\n");

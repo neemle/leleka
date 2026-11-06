@@ -321,7 +321,8 @@ mod tests {
             ("\n  Привіт 🌍\nextra", false),
         ] {
             let arguments = json!({"input":input}).to_string();
-            let mut item = json!({"name":alias("run",Some("code")).unwrap(),"status":"completed","arguments":arguments});
+            let name = alias("run", Some("code")).unwrap();
+            let mut item = json!({"name":name,"status":"completed","arguments":arguments});
             assert_eq!(catalog.restore(&mut item).is_ok(), valid);
             if valid {
                 assert_eq!(item["input"], input);
