@@ -89,7 +89,8 @@ struct State {
     decode_ema: Option<f64>,
     context_live: u64,
     context_max: u64,
-    /// Non-finite verify windows (upstream's NaN guard): retried from the round's checkpoint and then fine, or given up on.
+    /// Non-finite verify windows (upstream's NaN guard): retried from the round's checkpoint and then fine, or given up
+    /// on.
     nan_healed: u64,
     nan_unhealed: u64,
     nan_last: Option<String>,
@@ -97,7 +98,8 @@ struct State {
     spec_rounds: u64,
     spec_tokens: u64,
     last_request: Option<LastRequest>,
-    /// The expert tier's counters as of the last finished request (lifetime of the stack, so a delta is a request's share).
+    /// The expert tier's counters as of the last finished request (lifetime of the stack, so a delta is a request's
+    /// share).
     expert_tier: Option<TierCounters>,
 }
 
@@ -215,7 +217,8 @@ struct LiveRequest {
     elapsed_s: f64,
 }
 
-/// Speculative decode as the operator reads it: committed tokens per verified round (1.0 would be no gain from drafting).
+/// Speculative decode as the operator reads it: committed tokens per verified round (1.0 would be no gain from
+/// drafting).
 #[derive(Debug, Serialize)]
 struct Spec {
     rounds: u64,

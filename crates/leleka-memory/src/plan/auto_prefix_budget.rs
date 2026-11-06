@@ -14,10 +14,10 @@ pub fn auto_prefix_budget(available: Option<u64>, policy: &Policy, complement_pi
     if bytes < policy.min_useful_cache { 0 } else { bytes }
 }
 
-/// An explicit `--prefix-cache-mib N` at stack open: the wish, clamped to what the host has now, **never above the wish**.
-/// Unlike [`auto_prefix_budget`] the result does not depend on how much memory is free beyond the wish: freeing RAM
-/// elsewhere (a smaller archive copy, a smaller expert bank) cannot make the store bigger than the operator's number.
-/// Returns the granted bytes and the elastic memory it was clamped against.
+/// An explicit `--prefix-cache-mib N` at stack open: the wish, clamped to what the host has now, **never above the
+/// wish**. Unlike [`auto_prefix_budget`] the result does not depend on how much memory is free beyond the wish: freeing
+/// RAM elsewhere (a smaller archive copy, a smaller expert bank) cannot make the store bigger than the operator's
+/// number. Returns the granted bytes and the elastic memory it was clamped against.
 pub fn explicit_prefix_budget(
     wish: u64,
     available: Option<u64>,

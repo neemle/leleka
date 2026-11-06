@@ -124,6 +124,30 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         Some(out)
     }
 
+    /// The deepest request-end checkpoint that extends the block `h` (ending at token `end`) and whose tokens are the
+    /// prompt's next ones, within `limit`; `best` when none reaches further.
+    fn best_tail(
+        &self,
+        h: u64,
+        (end, limit): (usize, usize),
+        tokens: &[i32],
+        mut best: Option<Match>,
+    ) -> Option<Match> {
+        for key in self.tails.get(&h).into_iter().flatten() {
+            let Some(tail) = self.nodes.get(key).and_then(|n| n.tail.as_ref()) else {
+                continue;
+            };
+            let upto = end + tail.tokens.len();
+            if upto <= limit
+                && best.is_none_or(|b| upto > b.tokens)
+                && tokens.get(end..upto).is_some_and(|t| t == &*tail.tokens)
+            {
+                best = Some(Match { key: *key, tokens: upto });
+            }
+        }
+        best
+    }
+
     /// The deepest node that is a prefix of `tokens` and covers at most `limit` tokens. The blocks are compared
     /// token for token, so a hash collision cannot produce a hit.
     pub fn longest_match(&self, tokens: &[i32], limit: usize) -> Option<Match> {
@@ -136,29 +160,14 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
                 break;
             }
             let h = chain_step(prev, block);
-            match self.blocks.get(&h) {
-                Some(b) if *b.tokens == *block => {}
-                _ => break,
+            if !self.blocks.get(&h).is_some_and(|b| *b.tokens == *block) {
+                break;
             }
             prev = h;
             if self.nodes.contains_key(&h) {
                 best = Some(Match { key: h, tokens: end });
             }
-            // request-end checkpoints that extend this block (the longest whose tokens are the prompt's next ones)
-            if let Some(keys) = self.tails.get(&h) {
-                for key in keys {
-                    let Some(tail) = self.nodes.get(key).and_then(|n| n.tail.as_ref()) else {
-                        continue;
-                    };
-                    let upto = end + tail.tokens.len();
-                    if upto <= limit
-                        && best.is_none_or(|b| upto > b.tokens)
-                        && tokens.get(end..upto).is_some_and(|t| t == &*tail.tokens)
-                    {
-                        best = Some(Match { key: *key, tokens: upto });
-                    }
-                }
-            }
+            best = self.best_tail(h, (end, limit), tokens, best);
         }
         best
     }

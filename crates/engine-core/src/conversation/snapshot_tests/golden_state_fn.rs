@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn golden_state, fn fnv, fn fnv_buf, fn assert_kv, fn assert_checkpoint, fn assert_image.
+//! Moved out of the parent module by STRA-338: fn golden_state, fn fnv, fn fnv_buf, fn assert_kv, fn assert_checkpoint,
+//! fn assert_image.
 
 #[allow(unused_imports)]
 use super::*;

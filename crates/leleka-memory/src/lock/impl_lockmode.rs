@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl LockMode, fn plan_lock, impl LockOutcome, fn residency_from_smaps, fn spans_bytes, fn check_spans ....
+//! Moved out of the parent module by STRA-338: impl LockMode, fn plan_lock, impl LockOutcome, fn residency_from_smaps,
+//! fn spans_bytes, fn check_spans ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -14,7 +15,27 @@ impl LockMode {
     }
 }
 
-/// Pure: can `len` bytes be locked given `RLIMIT_MEMLOCK` (`soft`, `hard`), what is already locked and the capabilities?
+/// What the operator can change when `RLIMIT_MEMLOCK` cannot cover `need` bytes.
+fn memlock_advice(need: u64) -> Vec<String> {
+    vec![
+        format!(
+            "raise RLIMIT_MEMLOCK to at least {} MiB: systemd `LimitMEMLOCK=infinity` in the service unit (the \
+             leleka unit sets it), or `ulimit -l unlimited` / /etc/security/limits.conf `memlock` for the user",
+            need >> 20
+        ),
+        "or grant the binary CAP_IPC_LOCK (`setcap cap_ipc_lock+ep` / systemd `AmbientCapabilities=CAP_IPC_LOCK`)"
+            .into(),
+        concat!(
+            "without the lock the guard still detects swapped pages and pulls them back ",
+            "(MADV_POPULATE_READ); lower vm.swappiness and `MemoryLow=` on the service cgroup also keep the ",
+            "memfd out of swap"
+        )
+        .into(),
+    ]
+}
+
+/// Pure: can `len` bytes be locked given `RLIMIT_MEMLOCK` (`soft`, `hard`), what is already locked and the
+/// capabilities?
 pub fn plan_lock(mode: LockMode, len: u64, memlock: Option<(u64, u64)>, status: &ProcStatus) -> LockDecision {
     if mode == LockMode::Off {
         return LockDecision::Off;
@@ -27,16 +48,7 @@ pub fn plan_lock(mode: LockMode, len: u64, memlock: Option<(u64, u64)>, status: 
     match memlock {
         Some((soft, _)) if soft >= need => LockDecision::Attempt { raise_soft_to: None },
         Some((_, hard)) if hard >= need => LockDecision::Attempt { raise_soft_to: Some(need) },
-        Some((soft, hard)) => LockDecision::Insufficient {
-            need,
-            soft,
-            hard,
-            advice: vec![
-                format!("raise RLIMIT_MEMLOCK to at least {} MiB: systemd `LimitMEMLOCK=infinity` in the service unit (the leleka unit sets it), or `ulimit -l unlimited` / /etc/security/limits.conf `memlock` for the user", need >> 20),
-                "or grant the binary CAP_IPC_LOCK (`setcap cap_ipc_lock+ep` / systemd `AmbientCapabilities=CAP_IPC_LOCK`)".into(),
-                "without the lock the guard still detects swapped pages and pulls them back (MADV_POPULATE_READ); lower vm.swappiness and `MemoryLow=` on the service cgroup also keep the memfd out of swap".into(),
-            ],
-        },
+        Some((soft, hard)) => LockDecision::Insufficient { need, soft, hard, advice: memlock_advice(need) },
         None => LockDecision::Attempt { raise_soft_to: None },
     }
 }
@@ -66,7 +78,8 @@ pub fn spans_bytes(spans: &[Span]) -> u64 {
     spans.iter().map(|s| s.1).sum()
 }
 
-/// Are the spans usable for `mlock` / `madvise` on a mapping of `len` bytes: page-aligned starts, non-empty, sorted, disjoint, inside?
+/// Are the spans usable for `mlock` / `madvise` on a mapping of `len` bytes: page-aligned starts, non-empty, sorted,
+/// disjoint, inside?
 pub fn check_spans(spans: &[Span], len: u64) -> Result<(), String> {
     let mut previous_end = 0u64;
     for (i, (offset, n)) in spans.iter().enumerate() {
@@ -81,9 +94,9 @@ pub fn check_spans(spans: &[Span], len: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// The piece of the spans at position `pos` of their concatenation ("compact space"): `(offset in the mapping, bytes)`, at most
-/// `max` bytes and never across the end of a span. `None` when `pos` is past the last byte (or `max` is 0). A sparse archive
-/// is walked with this so that nothing is ever asked of a hole.
+/// The piece of the spans at position `pos` of their concatenation ("compact space"): `(offset in the mapping, bytes)`,
+/// at most `max` bytes and never across the end of a span. `None` when `pos` is past the last byte (or `max` is 0). A
+/// sparse archive is walked with this so that nothing is ever asked of a hole.
 pub fn compact_piece(spans: &[Span], pos: u64, max: u64) -> Option<(u64, u64)> {
     let mut start = 0u64;
     for (offset, n) in spans {

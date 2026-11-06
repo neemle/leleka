@@ -24,7 +24,8 @@ impl SpecStats {
             )
             .collect();
         format!(
-            "rounds={} tokens={} tok_per_round={:.3} lookup_rounds={} explored={} accepted={}/{} round_ms={:.2} T_hist[0..={}]={} acc_hist={} ms_by_T={} healed={}",
+            "rounds={} tokens={} tok_per_round={:.3} lookup_rounds={} explored={} accepted={}/{} round_ms={:.2} \
+             T_hist[0..={}]={} acc_hist={} ms_by_T={} healed={}",
             self.rounds,
             self.tokens,
             self.tokens as f64 / self.rounds.max(1) as f64,

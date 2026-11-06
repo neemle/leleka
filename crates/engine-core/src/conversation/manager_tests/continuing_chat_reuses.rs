@@ -1,4 +1,7 @@
-//! Tests of manager_tests by topic (moved out of the test file by STRA-338): a_continuing_chat_reuses_the_live_session_without_a_copy, an_identical_prompt_still_reads_its_last_token, a_rewritten_tail_resumes_from_the_turn_boundary_checkpoint, the_shared_root_is_pinned_while_other_checkpoints_rotate ....
+//! Tests of manager_tests by topic (moved out of the test file by STRA-338):
+//! a_continuing_chat_reuses_the_live_session_without_a_copy, an_identical_prompt_still_reads_its_last_token,
+//! a_rewritten_tail_resumes_from_the_turn_boundary_checkpoint, the_shared_root_is_pinned_while_other_checkpoints_rotate
+//! ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -111,9 +114,10 @@ fn switching_between_conversations_parks_and_restores_exactly() {
 
 #[test]
 fn a_restored_conversations_retained_kv_never_serves_another_conversation() {
-    // Upstream f8ff3420: a retained K/V image tracked a token COUNT, so after another conversation took the session the next park
-    // reused the first conversation's K/V for the new one. Here the retained image is dropped as soon as a request rewrites the
-    // session below the cells it claims, and every restore below is checked cell by cell against the tokens it names.
+    // Upstream f8ff3420: a retained K/V image tracked a token COUNT, so after another conversation took the session the
+    // next park reused the first conversation's K/V for the new one. Here the retained image is dropped as soon as a
+    // request rewrites the session below the cells it claims, and every restore below is checked cell by cell against
+    // the tokens it names.
     let mut w = world(options(), false);
     let a1 = chat(1, 20, &[10]);
     let ra = w.request(&a1, &[], true, &gen_tokens(1, 6), None, 8).unwrap();
@@ -127,7 +131,8 @@ fn a_restored_conversations_retained_kv_never_serves_another_conversation() {
     assert!(r.start.restored.is_some());
     assert!(w.mgr.cache().retained_bytes() > 0, "the restore retained A's K/V");
     w.mgr.take_events();
-    // a third conversation takes the session from A (resume 0): A is parked, and the retained image is consumed by A's own park only
+    // a third conversation takes the session from A (resume 0): A is parked, and the retained image is consumed by A's
+    // own park only
     let c1 = chat(3, 16, &[12]);
     let rc = w.request(&c1, &[], true, &gen_tokens(4, 6), None, 8).unwrap();
     assert_eq!(rc.start.resume, 0);
@@ -136,7 +141,8 @@ fn a_restored_conversations_retained_kv_never_serves_another_conversation() {
     let parked_a =
         events.iter().filter(|e| e.contains("parked ") && e.contains(&format!("{} tokens", r.consumed.len()))).count();
     assert_eq!(parked_a, 1, "{events:?}");
-    // every conversation comes back with exactly its own cells (the harness asserts the device state after each begin_request)
+    // every conversation comes back with exactly its own cells (the harness asserts the device state after each
+    // begin_request)
     for (conv, tag) in [(r.consumed.clone(), 5), (rb.consumed.clone(), 6), (rc.consumed.clone(), 7)] {
         let mut next = conv.clone();
         next.extend([TURN, tag, tag, tag]);

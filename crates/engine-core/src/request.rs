@@ -1,18 +1,20 @@
 //! Request-level rules of the Original serve path that need no device: admission, the sequencing of one request over
-//! the owners, and the classes a request ends in. The device owners sit behind [`Lifecycle`], so the order (reset when the
-//! previous request left state behind, condition the prompt up to its last token, decode) and its failure classes run
-//! over any owners, a scripted fake included.
+//! the owners, and the classes a request ends in. The device owners sit behind [`Lifecycle`], so the order (reset when
+//! the previous request left state behind, condition the prompt up to its last token, decode) and its failure classes
+//! run over any owners, a scripted fake included.
 //!
-//! Original reference (`generate.cpp` serve): a request with `n + max_new + 8 > max_context` is refused before any work;
-//! the prompt is read through token n-2 and token n-1 is the first verify input. With the conversation cache
+//! Original reference (`generate.cpp` serve): a request with `n + max_new + 8 > max_context` is refused before any
+//! work; the prompt is read through token n-2 and token n-1 is the first verify input. With the conversation cache
 //! ([`Lifecycle::resume`]) a request starts reading where an earlier one left a reusable prefix; without it every
 //! request starts from the empty prompt.
 
-/// `<|endoftext|>`: the Original's `--eos-ids` default is {248044, 248046}; the GGUF's `tokenizer.ggml.eos_token_id` is only 248046
-/// (`<|im_end|>`), so a request that stops on the metadata id alone runs on past an `<|endoftext|>` (quality gate, docs/quality-gate.md).
+/// `<|endoftext|>`: the Original's `--eos-ids` default is {248044, 248046}; the GGUF's `tokenizer.ggml.eos_token_id` is
+/// only 248046 (`<|im_end|>`), so a request that stops on the metadata id alone runs on past an `<|endoftext|>`
+/// (quality gate, docs/quality-gate.md).
 pub const ENDOFTEXT_TOKEN: i32 = 248_044;
 
-/// The stop set of a request on the Original serve path: generate.cpp's `eos_ids` ({248044, 248046}) plus the model's own EOS id.
+/// The stop set of a request on the Original serve path: generate.cpp's `eos_ids` ({248044, 248046}) plus the model's
+/// own EOS id.
 pub fn original_stop_tokens(eos: u32) -> Vec<i32> {
     let eos = eos as i32;
     if eos == ENDOFTEXT_TOKEN { vec![eos] } else { vec![eos, ENDOFTEXT_TOKEN] }
@@ -94,8 +96,8 @@ pub trait Lifecycle {
     /// when the cache is off or could not place the owners; the request then starts from the empty prompt through
     /// `is_fresh`/`reset`.
     fn resume(&mut self, request: &Self::Request) -> Option<usize>;
-    /// Condition `prompt[resume..n-1]` into the session and the draft ring (they stand at `resume`). The interruption is
-    /// a cancel only when the caller's flag fired.
+    /// Condition `prompt[resume..n-1]` into the session and the draft ring (they stand at `resume`). The interruption
+    /// is a cancel only when the caller's flag fired.
     fn prefill<C: FnMut() -> bool>(
         &mut self,
         request: &Self::Request,
@@ -113,6 +115,28 @@ pub trait Lifecycle {
     fn finish(&mut self, ended: Result<(), ServeError<Self::Error>>);
 }
 
+/// Place the request: how many prompt tokens are not read again. A cache that could not place the owners starts
+/// from the empty prompt (reset if the session is not fresh); a position past the prompt breaks the request.
+fn place_resume<L: Lifecycle>(owners: &mut L, request: &L::Request) -> Result<usize, ServeError<L::Error>> {
+    match owners.resume(request) {
+        Some(resume) if resume >= L::prompt_len(request) => {
+            // the last prompt token always starts the first verify window
+            owners.finish(Err(ServeError::Broken(L::invalid_position())));
+            Err(ServeError::Broken(L::invalid_position()))
+        }
+        Some(resume) => Ok(resume),
+        None => {
+            if !owners.is_fresh() {
+                owners.reset().map_err(ServeError::Broken)?;
+                if !owners.is_fresh() {
+                    return Err(ServeError::Broken(L::identity_mismatch()));
+                }
+            }
+            Ok(0)
+        }
+    }
+}
+
 /// One request over the owners.
 pub fn run_request<L: Lifecycle, E: FnMut(&[i32]) -> Result<(), L::Error>, C: FnMut() -> bool>(
     owners: &mut L,
@@ -125,25 +149,7 @@ pub fn run_request<L: Lifecycle, E: FnMut(&[i32]) -> Result<(), L::Error>, C: Fn
     if cancel() {
         return Err(ServeError::Cancelled);
     }
-    let resume = match owners.resume(request) {
-        Some(resume) => {
-            if resume >= L::prompt_len(request) {
-                // the last prompt token always starts the first verify window
-                owners.finish(Err(ServeError::Broken(L::invalid_position())));
-                return Err(ServeError::Broken(L::invalid_position()));
-            }
-            resume
-        }
-        None => {
-            if !owners.is_fresh() {
-                owners.reset().map_err(ServeError::Broken)?;
-                if !owners.is_fresh() {
-                    return Err(ServeError::Broken(L::identity_mismatch()));
-                }
-            }
-            0
-        }
-    };
+    let resume = place_resume(owners, request)?;
     let served = owners
         .prefill(request, resume, cancel)
         .and_then(|()| owners.decode(request, emit, cancel))

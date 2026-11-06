@@ -190,7 +190,8 @@ impl Inventory {
         }
         totals
     }
-    /// Host RAM the classes account for: everything except file-backed mappings (the OS file cache holds those and gives them back).
+    /// Host RAM the classes account for: everything except file-backed mappings (the OS file cache holds those and
+    /// gives them back).
     pub fn total_host(&self) -> u64 {
         self.lock().values().filter(|e| e.space.is_host() && e.space != Space::HostMapped).map(|e| e.bytes).sum()
     }
@@ -215,50 +216,49 @@ impl Inventory {
     /// The startup table: one row per class, grouped by space, fixed-width.
     pub fn table(&self) -> String {
         let mut rows = self.entries();
-        rows.sort_by(|a, b| {
-            (a.space, a.when, a.component.as_str(), a.class.as_str()).cmp(&(
-                b.space,
-                b.when,
-                b.component.as_str(),
-                b.class.as_str(),
-            ))
-        });
-        let mut out = String::new();
-        out.push_str(&format!(
+        rows.sort_by(|a, b| row_key(a).cmp(&row_key(b)));
+        let mut out = format!(
             "{:<15} {:<11} {:<34} {:>11} {:>11} {:>11} {:>5}  {}\n",
             "space", "when", "component.class", "MiB", "peak MiB", "planned", "swap", "size formula"
-        ));
-        let mib = |b: u64| format!("{:.1}", b as f64 / 1_048_576.0);
+        );
         for e in &rows {
-            out.push_str(&format!(
-                "{:<15} {:<11} {:<34} {:>11} {:>11} {:>11} {:>5}  {}\n",
-                e.space.label(),
-                e.when.label(),
-                e.id(),
-                mib(e.bytes),
-                mib(e.peak),
-                e.expected.map_or("-".to_owned(), mib),
-                if e.swappable { "yes" } else { "no" },
-                e.formula
-            ));
+            out.push_str(&table_row(e));
         }
-        out.push_str(&format!(
-            "{:<15} {:<11} {:<34} {:>11}\n{:<15} {:<11} {:<34} {:>11}\n{:<15} {:<11} {:<34} {:>11}\n",
-            "total",
-            "",
-            "host RAM (accounted)",
-            mib(self.total_host()),
-            "total",
-            "",
-            "file-mapped (page cache)",
-            mib(self.total_mapped()),
-            "total",
-            "",
-            "device (accounted)",
-            mib(self.total_device())
-        ));
+        out.push_str(&self.total_rows());
         out
     }
+
+    /// The three total lines closing the table: host RAM, file-mapped memory, device memory.
+    fn total_rows(&self) -> String {
+        let total =
+            |label: &str, bytes: u64| format!("{:<15} {:<11} {:<34} {:>11}\n", "total", "", label, mib_text(bytes));
+        total("host RAM (accounted)", self.total_host())
+            + &total("file-mapped (page cache)", self.total_mapped())
+            + &total("device (accounted)", self.total_device())
+    }
+}
+
+/// The order of the table: by space, when, component and class.
+fn row_key(e: &Entry) -> (Space, When, &str, &str) {
+    (e.space, e.when, e.component.as_str(), e.class.as_str())
+}
+
+fn mib_text(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / 1_048_576.0)
+}
+
+fn table_row(e: &Entry) -> String {
+    format!(
+        "{:<15} {:<11} {:<34} {:>11} {:>11} {:>11} {:>5}  {}\n",
+        e.space.label(),
+        e.when.label(),
+        e.id(),
+        mib_text(e.bytes),
+        mib_text(e.peak),
+        e.expected.map_or("-".to_owned(), mib_text),
+        if e.swappable { "yes" } else { "no" },
+        e.formula
+    )
 }
 
 #[cfg(test)]

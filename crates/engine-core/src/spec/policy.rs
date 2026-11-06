@@ -224,6 +224,15 @@ impl CostController {
             best
         }
     }
+    /// The row `i` of a window was accepted (`hit` 1) or not (0): move the estimate of its source toward it.
+    fn learn_row(&mut self, source: Source, i: usize, hit: f64, matched: usize) {
+        if source == Source::Mtp {
+            self.mtp_p[i] += self.ema * (hit - self.mtp_p[i]);
+        } else {
+            let b = Self::bucket(matched);
+            self.lookup_q[b] += self.ema * (hit - self.lookup_q[b]);
+        }
+    }
     pub fn observe(&mut self, c: Choice, accepted: usize, matched: usize) -> Result<()> {
         if c.source == Source::None || c.k == 0 {
             return Ok(());
@@ -233,13 +242,7 @@ impl CostController {
         }
         let a = accepted.min(c.k);
         for i in 0..c.k.min(a + 1) {
-            let hit = if i < a { 1.0 } else { 0.0 };
-            if c.source == Source::Mtp {
-                self.mtp_p[i] += self.ema * (hit - self.mtp_p[i]);
-            } else {
-                let b = Self::bucket(matched);
-                self.lookup_q[b] += self.ema * (hit - self.lookup_q[b]);
-            }
+            self.learn_row(c.source, i, if i < a { 1.0 } else { 0.0 }, matched);
         }
         if c.source == Source::Mtp && a == c.k && c.k < 8 {
             for i in c.k..8 {

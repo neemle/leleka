@@ -1,4 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): retained_buffers_count_against_bytes_but_not_slots, a_b_a_recovery_and_slot_eviction, checkpoints_steering_and_boundary_rules, image_identity_is_part_of_the_prefix ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! retained_buffers_count_against_bytes_but_not_slots, a_b_a_recovery_and_slot_eviction,
+//! checkpoints_steering_and_boundary_rules, image_identity_is_part_of_the_prefix ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -115,8 +117,9 @@ fn in_flight_image_is_counted_during_an_exchange() {
     assert!(!cache.make_room(0, one * 2 + 1), "held larger than budget cannot underflow");
 }
 
-/// Upstream 41cf05a0 `940011da`: a full cache dropped the new snapshot instead of evicting for it. Full by slots or by bytes, the
-/// oldest conversation goes and the new one is parked; only an image that cannot fit at all is refused, and then nothing is dropped.
+/// Upstream 41cf05a0 `940011da`: a full cache dropped the new snapshot instead of evicting for it. Full by slots or by
+/// bytes, the oldest conversation goes and the new one is parked; only an image that cannot fit at all is refused, and
+/// then nothing is dropped.
 #[test]
 fn a_full_cache_evicts_the_oldest_for_the_new_snapshot_by_slots_and_by_bytes() {
     let one = image(&[1, 2, 3]).bytes();

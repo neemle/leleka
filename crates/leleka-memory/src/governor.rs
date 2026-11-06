@@ -106,8 +106,8 @@ pub struct LockReport {
     pub decision: LockDecision,
     pub outcome: LockOutcome,
     pub mapping_bytes: u64,
-    /// A sparse archive (a memfd that holds only the extents the serve path reads): the bytes of those extents, which is what is
-    /// locked, healed and counted; `None` for a full archive, where it is `mapping_bytes`.
+    /// A sparse archive (a memfd that holds only the extents the serve path reads): the bytes of those extents, which
+    /// is what is locked, healed and counted; `None` for a full archive, where it is `mapping_bytes`.
     pub extent_bytes: Option<u64>,
     pub memlock_soft: Option<u64>,
     pub memlock_hard: Option<u64>,
@@ -118,13 +118,28 @@ pub struct LockReport {
 struct Guarded {
     mapping: crate::lock::FdMapping,
     report: LockReport,
-    /// The extents of a sparse archive; `None` = the whole mapping is data. The heal cursor then walks their concatenation.
+    /// The extents of a sparse archive; `None` = the whole mapping is data. The heal cursor then walks their
+    /// concatenation.
     extents: Option<Vec<crate::lock::Span>>,
     cursor: u64,
     last_swapped: u64,
     warned_swapped: u64,
     last_check: Option<Instant>,
     last: Option<crate::lock::Residency>,
+}
+
+/// Windows: when the working set was last trimmed (`NONE` = never), when that was last logged, and how many trims
+/// happened.
+struct TrimStats {
+    last_ms: AtomicU64,
+    last_log_ms: AtomicU64,
+    count: AtomicU64,
+}
+
+impl TrimStats {
+    fn new() -> Self {
+        Self { last_ms: AtomicU64::new(NONE), last_log_ms: AtomicU64::new(0), count: AtomicU64::new(0) }
+    }
 }
 
 struct Inner {
@@ -143,10 +158,7 @@ struct Inner {
     prefix_target: AtomicU64,
     prefix_used: AtomicU64,
     last_shed_ms: AtomicU64,
-    /// Windows: when the working set was last trimmed (`NONE` = never), when that was last logged, and how many trims happened.
-    last_trim_ms: AtomicU64,
-    last_trim_log_ms: AtomicU64,
-    trims: AtomicU64,
+    trim: TrimStats,
     since_ms: AtomicU64,
     transitions: Mutex<VecDeque<TransitionRecord>>,
     counters: Counters,

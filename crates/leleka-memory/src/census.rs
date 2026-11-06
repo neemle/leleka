@@ -11,7 +11,8 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Census {
     pub rss: u64,
-    /// `RssAnon` / `RssFile` / `RssShmem` of `/proc/self/status`: a leak is an anonymous or shmem slope; file pages are reclaimable.
+    /// `RssAnon` / `RssFile` / `RssShmem` of `/proc/self/status`: a leak is an anonymous or shmem slope; file pages are
+    /// reclaimable.
     pub rss_anon: u64,
     pub rss_file: u64,
     pub rss_shmem: u64,
@@ -126,34 +127,34 @@ fn quarter_means(values: &[f64]) -> Option<(f64, f64)> {
     Some((mean(&values[..q]), mean(&values[values.len() - q..])))
 }
 
+/// How a series drifted: the means of its first and last quarter; a series too short to judge is not ok. `None` for a
+/// device series that is absent (no GPU).
+fn drift_of(name: &'static str, values: &[f64], tolerance: u64) -> Option<Drift> {
+    if values.is_empty() && name.starts_with("device") {
+        return None;
+    }
+    Some(match quarter_means(values) {
+        Some((a, b)) => Drift {
+            series: name,
+            first_quarter_mean: a,
+            last_quarter_mean: b,
+            growth: b - a,
+            tolerance,
+            ok: b - a <= tolerance as f64,
+        },
+        None => {
+            Drift { series: name, first_quarter_mean: 0.0, last_quarter_mean: 0.0, growth: 0.0, tolerance, ok: false }
+        }
+    })
+}
+
 /// Judge a series of censuses taken between requests. Fewer than 8 post-warm-up samples is not a judgement: not ok.
 pub fn check_flat(series: &[Census], warmup: usize, tol: &Tolerances) -> FlatReport {
     let tail = series.get(warmup..).unwrap_or(&[]);
     let mut drifts = Vec::new();
     let mut add = |name: &'static str, get: &dyn Fn(&Census) -> Option<f64>, tolerance: u64| {
         let values: Vec<f64> = tail.iter().filter_map(get).collect();
-        if values.is_empty() && name.starts_with("device") {
-            return;
-        }
-        let drift = match quarter_means(&values) {
-            Some((a, b)) => Drift {
-                series: name,
-                first_quarter_mean: a,
-                last_quarter_mean: b,
-                growth: b - a,
-                tolerance,
-                ok: b - a <= tolerance as f64,
-            },
-            None => Drift {
-                series: name,
-                first_quarter_mean: 0.0,
-                last_quarter_mean: 0.0,
-                growth: 0.0,
-                tolerance,
-                ok: false,
-            },
-        };
-        drifts.push(drift);
+        drifts.extend(drift_of(name, &values, tolerance));
     };
     add("rss", &|c| Some(c.rss as f64), tol.rss);
     add("swap", &|c| Some(c.swap as f64), tol.swap);
@@ -167,8 +168,9 @@ pub fn check_flat(series: &[Census], warmup: usize, tol: &Tolerances) -> FlatRep
     FlatReport { samples: series.len(), warmup, drifts, ok }
 }
 
-/// An ordinary-least-squares line through `(x, y)` with its 95% confidence interval, and the Theil-Sen slope (the median of the
-/// pairwise slopes: robust against the steps a cache filling or a request in flight puts into a memory series).
+/// An ordinary-least-squares line through `(x, y)` with its 95% confidence interval, and the Theil-Sen slope (the
+/// median of the pairwise slopes: robust against the steps a cache filling or a request in flight puts into a memory
+/// series).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct SlopeFit {
     pub n: usize,
@@ -187,9 +189,25 @@ impl SlopeFit {
     }
 }
 
-/// Fit `y` against `x`; `None` with fewer than 8 points or no spread in `x`. The interval uses the normal quantile 1.96 (n is in the
-/// hundreds) and treats samples as independent, which a slowly drifting series is not: read it as a lower bound of the uncertainty and
-/// look at `theil_sen` next to it.
+/// The Theil-Sen slope: the median of the pairwise slopes (robust against steps in the series).
+fn theil_sen(points: &[(f64, f64)]) -> f64 {
+    let n = points.len();
+    let mut slopes = Vec::with_capacity(n * (n - 1) / 2);
+    for i in 0..n {
+        for j in i + 1..n {
+            let dx = points[j].0 - points[i].0;
+            if dx != 0.0 {
+                slopes.push((points[j].1 - points[i].1) / dx);
+            }
+        }
+    }
+    slopes.sort_by(f64::total_cmp);
+    slopes.get(slopes.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// Fit `y` against `x`; `None` with fewer than 8 points or no spread in `x`. The interval uses the normal quantile 1.96
+/// (n is in the hundreds) and treats samples as independent, which a slowly drifting series is not: read it as a lower
+/// bound of the uncertainty and look at `theil_sen` next to it.
 pub fn fit_slope(points: &[(f64, f64)]) -> Option<SlopeFit> {
     let n = points.len();
     if n < 8 {
@@ -207,23 +225,12 @@ pub fn fit_slope(points: &[(f64, f64)]) -> Option<SlopeFit> {
     let sse: f64 = points.iter().map(|p| (p.1 - intercept - slope * p.0).powi(2)).sum();
     let syy: f64 = points.iter().map(|p| (p.1 - my).powi(2)).sum();
     let se = (sse / (nf - 2.0) / sxx).sqrt();
-    let mut slopes = Vec::with_capacity(n * (n - 1) / 2);
-    for i in 0..n {
-        for j in i + 1..n {
-            let dx = points[j].0 - points[i].0;
-            if dx != 0.0 {
-                slopes.push((points[j].1 - points[i].1) / dx);
-            }
-        }
-    }
-    slopes.sort_by(f64::total_cmp);
-    let theil_sen = slopes.get(slopes.len() / 2).copied().unwrap_or(0.0);
     Some(SlopeFit {
         n,
         slope,
         ci95_low: slope - 1.96 * se,
         ci95_high: slope + 1.96 * se,
-        theil_sen,
+        theil_sen: theil_sen(points),
         r2: if syy > 0.0 { 1.0 - sse / syy } else { 0.0 },
     })
 }

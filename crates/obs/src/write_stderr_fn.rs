@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn write_stderr, impl FileSink, fn request_sink, fn emit, fn emit_keyed, fn emit_always ....
+//! Moved out of the parent module by STRA-338: fn write_stderr, impl FileSink, fn request_sink, fn emit, fn emit_keyed,
+//! fn emit_always ....
 
 #[allow(unused_imports)]
 use super::*;

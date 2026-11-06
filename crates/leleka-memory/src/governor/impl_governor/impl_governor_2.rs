@@ -3,6 +3,39 @@
 #[allow(unused_imports)]
 use super::*;
 
+impl Inner {
+    fn new(cfg: GovernorConfig, src: impl MemoryPressure + 'static, clock: AnyClock) -> Self {
+        let policy0 = cfg.policy;
+        Self {
+            monitor: Mutex::new(Monitor::new(policy0)),
+            policy: Mutex::new(policy0),
+            cfg,
+            src: Arc::new(src),
+            epoch: clock.now(),
+            ledger: Ledger::with_clock(clock.clone()),
+            clock,
+            plan: Mutex::new(None),
+            level: AtomicU8::new(Level::Normal as u8),
+            reason: Mutex::new("startup".into()),
+            available: AtomicU64::new(NONE),
+            sampled_at_ms: AtomicU64::new(0),
+            prefix_planned: AtomicU64::new(0),
+            prefix_target: AtomicU64::new(NONE),
+            prefix_used: AtomicU64::new(0),
+            last_shed_ms: AtomicU64::new(0),
+            trim: TrimStats::new(),
+            since_ms: AtomicU64::new(0),
+            transitions: Mutex::new(VecDeque::new()),
+            counters: Counters::default(),
+            vram: Mutex::new(None),
+            post_load: Mutex::new(None),
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            guarded: Mutex::new(None),
+            stop: AtomicBool::new(false),
+        }
+    }
+}
+
 impl Governor {
     pub fn new(cfg: GovernorConfig, src: Arc<dyn ProcSource + Send + Sync>) -> Self {
         Self::with_parts(cfg, ProcPressure(src), AnyClock::System)
@@ -15,39 +48,7 @@ impl Governor {
 
     /// A governor over any [`MemoryPressure`] and any clock: the composition root, and the way a test scripts both.
     pub fn with_parts(cfg: GovernorConfig, pressure: impl MemoryPressure + 'static, clock: AnyClock) -> Self {
-        let policy0 = cfg.policy;
-        let monitor = Monitor::new(policy0);
-        Self {
-            inner: Arc::new(Inner {
-                cfg,
-                src: Arc::new(pressure),
-                epoch: clock.now(),
-                ledger: Ledger::with_clock(clock.clone()),
-                clock,
-                plan: Mutex::new(None),
-                monitor: Mutex::new(monitor),
-                policy: Mutex::new(policy0),
-                level: AtomicU8::new(Level::Normal as u8),
-                reason: Mutex::new("startup".into()),
-                available: AtomicU64::new(NONE),
-                sampled_at_ms: AtomicU64::new(0),
-                prefix_planned: AtomicU64::new(0),
-                prefix_target: AtomicU64::new(NONE),
-                prefix_used: AtomicU64::new(0),
-                last_shed_ms: AtomicU64::new(0),
-                last_trim_ms: AtomicU64::new(NONE),
-                last_trim_log_ms: AtomicU64::new(0),
-                trims: AtomicU64::new(0),
-                since_ms: AtomicU64::new(0),
-                transitions: Mutex::new(VecDeque::new()),
-                counters: Counters::default(),
-                vram: Mutex::new(None),
-                post_load: Mutex::new(None),
-                #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-                guarded: Mutex::new(None),
-                stop: AtomicBool::new(false),
-            }),
-        }
+        Self { inner: Arc::new(Inner::new(cfg, pressure, clock)) }
     }
 
     /// A governor over the real `/proc`.
@@ -64,7 +65,8 @@ impl Governor {
     }
 
     /// Replace the pressure floors at run time (diagnostics and the shed tests: move the thresholds next to the memory
-    /// the host has now, so the whole shed path runs without ever approaching the real limit). `hard < soft` is required.
+    /// the host has now, so the whole shed path runs without ever approaching the real limit). `hard < soft` is
+    /// required.
     pub fn set_floors(&self, soft_floor: u64, hard_floor: u64) -> Result<(), String> {
         if hard_floor >= soft_floor {
             return Err(format!("hard floor {hard_floor} must be below the soft floor {soft_floor}"));
@@ -115,8 +117,8 @@ impl Governor {
 
     // ---- plan -------------------------------------------------------------------------------------------------
 
-    /// Plan the budget (or refuse), log the plan, register the expected size of every fixed item in the inventory and keep
-    /// the plan for the report.
+    /// Plan the budget (or refuse), log the plan, register the expected size of every fixed item in the inventory and
+    /// keep the plan for the report.
     pub fn startup(&self, input: &crate::plan::PlanInput) -> Result<Plan, Refusal> {
         let plan = match crate::plan::plan(input) {
             Ok(plan) => plan,
@@ -125,22 +127,29 @@ impl Governor {
                 return Err(refusal);
             }
         };
+        self.register_planned_items(&plan);
+        self.log_budget(&plan);
+        for note in &plan.notes {
+            self.log(&format!("note: {note}"));
+        }
+        self.set_plan(plan.clone());
+        Ok(plan)
+    }
+
+    /// Every fixed item of the plan goes into the inventory with its expected size.
+    fn register_planned_items(&self, plan: &Plan) {
         let inv = self.inventory();
         for item in &plan.fixed {
-            inv.set(
-                crate::inventory::Entry::new(
-                    "planned",
-                    &item.name,
-                    item.space,
-                    crate::inventory::When::Startup,
-                    &item.formula,
-                )
-                .expected(item.bytes)
-                .swappable(false),
-            );
+            let when = crate::inventory::When::Startup;
+            let entry = crate::inventory::Entry::new("planned", &item.name, item.space, when, &item.formula);
+            inv.set(entry.expected(item.bytes).swappable(false));
         }
+    }
+
+    fn log_budget(&self, plan: &Plan) {
         self.log(&format!(
-            "budget: available {} - fixed {} - memfd to create {} = {} after the fixed footprint; floors soft {} / hard {}; elastic {}: resident complement {}, prefix cache {}, conversation checkpoints {} ({}){}",
+            "budget: available {} - fixed {} - memfd to create {} = {} after the fixed footprint; floors soft {} / \
+             hard {}; elastic {}: resident complement {}, prefix cache {}, conversation checkpoints {} ({}){}",
             plan.available_before.map_or("unknown".into(), gib),
             gib(plan.fixed_bytes),
             gib(plan.kar_to_create),
@@ -154,14 +163,10 @@ impl Governor {
             gib(plan.conversation_bytes),
             if plan.blind { "; BLIND: no memory telemetry, caches off" } else { "" }
         ));
-        for note in &plan.notes {
-            self.log(&format!("note: {note}"));
-        }
-        self.set_plan(plan.clone());
-        Ok(plan)
     }
 
-    /// The device check once the device is visible (`cuMemGetInfo`): refuse or note, and keep the numbers for the report.
+    /// The device check once the device is visible (`cuMemGetInfo`): refuse or note, and keep the numbers for the
+    /// report.
     pub fn check_vram(
         &self,
         vram: crate::plan::VramFacts,
@@ -183,8 +188,9 @@ impl Governor {
         }
     }
 
-    /// Compare the plan's prediction with what the host really has after the stack opened, log the error when it matters and keep it for the
-    /// report (`plan_check`). Returns `actual - predicted` in bytes (negative: the footprint was bigger than planned).
+    /// Compare the plan's prediction with what the host really has after the stack opened, log the error when it
+    /// matters and keep it for the report (`plan_check`). Returns `actual - predicted` in bytes (negative: the
+    /// footprint was bigger than planned).
     pub fn note_post_load(&self, actual_available: Option<u64>) -> Option<i64> {
         let predicted = lock(&self.inner.plan).as_ref().and_then(|p| p.available_after_fixed)?;
         let actual = actual_available?;
@@ -193,7 +199,9 @@ impl Governor {
         let error = i64::try_from(error).unwrap_or(if error < 0 { i64::MIN } else { i64::MAX });
         if error.unsigned_abs() > 512 * MIB {
             self.log(&format!(
-                "WARNING: the startup plan predicted {} available after the fixed footprint, the host has {} after the stack opened ({:+} MiB): the footprint constants are off, caches are sized from the measured value",
+                "WARNING: the startup plan predicted {} available after the fixed footprint, the host has {} after \
+                 the stack opened ({:+} MiB): the footprint constants are off, caches are sized from the measured \
+                 value",
                 gib(predicted),
                 gib(actual),
                 error >> 20
@@ -220,8 +228,9 @@ impl Governor {
         Level::from_u8(self.inner.level.load(Ordering::Acquire))
     }
 
-    /// The caller's own sample when the sampler thread has not delivered one for five intervals (it died, or was never started):
-    /// a stuck `reject` must not outlive the thread that would have lifted it, so the owner thread drives the monitor itself.
+    /// The caller's own sample when the sampler thread has not delivered one for five intervals (it died, or was never
+    /// started): a stuck `reject` must not outlive the thread that would have lifted it, so the owner thread drives the
+    /// monitor itself.
     pub(in super::super) fn ensure_fresh(&self) {
         let interval = self.inner.cfg.sample_interval_ms.max(50);
         let now = self.now_ms();

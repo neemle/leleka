@@ -3,6 +3,27 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The buffers a state of `format` (0 fp16, 1 INT8, 2 Q4_0) has, and the indexer's.
+fn mark_present(st: &mut QsaDesc, format: i32) {
+    if format == 2 {
+        st.k_q4 = true;
+        st.v_q4 = true;
+    } else if format == 1 {
+        st.k_q = true;
+        st.v_q = true;
+        st.k_scale = true;
+        st.v_scale = true;
+    } else {
+        st.k_pool = true;
+        st.v_pool = true;
+    }
+    st.idx_pooled = true;
+    st.idx_tail = true;
+    st.idx_dead = true;
+    st.idx_block_pos = true;
+    st.page_table = true;
+}
+
 impl Pools {
     pub(super) fn new(g: &ModelGeometry, format: i32) -> Self {
         let mut st = QsaDesc {
@@ -23,23 +44,7 @@ impl Pools {
         data.push(vec![0xa5; 3 * g.idx_key_dim as usize * 4]);
         data.push(vec![0xa5; g.idx_key_dim as usize * 4]);
         data.push(vec![0xa5; 4]);
-        if format == 2 {
-            st.k_q4 = true;
-            st.v_q4 = true;
-        } else if format == 1 {
-            st.k_q = true;
-            st.v_q = true;
-            st.k_scale = true;
-            st.v_scale = true;
-        } else {
-            st.k_pool = true;
-            st.v_pool = true;
-        }
-        st.idx_pooled = true;
-        st.idx_tail = true;
-        st.idx_dead = true;
-        st.idx_block_pos = true;
-        st.page_table = true;
+        mark_present(&mut st, format);
         Self { st, data }
     }
 

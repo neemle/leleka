@@ -74,7 +74,7 @@
   "dyn-trait:leleka-cpu-worker": 4,
   "dyn-trait:leleka-cuda-driver": 48,
   "dyn-trait:leleka-deploy": 17,
-  "dyn-trait:leleka-engine-core": 19,
+  "dyn-trait:leleka-engine-core": 18,
   "dyn-trait:leleka-engine-fake": 1,
   "dyn-trait:leleka-engine-qwen35-cuda": 52,
   "dyn-trait:leleka-experimental-ref": 3,

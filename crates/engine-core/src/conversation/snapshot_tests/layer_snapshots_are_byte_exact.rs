@@ -1,4 +1,7 @@
-//! Tests of snapshot_tests by topic (moved out of the test file by STRA-338): layer_snapshots_are_byte_exact_across_formats_and_residency_modes, whole_session_snapshots_round_trip_exactly, validation_rejects_before_any_device_write_and_faults_are_fatal, checkpoint_save_restore_round_trips_through_host_memory ....
+//! Tests of snapshot_tests by topic (moved out of the test file by STRA-338):
+//! layer_snapshots_are_byte_exact_across_formats_and_residency_modes, whole_session_snapshots_round_trip_exactly,
+//! validation_rejects_before_any_device_write_and_faults_are_fatal,
+//! checkpoint_save_restore_round_trips_through_host_memory ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -146,6 +149,11 @@ fn golden_geometry_and_carve_sizes_match_the_original() {
     }
 }
 
+/// The `(format, mode, rotation)` a golden K/V case runs under.
+fn kv_case_key(case: &serde_json::Value) -> (i32, i32, i64) {
+    (case["fmt"].as_i64().unwrap() as i32, case["mode"].as_i64().unwrap() as i32, case["rot"].as_i64().unwrap())
+}
+
 #[test]
 fn golden_layer_layouts_and_payload_hashes_match_the_original() {
     let golden = golden_state();
@@ -153,11 +161,7 @@ fn golden_layer_layouts_and_payload_hashes_match_the_original() {
     assert!(cases.len() > 200);
     let mut cached: Option<(i32, i32, i64, HostMemory, Fixture)> = None;
     for case in cases {
-        let (fmt, mode, rot) = (
-            case["fmt"].as_i64().unwrap() as i32,
-            case["mode"].as_i64().unwrap() as i32,
-            case["rot"].as_i64().unwrap(),
-        );
+        let (fmt, mode, rot) = kv_case_key(case);
         let upto = case["upto"].as_i64().unwrap();
         if cached.as_ref().is_none_or(|c| (c.0, c.1, c.2) != (fmt, mode, rot)) {
             let mut mem = HostMemory::new();

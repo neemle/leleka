@@ -143,7 +143,8 @@ fn cfg() -> AdaptiveConfig {
     AdaptiveConfig::new(8, 7)
 }
 
-/// The earlier rule, kept as the reference: the floor is the lower edge of the first bucket whose calibrated acceptance clears the bar.
+/// The earlier rule, kept as the reference: the floor is the lower edge of the first bucket whose calibrated acceptance
+/// clears the bar.
 fn legacy_plan(pol: &AdaptivePolicy) -> DraftPlan {
     let max_drafts = ((pol.hold_t.ceil() as usize).max(2)).min(pol.cfg.max_drafts.max(1));
     let rate = if pol.rate_ewma > 0.0 { pol.rate_ewma } else { 0.04 };
