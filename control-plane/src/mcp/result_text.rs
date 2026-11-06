@@ -18,49 +18,7 @@ pub fn result_text(result: &Value) -> String {
         let Some(block) = block.as_object() else {
             continue;
         };
-        let text = |key: &str| {
-            block
-                .get(key)
-                .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
-                .unwrap_or_default()
-        };
-        match block.get("type").and_then(Value::as_str) {
-            Some("text") => parts.push(text("text")),
-            Some("resource") => {
-                let resource = block.get("resource").and_then(Value::as_object);
-                parts.push(match resource.and_then(|r| r.get("text")) {
-                    Some(v) => v.as_str().map_or_else(|| v.to_string(), str::to_owned),
-                    None => format!(
-                        "[resource {} ({}), not shown]",
-                        resource
-                            .and_then(|r| r.get("uri"))
-                            .and_then(Value::as_str)
-                            .unwrap_or(""),
-                        resource
-                            .and_then(|r| r.get("mimeType"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("binary")
-                    ),
-                });
-            }
-            Some("resource_link") => parts.push(
-                format!("[resource link: {} {}]", text("name"), text("uri")).replace("  ", " "),
-            ),
-            Some(kind @ ("image" | "audio")) => {
-                let size = block
-                    .get("data")
-                    .and_then(Value::as_str)
-                    .map_or(0, str::len)
-                    * 3
-                    / 4;
-                parts.push(format!(
-                    "[{kind} ({}, {} bytes): not shown to the model]",
-                    block.get("mimeType").and_then(Value::as_str).unwrap_or("?"),
-                    group_thousands(size)
-                ));
-            }
-            _ => parts.push(Value::Object(block.clone()).to_string()),
-        }
+        parts.push(block_text(block));
     }
     if parts.is_empty()
         && let Some(structured) = result.get("structuredContent").filter(|v| !v.is_null())
@@ -68,6 +26,64 @@ pub fn result_text(result: &Value) -> String {
         parts.push(structured.to_string());
     }
     parts.join("\n")
+}
+
+/// A string field as it is, any other value as its JSON text, a missing one as nothing.
+fn field_text(block: &Map<String, Value>, key: &str) -> String {
+    block
+        .get(key)
+        .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
+        .unwrap_or_default()
+}
+
+/// One content block as the line the model reads.
+fn block_text(block: &Map<String, Value>) -> String {
+    match block.get("type").and_then(Value::as_str) {
+        Some("text") => field_text(block, "text"),
+        Some("resource") => resource_text(block),
+        Some("resource_link") => format!(
+            "[resource link: {} {}]",
+            field_text(block, "name"),
+            field_text(block, "uri")
+        )
+        .replace("  ", " "),
+        Some(kind @ ("image" | "audio")) => media_text(block, kind),
+        _ => Value::Object(block.clone()).to_string(),
+    }
+}
+
+/// An embedded resource: its text, or a note that it is not shown.
+fn resource_text(block: &Map<String, Value>) -> String {
+    let resource = block.get("resource").and_then(Value::as_object);
+    match resource.and_then(|r| r.get("text")) {
+        Some(v) => v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+        None => format!(
+            "[resource {} ({}), not shown]",
+            resource
+                .and_then(|r| r.get("uri"))
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+            resource
+                .and_then(|r| r.get("mimeType"))
+                .and_then(Value::as_str)
+                .unwrap_or("binary")
+        ),
+    }
+}
+
+/// An image or audio block: named with its type and size, never shown.
+fn media_text(block: &Map<String, Value>, kind: &str) -> String {
+    let size = block
+        .get("data")
+        .and_then(Value::as_str)
+        .map_or(0, str::len)
+        * 3
+        / 4;
+    format!(
+        "[{kind} ({}, {} bytes): not shown to the model]",
+        block.get("mimeType").and_then(Value::as_str).unwrap_or("?"),
+        group_thousands(size)
+    )
 }
 
 /// Python's `f"{n:,}"`.

@@ -73,7 +73,24 @@ impl Http {
             .body(serde_json::to_vec(message).expect("json"))
             .send()
             .await
-            .map_err(|error| failed(format!("could not reach {}: {error}", self.url)))?;
+            .map_err(|error| self.unreachable(error))?;
+        self.remember_session(&response);
+        if !response.status().is_success() {
+            return Err(self.rejection(response).await);
+        }
+        let Some(id) = id else { return Ok(None) }; // a notification: 202, nothing to read
+        let found = self.find_response(response, id).await;
+        found?
+            .map(Some)
+            .ok_or_else(|| failed("the server's answer did not contain a response"))
+    }
+
+    fn unreachable(&self, error: impl std::fmt::Display) -> McpError {
+        failed(format!("could not reach {}: {error}", self.url))
+    }
+
+    /// Keep the session id the server hands out.
+    fn remember_session(&self, response: &reqwest::Response) {
         if let Some(session) = response
             .headers()
             .get("Mcp-Session-Id")
@@ -81,63 +98,64 @@ impl Http {
         {
             *self.session.lock().expect("mcp http") = Some(session.to_owned());
         }
+    }
+
+    /// The error for a response that is not a success.
+    async fn rejection(&self, response: reqwest::Response) -> McpError {
         let status = response.status();
-        if !status.is_success() {
-            let had_session = self.session.lock().expect("mcp http").is_some();
-            let detail: String = response
-                .text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect();
-            if status.as_u16() == 404 && had_session {
-                // The session expired: a restart starts a new one.
-                *self.broken.lock().expect("mcp http") =
-                    Some(failed("the server ended the session"));
-            }
-            return Err(failed(format!(
-                "HTTP {} {}{}",
-                status.as_u16(),
-                status.canonical_reason().unwrap_or(""),
-                if detail.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {detail}")
-                }
-            )));
+        let had_session = self.session.lock().expect("mcp http").is_some();
+        let detail: String = response
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        if status.as_u16() == 404 && had_session {
+            // The session expired: a restart starts a new one.
+            *self.broken.lock().expect("mcp http") = Some(failed("the server ended the session"));
         }
-        let Some(id) = id else { return Ok(None) }; // a notification: 202, nothing to read
+        failed(format!(
+            "HTTP {} {}{}",
+            status.as_u16(),
+            status.canonical_reason().unwrap_or(""),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(": {detail}")
+            }
+        ))
+    }
+
+    /// The message that answers request `id`, from an event stream or a JSON body.
+    async fn find_response(
+        &self,
+        response: reqwest::Response,
+        id: u64,
+    ) -> Result<Option<Value>, McpError> {
         let is_events = response
             .headers()
             .get("content-type")
             .and_then(|v| v.to_str().ok())
             .is_some_and(|t| t.contains("text/event-stream"));
-        let found = if is_events {
-            read_events(response, id).await
-        } else {
-            let body = response
-                .text()
-                .await
-                .map_err(|error| failed(format!("could not reach {}: {error}", self.url)))?;
-            if body.trim().is_empty() {
-                None
-            } else {
-                let parsed: Value = serde_json::from_str(&body)
-                    .map_err(|error| failed(format!("could not reach {}: {error}", self.url)))?;
-                match parsed {
-                    Value::Array(items) => items,
-                    other => vec![other],
-                }
-                .into_iter()
-                .find(|m| {
-                    m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none()
-                })
-            }
+        if is_events {
+            return Ok(read_events(response, id).await);
+        }
+        let body = response
+            .text()
+            .await
+            .map_err(|error| self.unreachable(error))?;
+        if body.trim().is_empty() {
+            return Ok(None);
+        }
+        let parsed: Value = serde_json::from_str(&body).map_err(|error| self.unreachable(error))?;
+        let batch = match parsed {
+            Value::Array(items) => items,
+            other => vec![other],
         };
-        found
-            .map(Some)
-            .ok_or_else(|| failed("the server's answer did not contain a response"))
+        Ok(batch
+            .into_iter()
+            .find(|m| m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none()))
     }
 
     pub(super) async fn request(
@@ -215,9 +233,9 @@ fn response_in_event(data: &[String], id: u64) -> Option<Value> {
         Some(other) => vec![other],
         None => Vec::new(),
     };
-    batch.into_iter().find(|m| {
-        m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none()
-    })
+    batch
+        .into_iter()
+        .find(|m| m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none())
 }
 
 /// Read an event stream until the event that answers `id` (it may carry notifications first).
