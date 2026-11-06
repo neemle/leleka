@@ -93,38 +93,43 @@ pub(super) fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result
     if snapshot.architecture.as_deref() != Some("qwen4exp") {
         return Err("runtime_profile requires general.architecture=qwen4exp".into());
     }
-    let required = [
-        ("qwen4exp.block_count", Some(48)),
-        ("qwen4exp.embedding_length", Some(2560)),
-        ("qwen4exp.attention.head_count", Some(24)),
-        ("qwen4exp.attention.head_count_kv", Some(2)),
-        ("qwen4exp.expert_count", None),
-        ("qwen4exp.expert_used_count", None),
-    ];
     let mut values = BTreeMap::new();
-    for (key, expected) in required {
-        let value = match snapshot.values.get(key) {
-            Some(MetadataValue::Unsigned(value)) => u32::try_from(*value)
-                .map_err(|_| format!("runtime_profile: {key} must be a nonnegative 32-bit integer"))?,
-            Some(MetadataValue::Signed(value)) => u32::try_from(*value)
-                .map_err(|_| format!("runtime_profile: {key} must be a nonnegative 32-bit integer"))?,
-            None => return Err(format!("runtime_profile: missing {key}").into()),
-            _ => return Err(format!("runtime_profile: {key} must be an integer").into()),
-        };
-        values.insert(key, value);
-        if value == 0 || value > i32::MAX as u32 {
-            return Err(format!("runtime_profile: {key} must be in 1..2147483647").into());
-        }
-        if let Some(expected) = expected
-            && value != expected
-        {
-            return Err(format!("runtime_profile: {key}={value}, expected {expected}").into());
-        }
+    for (key, expected) in FLASH_NEXT_REQUIRED {
+        values.insert(key, profile_value(snapshot, key, expected)?);
     }
     if values["qwen4exp.expert_used_count"] > values["qwen4exp.expert_count"] {
         return Err("runtime_profile: qwen4exp.expert_used_count exceeds qwen4exp.expert_count".into());
     }
     Ok(())
+}
+
+/// The integer keys of the runtime profile and the value each must have (`None`: any value in range).
+const FLASH_NEXT_REQUIRED: [(&str, Option<u32>); 6] = [
+    ("qwen4exp.block_count", Some(48)),
+    ("qwen4exp.embedding_length", Some(2560)),
+    ("qwen4exp.attention.head_count", Some(24)),
+    ("qwen4exp.attention.head_count_kv", Some(2)),
+    ("qwen4exp.expert_count", None),
+    ("qwen4exp.expert_used_count", None),
+];
+
+fn profile_value(snapshot: &MetadataSnapshot, key: &str, expected: Option<u32>) -> Result<u32> {
+    let not_u32 = |_| format!("runtime_profile: {key} must be a nonnegative 32-bit integer");
+    let value = match snapshot.values.get(key) {
+        Some(MetadataValue::Unsigned(value)) => u32::try_from(*value).map_err(not_u32)?,
+        Some(MetadataValue::Signed(value)) => u32::try_from(*value).map_err(not_u32)?,
+        None => return Err(format!("runtime_profile: missing {key}").into()),
+        _ => return Err(format!("runtime_profile: {key} must be an integer").into()),
+    };
+    if value == 0 || value > i32::MAX as u32 {
+        return Err(format!("runtime_profile: {key} must be in 1..2147483647").into());
+    }
+    if let Some(expected) = expected
+        && value != expected
+    {
+        return Err(format!("runtime_profile: {key}={value}, expected {expected}").into());
+    }
+    Ok(value)
 }
 
 /// Every metadata key/value of a GGUF file, in file order, bounded like the other readers (1M entries, 1 MiB
@@ -136,19 +141,11 @@ pub fn metadata_entries(path: &Path) -> Result<Vec<(String, MetadataValue)>> {
     read_index_file(&mut file, size, false)?;
     file.seek(SeekFrom::Start(0))?;
     let mut cursor = Cursor::new(&mut file, size);
-    cursor.skip(16)?; // magic, version, tensor count
-    let count = cursor.u64()?;
-    if count > 1_000_000 {
-        return Err("unreasonable GGUF header count".into());
-    }
+    let count = cursor.metadata_count()?;
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
     for _ in 0..count {
-        let key = cursor.string()?;
-        if !seen.insert(key.clone()) {
-            return Err(format!("duplicate GGUF metadata key: {key}").into());
-        }
-        let kind = cursor.u32()?;
+        let (key, kind) = cursor.entry_header(&mut seen)?;
         entries.push((key, cursor.metadata_value(kind)?));
     }
     Ok(entries)

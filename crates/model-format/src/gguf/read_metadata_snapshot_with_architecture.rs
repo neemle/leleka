@@ -3,6 +3,140 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Which optional groups of keys a snapshot read keeps.
+struct Wanted<'a> {
+    qwen_keys: Option<&'a [&'a str]>,
+    parse_tokenizer: bool,
+    parse_architecture: bool,
+}
+
+/// The fields a snapshot read collects while it walks the metadata.
+#[derive(Default)]
+struct SnapshotBuilder {
+    architecture: Option<String>,
+    split_no: Option<u64>,
+    split_count: Option<u64>,
+    split_tensors_count: Option<u64>,
+    model: Option<String>,
+    pre: Option<String>,
+    tokens: Option<Vec<String>>,
+    merges: Option<Vec<String>>,
+    token_types: Option<Vec<u32>>,
+    special_ids: BTreeMap<String, u32>,
+    chat_template: Option<String>,
+    values: BTreeMap<String, MetadataValue>,
+}
+
+impl SnapshotBuilder {
+    fn read_entry<R: Read + Seek>(
+        &mut self,
+        cursor: &mut Cursor<R>,
+        key: String,
+        kind: u32,
+        want: &Wanted,
+    ) -> Result<()> {
+        if self.try_architecture(cursor, &key, kind, want)? || self.try_split(cursor, &key, kind)? {
+            return Ok(());
+        }
+        if want.parse_tokenizer && self.try_tokenizer(cursor, &key, kind)? {
+            return Ok(());
+        }
+        if want.qwen_keys.is_some_and(|keys| keys.contains(&key.as_str())) {
+            self.values.insert(key, cursor.metadata_value(kind)?);
+            return Ok(());
+        }
+        cursor.skip_value(kind)
+    }
+
+    fn try_architecture<R: Read + Seek>(
+        &mut self,
+        cursor: &mut Cursor<R>,
+        key: &str,
+        kind: u32,
+        want: &Wanted,
+    ) -> Result<bool> {
+        if key != "general.architecture" || !want.parse_architecture || kind != 8 {
+            return Ok(false);
+        }
+        self.architecture = Some(cursor.string()?);
+        Ok(true)
+    }
+
+    fn try_split<R: Read + Seek>(&mut self, cursor: &mut Cursor<R>, key: &str, kind: u32) -> Result<bool> {
+        match (key, kind) {
+            ("split.no", 2) => self.split_no = Some(u64::from(cursor.u16()?)),
+            ("split.count", 2) => self.split_count = Some(u64::from(cursor.u16()?)),
+            ("split.tensors.count", 5) => self.split_tensors_count = Some(u64::from(cursor.u32()?)),
+            ("split.no" | "split.count" | "split.tensors.count", _) => {
+                return Err("GGUF split metadata has an invalid integer type".into());
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn try_tokenizer<R: Read + Seek>(&mut self, cursor: &mut Cursor<R>, key: &str, kind: u32) -> Result<bool> {
+        Ok(self.try_text(cursor, key, kind)?
+            || self.try_arrays(cursor, key, kind)?
+            || self.try_special_id(cursor, key, kind)?)
+    }
+
+    fn try_text<R: Read + Seek>(&mut self, cursor: &mut Cursor<R>, key: &str, kind: u32) -> Result<bool> {
+        let slot = match key {
+            "tokenizer.ggml.model" => &mut self.model,
+            "tokenizer.ggml.pre" => &mut self.pre,
+            "tokenizer.chat_template" => &mut self.chat_template,
+            _ => return Ok(false),
+        };
+        if kind != 8 {
+            return Ok(false);
+        }
+        *slot = Some(cursor.string()?);
+        Ok(true)
+    }
+
+    fn try_arrays<R: Read + Seek>(&mut self, cursor: &mut Cursor<R>, key: &str, kind: u32) -> Result<bool> {
+        match key {
+            "tokenizer.ggml.tokens" => self.tokens = Some(cursor.string_array(kind)?),
+            "tokenizer.ggml.merges" => self.merges = Some(cursor.string_array(kind)?),
+            "tokenizer.ggml.token_type" => self.token_types = Some(cursor.integer_array(kind)?),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn try_special_id<R: Read + Seek>(&mut self, cursor: &mut Cursor<R>, key: &str, kind: u32) -> Result<bool> {
+        if !key.starts_with("tokenizer.ggml.") || !key.ends_with("_token_id") {
+            return Ok(false);
+        }
+        self.special_ids.insert(key.to_owned(), cursor.integer(kind)?);
+        Ok(true)
+    }
+
+    fn finish(self) -> MetadataSnapshot {
+        let tokenizer = match (self.model, self.tokens, self.merges, self.chat_template) {
+            (Some(model), Some(tokens), Some(merges), Some(chat_template)) => Some(TokenizerMetadata {
+                model,
+                pre: self.pre.unwrap_or_else(|| "qwen35".to_owned()),
+                tokens,
+                merges,
+                token_types: self.token_types,
+                special_ids: self.special_ids,
+                chat_template,
+            }),
+            _ => None,
+        };
+        MetadataSnapshot {
+            architecture: self.architecture,
+            split_no: self.split_no,
+            split_count: self.split_count,
+            split_tensors_count: self.split_tensors_count,
+            values: self.values,
+            tokenizer,
+        }
+    }
+}
+
 pub(super) fn read_metadata_snapshot_with_architecture(
     file: &mut File,
     size: u64,
@@ -12,85 +146,46 @@ pub(super) fn read_metadata_snapshot_with_architecture(
 ) -> Result<MetadataSnapshot> {
     file.seek(SeekFrom::Start(0))?;
     let mut cursor = Cursor::new(file, size);
-    cursor.skip(16)?; // magic, version, tensor count
-    let count = cursor.u64()?;
-    if count > 1_000_000 {
-        return Err("unreasonable GGUF header count".into());
-    }
-    let mut architecture = None;
-    let mut split_no = None;
-    let mut split_count = None;
-    let mut split_tensors_count = None;
-    let mut model = None;
-    let mut pre = None;
-    let mut tokens = None;
-    let mut merges = None;
-    let mut token_types = None;
-    let mut special_ids = BTreeMap::new();
-    let mut chat_template = None;
-    let mut values = BTreeMap::new();
+    let count = cursor.metadata_count()?;
+    let want = Wanted { qwen_keys, parse_tokenizer, parse_architecture };
+    let mut builder = SnapshotBuilder::default();
     let mut seen = HashSet::new();
     for _ in 0..count {
-        let key = cursor.string()?;
-        if !seen.insert(key.clone()) {
-            return Err(format!("duplicate GGUF metadata key: {key}").into());
-        }
-        let kind = cursor.u32()?;
-        match key.as_str() {
-            "general.architecture" if parse_architecture && kind == 8 => architecture = Some(cursor.string()?),
-            "split.no" if kind == 2 => split_no = Some(u64::from(cursor.u16()?)),
-            "split.count" if kind == 2 => split_count = Some(u64::from(cursor.u16()?)),
-            "split.tensors.count" if kind == 5 => split_tensors_count = Some(u64::from(cursor.u32()?)),
-            "split.no" | "split.count" | "split.tensors.count" => {
-                return Err("GGUF split metadata has an invalid integer type".into());
-            }
-            "tokenizer.ggml.model" if parse_tokenizer && kind == 8 => model = Some(cursor.string()?),
-            "tokenizer.ggml.pre" if parse_tokenizer && kind == 8 => pre = Some(cursor.string()?),
-            "tokenizer.ggml.tokens" if parse_tokenizer => tokens = Some(cursor.string_array(kind)?),
-            "tokenizer.ggml.merges" if parse_tokenizer => merges = Some(cursor.string_array(kind)?),
-            "tokenizer.ggml.token_type" if parse_tokenizer => token_types = Some(cursor.integer_array(kind)?),
-            "tokenizer.chat_template" if parse_tokenizer && kind == 8 => chat_template = Some(cursor.string()?),
-            _ if parse_tokenizer && key.starts_with("tokenizer.ggml.") && key.ends_with("_token_id") => {
-                special_ids.insert(key, cursor.integer(kind)?);
-            }
-            _ if qwen_keys.is_some_and(|keys| keys.contains(&key.as_str())) => {
-                values.insert(key, cursor.metadata_value(kind)?);
-            }
-            _ => cursor.skip_value(kind)?,
-        }
+        let (key, kind) = cursor.entry_header(&mut seen)?;
+        builder.read_entry(&mut cursor, key, kind, &want)?;
     }
-    let tokenizer = match (model, tokens, merges, chat_template) {
-        (Some(model), Some(tokens), Some(merges), Some(chat_template)) => Some(TokenizerMetadata {
-            model,
-            pre: pre.unwrap_or_else(|| "qwen35".to_owned()),
-            tokens,
-            merges,
-            token_types,
-            special_ids,
-            chat_template,
-        }),
-        _ => None,
-    };
-    Ok(MetadataSnapshot { architecture, split_no, split_count, split_tensors_count, values, tokenizer })
+    Ok(builder.finish())
 }
 
 pub(crate) fn validate_tokenizer_metadata(tokenizer: TokenizerMetadata) -> Result<TokenizerMetadata> {
-    let TokenizerMetadata { model, pre, tokens, merges, token_types, special_ids, chat_template } = tokenizer;
-    if model != "gpt2" || pre != "qwen35" {
-        return Err("only the qwen35 byte-level BPE tokenizer is supported".into());
-    }
-    if tokens.is_empty() || chat_template.is_empty() {
-        return Err("GGUF tokenizer has an empty vocabulary or chat template".into());
-    }
-    if token_types.as_ref().is_some_and(|types| types.len() != tokens.len()) {
-        return Err("token_type length differs from vocabulary length".into());
-    }
-    let vocab: HashSet<&str> = tokens.iter().map(String::as_str).collect();
-    if vocab.len() != tokens.len() {
+    check_tokenizer_shape(&tokenizer)?;
+    let vocab: HashSet<&str> = tokenizer.tokens.iter().map(String::as_str).collect();
+    if vocab.len() != tokenizer.tokens.len() {
         return Err("GGUF tokenizer has duplicate vocabulary entries".into());
     }
+    check_merges(&tokenizer.merges, &vocab)?;
+    if tokenizer.special_ids.values().any(|&id| id as usize >= tokenizer.tokens.len()) {
+        return Err("special token ID exceeds vocabulary".into());
+    }
+    Ok(tokenizer)
+}
+
+fn check_tokenizer_shape(tokenizer: &TokenizerMetadata) -> Result<()> {
+    if tokenizer.model != "gpt2" || tokenizer.pre != "qwen35" {
+        return Err("only the qwen35 byte-level BPE tokenizer is supported".into());
+    }
+    if tokenizer.tokens.is_empty() || tokenizer.chat_template.is_empty() {
+        return Err("GGUF tokenizer has an empty vocabulary or chat template".into());
+    }
+    if tokenizer.token_types.as_ref().is_some_and(|types| types.len() != tokenizer.tokens.len()) {
+        return Err("token_type length differs from vocabulary length".into());
+    }
+    Ok(())
+}
+
+fn check_merges(merges: &[String], vocab: &HashSet<&str>) -> Result<()> {
     let mut seen_merges = HashSet::new();
-    for merge in &merges {
+    for merge in merges {
         let Some((left, right)) = merge.split_once(' ') else {
             return Err("GGUF BPE merge is not a pair".into());
         };
@@ -104,12 +199,7 @@ pub(crate) fn validate_tokenizer_metadata(tokenizer: TokenizerMetadata) -> Resul
             return Err("GGUF BPE merge is invalid or duplicated".into());
         }
     }
-    for &id in special_ids.values() {
-        if id as usize >= tokens.len() {
-            return Err("special token ID exceeds vocabulary".into());
-        }
-    }
-    Ok(TokenizerMetadata { model, pre, tokens, merges, token_types, special_ids, chat_template })
+    Ok(())
 }
 
 pub fn inspect(path: &Path) -> Result<Summary> {
@@ -134,13 +224,16 @@ pub fn tensor_sha256(path: &Path, index: &TensorIndex, tensor_number: usize) -> 
         return Err("GGUF tensor exceeds indexed file".into());
     }
     let mut file = File::open(path)?;
-    if file.metadata()?.len() != index.summary.file_size {
-        return Err("GGUF source size changed after indexing".into());
-    }
+    ensure_size(&file, index.summary.file_size, "GGUF source size changed after indexing")?;
+    hash_span(&mut file, absolute, tensor.bytes)
+}
+
+/// SHA-256 of `bytes` bytes at `absolute`, read through a 1 MiB buffer.
+fn hash_span(file: &mut File, absolute: u64, bytes: u64) -> Result<[u8; 32]> {
     file.seek(SeekFrom::Start(absolute))?;
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 1024 * 1024];
-    let mut remaining = tensor.bytes;
+    let mut remaining = bytes;
     while remaining > 0 {
         let count = remaining.min(buffer.len() as u64) as usize;
         file.read_exact(&mut buffer[..count])?;

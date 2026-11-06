@@ -67,6 +67,27 @@ impl MetadataFields {
         Ok(())
     }
 
+    fn into_summary(
+        self,
+        tensors: u64,
+        metadata: u64,
+        data_start: u64,
+        size: u64,
+        types: BTreeMap<u32, u64>,
+    ) -> Summary {
+        Summary {
+            tensors,
+            metadata,
+            architecture: self.architecture,
+            split_no: self.split_no,
+            split_count: self.split_count,
+            split_tensors_count: self.split_tensors_count,
+            data_start,
+            file_size: size,
+            types,
+        }
+    }
+
     fn check_split(&self) -> Result<()> {
         if let (Some(no), Some(count)) = (self.split_no, self.split_count)
             && (count == 0 || no >= count)
@@ -83,17 +104,7 @@ pub(super) fn parse_index<R: Read + Seek>(
     strict: bool,
     rules: &IndexRules,
 ) -> Result<TensorIndex> {
-    if cursor.take(4)? != b"GGUF" {
-        return Err("not a GGUF file".into());
-    }
-    if cursor.u32()? != 3 {
-        return Err("only GGUF v3 is supported".into());
-    }
-    let tensors = cursor.u64()?;
-    let metadata = cursor.u64()?;
-    if !(rules.counts_ok)(tensors, metadata) {
-        return Err("unreasonable GGUF header count".into());
-    }
+    let (tensors, metadata) = read_counts(cursor, rules)?;
     let fields = read_metadata(cursor, metadata, rules)?;
     if !fields.alignment.is_power_of_two() || fields.alignment > 4096 {
         return Err("invalid GGUF alignment".into());
@@ -105,18 +116,24 @@ pub(super) fn parse_index<R: Read + Seek>(
         assign_byte_counts(&mut tensor_index, size, data_start, fields.alignment)?;
     }
     fields.check_split()?;
-    let summary = Summary {
-        tensors,
-        metadata,
-        architecture: fields.architecture,
-        split_no: fields.split_no,
-        split_count: fields.split_count,
-        split_tensors_count: fields.split_tensors_count,
-        data_start,
-        file_size: size,
-        types,
-    };
+    let summary = fields.into_summary(tensors, metadata, data_start, size, types);
     Ok(TensorIndex { summary, tensors: tensor_index })
+}
+
+/// The magic, the version and the two counts: (tensors, metadata entries).
+fn read_counts<R: Read + Seek>(cursor: &mut Cursor<R>, rules: &IndexRules) -> Result<(u64, u64)> {
+    if cursor.take(4)? != b"GGUF" {
+        return Err("not a GGUF file".into());
+    }
+    if cursor.u32()? != 3 {
+        return Err("only GGUF v3 is supported".into());
+    }
+    let tensors = cursor.u64()?;
+    let metadata = cursor.u64()?;
+    if !(rules.counts_ok)(tensors, metadata) {
+        return Err("unreasonable GGUF header count".into());
+    }
+    Ok((tensors, metadata))
 }
 
 fn read_split_tensors_count<R: Read + Seek>(cursor: &mut Cursor<R>) -> Result<u64> {
@@ -131,11 +148,7 @@ fn read_metadata<R: Read + Seek>(cursor: &mut Cursor<R>, count: u64, rules: &Ind
     let mut fields = MetadataFields::new();
     let mut keys = HashSet::new();
     for _ in 0..count {
-        let key = cursor.string()?;
-        if !keys.insert(key.clone()) {
-            return Err(format!("duplicate GGUF metadata key: {key}").into());
-        }
-        let kind = cursor.u32()?;
+        let (key, kind) = cursor.entry_header(&mut keys)?;
         fields.apply(cursor, &key, kind, rules)?;
     }
     Ok(fields)

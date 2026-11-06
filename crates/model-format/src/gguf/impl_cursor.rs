@@ -79,13 +79,18 @@ impl<R: Read + Seek> Cursor<R> {
         if count > 1_000_000 {
             return Err("unreasonable GGUF tokenizer array count".into());
         }
+        self.strings(count, "GGUF tokenizer array size overflow", "GGUF tokenizer array exceeds 512 MiB")
+    }
+
+    /// `count` strings whose total length stays below 512 MiB; the messages name the array kind that failed.
+    fn strings(&mut self, count: u64, overflow: &'static str, exceeds: &'static str) -> Result<Vec<String>> {
         let mut total = 0u64;
         let mut values = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let value = self.string()?;
-            total = total.checked_add(value.len() as u64).ok_or("GGUF tokenizer array size overflow")?;
+            total = total.checked_add(value.len() as u64).ok_or(overflow)?;
             if total > 512 * 1024 * 1024 {
-                return Err("GGUF tokenizer array exceeds 512 MiB".into());
+                return Err(exceeds.into());
             }
             values.push(value);
         }
@@ -96,11 +101,7 @@ impl<R: Read + Seek> Cursor<R> {
         if kind != 9 {
             return Err("expected a GGUF integer array".into());
         }
-        let element = self.u32()?;
-        let count = self.u64()?;
-        if count > 1_000_000 {
-            return Err("unreasonable GGUF tokenizer array count".into());
-        }
+        let (element, count) = self.array_header("unreasonable GGUF tokenizer array count")?;
         let mut values = Vec::with_capacity(count as usize);
         for _ in 0..count {
             values.push(self.integer(element)?);
@@ -108,107 +109,99 @@ impl<R: Read + Seek> Cursor<R> {
         Ok(values)
     }
 
+    /// The element type and the element count of an array value; `too_many` is the refusal for more than 1M elements.
+    fn array_header(&mut self, too_many: &'static str) -> Result<(u32, u64)> {
+        let element = self.u32()?;
+        let count = self.u64()?;
+        if count > 1_000_000 {
+            return Err(too_many.into());
+        }
+        Ok((element, count))
+    }
+
     pub(super) fn integer(&mut self, kind: u32) -> Result<u32> {
         match kind {
             0 | 7 => Ok(u32::from(self.u8()?)),
-            1 => u32::try_from(self.u8()? as i8).map_err(Into::into),
             2 => Ok(u32::from(self.u16()?)),
-            3 => u32::try_from(self.u16()? as i16).map_err(Into::into),
             4 => self.u32(),
-            5 => u32::try_from(self.u32()? as i32).map_err(Into::into),
+            1 | 3 | 5 | 11 => u32::try_from(self.signed_scalar(kind)?).map_err(Into::into),
             10 => u32::try_from(self.u64()?).map_err(Into::into),
-            11 => u32::try_from(self.u64()? as i64).map_err(Into::into),
             _ => Err(format!("GGUF metadata type {kind} is not an integer").into()),
         }
     }
 
-    pub(super) fn metadata_value(&mut self, kind: u32) -> Result<MetadataValue> {
+    /// An unsigned scalar of kind 0, 2, 4 or 10.
+    fn unsigned_scalar(&mut self, kind: u32) -> Result<u64> {
         Ok(match kind {
-            0 => MetadataValue::Unsigned(u64::from(self.u8()?)),
-            7 => MetadataValue::Boolean(self.u8()? != 0),
-            1 => MetadataValue::Signed(i64::from(self.u8()? as i8)),
-            2 => MetadataValue::Unsigned(u64::from(self.u16()?)),
-            3 => MetadataValue::Signed(i64::from(self.u16()? as i16)),
-            4 => MetadataValue::Unsigned(u64::from(self.u32()?)),
-            5 => MetadataValue::Signed(i64::from(self.u32()? as i32)),
-            6 => MetadataValue::Float(f64::from(f32::from_bits(self.u32()?))),
-            8 => MetadataValue::Text(self.string()?),
-            9 => self.metadata_array()?,
-            10 => MetadataValue::Unsigned(self.u64()?),
-            11 => MetadataValue::Signed(self.u64()? as i64),
-            12 => MetadataValue::Float(f64::from_bits(self.u64()?)),
-            _ => return Err(format!("unknown GGUF metadata type {kind}").into()),
+            0 => u64::from(self.u8()?),
+            2 => u64::from(self.u16()?),
+            4 => u64::from(self.u32()?),
+            10 => self.u64()?,
+            _ => unreachable!(),
         })
     }
 
-    pub(super) fn metadata_array(&mut self) -> Result<MetadataValue> {
-        let element = self.u32()?;
-        let count = self.u64()?;
-        if count > 1_000_000 {
-            return Err("unreasonable GGUF metadata array count".into());
+    /// A signed scalar of kind 1, 3, 5 or 11.
+    fn signed_scalar(&mut self, kind: u32) -> Result<i64> {
+        Ok(match kind {
+            1 => i64::from(self.u8()? as i8),
+            3 => i64::from(self.u16()? as i16),
+            5 => i64::from(self.u32()? as i32),
+            11 => self.u64()? as i64,
+            _ => unreachable!(),
+        })
+    }
+
+    /// A float scalar of kind 6 (f32) or 12 (f64).
+    fn float_scalar(&mut self, kind: u32) -> Result<f64> {
+        Ok(if kind == 6 { f64::from(f32::from_bits(self.u32()?)) } else { f64::from_bits(self.u64()?) })
+    }
+
+    fn boolean(&mut self) -> Result<bool> {
+        Ok(self.u8()? != 0)
+    }
+
+    pub(super) fn metadata_value(&mut self, kind: u32) -> Result<MetadataValue> {
+        match kind {
+            0 | 2 | 4 | 10 => Ok(MetadataValue::Unsigned(self.unsigned_scalar(kind)?)),
+            1 | 3 | 5 | 11 => Ok(MetadataValue::Signed(self.signed_scalar(kind)?)),
+            6 | 12 => Ok(MetadataValue::Float(self.float_scalar(kind)?)),
+            7 => Ok(MetadataValue::Boolean(self.boolean()?)),
+            8 => Ok(MetadataValue::Text(self.string()?)),
+            9 => self.metadata_array(),
+            _ => Err(format!("unknown GGUF metadata type {kind}").into()),
         }
-        let capacity = count as usize;
+    }
+
+    pub(super) fn metadata_array(&mut self) -> Result<MetadataValue> {
+        let (element, count) = self.array_header("unreasonable GGUF metadata array count")?;
         match element {
-            7 => {
-                let mut values = Vec::with_capacity(capacity);
-                for _ in 0..count {
-                    values.push(self.u8()? != 0);
-                }
-                Ok(MetadataValue::BooleanArray(values))
-            }
+            7 => Ok(MetadataValue::BooleanArray(self.repeat(count, Self::boolean)?)),
             0 | 2 | 4 | 10 => {
-                let mut values = Vec::with_capacity(capacity);
-                for _ in 0..count {
-                    values.push(match element {
-                        0 => u64::from(self.u8()?),
-                        2 => u64::from(self.u16()?),
-                        4 => u64::from(self.u32()?),
-                        10 => self.u64()?,
-                        _ => unreachable!(),
-                    });
-                }
-                Ok(MetadataValue::UnsignedArray(values))
+                Ok(MetadataValue::UnsignedArray(self.repeat(count, |this| this.unsigned_scalar(element))?))
             }
-            1 | 3 | 5 | 11 => {
-                let mut values = Vec::with_capacity(capacity);
-                for _ in 0..count {
-                    values.push(match element {
-                        1 => i64::from(self.u8()? as i8),
-                        3 => i64::from(self.u16()? as i16),
-                        5 => i64::from(self.u32()? as i32),
-                        11 => self.u64()? as i64,
-                        _ => unreachable!(),
-                    });
-                }
-                Ok(MetadataValue::SignedArray(values))
-            }
-            6 | 12 => {
-                let mut values = Vec::with_capacity(capacity);
-                for _ in 0..count {
-                    values.push(if element == 6 {
-                        f64::from(f32::from_bits(self.u32()?))
-                    } else {
-                        f64::from_bits(self.u64()?)
-                    });
-                }
-                Ok(MetadataValue::FloatArray(values))
-            }
+            1 | 3 | 5 | 11 => Ok(MetadataValue::SignedArray(self.repeat(count, |this| this.signed_scalar(element))?)),
+            6 | 12 => Ok(MetadataValue::FloatArray(self.repeat(count, |this| this.float_scalar(element))?)),
             8 => {
-                let mut total = 0u64;
-                let mut values = Vec::with_capacity(capacity);
-                for _ in 0..count {
-                    let value = self.string()?;
-                    total = total.checked_add(value.len() as u64).ok_or("GGUF metadata array size overflow")?;
-                    if total > 512 * 1024 * 1024 {
-                        return Err("GGUF metadata string array exceeds 512 MiB".into());
-                    }
-                    values.push(value);
-                }
-                Ok(MetadataValue::TextArray(values))
+                let strings = self.strings(
+                    count,
+                    "GGUF metadata array size overflow",
+                    "GGUF metadata string array exceeds 512 MiB",
+                );
+                Ok(MetadataValue::TextArray(strings?))
             }
             9 => Err("nested GGUF arrays are unsupported".into()),
             _ => Err(format!("invalid GGUF metadata array element type {element}").into()),
         }
+    }
+
+    /// `count` values, each read by `read`.
+    fn repeat<T>(&mut self, count: u64, mut read: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+        let mut values = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            values.push(read(self)?);
+        }
+        Ok(values)
     }
 
     pub(super) fn skip_value(&mut self, kind: u32) -> Result<()> {
@@ -220,26 +213,49 @@ impl<R: Read + Seek> Cursor<R> {
                 let size = self.u64()?;
                 self.skip(size)
             }
-            9 => {
-                let element = self.u32()?;
-                let count = self.u64()?;
-                match element {
-                    8 => {
-                        if count > 10_000_000 {
-                            return Err("unreasonable GGUF string array count".into());
-                        }
-                        for _ in 0..count {
-                            let size = self.u64()?;
-                            self.skip(size)?;
-                        }
-                        Ok(())
-                    }
-                    9 => Err("nested GGUF arrays are unsupported".into()),
-                    _ => self.skip(count.checked_mul(value_width(element)?).ok_or("GGUF array size overflow")?),
-                }
-            }
+            9 => self.skip_array(),
             10..=12 => self.skip(8),
             _ => Err(format!("unknown GGUF metadata type {kind}").into()),
         }
+    }
+
+    fn skip_array(&mut self) -> Result<()> {
+        let element = self.u32()?;
+        let count = self.u64()?;
+        match element {
+            8 => self.skip_strings(count),
+            9 => Err("nested GGUF arrays are unsupported".into()),
+            _ => self.skip(count.checked_mul(value_width(element)?).ok_or("GGUF array size overflow")?),
+        }
+    }
+
+    fn skip_strings(&mut self, count: u64) -> Result<()> {
+        if count > 10_000_000 {
+            return Err("unreasonable GGUF string array count".into());
+        }
+        for _ in 0..count {
+            let size = self.u64()?;
+            self.skip(size)?;
+        }
+        Ok(())
+    }
+
+    /// The number of metadata entries of the header, after the magic, the version and the tensor count.
+    pub(super) fn metadata_count(&mut self) -> Result<u64> {
+        self.skip(16)?; // magic, version, tensor count
+        let count = self.u64()?;
+        if count > 1_000_000 {
+            return Err("unreasonable GGUF header count".into());
+        }
+        Ok(count)
+    }
+
+    /// The key and the value type of the next metadata entry; a key that `seen` already holds is refused.
+    pub(super) fn entry_header(&mut self, seen: &mut HashSet<String>) -> Result<(String, u32)> {
+        let key = self.string()?;
+        if !seen.insert(key.clone()) {
+            return Err(format!("duplicate GGUF metadata key: {key}").into());
+        }
+        Ok((key, self.u32()?))
     }
 }
