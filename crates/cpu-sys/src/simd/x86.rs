@@ -182,7 +182,7 @@ use reductions_and_int_dots::{block_p32_avx2, mx_table, mx_values};
 use reductions_and_int_dots::{cvt_f32_f16, half_to_f32, hsum_epi32, hsum_ps};
 pub use reductions_and_int_dots::{dot_i4i8_avx2, dot_i4i8_avxvnni, dot_i8i8_avx2, dot_i8i8_avxvnni};
 mod mxfp4_q8_dots;
-use mxfp4_q8_dots::block_p32_vnni;
+use mxfp4_q8_dots::{block_p32_vnni, mxfp4_scaled_fma};
 pub use mxfp4_q8_dots::{
     dot_mxfp4_q8_0_avx2, dot_mxfp4_q8_0_avxvnni, dot_mxfp4_q8r_avx2, dot_mxfp4_q8r4_avx2, mxfp4_q8_0_isums_avx2,
     mxfp4_q8_0_isums_avxvnni,
@@ -197,7 +197,7 @@ mod tile_kernels;
 use tile_kernels::{decoded_p32_avx2, decoded_p32_vnni, multi_reduce};
 pub use tile_kernels::{mxfp4_q8r_tile_avx2, mxfp4_q8r_tile_avxvnni, q8_q8r_tile_avx2, q8_q8r_tile_avxvnni};
 mod attention_kernels;
-use attention_kernels::{attn_dot_f16, exp256, load_f16x8};
+use attention_kernels::{WeightedSum, attn_dot_f16, exp256, load_f16x8};
 pub use attention_kernels::{attn_scores_avx2, attn_weighted_sum_avx2};
 mod f16_attention_and_elementwise;
 pub use f16_attention_and_elementwise::{
