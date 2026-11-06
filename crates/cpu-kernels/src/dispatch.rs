@@ -59,73 +59,87 @@ impl Dispatch {
             return Err(DispatchError::Unsupported(isa));
         }
         Ok(match isa {
-            Isa::Scalar => Self {
-                isa,
-                dot_i8i8: leleka_cpu_sys::dot_i8i8_scalar,
-                dot_i4i8: leleka_cpu_sys::dot_i4i8_scalar,
-                dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_scalar,
-                isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_scalar,
-                quantize_q8_0: leleka_cpu_sys::quantize_q8_0_scalar,
-                dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r_scalar,
-                dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_scalar,
-                isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_scalar,
-                dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r_multi_scalar,
-                dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_scalar,
-                attn_scores: leleka_cpu_sys::attn_scores_f16_scalar,
-                attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_scalar,
-                f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_scalar,
-                f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_scalar,
-                rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_scalar(q, 1, rows, stride, n, 1.0, out),
-                swiglu_oai: leleka_cpu_sys::swiglu_oai_scalar,
-                exp_shift_sum: leleka_cpu_sys::exp_shift_sum_scalar,
-            },
+            Isa::Scalar => Self::scalar_table(isa),
             #[cfg(target_arch = "x86_64")]
-            Isa::Avx2 => Self {
-                isa,
-                dot_i8i8: leleka_cpu_sys::dot_i8i8_avx2,
-                dot_i4i8: leleka_cpu_sys::dot_i4i8_avx2,
-                dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_avx2,
-                isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_avx2,
-                quantize_q8_0: leleka_cpu_sys::quantize_q8_0_avx2,
-                dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avx2,
-                dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avx2,
-                isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avx2,
-                dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r4_multi_avx2,
-                dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_avx2,
-                attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
-                attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
-                f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
-                f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
-                rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out),
-                swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
-                exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
-            },
+            Isa::Avx2 => Self::avx2_table(isa),
             #[cfg(target_arch = "x86_64")]
-            Isa::AvxVnni => Self {
-                isa,
-                dot_i8i8: leleka_cpu_sys::dot_i8i8_avxvnni,
-                dot_i4i8: leleka_cpu_sys::dot_i4i8_avxvnni,
-                dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_avxvnni,
-                isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_avxvnni,
-                // The quantizer has no VNNI variant: it needs no dot-product instruction.
-                quantize_q8_0: leleka_cpu_sys::quantize_q8_0_avx2,
-                dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avxvnni,
-                dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avxvnni,
-                isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avxvnni,
-                dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r4_multi_avxvnni,
-                dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_avxvnni,
-                // attention and softmax are float work: the VNNI level shares the AVX2 + FMA kernels
-                attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
-                attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
-                f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
-                f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
-                rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out),
-                swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
-                exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
-            },
+            Isa::AvxVnni => Self::avxvnni_table(isa),
             #[cfg(not(target_arch = "x86_64"))]
             Isa::Avx2 | Isa::AvxVnni => return Err(DispatchError::Unsupported(isa)),
         })
+    }
+
+    fn scalar_table(isa: Isa) -> Self {
+        Self {
+            isa,
+            dot_i8i8: leleka_cpu_sys::dot_i8i8_scalar,
+            dot_i4i8: leleka_cpu_sys::dot_i4i8_scalar,
+            dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_scalar,
+            isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_scalar,
+            quantize_q8_0: leleka_cpu_sys::quantize_q8_0_scalar,
+            dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r_scalar,
+            dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_scalar,
+            isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_scalar,
+            dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r_multi_scalar,
+            dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_scalar,
+            attn_scores: leleka_cpu_sys::attn_scores_f16_scalar,
+            attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_scalar,
+            f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_scalar,
+            f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_scalar,
+            rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_scalar(q, 1, rows, stride, n, 1.0, out),
+            swiglu_oai: leleka_cpu_sys::swiglu_oai_scalar,
+            exp_shift_sum: leleka_cpu_sys::exp_shift_sum_scalar,
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn avx2_table(isa: Isa) -> Self {
+        Self {
+            isa,
+            dot_i8i8: leleka_cpu_sys::dot_i8i8_avx2,
+            dot_i4i8: leleka_cpu_sys::dot_i4i8_avx2,
+            dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_avx2,
+            isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_avx2,
+            quantize_q8_0: leleka_cpu_sys::quantize_q8_0_avx2,
+            dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avx2,
+            dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avx2,
+            isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avx2,
+            dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r4_multi_avx2,
+            dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_avx2,
+            attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
+            attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
+            f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
+            f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
+            rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out),
+            swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
+            exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn avxvnni_table(isa: Isa) -> Self {
+        Self {
+            isa,
+            dot_i8i8: leleka_cpu_sys::dot_i8i8_avxvnni,
+            dot_i4i8: leleka_cpu_sys::dot_i4i8_avxvnni,
+            dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_avxvnni,
+            isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_avxvnni,
+            // The quantizer has no VNNI variant: it needs no dot-product instruction.
+            quantize_q8_0: leleka_cpu_sys::quantize_q8_0_avx2,
+            dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avxvnni,
+            dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avxvnni,
+            isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avxvnni,
+            dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r4_multi_avxvnni,
+            dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_avxvnni,
+            // attention and softmax are float work: the VNNI level shares the AVX2 + FMA kernels
+            attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
+            attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
+            f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
+            f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
+            rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out),
+            swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
+            exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
+        }
     }
 
     /// Resolve from an optional request string (the value of [`ISA_ENV`]): `None` or empty means
