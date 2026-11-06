@@ -179,12 +179,7 @@ pub fn translate_args(
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
-        let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => {
-                (name.to_owned(), Some(value.to_owned()))
-            }
-            _ => (arg.clone(), None),
-        };
+        let (name, inline) = split_flag(arg);
         if !takes_value(&name) {
             out.args.push(arg.clone());
             index += 1;
@@ -203,6 +198,14 @@ pub fn translate_args(
         forward_flag(&mut out, &name, value, distro, home)?;
     }
     Ok(out)
+}
+
+/// `--name=value` as the name and the inline value; any other argument is a name.
+fn split_flag(arg: &str) -> (String, Option<String>) {
+    match arg.split_once('=') {
+        Some((name, value)) if name.starts_with("--") => (name.to_owned(), Some(value.to_owned())),
+        _ => (arg.to_owned(), None),
+    }
 }
 
 /// The flags whose value is a path or is read here.
@@ -225,31 +228,48 @@ fn forward_flag(
     match name {
         "--wsl-distro" | "--distro" => out.distro = Some(value),
         "--wsl-bin" => out.wsl_bin = Some(value),
-        "--profile" => {
-            let looks_like_path =
-                value.contains('/') || value.contains('\\') || value.ends_with(".json");
-            let value = if looks_like_path {
-                to_wsl_path(&value, distro, home)?
-            } else {
-                value
-            };
-            out.args.extend(["--profile".into(), value]);
-        }
+        "--profile" => forward_profile(out, value, distro, home)?,
         "--api-port" => {
             out.api_port = value.parse().ok();
             out.args.extend(["--api-port".into(), value]);
         }
-        flag => {
-            let translated =
-                to_wsl_path(&value, distro, home).map_err(|e| format!("{flag}: {e}"))?;
-            match flag {
-                "--assets" => out.assets = Some(translated.clone()),
-                "--state-dir" => out.state_dir = Some(translated.clone()),
-                _ => {}
-            }
-            out.args.extend([flag.to_owned(), translated]);
-        }
+        flag => forward_path_flag(out, flag, value, distro, home)?,
     }
+    Ok(())
+}
+
+/// `--profile`: a path to a profile file is translated, a built-in name goes through.
+fn forward_profile(
+    out: &mut Forwarded,
+    value: String,
+    distro: &str,
+    home: Option<&str>,
+) -> Result<(), String> {
+    let looks_like_path = value.contains('/') || value.contains('\\') || value.ends_with(".json");
+    let value = if looks_like_path {
+        to_wsl_path(&value, distro, home)?
+    } else {
+        value
+    };
+    out.args.extend(["--profile".into(), value]);
+    Ok(())
+}
+
+/// Any other path flag: translated, and remembered when it names the assets or the state directory.
+fn forward_path_flag(
+    out: &mut Forwarded,
+    flag: &str,
+    value: String,
+    distro: &str,
+    home: Option<&str>,
+) -> Result<(), String> {
+    let translated = to_wsl_path(&value, distro, home).map_err(|e| format!("{flag}: {e}"))?;
+    match flag {
+        "--assets" => out.assets = Some(translated.clone()),
+        "--state-dir" => out.state_dir = Some(translated.clone()),
+        _ => {}
+    }
+    out.args.extend([flag.to_owned(), translated]);
     Ok(())
 }
 

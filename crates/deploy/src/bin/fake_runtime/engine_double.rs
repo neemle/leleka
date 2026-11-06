@@ -24,12 +24,7 @@ pub(super) fn engine(fake: &Path, args: &[String]) {
         eprintln!("fake engine: cannot bind {listen}: {e}");
         std::process::exit(6);
     });
-    let _ = fs::remove_file(fake.join("loaded"));
-    let _ = fs::write(fake.join("engine.pid"), std::process::id().to_string());
-    eprintln!(
-        "fake engine: listening on {listen} pid {}",
-        std::process::id()
-    );
+    announce_listening(fake, &listen);
     if fake.join("fail-load").exists() {
         // The real engine reports a failed load on its own stderr and stays up.
         eprintln!("leleka-load phase=OriginalStack class=BackendUnavailable");
@@ -38,6 +33,15 @@ pub(super) fn engine(fake: &Path, args: &[String]) {
     for stream in listener.incoming() {
         drop(stream);
     }
+}
+
+fn announce_listening(fake: &Path, listen: &str) {
+    let _ = fs::remove_file(fake.join("loaded"));
+    let _ = fs::write(fake.join("engine.pid"), std::process::id().to_string());
+    eprintln!(
+        "fake engine: listening on {listen} pid {}",
+        std::process::id()
+    );
 }
 
 /// `--verify-only`: the load-time source verification, no listener, no model.

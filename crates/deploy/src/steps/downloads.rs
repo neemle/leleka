@@ -83,11 +83,7 @@ pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
         .ok_or("the profile has no expert profile")?;
     let dest = ctx.opts.dirs.assets.join(relative);
     let expected = expected_digest(profile);
-    let tool = if cfg!(windows) || ctx.facts.tool("curl") {
-        "curl"
-    } else {
-        "wget"
-    };
+    let tool = small_download_tool(ctx);
     let log = ctx.paths.logs().join("install.log");
     let sources: &[&str] = if expected == crate::expert_profile::PINNED_SHA256 {
         &SOURCES
@@ -107,6 +103,14 @@ pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
     };
     report_provisioned(provision(&request, &mut fetch)?, &dest, expected);
     Ok(())
+}
+
+fn small_download_tool(ctx: &Context) -> &'static str {
+    if cfg!(windows) || ctx.facts.tool("curl") {
+        "curl"
+    } else {
+        "wget"
+    }
 }
 
 fn report_provisioned(outcome: crate::expert_profile::Outcome, dest: &Path, expected: &str) {
@@ -151,15 +155,19 @@ pub async fn install_cublas(ctx: &Context) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     unpack_cublas(&tar_path, &staging, &log).await?;
-    let target = paths.cublas_dir();
-    let _ = std::fs::remove_dir_all(&target);
-    std::fs::rename(staging.join("lib"), &target)
+    move_unpacked_cublas(&paths.cublas_dir(), &staging, &tar_path)
+}
+
+/// Replace the installed libraries by the unpacked ones and check that both are there.
+fn move_unpacked_cublas(target: &Path, staging: &Path, tar_path: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(target);
+    std::fs::rename(staging.join("lib"), target)
         .map_err(|e| format!("cannot move the unpacked libraries: {e}"))?;
     if staging.join("LICENSE").is_file() {
         let _ = std::fs::rename(staging.join("LICENSE"), target.join("LICENSE-cublas.txt"));
     }
-    let _ = std::fs::remove_dir_all(&staging);
-    let _ = std::fs::remove_file(&tar_path);
+    let _ = std::fs::remove_dir_all(staging);
+    let _ = std::fs::remove_file(tar_path);
     for soname in ["libcublas.so.12", "libcublasLt.so.12"] {
         if !target.join(soname).exists() {
             return Err(format!(
@@ -183,19 +191,7 @@ async fn download_cublas(
     } else {
         "wget"
     };
-    let args: Vec<String> = if downloader == "curl" {
-        ["-fL", "--retry", "5", "--retry-delay", "3", "-C", "-", "-o"]
-            .iter()
-            .map(|s| s.to_string())
-            .chain([part.display().to_string(), CUBLAS_URL.to_owned()])
-            .collect()
-    } else {
-        ["-c", "-O"]
-            .iter()
-            .map(|s| s.to_string())
-            .chain([part.display().to_string(), CUBLAS_URL.to_owned()])
-            .collect()
-    };
+    let args = cublas_download_args(downloader, &part);
     run_tool("cuBLAS download", Path::new(downloader), &args, log).await?;
     let digest = sha256_file(&part).map_err(|e| format!("cannot hash the download: {e}"))?;
     if digest != CUBLAS_SHA256 {
@@ -205,6 +201,19 @@ async fn download_cublas(
         ));
     }
     std::fs::rename(&part, tar_path).map_err(|e| e.to_string())
+}
+
+fn cublas_download_args(downloader: &str, part: &Path) -> Vec<String> {
+    let options: &[&str] = if downloader == "curl" {
+        &["-fL", "--retry", "5", "--retry-delay", "3", "-C", "-", "-o"]
+    } else {
+        &["-c", "-O"]
+    };
+    options
+        .iter()
+        .map(|s| s.to_string())
+        .chain([part.display().to_string(), CUBLAS_URL.to_owned()])
+        .collect()
 }
 
 /// Unpack the two libraries and the license of the archive into `staging`.

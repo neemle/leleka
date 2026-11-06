@@ -64,15 +64,17 @@ fn apply_setting(next: &mut Profile, name: &str, value: &Value) -> Result<(), St
         "prefix_cache_mib" => set_prefix_cache_mib(next, value),
         "prefix_cache_tail" => set_prefix_cache_tail(next, value),
         "prefix_cache_block" => set_prefix_cache_block(next, value, name),
-        "prefix_retention_min" => {
-            next.memory.prefix_retention_min = Some(whole(value, name)?);
-            enable_prefix_cache(next);
-            Ok(())
-        }
+        "prefix_retention_min" => set_prefix_retention_min(next, value, name),
         "cpu_workers" => set_cpu_workers(next, value, name),
         "spec_min_p" => set_spec_min_p(next, value),
         _ => unreachable!("checked above"),
     }
+}
+
+fn set_prefix_retention_min(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
+    next.memory.prefix_retention_min = Some(whole(value, name)?);
+    enable_prefix_cache(next);
+    Ok(())
 }
 
 fn set_context_tokens(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {

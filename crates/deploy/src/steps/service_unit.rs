@@ -144,15 +144,7 @@ pub async fn wait_ready(ctx: &Context, scope: Option<UnitScopeTag>) -> Result<()
         if probe_ready(ctx).await {
             return Ok(());
         }
-        let status: Option<serde_json::Value> = std::fs::read_to_string(ctx.paths.status_file())
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok());
-        let phase = status
-            .as_ref()
-            .and_then(|s| s.get("phase"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("not started")
-            .to_owned();
+        let (status, phase) = supervisor_phase(ctx);
         check_not_failed(ctx, status.as_ref(), &phase)?;
         if let Some(scope) = scope {
             check_unit_not_failed(ctx, scope).await?;
@@ -171,6 +163,20 @@ pub async fn wait_ready(ctx: &Context, scope: Option<UnitScopeTag>) -> Result<()
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
+}
+
+/// The status document of the supervisor and its phase (`not started` without one).
+fn supervisor_phase(ctx: &Context) -> (Option<serde_json::Value>, String) {
+    let status: Option<serde_json::Value> = std::fs::read_to_string(ctx.paths.status_file())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok());
+    let phase = status
+        .as_ref()
+        .and_then(|s| s.get("phase"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("not started")
+        .to_owned();
+    (status, phase)
 }
 
 /// The supervisor says it failed: end the wait with its message and the log tail.

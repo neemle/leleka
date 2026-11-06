@@ -57,31 +57,17 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
     let paths = opts.dirs.paths();
     let bin_src = opts.bin_src.clone().unwrap_or_else(current_bin_dir);
     let installed = paths.bin_dir();
-    // Probe the source of the binaries, or the installed copy when the source has none (re-run after install).
-    let binary_dir = if BINARIES.iter().all(|b| bin_src.join(b).is_file()) {
-        bin_src.clone()
-    } else {
-        installed.clone()
-    };
+    let binary_dir = probed_binary_dir(&bin_src, &installed);
     let facts = probe(&probe_request(opts, &paths, &binary_dir));
     let manifest = Manifest::find(&binary_dir);
     let gpu = facts.gpus.iter().find(|g| g.index == opts.gpu);
     let mut profile = tuned_profile(opts, gpu);
     let mode = resolve_mode(chosen_mode(opts), &facts, user_session_available(var));
     let service_user = service_user_of(opts, &mode, var);
-    let has_sm86 = manifest
-        .as_ref()
-        .and_then(|m| m.as_ref().ok())
-        .map(Manifest::has_sm86);
+    let has_sm86 = sm86_of(&manifest);
     let installs = !same_dir(&bin_src, &installed);
     let mut needs = base_needs(opts, &paths, &facts, &mode, (installs, has_sm86));
-    let (config, report) = match &mut profile {
-        Ok(p) => {
-            let (config, report) = configure_engine(opts, &facts, gpu, p, &mut needs);
-            (Some(config), Some(report))
-        }
-        Err(_) => (None, None),
-    };
+    let (config, report) = configured(opts, &facts, gpu, &mut profile, &mut needs);
     Context {
         opts: opts.clone(),
         facts,
@@ -94,6 +80,40 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
         config,
         report,
         needs,
+    }
+}
+
+/// Probe the source of the binaries, or the installed copy when the source has none (re-run after install).
+fn probed_binary_dir(bin_src: &Path, installed: &Path) -> PathBuf {
+    if BINARIES.iter().all(|b| bin_src.join(b).is_file()) {
+        bin_src.to_path_buf()
+    } else {
+        installed.to_path_buf()
+    }
+}
+
+/// Does the build carry sm_86 kernels, when a manifest says?
+fn sm86_of(manifest: &Option<Result<Manifest, String>>) -> Option<bool> {
+    manifest
+        .as_ref()
+        .and_then(|m| m.as_ref().ok())
+        .map(Manifest::has_sm86)
+}
+
+/// The configuration and the preflight report, when the profile is usable.
+fn configured(
+    opts: &UpOptions,
+    facts: &Facts,
+    gpu: Option<&crate::facts::Gpu>,
+    profile: &mut Result<Profile, String>,
+    needs: &mut Needs,
+) -> (Option<RunConfig>, Option<Report>) {
+    match profile {
+        Ok(p) => {
+            let (config, report) = configure_engine(opts, facts, gpu, p, needs);
+            (Some(config), Some(report))
+        }
+        Err(_) => (None, None),
     }
 }
 
@@ -169,26 +189,24 @@ fn base_needs(
     binaries: (bool, Option<bool>),
 ) -> Needs {
     let (shards, kar) = missing_asset_bytes(paths);
-    // Windows never fetches or builds: the model volume is copied in (the plan blocks with the reason when it is not).
-    let fetches = opts.fetch && facts.os != "windows";
     Needs {
         gpu_index: opts.gpu,
         assets_dir: opts.dirs.assets.clone(),
         state_dir: opts.dirs.state.clone(),
         prefix_dir: opts.dirs.prefix.clone(),
-        shard_bytes_missing: if fetches { shards } else { 0 },
-        kar_bytes_missing: if fetches { kar } else { 0 },
+        shard_bytes_missing: if fetches_assets(opts, facts) {
+            shards
+        } else {
+            0
+        },
+        kar_bytes_missing: if fetches_assets(opts, facts) { kar } else { 0 },
         install_binaries: binaries.0,
         may_install_cublas: opts.install_cublas
             && opts.cublas_dir.is_none()
             && facts.os != "windows",
         cublas_download_bytes: CUBLAS_BYTES,
         wants_systemd: matches!(mode, Mode::Systemd(_)),
-        service_ports: vec![
-            ("api".into(), port_of(&opts.ports.api)),
-            ("engine".into(), port_of(&opts.ports.engine)),
-            ("gateway".into(), port_of(&opts.ports.daemon)),
-        ],
+        service_ports: service_ports(opts),
         require_binaries: true,
         binary_has_sm86: binaries.1,
         service_running: service_running(paths),
@@ -198,6 +216,19 @@ fn base_needs(
         expert_profile: None,
         resources: None,
     }
+}
+
+/// Windows never fetches or builds: the model volume is copied in (the plan blocks with the reason when it is not).
+fn fetches_assets(opts: &UpOptions, facts: &Facts) -> bool {
+    opts.fetch && facts.os != "windows"
+}
+
+fn service_ports(opts: &UpOptions) -> Vec<(String, u16)> {
+    vec![
+        ("api".into(), port_of(&opts.ports.api)),
+        ("engine".into(), port_of(&opts.ports.engine)),
+        ("gateway".into(), port_of(&opts.ports.daemon)),
+    ]
 }
 
 /// With a usable profile: the resources the host leaves it, the engine environment, the configuration and the preflight report.
@@ -212,19 +243,10 @@ fn configure_engine(
     if p.kar_source == KarSource::None {
         needs.kar_bytes_missing = 0;
     }
-    needs.expert_profile = if opts.no_expert_tier && p.expert_profile.is_some() {
-        Some(ExpertProfileState::OptedOut)
-    } else {
-        expert_profile_state(p, &opts.dirs.assets)
-    };
+    needs.expert_profile = expert_tier_need(opts, p);
     let mut engine_env = BTreeMap::new();
     let base_profile = p.clone();
-    // An inherited sealed archive is already resident: it is not part of what the engine still needs from the host.
-    let planned_host = if opts.kar_fd.is_some() {
-        crate::resources::with_resident_bytes(facts, p.memfd_bytes())
-    } else {
-        facts.clone()
-    };
+    let planned_host = host_for_planning(opts, facts, p);
     let resources = crate::resources::compute(&planned_host, gpu, p, opts.preset);
     crate::resources::apply(
         &resources,
@@ -234,6 +256,35 @@ fn configure_engine(
     );
     needs.resources = Some(resources);
     add_expert_tier_environment(opts, p, needs, &mut engine_env);
+    let config = run_config(opts, p, engine_env, base_profile);
+    let report = evaluate(facts, p, needs);
+    (config, report)
+}
+
+/// The state of the expert table, unless the operator opted out of the tier.
+fn expert_tier_need(opts: &UpOptions, p: &Profile) -> Option<ExpertProfileState> {
+    if opts.no_expert_tier && p.expert_profile.is_some() {
+        Some(ExpertProfileState::OptedOut)
+    } else {
+        expert_profile_state(p, &opts.dirs.assets)
+    }
+}
+
+/// An inherited sealed archive is already resident: it is not part of what the engine still needs from the host.
+fn host_for_planning(opts: &UpOptions, facts: &Facts, p: &Profile) -> Facts {
+    if opts.kar_fd.is_some() {
+        crate::resources::with_resident_bytes(facts, p.memfd_bytes())
+    } else {
+        facts.clone()
+    }
+}
+
+fn run_config(
+    opts: &UpOptions,
+    p: &Profile,
+    engine_env: BTreeMap<String, String>,
+    base_profile: Profile,
+) -> RunConfig {
     let mut config = RunConfig::new(
         &opts.dirs,
         opts.ports.clone(),
@@ -244,8 +295,7 @@ fn configure_engine(
     config.preset = opts.preset;
     config.expert_tier = !opts.no_expert_tier;
     config.base_profile = Some(base_profile);
-    let report = evaluate(facts, p, needs);
-    (config, report)
+    config
 }
 
 /// The tier is configured whenever it is intended (any state but the explicit opt-out): a missing or wrong table is

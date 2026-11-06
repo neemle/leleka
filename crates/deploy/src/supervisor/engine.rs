@@ -190,12 +190,7 @@ impl Supervisor {
         ready_since: &mut Instant,
         reason: String,
     ) -> Result<(), Flow> {
-        self.pids[0] = None;
-        self.restarts_total += 1;
-        self.last_restart = Some((unix_now(), reason.clone()));
-        if ready_since.elapsed() >= Duration::from_secs(self.config.restart.stable_after_s) {
-            self.engine_restarts = 0;
-        }
+        self.begin_recovery(ready_since, &reason);
         loop {
             self.check_restart_budget(&reason)?;
             self.engine_restarts += 1;
@@ -204,20 +199,36 @@ impl Supervisor {
             if !self.pause(wait).await {
                 return Err(Flow::Stopped);
             }
-            match self.start_engine(gateway).await {
-                Ok(child) => {
-                    *engine = child;
-                    self.set_phase(Phase::Ready, "ready (engine restarted)");
-                    *ready_since = Instant::now();
-                    return Ok(());
-                }
-                Err(Flow::Stopped) => return Err(Flow::Stopped),
-                Err(Flow::Fatal(failure)) => {
-                    self.log.line(&format!(
-                        "the engine did not come back: {}",
-                        failure.message
-                    ));
-                }
+            if let Some(child) = self.try_start_engine(gateway).await? {
+                *engine = child;
+                self.set_phase(Phase::Ready, "ready (engine restarted)");
+                *ready_since = Instant::now();
+                return Ok(());
+            }
+        }
+    }
+
+    /// The engine is gone: count the restart, and forget the attempts in a row when the service was stable.
+    fn begin_recovery(&mut self, ready_since: &Instant, reason: &str) {
+        self.pids[0] = None;
+        self.restarts_total += 1;
+        self.last_restart = Some((unix_now(), reason.to_owned()));
+        if ready_since.elapsed() >= Duration::from_secs(self.config.restart.stable_after_s) {
+            self.engine_restarts = 0;
+        }
+    }
+
+    /// One start: the engine, or `None` after a failure that is logged (the next attempt follows); a stop ends it.
+    async fn try_start_engine(&mut self, gateway: &mut Child) -> Result<Option<Child>, Flow> {
+        match self.start_engine(gateway).await {
+            Ok(child) => Ok(Some(child)),
+            Err(Flow::Stopped) => Err(Flow::Stopped),
+            Err(Flow::Fatal(failure)) => {
+                self.log.line(&format!(
+                    "the engine did not come back: {}",
+                    failure.message
+                ));
+                Ok(None)
             }
         }
     }

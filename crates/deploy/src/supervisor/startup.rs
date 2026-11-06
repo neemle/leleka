@@ -25,11 +25,7 @@ pub(super) async fn run_inner(options: Options) -> Result<(), Failure> {
     let api_key = read_api_key(&paths)?;
     check_binaries(&paths)?;
     let addresses = parse_addresses(&config)?;
-    // No log line of this process or of its children may ever contain the key or a token.
-    leleka_obs::register_secret(&api_key);
-    for value in env.values() {
-        leleka_obs::register_secret(value);
-    }
+    register_secrets(&api_key, &env);
     let log_file = open_log(&paths.logs().join("leleka.log"))
         .map_err(|e| setup_failure(format!("cannot open the log: {e}")))?;
 
@@ -49,6 +45,14 @@ pub(super) async fn run_inner(options: Options) -> Result<(), Failure> {
     supervisor.set_phase(Phase::Starting, "starting");
     let outcome = supervisor.drive(options.kar_fd).await;
     supervisor.conclude(outcome)
+}
+
+/// No log line of this process or of its children may ever contain the key or a token.
+fn register_secrets(api_key: &str, env: &BTreeMap<String, String>) {
+    leleka_obs::register_secret(api_key);
+    for value in env.values() {
+        leleka_obs::register_secret(value);
+    }
 }
 
 fn create_directories(paths: &Paths) -> Result<(), Failure> {
@@ -141,7 +145,6 @@ struct Assembly {
 
 impl Supervisor {
     fn assemble(parts: Assembly, addresses: (SocketAddr, SocketAddr, SocketAddr)) -> Self {
-        let (api_addr, engine_addr, daemon_addr) = addresses;
         Supervisor {
             status_path: parts.paths.status_file(),
             stamps: VerifyStamps::new(parts.paths.engine_stamps(), false),
@@ -157,9 +160,9 @@ impl Supervisor {
             source_identity: None,
             archive_attested: false,
             archive_sparse_pin: None,
-            api_addr,
-            engine_addr,
-            daemon_addr,
+            api_addr: addresses.0,
+            engine_addr: addresses.1,
+            daemon_addr: addresses.2,
             engine_restarts: 0,
             pids: [None; 3],
             phase: Phase::Starting,

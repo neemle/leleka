@@ -18,9 +18,7 @@ pub async fn up(opts: UpOptions) -> i32 {
     }
     let fs = gather_fs(&ctx).await;
     let steps = plan_steps(&ctx, &fs);
-    let blocked = steps
-        .iter()
-        .any(|s| matches!(s.state, StepState::Blocked(_)) && s.id != "preflight");
+    let blocked = has_blocked_step(&steps);
     if opts.dry_run {
         print_dry_run(&ctx, &steps);
         return i32::from(report.failed() || blocked);
@@ -32,7 +30,18 @@ pub async fn up(opts: UpOptions) -> i32 {
         return 1;
     }
     eprint!("{}", render_plan(&ctx, &steps));
-    match run_up(&ctx, &steps).await {
+    finish_up(run_up(&ctx, &steps).await)
+}
+
+/// A step other than the preflight that cannot run.
+fn has_blocked_step(steps: &[Step]) -> bool {
+    steps
+        .iter()
+        .any(|s| matches!(s.state, StepState::Blocked(_)) && s.id != "preflight")
+}
+
+fn finish_up(result: Result<i32, String>) -> i32 {
+    match result {
         Ok(code) => code,
         Err(message) => {
             eprintln!("leleka: {message}");
@@ -109,6 +118,11 @@ async fn run_foreground(ctx: &Context, config: &crate::config::RunConfig) -> Res
             ctx.opts.dirs.state.display()
         ));
     }
+    Ok(serve_until_exit(ctx, config).await)
+}
+
+/// The supervisor runs here; its exit code ends the call, and the summary is printed once the service answers.
+async fn serve_until_exit(ctx: &Context, config: &crate::config::RunConfig) -> i32 {
     let options = supervisor::Options {
         config: ctx.paths.run_config(),
         kar_fd: ctx.opts.kar_fd,
@@ -118,7 +132,7 @@ async fn run_foreground(ctx: &Context, config: &crate::config::RunConfig) -> Res
     let mut printed = false;
     loop {
         tokio::select! {
-            code = &mut run => return Ok(code),
+            code = &mut run => return code,
             ready = steps::wait_ready(ctx, None), if !printed => {
                 printed = true;
                 match ready {

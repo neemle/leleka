@@ -12,14 +12,7 @@ pub(super) async fn status(args: &[String]) -> i32 {
     let api = session.api(&state_dir);
     let supervisor = supervisor_status(&session.bridge, &state_dir);
     let key = session.bridge.read_file(&format!("{state_dir}/api-key"));
-    let ready = match &key {
-        Some(key) => probe_ready_with_key(key, &api).await,
-        None => false,
-    };
-    let gateway = match (&key, ready) {
-        (Some(key), true) => fetch_status_with_key(key, &api).await,
-        _ => None,
-    };
+    let (ready, gateway) = probe_gateway(key.as_deref(), &api).await;
     if !json && key.is_none() {
         note(&format!(
             "no API key in {state_dir}/api-key of {} (has `leleka up` run? other state? pass --state-dir)",
@@ -37,6 +30,19 @@ pub(super) async fn status(args: &[String]) -> i32 {
         &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")),
         None,
     )
+}
+
+/// Is the API ready, and what does the gateway say (only asked when it is)?
+async fn probe_gateway(key: Option<&str>, api: &str) -> (bool, Option<Value>) {
+    let ready = match key {
+        Some(key) => probe_ready_with_key(key, api).await,
+        None => false,
+    };
+    let gateway = match (key, ready) {
+        (Some(key), true) => fetch_status_with_key(key, api).await,
+        _ => None,
+    };
+    (ready, gateway)
 }
 
 /// Not an error of the tool: nothing is running. Same shape as a native "not ready".
@@ -155,14 +161,19 @@ pub(super) async fn down(args: &[String]) -> i32 {
         ));
         return 0;
     }
+    interrupt_and_wait(bridge, pid, &pid_text).await
+}
+
+/// SIGINT to the supervisor, then wait for it to drain.
+async fn interrupt_and_wait(bridge: &Bridge, pid: u64, pid_text: &str) -> i32 {
     note(&format!(
         "stopping the supervisor (pid {pid}) with SIGINT: the API drains first, then the gateway and the engine"
     ));
-    if let Err(message) = bridge.capture("kill", &["-INT", &pid_text]) {
+    if let Err(message) = bridge.capture("kill", &["-INT", pid_text]) {
         note(&message);
         return 1;
     }
-    wait_until_gone(bridge, &pid_text).await
+    wait_until_gone(bridge, pid_text).await
 }
 
 /// A systemd user unit inside the distribution? Stop it: the exit code of `down`, or `None` when there is no active unit.

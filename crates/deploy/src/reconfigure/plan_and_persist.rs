@@ -17,12 +17,7 @@ pub fn plan(
     let preset = request.preset.unwrap_or(config.preset);
     let base = requested_base(config, request, preset)?;
     let mut profile = base.clone();
-
-    let seen = if archive_resident {
-        resources::with_resident_bytes(facts, profile.memfd_bytes())
-    } else {
-        facts.clone()
-    };
+    let seen = seen_host(facts, &profile, archive_resident);
     let gpu = gpu_of(&seen, config.gpu).cloned();
     let resources = resources::compute(&seen, gpu.as_ref(), &profile, preset);
     check_resources(&resources, request, preset, archive_resident)?;
@@ -38,6 +33,29 @@ pub fn plan(
     if let Some(gpu) = &gpu {
         check_gpu_fits(&profile, gpu)?;
     }
+    Ok(planned(config, (profile, base, env, preset), resources))
+}
+
+/// The host as the planner sees it: the archive memfd the supervisor holds already counts against the available RAM.
+fn seen_host(facts: &Facts, profile: &Profile, archive_resident: bool) -> Facts {
+    if archive_resident {
+        resources::with_resident_bytes(facts, profile.memfd_bytes())
+    } else {
+        facts.clone()
+    }
+}
+
+/// The new configuration, and whether it differs from the one in force.
+fn planned(
+    config: &RunConfig,
+    (profile, base, env, preset): (
+        Profile,
+        Profile,
+        std::collections::BTreeMap<String, String>,
+        Preset,
+    ),
+    resources: ResourcePlan,
+) -> Planned {
     let mut next = config.clone();
     next.profile = profile;
     next.base_profile = Some(base);
@@ -46,11 +64,11 @@ pub fn plan(
     let unchanged = next.profile == config.profile
         && next.preset == config.preset
         && next.engine_env == config.engine_env;
-    Ok(Planned {
+    Planned {
         config: next,
         resources,
         unchanged,
-    })
+    }
 }
 
 /// The profile the request starts from: the recorded base (or the profile in force), with the settings and the budget applied.

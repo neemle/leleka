@@ -177,16 +177,10 @@ pub enum KarArg {
 }
 
 /// The environment variables the engine is started with.
-type EngineEnv = BTreeMap<String, String>;
+type Env = BTreeMap<String, String>;
 
 impl RunConfig {
-    pub fn new(
-        dirs: &Dirs,
-        ports: Ports,
-        gpu: u32,
-        profile: Profile,
-        engine_env: EngineEnv,
-    ) -> Self {
+    pub fn new(dirs: &Dirs, ports: Ports, gpu: u32, profile: Profile, engine_env: Env) -> Self {
         RunConfig {
             schema_version: SCHEMA_VERSION,
             leleka_version: env!("CARGO_PKG_VERSION").to_owned(),

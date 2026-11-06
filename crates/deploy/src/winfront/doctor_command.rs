@@ -11,11 +11,8 @@ fn gib(bytes: u64) -> String {
 /// `leleka doctor [--assets DIR]`: everything this machine tells about the two routes, then what is missing and the one command
 /// that fixes the first missing thing.
 pub(super) async fn doctor(args: &[String]) -> i32 {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
-    let mut dirs = crate::layout::Dirs::defaults(false, home.as_deref(), &var);
-    apply_assets_flag(&mut dirs, args);
-    let paths = dirs.paths();
+    let paths = doctor_dirs(home.as_deref(), args).paths();
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from));
@@ -41,6 +38,14 @@ pub(super) async fn doctor(args: &[String]) -> i32 {
     };
     print_verdict(&inputs);
     print_next_command(&inputs, &paths)
+}
+
+/// The default directories with the `--assets` of the command line.
+fn doctor_dirs(home: Option<&Path>, args: &[String]) -> crate::layout::Dirs {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let mut dirs = crate::layout::Dirs::defaults(false, home, &var);
+    apply_assets_flag(&mut dirs, args);
+    dirs
 }
 
 fn apply_assets_flag(dirs: &mut crate::layout::Dirs, args: &[String]) {
@@ -149,15 +154,7 @@ fn print_distros(wsl: &Path) -> Option<bool> {
         }
         Ok(list) => list,
     };
-    for d in &list {
-        println!(
-            "  distro       {}{} {} (WSL{})",
-            if d.default { "* " } else { "" },
-            d.name,
-            d.state,
-            d.version
-        );
-    }
+    print_distro_list(&list);
     match pick_distro(&list, std::env::var("LELEKA_WSL_DISTRO").ok().as_deref()) {
         Err(message) => {
             println!("  chosen       {message}");
@@ -171,6 +168,18 @@ fn print_distros(wsl: &Path) -> Option<bool> {
             };
             find_linux_leleka(&bridge, &list)
         }
+    }
+}
+
+fn print_distro_list(list: &[Distro]) {
+    for d in list {
+        println!(
+            "  distro       {}{} {} (WSL{})",
+            if d.default { "* " } else { "" },
+            d.name,
+            d.state,
+            d.version
+        );
     }
 }
 

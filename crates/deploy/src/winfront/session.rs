@@ -123,7 +123,8 @@ fn find_linux_leleka(session: &Session) -> Result<String, String> {
 /// Run the Linux `leleka COMMAND` in the distribution, pass Ctrl-C on, and say how to reach a service that `up` started.
 async fn run_in_wsl(session: &Session, command: &str, args: &[String], binary: &str) -> i32 {
     let json = session.forwarded.args.iter().any(|a| a == "--json");
-    let dry_run = args.iter().any(|a| a == "--dry-run");
+    let ran = Ran::of(command, args, json);
+    let dry_run = ran.dry_run;
     let state_dir = session.state_dir();
     let api = format!("127.0.0.1:{}", session.forwarded.api_port.unwrap_or(8081));
     if command == "up" && !dry_run {
@@ -145,12 +146,7 @@ async fn run_in_wsl(session: &Session, command: &str, args: &[String], binary: &
     if let Some(task) = announce {
         task.abort();
     }
-    report_exit(
-        status,
-        &Ran::of(command, args, json),
-        session,
-        (&state_dir, &api),
-    )
+    report_exit(status, &ran, session, (&state_dir, &api))
 }
 
 fn spawn_linux(

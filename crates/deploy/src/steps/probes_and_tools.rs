@@ -65,12 +65,7 @@ pub async fn run_tool(
     log: &Path,
 ) -> Result<(), String> {
     say(&format!("$ {} {}", program.display(), args.join(" ")));
-    let mut log_file = tokio::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log)
-        .await
-        .map_err(|e| format!("cannot open {}: {e}", log.display()))?;
+    let mut log_file = open_install_log(log).await?;
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -91,6 +86,15 @@ pub async fn run_tool(
     } else {
         Err(format!("{label} failed ({status}); see {}", log.display()))
     }
+}
+
+async fn open_install_log(log: &Path) -> Result<tokio::fs::File, String> {
+    tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .await
+        .map_err(|e| format!("cannot open {}: {e}", log.display()))
 }
 
 /// Copy what the tool prints on both streams to standard error and the log, until both are closed.
@@ -179,12 +183,7 @@ fn install_binary(
         if dst.is_file() {
             return Ok(false);
         }
-        return Err(format!(
-            "{} is missing (looked in {} and {})",
-            name,
-            src_dir.display(),
-            dst_dir.display()
-        ));
+        return Err(missing_binary(name, src_dir, dst_dir));
     }
     let digest = sha256_file(&src).map_err(|e| format!("cannot read {}: {e}", src.display()))?;
     if let Some(expected) = manifest.and_then(|m| m.binaries.get(name))
@@ -198,8 +197,23 @@ fn install_binary(
     if dst.is_file() && sha256_file(&dst).ok().as_deref() == Some(digest.as_str()) {
         return Ok(false);
     }
+    copy_into_place(name, &src, &dst, dst_dir)?;
+    Ok(true)
+}
+
+fn missing_binary(name: &str, src_dir: &Path, dst_dir: &Path) -> String {
+    format!(
+        "{} is missing (looked in {} and {})",
+        name,
+        src_dir.display(),
+        dst_dir.display()
+    )
+}
+
+/// Copy `src` to a temporary name next to `dst`, make it executable and rename it over `dst`.
+fn copy_into_place(name: &str, src: &Path, dst: &Path, dst_dir: &Path) -> Result<(), String> {
     let tmp = dst_dir.join(format!(".{name}.new"));
-    std::fs::copy(&src, &tmp).map_err(|e| format!("cannot copy {name}: {e}"))?;
+    std::fs::copy(src, &tmp).map_err(|e| format!("cannot copy {name}: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -207,6 +221,5 @@ fn install_binary(
             .map_err(|e| e.to_string())?;
     }
     // rename over a running binary is safe (a new inode); a plain overwrite would fail with ETXTBSY.
-    std::fs::rename(&tmp, &dst).map_err(|e| format!("cannot install {name}: {e}"))?;
-    Ok(true)
+    std::fs::rename(&tmp, dst).map_err(|e| format!("cannot install {name}: {e}"))
 }

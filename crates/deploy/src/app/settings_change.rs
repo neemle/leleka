@@ -47,14 +47,7 @@ pub async fn send_reconfigure(
     eprintln!(
         "leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)"
     );
-    let response = crate::http::post_json(
-        address,
-        "/v1/reconfigure",
-        Some(key),
-        settings,
-        std::time::Duration::from_secs(1900),
-    )
-    .await;
+    let response = post_settings(address, key, settings).await;
     match response {
         Ok(response) => {
             let persisted = match &persist {
@@ -71,6 +64,21 @@ pub async fn send_reconfigure(
             1
         }
     }
+}
+
+async fn post_settings(
+    address: std::net::SocketAddr,
+    key: &str,
+    settings: &str,
+) -> Result<crate::http::Response, String> {
+    crate::http::post_json(
+        address,
+        "/v1/reconfigure",
+        Some(key),
+        settings,
+        std::time::Duration::from_secs(1900),
+    )
+    .await
 }
 
 /// The answer of the gateway: the JSON document with `persisted` added, or the settings in force, or why it was refused.
@@ -92,13 +100,7 @@ fn print_reconfigure_answer(
     } else if response.status == 200 {
         println!("reconfigured; the engine runs with:");
         print!("{}", render_settings(&document["settings"]));
-        match persisted {
-            Some(Ok(note)) => println!("persisted: {note}"),
-            Some(Err(why)) => eprintln!(
-                "leleka: the engine runs with the new settings, but they were not persisted: {why}"
-            ),
-            None => {}
-        }
+        print_persisted(persisted);
     } else {
         let message = document["error"]["message"]
             .as_str()
@@ -107,6 +109,16 @@ fn print_reconfigure_answer(
             "leleka: the change was refused (HTTP {}): {message}",
             response.status
         );
+    }
+}
+
+fn print_persisted(persisted: Option<&Result<String, String>>) {
+    match persisted {
+        Some(Ok(note)) => println!("persisted: {note}"),
+        Some(Err(why)) => eprintln!(
+            "leleka: the engine runs with the new settings, but they were not persisted: {why}"
+        ),
+        None => {}
     }
 }
 
@@ -191,13 +203,7 @@ pub(super) async fn reconfigure_by_restart(
     }
     let load_timeout = crate::config::RunConfig::read(&paths.run_config())
         .map_or(1800, |config| config.load_timeout_s);
-    let request = crate::reconfigure::Request {
-        id: crate::reconfigure::new_request_id(),
-        gpu_budget_gib: args.gpu_budget_gib,
-        preset: args.preset,
-        settings: args.settings.clone(),
-        persist: args.persist,
-    };
+    let request = restart_request(args);
     eprintln!(
         "leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway and the API keep their ports)"
     );
@@ -209,6 +215,16 @@ pub(super) async fn reconfigure_by_restart(
             eprintln!("leleka: {why}");
             1
         }
+    }
+}
+
+fn restart_request(args: &ReconfigureArgs) -> crate::reconfigure::Request {
+    crate::reconfigure::Request {
+        id: crate::reconfigure::new_request_id(),
+        gpu_budget_gib: args.gpu_budget_gib,
+        preset: args.preset,
+        settings: args.settings.clone(),
+        persist: args.persist,
     }
 }
 

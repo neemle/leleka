@@ -85,10 +85,7 @@ impl Supervisor {
             .stdout(Stdio::from(out))
             .stderr(Stdio::from(err))
             .kill_on_drop(true);
-        command.stdin(match stdin {
-            Some(file) => Stdio::from(file),
-            None => Stdio::null(),
-        });
+        command.stdin(stdin.map_or_else(Stdio::null, Stdio::from));
         self.child_env(&mut command, extra);
         match command.spawn() {
             Ok(child) => Ok(child),

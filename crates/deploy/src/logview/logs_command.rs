@@ -49,22 +49,11 @@ pub(super) fn print_entries(entries: &[Entry], raw: bool) {
 }
 
 pub fn run_logs(opts: &UpOptions, args: &LogsArgs) -> i32 {
-    let dir = opts.dirs.paths().logs();
     let now = now_ms();
-    let filter = match filter_from(args, now) {
-        Ok(filter) => filter,
-        Err(message) => {
-            eprintln!("leleka: {message}");
-            return 2;
-        }
+    let (dir, filter) = match log_directory_and_filter(opts, args, now) {
+        Ok(found) => found,
+        Err(code) => return code,
     };
-    if !dir.is_dir() {
-        eprintln!(
-            "leleka: no log directory {} (the service has not run with this --state-dir)",
-            dir.display()
-        );
-        return 1;
-    }
     let entries = collect(&dir, &filter);
     if args.request.is_some() {
         return show_request(&entries, opts.json);
@@ -82,6 +71,27 @@ pub fn run_logs(opts: &UpOptions, args: &LogsArgs) -> i32 {
         );
     }
     0
+}
+
+/// The log directory (it must exist) and the filter of the flags, or the exit code of the refusal.
+fn log_directory_and_filter(
+    opts: &UpOptions,
+    args: &LogsArgs,
+    now: u64,
+) -> Result<(PathBuf, Filter), i32> {
+    let dir = opts.dirs.paths().logs();
+    let filter = filter_from(args, now).map_err(|message| {
+        eprintln!("leleka: {message}");
+        2
+    })?;
+    if !dir.is_dir() {
+        eprintln!(
+            "leleka: no log directory {} (the service has not run with this --state-dir)",
+            dir.display()
+        );
+        return Err(1);
+    }
+    Ok((dir, filter))
 }
 
 /// The lines that mention a request, and the request as one record (the API and the engine figures joined).

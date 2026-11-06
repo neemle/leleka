@@ -10,13 +10,7 @@ pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
         run_tool(
             "model fetch",
             &strata,
-            &[
-                "model".into(),
-                "fetch".into(),
-                MANIFEST.into(),
-                "--output".into(),
-                model_dir.clone(),
-            ],
+            &model_args("fetch", &model_dir),
             &log,
         )
         .await?;
@@ -24,13 +18,7 @@ pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
     run_tool(
         "model verify",
         &strata,
-        &[
-            "model".into(),
-            "verify".into(),
-            MANIFEST.into(),
-            "--output".into(),
-            model_dir,
-        ],
+        &model_args("verify", &model_dir),
         &log,
     )
     .await?;
@@ -39,6 +27,17 @@ pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
         "gguf shards verified by `model verify`",
         &[ctx.paths.shard(0), ctx.paths.shard(1)],
     )
+}
+
+/// `strata-next model VERB MANIFEST --output DIR`.
+fn model_args(verb: &str, model_dir: &str) -> Vec<String> {
+    vec![
+        "model".into(),
+        verb.into(),
+        MANIFEST.into(),
+        "--output".into(),
+        model_dir.to_owned(),
+    ]
 }
 
 pub async fn ensure_kar(ctx: &Context) -> Result<(), String> {

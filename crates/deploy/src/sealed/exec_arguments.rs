@@ -36,20 +36,8 @@ pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {
     while i < args.len() {
         match args[i].as_str() {
             "--" => break,
-            "--file" => {
-                i += 1;
-                file = Some(std::path::PathBuf::from(
-                    args.get(i).filter(|v| !v.is_empty()).ok_or(usage)?,
-                ));
-            }
-            "--expect-bytes" => {
-                i += 1;
-                expect_bytes = Some(
-                    args.get(i)
-                        .and_then(|v| v.parse::<u64>().ok())
-                        .ok_or(usage)?,
-                );
-            }
+            "--file" => file = Some(path_value(args, &mut i)?),
+            "--expect-bytes" => expect_bytes = Some(bytes_value(args, &mut i)?),
             "--sparse-ple" => sparse_ple = true,
             _ => return Err(usage.into()),
         }
@@ -62,6 +50,23 @@ pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {
         sparse_ple,
         command,
     })
+}
+
+/// The value of `--file`: the next argument, which must not be empty.
+fn path_value(args: &[String], i: &mut usize) -> Result<std::path::PathBuf, String> {
+    *i += 1;
+    args.get(*i)
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| SEAL_EXEC_USAGE.to_owned())
+}
+
+/// The value of `--expect-bytes`: the next argument, a number of bytes.
+fn bytes_value(args: &[String], i: &mut usize) -> Result<u64, String> {
+    *i += 1;
+    args.get(*i)
+        .and_then(|v| v.parse::<u64>().ok())
+        .ok_or_else(|| SEAL_EXEC_USAGE.to_owned())
 }
 
 /// The command after the `--` at `args[i]`, which must be there and not empty.

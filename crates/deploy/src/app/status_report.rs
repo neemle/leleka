@@ -72,19 +72,14 @@ pub fn print_status(
     run_dir: &str,
     requests: Option<&str>,
 ) -> i32 {
-    let machine = gateway
-        .map(|g| g["machine"].clone())
-        .filter(Value::is_object);
+    let machine = machine_of(gateway);
     if json {
-        let unit_state = unit.as_ref().map(|(_, state)| state);
-        let prefix_cache = gateway.map(|g| g["prefix_cache"].clone());
+        let document = json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state),
+            "supervisor": supervisor, "machine": machine, "prefix_cache": gateway.map(|g| g["prefix_cache"].clone()),
+            "expert_tier": expert_tier, "requests": requests});
         println!(
             "{}",
-            serde_json::to_string_pretty(
-                &json!({"ready": ready, "unit": unit_state, "supervisor": supervisor, "machine": machine,
-                        "prefix_cache": prefix_cache, "expert_tier": expert_tier, "requests": requests})
-            )
-            .expect("serializable")
+            serde_json::to_string_pretty(&document).expect("serializable")
         );
     } else {
         println!("ready: {ready}");
@@ -92,13 +87,25 @@ pub fn print_status(
             println!("systemd unit {name}: {state}");
         }
         print_status_text(supervisor, expert_tier, run_dir, requests);
-        if let Some(machine) = &machine {
-            print!("{}", render_machine(machine));
-        } else if ready {
-            println!("engine load: the engine reports no telemetry yet");
-        }
+        print_machine(machine.as_ref(), ready);
     }
     i32::from(!ready)
+}
+
+/// The engine telemetry block of the gateway status, when it has one.
+fn machine_of(gateway: Option<&Value>) -> Option<Value> {
+    gateway
+        .map(|g| g["machine"].clone())
+        .filter(Value::is_object)
+}
+
+/// The telemetry of the engine, or why there is none.
+fn print_machine(machine: Option<&Value>, ready: bool) {
+    if let Some(machine) = machine {
+        print!("{}", render_machine(machine));
+    } else if ready {
+        println!("engine load: the engine reports no telemetry yet");
+    }
 }
 
 /// The supervisor document, the expert tier and the request line of the text form.

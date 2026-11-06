@@ -63,27 +63,15 @@ pub fn gather_report(opts: &UpOptions, last: usize) -> (ReportInputs, Option<Str
     register_local_secrets(&paths);
     let now = now_ms();
     let config = crate::config::RunConfig::read(&paths.run_config()).ok();
-    let expert_tier = config.as_ref().map(|c| {
-        serde_json::to_value(crate::expert_profile::tier_report(c, &c.dirs().assets))
-            .unwrap_or(Value::Null)
-    });
+    let expert_tier = config.as_ref().map(expert_tier_value);
     let service = std::fs::read_to_string(paths.status_file())
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .map(|s| service_summary(&s, now / 1000));
     let logs_dir = paths.logs();
-    let warnings = collect(
-        &logs_dir,
-        &Filter {
-            min_level: Level::Warn,
-            tail: 50,
-            ..Filter::default()
-        },
-    );
+    let warnings = recent_warnings(&logs_dir);
     let log_files = list_log_files(&logs_dir);
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok();
+    let home = home_directory();
     (
         ReportInputs {
             now_ms: now,
@@ -97,6 +85,30 @@ pub fn gather_report(opts: &UpOptions, last: usize) -> (ReportInputs, Option<Str
             log_files,
         },
         home,
+    )
+}
+
+fn expert_tier_value(c: &crate::config::RunConfig) -> Value {
+    serde_json::to_value(crate::expert_profile::tier_report(c, &c.dirs().assets))
+        .unwrap_or(Value::Null)
+}
+
+/// The home directory, which the report replaces by `~`.
+fn home_directory() -> Option<String> {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+}
+
+/// The newest 50 warning and error entries of the logs.
+fn recent_warnings(logs_dir: &Path) -> Vec<Entry> {
+    collect(
+        logs_dir,
+        &Filter {
+            min_level: Level::Warn,
+            tail: 50,
+            ..Filter::default()
+        },
     )
 }
 
@@ -125,17 +137,7 @@ pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
         .replace([':', '.'], "")
         .replace("T", "-")
         .replace('Z', "");
-    let destination = match args.out.as_deref() {
-        Some("-") => None,
-        Some(path) => Some(PathBuf::from(path)),
-        None => Some(
-            paths
-                .dirs
-                .state
-                .join("reports")
-                .join(format!("leleka-report-{stamp}.json")),
-        ),
-    };
+    let destination = report_destination(args, &paths, &stamp);
     if !args.yes {
         print_preview(args, &inputs, &text, destination.as_deref());
         return 3;
@@ -146,6 +148,25 @@ pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
             0
         }
         Some(path) => write_and_say(&path, &text),
+    }
+}
+
+/// Where the report goes: `-` is standard output, a path is a file, and the default is a stamped file in the state directory.
+fn report_destination(
+    args: &ReportArgs,
+    paths: &crate::layout::Paths,
+    stamp: &str,
+) -> Option<PathBuf> {
+    match args.out.as_deref() {
+        Some("-") => None,
+        Some(path) => Some(PathBuf::from(path)),
+        None => Some(
+            paths
+                .dirs
+                .state
+                .join("reports")
+                .join(format!("leleka-report-{stamp}.json")),
+        ),
     }
 }
 

@@ -69,17 +69,21 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
     };
     if route == Route::Native {
         // The ordinary command code, with the route flags removed.
-        let rest: Vec<String> = args.clone();
-        return Some(crate::app::main_native(rest).await);
+        return Some(crate::app::main_native(args).await);
     }
+    Some(run_through_wsl(&command, &args[1..], have_wsl).await)
+}
+
+/// The command in the WSL2 distribution; `rest` are its arguments.
+async fn run_through_wsl(command: &str, rest: &[String], have_wsl: bool) -> i32 {
     if !have_wsl {
         note("wsl.exe was not found; install WSL2 (`wsl --install -d Ubuntu`) or use --native");
-        return Some(1);
+        return 1;
     }
     if command == "service" {
-        return Some(service_wsl(&args[1..]).await);
+        return service_wsl(rest).await;
     }
-    Some(wsl_route(&command, &args[1..]).await)
+    wsl_route(command, rest).await
 }
 
 fn is_routed_command(command: &str) -> bool {
@@ -131,17 +135,9 @@ pub(super) fn native_prepared() -> bool {
 
 pub(super) async fn service_wsl(args: &[String]) -> i32 {
     use crate::cli::ServiceAction;
-    let action = match args.first().map(String::as_str) {
-        Some("install") => ServiceAction::Install,
-        Some("uninstall") => ServiceAction::Uninstall,
-        Some("status") => ServiceAction::Status,
-        Some("start") => ServiceAction::Start,
-        Some("stop") => ServiceAction::Stop,
-        Some("hold") => ServiceAction::Hold,
-        _ => {
-            note("usage: leleka service install|uninstall|status|start|stop [--wsl-distro NAME]");
-            return 2;
-        }
+    let Some(action) = service_action(args) else {
+        note("usage: leleka service install|uninstall|status|start|stop [--wsl-distro NAME]");
+        return 2;
     };
     let hidden = args.iter().any(|a| a == "--hidden");
     let rest: Vec<String> = args[1..]
@@ -161,6 +157,19 @@ pub(super) async fn service_wsl(args: &[String]) -> i32 {
         Ok(session) => crate::winservice::run_wsl(action, &session.bridge, hidden).await,
         Err(message) => service_without_session(action, &message),
     }
+}
+
+fn service_action(args: &[String]) -> Option<crate::cli::ServiceAction> {
+    use crate::cli::ServiceAction;
+    Some(match args.first().map(String::as_str)? {
+        "install" => ServiceAction::Install,
+        "uninstall" => ServiceAction::Uninstall,
+        "status" => ServiceAction::Status,
+        "start" => ServiceAction::Start,
+        "stop" => ServiceAction::Stop,
+        "hold" => ServiceAction::Hold,
+        _ => return None,
+    })
 }
 
 fn print_service_dry_run() {

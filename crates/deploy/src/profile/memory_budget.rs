@@ -2,6 +2,11 @@
 
 use super::*;
 
+const SHARE_ENV: &str = "LELEKA_MEMORY_CACHE_SHARE_PERCENT";
+const RETENTION_ENV: &str = "LELEKA_PREFIX_RETENTION_S";
+const HEAL_ENV: &str = "LELEKA_MEMORY_HEAL";
+const RESIDENT_ENV: &str = "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB";
+
 impl MemoryBudget {
     pub fn validate(&self) -> Result<(), String> {
         self.validate_prefix_cache()?;
@@ -92,26 +97,21 @@ impl MemoryBudget {
         put("LELEKA_MEMORY_SOFT_FLOOR_MIB", text(self.soft_floor_mib));
         put("LELEKA_MEMORY_HARD_FLOOR_MIB", text(self.hard_floor_mib));
         put("LELEKA_MEMORY_RESERVE_MIB", text(self.reserve_mib));
-        put(
-            "LELEKA_MEMORY_CACHE_SHARE_PERCENT",
-            text(self.cache_share_percent),
-        );
+        put(SHARE_ENV, text(self.cache_share_percent));
         put("LELEKA_MEMORY_LOCK", self.lock.clone());
         if self.prefix_cache_on() {
-            put(
-                "LELEKA_PREFIX_RETENTION_S",
-                self.prefix_retention_min
-                    .map(|minutes| minutes.saturating_mul(60).to_string()),
-            );
+            put(RETENTION_ENV, self.retention_seconds());
         }
         put(
-            "LELEKA_MEMORY_HEAL",
+            HEAL_ENV,
             self.heal.map(|v| if v { "1" } else { "0" }.to_owned()),
         );
-        put(
-            "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB",
-            text(self.resident_budget_gib),
-        );
+        put(RESIDENT_ENV, text(self.resident_budget_gib));
         env
+    }
+
+    fn retention_seconds(&self) -> Option<String> {
+        self.prefix_retention_min
+            .map(|minutes| minutes.saturating_mul(60).to_string())
     }
 }

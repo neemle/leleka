@@ -116,19 +116,22 @@ fn check_extents(extents: &[Extent], total: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn seal_ranges(
-    path: &Path,
-    expect_bytes: Option<u64>,
-    extents: Option<&[Extent]>,
-    progress: &mut dyn FnMut(u64, u64),
-) -> Result<
+/// A sealed memfd, the identity of the file it was copied from and how the copy was read.
+type SealedArchive = Result<
     (
         File,
         Option<FileIdentity>,
         leleka_model_format::bulk_read::Report,
     ),
     String,
-> {
+>;
+
+fn seal_ranges(
+    path: &Path,
+    expect_bytes: Option<u64>,
+    extents: Option<&[Extent]>,
+    progress: &mut dyn FnMut(u64, u64),
+) -> SealedArchive {
     let (source, metadata) = open_archive(path, expect_bytes)?;
     let identity_before = FileIdentity::of(&metadata);
     let total = metadata.len();

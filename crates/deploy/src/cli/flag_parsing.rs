@@ -136,16 +136,7 @@ pub(super) fn up_options(args: &[String], env: &Environment) -> Result<UpOptions
     let kar_fd = up_kar_fd(&flags, mode)?;
     check_mode_for_host(mode, env)?;
     let ports = up_ports(&flags)?;
-    let cublas_dir = text(&flags, "--cublas-dir").map(PathBuf::from);
-    if let Some(dir) = &cublas_dir
-        && !is_absolute(dir)
-    {
-        return Err("--cublas-dir must be an absolute path".into());
-    }
-    let expert_profile_file = text(&flags, "--expert-profile-file").map(PathBuf::from);
-    if expert_profile_file.is_some() && flags.contains_key("--no-expert-tier") {
-        return Err("--expert-profile-file and --no-expert-tier contradict each other".into());
-    }
+    let (cublas_dir, expert_profile_file) = up_files(&flags)?;
     let numbers = UpNumbers::read(&flags, env)?;
     let chosen = Chosen {
         dirs,
@@ -156,6 +147,21 @@ pub(super) fn up_options(args: &[String], env: &Environment) -> Result<UpOptions
         expert_profile_file,
     };
     Ok(assemble_up_options(&flags, chosen, numbers))
+}
+
+/// `--cublas-dir` (absolute) and `--expert-profile-file` (not together with `--no-expert-tier`).
+fn up_files(flags: &Flags) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
+    let cublas_dir = text(flags, "--cublas-dir").map(PathBuf::from);
+    if let Some(dir) = &cublas_dir
+        && !is_absolute(dir)
+    {
+        return Err("--cublas-dir must be an absolute path".into());
+    }
+    let expert_profile_file = text(flags, "--expert-profile-file").map(PathBuf::from);
+    if expert_profile_file.is_some() && flags.contains_key("--no-expert-tier") {
+        return Err("--expert-profile-file and --no-expert-tier contradict each other".into());
+    }
+    Ok((cublas_dir, expert_profile_file))
 }
 
 /// The options of `up` that are checked against the host or each other.

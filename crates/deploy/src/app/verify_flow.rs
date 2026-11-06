@@ -37,26 +37,16 @@ pub(super) async fn verify(opts: UpOptions) -> i32 {
         return verify_quick(&opts).await;
     }
     let paths = opts.dirs.paths();
-    let config = match read_run_config(&paths) {
-        Ok(config) => config,
+    let (config, stamp_dir, token) = match verify_inputs(&paths) {
+        Ok(inputs) => inputs,
         Err(code) => return code,
     };
-    let stamp_dir = match prepare_stamp_dir(&paths) {
-        Ok(dir) => dir,
-        Err(code) => return code,
-    };
-    let token = match runtime_token(&paths) {
-        Ok(token) => token,
-        Err(code) => return code,
-    };
-    // The expert tier's table is 192 KiB: checked first, loudly, because losing it is a silent large slowdown.
-    let tier = crate::expert_profile::tier_report(&config, &paths.dirs.assets);
-    say(&tier.line());
-    let tier_failed = !tier.on && !tier.opted_out && config.profile.expert_profile.is_some();
+    let tier_failed = tier_has_failed(&config, &paths);
     let started = std::time::Instant::now();
-    say(
-        "hashing both shards (and the archive, when it is a file) in full, in parallel; this renews the stamps",
-    );
+    say(concat!(
+        "hashing both shards (and the archive, when it is a file) in full, in parallel; ",
+        "this renews the stamps"
+    ));
     let engine = run_engine_verification(&paths, &config, token);
     let archive = hash_archive_file(&paths, &config, stamp_dir);
     let (engine, archive) = tokio::join!(engine, archive);
@@ -67,12 +57,31 @@ pub(super) async fn verify(opts: UpOptions) -> i32 {
         );
         code = 1;
     }
+    say_verdict(code, started);
+    code
+}
+
+fn say_verdict(code: i32, started: std::time::Instant) {
     say(&format!(
         "verification {} in {:.1}s",
         if code == 0 { "passed" } else { "FAILED" },
         started.elapsed().as_secs_f32()
     ));
-    code
+}
+
+/// The configuration, the stamp directory and the token the verification needs, or the exit code of the refusal.
+fn verify_inputs(paths: &Paths) -> Result<(RunConfig, PathBuf, String), i32> {
+    let config = read_run_config(paths)?;
+    let stamp_dir = prepare_stamp_dir(paths)?;
+    let token = runtime_token(paths)?;
+    Ok((config, stamp_dir, token))
+}
+
+/// The expert tier's table is 192 KiB: checked first, loudly, because losing it is a silent large slowdown.
+fn tier_has_failed(config: &RunConfig, paths: &Paths) -> bool {
+    let tier = crate::expert_profile::tier_report(config, &paths.dirs.assets);
+    say(&tier.line());
+    !tier.on && !tier.opted_out && config.profile.expert_profile.is_some()
 }
 
 fn prepare_stamp_dir(paths: &Paths) -> Result<PathBuf, i32> {

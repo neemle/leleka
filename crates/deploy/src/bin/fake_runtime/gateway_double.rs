@@ -6,10 +6,7 @@ pub(super) fn strata(fake: &Path, args: &[String]) {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["api-key", "init", "--file", file] => init_api_key(file),
-        ["model", "fetch", _, "--output", dir] => {
-            fetch_shards(dir);
-            println!("fetched");
-        }
+        ["model", "fetch", _, "--output", dir] => fetch_and_say(dir),
         ["model", "verify", _, "--output", _] => println!("verified"),
         [
             "model",
@@ -22,17 +19,23 @@ pub(super) fn strata(fake: &Path, args: &[String]) {
             "--levels",
             "2",
         ] => ensure_streamed_archive(source_dir, kar),
-        ["model", "extract-tokenizer", _, "--output", dir] => {
-            fs::create_dir_all(Path::new(dir).join("tokenizer")).expect("tokenizer dir");
-            fs::write(Path::new(dir).join("tokenizer/tokenizer.json"), "{}")
-                .expect("tokenizer file");
-        }
+        ["model", "extract-tokenizer", _, "--output", dir] => extract_tokenizer(dir),
         ["serve", "--config", config] => api(fake, config),
         other => {
             eprintln!("fake strata-next: unsupported {other:?}");
             std::process::exit(2);
         }
     }
+}
+
+fn fetch_and_say(dir: &str) {
+    fetch_shards(dir);
+    println!("fetched");
+}
+
+fn extract_tokenizer(dir: &str) {
+    fs::create_dir_all(Path::new(dir).join("tokenizer")).expect("tokenizer dir");
+    fs::write(Path::new(dir).join("tokenizer/tokenizer.json"), "{}").expect("tokenizer file");
 }
 
 fn init_api_key(file: &str) {
@@ -151,27 +154,42 @@ fn answer(request: &str, path: &str, fake: &Path, state: (bool, bool)) -> (&'sta
             "401 Unauthorized",
             "{\"error\":\"unauthorized\"}".to_owned(),
         ),
-        "/ready" if ready => (
-            "200 OK",
-            "{\"service\":\"strata-control\",\"ready\":true}".to_owned(),
-        ),
-        "/ready" => (
-            "503 Service Unavailable",
-            "{\"service\":\"strata-control\",\"ready\":false}".to_owned(),
-        ),
+        "/ready" => ready_answer(ready),
         "/metrics" => metrics_answer(fake, ready),
         "/v1/status" if ready => (
             "200 OK",
             "{\"loaded\":true,\"machine\":{\"phase\":\"idle\",\"gpu\":null,\"cpu\":null,\"ram\":null,\"throughput\":{},\"cache\":{},\"context\":{\"live_tokens\":0,\"max_tokens\":8192}},\"prefix_cache\":null}".to_owned(),
         ),
-        // `POST /v1/reconfigure`: accept and echo the settings the way the real gateway answers.
-        "/v1/reconfigure" if request.starts_with("POST") && ready => {
-            let body = request.split("\r\n\r\n").nth(1).unwrap_or("{}");
-            let settings: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-            ("200 OK", serde_json::json!({"settings": settings}).to_string())
-        }
+        "/v1/reconfigure" => reconfigure_answer(request, ready),
         _ => ("404 Not Found", "{}".to_owned()),
     }
+}
+
+fn ready_answer(ready: bool) -> (&'static str, String) {
+    if ready {
+        (
+            "200 OK",
+            "{\"service\":\"strata-control\",\"ready\":true}".to_owned(),
+        )
+    } else {
+        (
+            "503 Service Unavailable",
+            "{\"service\":\"strata-control\",\"ready\":false}".to_owned(),
+        )
+    }
+}
+
+/// `POST /v1/reconfigure`: accept and echo the settings the way the real gateway answers.
+fn reconfigure_answer(request: &str, ready: bool) -> (&'static str, String) {
+    if !(request.starts_with("POST") && ready) {
+        return ("404 Not Found", "{}".to_owned());
+    }
+    let body = request.split("\r\n\r\n").nth(1).unwrap_or("{}");
+    let settings: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    (
+        "200 OK",
+        serde_json::json!({"settings": settings}).to_string(),
+    )
 }
 
 /// The control plane's own view: the worker state and the request that is active (a switch file makes one stay active).

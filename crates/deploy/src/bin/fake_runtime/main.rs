@@ -23,14 +23,7 @@ fn main() {
         .trim_end_matches(".exe")
         .to_owned();
     let args: Vec<String> = args.collect();
-    let bin_dir = Path::new(&invoked)
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    let fake = bin_dir
-        .parent()
-        .map(|p| p.join("fake"))
-        .unwrap_or_else(|| PathBuf::from("fake"));
+    let fake = fake_dir(&invoked);
     let _ = fs::create_dir_all(&fake);
     log_call(&fake, &name, &args);
     match name.as_str() {
@@ -43,6 +36,18 @@ fn main() {
             std::process::exit(64);
         }
     }
+}
+
+/// `PREFIX/fake`, found from the invocation path `PREFIX/bin/NAME`.
+fn fake_dir(invoked: &str) -> PathBuf {
+    let bin_dir = Path::new(invoked)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    bin_dir
+        .parent()
+        .map(|p| p.join("fake"))
+        .unwrap_or_else(|| PathBuf::from("fake"))
 }
 
 fn log_call(fake: &Path, name: &str, args: &[String]) {
