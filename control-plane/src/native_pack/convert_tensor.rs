@@ -15,9 +15,9 @@ pub(super) fn convert_tensor(
 ) -> Result<Converted> {
     let mut conv = Conv::new(shard, tensor, target, compat_bf16);
     match target {
-        30 => conv.to_bf16(input, dense),
-        1 => conv.to_f16(input, dense),
-        0 => conv.to_f32(input, dense),
+        30 => conv.convert_bf16(input, dense),
+        1 => conv.convert_f16(input, dense),
+        0 => conv.convert_f32(input, dense),
         _ => Err("unsupported native pack conversion target".into()),
     }
 }
@@ -83,7 +83,7 @@ impl<'a> Conv<'a> {
         }
     }
 
-    fn to_bf16(&mut self, input: &mut File, dense: &mut File) -> Result<Converted> {
+    fn convert_bf16(&mut self, input: &mut File, dense: &mut File) -> Result<Converted> {
         // F32 whose values are all exactly BF16 (low 16 bits zero): the exact path, whole tensor or nothing.
         if self.src == 0 && self.values_all_bf16(input)? {
             return self.bf16_exact(input, dense);
@@ -144,7 +144,7 @@ impl<'a> Conv<'a> {
         Ok(self.finish(4, written, (method, stats.exact, stats.max_abs_err)))
     }
 
-    fn to_f16(&mut self, input: &mut File, dense: &mut File) -> Result<Converted> {
+    fn convert_f16(&mut self, input: &mut File, dense: &mut File) -> Result<Converted> {
         // The PLE conv kernel reads F16. F32 goes in as index kind 3 (the loader narrows it); anything else
         // is narrowed here, which only --compat-bf16 allows.
         if self.src != 0 {
@@ -181,7 +181,7 @@ impl<'a> Conv<'a> {
         }
     }
 
-    fn to_f32(&mut self, input: &mut File, dense: &mut File) -> Result<Converted> {
+    fn convert_f32(&mut self, input: &mut File, dense: &mut File) -> Result<Converted> {
         if !matches!(self.src, 0 | 1 | 30) {
             self.need_compat(kind_name(self.src))?;
         }
