@@ -36,10 +36,7 @@ const TASKS: [(&str, &str); 4] = [
         "json",
         "List every function in the file as a JSON array of objects with the fields `name` and `arguments`.",
     ),
-    (
-        "explain",
-        "Explain in one short paragraph what this file does.",
-    ),
+    ("explain", "Explain in one short paragraph what this file does."),
 ];
 
 /// The worker's output; once a request is answered it sends `QUIT` on the input channel (end of input before the
@@ -82,11 +79,7 @@ struct Run {
 }
 
 fn run(engine: &mut engine::GptOssEngine, stops: &[u32], prompt: &[u32], max_new: usize) -> Run {
-    let ids = prompt
-        .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(",");
+    let ids = prompt.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let (tx, rx) = mpsc::channel();
     tx.send(format!("GEN {max_new} temperature=0 {ids}\n").into_bytes())
         .expect("send");
@@ -100,6 +93,11 @@ fn run(engine: &mut engine::GptOssEngine, stops: &[u32], prompt: &[u32], max_new
     )
     .expect("serve");
     let text = String::from_utf8(out.0.lock().unwrap().clone()).expect("utf-8");
+    parse_run(&text)
+}
+
+/// The generated tokens and the timings of the `DONE` line in the worker's output.
+fn parse_run(text: &str) -> Run {
     let mut tokens = Vec::new();
     for line in text.lines() {
         if let Some(t) = line.strip_prefix("T ") {
@@ -143,10 +141,8 @@ fn unescape(s: &str) -> String {
     out
 }
 
-/// `LELEKA_AB_REPLAY=<output of an earlier run>`: replay drafting policies over the recorded greedy outputs (token
-/// ids from `ids:` lines, else the re-tokenized `output:` text) with the measured pass costs; no model is run.
-fn replay_policies(tokenizer: &GgufBpe, prompts: &[Vec<u32>], path: &str) {
-    let text = std::fs::read_to_string(path).expect("replay file");
+/// The recorded greedy output of every task in a replay file: the `ids:` line, else the re-tokenized `output:` text.
+fn recorded_outputs(tokenizer: &GgufBpe, text: &str, path: &str) -> Vec<Vec<u32>> {
     let mut outputs: Vec<Vec<u32>> = vec![Vec::new(); TASKS.len()];
     for (i, (task, _)) in TASKS.iter().enumerate() {
         for line in text.lines() {
@@ -166,70 +162,140 @@ fn replay_policies(tokenizer: &GgufBpe, prompts: &[Vec<u32>], path: &str) {
         }
         assert!(!outputs[i].is_empty(), "no output of {task} in {path}");
     }
-    let mut rows = Vec::new();
+    outputs
+}
+
+/// Every drafting policy of the grid that is replayed.
+fn policy_grid() -> Vec<Policy> {
+    let mut grid = Vec::new();
     for min_match in [2, 3, 4] {
         for prior in [(2.0, 1.0), (4.0, 1.0), (9.0, 1.0)] {
             for forget in [0.8, 0.9, 0.95] {
                 for min_gain in [1.0, 1.03, 1.1] {
                     for probe_after in [8, 16, 24, 48] {
-                        let policy = Policy {
+                        grid.push(Policy {
                             min_match,
                             max_draft: MAX_DRAFT,
                             prior,
                             forget,
                             min_gain,
                             probe_after,
-                        };
-                        let gains: Vec<f64> = prompts
-                            .iter()
-                            .zip(&outputs)
-                            .map(|(p, o)| replay(policy, p, o, &MEASURED_COST).speedup())
-                            .collect();
-                        let geomean =
-                            gains.iter().map(|g| g.ln()).sum::<f64>() / gains.len() as f64;
-                        rows.push((policy, gains, geomean.exp()));
+                        });
                     }
                 }
             }
         }
     }
-    let show = |(policy, gains, geomean): &(Policy, Vec<f64>, f64)| {
-        println!(
-            "geomean {geomean:.3} min {:.3} {:?}  {:?}",
-            gains.iter().copied().fold(f64::INFINITY, f64::min),
-            gains
-                .iter()
-                .map(|g| (g * 1000.0).round() / 1000.0)
-                .collect::<Vec<_>>(),
-            policy
-        );
-    };
+    grid
+}
+
+/// A policy with its speed-up on every task and their geometric mean.
+type PolicyRow = (Policy, Vec<f64>, f64);
+
+fn show_row((policy, gains, geomean): &PolicyRow) {
+    println!(
+        "geomean {geomean:.3} min {:.3} {:?}  {:?}",
+        gains.iter().copied().fold(f64::INFINITY, f64::min),
+        gains.iter().map(|g| (g * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
+        policy
+    );
+}
+
+/// `LELEKA_AB_REPLAY=<output of an earlier run>`: replay drafting policies over the recorded greedy outputs (token
+/// ids from `ids:` lines, else the re-tokenized `output:` text) with the measured pass costs; no model is run.
+fn replay_policies(tokenizer: &GgufBpe, prompts: &[Vec<u32>], path: &str) {
+    let text = std::fs::read_to_string(path).expect("replay file");
+    let outputs = recorded_outputs(tokenizer, &text, path);
+    let mut rows: Vec<PolicyRow> = Vec::new();
+    for policy in policy_grid() {
+        let gains: Vec<f64> = prompts
+            .iter()
+            .zip(&outputs)
+            .map(|(p, o)| replay(policy, p, o, &MEASURED_COST).speedup())
+            .collect();
+        let geomean = gains.iter().map(|g| g.ln()).sum::<f64>() / gains.len() as f64;
+        rows.push((policy, gains, geomean.exp()));
+    }
     let default = rows.iter().find(|r| r.0 == Policy::default());
     println!("default policy:");
-    default.into_iter().for_each(show);
+    default.into_iter().for_each(show_row);
     rows.sort_by(|a, b| b.2.total_cmp(&a.2));
     println!("best by geometric mean whose worst task is at least 0.995:");
     rows.iter()
         .filter(|r| r.1.iter().all(|g| *g >= 0.995))
         .take(15)
-        .for_each(show);
+        .for_each(show_row);
+}
+
+/// The shared system and developer messages and the source file every task is asked about.
+fn prompt_head(name: &str, source: &str) -> String {
+    format!(
+        "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-16\n\nReasoning: low\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>developer<|message|># Instructions\n\nYou are a coding agent working in a Rust repository. Answer concisely.<|end|><|start|>user<|message|>Here is the file {name}:\n\n```rust\n{source}\n```<|end|>"
+    )
+}
+
+/// Alternating plain and speculative runs of one task; the summary line.
+fn measure_task(
+    engine: &mut engine::GptOssEngine,
+    stops: &[u32],
+    (i, prompt): (usize, &[u32]),
+    (pairs, max_new): (usize, usize),
+    tokenizer: &GgufBpe,
+) -> String {
+    let (mut plain, mut spec) = (Vec::new(), Vec::new());
+    let mut reference: Option<Vec<u32>> = None;
+    let mut identical = true;
+    for pair in 0..pairs {
+        let order = if (pair + i) % 2 == 0 {
+            [false, true]
+        } else {
+            [true, false]
+        };
+        for speculate in order {
+            engine.set_speculation(speculate);
+            let r = run(engine, stops, prompt, max_new);
+            let same = reference.get_or_insert_with(|| r.tokens.clone()) == &r.tokens;
+            identical &= same;
+            let rate = r.tokens.len() as f64 / (r.decode_ms / 1000.0);
+            println!(
+                "{} pair {pair} speculate={speculate}: {} tokens, prompt {:.0} ms, decode {:.0} ms ({rate:.2} tok/s), identical={same}",
+                TASKS[i].0,
+                r.tokens.len(),
+                r.prompt_ms,
+                r.decode_ms
+            );
+            if speculate { &mut spec } else { &mut plain }.push(rate);
+        }
+    }
+    let median = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let ratios: Vec<f64> = spec.iter().zip(&plain).map(|(s, p)| s / p).collect();
+    let line = format!(
+        "{}: plain median {:.2} tok/s, speculate median {:.2} tok/s, paired ratio mean {:.2} (runs {:?}), outputs identical: {identical}",
+        TASKS[i].0,
+        median(&mut plain.clone()),
+        median(&mut spec.clone()),
+        ratios.iter().sum::<f64>() / ratios.len() as f64,
+        ratios.iter().map(|r| (r * 100.0).round() / 100.0).collect::<Vec<_>>()
+    );
+    if let Some(tokens) = reference {
+        println!("{} output: {:?}", TASKS[i].0, tokenizer.decode(&tokens));
+        println!("{} ids: {tokens:?}", TASKS[i].0);
+    }
+    line
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
-        eprintln!(
-            "usage: ab_speculation <model.gguf> <source file> [pairs] [max_new] [threads] [chars]"
-        );
+        eprintln!("usage: ab_speculation <model.gguf> <source file> [pairs] [max_new] [threads] [chars]");
         std::process::exit(2);
     }
-    let arg =
-        |i: usize, default: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
+    let arg = |i: usize, default: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
     let (pairs, max_new) = (arg(2, 3), arg(3, 320));
-    let threads = arg(
-        4,
-        std::thread::available_parallelism().map_or(1, |n| n.get()),
-    );
+    let threads = arg(4, std::thread::available_parallelism().map_or(1, |n| n.get()));
     let chars = arg(5, 2400);
     let model = Path::new(&args[0]);
     let source: String = std::fs::read_to_string(&args[1])
@@ -248,9 +314,7 @@ fn main() {
     )
     .expect("valid GGUF");
     let tokenizer = GgufBpe::from_gguf(&gguf).expect("tokenizer");
-    let head = format!(
-        "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-16\n\nReasoning: low\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>developer<|message|># Instructions\n\nYou are a coding agent working in a Rust repository. Answer concisely.<|end|><|start|>user<|message|>Here is the file {name}:\n\n```rust\n{source}\n```<|end|>"
-    );
+    let head = prompt_head(&name, &source);
     let prompts: Vec<Vec<u32>> = TASKS
         .iter()
         .map(|(_, task)| {
@@ -280,52 +344,11 @@ fn main() {
     );
     // one untimed request pages in and fills the cache with the shared prefix
     run(&mut engine, &stops, &prompts[0][..prompts[0].len() - 8], 1);
-
-    let mut summary = Vec::new();
-    for (i, prompt) in prompts.iter().enumerate() {
-        let (mut plain, mut spec) = (Vec::new(), Vec::new());
-        let mut reference: Option<Vec<u32>> = None;
-        let mut identical = true;
-        for pair in 0..pairs {
-            let order = if (pair + i) % 2 == 0 {
-                [false, true]
-            } else {
-                [true, false]
-            };
-            for speculate in order {
-                engine.set_speculation(speculate);
-                let r = run(&mut engine, &stops, prompt, max_new);
-                let same = reference.get_or_insert_with(|| r.tokens.clone()) == &r.tokens;
-                identical &= same;
-                let rate = r.tokens.len() as f64 / (r.decode_ms / 1000.0);
-                println!(
-                    "{} pair {pair} speculate={speculate}: {} tokens, prompt {:.0} ms, decode {:.0} ms ({rate:.2} tok/s), identical={same}",
-                    TASKS[i].0,
-                    r.tokens.len(),
-                    r.prompt_ms,
-                    r.decode_ms
-                );
-                if speculate { &mut spec } else { &mut plain }.push(rate);
-            }
-        }
-        let median = |v: &mut Vec<f64>| {
-            v.sort_by(f64::total_cmp);
-            v[v.len() / 2]
-        };
-        let ratios: Vec<f64> = spec.iter().zip(&plain).map(|(s, p)| s / p).collect();
-        summary.push(format!(
-            "{}: plain median {:.2} tok/s, speculate median {:.2} tok/s, paired ratio mean {:.2} (runs {:?}), outputs identical: {identical}",
-            TASKS[i].0,
-            median(&mut plain.clone()),
-            median(&mut spec.clone()),
-            ratios.iter().sum::<f64>() / ratios.len() as f64,
-            ratios.iter().map(|r| (r * 100.0).round() / 100.0).collect::<Vec<_>>()
-        ));
-        if let Some(tokens) = reference {
-            println!("{} output: {:?}", TASKS[i].0, tokenizer.decode(&tokens));
-            println!("{} ids: {tokens:?}", TASKS[i].0);
-        }
-    }
+    let summary: Vec<String> = prompts
+        .iter()
+        .enumerate()
+        .map(|(i, prompt)| measure_task(&mut engine, &stops, (i, prompt), (pairs, max_new), &tokenizer))
+        .collect();
     for line in summary {
         println!("{line}");
     }
