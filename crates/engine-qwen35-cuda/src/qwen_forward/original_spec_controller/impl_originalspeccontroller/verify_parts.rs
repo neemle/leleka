@@ -291,7 +291,8 @@ impl OriginalSpecController {
         }
         leleka_memory::telemetry::nan_guard_unhealed(&format!("{what}; the round could not be undone"));
         eprintln!(
-            "leleka-serve nan-guard: a non-finite window ({what}) and the round could not be undone \n             (restore target {outcomes})"
+            "leleka-serve nan-guard: a non-finite window ({what}) and the round could not be undone \
+             (restore target {outcomes})"
         );
     }
 

@@ -113,11 +113,13 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         (spec, order, labels): (StatusSpec, &[usize], &[&'static str]),
     ) -> Result<()> {
         let (status, status_bytes, stride) = spec;
-        let stream = workspace.blas()?.stream();
-        let queued = if op.is_ok() {
-            crate::deferred_status::finish(self.context, status, status_bytes, stream, stride, order, labels)
-        } else {
-            op
+        // a poisoned workspace is a queueing failure like any other: the guard is popped and the buffers are kept
+        let stream = workspace.blas().map(|blas| blas.stream());
+        let queued = match (op, stream) {
+            (Ok(()), Ok(stream)) => {
+                crate::deferred_status::finish(self.context, status, status_bytes, stream, stride, order, labels)
+            }
+            (Err(error), _) | (Ok(()), Err(error)) => Err(error),
         };
         let pop = guard.finish();
         if queued.is_err() || pop.is_err() {
@@ -142,7 +144,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         (guard, mut op, mut buffers): (CurrentGuard<'ctx, 'ctx>, Result<()>, RunBuffers),
         (spec, order, labels): (StatusSpec, &[usize], &[&'static str]),
     ) -> Result<()> {
-        let sync = workspace.blas()?.synchronize();
+        let sync = workspace.blas().and_then(|blas| blas.synchronize());
         if op.is_ok() && sync.is_ok() {
             op = self.context.driver.api.copy_to(spec.0, &mut buffers.readback)
         }
