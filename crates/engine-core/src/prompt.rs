@@ -3,14 +3,14 @@
 //! Source: pinned generate.cpp request_chunk/windows_ok/turn-root/segment loops.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PlanError {
+pub enum PlanError {
     InvalidInput,
     Overflow,
 }
 type Result<T> = core::result::Result<T, PlanError>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct PromptOptions {
+pub struct PromptOptions {
     pub context_tokens: usize,
     pub prompt_cache: bool,
     pub turn_token: Option<u32>,
@@ -26,14 +26,14 @@ pub(crate) struct PromptOptions {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PromptPath {
+pub enum PromptPath {
     Batched { capacity: usize },
     Verify,
     /// Original first decode window: the actual last prompt token alone.
     FinalSeed,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct PromptAction {
+pub struct PromptAction {
     pub first: usize,
     pub count: usize,
     pub path: PromptPath,
@@ -43,7 +43,7 @@ pub(crate) struct PromptAction {
 
 /// At most four conditioning segments, followed by one real target seed.
 /// No allocations, guessed retained prefix, output tokens or session mutation.
-pub(crate) struct PromptPlan<'a> {
+pub struct PromptPlan<'a> {
     prompt: &'a [u32],
     embedding_rows: Option<&'a [bool]>,
     options: PromptOptions,
@@ -61,7 +61,7 @@ pub(crate) struct PromptPlan<'a> {
 /// What the serving owner executes for each action of a [`PromptPlan`]. The Original's `Prefill::run` chunks a
 /// `Batched` action internally (`for c0 += m.T`); here one action is one chunk, `count <= capacity`, so the owner
 /// runs exactly one `OriginalPromptExecutor::forward` + publish per action.
-pub(crate) trait PromptRunner {
+pub trait PromptRunner {
     type Error;
     /// `should_stop()` of the Original, checked before every action.
     fn cancelled(&mut self) -> bool;
@@ -76,7 +76,7 @@ pub(crate) trait PromptRunner {
     fn checkpoint(&mut self, end: usize) -> core::result::Result<(), Self::Error>;
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct DriveSummary {
+pub struct DriveSummary {
     pub batched_chunks: usize,
     pub batched_rows: usize,
     pub verify_windows: usize,
@@ -88,7 +88,7 @@ pub(crate) struct DriveSummary {
     pub end: usize,
 }
 #[derive(Debug, Eq, PartialEq)]
-pub(crate) enum DriveError<E> {
+pub enum DriveError<E> {
     Cancelled { at: usize },
     /// The plan skipped or repeated positions, or a batched action exceeds the admitted capacity.
     Contract(&'static str),
@@ -305,11 +305,11 @@ mod grid_tests {
     }
 }
 
-#[path = "backend_original_prompt/impl_promptoptions.rs"]
+#[path = "prompt/impl_promptoptions.rs"]
 mod impl_promptoptions;
 #[allow(unused_imports)]
-pub(crate) use impl_promptoptions::request_capacity;
+pub use impl_promptoptions::request_capacity;
 #[allow(unused_imports)]
-pub(crate) use impl_promptoptions::choose_auto_capacity;
+pub use impl_promptoptions::choose_auto_capacity;
 #[allow(unused_imports)]
-pub(crate) use impl_promptoptions::drive;
+pub use impl_promptoptions::drive;

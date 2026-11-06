@@ -4,7 +4,7 @@
 use super::*;
 
 impl PromptOptions {
-    pub(crate) const fn original_mode17(context_tokens: usize) -> Self {
+    pub const fn original_mode17(context_tokens: usize) -> Self {
         Self {
             context_tokens,
             prompt_cache: true,
@@ -20,7 +20,7 @@ impl PromptOptions {
 }
 
 /// Pure requested capacity. This is not physical/cache admission.
-pub(crate) fn request_capacity(tokens: usize, configured: usize) -> Result<usize> {
+pub fn request_capacity(tokens: usize, configured: usize) -> Result<usize> {
     if tokens == 0 || configured == 0 {
         return Ok(0);
     }
@@ -34,7 +34,7 @@ pub(crate) fn request_capacity(tokens: usize, configured: usize) -> Result<usize
 
 /// Original auto ladder and actual cache-slot loan test. The callback must
 /// inspect the real cache; a returned number does not mint device storage.
-pub(crate) fn choose_auto_capacity(
+pub fn choose_auto_capacity(
     context_tokens: usize,
     auto_max: usize,
     cache_slots: usize,
@@ -59,9 +59,25 @@ pub(crate) fn choose_auto_capacity(
     Ok(None)
 }
 impl<'a> PromptPlan<'a> {
+    /// [`PromptPlan::new`] for a context that must also fit the serving context's `serving_cells` (the runtime passes
+    /// the driver's cell count; the pure crate does not read the driver).
+    pub fn new_in_context(
+        serving_cells: u64,
+        prompt: &'a [u32],
+        resume: usize,
+        reread_to: Option<usize>,
+        embedding_rows: Option<&'a [bool]>,
+        options: PromptOptions,
+        admitted_capacity: usize,
+    ) -> Result<Self> {
+        if options.context_tokens as u64 > serving_cells {
+            return Err(PlanError::InvalidInput);
+        }
+        Self::new(prompt, resume, reread_to, embedding_rows, options, admitted_capacity)
+    }
     /// `resume` and `reread_to` are scheduler operands, not certificates.
     /// Existing real session/draft restore must authenticate them first.
-    pub(crate) fn new(
+    pub fn new(
         prompt: &'a [u32],
         resume: usize,
         reread_to: Option<usize>,
@@ -71,7 +87,6 @@ impl<'a> PromptPlan<'a> {
     ) -> Result<Self> {
         if prompt.is_empty()
             || prompt.len() > options.context_tokens
-            || options.context_tokens as u64 > crate::qwen_forward::contract::serving_cells()
             || resume >= prompt.len()
             || prompt.iter().any(|id| *id >= 248320)
             || ![8192, 16384, 32768].contains(&options.auto_max)
@@ -111,7 +126,7 @@ impl<'a> PromptPlan<'a> {
             path: None, seed_done: false,
         })
     }
-    pub(crate) fn prompt(&self) -> &'a [u32] { self.prompt }
+    pub fn prompt(&self) -> &'a [u32] { self.prompt }
     pub(super) fn next_segment(&mut self) {
         while self.segment < self.boundaries.len() {
             let end = self.boundaries[self.segment];
@@ -168,7 +183,7 @@ impl Iterator for PromptPlan<'_> {
 /// The prompt scheduler caller: walks a plan to its end, checking the contract the Original relies on between
 /// `generate.cpp` and `Prefill::run` (contiguous positions, `count <= capacity`, one final seed, checkpoints only on
 /// segment ends) and delegating every action to the runner. Stops at the first runner error.
-pub(crate) fn drive<R: PromptRunner>(
+pub fn drive<R: PromptRunner>(
     plan: PromptPlan<'_>,
     admitted_capacity: usize,
     runner: &mut R,

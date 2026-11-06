@@ -5,3 +5,4 @@
 
 pub mod memory;
 pub mod prefix_cache;
+pub mod prompt;

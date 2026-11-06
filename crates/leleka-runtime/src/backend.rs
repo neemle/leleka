@@ -1,7 +1,6 @@
 //! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
-#[path = "backend_original_prompt.rs"]
-pub(crate) mod original_prompt;
+pub(crate) use leleka_engine_core::prompt as original_prompt;
 #[path = "backend_original_serve.rs"]
 mod original_serve;
 use crate::experimental::{self as experimental_modes, ExperimentalConfig};

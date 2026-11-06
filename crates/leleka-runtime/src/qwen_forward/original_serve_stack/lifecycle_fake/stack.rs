@@ -109,7 +109,7 @@ impl FakeStack {
 
     fn plan<'t>(&self, tokens: &'t [u32], resume: usize) -> Result<PromptPlan<'t>, SpecError> {
         let options = self.plan_options(resume);
-        let plan = PromptPlan::new(tokens, resume, None, None, options, self.capacity);
+        let plan = PromptPlan::new_in_context(crate::qwen_forward::contract::serving_cells(), tokens, resume, None, None, options, self.capacity);
         plan.map_err(plan_error).map_err(SpecError::Forward)
     }
 

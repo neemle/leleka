@@ -183,7 +183,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             (None, None) => (options, None),
         };
         let capacity = self.config.capacity;
-        let plan = PromptPlan::new(&tokens, resume, reread_to, None, options, capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el()); plan_error(e) })?;
+        let plan = PromptPlan::new_in_context(crate::qwen_forward::contract::serving_cells(), &tokens, resume, reread_to, None, options, capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el()); plan_error(e) })?;
         crate::bringup_trace!("DBG[{:.0}s] prompt plan ok", dbg_el());
         drop(setup_span);
         for action in plan {
