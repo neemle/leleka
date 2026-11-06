@@ -71,6 +71,27 @@ fn assert_text_request(name: &str, case: &Value, cells: usize, want_table: &[[i3
     let _ = identity;
 }
 
+/// Check one outcome against the fixture; true when the request was placed, false for the expected error.
+fn check_outcome(
+    name: &str,
+    case: &Value,
+    result: Result<Positions, String>,
+    want_table: &[[i32; 3]],
+    want_error: &str,
+) -> bool {
+    match result {
+        Err(message) => {
+            assert_eq!(message, want_error, "{name}");
+            false
+        }
+        Ok(positions) => {
+            assert_eq!(want_error, "", "{name}");
+            assert_placed(name, case, &positions, want_table);
+            true
+        }
+    }
+}
+
 #[test]
 fn embeddings_and_positions_equal_the_engine_block() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/vision_oracle.json")).unwrap();
@@ -94,16 +115,10 @@ fn embeddings_and_positions_equal_the_engine_block() {
             continue;
         }
         let result = parse_and_place(&file, &ids, cells, n_embd);
-        match result {
-            Err(message) => {
-                assert_eq!(message, want_error, "{name}");
-                errors += 1;
-            }
-            Ok(positions) => {
-                assert_eq!(want_error, "", "{name}");
-                assert_placed(name, case, &positions, &want_table);
-                ok += 1;
-            }
+        if check_outcome(name, case, result, &want_table, want_error) {
+            ok += 1;
+        } else {
+            errors += 1;
         }
     }
     assert!(ok >= 9 && errors >= 10, "ok {ok}, errors {errors}");
