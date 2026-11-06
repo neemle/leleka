@@ -70,53 +70,71 @@ pub(super) fn original_project(context: &Context<'_>, matrix: &DeviceBuffer<'_>,
         return Err(Error::InvalidDimension);
     }
     let mut buffers: [Option<DeviceBuffer<'_>>; 2] = std::array::from_fn(|_| None);
-    let operation = (|| {
-        buffers[0] = Some(context.allocate(10240).map_err(map_driver_error)?);
-        buffers[1] = Some(context.allocate(2048).map_err(map_driver_error)?);
-        let [input, output] = &mut buffers;
-        let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
-        let output = output.as_mut().ok_or(Error::IdentityMismatch)?;
-        input.copy_from(&float_bytes(values)).map_err(map_driver_error)?;
-        context
-            .bf16_f32(matrix, input, output, Bf16ProjectionShape { rows: 512, columns: 2560 })
-            .map_err(map_driver_error)?;
-        let mut bytes = [0u8; 2048];
-        output.copy_to(&mut bytes).map_err(map_driver_error)?;
-        Ok(std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("whole router word"))))
-    })();
+    let operation = project_buffers(context, matrix, values, &mut buffers);
     let cleanup = close_all(&mut buffers);
     let values = finish(operation, cleanup)?;
     validate_logits(&values)?;
     Ok(values)
+}
+/// The device sequence of `original_project`; the buffers it allocates stay in `buffers` for the caller to release.
+fn project_buffers<'a>(
+    context: &'a Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    values: &[f32],
+    buffers: &mut [Option<DeviceBuffer<'a>>; 2],
+) -> Result<[f32; 512]> {
+    buffers[0] = Some(context.allocate(10240).map_err(map_driver_error)?);
+    buffers[1] = Some(context.allocate(2048).map_err(map_driver_error)?);
+    let [input, output] = buffers;
+    let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
+    let output = output.as_mut().ok_or(Error::IdentityMismatch)?;
+    input.copy_from(&float_bytes(values)).map_err(map_driver_error)?;
+    context
+        .bf16_f32(matrix, input, output, Bf16ProjectionShape { rows: 512, columns: 2560 })
+        .map_err(map_driver_error)?;
+    let mut bytes = [0u8; 2048];
+    output.copy_to(&mut bytes).map_err(map_driver_error)?;
+    Ok(std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("whole router word"))))
 }
 
 // Original run_cuda transport sequence, called only after full host finite check.
 pub(super) fn original_route(context: &Context<'_>, values: &[f32; 512]) -> Result<([i32; 10], [f32; 10])> {
     validate_logits(values)?;
     let mut buffers: [Option<DeviceBuffer<'_>>; 3] = std::array::from_fn(|_| None);
-    let operation = (|| {
-        buffers[0] = Some(context.allocate(2048).map_err(map_driver_error)?);
-        buffers[1] = Some(context.allocate(40).map_err(map_driver_error)?);
-        buffers[2] = Some(context.allocate(40).map_err(map_driver_error)?);
-        let [input, ids, weights] = &mut buffers;
-        let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
-        let ids = ids.as_mut().ok_or(Error::IdentityMismatch)?;
-        let weights = weights.as_mut().ok_or(Error::IdentityMismatch)?;
-        input.copy_from(&values.iter().flat_map(|v| v.to_ne_bytes()).collect::<Vec<_>>()).map_err(map_driver_error)?;
-        context.qwen_route_top10(input, ids, weights).map_err(map_driver_error)?;
-        let mut id_bytes = [0u8; 40];
-        let mut weight_bytes = [0u8; 40];
-        ids.copy_to(&mut id_bytes).map_err(map_driver_error)?;
-        weights.copy_to(&mut weight_bytes).map_err(map_driver_error)?;
-        Ok((
-            std::array::from_fn(|i| i32::from_ne_bytes(id_bytes[i * 4..i * 4 + 4].try_into().expect("whole ID"))),
-            std::array::from_fn(|i| {
-                f32::from_ne_bytes(weight_bytes[i * 4..i * 4 + 4].try_into().expect("whole weight"))
-            }),
-        ))
-    })();
+    let operation = route_buffers(context, values, &mut buffers);
     let cleanup = close_all(&mut buffers);
     finish(operation, cleanup)
+}
+fn alloc_route<'a>(context: &'a Context<'_>, buffers: &mut [Option<DeviceBuffer<'a>>; 3]) -> Result<()> {
+    buffers[0] = Some(context.allocate(2048).map_err(map_driver_error)?);
+    buffers[1] = Some(context.allocate(40).map_err(map_driver_error)?);
+    buffers[2] = Some(context.allocate(40).map_err(map_driver_error)?);
+    Ok(())
+}
+/// The device sequence of `original_route`; the buffers it allocates stay in `buffers` for the caller to release.
+fn route_buffers<'a>(
+    context: &'a Context<'_>,
+    values: &[f32; 512],
+    buffers: &mut [Option<DeviceBuffer<'a>>; 3],
+) -> Result<([i32; 10], [f32; 10])> {
+    alloc_route(context, buffers)?;
+    let [input, ids, weights] = buffers;
+    let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
+    let ids = ids.as_mut().ok_or(Error::IdentityMismatch)?;
+    let weights = weights.as_mut().ok_or(Error::IdentityMismatch)?;
+    input.copy_from(&values.iter().flat_map(|v| v.to_ne_bytes()).collect::<Vec<_>>()).map_err(map_driver_error)?;
+    context.qwen_route_top10(input, ids, weights).map_err(map_driver_error)?;
+    read_route(ids, weights)
+}
+fn read_route(ids: &DeviceBuffer<'_>, weights: &DeviceBuffer<'_>) -> Result<([i32; 10], [f32; 10])> {
+    let mut id_bytes = [0u8; 40];
+    let mut weight_bytes = [0u8; 40];
+    ids.copy_to(&mut id_bytes).map_err(map_driver_error)?;
+    weights.copy_to(&mut weight_bytes).map_err(map_driver_error)?;
+    Ok((
+        std::array::from_fn(|i| i32::from_ne_bytes(id_bytes[i * 4..i * 4 + 4].try_into().expect("whole ID"))),
+        std::array::from_fn(|i| f32::from_ne_bytes(weight_bytes[i * 4..i * 4 + 4].try_into().expect("whole weight"))),
+    ))
 }
 pub(super) fn original(
     context: &Context<'_>,

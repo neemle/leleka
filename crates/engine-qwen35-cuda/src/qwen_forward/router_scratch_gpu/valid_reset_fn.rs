@@ -87,27 +87,44 @@ struct Proof<'a, 'ctx, 'f> {
     foreign: &'a DeviceBuffer<'f>,
     baseline: Vec<u8>,
 }
+/// The matrix, the short matrix and the foreign matrix are allocated; returns the baseline matrix bytes.
+fn stage_buffers<'ctx, 'f>(
+    (context, foreign_context): (&'ctx Context<'ctx>, &'f Context<'f>),
+    held: &mut Held<'ctx, 'f>,
+) -> Result<Vec<u8>> {
+    held.buffers[0] = Some(context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
+    held.buffers[1] = Some(context.allocate(MATRIX_BYTES - 2).map_err(map_driver_error)?);
+    held.foreign = Some(foreign_context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
+    Ok(matrix_bytes())
+}
+/// The router workspace is created and its slot extents and the allocation charge are guarded.
+fn install_workspace<'ctx>(
+    context: &'ctx Context<'ctx>,
+    report: &mut Report,
+    slot: &mut Option<RouterBuffers<'ctx>>,
+) -> Result<()> {
+    let before = context.allocated_bytes();
+    *slot = Some(RouterBuffers::new(context, Rc::new(Cell::new(false)))?);
+    report.guard(context.allocated_bytes() == before + ROUTER_BYTES);
+    let workspace = slot.as_ref().ok_or(Error::IdentityMismatch)?;
+    for (slot, extent) in workspace.slots.iter().zip(EXTENTS) {
+        report.guard(slot.as_ref().is_some_and(|b| b.len() == extent));
+    }
+    Ok(())
+}
 fn open_proof<'a, 'ctx, 'f>(
     (context, foreign_context): (&'ctx Context<'ctx>, &'f Context<'f>),
     report: &'a mut Report,
     held: &'a mut Held<'ctx, 'f>,
 ) -> Result<Proof<'a, 'ctx, 'f>> {
-    held.buffers[0] = Some(context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
-    held.buffers[1] = Some(context.allocate(MATRIX_BYTES - 2).map_err(map_driver_error)?);
-    held.foreign = Some(foreign_context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
-    let baseline = matrix_bytes();
+    let baseline = stage_buffers((context, foreign_context), held)?;
     let [matrix, short] = &mut held.buffers;
     let matrix = matrix.as_mut().ok_or(Error::IdentityMismatch)?;
     let short = short.as_ref().ok_or(Error::IdentityMismatch)?;
     matrix.copy_from(&baseline).map_err(map_driver_error)?;
     held.foreign.as_mut().ok_or(Error::IdentityMismatch)?.copy_from(&baseline).map_err(map_driver_error)?;
-    let before = context.allocated_bytes();
-    held.workspace = Some(RouterBuffers::new(context, Rc::new(Cell::new(false)))?);
-    report.guard(context.allocated_bytes() == before + ROUTER_BYTES);
+    install_workspace(context, report, &mut held.workspace)?;
     let workspace = held.workspace.as_mut().ok_or(Error::IdentityMismatch)?;
-    for (slot, extent) in workspace.slots.iter().zip(EXTENTS) {
-        report.guard(slot.as_ref().is_some_and(|b| b.len() == extent));
-    }
     let foreign = held.foreign.as_ref().ok_or(Error::IdentityMismatch)?;
     Ok(Proof { env: Env { context, workspace, report }, matrix, short, foreign, baseline })
 }

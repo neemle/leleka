@@ -3,6 +3,20 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The transaction, the input row and the projection branch agree with the layer before any lineage is looked at.
+fn validate_scalar_row(
+    binding: &ModelBinding,
+    txn: &QwenStepTxn<'_, '_>,
+    input: &ResidualReady,
+    layer: LayerId,
+    origin: &TargetStepOrigin,
+) -> Result<()> {
+    txn.validate_binding(&binding.identity())?;
+    txn.validate_input(input.identity().token(), input.identity().position())?;
+    input.identity().validate(txn.token(), txn.position(), layer)?;
+    input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+    txn.validate_projection_branch(origin)
+}
 impl<'source, 'lease, 'index, 'weights, 'ctx> ResidentQsaScalar<'source, 'lease, 'index, 'weights, 'ctx> {
     pub(super) fn validate(
         &self,
@@ -11,13 +25,18 @@ impl<'source, 'lease, 'index, 'weights, 'ctx> ResidentQsaScalar<'source, 'lease,
         txn: &QwenStepTxn<'_, '_>,
         input: &ResidualReady,
     ) -> Result<()> {
-        txn.validate_binding(&binding.identity())?;
-        txn.validate_input(input.identity().token(), input.identity().position())?;
-        input.identity().validate(txn.token(), txn.position(), self.layer)?;
-        input.validate_origin(&binding.identity(), GrRole::Attention(self.layer.get()))?;
-        txn.validate_projection_branch(&self.prior.0.origin)?;
+        validate_scalar_row(binding, txn, input, self.layer, &self.prior.0.origin)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, self.layer.get())?;
+        self.check_identity(binding, (context, entry), (txn, input))?;
+        validate_values(&self.gate, 6144)
+    }
+    fn check_identity(
+        &self,
+        binding: &ModelBinding,
+        (context, entry): (&Context<'_>, &QsaResident),
+        (txn, input): (&QwenStepTxn<'_, '_>, &ResidualReady),
+    ) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
             || !std::ptr::eq(input, self.source)
@@ -28,7 +47,7 @@ impl<'source, 'lease, 'index, 'weights, 'ctx> ResidentQsaScalar<'source, 'lease,
         {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(&self.gate, 6144)
+        Ok(())
     }
     /// The attention of the appended row over the completed buffers.
     pub(super) fn attend(
@@ -130,13 +149,19 @@ impl<'source, 'ctx> ResidentQsaScalarReady<'source, 'ctx> {
         txn: &QwenStepTxn<'_, '_>,
         input: &ResidualReady,
     ) -> Result<(TokenLayer, Box<[f32]>, ResidentQsaSeal<'ctx>)> {
-        txn.validate_binding(&binding.identity())?;
-        txn.validate_input(input.identity().token(), input.identity().position())?;
-        input.identity().validate(txn.token(), txn.position(), self.layer)?;
-        input.validate_origin(&binding.identity(), GrRole::Attention(self.layer.get()))?;
-        txn.validate_projection_branch(&self.seal.next.0.origin)?;
+        validate_scalar_row(binding, txn, input, self.layer, &self.seal.next.0.origin)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, self.layer.get())?;
+        self.check_identity(binding, (context, entry), (txn, input))?;
+        validate_values(&self.values, 2560)?;
+        Ok((input.identity(), self.values, self.seal))
+    }
+    fn check_identity(
+        &self,
+        binding: &ModelBinding,
+        (context, entry): (&Context<'_>, &QsaResident),
+        (txn, input): (&QwenStepTxn<'_, '_>, &ResidualReady),
+    ) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
             || !std::ptr::eq(input, self.source)
@@ -145,8 +170,7 @@ impl<'source, 'ctx> ResidentQsaScalarReady<'source, 'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(&self.values, 2560)?;
-        Ok((input.identity(), self.values, self.seal))
+        Ok(())
     }
 }
 pub(super) fn upload_gate_inputs<'ctx>(

@@ -9,7 +9,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if self.gdn_chunk.as_ref().is_some_and(|journal| journal.start.0.layer != layer) {
             return Err(Error::IdentityMismatch);
         }
-        if !self.windowed
+        if self.micro_misaligned(layer) || self.phase_in_flight() || self.rows.iter().any(|r| r.input.is_none()) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    /// The transaction is not an idle windowed one whose cursors all sit at the micro cursor of `layer`.
+    fn micro_misaligned(&self, layer: LayerId) -> bool {
+        !self.windowed
             || self.finished
             || self.active_micro.is_some()
             || self.next_layer != layer.get()
@@ -17,16 +24,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || self.micro_cursor >= self.rows.len()
             || self.next_row != self.micro_cursor
             || self.attention_next != self.micro_cursor
-            || self.batch_layer.is_some()
+    }
+    /// A batch or attention phase is still holding rows, sources or authorization.
+    fn phase_in_flight(&self) -> bool {
+        self.batch_layer.is_some()
             || self.attention_layer.is_some()
             || !self.batch_rows.is_empty()
             || !self.attention_sources.is_empty()
             || self.attention_authorized.is_some()
-            || self.rows.iter().any(|r| r.input.is_none())
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(())
     }
     fn micro_width(&self) -> usize {
         #[cfg(not(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
@@ -61,11 +66,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || window.layer != active.layer
             || self.next_row != end
             || self.attention_next != end
-            || self.batch_layer.is_some()
-            || self.attention_layer.is_some()
-            || !self.batch_rows.is_empty()
-            || !self.attention_sources.is_empty()
-            || self.attention_authorized.is_some()
+            || self.phase_in_flight()
             || self.rows[first..end].iter().any(|r| r.completed != self.next_layer + 1)
         {
             return Err(Error::IdentityMismatch);
@@ -252,6 +253,20 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         kv.validate_context(self.session.mtp_context()?)
             .map_err(super::super::super::super::qsa_index::driver_error)?;
         let position = self.rows.get(first).ok_or(Error::InvalidPosition)?.position;
+        self.init_native_qsa(slot, (layer, position), kv)?;
+        let prior = self.next_qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+        prior.validate(&self.session.binding, &self.session.qsa_owner, layer, position)?;
+        prior.native_snapshot(kv)?;
+        Ok(prior.clone())
+    }
+    /// Store the actual initial empty native owner once, and only at position 0.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn init_native_qsa(
+        &mut self,
+        slot: usize,
+        (layer, position): (LayerId, Position),
+        kv: &leleka_cuda_driver::QsaPromptKv<'_>,
+    ) -> Result<()> {
         if self.next_qsa[slot].is_none() {
             if position.get() != 0 {
                 return Err(Error::IdentityMismatch);
@@ -259,9 +274,6 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             self.next_qsa[slot] =
                 Some(QsaIndexPrior::empty_native(self.session.binding.clone(), &self.session.qsa_owner, layer, kv)?);
         }
-        let prior = self.next_qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-        prior.validate(&self.session.binding, &self.session.qsa_owner, layer, position)?;
-        prior.native_snapshot(kv)?;
-        Ok(prior.clone())
+        Ok(())
     }
 }

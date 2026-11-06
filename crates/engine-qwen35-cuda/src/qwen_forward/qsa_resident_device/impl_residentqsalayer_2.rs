@@ -143,6 +143,14 @@ impl<'ctx> ResidentQsaSeal<'ctx> {
         cache.validate(binding)?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
+        self.check_identity(binding, (context, entry), (layer, first, accepted))
+    }
+    fn check_identity(
+        &self,
+        binding: &ModelBinding,
+        (context, entry): (&Context<'_>, &QsaResident),
+        (layer, first, accepted): (LayerId, u64, usize),
+    ) -> Result<()> {
         if !self.next.0.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
             || !Rc::ptr_eq(&entry.weights, &self.next.0.provider)
@@ -203,14 +211,18 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         cache.validate(binding)?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
         let entry = cache.qsa(binding, self.layer.get())?;
+        self.check_identity(binding, context, entry)?;
+        let (out, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
+        Ok((context, out, native(kind)?))
+    }
+    fn check_identity(&self, binding: &ModelBinding, context: &Context<'_>, entry: &QsaResident) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
             || !Rc::ptr_eq(&entry.weights, &self.provider)
         {
             return Err(Error::IdentityMismatch);
         }
-        let (out, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-        Ok((context, out, native(kind)?))
+        Ok(())
     }
 }
 impl ResidentQsaRow<'_, '_> {

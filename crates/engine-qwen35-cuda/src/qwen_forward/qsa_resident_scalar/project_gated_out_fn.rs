@@ -3,16 +3,12 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn project_gated_out<'ctx>(
-    buffers: &mut GateBuffers<'ctx>,
-    (binding, cache): (&ModelBinding, &DenseWeightCache<'ctx>),
-    context: &'ctx Context<'ctx>,
+/// The `Out` matrix of the layer's QSA weights; the weights must be the resident ones and quantized.
+fn out_matrix<'a, 'ctx>(
+    cache: &'a DenseWeightCache<'ctx>,
+    binding: &ModelBinding,
     weights: &QsaWeights,
-) -> Result<Box<[f32]>> {
-    // Entire attended tensor was finite before gate, and entire gated result
-    // is finite BEFORE acquiring Out, so a later projection cannot mask it.
-    let gated = download(buffers[2].as_ref().ok_or(Error::IdentityMismatch)?, 6144)?;
-    validate_values(&gated, 6144)?;
+) -> Result<(&'a DeviceBuffer<'ctx>, QsaMatrixKind)> {
     let entry = cache.qsa(binding, weights.layer())?;
     if !std::ptr::eq(entry.weights.as_ref(), weights) || weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
         return Err(Error::IdentityMismatch);
@@ -23,6 +19,19 @@ pub(super) fn project_gated_out<'ctx>(
     if kind == QsaMatrixKind::Bf16 {
         return Err(Error::Unsupported(Stage::QsaIndex));
     }
+    Ok((matrix, kind))
+}
+pub(super) fn project_gated_out<'ctx>(
+    buffers: &mut GateBuffers<'ctx>,
+    (binding, cache): (&ModelBinding, &DenseWeightCache<'ctx>),
+    context: &'ctx Context<'ctx>,
+    weights: &QsaWeights,
+) -> Result<Box<[f32]>> {
+    // Entire attended tensor was finite before gate, and entire gated result
+    // is finite BEFORE acquiring Out, so a later projection cannot mask it.
+    let gated = download(buffers[2].as_ref().ok_or(Error::IdentityMismatch)?, 6144)?;
+    validate_values(&gated, 6144)?;
+    let (matrix, kind) = out_matrix(cache, binding, weights)?;
     buffers[3] = Some(allocate(context, 2560)?);
     let (inputs, outputs) = buffers.split_at_mut(3);
     project_scratch_out_numeric(

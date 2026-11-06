@@ -104,6 +104,23 @@ fn prompt_projections<'a, 'ctx>(
     }
     Ok(([k, v, q, ik, iq, out], [kk, vk, qk, ok]))
 }
+/// The lineage and shape guards of `prepare_prompt_device`: the weights lineage, the prior and the micro row count.
+fn prompt_context<'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    (layer, prior): (LayerId, &QsaPrior),
+    read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
+) -> Result<&'ctx Context<'ctx>> {
+    let context = cache.retained_context(binding, chunk.context()?)?;
+    cache.validate(binding)?;
+    chunk.validate_prompt_qsa_prior(layer, prior)?;
+    let t = read.rows();
+    if t == 0 || t != chunk.micro_len()? || !read.context_matches(context) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(context)
+}
 /// The guards of `prepare_prompt_device` before any device work: the weights lineage, the step origin and one
 /// identity per micro row.
 fn prompt_guards<'c, 'ctx>(
@@ -113,13 +130,8 @@ fn prompt_guards<'c, 'ctx>(
     (layer, prior): (LayerId, &QsaPrior),
     read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
 ) -> Result<(&'ctx Context<'ctx>, &'c QsaResident, TargetStepOrigin, Vec<TokenLayer>)> {
-    let context = cache.retained_context(binding, chunk.context()?)?;
-    cache.validate(binding)?;
-    chunk.validate_prompt_qsa_prior(layer, prior)?;
+    let context = prompt_context(binding, cache, chunk, (layer, prior), read)?;
     let t = read.rows();
-    if t == 0 || t != chunk.micro_len()? || !read.context_matches(context) {
-        return Err(Error::IdentityMismatch);
-    }
     let entry = cache.qsa(binding, layer.get())?;
     let origin = chunk.original_session()?.target_origin()?;
     Ok((context, entry, origin, prompt_identities(chunk, prior, layer, t)?))
@@ -171,17 +183,17 @@ pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx
     })
 }
 impl<'lease, 'arena, 'loan, 'ctx> PromptDeviceQsaSelection<'lease, 'arena, 'loan, 'ctx> {
-    fn check_inputs<'c>(
+    fn check_lineage(
         &self,
         binding: &ModelBinding,
-        cache: &'c DenseWeightCache<'ctx>,
+        cache: &DenseWeightCache<'ctx>,
         chunk: &QwenChunkTxn<'_, '_>,
-    ) -> Result<(&'ctx Context<'ctx>, &'c DeviceBuffer<'ctx>, QsaMatrixKind)> {
+    ) -> Result<()> {
         self.origin.validate(chunk.original_session()?)?;
         chunk.validate_prompt_qsa_prior(self.layer, &self.prior)?;
-        cache.validate(binding)?;
-        let context = cache.retained_context(binding, chunk.context()?)?;
-        let entry = cache.qsa(binding, self.layer.get())?;
+        cache.validate(binding)
+    }
+    fn check_identity(&self, binding: &ModelBinding, context: &Context<'ctx>, entry: &QsaResident) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
             || !Rc::ptr_eq(&entry.weights, &self.provider)
@@ -189,6 +201,18 @@ impl<'lease, 'arena, 'loan, 'ctx> PromptDeviceQsaSelection<'lease, 'arena, 'loan
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    fn check_inputs<'c>(
+        &self,
+        binding: &ModelBinding,
+        cache: &'c DenseWeightCache<'ctx>,
+        chunk: &QwenChunkTxn<'_, '_>,
+    ) -> Result<(&'ctx Context<'ctx>, &'c DeviceBuffer<'ctx>, QsaMatrixKind)> {
+        self.check_lineage(binding, cache, chunk)?;
+        let context = cache.retained_context(binding, chunk.context()?)?;
+        let entry = cache.qsa(binding, self.layer.get())?;
+        self.check_identity(binding, context, entry)?;
         check_rows(&self.identities, self.layer, chunk)?;
         let (out, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
         Ok((context, out, kind))
@@ -237,6 +261,31 @@ impl PromptDeviceQsaState<'_> {
         chunk.validate_prompt_qsa_prior(self.layer, &self.prior)?;
         check_rows(&self.identities, self.layer, chunk)
     }
+    fn check_txn_identity(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        txn: &super::super::session::QwenStepTxn<'_, '_>,
+    ) -> Result<()> {
+        let context = cache.retained_context(binding, txn.cuda_context()?)?;
+        let entry = cache.qsa(binding, self.layer.get())?;
+        if !self.binding.matches(&binding.identity())
+            || !std::ptr::eq(context, self.context)
+            || !Rc::ptr_eq(&entry.weights, &self.provider)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    /// The local row index of the transaction inside the prompt and the identity recorded for it.
+    fn txn_row(&self, txn: &super::super::session::QwenStepTxn<'_, '_>) -> Result<(usize, TokenLayer)> {
+        let local = txn.position().get().checked_sub(self.prior.next_position()).ok_or(Error::InvalidPosition)?;
+        let local = usize::try_from(local).map_err(|_| Error::InvalidPosition)?;
+        let id = *self.identities.get(local).ok_or(Error::InvalidPosition)?;
+        id.validate(txn.token(), txn.position(), self.layer)?;
+        txn.validate_input(id.token(), id.position())?;
+        Ok((local, id))
+    }
     /// Genuine chronological current transaction, true previous native prior,
     /// actual prefix after this row and actual completed INT8 snapshot. The
     /// whole final state is never relabelled as an earlier row's state.
@@ -251,19 +300,8 @@ impl PromptDeviceQsaState<'_> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_qsa_prior(prior, self.layer)?;
-        let context = cache.retained_context(binding, txn.cuda_context()?)?;
-        let entry = cache.qsa(binding, self.layer.get())?;
-        if !self.binding.matches(&binding.identity())
-            || !std::ptr::eq(context, self.context)
-            || !Rc::ptr_eq(&entry.weights, &self.provider)
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let local = txn.position().get().checked_sub(self.prior.next_position()).ok_or(Error::InvalidPosition)?;
-        let local = usize::try_from(local).map_err(|_| Error::InvalidPosition)?;
-        let id = *self.identities.get(local).ok_or(Error::InvalidPosition)?;
-        id.validate(txn.token(), txn.position(), self.layer)?;
-        txn.validate_input(id.token(), id.position())?;
+        self.check_txn_identity(binding, cache, txn)?;
+        let (local, id) = self.txn_row(txn)?;
         let snapshot = self.kv.snapshot_after(local).map_err(device_error)?;
         let prefix = self.index.completed_prefix((local + 1) as u32).map_err(device_error)?;
         QsaPending::from_prompt_completion(prior, id, snapshot, prefix, kv)
