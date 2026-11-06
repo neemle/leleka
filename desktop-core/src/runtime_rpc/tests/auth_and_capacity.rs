@@ -5,8 +5,8 @@ use super::fixtures::{TOKEN, fixture, load_fixture, request};
 use crate::runtime_client::RuntimeClient;
 use std::net::SocketAddr;
 
-#[tokio::test(flavor = "current_thread")]
-async fn runtime_rpc_auth_epoch_bounds_and_operation_capacity() {
+/// Unavailable and internal errors do not prove nonacceptance; validation and capacity errors do.
+fn assert_backend_status_proves_acceptance_only_when_certain() {
     for code in [api::ErrorCode::BackendUnavailable, api::ErrorCode::Internal] {
         assert!(
             backend_status(&api::BackendError {
@@ -36,6 +36,78 @@ async fn runtime_rpc_auth_epoch_bounds_and_operation_capacity() {
             "false"
         );
     }
+}
+
+/// Sixteen watches are served; the seventeenth is refused until they are dropped.
+async fn assert_watch_capacity(client: &mut RuntimeClient, epoch: &str) {
+    let mut watches = Vec::new();
+    for _ in 0..16 {
+        let mut watch = client
+            .watch(proto::Cursor {
+                epoch: epoch.to_owned(),
+                sequence: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(watch.message().await.unwrap().unwrap().epoch, epoch);
+        watches.push(watch);
+    }
+    assert_eq!(
+        client
+            .watch(proto::Cursor {
+                epoch: epoch.to_owned(),
+                sequence: 0
+            })
+            .await
+            .err()
+            .unwrap()
+            .code(),
+        tonic::Code::ResourceExhausted
+    );
+    drop(watches);
+}
+
+/// Fills the operation ledger up to its capacity with resolved fixture operations.
+fn fill_operation_ledger(server: &RuntimeServer, epoch: &str) {
+    let mut state = server.inner.state.lock().unwrap();
+    for _ in state.operations.len()..MAX_IDS {
+        let id = Uuid::new_v4().to_string();
+        state.operations.insert(
+            id.clone(),
+            Operation {
+                digest: [0; 32],
+                result: proto::OperationResult {
+                    operation_id: id,
+                    epoch: epoch.to_owned(),
+                    state: 2,
+                    reason: "fixture".into(),
+                    loaded: None,
+                },
+            },
+        );
+    }
+}
+
+/// A full ledger refuses a new operation but still replays a recorded one.
+fn assert_full_ledger_refuses_new_operations(server: &RuntimeServer, epoch: &str) {
+    assert_eq!(
+        server
+            .reserve(&Uuid::new_v4().to_string(), epoch, [1; 32])
+            .unwrap_err()
+            .code(),
+        tonic::Code::ResourceExhausted
+    );
+    let (id, digest) = {
+        let state = server.inner.state.lock().unwrap();
+        let (id, op) = state.operations.iter().next().unwrap();
+        (id.clone(), op.digest)
+    };
+    assert!(!server.reserve(&id, epoch, digest).unwrap().1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn runtime_rpc_auth_epoch_bounds_and_operation_capacity() {
+    assert_backend_status_proves_acceptance_only_when_certain();
     let (mut client, server, stop, task, _, _, local_address) = fixture().await;
     let (epoch, handle) = load_fixture(&mut client).await;
     let mut wrong = client.clone();
@@ -47,31 +119,7 @@ async fn runtime_rpc_auth_epoch_bounds_and_operation_capacity() {
             .code(),
         tonic::Code::Unauthenticated
     );
-    let mut watches = Vec::new();
-    for _ in 0..16 {
-        let mut watch = client
-            .watch(proto::Cursor {
-                epoch: epoch.clone(),
-                sequence: 0,
-            })
-            .await
-            .unwrap();
-        assert_eq!(watch.message().await.unwrap().unwrap().epoch, epoch);
-        watches.push(watch);
-    }
-    assert_eq!(
-        client
-            .watch(proto::Cursor {
-                epoch: epoch.clone(),
-                sequence: 0
-            })
-            .await
-            .err()
-            .unwrap()
-            .code(),
-        tonic::Code::ResourceExhausted
-    );
-    drop(watches);
+    assert_watch_capacity(&mut client, &epoch).await;
     // The client rejects direct nonloopback endpoints before connecting.
     let address = SocketAddr::from(([192, 0, 2, 1], 1));
     assert_eq!(
@@ -107,38 +155,8 @@ async fn runtime_rpc_auth_epoch_bounds_and_operation_capacity() {
         .await
         .unwrap();
     assert_eq!(unknown.state, 4);
-    {
-        let mut state = server.inner.state.lock().unwrap();
-        for _ in state.operations.len()..MAX_IDS {
-            let id = Uuid::new_v4().to_string();
-            state.operations.insert(
-                id.clone(),
-                Operation {
-                    digest: [0; 32],
-                    result: proto::OperationResult {
-                        operation_id: id,
-                        epoch: epoch.clone(),
-                        state: 2,
-                        reason: "fixture".into(),
-                        loaded: None,
-                    },
-                },
-            );
-        }
-    }
-    assert_eq!(
-        server
-            .reserve(&Uuid::new_v4().to_string(), &epoch, [1; 32])
-            .unwrap_err()
-            .code(),
-        tonic::Code::ResourceExhausted
-    );
-    let (id, digest) = {
-        let state = server.inner.state.lock().unwrap();
-        let (id, op) = state.operations.iter().next().unwrap();
-        (id.clone(), op.digest)
-    };
-    assert!(!server.reserve(&id, &epoch, digest).unwrap().1);
+    fill_operation_ledger(&server, &epoch);
+    assert_full_ledger_refuses_new_operations(&server, &epoch);
     drop(wrong);
     drop(client);
     drop(server);
