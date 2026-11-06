@@ -87,7 +87,12 @@ impl AssetSpec {
         wrong[31] ^= 1;
         assert_eq!(self.derived(self.ptx, wrong).sealed(), refuse, "{}", self.name);
         assert_eq!(self.derived(self.ptx, [0; 32]).sealed(), refuse, "{}", self.name);
-        // a placeholder marker is refused even when its digest matches the bytes
+        self.assert_marker_refused(refuse);
+    }
+
+    /// A placeholder marker is refused even when its digest matches the bytes.
+    fn assert_marker_refused(&self, refuse: Result<&'static [u8]>) {
+        use crate::sealed_ptx::test_support::*;
         let mut marked = b"// UNSEALED placeholder\n".to_vec();
         marked.extend_from_slice(&self.ptx[..self.ptx.len() - 1]);
         let digest = crate::qwen_ffi::sha256(&marked);

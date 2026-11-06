@@ -44,19 +44,9 @@ pub(crate) fn plan_router(
     if ne != 512 || k != 10 {
         return unavailable!("router", "the router kernels are the canonical 512 experts x top-10 only");
     }
-    let mixed = |t: usize, c: usize| f32s(arena, "mixed", t * n_embd, c * n_embd);
-    let logits = |t: usize, c: usize| f32s(arena, "logits", t * ne, c * ne);
-    let ids = |t: usize, c: usize| items(arena, "ids", t * k, c * k, 4);
-    let weights = |t: usize, c: usize| f32s(arena, "w", t * k, c * k);
+    let spans = RouterSpans { arena, n_embd, ne, k };
     if batched {
-        if n < 2 || !knobs.native_router {
-            return Err(Error::InvalidQwenShape);
-        }
-        let (x, y) = (mixed(tb, n)?, logits(tb, n)?);
-        return Ok(vec![
-            plan_bf16_gemv(x, n_embd, router, y, ne, n_embd, ne, n)?,
-            plan_route(y, ids(tb, n)?, weights(tb, n)?, n)?,
-        ]);
+        return router_batched(&spans, knobs, router, (tb, n));
     }
     if !knobs.native_bf16 {
         return unavailable!(
@@ -66,25 +56,69 @@ pub(crate) fn plan_router(
     }
     let mut out = Vec::with_capacity(2 * n);
     for t in rows.begin..rows.end {
-        let (x, y) = (mixed(t, 1)?, logits(t, 1)?);
-        out.push(plan_bf16_gemv(x, n_embd, router, y, ne, n_embd, ne, 1)?);
-        if knobs.native_router {
-            out.push(plan_route(y, ids(t, 1)?, weights(t, 1)?, 1)?);
-        } else {
-            // router_top10(logits, 1, NE, K, ids, weights): threads = min(NE, 512) rounded to a warp,
-            // smem = taken (NE rounded to 16) + NE doubles + NE floats.
-            let smem = ((ne + 15) & !15) + ne * 8 + ne * 4;
-            out.push(Launch::new(
-                &ROUTER_LEGACY,
-                E_ROUTER_TOP10,
-                [1, 1, 1],
-                [((ne.min(512) + 31) & !31) as u32, 1, 1],
-                smem as u32,
-                vec![A::P(y), A::I32(1), A::I32(ne as i32), A::I32(k as i32), A::P(ids(t, 1)?), A::P(weights(t, 1)?)],
-            )?);
-        }
+        router_row(&spans, knobs, router, t, &mut out)?;
     }
     Ok(out)
+}
+
+/// The arena spans of the router's activations, logits, ids and weights for `c` rows from row `t`.
+struct RouterSpans<'a> {
+    arena: &'a dyn ArenaMap,
+    n_embd: usize,
+    ne: usize,
+    k: usize,
+}
+
+impl RouterSpans<'_> {
+    fn mixed(&self, t: usize, c: usize) -> Result<u64> {
+        f32s(self.arena, "mixed", t * self.n_embd, c * self.n_embd)
+    }
+    fn logits(&self, t: usize, c: usize) -> Result<u64> {
+        f32s(self.arena, "logits", t * self.ne, c * self.ne)
+    }
+    fn ids(&self, t: usize, c: usize) -> Result<u64> {
+        items(self.arena, "ids", t * self.k, c * self.k, 4)
+    }
+    fn weights(&self, t: usize, c: usize) -> Result<u64> {
+        f32s(self.arena, "w", t * self.k, c * self.k)
+    }
+}
+
+/// ONE logits GEMV reading the weight once for the `n` rows from `tb`, and one top-10 launch.
+fn router_batched(
+    spans: &RouterSpans<'_>,
+    knobs: &MoeKnobs,
+    router: u64,
+    (tb, n): (usize, usize),
+) -> Result<Vec<Launch>> {
+    if n < 2 || !knobs.native_router {
+        return Err(Error::InvalidQwenShape);
+    }
+    let (n_embd, ne) = (spans.n_embd, spans.ne);
+    let (x, y) = (spans.mixed(tb, n)?, spans.logits(tb, n)?);
+    Ok(vec![
+        plan_bf16_gemv(x, n_embd, router, y, ne, n_embd, ne, n)?,
+        plan_route(y, spans.ids(tb, n)?, spans.weights(tb, n)?, n)?,
+    ])
+}
+
+/// `moe_route` of row `t`: the logits GEMV, then the native top-10 or the generic `router_top10_kernel`.
+fn router_row(spans: &RouterSpans<'_>, knobs: &MoeKnobs, router: u64, t: usize, out: &mut Vec<Launch>) -> Result<()> {
+    let (n_embd, ne, k) = (spans.n_embd, spans.ne, spans.k);
+    let (x, y) = (spans.mixed(t, 1)?, spans.logits(t, 1)?);
+    out.push(plan_bf16_gemv(x, n_embd, router, y, ne, n_embd, ne, 1)?);
+    if knobs.native_router {
+        out.push(plan_route(y, spans.ids(t, 1)?, spans.weights(t, 1)?, 1)?);
+    } else {
+        // router_top10(logits, 1, NE, K, ids, weights): threads = min(NE, 512) rounded to a warp,
+        // smem = taken (NE rounded to 16) + NE doubles + NE floats.
+        let smem = ((ne + 15) & !15) + ne * 8 + ne * 4;
+        let threads = ((ne.min(512) + 31) & !31) as u32;
+        let (ids, weights) = (spans.ids(t, 1)?, spans.weights(t, 1)?);
+        let args = vec![A::P(y), A::I32(1), A::I32(ne as i32), A::I32(k as i32), A::P(ids), A::P(weights)];
+        out.push(Launch::new(&ROUTER_LEGACY, E_ROUTER_TOP10, [1, 1, 1], [threads, 1, 1], smem as u32, args)?);
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -105,87 +139,116 @@ pub(crate) fn plan_shared_expert(
     let n = check_rows(g, rows)?;
     let (n_embd, n_ff, tb) = (g.n, g.ff, rows.begin);
     let xm = f32s(arena, "mixed", tb * n_embd, n * n_embd)?;
-    let bf16 = |t: usize, c: usize| items(arena, "sh_bf16", t * n_embd, c * n_embd, 2);
-    let mut out = Vec::new();
     let tiny = super::super::chain::flags().tiny;
-    // `sh_bf16` is read only by the scalar gate that runs without --native-bf16-extra
-    if tiny && knobs.native_bf16_extra {
-    } else if dec_batch {
-        out.push(plan_f32_to_bf16(xm, bf16(tb, n)?, n * n_embd)?);
-    } else {
-        for t in rows.begin..rows.end {
-            out.push(plan_f32_to_bf16(f32s(arena, "mixed", t * n_embd, n_embd)?, bf16(t, 1)?, n_embd)?);
-        }
+    let p = SharedExpert { arena, knobs, w, n, n_embd, n_ff, tb, tiny, dec_batch, xm };
+    let mut out = Vec::new();
+    p.convert_to_bf16(rows, &mut out)?;
+    let (gscalar, shared) = p.project(&mut out)?;
+    p.gate_scalar(gscalar, &mut out)?;
+    p.scale_rows(shared, gscalar, &mut out)?;
+    Ok(out)
+}
+
+/// The shared expert of one group: what its launches read, in the order `plan_shared_expert` plans them.
+struct SharedExpert<'a> {
+    arena: &'a dyn ArenaMap,
+    knobs: &'a MoeKnobs,
+    w: &'a MoeLayerAddrs,
+    n: usize,
+    n_embd: usize,
+    n_ff: usize,
+    tb: usize,
+    tiny: bool,
+    dec_batch: bool,
+    xm: u64,
+}
+
+impl SharedExpert<'_> {
+    fn bf16(&self, t: usize, c: usize) -> Result<u64> {
+        items(self.arena, "sh_bf16", t * self.n_embd, c * self.n_embd, 2)
     }
-    // shared_expert_multi
-    // `nw.q8_1 = xq_`: first the n activation rows (N values), then the n activated gate rows (n_ff values)
-    let xq = arena.span("xq", 0, n * proj::q8_1_row_bytes(n_embd.max(n_ff)))?;
-    let gate = f32s(arena, "sh_gate", tb * n_ff, n * n_ff)?;
-    let up = f32s(arena, "sh_up", tb * n_ff, n * n_ff)?;
-    let gscalar = f32s(arena, "sh_g", tb, n)?;
-    let shared = f32s(arena, "shared", tb * n_embd, n * n_embd)?;
-    out.push(plan_quantize_q8_1(xm, xq, n_embd, n)?);
-    out.push(plan_mmvq(&w.gate_shexp, xq, gate, n_embd, n_ff, n, knobs.dispatch)?);
-    out.push(plan_mmvq(&w.up_shexp, xq, up, n_embd, n_ff, n, knobs.dispatch)?);
-    let count = n_ff * n;
-    out.push(Launch::new(
-        &SHARED,
-        E_NATIVE_SWIGLU,
-        [count.div_ceil(128) as u32, 1, 1],
-        [128, 1, 1],
-        0,
-        vec![A::P(gate), A::P(up), A::P(gate), A::I32(count as i32)],
-    )?);
-    out.push(plan_quantize_q8_1(gate, xq, n_ff, n)?);
-    out.push(plan_mmvq(&w.down_shexp, xq, shared, n_ff, n_embd, n, knobs.dispatch)?);
-    if knobs.native_bf16_extra && dec_batch && n > 1 {
-        // one GEMV for all rows (outputs identical), one sigmoid launch with thread t = token t
-        out.push(plan_bf16_gemv(xm, n_embd, w.gate_inp_shexp, gscalar, 1, n_embd, 1, n)?);
-        if !tiny {
-            out.push(Launch::new(&SHARED, E_SIGMOID_MULTI, [1, 1, 1], [n as u32, 1, 1], 0, vec![A::P(gscalar)])?);
-        }
-    } else {
-        for t in 0..n {
-            let g_t = f32s(arena, "sh_g", tb + t, 1)?;
-            if knobs.native_bf16_extra {
-                let x_t = f32s(arena, "mixed", (tb + t) * n_embd, n_embd)?;
-                out.push(plan_bf16_gemv(x_t, n_embd, w.gate_inp_shexp, g_t, 1, n_embd, 1, 1)?);
-                if !tiny {
-                    out.push(Launch::new(&SHARED, E_SIGMOID, [1, 1, 1], [1, 1, 1], 0, vec![A::P(g_t)])?);
-                }
-            } else {
-                out.push(Launch::new(
-                    &SHARED,
-                    E_SCALAR_GATE,
-                    [1, 1, 1],
-                    [256, 1, 1],
-                    0,
-                    vec![A::P(bf16(tb + t, 1)?), A::P(w.gate_inp_shexp), A::P(g_t), A::I32(n_embd as i32)],
-                )?);
+
+    /// `sh_bf16` is read only by the scalar gate that runs without --native-bf16-extra.
+    fn convert_to_bf16(&self, rows: Rows, out: &mut Vec<Launch>) -> Result<()> {
+        let (n, n_embd, tb) = (self.n, self.n_embd, self.tb);
+        if self.tiny && self.knobs.native_bf16_extra {
+        } else if self.dec_batch {
+            out.push(plan_f32_to_bf16(self.xm, self.bf16(tb, n)?, n * n_embd)?);
+        } else {
+            for t in rows.begin..rows.end {
+                out.push(plan_f32_to_bf16(f32s(self.arena, "mixed", t * n_embd, n_embd)?, self.bf16(t, 1)?, n_embd)?);
             }
         }
+        Ok(())
     }
-    if tiny && knobs.native_bf16_extra {
-        // sigmoid of the gate scalar folded into the row scale (the gate buffer is left raw)
-        out.push(Launch::new(
-            &super::super::chain::CHAIN,
-            super::super::chain::E_SCALE_SIGMOID,
-            [n_embd.div_ceil(128) as u32, n as u32, 1],
-            [128, 1, 1],
-            0,
-            vec![A::P(shared), A::P(gscalar), A::I32(n_embd as i32)],
-        )?);
-        return Ok(out);
+
+    /// shared_expert_multi: the gate/up projections, SwiGLU and the down projection; returns the gate scalar and
+    /// output spans. `nw.q8_1 = xq_`: first the n activation rows (N values), then the n activated gate rows
+    /// (n_ff values)
+    fn project(&self, out: &mut Vec<Launch>) -> Result<(u64, u64)> {
+        let (arena, w, dispatch) = (self.arena, self.w, self.knobs.dispatch);
+        let (n, n_embd, n_ff, tb) = (self.n, self.n_embd, self.n_ff, self.tb);
+        let xq = arena.span("xq", 0, n * proj::q8_1_row_bytes(n_embd.max(n_ff)))?;
+        let gate = f32s(arena, "sh_gate", tb * n_ff, n * n_ff)?;
+        let up = f32s(arena, "sh_up", tb * n_ff, n * n_ff)?;
+        let gscalar = f32s(arena, "sh_g", tb, n)?;
+        let shared = f32s(arena, "shared", tb * n_embd, n * n_embd)?;
+        out.push(plan_quantize_q8_1(self.xm, xq, n_embd, n)?);
+        out.push(plan_mmvq(&w.gate_shexp, xq, gate, n_embd, n_ff, n, dispatch)?);
+        out.push(plan_mmvq(&w.up_shexp, xq, up, n_embd, n_ff, n, dispatch)?);
+        let count = n_ff * n;
+        let args = vec![A::P(gate), A::P(up), A::P(gate), A::I32(count as i32)];
+        out.push(Launch::new(&SHARED, E_NATIVE_SWIGLU, [count.div_ceil(128) as u32, 1, 1], [128, 1, 1], 0, args)?);
+        out.push(plan_quantize_q8_1(gate, xq, n_ff, n)?);
+        out.push(plan_mmvq(&w.down_shexp, xq, shared, n_ff, n_embd, n, dispatch)?);
+        Ok((gscalar, shared))
     }
-    out.push(Launch::new(
-        &SHARED,
-        E_SCALE_ROWS,
-        [n_embd.div_ceil(128) as u32, n as u32, 1],
-        [128, 1, 1],
-        0,
-        vec![A::P(shared), A::P(gscalar), A::I32(n_embd as i32)],
-    )?);
-    Ok(out)
+
+    fn gate_scalar(&self, gscalar: u64, out: &mut Vec<Launch>) -> Result<()> {
+        let (n, n_embd) = (self.n, self.n_embd);
+        if self.knobs.native_bf16_extra && self.dec_batch && n > 1 {
+            // one GEMV for all rows (outputs identical), one sigmoid launch with thread t = token t
+            out.push(plan_bf16_gemv(self.xm, n_embd, self.w.gate_inp_shexp, gscalar, 1, n_embd, 1, n)?);
+            if !self.tiny {
+                out.push(Launch::new(&SHARED, E_SIGMOID_MULTI, [1, 1, 1], [n as u32, 1, 1], 0, vec![A::P(gscalar)])?);
+            }
+            return Ok(());
+        }
+        for t in 0..n {
+            self.gate_scalar_row(self.tb + t, out)?;
+        }
+        Ok(())
+    }
+
+    fn gate_scalar_row(&self, row: usize, out: &mut Vec<Launch>) -> Result<()> {
+        let n_embd = self.n_embd;
+        let g_t = f32s(self.arena, "sh_g", row, 1)?;
+        if self.knobs.native_bf16_extra {
+            let x_t = f32s(self.arena, "mixed", row * n_embd, n_embd)?;
+            out.push(plan_bf16_gemv(x_t, n_embd, self.w.gate_inp_shexp, g_t, 1, n_embd, 1, 1)?);
+            if !self.tiny {
+                out.push(Launch::new(&SHARED, E_SIGMOID, [1, 1, 1], [1, 1, 1], 0, vec![A::P(g_t)])?);
+            }
+        } else {
+            let args = vec![A::P(self.bf16(row, 1)?), A::P(self.w.gate_inp_shexp), A::P(g_t), A::I32(n_embd as i32)];
+            out.push(Launch::new(&SHARED, E_SCALAR_GATE, [1, 1, 1], [256, 1, 1], 0, args)?);
+        }
+        Ok(())
+    }
+
+    /// Scales the shared output rows by the gate scalar; `tiny` folds the sigmoid into the row scale (the gate buffer
+    /// is left raw).
+    fn scale_rows(&self, shared: u64, gscalar: u64, out: &mut Vec<Launch>) -> Result<()> {
+        let grid = [self.n_embd.div_ceil(128) as u32, self.n as u32, 1];
+        let args = vec![A::P(shared), A::P(gscalar), A::I32(self.n_embd as i32)];
+        if self.tiny && self.knobs.native_bf16_extra {
+            let (chain, entry) = (&super::super::chain::CHAIN, super::super::chain::E_SCALE_SIGMOID);
+            out.push(Launch::new(chain, entry, grid, [128, 1, 1], 0, args)?);
+        } else {
+            out.push(Launch::new(&SHARED, E_SCALE_ROWS, grid, [128, 1, 1], 0, args)?);
+        }
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

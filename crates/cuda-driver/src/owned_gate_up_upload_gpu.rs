@@ -93,126 +93,142 @@ fn copy_bytes(context: &Context<'_>, report: &mut Report) -> Result<()> {
     })();
     combine(operation, combine(original.release(), candidate.release()))
 }
+/// What one `products` run allocated, released by the caller whatever the operation returned.
+#[derive(Default)]
+struct Owners<'c, 'f> {
+    candidate: Option<MmqWeights<'c>>,
+    other_original: Option<MmqWeights<'f>>,
+    other: Option<MmqWeights<'f>>,
+    activation: Option<DeviceBuffer<'c>>,
+    expected: Option<DeviceBuffer<'c>>,
+    actual: Option<DeviceBuffer<'c>>,
+}
+impl<'c> Owners<'c, '_> {
+    /// The activation row (2560 F32), the old projection's output and the owned projection's output.
+    fn allocate_work(&mut self, context: &'c Context<'_>) -> Result<()> {
+        self.activation = Some(context.allocate(10240)?);
+        self.expected = Some(context.allocate(2560)?);
+        self.actual = Some(context.allocate(2560)?);
+        Ok(())
+    }
+}
 fn products(context: &Context<'_>, foreign: &Context<'_>, kind: MmqFormat, report: &mut Report) -> Result<()> {
     let bytes = raw(kind);
     // The unchanged old borrowed constructor and whole readback complete FIRST.
     let original = context.mmq_weights(kind, &bytes)?;
-    let mut candidate = None;
-    let mut other_original = None;
-    let mut other = None;
-    let mut activation = None;
-    let mut expected = None;
-    let mut actual = None;
-    let operation = (|| {
-        let original_bytes = read(original.native_buffer()?)?;
-        candidate = Some(context.mmq_weights_owned_gate_up(shape(kind), kind, consumed(&bytes, report))?);
-        let candidate = candidate.as_ref().ok_or(Error::ContextPoisoned)?;
-        compare_bytes(&original_bytes, &read(candidate.native_buffer()?)?, report);
-        let layout = kind.layout(1)?;
-        report.witness_errors += usize::from(layout.raw_weight != layout.weight || original_bytes != bytes);
-        activation = Some(context.allocate(10240)?);
-        expected = Some(context.allocate(2560)?);
-        actual = Some(context.allocate(2560)?);
-        let activation = activation.as_mut().ok_or(Error::ContextPoisoned)?;
-        let expected = expected.as_mut().ok_or(Error::ContextPoisoned)?;
-        let actual = actual.as_mut().ok_or(Error::ContextPoisoned)?;
-        for pattern in [0usize, 1, 2] {
-            let input: Vec<_> = (0usize..2560)
-                .flat_map(|index| {
-                    let value = if pattern == 2 {
-                        f32::from_bits(if index.is_multiple_of(2) { 0x8000_0000 } else { 0 })
-                    } else {
-                        ((index * 13 + pattern * 19) % 43) as f32 / 16.0 - 1.25
-                    };
-                    value.to_le_bytes()
-                })
-                .collect();
-            activation.copy_from(&input)?;
-            let prepared = context.prepare_routed_gate_up_q8(activation)?;
-            let projected = (|| {
-                original.native_gate_up_prepared(&prepared, expected)?;
-                let reference = read(expected)?;
-                candidate.native_gate_up_prepared(&prepared, actual)?;
-                let observed = read(actual)?;
-                compare_bytes(&reference, &observed, report);
-                for word in reference.as_chunks::<4>().0 {
-                    report.words += 1;
-                    report.witness_errors += usize::from(!f32::from_le_bytes(*word).is_finite());
-                }
-                if pattern == 0 {
-                    other_original = Some(foreign.mmq_weights(kind, &bytes)?);
-                    refused(
-                        other_original
-                            .as_ref()
-                            .ok_or(Error::ContextPoisoned)?
-                            .native_gate_up_prepared(&prepared, actual),
-                        Error::ContextMismatch,
-                        report,
-                    )?;
-                    other = Some(foreign.mmq_weights_owned_gate_up(shape(kind), kind, consumed(&bytes, report))?);
-                    refused(
-                        other.as_ref().ok_or(Error::ContextPoisoned)?.native_gate_up_prepared(&prepared, actual),
-                        Error::ContextMismatch,
-                        report,
-                    )?;
-                    compare_bytes(&reference, &read(actual)?, report);
-                }
-                Ok(())
-            })();
-            combine(projected, prepared.close())?;
-        }
-        Ok(())
-    })();
+    let mut owners = Owners::default();
+    let operation = compare_products(context, foreign, (kind, &bytes), (&original, &mut owners), report);
     let mut cleanup = original.close();
-    if let Some(owner) = candidate {
+    if let Some(owner) = owners.candidate {
         cleanup = combine(cleanup, owner.close());
     }
-    if let Some(owner) = other_original {
+    if let Some(owner) = owners.other_original {
         cleanup = combine(cleanup, owner.close());
     }
-    if let Some(owner) = other {
+    if let Some(owner) = owners.other {
         cleanup = combine(cleanup, owner.close());
     }
-    for buffer in expected.into_iter().chain(actual).chain(activation) {
+    for buffer in owners.expected.into_iter().chain(owners.actual).chain(owners.activation) {
         cleanup = combine(cleanup, buffer.release());
     }
     combine(operation, cleanup)
 }
+fn compare_products<'c, 'f>(
+    context: &'c Context<'_>,
+    foreign: &'f Context<'_>,
+    (kind, bytes): (MmqFormat, &[u8]),
+    (original, owners): (&MmqWeights<'_>, &mut Owners<'c, 'f>),
+    report: &mut Report,
+) -> Result<()> {
+    compare_candidate(context, (kind, bytes), (original, owners), report)?;
+    owners.allocate_work(context)?;
+    let candidate = owners.candidate.as_ref().ok_or(Error::ContextPoisoned)?;
+    let activation = owners.activation.as_mut().ok_or(Error::ContextPoisoned)?;
+    let expected = owners.expected.as_mut().ok_or(Error::ContextPoisoned)?;
+    let actual = owners.actual.as_mut().ok_or(Error::ContextPoisoned)?;
+    for pattern in [0usize, 1, 2] {
+        activation.copy_from(&pattern_input(pattern))?;
+        let prepared = context.prepare_routed_gate_up_q8(activation)?;
+        let projected = (|| {
+            let reference = compare_native(original, candidate, &prepared, (expected, actual), report)?;
+            if pattern == 0 {
+                let others = (&mut owners.other_original, &mut owners.other);
+                foreign_refusals(foreign, (kind, bytes), (&prepared, actual), others, report)?;
+                compare_bytes(&reference, &read(actual)?, report);
+            }
+            Ok(())
+        })();
+        combine(projected, prepared.close())?;
+    }
+    Ok(())
+}
+/// The owned constructor over the same bytes: whole readback equal to the old one, layout witness.
+fn compare_candidate<'c, 'f>(
+    context: &'c Context<'_>,
+    (kind, bytes): (MmqFormat, &[u8]),
+    (original, owners): (&MmqWeights<'_>, &mut Owners<'c, 'f>),
+    report: &mut Report,
+) -> Result<()> {
+    let original_bytes = read(original.native_buffer()?)?;
+    owners.candidate = Some(context.mmq_weights_owned_gate_up(shape(kind), kind, consumed(bytes, report))?);
+    let candidate = owners.candidate.as_ref().ok_or(Error::ContextPoisoned)?;
+    compare_bytes(&original_bytes, &read(candidate.native_buffer()?)?, report);
+    let layout = kind.layout(1)?;
+    report.witness_errors += usize::from(layout.raw_weight != layout.weight || original_bytes != bytes);
+    Ok(())
+}
+/// One F32 activation row (2560 values) of the test pattern: two arithmetic patterns and the +-0 one.
+fn pattern_input(pattern: usize) -> Vec<u8> {
+    (0usize..2560)
+        .flat_map(|index| {
+            let value = if pattern == 2 {
+                f32::from_bits(if index.is_multiple_of(2) { 0x8000_0000 } else { 0 })
+            } else {
+                ((index * 13 + pattern * 19) % 43) as f32 / 16.0 - 1.25
+            };
+            value.to_le_bytes()
+        })
+        .collect()
+}
+/// The old and the owned projection over the same prepared activation; returns the old (reference) bytes.
+fn compare_native(
+    original: &MmqWeights<'_>,
+    candidate: &MmqWeights<'_>,
+    prepared: &RoutedGateUpQ8<'_>,
+    (expected, actual): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+    report: &mut Report,
+) -> Result<Vec<u8>> {
+    original.native_gate_up_prepared(prepared, expected)?;
+    let reference = read(expected)?;
+    candidate.native_gate_up_prepared(prepared, actual)?;
+    let observed = read(actual)?;
+    compare_bytes(&reference, &observed, report);
+    for word in reference.as_chunks::<4>().0 {
+        report.words += 1;
+        report.witness_errors += usize::from(!f32::from_le_bytes(*word).is_finite());
+    }
+    Ok(reference)
+}
+/// Owners of another Context must refuse the prepared activation of this one (both constructors).
+fn foreign_refusals<'f>(
+    foreign: &'f Context<'_>,
+    (kind, bytes): (MmqFormat, &[u8]),
+    (prepared, actual): (&RoutedGateUpQ8<'_>, &mut DeviceBuffer<'_>),
+    (other_original, other): (&mut Option<MmqWeights<'f>>, &mut Option<MmqWeights<'f>>),
+    report: &mut Report,
+) -> Result<()> {
+    *other_original = Some(foreign.mmq_weights(kind, bytes)?);
+    let first = other_original.as_ref().ok_or(Error::ContextPoisoned)?;
+    refused(first.native_gate_up_prepared(prepared, actual), Error::ContextMismatch, report)?;
+    *other = Some(foreign.mmq_weights_owned_gate_up(shape(kind), kind, consumed(bytes, report))?);
+    let second = other.as_ref().ok_or(Error::ContextPoisoned)?;
+    refused(second.native_gate_up_prepared(prepared, actual), Error::ContextMismatch, report)
+}
 fn admission(context: &Context<'_>, kind: MmqFormat, report: &mut Report) -> Result<()> {
     let bytes = raw(kind);
     let allocated = context.allocated_bytes();
-    for actual in [bytes.len() - 1, bytes.len() + 1] {
-        refused(context.mmq_weights(kind, &vec![0; actual]), Error::InvalidProjectionShape, report)?;
-        refused(
-            context.mmq_weights_owned_gate_up(shape(kind), kind, vec![0; actual]),
-            Error::InvalidProjectionShape,
-            report,
-        )?;
-    }
-    for bad in [
-        ProjectionSpec { rows: 639, ..shape(kind) },
-        ProjectionSpec { columns: 2559, ..shape(kind) },
-        ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q4_K), ..shape(kind) },
-        shape(if kind == MmqFormat::Iq3XxsGateUp { MmqFormat::Iq2SGateUp } else { MmqFormat::Iq3XxsGateUp }),
-    ] {
-        refused(context.mmq_weights_owned_gate_up(bad, kind, bytes.clone()), Error::InvalidProjectionShape, report)?;
-    }
-    for down in [MmqFormat::Iq4NlDown, MmqFormat::Q2Down] {
-        refused(
-            context.mmq_weights_owned_gate_up(shape(kind), down, bytes.clone()),
-            Error::UnsupportedProjection,
-            report,
-        )?;
-    }
-    let width = kind.layout(1)?.block_bytes;
-    for index in [0, bytes.len() - width] {
-        for bits in [0x7e01u16, 0x7c00, 0xfc00] {
-            let mut invalid = bytes.clone();
-            invalid[index..index + 2].copy_from_slice(&bits.to_le_bytes());
-            refused(context.mmq_weights(kind, &invalid), Error::InvalidQ8Activation, report)?;
-            refused(context.mmq_weights_owned_gate_up(shape(kind), kind, invalid), Error::InvalidQ8Activation, report)?;
-        }
-    }
+    refuse_lengths_shapes_and_formats(context, kind, &bytes, report)?;
+    refuse_invalid_halves(context, kind, &bytes, report)?;
     report.witness_errors += usize::from(context.allocated_bytes() != allocated || context.is_poisoned());
     // Completed prewrite refusals cannot poison a later genuine valid upload.
     let owner = context.mmq_weights_owned_gate_up(shape(kind), kind, consumed(&bytes, report))?;
@@ -222,6 +238,60 @@ fn admission(context: &Context<'_>, kind: MmqFormat, report: &mut Report) -> Res
     })();
     combine(verified, owner.close())
 }
+/// A byte count one off, a wrong shape and a down format are refused.
+fn refuse_lengths_shapes_and_formats(
+    context: &Context<'_>,
+    kind: MmqFormat,
+    bytes: &[u8],
+    report: &mut Report,
+) -> Result<()> {
+    for actual in [bytes.len() - 1, bytes.len() + 1] {
+        refused(context.mmq_weights(kind, &vec![0; actual]), Error::InvalidProjectionShape, report)?;
+        refused(
+            context.mmq_weights_owned_gate_up(shape(kind), kind, vec![0; actual]),
+            Error::InvalidProjectionShape,
+            report,
+        )?;
+    }
+    refuse_shapes_and_down_formats(context, kind, bytes, report)
+}
+/// A wrong shape and a down format are refused by the owned constructor.
+fn refuse_shapes_and_down_formats(
+    context: &Context<'_>,
+    kind: MmqFormat,
+    bytes: &[u8],
+    report: &mut Report,
+) -> Result<()> {
+    for bad in [
+        ProjectionSpec { rows: 639, ..shape(kind) },
+        ProjectionSpec { columns: 2559, ..shape(kind) },
+        ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q4_K), ..shape(kind) },
+        shape(if kind == MmqFormat::Iq3XxsGateUp { MmqFormat::Iq2SGateUp } else { MmqFormat::Iq3XxsGateUp }),
+    ] {
+        refused(context.mmq_weights_owned_gate_up(bad, kind, bytes.to_vec()), Error::InvalidProjectionShape, report)?;
+    }
+    for down in [MmqFormat::Iq4NlDown, MmqFormat::Q2Down] {
+        refused(
+            context.mmq_weights_owned_gate_up(shape(kind), down, bytes.to_vec()),
+            Error::UnsupportedProjection,
+            report,
+        )?;
+    }
+    Ok(())
+}
+/// A NaN or infinite f16 scale in the first or last block is refused by both constructors.
+fn refuse_invalid_halves(context: &Context<'_>, kind: MmqFormat, bytes: &[u8], report: &mut Report) -> Result<()> {
+    let width = kind.layout(1)?.block_bytes;
+    for index in [0, bytes.len() - width] {
+        for bits in [0x7e01u16, 0x7c00, 0xfc00] {
+            let mut invalid = bytes.to_vec();
+            invalid[index..index + 2].copy_from_slice(&bits.to_le_bytes());
+            refused(context.mmq_weights(kind, &invalid), Error::InvalidQ8Activation, report)?;
+            refused(context.mmq_weights_owned_gate_up(shape(kind), kind, invalid), Error::InvalidQ8Activation, report)?;
+        }
+    }
+    Ok(())
+}
 fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report> {
     let mut report = Report::default();
     copy_bytes(context, &mut report)?;
@@ -230,6 +300,20 @@ fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report> {
         admission(context, kind, &mut report)?;
     }
     Ok(report)
+}
+/// A Context one byte short of the upload refuses both constructors with the budget error and keeps nothing.
+fn tiny_budget_refusal(device: &Device<'_>, kind: MmqFormat, report: &mut Report) -> Result<()> {
+    let bytes = raw(kind);
+    let tiny = device.create_context(bytes.len() - 1)?;
+    let old = tiny.mmq_weights(kind, &bytes);
+    let new = tiny.mmq_weights_owned_gate_up(shape(kind), kind, consumed(&bytes, report));
+    report.guards += 1;
+    report.refusals +=
+        usize::from(matches!(&old, Err(Error::BudgetExceeded)) && matches!(&new, Err(Error::BudgetExceeded)));
+    drop(old);
+    drop(new);
+    report.witness_errors += usize::from(tiny.allocated_bytes() != 0 || tiny.is_poisoned());
+    tiny.close()
 }
 #[test]
 #[ignore = "Root schedules one changed owned staging comparison"]
@@ -248,17 +332,7 @@ fn original_first_owned_gate_up_bytes_products_refusals_and_cleanup() {
     let operation = (|| {
         let mut report = run(&context, &foreign)?;
         for kind in [MmqFormat::Iq3XxsGateUp, MmqFormat::Iq2SGateUp] {
-            let bytes = raw(kind);
-            let tiny = device.create_context(bytes.len() - 1)?;
-            let old = tiny.mmq_weights(kind, &bytes);
-            let new = tiny.mmq_weights_owned_gate_up(shape(kind), kind, consumed(&bytes, &mut report));
-            report.guards += 1;
-            report.refusals +=
-                usize::from(matches!(&old, Err(Error::BudgetExceeded)) && matches!(&new, Err(Error::BudgetExceeded)));
-            drop(old);
-            drop(new);
-            report.witness_errors += usize::from(tiny.allocated_bytes() != 0 || tiny.is_poisoned());
-            tiny.close()?;
+            tiny_budget_refusal(&device, kind, &mut report)?;
         }
         Ok(report)
     })();
@@ -267,6 +341,10 @@ fn original_first_owned_gate_up_bytes_products_refusals_and_cleanup() {
     let poisoned = context.is_poisoned() || foreign.is_poisoned();
     let cleanup = combine(context.close(), foreign.close());
     let report = combine(operation, cleanup).expect("fixture with all owners/Context cleanup");
+    assert_clean_report(&report, [allocated, other_allocated], poisoned);
+}
+/// Both Contexts released everything, none is poisoned, and the comparison saw every word identical.
+fn assert_clean_report(report: &Report, [allocated, other_allocated]: [usize; 2], poisoned: bool) {
     assert_eq!(allocated, 0);
     assert_eq!(other_allocated, 0);
     assert!(!poisoned);

@@ -11,23 +11,9 @@ impl Drop for QsaPromptKv<'_> {
 impl<'ctx> QsaPromptStage<'ctx> {
     pub(super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
         admit(c, geometry().stage_bytes().map_err(|_| Error::BudgetExceeded)?)?;
-        let g = c.enter()?;
-        let load = Module::load(
-            include_bytes!("../qsa_prompt_kv.ptx"),
-            &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"],
-        );
-        let pop = g.finish();
-        let module = match load {
-            Ok(m) => {
-                if let Err(e) = pop {
-                    c.poisoned.set(true);
-                    std::mem::forget(m);
-                    return Err(e);
-                }
-                m
-            }
-            Err(e) => return combine(Err(e), pop),
-        };
+        let ptx = include_bytes!("../qsa_prompt_kv.ptx");
+        let entries = &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"];
+        let module = crate::qsa_prompt_attention_ffi::load_in_context(c, ptx, entries)?;
         let mut s = Self {
             context: c,
             pools: Pools::empty(),
@@ -36,23 +22,25 @@ impl<'ctx> QsaPromptStage<'ctx> {
             current: None,
             failed: false,
         };
-        let r = (|| {
-            s.pools.allocate(c, stage_runs()?)?;
-            s.status = Some(c.allocate(4)?);
-            s.pools
-                .table
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .copy_from(&bytes_i32((0..geometry().pages()).map(|x| x as i32))?)?;
-            if c.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = r {
+        if let Err(e) = s.allocate_all() {
             return combine(Err(e), s.close());
         }
         Ok(s)
+    }
+    /// The pools, the status word and the identity page table; the reserve of device memory must stay free.
+    fn allocate_all(&mut self) -> Result<()> {
+        let c = self.context;
+        self.pools.allocate(c, stage_runs()?)?;
+        self.status = Some(c.allocate(4)?);
+        self.pools
+            .table
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .copy_from(&bytes_i32((0..geometry().pages()).map(|x| x as i32))?)?;
+        if c.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
     }
     pub fn allocated_bytes(&self) -> usize {
         self.pools.bytes() + self.status.as_ref().map_or(0, DeviceBuffer::len)
@@ -105,6 +93,14 @@ impl<'ctx> QsaPromptStage<'ctx> {
         let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(4)?;
         Ok(u32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?))
     }
+    fn launch_pass(
+        &self,
+        w: &NativeBatchWorkspace<'ctx>,
+        (index, grid, block): (usize, [u32; 3], u32),
+        a: &mut Arguments,
+    ) -> Result<()> {
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, grid, block, 0, w.blas()?.stream(), a)
+    }
     pub(super) fn run(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
@@ -117,16 +113,7 @@ impl<'ctx> QsaPromptStage<'ctx> {
         w.validate_context(self.context)?;
         let g = self.context.enter()?;
         let dependency = self.context.driver.api.synchronize();
-        let op = dependency.and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                index,
-                grid,
-                block,
-                0,
-                w.blas()?.stream(),
-                &mut a,
-            )
-        });
+        let op = dependency.and_then(|()| self.launch_pass(w, (index, grid, block), &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if sync.is_err() || pop.is_err() {

@@ -12,7 +12,34 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         inputs: &crate::qsa_prompt_index::OriginalQsaResidentScalarSelection<'_, '_, '_, 'ctx>,
     ) -> Result<OriginalQsaMappedAppend> {
         let t = 1;
-        if inputs.first_position() != prior.next_position() {
+        let end = self.admit_append(workspace, stage, prior, (inputs.first_position(), t))?;
+        let (kh, vh) = inputs.with_completed_kv(|k, v| {
+            checked(self.owner.context, k, 2048)?;
+            checked(self.owner.context, v, 2048)?;
+            Ok((k.handle.ok_or(Error::ContextPoisoned)?, v.handle.ok_or(Error::ContextPoisoned)?))
+        })?;
+        self.reject_kv_spans(workspace, stage, (kh, vh), t)?;
+        let table = self.check_prior_and_table(stage, prior)?;
+        // Whole original mapped storage/staging has fixed addresses. Only new
+        // cells are written; preceding prefix bytes remain actual owners.
+        let sa = Self::zero_stage_status(stage, self.owner.context)?;
+        let rp = self.owner.pools.addresses()?;
+        self.reset_resolver_once(workspace)?;
+        let hp = self.owner.host_addresses()?;
+        let kv = [kh.qwen_address(), vh.qwen_address()];
+        let plan = AppendPlan { kv, sa, rp, sp: [0, 0, hp[2], hp[3]], hp, prior_end: prior.end, end, t };
+        self.run_append(workspace, stage, &plan)?;
+        Ok(self.finish_append(&plan, table, None))
+    }
+    /// The prior prefix is the one the new cells extend, and `t` more cells fit the serving context. Returns the new end.
+    pub(super) fn admit_append(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        prior: &OriginalQsaMappedPrefix,
+        (first_position, t): (usize, usize),
+    ) -> Result<usize> {
+        if first_position != prior.next_position() {
             return Err(Error::InvalidQwenShape);
         }
         self.validate_prefix(prior)?;
@@ -23,19 +50,29 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
-        let end = prior.end + t;
-        let (kh, vh) = inputs.with_completed_kv(|k, v| {
-            checked(self.owner.context, k, 2048)?;
-            checked(self.owner.context, v, 2048)?;
-            Ok((k.handle.ok_or(Error::ContextPoisoned)?, v.handle.ok_or(Error::ContextPoisoned)?))
-        })?;
-        let (k, v) = (kh.qwen_address(), vh.qwen_address());
+        Ok(prior.end + t)
+    }
+    /// The new K and V cells overlap neither the journal, the stage nor the workspace.
+    pub(super) fn reject_kv_spans(
+        &self,
+        workspace: &NativeBatchWorkspace<'ctx>,
+        stage: &OriginalQsaResidentTransport<'ctx>,
+        (kh, vh): (crate::ffi::BufferHandle, crate::ffi::BufferHandle),
+        t: usize,
+    ) -> Result<()> {
         self.owner.reject_original_span(kh, t * 512 * 4)?;
         self.owner.reject_original_span(vh, t * 512 * 4)?;
         stage.reject_span(kh, t * 512 * 4)?;
         stage.reject_span(vh, t * 512 * 4)?;
         workspace.reject_alias(kh, t * 512 * 4)?;
-        workspace.reject_alias(vh, t * 512 * 4)?;
+        workspace.reject_alias(vh, t * 512 * 4)
+    }
+    /// The prior prefix ends where the journal does, and the stage table is the one the journal already used.
+    pub(super) fn check_prior_and_table(
+        &self,
+        stage: &OriginalQsaResidentTransport<'ctx>,
+        prior: &OriginalQsaMappedPrefix,
+    ) -> Result<u64> {
         if prior.end != self.end {
             return Err(Error::InvalidQwenShape);
         }
@@ -43,64 +80,94 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         if self.stage_table.is_some_and(|old| old != table) {
             return Err(Error::InvalidQwenShape);
         }
-        // Whole original mapped storage/staging has fixed addresses. Only new
-        // cells are written; preceding prefix bytes remain actual owners.
+        Ok(table)
+    }
+    /// Zeroes the stage's status word and returns its address.
+    pub(super) fn zero_stage_status(
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        context: &Context<'_>,
+    ) -> Result<u64> {
         let status = stage.status()?;
         status.copy_from(&[0; 4])?;
-        let sa = checked(self.owner.context, status, 4)?;
-        let rp = self.owner.pools.addresses()?;
-        let sp = [0u64; 4];
+        checked(context, status, 4)
+    }
+    /// Resets the streamed-KV resolver the first time only.
+    pub(super) fn reset_resolver_once(&mut self, workspace: &mut NativeBatchWorkspace<'ctx>) -> Result<()> {
         if !self.resolver_ready {
             self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(workspace, self.owner.pools.table()?)?;
             self.resolver_ready = true;
         }
-        let hp = self.owner.host_addresses()?;
-
-        let guard = Arguments::new(vec![Arg::U64(k), Arg::U64(v), Arg::I32((t * 512) as i32), Arg::U64(sa)])?;
-        stage.run(workspace, 0, [(t * 512).div_ceil(256) as u32, 1, 1], 256, guard)?;
+        Ok(())
+    }
+    /// The guard scan and fence: the new K and V cells must be finite and in range before they are written.
+    fn guard_append(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        p: &AppendPlan,
+    ) -> Result<()> {
+        let [k, v] = p.kv;
+        let guard = Arguments::new(vec![Arg::U64(k), Arg::U64(v), Arg::I32((p.t * 512) as i32), Arg::U64(p.sa)])?;
+        stage.run(workspace, 0, [(p.t * 512).div_ceil(256) as u32, 1, 1], 256, guard)?;
         if stage.flags()? != 0 {
             return Err(Error::InvalidQ8Activation);
         }
-        let args = Arguments::new(vec![
-            Arg::U64(k),
-            Arg::U64(v),
-            Arg::I64(prior.end as i64),
-            Arg::U64(self.owner.pools.table()?),
-            Arg::I64(4),
-            Arg::U64(rp[0]),
-            Arg::U64(rp[1]),
-            Arg::U64(rp[2]),
-            Arg::U64(rp[3]),
-            Arg::U64(sp[0]),
-            Arg::U64(sp[1]),
-            Arg::U64(hp[2]),
-            Arg::U64(hp[3]),
-            Arg::U64(hp[0]),
-            Arg::U64(hp[1]),
-            Arg::U64(hp[2]),
-            Arg::U64(hp[3]),
-        ])?;
-        let scales = Arguments::new(vec![
-            Arg::U64(hp[2]),
-            Arg::U64(hp[3]),
-            Arg::I32(prior.end as i32),
-            Arg::I32(end as i32),
-            Arg::U64(sa),
-        ])?;
+        Ok(())
+    }
+    /// The guard scan, the quantize/append kernel and the scale kernel, each followed by its status check.
+    pub(super) fn run_append(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        p: &AppendPlan,
+    ) -> Result<()> {
+        self.guard_append(workspace, stage, p)?;
+        let [k, v] = p.kv;
+        let mut args = vec![Arg::U64(k), Arg::U64(v), Arg::I64(p.prior_end as i64)];
+        args.extend([Arg::U64(self.owner.pools.table()?), Arg::I64(4)]);
+        args.extend(p.rp.map(Arg::U64));
+        args.extend(p.sp.map(Arg::U64));
+        args.extend(p.hp.map(Arg::U64));
+        let args = Arguments::new(args)?;
+        let mut scales = vec![Arg::U64(p.sp[2]), Arg::U64(p.sp[3])];
+        scales.extend([Arg::I32(p.prior_end as i32), Arg::I32(p.end as i32), Arg::U64(p.sa)]);
+        let scales = Arguments::new(scales)?;
 
         self.owner.current = None;
         self.owner.mapped_current = None;
-        stage.run(workspace, 1, [t as u32, 2, 8], 64, args)?;
+        stage.run(workspace, 1, [p.t as u32, 2, 8], 64, args)?;
         stage.run(workspace, 2, [1, 1, 1], 256, scales)?;
         if stage.flags()? != 0 {
             return Err(Error::InvalidQ8Activation);
         }
-        self.end = end;
-        self.coverage.end.set(end);
-        self.stage_table = Some(table);
-        self.stage_addresses = None;
-        Ok(OriginalQsaMappedAppend { first: prior.end, rows: t, final_prefix: self.prefix() })
+        Ok(())
     }
+    /// The journal now ends at the appended cells; `stage_addresses` are the stage spans the append used, if any.
+    pub(super) fn finish_append(
+        &mut self,
+        p: &AppendPlan,
+        table: u64,
+        stage_addresses: Option<[u64; 4]>,
+    ) -> OriginalQsaMappedAppend {
+        self.end = p.end;
+        self.coverage.end.set(p.end);
+        self.stage_table = Some(table);
+        self.stage_addresses = stage_addresses;
+        OriginalQsaMappedAppend { first: p.prior_end, rows: p.t, final_prefix: self.prefix() }
+    }
+}
+
+/// What one append reads and writes: the K and V cells, the status word, the resident, stage (kernel slots 9..13) and
+/// host pool addresses, and the cell range `prior_end..end` of `t` new cells.
+pub(super) struct AppendPlan {
+    pub(super) kv: [u64; 2],
+    pub(super) sa: u64,
+    pub(super) rp: [u64; 4],
+    pub(super) sp: [u64; 4],
+    pub(super) hp: [u64; 4],
+    pub(super) prior_end: usize,
+    pub(super) end: usize,
+    pub(super) t: usize,
 }
 
 /// Prefix-cache transfer of the host K/V image (`docs/prefix-cache.md`). The host image is the authority for every
@@ -139,6 +206,44 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     /// bookkeeping). Any written cell may have a stale copy in the VRAM resident window, so the resolver is reset
     /// (as `QsaPromptKv::restore` does); with no span nothing is written and nothing is reset. The epoch does not
     /// change: prefixes minted before are fenced by the new coverage, exactly as after `rollback`.
+    /// Every span is whole pages inside the serving context and below the new end.
+    fn check_import_spans(spans: &[(usize, &[u8])], end: usize) -> Result<()> {
+        let page_limit = crate::serving_context::geometry().pages();
+        for (first, bytes) in spans {
+            if bytes.is_empty()
+                || bytes.len() % Self::HOST_PAGE_BYTES != 0
+                || first.checked_add(bytes.len() / Self::HOST_PAGE_BYTES).is_none_or(|e| e > page_limit)
+                || (first + bytes.len() / Self::HOST_PAGE_BYTES) * 4 > end.div_ceil(4) * 4
+            {
+                return Err(Error::InvalidQwenShape);
+            }
+        }
+        Ok(())
+    }
+    /// Writes the spans into the host image and resets the resolver; any failure marks the journal failed.
+    fn write_import_spans(&mut self, w: &mut NativeBatchWorkspace<'ctx>, spans: &[(usize, &[u8])]) -> Result<()> {
+        let offsets = super::super::offsets()?;
+        let m = self.owner.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
+        for (first, bytes) in spans {
+            let pages = bytes.len() / Self::HOST_PAGE_BYTES;
+            let mut at = 0;
+            for (i, &page) in super::super::PAGE.iter().enumerate() {
+                let n = pages * page;
+                m.write(offsets[i] + first * page, &bytes[at..at + n]).map_err(|e| {
+                    self.failed = true;
+                    e
+                })?;
+                at += n;
+            }
+        }
+        let table = self.owner.pools.table()?;
+        self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w, table).map_err(|e| {
+            self.failed = true;
+            e
+        })?;
+        self.resolver_ready = true;
+        Ok(())
+    }
     pub fn import_pages(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
@@ -150,42 +255,14 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         if end > crate::serving_context::geometry().cells() {
             return Err(Error::InvalidQwenShape);
         }
-        let page_limit = crate::serving_context::geometry().pages();
-        for (first, bytes) in spans {
-            if bytes.is_empty()
-                || bytes.len() % Self::HOST_PAGE_BYTES != 0
-                || first.checked_add(bytes.len() / Self::HOST_PAGE_BYTES).is_none_or(|e| e > page_limit)
-                || (first + bytes.len() / Self::HOST_PAGE_BYTES) * 4 > end.div_ceil(4) * 4
-            {
-                return Err(Error::InvalidQwenShape);
-            }
-        }
+        Self::check_import_spans(spans, end)?;
         // no CPU host write may race a stream use of the old cells
         self.owner.context.synchronize().map_err(|e| {
             self.failed = true;
             e
         })?;
         if !spans.is_empty() {
-            let offsets = super::super::offsets()?;
-            let m = self.owner.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
-            for (first, bytes) in spans {
-                let pages = bytes.len() / Self::HOST_PAGE_BYTES;
-                let mut at = 0;
-                for (i, &page) in super::super::PAGE.iter().enumerate() {
-                    let n = pages * page;
-                    m.write(offsets[i] + first * page, &bytes[at..at + n]).map_err(|e| {
-                        self.failed = true;
-                        e
-                    })?;
-                    at += n;
-                }
-            }
-            let table = self.owner.pools.table()?;
-            self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w, table).map_err(|e| {
-                self.failed = true;
-                e
-            })?;
-            self.resolver_ready = true;
+            self.write_import_spans(w, spans)?;
         }
         self.owner.current = None;
         self.owner.mapped_current = None;

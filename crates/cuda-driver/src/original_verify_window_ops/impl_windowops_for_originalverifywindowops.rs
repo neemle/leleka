@@ -146,35 +146,17 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     }
     fn wait_plan(&mut self, ring: u32, rows: Rows) -> Result<()> {
         if chain::flags().glue {
-            // wait flag A and the plan block copy in one launch (chain_window.cu)
-            let layout = self.plan();
-            let flag = self.mapped_flag(11)?;
-            let device = self.journal().address("plan", self.plan_group_offset(rows.group), layout.words * 4)?;
-            let mapped = self.journal().physical.mapped_address(
-                14,
-                rows.group * layout.mapped_stride() * 4,
-                layout.words * 4,
-            )?;
-            return self.launch(vec![Launch::new(
-                &chain::CHAIN,
-                chain::E_WAIT_COPY_I32,
-                [1, 1, 1],
-                [704, 1, 1],
-                0,
-                vec![A::P(flag), A::I32(ring as i32), A::P(device), A::P(mapped), A::I32(layout.words as i32)],
-            )?]);
+            return self.wait_plan_glue(ring, rows);
         }
         self.wait_flag(11, ring)?;
         // The pool's GPU plan, copied from mapped host memory into this group's device block.
-        let layout = self.plan();
-        let device = self.journal().address("plan", self.plan_group_offset(rows.group), layout.words * 4)?;
-        let mapped =
-            self.journal().physical.mapped_address(14, rows.group * layout.mapped_stride() * 4, layout.words * 4)?;
+        let words = self.plan().words;
+        let (device, mapped) = self.plan_copy_addresses(rows)?;
         self.submit(vec![command(
             "verify_copy_i32_from_mapped_kernel",
             [1, 1, 1],
             [128, 1, 1],
-            vec![Arg::Address(device), Arg::Address(mapped), Arg::I32(layout.words as i32)],
+            vec![Arg::Address(device), Arg::Address(mapped), Arg::I32(words as i32)],
         )?])
     }
     fn expert_groups(&mut self, layer: usize, rows: Rows, tier: ExpertTier) -> Result<()> {
@@ -199,25 +181,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         let stage = self.journal().address("staging", stage_offset, per * g.max_expert_blob)?;
         let source = self.plan_word(rows.group, layout.ptr2)?;
         let count = self.plan_word(rows.group, layout.counts + 2)?;
-        let words = |bytes: usize| A::I64((bytes / 16) as i64);
-        let (spec, entry, grid, block) = match moe::pcie_fast_kernel() {
-            Some((entry, grid, block)) => (&moe::PCIE_FAST, entry, grid, block),
-            None => (&moe::PCIE, "verify_fetch_spans_kernel", [48 * 8, 1, 1], [256, 1, 1]),
-        };
-        self.launch(vec![Launch::new(
-            spec,
-            entry,
-            grid,
-            block,
-            0,
-            vec![A::P(source), A::P(count), A::P(stage), words(gate), words(up), words(down)],
-        )?])?;
-        self.submit(vec![command(
-            "verify_rebase_ptrs_kernel",
-            [1, 1, 1],
-            [128, 1, 1],
-            vec![Arg::Address(source), Arg::Address(count), Arg::U64(stage), Arg::I64(stride as i64)],
-        )?])
+        let fetch = pcie_fetch_launch(source, count, stage, [gate, up, down])?;
+        self.launch(vec![fetch])?;
+        self.submit(vec![pcie_rebase_command(source, count, stage, stride)?])
     }
     fn wait_cpu(&mut self, ring: u32) -> Result<()> {
         self.wait_flag(10, ring)
@@ -230,40 +196,17 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         let parts = self.journal().address("parts", first, bytes)?;
         let mapped = self.journal().physical.mapped_address(13, first, bytes)?;
         if only_cpu_hits && chain::flags().glue {
-            let layout = self.plan();
-            let hit_rows = self.plan_word(rows.group, layout.dst)?;
-            let count = self.plan_word(rows.group, layout.counts + 1)?;
-            return self.launch(vec![Launch::new(
-                &chain::CHAIN,
-                chain::E_COPY_ROWS,
-                [(n * g.k) as u32, 1, 1],
-                [128, 1, 1],
-                0,
-                vec![A::P(parts), A::P(mapped), A::I64((g.n / 4) as i64), A::P(hit_rows), A::P(count)],
-            )?]);
+            return self.copy_hit_rows_glue(rows, parts, mapped);
         }
         let command = if only_cpu_hits {
-            let layout = self.plan();
-            command(
-                "verify_copy_rows_from_mapped_kernel",
-                [(n * g.k) as u32, 1, 1],
-                [128, 1, 1],
-                vec![
-                    Arg::Address(parts),
-                    Arg::Address(mapped),
-                    Arg::I64((g.n / 4) as i64),
-                    Arg::Address(self.plan_word(rows.group, layout.dst)?),
-                    Arg::Address(self.plan_word(rows.group, layout.counts + 1)?),
-                ],
-            )?
+            self.copy_hit_rows_command(rows, parts, mapped)?
         } else {
             let n4 = bytes / 16;
-            command(
-                "verify_copy_from_mapped_kernel",
+            let (grid, args) = (
                 [n4.div_ceil(256).min(64) as u32, 1, 1],
-                [256, 1, 1],
                 vec![Arg::Address(parts), Arg::Address(mapped), Arg::I64(n4 as i64)],
-            )?
+            );
+            command("verify_copy_from_mapped_kernel", grid, [256, 1, 1], args)?
         };
         self.submit(vec![command])
     }
@@ -283,4 +226,76 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.head_mix(mixed, rows))?;
         self.resources.base.head.capture_head_greedy(self.capture)
     }
+}
+
+impl OriginalVerifyWindowOps<'_, '_, '_, '_> {
+    /// Device block and mapped source of this group's GPU plan words.
+    fn plan_copy_addresses(&self, rows: Rows) -> Result<(u64, u64)> {
+        let layout = self.plan();
+        let device = self.journal().address("plan", self.plan_group_offset(rows.group), layout.words * 4)?;
+        let mapped =
+            self.journal().physical.mapped_address(14, rows.group * layout.mapped_stride() * 4, layout.words * 4)?;
+        Ok((device, mapped))
+    }
+
+    /// Wait flag A and the plan block copy in one launch (chain_window.cu).
+    fn wait_plan_glue(&mut self, ring: u32, rows: Rows) -> Result<()> {
+        let words = self.plan().words;
+        let flag = self.mapped_flag(11)?;
+        let (device, mapped) = self.plan_copy_addresses(rows)?;
+        let args = vec![A::P(flag), A::I32(ring as i32), A::P(device), A::P(mapped), A::I32(words as i32)];
+        self.launch(vec![Launch::new(&chain::CHAIN, chain::E_WAIT_COPY_I32, [1, 1, 1], [704, 1, 1], 0, args)?])
+    }
+
+    /// The CPU-hit rows copied back with the plan's hit list, in the chain glue launch.
+    fn copy_hit_rows_glue(&mut self, rows: Rows, parts: u64, mapped: u64) -> Result<()> {
+        let g = self.geometry();
+        let layout = self.plan();
+        let hit_rows = self.plan_word(rows.group, layout.dst)?;
+        let count = self.plan_word(rows.group, layout.counts + 1)?;
+        let args = vec![A::P(parts), A::P(mapped), A::I64((g.n / 4) as i64), A::P(hit_rows), A::P(count)];
+        let grid = [(rows.len() * g.k) as u32, 1, 1];
+        self.launch(vec![Launch::new(&chain::CHAIN, chain::E_COPY_ROWS, grid, [128, 1, 1], 0, args)?])
+    }
+
+    /// The CPU-hit rows copied back with the plan's hit list, as a plain kernel command.
+    fn copy_hit_rows_command(&self, rows: Rows, parts: u64, mapped: u64) -> Result<Command> {
+        let g = self.geometry();
+        let layout = self.plan();
+        command(
+            "verify_copy_rows_from_mapped_kernel",
+            [(rows.len() * g.k) as u32, 1, 1],
+            [128, 1, 1],
+            vec![
+                Arg::Address(parts),
+                Arg::Address(mapped),
+                Arg::I64((g.n / 4) as i64),
+                Arg::Address(self.plan_word(rows.group, layout.dst)?),
+                Arg::Address(self.plan_word(rows.group, layout.counts + 1)?),
+            ],
+        )
+    }
+}
+
+/// verify.cpp `fetch_blobs`: the span copy filling staging slot q with gate|up|down (the fast kernel when sealed).
+fn pcie_fetch_launch(source: u64, count: u64, stage: u64, [gate, up, down]: [usize; 3]) -> Result<Launch> {
+    let words = |bytes: usize| A::I64((bytes / 16) as i64);
+    let (spec, entry, grid, block) = match moe::pcie_fast_kernel() {
+        Some((entry, grid, block)) => (&moe::PCIE_FAST, entry, grid, block),
+        None => (&moe::PCIE, "verify_fetch_spans_kernel", [48 * 8, 1, 1], [256, 1, 1]),
+    };
+    Launch::new(
+        spec,
+        entry,
+        grid,
+        block,
+        0,
+        vec![A::P(source), A::P(count), A::P(stage), words(gate), words(up), words(down)],
+    )
+}
+
+/// verify.cpp `rebase_ptrs`: `ptr2[q]` pointed at staging slot q.
+fn pcie_rebase_command(source: u64, count: u64, stage: u64, stride: usize) -> Result<Command> {
+    let args = vec![Arg::Address(source), Arg::Address(count), Arg::U64(stage), Arg::I64(stride as i64)];
+    command("verify_rebase_ptrs_kernel", [1, 1, 1], [128, 1, 1], args)
 }

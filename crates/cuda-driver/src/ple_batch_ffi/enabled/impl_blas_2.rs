@@ -48,27 +48,34 @@ impl KernelModule {
             functions: Vec::new(),
         };
         owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
-        let result = (|| {
-            let mut m = std::ptr::null_mut(); // SAFETY: actual immutable pinned NUL PTX.
-            check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
-            if m.is_null() {
-                return Err(Error::InvalidDriverValue("cuModuleLoadData"));
-            }
-            owner.module = Some(m as usize);
-            for entry in entries {
-                let mut f = std::ptr::null_mut(); // SAFETY: real module, static declared symbol.
-                check("cuModuleGetFunction", unsafe { function(&mut f, m, entry.as_ptr()) })?;
-                if f.is_null() {
-                    return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
-                }
-                owner.functions.push(f as usize);
-            }
-            Ok(())
-        })();
+        let result = owner.init_functions(ptx, entries, (load, function));
         if let Err(e) = result {
             return combine(Err(e), owner.close());
         }
         Ok(owner)
+    }
+    /// Loads the module image and resolves every entry; the module and functions stay recorded for `close`.
+    fn init_functions(
+        &mut self,
+        ptx: &'static [u8],
+        entries: &'static [&'static CStr],
+        (load, function): (ModuleLoad, ModuleFunction),
+    ) -> Result<()> {
+        let mut m = std::ptr::null_mut(); // SAFETY: actual immutable pinned NUL PTX.
+        check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
+        if m.is_null() {
+            return Err(Error::InvalidDriverValue("cuModuleLoadData"));
+        }
+        self.module = Some(m as usize);
+        for entry in entries {
+            let mut f = std::ptr::null_mut(); // SAFETY: real module, static declared symbol.
+            check("cuModuleGetFunction", unsafe { function(&mut f, m, entry.as_ptr()) })?;
+            if f.is_null() {
+                return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
+            }
+            self.functions.push(f as usize);
+        }
+        Ok(())
     }
     pub(crate) fn launch(
         &self,
@@ -82,43 +89,13 @@ impl KernelModule {
             return Err(Error::InvalidQwenShape);
         }
         let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
-        args.pointers.clear();
-        args.pointers.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
-        args.addresses.clear();
-        args.addresses.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
-        args.addresses.resize(args.values.len(), 0);
-        for (index, arg) in args.values.iter_mut().enumerate() {
-            args.pointers.push(match arg {
-                BatchArg::Address(x) => {
-                    // CUDA consumes an actual uint64_t parameter, never
-                    // the unspecified Rust representation of BufferHandle.
-                    args.addresses[index] = x.qwen_address();
-                    (&mut args.addresses[index] as *mut u64).cast()
-                }
-                BatchArg::NullAddress => (&mut args.null as *mut u64).cast(),
-                BatchArg::I32(x) => (x as *mut i32).cast(),
-                BatchArg::I64(x) => (x as *mut i64).cast(),
-                BatchArg::U32(x) => (x as *mut u32).cast(),
-                BatchArg::F32(x) => (x as *mut f32).cast(),
-            });
-        }
+        args.pack()?;
         // SAFETY: owned boxed command fields and exact producer-declared
         // ABI persist until drain; Driver copies the parameter pointer array
         // during this call. No pointer/entry escapes to public callers.
+        let (function, stream, pointers) = (function as *mut c_void, stream as *mut c_void, args.pointers.as_mut_ptr());
         check("cuLaunchKernel", unsafe {
-            (self.launch)(
-                function as *mut c_void,
-                grid,
-                1,
-                1,
-                block,
-                1,
-                1,
-                0,
-                stream as *mut c_void,
-                args.pointers.as_mut_ptr(),
-                std::ptr::null_mut(),
-            )
+            (self.launch)(function, grid, 1, 1, block, 1, 1, 0, stream, pointers, std::ptr::null_mut())
         })
     }
     /// `cuLaunchKernelEx` with a thread-block cluster (sm_90+): grid `[x, y, 1]`, `block` threads, cluster `[cx, 1, 1]`,
@@ -134,55 +111,19 @@ impl KernelModule {
         stream: usize,
         args: &mut KernelArguments,
     ) -> Result<()> {
-        if grid[0] == 0
-            || grid[1] == 0
-            || block == 0
-            || block > 1024
-            || cluster_x == 0
-            || grid[0] % cluster_x != 0
-            || stream == 0
-        {
+        if !cluster_launch_admitted(grid, block, cluster_x, stream) {
             return Err(Error::InvalidQwenShape);
         }
         let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
         let library = self._library.as_ref().ok_or(Error::LibraryUnavailable)?;
         let launch_ex = symbol!(library, c"cuLaunchKernelEx", LaunchEx);
         let set_attribute = symbol!(library, c"cuFuncSetAttribute", FuncSetAttribute);
-        args.pointers.clear();
-        args.pointers.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
-        args.addresses.clear();
-        args.addresses.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
-        args.addresses.resize(args.values.len(), 0);
-        for (index, arg) in args.values.iter_mut().enumerate() {
-            args.pointers.push(match arg {
-                BatchArg::Address(x) => {
-                    args.addresses[index] = x.qwen_address();
-                    (&mut args.addresses[index] as *mut u64).cast()
-                }
-                BatchArg::NullAddress => (&mut args.null as *mut u64).cast(),
-                BatchArg::I32(x) => (x as *mut i32).cast(),
-                BatchArg::I64(x) => (x as *mut i64).cast(),
-                BatchArg::U32(x) => (x as *mut u32).cast(),
-                BatchArg::F32(x) => (x as *mut f32).cast(),
-            });
-        }
+        args.pack()?;
         check("cuFuncSetAttribute", unsafe {
             set_attribute(function as *mut c_void, crate::launch_ex::FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED, smem as c_int)
         })?;
-        let mut attribute = LaunchAttribute::cluster_x(cluster_x);
-        let config = LaunchConfig {
-            grid: [grid[0], grid[1], 1],
-            block: [block, 1, 1],
-            smem,
-            stream: stream as *mut c_void,
-            attrs: &mut attribute,
-            num_attrs: 1,
-        };
-        // SAFETY: owned argument storage persists until the stream drains (the driver copies the parameters during the call);
-        // the config and the attribute live across the call; the function belongs to this module.
-        check("cuLaunchKernelEx", unsafe {
-            launch_ex(&config, function as *mut c_void, args.pointers.as_mut_ptr(), std::ptr::null_mut())
-        })
+        let shape = ClusterShape { grid, block, cluster_x, smem };
+        launch_cluster_kernel(launch_ex, function, (shape, stream), args)
     }
     pub(crate) fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -205,5 +146,73 @@ impl KernelModule {
 impl Drop for KernelModule {
     fn drop(&mut self) {
         let _ = self.close_inner();
+    }
+}
+
+/// The grid `[x, y]`, `block` threads, cluster width and dynamic shared memory of one cluster launch.
+struct ClusterShape {
+    grid: [u32; 2],
+    block: u32,
+    cluster_x: u32,
+    smem: u32,
+}
+
+/// A cluster launch needs a non-empty grid whose x extent the cluster width divides, 1..=1024 threads and a stream.
+fn cluster_launch_admitted(grid: [u32; 2], block: u32, cluster_x: u32, stream: usize) -> bool {
+    !(grid[0] == 0
+        || grid[1] == 0
+        || block == 0
+        || block > 1024
+        || cluster_x == 0
+        || grid[0] % cluster_x != 0
+        || stream == 0)
+}
+
+fn launch_cluster_kernel(
+    launch_ex: LaunchEx,
+    function: usize,
+    (shape, stream): (ClusterShape, usize),
+    args: &mut KernelArguments,
+) -> Result<()> {
+    let mut attribute = LaunchAttribute::cluster_x(shape.cluster_x);
+    let config = LaunchConfig {
+        grid: [shape.grid[0], shape.grid[1], 1],
+        block: [shape.block, 1, 1],
+        smem: shape.smem,
+        stream: stream as *mut c_void,
+        attrs: &mut attribute,
+        num_attrs: 1,
+    };
+    // SAFETY: owned argument storage persists until the stream drains (the driver copies the parameters during the call);
+    // the config and the attribute live across the call; the function belongs to this module.
+    check("cuLaunchKernelEx", unsafe {
+        launch_ex(&config, function as *mut c_void, args.pointers.as_mut_ptr(), std::ptr::null_mut())
+    })
+}
+
+impl KernelArguments {
+    /// Points `pointers` at every value in order; addresses are copied into plain `u64` slots first.
+    fn pack(&mut self) -> Result<()> {
+        self.pointers.clear();
+        self.pointers.try_reserve_exact(self.values.len()).map_err(|_| Error::HostAllocation)?;
+        self.addresses.clear();
+        self.addresses.try_reserve_exact(self.values.len()).map_err(|_| Error::HostAllocation)?;
+        self.addresses.resize(self.values.len(), 0);
+        for (index, arg) in self.values.iter_mut().enumerate() {
+            self.pointers.push(match arg {
+                BatchArg::Address(x) => {
+                    // CUDA consumes an actual uint64_t parameter, never
+                    // the unspecified Rust representation of BufferHandle.
+                    self.addresses[index] = x.qwen_address();
+                    (&mut self.addresses[index] as *mut u64).cast()
+                }
+                BatchArg::NullAddress => (&mut self.null as *mut u64).cast(),
+                BatchArg::I32(x) => (x as *mut i32).cast(),
+                BatchArg::I64(x) => (x as *mut i64).cast(),
+                BatchArg::U32(x) => (x as *mut u32).cast(),
+                BatchArg::F32(x) => (x as *mut f32).cast(),
+            });
+        }
+        Ok(())
     }
 }

@@ -1,4 +1,5 @@
 //! Same literal attention on the real selected query/IDs/steps/attn arena.
+use super::impl_qsapromptattention::{AttnPasses, KernelPlan, admit_budget};
 use super::*;
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(crate) fn attend_resident_arena(
@@ -11,12 +12,8 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     ) -> Result<()> {
         let t = inputs.rows();
         // Original qsa_prompt_attn_batch kernel choice (see qsa_prompt_attention_select): v2 unless the debug arm.
-        let (variants, guard_ix, attn_ix, scan_ix, shared) = match self.selected_kernel()? {
-            PromptAttnKernel::Int8V2 => (false, 0, 1, 2, PromptAttnKernel::Int8V2.smem_bytes()),
-            PromptAttnKernel::Int8V1 => (true, 0, 1, 4, PromptAttnKernel::Int8V1.smem_bytes()),
-            PromptAttnKernel::Fp16 | PromptAttnKernel::HybridK8V4 => return Err(Error::UnsupportedQwenOperation),
-        };
-        if variants {
+        let plan = KernelPlan::of(self.selected_kernel()?)?;
+        if plan.variants {
             self.ensure_variants()?;
         }
         self.validate_resident()?;
@@ -26,60 +23,11 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let (hq, hi, hs, out_h) = inputs.attention_spans(self.context)?;
-        let (qh, ih, sh) = (hq.qwen_address(), hi.qwen_address(), hs.qwen_address());
-        for (h, n) in [(hq, t * 6144 * 4), (hi, t * 2051 * 4), (hs, t * 16), (out_h, t * 6144 * 4)] {
-            stage.reject_span(h, n)?;
-            w.reject_alias(h, n)?;
-            for b in self.output.iter().chain(self.status.iter()) {
-                if h.overlaps(n, b.handle.ok_or(Error::ContextPoisoned)?, b.len()) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-        }
+        self.reject_span_aliases(w, t, [hq, hi, hs, out_h], |h, n| stage.reject_span(h, n))?;
         let (pools, table, end) = kv.completed_addresses(stage, snapshot, inputs)?;
-        self.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0; 4])?;
-        let status = checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
-        let out = out_h.qwen_address();
-        // Pre-admission scan and fence are mandatory before selected IDs can address pools.
-        let guard = Arguments::new(vec![
-            Arg::U64(qh),
-            Arg::U64(ih),
-            Arg::U64(sh),
-            Arg::I32(t as i32),
-            Arg::I32(2051),
-            Arg::I32(end as i32),
-            Arg::U64(status),
-        ])?;
-        self.run_resident(variants, w, guard_ix, [crate::qsa_prompt_attention::guard_grid(t), 1, 1], 256, 0, guard)?;
-        let flags = self.flags()?;
-        if flags & 2 != 0 {
-            return Err(Error::InvalidQwenShape);
-        }
-        if flags & 1 != 0 {
-            return Err(Error::InvalidQ8Activation);
-        }
-        let args = Arguments::new(vec![
-            Arg::U64(qh),
-            Arg::U64(pools[0]),
-            Arg::U64(pools[1]),
-            Arg::U64(pools[2]),
-            Arg::U64(pools[3]),
-            Arg::U64(table),
-            Arg::U64(ih),
-            Arg::U64(sh),
-            Arg::I32(2),
-            Arg::I32(4),
-            Arg::F32(1.442_695_0_f32 / 16.0),
-            Arg::U64(out),
-            Arg::I32(2051),
-        ])?;
-        self.run_resident(variants, w, attn_ix, [t as u32, 2, 1], 128, shared, args)?;
-        let scan = Arguments::new(vec![Arg::U64(out), Arg::I32((t * 6144) as i32), Arg::U64(status)])?;
-        self.run_resident(variants, w, scan_ix, [crate::qsa_prompt_attention::guard_grid(t), 1, 1], 256, 0, scan)?;
-        if self.flags()? != 0 {
-            return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
-        }
-        Ok(())
+        let status = self.zero_status()?;
+        let addrs = [hq.qwen_address(), hi.qwen_address(), hs.qwen_address(), out_h.qwen_address(), status];
+        self.run_passes(w, &plan, &AttnPasses { addrs, pools, table, end, t }, Self::run_resident)
     }
 }
 
@@ -135,54 +83,23 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         if c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let output_bytes = 0usize;
-        let n = output_bytes.checked_add(4 + 128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
-        if c.allocated_bytes().checked_add(n).is_none_or(|x| x > c.budget) || c.memory_info()?.0 < n {
-            return Err(Error::BudgetExceeded);
-        }
-        let g = c.enter().map_err(|e| {
-            c.poison();
-            c.retain_driver();
-            e
-        })?;
-        let load = Module::load(
-            include_bytes!("qsa_prompt_attention.ptx"),
-            &[c"leleka_qsa_prompt_guard", c"leleka_qsa_prompt_attn", c"leleka_qsa_prompt_output_guard"],
-        );
-        let pop = g.finish();
-        let m = match load {
-            Ok(m) => {
-                if let Err(e) = pop {
-                    c.poison();
-                    c.retain_driver();
-                    std::mem::forget(m);
-                    return Err(e);
-                }
-                m
-            }
-            Err(e) => return combine(Err(e), pop),
-        };
-        let mut o = Self {
-            capacity,
-            context: c,
-            output: None,
-            status: None,
-            module: Some(m),
-            variants: None,
-            switches: Default::default(),
-            failed: false,
-        };
-        let r = (|| {
-            o.status = Some(c.allocate(4)?);
-            if c.memory_info()?.0 < 128 * 1024 * 1024 {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = r {
+        admit_budget(c, 0)?;
+        let m = load_resident_module(c)?;
+        let mut o = Self::with_module(c, capacity, m);
+        if let Err(e) = o.allocate_buffers(None) {
             return combine(Err(e), o.close());
         }
         Ok(o)
+    }
+    /// Enters the context; a failure marks both owners failed, poisons the context and retains the driver.
+    fn enter_or_fail(&mut self, w: &mut NativeBatchWorkspace<'ctx>) -> Result<crate::CurrentGuard<'ctx, 'ctx>> {
+        self.context.enter().map_err(|e| {
+            self.failed = true;
+            w.mark_failed();
+            self.context.poison();
+            self.context.retain_driver();
+            e
+        })
     }
     #[allow(clippy::too_many_arguments)]
     fn run_resident(
@@ -197,19 +114,9 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     ) -> Result<()> {
         self.validate_resident()?;
         w.validate_context(self.context)?;
-        let g = self.context.enter().map_err(|e| {
-            self.failed = true;
-            w.mark_failed();
-            self.context.poison();
-            self.context.retain_driver();
-            e
-        })?;
+        let g = self.enter_or_fail(w)?;
         let dependency = self.context.driver.api.synchronize();
-        let op = dependency.and_then(|()| {
-            (if variants { self.variants.as_ref() } else { self.module.as_ref() })
-                .ok_or(Error::ContextPoisoned)?
-                .launch(index, grid, block, shared, w.blas()?.stream(), &mut a)
-        });
+        let op = dependency.and_then(|()| self.launch_variant(variants, w, (index, grid, block, shared), &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if sync.is_err() || pop.is_err() {
@@ -226,56 +133,38 @@ impl<'ctx> QsaPromptAttention<'ctx> {
 }
 
 impl QsaPromptAttention<'_> {
+    /// Unloads a module inside the context; any failure poisons the context and retains the driver.
+    fn close_resident_module(&self, module: Module) -> Result<()> {
+        if self.context.is_poisoned() {
+            std::mem::forget(module);
+            return Err(Error::ContextPoisoned);
+        }
+        match self.context.enter() {
+            Ok(guard) => {
+                let unload = module.close();
+                let pop = guard.finish();
+                if unload.is_err() || pop.is_err() {
+                    self.context.poison();
+                    self.context.retain_driver();
+                }
+                combine(unload, pop)
+            }
+            Err(error) => {
+                self.context.poison();
+                self.context.retain_driver();
+                std::mem::forget(module);
+                Err(error)
+            }
+        }
+    }
     fn close_resident(&mut self) -> Result<()> {
         self.failed = true;
         let mut result = Ok(());
         if let Some(module) = self.module.take() {
-            if self.context.is_poisoned() {
-                std::mem::forget(module);
-                result = Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(guard) => {
-                        let unload = module.close();
-                        let pop = guard.finish();
-                        if unload.is_err() || pop.is_err() {
-                            self.context.poison();
-                            self.context.retain_driver();
-                        }
-                        result = combine(unload, pop);
-                    }
-                    Err(error) => {
-                        self.context.poison();
-                        self.context.retain_driver();
-                        std::mem::forget(module);
-                        result = Err(error)
-                    }
-                }
-            }
+            result = self.close_resident_module(module);
         }
         if let Some(module) = self.variants.take() {
-            if self.context.is_poisoned() {
-                std::mem::forget(module);
-                result = combine(result, Err(Error::ContextPoisoned))
-            } else {
-                match self.context.enter() {
-                    Ok(guard) => {
-                        let unload = module.close();
-                        let pop = guard.finish();
-                        if unload.is_err() || pop.is_err() {
-                            self.context.poison();
-                            self.context.retain_driver();
-                        }
-                        result = combine(result, combine(unload, pop));
-                    }
-                    Err(error) => {
-                        self.context.poison();
-                        self.context.retain_driver();
-                        std::mem::forget(module);
-                        result = combine(result, Err(error))
-                    }
-                }
-            }
+            result = combine(result, self.close_resident_module(module));
         }
         for slot in [&mut self.status, &mut self.output] {
             if let Some(buffer) = slot.take() {
@@ -293,5 +182,32 @@ impl QsaPromptAttention<'_> {
 impl Drop for OriginalQsaResidentAttention<'_> {
     fn drop(&mut self) {
         let _ = self.inner.close_resident();
+    }
+}
+
+/// Enters the context and loads the prompt attention module there; any failure poisons the context and retains the
+/// driver.
+fn load_resident_module(c: &Context<'_>) -> Result<Module> {
+    let g = c.enter().map_err(|e| {
+        c.poison();
+        c.retain_driver();
+        e
+    })?;
+    let load = Module::load(
+        include_bytes!("qsa_prompt_attention.ptx"),
+        &[c"leleka_qsa_prompt_guard", c"leleka_qsa_prompt_attn", c"leleka_qsa_prompt_output_guard"],
+    );
+    let pop = g.finish();
+    match load {
+        Ok(m) => {
+            if let Err(e) = pop {
+                c.poison();
+                c.retain_driver();
+                std::mem::forget(m);
+                return Err(e);
+            }
+            Ok(m)
+        }
+        Err(e) => combine(Err(e), pop),
     }
 }

@@ -120,7 +120,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let span_bell = crate::host_profile::span("drv.doorbell_wait");
         self.wait_doorbell(want, start)?;
         drop(span_bell);
-        self.pool_group(t, groups, (layer, group), want, pool)?;
+        self.pool_group(PoolAt { t, groups, layer, group, want }, pool)?;
         self.publish_group(k, groups, group, want)
     }
 
@@ -160,16 +160,21 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         Ok(last_flush)
     }
+}
 
+/// Where in the window a CPU group sits: `t` tokens split in `groups`, the `layer`/`group` pair, ring `want`.
+#[derive(Clone, Copy)]
+struct PoolAt {
+    t: usize,
+    groups: usize,
+    layer: usize,
+    group: usize,
+    want: u32,
+}
+
+impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx, R> {
     /// Hands the group's mapped CPU rows to the caller's pool together with the plan sink.
-    fn pool_group<P>(
-        &mut self,
-        t: usize,
-        groups: usize,
-        (layer, group): (usize, usize),
-        want: u32,
-        pool: &mut P,
-    ) -> Result<()>
+    fn pool_group<P>(&mut self, at: PoolAt, pool: &mut P) -> Result<()>
     where
         P: FnMut(
             OriginalVerifyCpuRows<'_>,
@@ -177,10 +182,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             &mut OriginalGpuStream<'ctx>,
         ) -> Result<()>,
     {
+        let PoolAt { t, groups, layer, group, want } = at;
         let (begin, end) = window_plan::group_rows(t, groups, group);
         let rows = end - begin;
-        let g = self.bank()?.geometry();
-        let physical = self.bank()?.physical.clone();
+        let (g, physical) = (self.bank()?.geometry(), self.bank()?.physical.clone());
         let x = physical.mapped[6].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let ids = physical.mapped[7].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let w = physical.mapped[8].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
@@ -197,7 +202,6 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
                 self.invoke_pool(pool, cpu, (begin, rows, groups, want))
             },
         )?;
-        drop((x, ids, w));
         Ok(())
     }
 
