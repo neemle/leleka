@@ -4,9 +4,7 @@
   "forbidden-dep leleka-memory libc",
   "forbidden-dep leleka-memory windows-sys"
  ],
- "oversize": {
-  "crates/backend-api/src/lib.rs": 756
- },
+ "oversize": {},
  "source": {
   "dyn-trait:leleka-backend-api": 1,
   "dyn-trait:leleka-cpu-worker": 4,

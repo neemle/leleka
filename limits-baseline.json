@@ -9,7 +9,7 @@
  "census": {
   "prod": {
    "leleka-backend-api": {
-    "width": 16,
+    "width": 18,
     "complexity": 2,
     "fn_lines": 3
    },
