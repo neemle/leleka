@@ -4,10 +4,7 @@
 use super::*;
 
 impl<'ctx> MoePrefillResources<'ctx> {
-    pub(in crate::qwen_forward) fn new(
-        context: &'ctx Context<'ctx>,
-        profile: MoeBf16Profile,
-    ) -> Result<Self> {
+    pub(in crate::qwen_forward) fn new(context: &'ctx Context<'ctx>, profile: MoeBf16Profile) -> Result<Self> {
         admit(context, MOE_PREFILL_PERSISTENT_BYTES)?;
         let batch = context.moe_prefill_batch().map_err(driver_error)?;
         let scratch = match context.allocate(MOE_BATCH_SCRATCH_BYTES) {
@@ -17,29 +14,20 @@ impl<'ctx> MoePrefillResources<'ctx> {
                 return Err(driver_error(error));
             }
         };
-        Ok(Self {
-            context,
-            batch: Some(batch),
-            scratch: Some(scratch),
-            profile,
-        })
+        Ok(Self { context, batch: Some(batch), scratch: Some(scratch), profile })
     }
     pub(in crate::qwen_forward) fn validate_context(&self, context: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
-        if context.is_poisoned()
-            || self.batch.as_ref().is_none_or(MoePrefillBatch::is_failed)
-            || self.scratch.is_none()
+        if context.is_poisoned() || self.batch.as_ref().is_none_or(MoePrefillBatch::is_failed) || self.scratch.is_none()
         {
             return Err(Error::CudaExecution);
         }
         Ok(())
     }
     pub(in crate::qwen_forward) fn allocated_bytes(&self) -> usize {
-        self.batch
-            .as_ref()
-            .map_or(0, MoePrefillBatch::allocated_bytes)
+        self.batch.as_ref().map_or(0, MoePrefillBatch::allocated_bytes)
             + self.scratch.as_ref().map_or(0, DeviceBuffer::len)
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
@@ -100,15 +88,8 @@ pub(super) fn down_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
 
 impl RouteRow {
     /// The consumer's origin fence: the row came from a genuine FFN read of `layer` under exactly this binding.
-    pub(in crate::qwen_forward) fn validate_origin(
-        &self,
-        binding: &BindingIdentity,
-        layer: LayerId,
-    ) -> Result<()> {
-        if !self.binding.matches(binding)
-            || self.origin != GrRole::Ffn(layer.get())
-            || self.identity.layer() != layer
-        {
+    pub(in crate::qwen_forward) fn validate_origin(&self, binding: &BindingIdentity, layer: LayerId) -> Result<()> {
+        if !self.binding.matches(binding) || self.origin != GrRole::Ffn(layer.get()) || self.identity.layer() != layer {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -143,13 +124,8 @@ impl<'ctx> MoeMicroProducts<'ctx> {
         (rows, release)
     }
     /// Shared expert output `[T][2560]` f32 and the shared scalar gate logits `[T]` f32.
-    pub(in crate::qwen_forward) fn shared(
-        &self,
-    ) -> Result<(&DeviceBuffer<'ctx>, &DeviceBuffer<'ctx>)> {
-        Ok((
-            self.shared.as_ref().ok_or(Error::IdentityMismatch)?,
-            self.sg.as_ref().ok_or(Error::IdentityMismatch)?,
-        ))
+    pub(in crate::qwen_forward) fn shared(&self) -> Result<(&DeviceBuffer<'ctx>, &DeviceBuffer<'ctx>)> {
+        Ok((self.shared.as_ref().ok_or(Error::IdentityMismatch)?, self.sg.as_ref().ok_or(Error::IdentityMismatch)?))
     }
     /// The combined `[T][2560]` output when the optional combine ran.
     pub(in crate::qwen_forward) fn combined(&self) -> Option<&DeviceBuffer<'ctx>> {
@@ -160,14 +136,8 @@ impl<'ctx> MoeMicroProducts<'ctx> {
     }
     pub(super) fn close_inner(&mut self) -> Result<()> {
         let mut failure = None;
-        for buffer in [
-            self.shared.take(),
-            self.sg.take(),
-            self.bo.take(),
-            self.route_weights.take(),
-        ]
-        .into_iter()
-        .flatten()
+        for buffer in
+            [self.shared.take(), self.sg.take(), self.bo.take(), self.route_weights.take()].into_iter().flatten()
         {
             if let Err(error) = buffer.release() {
                 failure.get_or_insert(driver_error(error));
@@ -184,10 +154,7 @@ impl Drop for MoeMicroProducts<'_> {
 
 /// The same checks `route_with` applies to a CUDA route, on raw values: ids in range and distinct, weights
 /// finite, inside `[0, 1]` and non-increasing (equal weights are valid).
-pub(in crate::qwen_forward) fn validate_route_row(
-    ids: &[i32; SELECTED],
-    weights: &[f32; SELECTED],
-) -> Result<()> {
+pub(in crate::qwen_forward) fn validate_route_row(ids: &[i32; SELECTED], weights: &[f32; SELECTED]) -> Result<()> {
     let mut seen = [false; EXPERTS];
     for index in 0..SELECTED {
         let slot = usize::try_from(ids[index]).map_err(|_| Error::InvalidExpert)?;
@@ -209,9 +176,7 @@ pub(in crate::qwen_forward) fn validate_route_row(
 
 pub(super) fn f32_bytes(values: &[f32]) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?).map_err(|_| Error::InputAllocation)?;
     for value in values {
         bytes.extend_from_slice(&value.to_le_bytes());
     }

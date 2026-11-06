@@ -60,23 +60,9 @@ impl QsaPrior {
                 .pooled
                 .iter()
                 .zip(other.0.pooled.iter())
-                .all(|(a, b)| {
-                    a.iter()
-                        .zip(b.iter())
-                        .all(|(x, y)| x.to_bits() == y.to_bits())
-                })
-            && self
-                .0
-                .tail
-                .iter()
-                .zip(other.0.tail.iter())
-                .all(|(a, b)| a.to_bits() == b.to_bits())
-            && self
-                .0
-                .dead
-                .iter()
-                .zip(other.0.dead.iter())
-                .all(|(a, b)| a.to_bits() == b.to_bits())
+                .all(|(a, b)| a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits()))
+            && self.0.tail.iter().zip(other.0.tail.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
+            && self.0.dead.iter().zip(other.0.dead.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -85,21 +71,11 @@ impl QsaPrior {
             Some(snapshot) => snapshot.encoded_bytes(),
             None => self.0.pages.len().checked_mul(2 * PAGE * 2)?,
         };
-        let index = self
-            .0
-            .pooled
-            .len()
-            .checked_mul(128)?
-            .checked_add(384 + 128)?
-            .checked_mul(4)?;
+        let index = self.0.pooled.len().checked_mul(128)?.checked_add(384 + 128)?.checked_mul(4)?;
         kv.checked_add(index)
     }
 
-    pub(in super::super) fn empty(
-        binding: BindingIdentity,
-        owner: &QsaOwner,
-        layer: LayerId,
-    ) -> Result<Self> {
+    pub(in super::super) fn empty(binding: BindingIdentity, owner: &QsaOwner, layer: LayerId) -> Result<Self> {
         if layer.get() >= 48 || layer.get() % 4 != 3 {
             return Err(Error::InvalidLayer);
         }
@@ -113,7 +89,7 @@ impl QsaPrior {
             pooled: Directory::new(),
             tail: [0.0; 384],
             dead: [0.0; 128],
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_kv: None,
         })))
     }
@@ -135,10 +111,15 @@ impl QsaPrior {
     }
     pub(super) fn validate_extent(&self) -> Result<()> {
         let n = usize::try_from(self.0.next_position).map_err(|_| Error::Overflow)?;
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(snapshot) = &self.0.native_kv {
-            if n > context() || snapshot.next_position() != n || !self.0.pages.is_empty()
-                || self.0.pooled.len() != n / 4 { return Err(Error::InvalidDimension); }
+            if n > context()
+                || snapshot.next_position() != n
+                || !self.0.pages.is_empty()
+                || self.0.pooled.len() != n / 4
+            {
+                return Err(Error::InvalidDimension);
+            }
             return Ok(());
         }
         if n > context() || self.0.pages.len() != n.div_ceil(4) || self.0.pooled.len() != n / 4 {
@@ -156,13 +137,16 @@ impl QsaPrior {
         self.0.next_position
     }
     // Genuine immutable index image only; no current-row or native INT8 certificate.
-    pub(in super::super) fn native_index_image(&self) -> Result<(Box<[f32]>, [f32;384], [f32;128])> {
+    pub(in super::super) fn native_index_image(&self) -> Result<(Box<[f32]>, [f32; 384], [f32; 128])> {
         self.validate_extent()?;
-        let mut values=reserve(self.0.pooled.len()*128)?;
-        for key in &self.0.pooled { values.extend_from_slice(key.as_ref()); }
-        validate_values(&values,self.0.pooled.len()*128)?;
-        validate_values(&self.0.tail,384)?;validate_values(&self.0.dead,128)?;
-        Ok((values.into_boxed_slice(),self.0.tail,self.0.dead))
+        let mut values = reserve(self.0.pooled.len() * 128)?;
+        for key in &self.0.pooled {
+            values.extend_from_slice(key.as_ref());
+        }
+        validate_values(&values, self.0.pooled.len() * 128)?;
+        validate_values(&self.0.tail, 384)?;
+        validate_values(&self.0.dead, 128)?;
+        Ok((values.into_boxed_slice(), self.0.tail, self.0.dead))
     }
     pub(super) fn raw_prior(&self) -> Result<Box<[f32]>> {
         let mut v = reserve(512)?;
@@ -172,13 +156,7 @@ impl QsaPrior {
     }
     pub(super) fn score_keys(&self) -> Result<Box<[f32]>> {
         self.validate_extent()?;
-        let count = self
-            .0
-            .pooled
-            .len()
-            .checked_add(1)
-            .and_then(|n| n.checked_mul(128))
-            .ok_or(Error::Overflow)?;
+        let count = self.0.pooled.len().checked_add(1).and_then(|n| n.checked_mul(128)).ok_or(Error::Overflow)?;
         let mut v = reserve(count)?;
         for key in &self.0.pooled {
             v.extend_from_slice(key.as_ref());
@@ -189,8 +167,10 @@ impl QsaPrior {
     }
     pub(super) fn gather(&self, ids: &[i32]) -> Result<PackedKv> {
         self.validate_extent()?;
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-        if self.0.native_kv.is_some() { return Err(Error::Unsupported(Stage::QsaIndex)); }
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if self.0.native_kv.is_some() {
+            return Err(Error::Unsupported(Stage::QsaIndex));
+        }
         validate_ids(ids, self.0.next_position)?;
         let bytes = ids.len().checked_mul(KV * 2).ok_or(Error::Overflow)?;
         let mut k = reserve(bytes)?;

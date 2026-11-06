@@ -2,108 +2,188 @@
 //! remain authoritative. Original Prefill conditions draft KV on the next known
 //! prompt token; preceding next-IDs come from the same pending input owners.
 //! The final prompt seed and sampled ID belong to the separate Verifier path.
-use super::*;
 use super::super::moe_weight_cache::MoeWeightCache;
-use crate::model_binding::qwen4exp_input::{MtpKind,MtpRole};
-use leleka_cuda_driver::{OriginalMtpPrefill,OriginalMtpPrefillWeights,OriginalMtpEmbedding,
-    DraftKvPolicy,DraftKvOutcome,CompletedDraftKv,MtpOriginalInt8,MtpInt8Snapshot,NativeBatchWorkspace};
+use super::*;
+use crate::model_binding::qwen4exp_input::{MtpKind, MtpRole};
+use leleka_cuda_driver::{
+    CompletedDraftKv, DraftKvOutcome, DraftKvPolicy, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace,
+    OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights,
+};
 
 /// Affine runtime handoff. Does not publish either canonical target or draft.
 /// Joint publication/rollback belongs to the real owning pending transaction.
 pub(in crate::qwen_forward) struct OriginalDraftKvPending {
-    binding:BindingIdentity,phase:Rc<OriginalPromptPhase>,first:u64,end:u64,last_next:TokenId,
-    completed:CompletedDraftKv,
+    binding: BindingIdentity,
+    phase: Rc<OriginalPromptPhase>,
+    first: u64,
+    end: u64,
+    last_next: TokenId,
+    completed: CompletedDraftKv,
 }
 impl OriginalDraftKvPending {
-    pub(in crate::qwen_forward) fn validate(&self,binding:&ModelBinding,
-        txn:&OriginalPromptTxn<'_, '_>,preview:&PromptDeviceFinal)->Result<()> {
-        txn.validate_final(preview)?;preview.validate_conditioning(self.last_next)?;
-        if !self.binding.matches(&binding.identity())||!self.phase.same(&txn.phase())
-            ||self.first!=txn.start_position()||self.end!=txn.end_position()
-            ||self.completed.next_position() as u64!=self.end {return Err(Error::IdentityMismatch)}
+    pub(in crate::qwen_forward) fn validate(
+        &self,
+        binding: &ModelBinding,
+        txn: &OriginalPromptTxn<'_, '_>,
+        preview: &PromptDeviceFinal,
+    ) -> Result<()> {
+        txn.validate_final(preview)?;
+        preview.validate_conditioning(self.last_next)?;
+        if !self.binding.matches(&binding.identity())
+            || !self.phase.same(&txn.phase())
+            || self.first != txn.start_position()
+            || self.end != txn.end_position()
+            || self.completed.next_position() as u64 != self.end
+        {
+            return Err(Error::IdentityMismatch);
+        }
         Ok(())
     }
-    pub(in crate::qwen_forward) fn validate_current(&self,binding:&ModelBinding,
-        txn:&OriginalPromptTxn<'_, '_>,preview:&PromptDeviceFinal,ring:&MtpOriginalInt8<'_>)->Result<()>{
-        self.validate(binding,txn,preview)?;
+    pub(in crate::qwen_forward) fn validate_current(
+        &self,
+        binding: &ModelBinding,
+        txn: &OriginalPromptTxn<'_, '_>,
+        preview: &PromptDeviceFinal,
+        ring: &MtpOriginalInt8<'_>,
+    ) -> Result<()> {
+        self.validate(binding, txn, preview)?;
         self.completed.validate_current(ring).map_err(micro_driver_error)
     }
-    pub(in crate::qwen_forward) fn last_next(&self,binding:&ModelBinding,
-        txn:&OriginalPromptTxn<'_, '_>,preview:&PromptDeviceFinal)->Result<TokenId>{
-        self.validate(binding,txn,preview)?;Ok(self.last_next)
+    pub(in crate::qwen_forward) fn last_next(
+        &self,
+        binding: &ModelBinding,
+        txn: &OriginalPromptTxn<'_, '_>,
+        preview: &PromptDeviceFinal,
+    ) -> Result<TokenId> {
+        self.validate(binding, txn, preview)?;
+        Ok(self.last_next)
     }
-    pub(in crate::qwen_forward) fn completed(&self)->&CompletedDraftKv{&self.completed}
+    pub(in crate::qwen_forward) fn completed(&self) -> &CompletedDraftKv {
+        &self.completed
+    }
 }
 pub(in crate::qwen_forward) enum OriginalPromptDraftOutcome {
-    Fallback(leleka_cuda_driver::DraftKvFallback),Skipped,Cancelled,
+    Fallback(leleka_cuda_driver::DraftKvFallback),
+    Skipped,
+    Cancelled,
     Completed(OriginalDraftKvPending),
 }
-impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
+impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// Called after the genuine all-row conditioning phase while its physical R
     /// loan survives. `last_next` must match that phase's known next prompt ID.
     /// Original Prefill neither invokes the output head nor samples this ID.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn record_original_draft_kv(
-        &mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,mtp:&MoeWeightCache<'ctx>,
-        txn:&OriginalPromptTxn<'_, '_>,preview:&PromptDeviceFinal,last_next:TokenId,
-        producer:&mut OriginalMtpPrefill<'ctx>,workspace:&mut NativeBatchWorkspace<'ctx>,
-        ring:&mut MtpOriginalInt8<'ctx>,prior:&MtpInt8Snapshot,
-        embedding:OriginalMtpEmbedding<'_, '_>,first_needed:usize,policy:&DraftKvPolicy,
-        cancelled:impl FnMut()->bool,
-    )->Result<OriginalPromptDraftOutcome> {
-        self.sources.validate(binding,dense)?;txn.validate_final(preview)?;
+        &mut self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        mtp: &MoeWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, '_>,
+        preview: &PromptDeviceFinal,
+        last_next: TokenId,
+        producer: &mut OriginalMtpPrefill<'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        embedding: OriginalMtpEmbedding<'_, '_>,
+        first_needed: usize,
+        policy: &DraftKvPolicy,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<OriginalPromptDraftOutcome> {
+        self.sources.validate(binding, dense)?;
+        txn.validate_final(preview)?;
         preview.validate_conditioning(last_next)?;
-        let phase=self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
-        if self.sources.role!=GrRole::Final||self.sources.rows.len()!=txn.len()
-            ||!phase.same(&txn.phase())||!self.device.context_matches(self.sources.context)
-            ||!std::ptr::eq(txn.context()?,self.sources.context){return Err(Error::IdentityMismatch)}
-        let vocab=Dimension::new(248320)?;
-        if last_next!=TokenId::new(u64::from(last_next.get()),vocab)?{return Err(Error::InvalidToken)}
-        let mut next=Vec::new();next.try_reserve_exact(txn.len()).map_err(|_|Error::InputAllocation)?;
-        for index in 1..txn.len(){let actual=txn.input(index)?;
-            if !Rc::ptr_eq(&actual,&match &self.sources.rows[index].input{
-                SourceInput::Owned(actual)=>Rc::clone(actual),SourceInput::Borrowed(_)=>return Err(Error::IdentityMismatch)}){
-                return Err(Error::IdentityMismatch)}
+        let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
+        if self.sources.role != GrRole::Final
+            || self.sources.rows.len() != txn.len()
+            || !phase.same(&txn.phase())
+            || !self.device.context_matches(self.sources.context)
+            || !std::ptr::eq(txn.context()?, self.sources.context)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        let vocab = Dimension::new(248320)?;
+        if last_next != TokenId::new(u64::from(last_next.get()), vocab)? {
+            return Err(Error::InvalidToken);
+        }
+        let mut next = Vec::new();
+        next.try_reserve_exact(txn.len()).map_err(|_| Error::InputAllocation)?;
+        for index in 1..txn.len() {
+            let actual = txn.input(index)?;
+            if !Rc::ptr_eq(
+                &actual,
+                &match &self.sources.rows[index].input {
+                    SourceInput::Owned(actual) => Rc::clone(actual),
+                    SourceInput::Borrowed(_) => return Err(Error::IdentityMismatch),
+                },
+            ) {
+                return Err(Error::IdentityMismatch);
+            }
             next.push(actual.token().get() as i32);
         }
         next.push(last_next.get() as i32);
-        let context=self.sources.context;
+        let context = self.sources.context;
         // Exact Original acquisition order, authentic pack descriptor checks.
-        let matrix=|role,expected|->Result<&leleka_cuda_driver::DeviceBuffer<'ctx>>{
-            let(kind,rows,columns,buffer)=mtp.mtp_matrix(binding,context,role)?;
-            if (kind,rows,columns)!=expected{return Err(Error::InvalidDimension)}Ok(buffer)
+        let matrix = |role, expected| -> Result<&leleka_cuda_driver::DeviceBuffer<'ctx>> {
+            let (kind, rows, columns, buffer) = mtp.mtp_matrix(binding, context, role)?;
+            if (kind, rows, columns) != expected {
+                return Err(Error::InvalidDimension);
+            }
+            Ok(buffer)
         };
-        let weights=OriginalMtpPrefillWeights{
-            embedding_norm:matrix(MtpRole::EmbeddingNorm,(MtpKind::F32,1,2560))?,
-            embedding_fc:matrix(MtpRole::FcEmbedding,(MtpKind::Q8_0,2560,2560))?,
-            hidden_norm:matrix(MtpRole::HiddenNorm,(MtpKind::F32,1,10240))?,
-            hidden_fc:matrix(MtpRole::FcHidden,(MtpKind::Q8_0,2560,2560))?,
-            gr_norm:matrix(MtpRole::AttentionNorm,(MtpKind::F32,1,10240))?,
-            gr_down:matrix(MtpRole::AttentionDown,(MtpKind::Bf16,320,10240))?,
-            gr_up:matrix(MtpRole::AttentionUp,(MtpKind::Bf16,10240,320))?,
-            key:matrix(MtpRole::KeyProjection,(MtpKind::Q8_0,512,2560))?,
-            value:matrix(MtpRole::ValueProjection,(MtpKind::Q8_0,512,2560))?,
-            key_norm:matrix(MtpRole::KeyNorm,(MtpKind::F32,1,256))?,
+        let weights = OriginalMtpPrefillWeights {
+            embedding_norm: matrix(MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560))?,
+            embedding_fc: matrix(MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560))?,
+            hidden_norm: matrix(MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240))?,
+            hidden_fc: matrix(MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560))?,
+            gr_norm: matrix(MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240))?,
+            gr_down: matrix(MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240))?,
+            gr_up: matrix(MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320))?,
+            key: matrix(MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560))?,
+            value: matrix(MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560))?,
+            key_norm: matrix(MtpRole::KeyNorm, (MtpKind::F32, 1, 256))?,
         };
         // Input/draft host policy and all ten immutable device loans are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let result=producer.record(&mut self.device,workspace,ring,prior,&next,
-            usize::try_from(txn.start_position()).map_err(|_|Error::Overflow)?,first_needed,
-            weights,embedding,policy,cancelled).map_err(micro_driver_error)?;
-        self.sources.validate(binding,dense)?;txn.validate_final(preview)?;
-        if !phase.same(&txn.phase()){return Err(Error::IdentityMismatch)}
-        Ok(match result{
-            DraftKvOutcome::Fallback(reason)=>OriginalPromptDraftOutcome::Fallback(reason),
-            DraftKvOutcome::Skipped=>OriginalPromptDraftOutcome::Skipped,
-            DraftKvOutcome::Cancelled=>OriginalPromptDraftOutcome::Cancelled,
-            DraftKvOutcome::Completed(completed)=>{
-                let pending=OriginalDraftKvPending{binding:binding.identity(),phase,
-                    first:txn.start_position(),end:txn.end_position(),last_next,completed};
-                pending.validate_current(binding,txn,preview,ring)?;
+        let result = producer
+            .record(
+                &mut self.device,
+                workspace,
+                ring,
+                prior,
+                &next,
+                usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?,
+                first_needed,
+                weights,
+                embedding,
+                policy,
+                cancelled,
+            )
+            .map_err(micro_driver_error)?;
+        self.sources.validate(binding, dense)?;
+        txn.validate_final(preview)?;
+        if !phase.same(&txn.phase()) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(match result {
+            DraftKvOutcome::Fallback(reason) => OriginalPromptDraftOutcome::Fallback(reason),
+            DraftKvOutcome::Skipped => OriginalPromptDraftOutcome::Skipped,
+            DraftKvOutcome::Cancelled => OriginalPromptDraftOutcome::Cancelled,
+            DraftKvOutcome::Completed(completed) => {
+                let pending = OriginalDraftKvPending {
+                    binding: binding.identity(),
+                    phase,
+                    first: txn.start_position(),
+                    end: txn.end_position(),
+                    last_next,
+                    completed,
+                };
+                pending.validate_current(binding, txn, preview, ring)?;
                 OriginalPromptDraftOutcome::Completed(pending)
             }
         })
     }
 }
 
-#[path="original_mtp_scalar_prefill.rs"]mod scalar;
+#[path = "original_mtp_scalar_prefill.rs"]
+mod scalar;

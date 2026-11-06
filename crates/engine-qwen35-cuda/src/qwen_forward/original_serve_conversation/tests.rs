@@ -61,11 +61,18 @@ fn config() -> ConversationConfig {
 
 /// One request against the fake: begin, read the plan's batched chunks (the device then holds them),
 /// and finish as a decode that committed `reply` (live only when `live`).
-fn serve(c: &mut ServeConversation<(Vec<i32>, usize)>, d: &mut Fake, prompt: &[i32], reply: &[i32], live: bool) -> RequestStart {
+fn serve(
+    c: &mut ServeConversation<(Vec<i32>, usize)>,
+    d: &mut Fake,
+    prompt: &[i32],
+    reply: &[i32],
+    live: bool,
+) -> RequestStart {
     let start = c.begin(d, prompt).unwrap();
     assert_eq!(d.held.len(), start.read_from);
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
-    let options = c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
+    let options =
+        c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
     let plan = PromptPlan::new(&tokens, start.resume, start.reread_to, None, options, 256).unwrap();
     for action in plan {
         if action.path == PromptPath::FinalSeed {
@@ -140,9 +147,16 @@ fn a_settled_in_step_session_continues_live_without_a_restore() {
 }
 
 /// Read the first `chunks` batched chunks of the plan of `prompt` after `begin` (the device then holds them, the ring in step).
-fn read_chunks(c: &mut ServeConversation<(Vec<i32>, usize)>, d: &mut Fake, prompt: &[i32], start: &RequestStart, chunks: usize) {
+fn read_chunks(
+    c: &mut ServeConversation<(Vec<i32>, usize)>,
+    d: &mut Fake,
+    prompt: &[i32],
+    start: &RequestStart,
+    chunks: usize,
+) {
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
-    let options = c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
+    let options =
+        c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
     let plan = PromptPlan::new(&tokens, start.resume, start.reread_to, None, options, 256).unwrap();
     for action in plan.take(chunks) {
         assert_eq!(d.held.len(), action.first);
@@ -244,7 +258,8 @@ fn a_one_token_prompt_starts_empty_reads_nothing_and_checkpoints_nothing() {
     assert_eq!(d.held.len(), 0);
     // the plan of a 1-token prompt is the final seed alone: no chunk, no checkpoint
     let tokens = [first[0] as u32];
-    let options = c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
+    let options =
+        c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
     let plan = PromptPlan::new(&tokens, 0, None, None, options, 256).unwrap();
     assert!(plan.into_iter().all(|a| a.path == PromptPath::FinalSeed));
     c.finish(true);
@@ -327,11 +342,19 @@ fn reread_mode_reads_the_checkpoint_again_instead_of_restoring_it() {
 #[test]
 fn the_config_follows_the_original_defaults_and_refuses_nonsense() {
     let o = ConversationConfig::original();
-    assert_eq!((o.prompt_cache, o.prompt_cache_every, o.prompt_cache_root, o.turn_token), (6, 16_384, 2048, Some(248_045)));
+    assert_eq!(
+        (o.prompt_cache, o.prompt_cache_every, o.prompt_cache_root, o.turn_token),
+        (6, 16_384, 2048, Some(248_045))
+    );
     assert!(o.validate().is_ok());
     assert!(ConversationConfig { prompt_cache: 0, ..o.clone() }.validate().is_err());
     assert!(ConversationConfig { turn_token: Some(248_320), ..o.clone() }.validate().is_err());
-    let plan = o.plan_options(PromptOptions { prompt_cache: false, turn_token: None, root_min: 0, ..PromptOptions::original_mode17(4096) });
+    let plan = o.plan_options(PromptOptions {
+        prompt_cache: false,
+        turn_token: None,
+        root_min: 0,
+        ..PromptOptions::original_mode17(4096)
+    });
     assert!(plan.prompt_cache && plan.turn_token == Some(248_045) && plan.root_min == 2048);
     assert_eq!(o.options().conversation_cache_bytes, 0, "parking stays off");
 }

@@ -16,11 +16,7 @@ struct CachedCell {
 }
 impl CachedCell {
     fn matches(&self, page: &Rc<KvPage>, offset: u8) -> bool {
-        self.offset == offset
-            && self
-                .page
-                .upgrade()
-                .is_some_and(|old| Rc::ptr_eq(&old, page))
+        self.offset == offset && self.page.upgrade().is_some_and(|old| Rc::ptr_eq(&old, page))
     }
     fn key(&self) -> CellKey {
         (self.page.as_ptr() as usize, self.offset)
@@ -37,23 +33,15 @@ impl LayerDirectory {
         let mut cells = reserve(SLOTS)?;
         cells.resize_with(SLOTS, || None);
         let mut index = HashMap::new();
-        index
-            .try_reserve(SLOTS)
-            .map_err(|_| Error::InputAllocation)?;
-        Ok(Self {
-            owner: None,
-            cells,
-            index,
-            cursor: 0,
-        })
+        index.try_reserve(SLOTS).map_err(|_| Error::InputAllocation)?;
+        Ok(Self { owner: None, cells, index, cursor: 0 })
     }
     fn copy_for(&self, owner: &QsaOwner) -> Result<Self> {
         let mut next = Self::empty()?;
         next.owner = Some(owner.clone());
         if self.owner.as_ref().is_some_and(|old| old.matches(owner)) {
             next.cells.clone_from_slice(&self.cells);
-            next.index
-                .extend(self.index.iter().map(|(key, slot)| (*key, *slot)));
+            next.index.extend(self.index.iter().map(|(key, slot)| (*key, *slot)));
             next.cursor = self.cursor;
         }
         Ok(next)
@@ -86,9 +74,7 @@ fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
     for (row, (page, offset)) in sources.iter().enumerate() {
         let key = (Rc::as_ptr(page) as usize, *offset);
         if let Some(&slot) = next.index.get(&key)
-            && next.cells[slot]
-                .as_ref()
-                .is_some_and(|old| old.matches(page, *offset))
+            && next.cells[slot].as_ref().is_some_and(|old| old.matches(page, *offset))
         {
             protected[slot] = true;
             selected[row] = slot as u32;
@@ -123,23 +109,14 @@ fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
             }
         }
         let key = (Rc::as_ptr(page) as usize, *offset);
-        next.cells[slot] = Some(CachedCell {
-            page: Rc::downgrade(page),
-            offset: *offset,
-        });
+        next.cells[slot] = Some(CachedCell { page: Rc::downgrade(page), offset: *offset });
         next.index.insert(key, slot);
         next.cursor = (slot + 1) % SLOTS;
         protected[slot] = true;
         selected[row] = slot as u32;
         misses.push(slot as u32);
     }
-    Ok(Plan {
-        next,
-        misses,
-        k,
-        v,
-        selected,
-    })
+    Ok(Plan { next, misses, k, v, selected })
 }
 
 pub(in crate::qwen_forward) struct QsaSelectedCache<'ctx> {
@@ -158,14 +135,8 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         if failed.get() || context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
-        let required = WORKSPACE_BYTES
-            .checked_add(device_peak())
-            .ok_or(Error::Overflow)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|bytes| bytes > context.budget_bytes())
-        {
+        let required = WORKSPACE_BYTES.checked_add(device_peak()).ok_or(Error::Overflow)?;
+        if context.allocated_bytes().checked_add(required).is_none_or(|bytes| bytes > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let (free, _) = context.memory_info().map_err(|error| {
@@ -194,13 +165,7 @@ impl<'ctx> QsaSelectedCache<'ctx> {
             }
             return Err(Error::InvalidDimension);
         }
-        Ok(Self {
-            binding,
-            context,
-            failed,
-            layers,
-            workspace: Some(workspace),
-        })
+        Ok(Self { binding, context, failed, layers, workspace: Some(workspace) })
     }
 
     pub(in crate::qwen_forward) fn attend(
@@ -213,10 +178,7 @@ impl<'ctx> QsaSelectedCache<'ctx> {
     ) -> Result<()> {
         if self.failed.get()
             || self.context.is_poisoned()
-            || self
-                .workspace
-                .as_ref()
-                .is_none_or(|workspace| workspace.is_failed())
+            || self.workspace.as_ref().is_none_or(|workspace| workspace.is_failed())
         {
             self.failed.set(true);
             return Err(Error::CudaExecution);
@@ -238,9 +200,8 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         let plan = plan(&self.layers[slot], candidate, &prepared.ids)?;
         let workspace = self.workspace.as_mut().ok_or(Error::CudaExecution)?;
         let operation = (|| {
-            let products = workspace
-                .prepare(layer / 4, &plan.misses, &plan.k, &plan.v, &plan.selected)
-                .map_err(driver_error)?;
+            let products =
+                workspace.prepare(layer / 4, &plan.misses, &plan.k, &plan.v, &plan.selected).map_err(driver_error)?;
             if products.width() as usize != plan.selected.len() {
                 self.failed.set(true);
                 return Err(Error::InvalidDimension);
@@ -258,10 +219,7 @@ impl<'ctx> QsaSelectedCache<'ctx> {
 
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
         let primary = self.failed.get().then_some(Error::CudaExecution);
-        let cleanup = self
-            .workspace
-            .take()
-            .map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
+        let cleanup = self.workspace.take().map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
         if cleanup.is_err() || self.context.is_poisoned() {
             self.failed.set(true);
         }
@@ -295,14 +253,8 @@ mod tests {
         let mut index = [0.0; 640];
         index[384..512].fill(0.25);
         index[512..].fill(-0.5);
-        QsaPending::new(
-            prior,
-            identity,
-            &word.to_le_bytes().repeat(KV),
-            &0x8000u16.to_le_bytes().repeat(KV),
-            &index,
-        )
-        .map(QsaPending::into_prior)
+        QsaPending::new(prior, identity, &word.to_le_bytes().repeat(KV), &0x8000u16.to_le_bytes().repeat(KV), &index)
+            .map(QsaPending::into_prior)
     }
 
     // Pure planning fixture; it never claims a device upload or invents a ModelBinding.
@@ -344,21 +296,10 @@ mod tests {
         let reset = append(&reset, 0x3c00).unwrap();
         let reset_plan = plan(&checkpoint.next, &reset, &[0]).unwrap();
         assert_eq!(reset_plan.misses.len(), 1);
-        assert!(matches!(
-            plan(&checkpoint.next, &five, &[0, 1, 3, 2, 4]),
-            Err(Error::InvalidPosition)
-        ));
-        assert!(matches!(
-            plan(&checkpoint.next, &five, &[0, 1, 2, 3, 5]),
-            Err(Error::InvalidPosition)
-        ));
+        assert!(matches!(plan(&checkpoint.next, &five, &[0, 1, 3, 2, 4]), Err(Error::InvalidPosition)));
+        assert!(matches!(plan(&checkpoint.next, &five, &[0, 1, 2, 3, 5]), Err(Error::InvalidPosition)));
         assert!(matches!(append(&five, 0x7c00), Err(Error::NonFinite)));
-        assert!(
-            plan(&checkpoint.next, &five, &[0, 1, 2, 3, 4])
-                .unwrap()
-                .misses
-                .is_empty()
-        );
+        assert!(plan(&checkpoint.next, &five, &[0, 1, 2, 3, 4]).unwrap().misses.is_empty());
 
         // Weak entries retain neither reset pages nor speculative branch host payloads.
         let retired = Rc::downgrade(&six.0.pages[1]);

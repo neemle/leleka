@@ -6,12 +6,14 @@
 //! arguments of the port calls fails here before it reaches the 5090.
 //! Re-record after an intended change with `LELEKA_UPDATE_GOLDEN=1 cargo test -p leleka-engine-qwen35-cuda --lib golden` and review the diff.
 
-use super::*;
 use super::super::super::original_spec_adaptive::AdaptiveConfig;
+use super::*;
 use std::path::PathBuf;
 
 fn golden_path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/qwen_forward/original_spec_controller/golden").join(format!("{name}.txt"))
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src/qwen_forward/original_spec_controller/golden")
+        .join(format!("{name}.txt"))
 }
 
 /// One operation per line, then the draft plans (window rows, min_p) and the emitted tokens.
@@ -53,7 +55,17 @@ struct Scenario {
 
 impl Scenario {
     fn new(max_new: usize, max_t: usize, mtp: usize) -> Self {
-        Self { prompt_len: 8, max_new, max_t, mtp, min_p: 0.0, adaptive: false, eos: vec![], max_context: 4096, bad_draft: None }
+        Self {
+            prompt_len: 8,
+            max_new,
+            max_t,
+            mtp,
+            min_p: 0.0,
+            adaptive: false,
+            eos: vec![],
+            max_context: 4096,
+            bad_draft: None,
+        }
     }
 
     fn run(&self) -> String {

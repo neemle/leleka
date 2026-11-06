@@ -51,7 +51,7 @@ pub struct OriginalMtpDrafter<'ctx> {
 
 #[path = "mtp_original_full_drafter/impl_completedoriginalmtpdraft.rs"]
 mod impl_completedoriginalmtpdraft;
-#[path = "mtp_original_full_drafter/impl_originalmtpdrafter.rs"]
-mod impl_originalmtpdrafter;
 #[path = "mtp_original_full_drafter/impl_drop_for_originalmtpdrafter.rs"]
 mod impl_drop_for_originalmtpdrafter;
+#[path = "mtp_original_full_drafter/impl_originalmtpdrafter.rs"]
+mod impl_originalmtpdrafter;

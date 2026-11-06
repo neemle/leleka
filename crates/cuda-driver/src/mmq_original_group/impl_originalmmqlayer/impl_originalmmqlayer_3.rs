@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
-
     pub(in super::super) fn project(
         &self,
         format: MmqFormat,
@@ -22,10 +20,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let tokens = if down { nr } else { self.total };
         let l = layout(format, rows, tokens, width)?;
         let fi = format_index(format)?;
-        let ti = WIDTHS
-            .iter()
-            .position(|j| *j == width)
-            .ok_or(Error::UnsupportedProjection)?;
+        let ti = WIDTHS.iter().position(|j| *j == width).ok_or(Error::UnsupportedProjection)?;
         let f = b.functions[fi][ti].ok_or(Error::UnsupportedProjection)?;
         let fix = b.fixups[fi][ti].ok_or(Error::UnsupportedProjection)?;
         let maxr = self.counts[self.next..self.next + self.staged]
@@ -34,22 +29,12 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             .max()
             .ok_or(Error::InvalidProjectionShape)?;
         let ntx = maxr.div_ceil(width);
-        let tiles = (rows / 128)
-            .checked_mul(ntx)
-            .and_then(|n| n.checked_mul(experts))
-            .ok_or(Error::InvalidProjectionShape)?;
-        if tiles
-            .checked_mul(l.columns / l.qk)
-            .is_none_or(|n| n >= 1 << 30)
-        {
+        let tiles =
+            (rows / 128).checked_mul(ntx).and_then(|n| n.checked_mul(experts)).ok_or(Error::InvalidProjectionShape)?;
+        if tiles.checked_mul(l.columns / l.qk).is_none_or(|n| n >= 1 << 30) {
             return Err(Error::InvalidProjectionShape);
         }
-        let sms = self
-            .workspace
-            .experiment
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .sms;
+        let sms = self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
         let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
         let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
         let needs_fix = !tiles.is_multiple_of(grid);
@@ -57,44 +42,28 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let ph = self.handle(packed, 0, l.packed, 16)?;
         let oh = self.handle(out, 0, l.output, 4)?;
         let ids = self.handle(IDENTITY, 0, tokens as usize * 4, 4)?;
-        let offset = if down {
-            self.counts.len() + 1 + (self.next / 16) * 17
-        } else {
-            self.next
-        };
+        let offset = if down { self.counts.len() + 1 + (self.next / 16) * 17 } else { self.next };
         let bounds = self.handle(BOUNDS, offset * 4, (experts as usize + 1) * 4, 4)?;
-        let tmp = if needs_fix {
-            Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?)
-        } else {
-            None
-        };
+        let tmp =
+            if needs_fix { Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?) } else { None };
         let mut cmds = commands()?;
         cmds.push(QueuedCommand::Project(
             f,
             l,
             grid,
-            ffi::MmqArguments::original_group(
-                wh, ph, ids, bounds, oh, tmp, l, experts, maxr, width,
-            ),
+            ffi::MmqArguments::original_group(wh, ph, ids, bounds, oh, tmp, l, experts, maxr, width),
         ));
         if let Some(tmp) = tmp {
             cmds.push(QueuedCommand::Fixup(
                 fix,
                 grid,
-                ffi::MmqFixupArguments::original_group(
-                    ids, bounds, oh, tmp, l, experts, maxr, width,
-                ),
+                ffi::MmqFixupArguments::original_group(ids, bounds, oh, tmp, l, experts, maxr, width),
             ));
         }
         let source = if down {
             oh
         } else {
-            self.handle(
-                out,
-                self.bounds[self.next] as usize * 1280 * 4,
-                nr as usize * 1280 * 4,
-                4,
-            )?
+            self.handle(out, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?
         };
         if down {
             self.finite(cmds, source, nr as usize * 2560, false, "Down")
@@ -143,10 +112,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         best.ok_or(Error::UnsupportedProjection)
     }
     pub fn run_group<'a>(&'a mut self) -> Result<OriginalMmqOutput<'a, 'layer, 'ctx>> {
-        if self.completed
-            || self.staged == 0
-            || self.staged != (self.counts.len() - self.next).min(16)
-        {
+        if self.completed || self.staged == 0 || self.staged != (self.counts.len() - self.next).min(16) {
             return Err(Error::InvalidProjectionShape);
         }
         let formats = self.formats.ok_or(Error::InvalidProjectionShape)?;
@@ -167,12 +133,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         self.workspace.run_queued(zeros, None)?;
         self.project(formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
         let b = self.bank()?;
-        let gu = self.handle(
-            GU,
-            self.bounds[self.next] as usize * 1280 * 4,
-            nr as usize * 1280 * 4,
-            4,
-        )?;
+        let gu = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
         let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
         let mut cmds = commands()?;
         cmds.push(QueuedCommand::OriginalSwiglu(
@@ -187,10 +148,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         Ok(OriginalMmqOutput { layer: self })
     }
     pub fn finish_group(&mut self) -> Result<()> {
-        if !self.completed
-            || self.staged != (self.counts.len() - self.next).min(16)
-            || self.staged == 0
-        {
+        if !self.completed || self.staged != (self.counts.len() - self.next).min(16) || self.staged == 0 {
             return Err(Error::InvalidProjectionShape);
         }
         // Called only after the affine output loan drops. Numerical outputs cannot
@@ -202,10 +160,6 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         Ok(())
     }
     pub fn finish(self) -> Result<()> {
-        if self.next != self.counts.len() || self.staged != 0 {
-            Err(Error::InvalidProjectionShape)
-        } else {
-            Ok(())
-        }
+        if self.next != self.counts.len() || self.staged != 0 { Err(Error::InvalidProjectionShape) } else { Ok(()) }
     }
 }

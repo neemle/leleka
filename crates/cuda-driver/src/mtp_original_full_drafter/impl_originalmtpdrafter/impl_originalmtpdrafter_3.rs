@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpDrafter<'ctx> {
-
     /// Read back the first graph of the draft `launch_inner` enqueued, run the chain and close the ring mutation:
     /// the second half of `draft_from_verifier`, over the same ring and prior.
     pub(in super::super) fn finish_inner(
@@ -56,23 +54,13 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let mut j = 1usize;
         while (j as i32) < limit && probabilities[j - 1] >= min_p {
             let _span_chain = crate::host_profile::span("mtp.chain_step");
-            let key = OriginalGraphKey::MtpStep {
-                step: j as u8,
-                coupled: cp,
-            };
+            let key = OriginalGraphKey::MtpStep { step: j as u8, coupled: cp };
             let pol = policy.for_capture(j, cp);
             let first_capture = graphs.find_mut(key)?.is_none();
-            let graph = graphs.record(
-                key,
-                stream,
-                || full.prepare_step(scalar, ring, j, &pol),
-                |c, r| r.capture(c),
-            )?;
+            let graph = graphs.record(key, stream, || full.prepare_step(scalar, ring, j, &pol), |c, r| r.capture(c))?;
             if first_capture {
-                self.graph_metadata = self
-                    .graph_metadata
-                    .checked_add(graph.mtp_resource_metadata()?)
-                    .ok_or(Error::BudgetExceeded)?;
+                self.graph_metadata =
+                    self.graph_metadata.checked_add(graph.mtp_resource_metadata()?).ok_or(Error::BudgetExceeded)?;
                 if crate::host_profile::enabled() {
                     eprintln!("DBG mtp chain-step graph {j} (coupled {cp}): {:?} nodes", graph.nodes());
                 }
@@ -93,14 +81,12 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             if let Some((a, _)) = timing.as_mut() {
                 let _ = a.record(stream);
             }
-            let step_result = graph
-                .enqueue(stream)
-                .and_then(|_| {
-                    if let Some((_, b)) = timing.as_mut() {
-                        let _ = b.record(stream);
-                    }
-                    graph.mtp_finish_step(stream)
-                });
+            let step_result = graph.enqueue(stream).and_then(|_| {
+                if let Some((_, b)) = timing.as_mut() {
+                    let _ = b.record(stream);
+                }
+                graph.mtp_finish_step(stream)
+            });
             if let Some((a, b)) = timing.as_ref() {
                 if let Ok(ms) = a.elapsed_ms(b) {
                     crate::host_profile::add("gpu.mtp_chain_step", f64::from(ms));
@@ -121,9 +107,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             j += 1;
         }
         window.validate_context(self.context)?;
-        let end = first
-            .checked_add(rows.max(a + count))
-            .ok_or(Error::InvalidSize)?;
+        let end = first.checked_add(rows.max(a + count)).ok_or(Error::InvalidSize)?;
         let _span_ring = crate::host_profile::span("mtp.finish_ring");
         let snapshot = ring.finish_original_graph_mutation(prior, first, end, generation)?;
         Ok(CompletedOriginalMtpDraft {
@@ -179,9 +163,8 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let stream = self.stream.take().ok_or(Error::ContextPoisoned)?;
         let scalar = self.scalar.as_mut().ok_or(Error::ContextPoisoned)?;
         scalar.stream = Some(stream);
-        let result = scalar.record(
-            residual, workspace, ring, prior, tokens, cell0, first_needed, retained, policy, cancelled,
-        );
+        let result =
+            scalar.record(residual, workspace, ring, prior, tokens, cell0, first_needed, retained, policy, cancelled);
         self.stream = scalar.stream.take();
         if self.stream.is_none() || result.is_err() && self.context.is_poisoned() {
             self.failed = true;
@@ -193,19 +176,10 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     }
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
-        let graphs = self
-            .graphs
-            .take()
-            .map_or(Ok(()), OriginalGraphRegistry::close);
-        let scalar = self
-            .scalar
-            .take()
-            .map_or(Ok(()), OriginalMtpScalarPrefill::close);
+        let graphs = self.graphs.take().map_or(Ok(()), OriginalGraphRegistry::close);
+        let scalar = self.scalar.take().map_or(Ok(()), OriginalMtpScalarPrefill::close);
         let stream = self.stream.take().map_or(Ok(()), OriginalGpuStream::close);
-        let full = self
-            .full
-            .take()
-            .map_or(Ok(()), OriginalMtpFullForward::close);
+        let full = self.full.take().map_or(Ok(()), OriginalMtpFullForward::close);
         combine(combine(combine(graphs, scalar), stream), full)
     }
 }

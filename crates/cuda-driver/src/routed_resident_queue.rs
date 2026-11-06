@@ -58,9 +58,9 @@ enum Command {
 #[path = "routed_resident_queue_gpu.rs"]
 mod gpu;
 
+mod impl_drop_for_routedresidentqueue;
 mod impl_routedresidentcompletion;
 mod impl_routedresidentqueue;
-mod impl_drop_for_routedresidentqueue;
 #[allow(unused_imports)]
 use impl_drop_for_routedresidentqueue::gu_operation;
 #[allow(unused_imports)]

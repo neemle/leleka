@@ -1,6 +1,6 @@
 //! Exact finite admission for six routed packed formats, without F32 materialization.
 //! Pinned scalar decoders live in quant-core; no weight or multiply arithmetic changes.
-use super::{InputResult, E};
+use super::{E, InputResult};
 
 pub(super) fn validate_row(kind: u32, bytes: &[u8], values: usize) -> InputResult<()> {
     let block_bytes = match kind {
@@ -25,11 +25,7 @@ pub(super) fn validate_row(kind: u32, bytes: &[u8], values: usize) -> InputResul
     for block in bytes.chunks_exact(block_bytes) {
         let scale = u16::from_le_bytes([block[0], block[1]]);
         if scale & 0x7c00 == 0x7c00 {
-            return Err(if kind == 21 {
-                E::Geometry
-            } else {
-                E::NonFinite
-            });
+            return Err(if kind == 21 { E::Geometry } else { E::NonFinite });
         }
     }
     Ok(())
@@ -43,12 +39,7 @@ mod tests {
     fn compare_original_first(kind: u32, bytes: &[u8], values: usize) {
         let original = decode::row(kind, bytes, values).map(|_| ());
         let encoded = validate_row(kind, bytes, values);
-        assert_eq!(
-            encoded,
-            original,
-            "kind={kind} values={values} bytes={}",
-            bytes.len()
-        );
+        assert_eq!(encoded, original, "kind={kind} values={values} bytes={}", bytes.len());
     }
 
     #[test]
@@ -67,8 +58,7 @@ mod tests {
             for bits in 0..=u16::MAX {
                 block[..2].copy_from_slice(&bits.to_le_bytes());
                 for (index, code) in block[2..].iter_mut().enumerate() {
-                    *code =
-                        (index as u8).wrapping_mul(73).wrapping_add(bits as u8) ^ (bits >> 8) as u8;
+                    *code = (index as u8).wrapping_mul(73).wrapping_add(bits as u8) ^ (bits >> 8) as u8;
                 }
                 compare_original_first(kind, &block, elements);
             }

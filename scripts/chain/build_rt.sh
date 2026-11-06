@@ -17,7 +17,7 @@ rm -rf ~/chain-src && mkdir -p ~/chain-src ~/chain-bin && tar -xf '$tar_wsl' -C 
 cd ~/chain-src
 export CARGO_TARGET_DIR=\$HOME/chain-target
 nice -n 10 cargo test --no-run --locked --release -p leleka-engine-qwen35-cuda --lib $* 2>&1 | tee ~/chain-build-$tag.log | grep -E 'Executable|^error|warning: unused' | tail -5
-exe=\$(grep -o 'target/release/deps/leleka_runtime-[0-9a-f]*' ~/chain-build-$tag.log | tail -1)
+exe=\$(grep -o 'target/release/deps/leleka_engine_qwen35_cuda-[0-9a-f]*' ~/chain-build-$tag.log | tail -1)
 cp \$CARGO_TARGET_DIR/\${exe#target/} ~/chain-bin/rt-$tag
 cp ~/chain-bin/rt-$tag /mnt/c/Users/pavel/work/chain-bin-rt-$tag
 ls -la ~/chain-bin/rt-$tag

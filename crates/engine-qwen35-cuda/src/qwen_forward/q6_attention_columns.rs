@@ -12,8 +12,8 @@ use super::{
     session::{QwenStepTxn, TargetStepOrigin, chunk::QwenChunkTxn},
 };
 use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, ModelBinding, QsaMatrixKind,
-    QsaMatrixRole, QsaWeights,
+    BindingIdentity, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, ModelBinding, QsaMatrixKind, QsaMatrixRole,
+    QsaWeights,
 };
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::{cell::Cell, rc::Rc};

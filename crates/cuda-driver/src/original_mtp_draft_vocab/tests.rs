@@ -14,27 +14,17 @@ fn raw(ids: &[i32]) -> Vec<u8> {
 #[test]
 fn setting_parses_names_paths_and_the_default_spellings() {
     for off in [None, Some(""), Some("0"), Some("off"), Some("default")] {
-        assert_eq!(
-            Setting::parse(off.map(OsStr::new)),
-            Setting::Default,
-            "{off:?}"
-        );
+        assert_eq!(Setting::parse(off.map(OsStr::new)), Setting::Default, "{off:?}");
     }
     assert_eq!(Setting::parse(Some(OsStr::new("en"))), Setting::Named(1));
-    assert_eq!(
-        Setting::parse(Some(OsStr::new("cyrillic"))),
-        Setting::Named(2)
-    );
+    assert_eq!(Setting::parse(Some(OsStr::new("cyrillic"))), Setting::Named(2));
     assert_eq!(Setting::parse(Some(OsStr::new("fr"))), Setting::Named(3));
     assert_eq!(
         Setting::parse(Some(OsStr::new("/data/x/draft_vocab_en.bin"))),
         Setting::Path(PathBuf::from("/data/x/draft_vocab_en.bin"))
     );
     // case matters: "EN" is a (missing) path, not the English subset
-    assert_eq!(
-        Setting::parse(Some(OsStr::new("EN"))),
-        Setting::Path(PathBuf::from("EN"))
-    );
+    assert_eq!(Setting::parse(Some(OsStr::new("EN"))), Setting::Path(PathBuf::from("EN")));
 }
 
 #[test]
@@ -43,20 +33,10 @@ fn recorded_table_is_consistent() {
     assert_eq!(KNOWN[0].file, "draft_vocab.bin");
     for k in &KNOWN {
         assert_eq!(k.sha256.len(), 64, "{}", k.name);
-        assert!(
-            k.sha256
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
-            "{}",
-            k.name
-        );
+        assert!(k.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{}", k.name);
         assert_eq!(
             k.file,
-            if k.name == "default" {
-                "draft_vocab.bin".to_string()
-            } else {
-                format!("draft_vocab_{}.bin", k.name)
-            }
+            if k.name == "default" { "draft_vocab.bin".to_string() } else { format!("draft_vocab_{}.bin", k.name) }
         );
         assert!(k.ids as u64 <= DRAFT_VOCAB_MAX_IDS);
     }
@@ -65,10 +45,7 @@ fn recorded_table_is_consistent() {
     digests.dedup();
     assert_eq!(digests.len(), KNOWN.len());
     // sha256 of the empty input pins the hex spelling used for the comparison
-    assert_eq!(
-        hex(&Sha256::digest(b"")),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
+    assert_eq!(hex(&Sha256::digest(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
 
 #[test]
@@ -88,43 +65,22 @@ fn missing_file_falls_back_to_the_default_file_with_a_log_line() {
     write(&dir, "draft_vocab.bin", &raw(&ids));
     for setting in [Setting::Named(1), Setting::Path(dir.0.join("nowhere.bin"))] {
         let selection = select(&dir.0, &setting).unwrap();
-        assert!(
-            matches!(selection, Selection::Fallback { .. }),
-            "{setting:?}"
-        );
+        assert!(matches!(selection, Selection::Fallback { .. }), "{setting:?}");
         assert!(describe(&selection).unwrap().contains("FALLBACK"));
         assert_eq!(subset(&selection), None);
         // the reserve probe and the reader then see rt/draft_vocab.bin
         assert_eq!(probe_bytes(&dir.0, &selection), Some(12));
     }
-    assert_eq!(
-        read_draft_vocab_with(&dir.0, &Setting::Named(1)).unwrap(),
-        DraftVocab::Subset(ids.to_vec())
-    );
-    assert_eq!(
-        observed_draft_vocab_bytes_with(&dir.0, &Setting::Named(1)),
-        Some(12)
-    );
+    assert_eq!(read_draft_vocab_with(&dir.0, &Setting::Named(1)).unwrap(), DraftVocab::Subset(ids.to_vec()));
+    assert_eq!(observed_draft_vocab_bytes_with(&dir.0, &Setting::Named(1)), Some(12));
 }
 
 /// A table whose digests belong to synthetic files, so the accepted path runs without the upstream data.
 fn table_for(default: &[u8], en: &[u8]) -> [KnownSubset; 2] {
-    let leak = |bytes: &[u8]| -> &'static str {
-        Box::leak(hex(&Sha256::digest(bytes)).into_boxed_str())
-    };
+    let leak = |bytes: &[u8]| -> &'static str { Box::leak(hex(&Sha256::digest(bytes)).into_boxed_str()) };
     [
-        KnownSubset {
-            name: "default",
-            file: "draft_vocab.bin",
-            sha256: leak(default),
-            ids: default.len() / 4,
-        },
-        KnownSubset {
-            name: "en",
-            file: "draft_vocab_en.bin",
-            sha256: leak(en),
-            ids: en.len() / 4,
-        },
+        KnownSubset { name: "default", file: "draft_vocab.bin", sha256: leak(default), ids: default.len() / 4 },
+        KnownSubset { name: "en", file: "draft_vocab_en.bin", sha256: leak(en), ids: en.len() / 4 },
     ]
 }
 
@@ -138,14 +94,9 @@ fn matching_digest_is_accepted_and_reads_the_selected_ids() {
     write(&dir, "draft_vocab_en.bin", &en);
     write(&dir, "elsewhere.bin", &en);
     let table = table_for(&default, &en);
-    for setting in [
-        Setting::Named(1),
-        Setting::Path(dir.0.join("elsewhere.bin")),
-    ] {
+    for setting in [Setting::Named(1), Setting::Path(dir.0.join("elsewhere.bin"))] {
         let selection = select_in(&dir.0, &setting, &table).unwrap();
-        let Selection::Verified { label, bytes, .. } = &selection else {
-            panic!("{selection:?}")
-        };
+        let Selection::Verified { label, bytes, .. } = &selection else { panic!("{selection:?}") };
         assert_eq!((*label, bytes.len()), ("en", 16));
         assert_eq!(
             crate::original_mtp_rt::read_selected_draft_vocab(&dir.0, &selection).unwrap(),
@@ -153,31 +104,14 @@ fn matching_digest_is_accepted_and_reads_the_selected_ids() {
         );
         assert_eq!(probe_bytes(&dir.0, &selection), Some(16));
         let line = describe(&selection).unwrap();
-        assert!(
-            line.contains("subset=en") && line.contains("ids=4"),
-            "{line}"
-        );
+        assert!(line.contains("subset=en") && line.contains("ids=4"), "{line}");
     }
     // the digest of another recorded subset does not satisfy a name: `en` pointing at the default bytes is refused
     write(&dir, "draft_vocab_en.bin", &default);
-    assert!(matches!(
-        select_in(&dir.0, &Setting::Named(1), &table).unwrap_err(),
-        RtError::DraftVocabSelection(_)
-    ));
+    assert!(matches!(select_in(&dir.0, &Setting::Named(1), &table).unwrap_err(), RtError::DraftVocabSelection(_)));
     // but the same file given as a path is a recorded subset (the default one)
-    let by_path = select_in(
-        &dir.0,
-        &Setting::Path(dir.0.join("draft_vocab_en.bin")),
-        &table,
-    )
-    .unwrap();
-    assert!(matches!(
-        by_path,
-        Selection::Verified {
-            label: "default",
-            ..
-        }
-    ));
+    let by_path = select_in(&dir.0, &Setting::Path(dir.0.join("draft_vocab_en.bin")), &table).unwrap();
+    assert!(matches!(by_path, Selection::Verified { label: "default", .. }));
     // a changed byte is refused
     let mut changed = en.clone();
     changed[0] ^= 1;
@@ -194,9 +128,7 @@ fn wrong_digest_is_refused_for_a_name_and_for_a_path() {
     let digest = hex(&Sha256::digest(&bytes));
     for setting in [Setting::Named(1), Setting::Path(dir.0.join("other.bin"))] {
         let error = select(&dir.0, &setting).unwrap_err();
-        let RtError::DraftVocabSelection(text) = &error else {
-            panic!("{error:?}")
-        };
+        let RtError::DraftVocabSelection(text) = &error else { panic!("{error:?}") };
         assert!(text.contains(&digest), "{text}");
         assert!(text.contains("refused"), "{text}");
         // the load path surfaces the same refusal and the reserve probe does not claim a size for it
@@ -208,17 +140,10 @@ fn wrong_digest_is_refused_for_a_name_and_for_a_path() {
 #[test]
 fn malformed_files_are_refused_not_ignored() {
     let dir = TempDir::new("dv-shape");
-    for (name, bytes) in [
-        ("empty.bin", &b""[..]),
-        ("odd.bin", &b"abcdef"[..]),
-        ("three.bin", &b"abc"[..]),
-    ] {
+    for (name, bytes) in [("empty.bin", &b""[..]), ("odd.bin", &b"abcdef"[..]), ("three.bin", &b"abc"[..])] {
         write(&dir, name, bytes);
         let error = select(&dir.0, &Setting::Path(dir.0.join(name))).unwrap_err();
-        assert!(
-            matches!(error, RtError::DraftVocabSelection(_)),
-            "{name}: {error:?}"
-        );
+        assert!(matches!(error, RtError::DraftVocabSelection(_)), "{name}: {error:?}");
     }
     // a directory is not a subset file
     std::fs::create_dir(dir.0.join("dir.bin")).unwrap();
@@ -226,15 +151,8 @@ fn malformed_files_are_refused_not_ignored() {
         select(&dir.0, &Setting::Path(dir.0.join("dir.bin"))).unwrap_err(),
         RtError::DraftVocabSelection(_)
     ));
-    write(
-        &dir,
-        "huge.bin",
-        &vec![0u8; (DRAFT_VOCAB_MAX_IDS as usize + 1) * 4],
-    );
-    assert_eq!(
-        select(&dir.0, &Setting::Path(dir.0.join("huge.bin"))).unwrap_err(),
-        RtError::DraftVocabTooLarge
-    );
+    write(&dir, "huge.bin", &vec![0u8; (DRAFT_VOCAB_MAX_IDS as usize + 1) * 4]);
+    assert_eq!(select(&dir.0, &Setting::Path(dir.0.join("huge.bin"))).unwrap_err(), RtError::DraftVocabTooLarge);
 }
 
 #[cfg(unix)]
@@ -273,16 +191,10 @@ fn draft_tokens_round_trip_to_full_ids() {
     let wide = subset_inverse(vocabulary, &default).unwrap();
     let narrow = subset_inverse(vocabulary, &english).unwrap();
     for dropped in default.iter().filter(|id| !english.contains(id)) {
-        assert!(
-            wide[*dropped as usize] >= 0 && narrow[*dropped as usize] < 0,
-            "id {dropped}"
-        );
+        assert!(wide[*dropped as usize] >= 0 && narrow[*dropped as usize] < 0, "id {dropped}");
     }
     // an id past the vocabulary is refused before any device gather reads a head row with it
-    assert_eq!(
-        validate_subset(&[0, 64], vocabulary),
-        Err(RtError::DraftVocabOutOfRange)
-    );
+    assert_eq!(validate_subset(&[0, 64], vocabulary), Err(RtError::DraftVocabOutOfRange));
 }
 
 /// The real upstream files, when `LELEKA_TEST_DRAFT_VOCAB_DIR` names a directory holding `draft_vocab*.bin`
@@ -298,32 +210,15 @@ fn recorded_digests_match_the_upstream_files_when_present() {
     let vocabulary = 248_320usize;
     let mut lists = Vec::new();
     for (index, k) in KNOWN.iter().enumerate() {
-        let setting = if index == 0 {
-            Setting::Path(dir.join(k.file))
-        } else {
-            Setting::Named(index)
-        };
+        let setting = if index == 0 { Setting::Path(dir.join(k.file)) } else { Setting::Named(index) };
         let selection = select(&dir, &setting).unwrap();
-        let Selection::Verified {
-            label,
-            sha256,
-            bytes,
-            ..
-        } = &selection
-        else {
-            panic!("{} {selection:?}", k.name)
-        };
+        let Selection::Verified { label, sha256, bytes, .. } = &selection else { panic!("{} {selection:?}", k.name) };
         assert_eq!((*label, *sha256), (k.name, k.sha256));
         let ids = ids_of(bytes);
         assert_eq!(ids.len(), k.ids);
         validate_subset(&ids, vocabulary).unwrap();
         let inverse = subset_inverse(vocabulary, &ids).unwrap();
-        assert_eq!(
-            inverse.iter().filter(|i| **i >= 0).count(),
-            ids.len(),
-            "{}: duplicate ids",
-            k.name
-        );
+        assert_eq!(inverse.iter().filter(|i| **i >= 0).count(), ids.len(), "{}: duplicate ids", k.name);
         for (row, &id) in ids.iter().enumerate() {
             assert_eq!(inverse[id as usize], row as i32);
         }
@@ -331,9 +226,6 @@ fn recorded_digests_match_the_upstream_files_when_present() {
     }
     let default: std::collections::HashSet<i32> = lists[0].iter().copied().collect();
     assert!(lists[1].windows(2).all(|w| w[0] < w[1]), "en is ascending");
-    assert!(
-        lists[1].iter().all(|id| default.contains(id)),
-        "en is inside the default list"
-    );
+    assert!(lists[1].iter().all(|id| default.contains(id)), "en is inside the default list");
     assert_eq!(lists[0].len() - lists[1].len(), 65_774);
 }

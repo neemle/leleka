@@ -7,9 +7,7 @@
 //! the identical rules. No payload bytes are read here.
 
 use super::{KarError, KarInspection, RECORD_BYTES, round_up, u16_at, u32_at, u64_at};
-use crate::weight_source::{
-    BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded,
-};
+use crate::weight_source::{BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded};
 
 /// Nesting order stored in directory byte 45. Only top-down is decodable by
 /// the CPU oracle and the CUDA path; bottom-up is legal in the container.
@@ -98,31 +96,21 @@ impl KarNestedRecord {
         if self.dimensions.is_empty()
             || self.dimensions.len() > 4
             || self.n_elements == 0
-            || self
-                .dimensions
-                .iter()
-                .try_fold(1u64, |acc, dim| acc.checked_mul(*dim))
-                != Some(self.n_elements)
+            || self.dimensions.iter().try_fold(1u64, |acc, dim| acc.checked_mul(*dim)) != Some(self.n_elements)
         {
             return fail("KAR tensor element count mismatch");
         }
-        let rounded = self
-            .n_elements
-            .div_ceil(group)
-            .checked_mul(group)
-            .ok_or(KarError::Format("KAR padded count overflow"))?;
+        let rounded =
+            self.n_elements.div_ceil(group).checked_mul(group).ok_or(KarError::Format("KAR padded count overflow"))?;
         if self.n_padded != rounded {
             return fail("KAR padded tensor count mismatch");
         }
-        let expected_scales = (self.n_padded / group)
-            .checked_mul(2)
-            .ok_or(KarError::Format("KAR scale count overflow"))?;
+        let expected_scales =
+            (self.n_padded / group).checked_mul(2).ok_or(KarError::Format("KAR scale count overflow"))?;
         let expected_books = (1u64 << (planes + 2)) - 4;
-        let plane_words_bytes = (self.n_padded / 32)
-            .checked_mul(4)
-            .ok_or(KarError::Format("KAR plane size overflow"))?;
-        let expected_stride =
-            round_up(plane_words_bytes, 16).ok_or(KarError::Format("KAR plane stride overflow"))?;
+        let plane_words_bytes =
+            (self.n_padded / 32).checked_mul(4).ok_or(KarError::Format("KAR plane size overflow"))?;
+        let expected_stride = round_up(plane_words_bytes, 16).ok_or(KarError::Format("KAR plane stride overflow"))?;
         let books_start = self
             .scales_offset
             .checked_add(self.scales_bytes)
@@ -143,10 +131,7 @@ impl KarNestedRecord {
             || self.books_bytes != expected_books
             || self.planes_offset != planes_start
             || u64::from(self.plane_stride_bytes) != expected_stride
-            || self
-                .planes_offset
-                .checked_add(planes * expected_stride)
-                .is_none_or(|end| end > section_end)
+            || self.planes_offset.checked_add(planes * expected_stride).is_none_or(|end| end > section_end)
         {
             return fail("invalid KAR nested tensor section layout");
         }
@@ -158,17 +143,12 @@ impl KarInspection {
     /// Every NESTED record in directory order. RAW records are skipped.
     pub fn nested_records(&self) -> Result<Vec<KarNestedRecord>, KarError> {
         let mut records = Vec::new();
-        records
-            .try_reserve_exact(self.sources.len())
-            .map_err(|_| KarError::Allocation)?;
+        records.try_reserve_exact(self.sources.len()).map_err(|_| KarError::Allocation)?;
         for (index, source) in self.sources.iter().enumerate() {
-            let record: &[u8; RECORD_BYTES] = self.directory
-                [index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
+            let record: &[u8; RECORD_BYTES] = self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
                 .try_into()
                 .expect("validated directory");
-            if let Some(nested) =
-                KarNestedRecord::from_directory(&source.name, &source.dimensions, record)?
-            {
+            if let Some(nested) = KarNestedRecord::from_directory(&source.name, &source.dimensions, record)? {
                 records.push(nested);
             }
         }
@@ -182,10 +162,8 @@ impl KarInspection {
             .iter()
             .position(|source| source.name == name)
             .ok_or(KarError::Range("KAR tensor not found"))?;
-        let record: &[u8; RECORD_BYTES] = self.directory
-            [index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
-            .try_into()
-            .expect("validated directory");
+        let record: &[u8; RECORD_BYTES] =
+            self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES].try_into().expect("validated directory");
         let source = &self.sources[index];
         KarNestedRecord::from_directory(&source.name, &source.dimensions, record)?
             .ok_or(KarError::Range("KAR tensor is RAW, not NESTED"))
@@ -208,9 +186,7 @@ impl KarInspection {
     #[cfg(unix)]
     pub fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> Result<(), KarError> {
         use std::os::unix::fs::FileExt;
-        let end = offset
-            .checked_add(out.len() as u64)
-            .ok_or(KarError::Range("KAR read range overflows"))?;
+        let end = offset.checked_add(out.len() as u64).ok_or(KarError::Range("KAR read range overflows"))?;
         if end > self.summary.archive_bytes {
             return Err(KarError::Range("KAR read range exceeds the archive"));
         }
@@ -224,9 +200,7 @@ impl KarInspection {
     #[cfg(windows)]
     pub fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> Result<(), KarError> {
         use std::os::windows::fs::FileExt;
-        let end = offset
-            .checked_add(out.len() as u64)
-            .ok_or(KarError::Range("KAR read range overflows"))?;
+        let end = offset.checked_add(out.len() as u64).ok_or(KarError::Range("KAR read range overflows"))?;
         if end > self.summary.archive_bytes {
             return Err(KarError::Range("KAR read range exceeds the archive"));
         }
@@ -259,11 +233,7 @@ impl WeightSource for KarInspection {
 
     fn region(&self, range: std::ops::Range<u64>) -> Result<Region<'_>, WeightError> {
         bounded(&range, self.summary.archive_bytes)?;
-        Ok(Region::Positional {
-            file: &self.file,
-            offset: range.start,
-            len: range.end - range.start,
-        })
+        Ok(Region::Positional { file: &self.file, offset: range.start, len: range.end - range.start })
     }
 
     fn live_len(&self) -> Result<u64, WeightError> {

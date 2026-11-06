@@ -3,22 +3,16 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> SharedExpertWorkspace<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
         for operation in OPERATIONS {
-            qwen_ffi::asset(operation)
-                .ok_or(Error::UnsupportedQwenOperation)?
-                .validate(operation)?;
+            qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?.validate(operation)?;
         }
         let required = TOTAL.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -40,11 +34,7 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
                 let common = |format| -> Result<Pair> {
                     let kind = ProjectionKind::Dense(format);
                     let (quant, project) = context.common_kernels(kind)?;
-                    Ok(Pair {
-                        quant,
-                        project,
-                        style: ProjectionStyle::Common(kind),
-                    })
+                    Ok(Pair { quant, project, style: ProjectionStyle::Common(kind) })
                 };
                 let q4 = common(DenseFormat::Q4_K)?;
                 let q5 = context.q5_kernels()?;
@@ -52,23 +42,14 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
                 let xs = common(DenseFormat::IQ4_XS)?;
                 let gu = [
                     q4,
-                    Pair {
-                        quant: q5.quantize,
-                        project: q5.project,
-                        style: ProjectionStyle::Q5,
-                    },
-                    Pair {
-                        quant: q6.quantize,
-                        project: q6.project,
-                        style: ProjectionStyle::Q6,
-                    },
+                    Pair { quant: q5.quantize, project: q5.project, style: ProjectionStyle::Q5 },
+                    Pair { quant: q6.quantize, project: q6.project, style: ProjectionStyle::Q6 },
                     xs,
                 ];
                 let down = [common(DenseFormat::Q8_0)?, common(DenseFormat::IQ4_NL)?];
                 let mut qwen = [None; 4];
                 for (i, operation) in OPERATIONS.into_iter().enumerate() {
-                    let asset =
-                        qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
+                    let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
                     qwen[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
                 }
                 let module = context.driver.api.load_mmq_resident()?;
@@ -77,12 +58,7 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
                     context.driver.api.mmq_resident_function(module, 0)?,
                     context.driver.api.mmq_resident_function(module, 1)?,
                 ];
-                Ok(Kernels {
-                    gu,
-                    down,
-                    qwen: qwen.map(|x| x.expect("four closed entries resolved")),
-                    guard: finite,
-                })
+                Ok(Kernels { gu, down, qwen: qwen.map(|x| x.expect("four closed entries resolved")), guard: finite })
             })();
             let pop = guard.finish();
             if pop.is_err() {
@@ -141,14 +117,7 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
         packed: &DeviceBuffer<'_>,
         owned: [ffi::BufferHandle; 11],
     ) -> Result<[ffi::BufferHandle; 6]> {
-        let buffers = [
-            activation,
-            weights.gate,
-            weights.up,
-            weights.down,
-            weights.scalar,
-            packed,
-        ];
+        let buffers = [activation, weights.gate, weights.up, weights.down, weights.scalar, packed];
         let sizes = [
             10240,
             weights.gu_kind[0].weight_bytes(),

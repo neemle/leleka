@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'group> MoeRoutedSourceScope<'_, 'group> {
     /// Inside a group scope (`with_moe_routed_group_source`): make `members` (one job's route, all
@@ -77,7 +76,14 @@ impl ModelBinding {
         )
         .map_err(&map_source_error)?;
         let source = artifact.begin_routed_moe_source(first.layer, expert).map_err(|_| map_source_error(E::Read))?;
-        let mut scope = MoeRoutedSourceScope { binding: self, members, expert, layer: first.layer, source: Some(source), finished: false };
+        let mut scope = MoeRoutedSourceScope {
+            binding: self,
+            members,
+            expert,
+            layer: first.layer,
+            source: Some(source),
+            finished: false,
+        };
         let result = execute(&mut scope);
         let explicitly_finished = scope.finished;
         let cleanup = if scope.source.is_some() {
@@ -101,54 +107,73 @@ impl ModelBinding {
 // Direct bound shared descriptors. No selected route is created for preload.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
-    pub(crate) fn moe_shared_preload_descriptors(
-        &self, layer: u32,
-    ) -> InputResult<[MoeWeightDescriptor; 4]> {
-        if layer >= self.layer_count() { return Err(E::Range); }
+    pub(crate) fn moe_shared_preload_descriptors(&self, layer: u32) -> InputResult<[MoeWeightDescriptor; 4]> {
+        if layer >= self.layer_count() {
+            return Err(E::Range);
+        }
         let layer_index = u8::try_from(layer).map_err(|_| E::Range)?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let t = artifact.topology();
-        if self.layer_count() != 48 || t.embedding_length() != N as u32
-            || t.expert_count() != EXPERTS as u32 || t.expert_used_count() != SELECTED as u32
+        if self.layer_count() != 48
+            || t.embedding_length() != N as u32
+            || t.expert_count() != EXPERTS as u32
+            || t.expert_used_count() != SELECTED as u32
             || t.expert_feed_forward_length() != FF as u32
             || t.expert_shared_feed_forward_length() != FF as u32
-        { return Err(E::Metadata); }
-        let roles = [LayerRole::FfnGateShared, LayerRole::FfnUpShared,
-            LayerRole::FfnDownShared, LayerRole::FfnGateInpShared];
-        let mut keys = [MoeWeightDescriptor { layer, expert: None, role: 0,
-            raw_kind: 0, columns: 0, rows: 0, bytes: 0 }; 4];
+        {
+            return Err(E::Metadata);
+        }
+        let roles =
+            [LayerRole::FfnGateShared, LayerRole::FfnUpShared, LayerRole::FfnDownShared, LayerRole::FfnGateInpShared];
+        let mut keys =
+            [MoeWeightDescriptor { layer, expert: None, role: 0, raw_kind: 0, columns: 0, rows: 0, bytes: 0 }; 4];
         for (index, role) in roles.into_iter().enumerate() {
             let role = TensorRole::Layer { layer: layer_index, role };
             let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
-            if tensor.shard() != 0 { return Err(E::Geometry); }
+            if tensor.shard() != 0 {
+                return Err(E::Geometry);
+            }
             let (columns, rows, bytes) = if index == 3 {
-                if tensor.kind() != 30 || tensor.dimensions() != [N as u64]
-                    || tensor.byte_length() != (N * 2) as u64
-                { return Err(E::Geometry); }
+                if tensor.kind() != 30 || tensor.dimensions() != [N as u64] || tensor.byte_length() != (N * 2) as u64 {
+                    return Err(E::Geometry);
+                }
                 (N, 1, N * 2)
             } else {
-                let (_, row_bytes) = descriptor(tensor.kind(), tensor.dimensions(),
-                    tensor.byte_length(), false, index == 2)?;
+                let (_, row_bytes) =
+                    descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), false, index == 2)?;
                 let (columns, rows) = if index == 2 { (FF, N) } else { (N, FF) };
                 (columns, rows, rows.checked_mul(row_bytes).ok_or(E::Geometry)?)
             };
-            keys[index] = MoeWeightDescriptor { layer, expert: None, role: index as u8,
-                raw_kind: tensor.kind(), columns, rows, bytes };
+            keys[index] = MoeWeightDescriptor {
+                layer,
+                expert: None,
+                role: index as u8,
+                raw_kind: tensor.kind(),
+                columns,
+                rows,
+                bytes,
+            };
             artifact.validate_tensor_source(role).map_err(|_| E::Read)?;
         }
         Ok(keys)
     }
-    pub(crate) fn moe_shared_preload_block(
-        &self, key: MoeWeightDescriptor,
-    ) -> InputResult<Box<[u8]>> {
-        if key.expert.is_some() || key.role >= 4 { return Err(E::Range); }
+    pub(crate) fn moe_shared_preload_block(&self, key: MoeWeightDescriptor) -> InputResult<Box<[u8]>> {
+        if key.expert.is_some() || key.role >= 4 {
+            return Err(E::Range);
+        }
         if self.moe_shared_preload_descriptors(key.layer)?[usize::from(key.role)] != key {
             return Err(E::Geometry);
         }
-        let role = TensorRole::Layer { layer: u8::try_from(key.layer).map_err(|_| E::Range)?,
-            role: match key.role { 0 => LayerRole::FfnGateShared, 1 => LayerRole::FfnUpShared,
-                2 => LayerRole::FfnDownShared, 3 => LayerRole::FfnGateInpShared,
-                _ => return Err(E::Range) } };
+        let role = TensorRole::Layer {
+            layer: u8::try_from(key.layer).map_err(|_| E::Range)?,
+            role: match key.role {
+                0 => LayerRole::FfnGateShared,
+                1 => LayerRole::FfnUpShared,
+                2 => LayerRole::FfnDownShared,
+                3 => LayerRole::FfnGateInpShared,
+                _ => return Err(E::Range),
+            },
+        };
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(key.bytes).map_err(|_| E::Allocation)?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
@@ -159,14 +184,19 @@ impl ModelBinding {
             bytes.extend_from_slice(chunk);
             Ok(())
         };
-        if key.role == 3 { artifact.stream_row(role, 0, consume) }
-        else { artifact.stream_rows(role, 0, key.rows as u64, consume) }
-            .map_err(|_| E::Read)?;
-        if bytes.len() != key.bytes { return Err(E::Read); }
         if key.role == 3 {
-            if bytes.as_chunks::<2>().0.iter()
-                .any(|word| u16::from_le_bytes(*word) & 0x7f80 == 0x7f80)
-            { return Err(E::NonFinite); }
+            artifact.stream_row(role, 0, consume)
+        } else {
+            artifact.stream_rows(role, 0, key.rows as u64, consume)
+        }
+        .map_err(|_| E::Read)?;
+        if bytes.len() != key.bytes {
+            return Err(E::Read);
+        }
+        if key.role == 3 {
+            if bytes.as_chunks::<2>().0.iter().any(|word| u16::from_le_bytes(*word) & 0x7f80 == 0x7f80) {
+                return Err(E::NonFinite);
+            }
         } else {
             let row_bytes = key.bytes.checked_div(key.rows).ok_or(E::Geometry)?;
             // SAME original shared decoder admission, including every output.

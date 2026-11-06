@@ -4,10 +4,7 @@
 use super::*;
 
 pub(in super::super) fn validate_ids(ids: &[i32], n: u64) -> Result<()> {
-    if n == 0
-        || n > context() as u64
-        || ids.len() != usize::try_from(n).map_err(|_| Error::Overflow)?.min(2051)
-    {
+    if n == 0 || n > context() as u64 || ids.len() != usize::try_from(n).map_err(|_| Error::Overflow)?.min(2051) {
         return Err(Error::InvalidDimension);
     }
     let mut prev = -1;
@@ -47,18 +44,13 @@ pub(in super::super) fn upload<'a, 'd>(context: &'a Context<'d>, v: &[f32]) -> R
     }
     upload_bytes(context, &bytes)
 }
-pub(in super::super) fn upload_bytes<'a, 'd>(
-    context: &'a Context<'d>,
-    bytes: &[u8],
-) -> Result<DeviceBuffer<'a>> {
+pub(in super::super) fn upload_bytes<'a, 'd>(context: &'a Context<'d>, bytes: &[u8]) -> Result<DeviceBuffer<'a>> {
     let mut b = context.allocate(bytes.len()).map_err(driver_error)?;
     b.copy_from(bytes).map_err(driver_error)?;
     Ok(b)
 }
 pub(in super::super) fn allocate<'a, 'd>(context: &'a Context<'d>, n: usize) -> Result<DeviceBuffer<'a>> {
-    context
-        .allocate(n.checked_mul(4).ok_or(Error::Overflow)?)
-        .map_err(driver_error)
+    context.allocate(n.checked_mul(4).ok_or(Error::Overflow)?).map_err(driver_error)
 }
 pub(in super::super) fn download_bytes(b: &DeviceBuffer<'_>, n: usize) -> Result<Box<[u8]>> {
     let mut bytes = reserve(n)?;
@@ -94,7 +86,9 @@ pub(in super::super) fn binding_error(e: InputBindingError) -> Error {
     }
 }
 pub(in super::super) fn driver_error(e: DriverError) -> Error {
-    if crate::driver_errors_traced(){eprintln!("driver error: {e:?}");}
+    if crate::driver_errors_traced() {
+        eprintln!("driver error: {e:?}");
+    }
     #[cfg(test)]
     eprintln!("PUBLIC CUDA raw adapter=qsa error={e:?}");
     match e {
@@ -119,7 +113,9 @@ pub(in super::super) fn driver_error(e: DriverError) -> Error {
 
 // Closed current-row gated loan; cannot pair arbitrary host values with a buffer.
 pub(in crate::qwen_forward) fn project_cached_out_scratch(
-    context: &Context<'_>, binding: &ModelBinding, weights: &QsaWeights,
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &QsaWeights,
     gated: &mut super::super::qsa_attention::attention_scratch::QsaAttentionLease<'_, '_, '_>,
     cache: &DenseWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
@@ -128,10 +124,14 @@ pub(in crate::qwen_forward) fn project_cached_out_scratch(
     if !weights.matches(&binding.identity(), weights.layer())
         || !std::ptr::eq(entry.weights.as_ref(), weights)
         || weights.shape(QsaMatrixRole::Out) != (6144, 2560)
-    { return Err(Error::IdentityMismatch); }
+    {
+        return Err(Error::IdentityMismatch);
+    }
     let (matrix, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
     let result = (|| {
-        if failed.get() { return Err(Error::CudaExecution); }
+        if failed.get() {
+            return Err(Error::CudaExecution);
+        }
         let (activation, output) = gated.gated_parts(binding, context, weights)?;
         project_scratch_out_numeric(context, matrix, activation, output, kind)
     })();
@@ -141,13 +141,15 @@ pub(in crate::qwen_forward) fn project_cached_out_scratch(
 
 // Fixed whole Out role only; same original dispatch/full finite readback.
 pub(in super::super) fn project_scratch_out_numeric(
-    context: &Context<'_>, matrix: &DeviceBuffer<'_>, activation: &DeviceBuffer<'_>,
-    output: &mut DeviceBuffer<'_>, kind: QsaMatrixKind,
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    activation: &DeviceBuffer<'_>,
+    output: &mut DeviceBuffer<'_>,
+    kind: QsaMatrixKind,
 ) -> Result<Box<[f32]>> {
     if activation.len() != 6144 * 4 || output.len() != 2560 * 4 {
         return Err(Error::InvalidDimension);
     }
-    dispatch_projection(context, matrix, activation, output, kind, 6144, 2560)
-        .map_err(driver_error)?;
+    dispatch_projection(context, matrix, activation, output, kind, 6144, 2560).map_err(driver_error)?;
     download(output, 2560)
 }

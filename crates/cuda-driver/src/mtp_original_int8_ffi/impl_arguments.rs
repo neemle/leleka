@@ -11,13 +11,8 @@ impl Arguments {
     }
     pub(crate) fn new(values: Vec<Arg>) -> Result<Self> {
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(values.len())
-            .map_err(|_| Error::HostAllocation)?;
-        Ok(Self {
-            values: values.into_boxed_slice(),
-            pointers,
-        })
+        pointers.try_reserve_exact(values.len()).map_err(|_| Error::HostAllocation)?;
+        Ok(Self { values: values.into_boxed_slice(), pointers })
     }
 }
 #[cfg(not(all(
@@ -29,15 +24,7 @@ impl Module {
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch(
-        &self,
-        _: usize,
-        _: [u32; 3],
-        _: [u32; 3],
-        _: u32,
-        _: usize,
-        _: &mut Arguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: [u32; 3], _: [u32; 3], _: u32, _: usize, _: &mut Arguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn copy(&self, _: u64, _: u64, _: usize, _: usize) -> Result<()> {

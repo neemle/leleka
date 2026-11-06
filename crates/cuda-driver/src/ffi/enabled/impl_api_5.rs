@@ -8,16 +8,9 @@ impl Api {
         // SAFETY: usable handle was consumed before this single attempt,
         // current context owns it, and all prior work completed. It is
         // never retried or reused even when unload reports failure.
-        check("cuModuleUnload", unsafe {
-            (self.unload_module)(module.0 as *mut c_void)
-        })
+        check("cuModuleUnload", unsafe { (self.unload_module)(module.0 as *mut c_void) })
     }
-    pub(crate) fn launch(
-        &self,
-        function: FunctionHandle,
-        grid: u32,
-        arguments: &mut LaunchArguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, function: FunctionHandle, grid: u32, arguments: &mut LaunchArguments) -> Result<()> {
         // SAFETY: fixed live function/owner context; checked exact shapes,
         // nonaliasing output and grid; six fixed dimensions + sharedBytes;
         // null stream/extra. Four pointer entries address initialized typed

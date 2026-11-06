@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl DirectTier {
     /// Admit every routed expert of every layer now (stack open), through the same `open_group` admission the decode runs at an
     /// expert's first CPU or PCIe use (source scope, descriptor checks, the full FP16-scale scan of `mapped_span`): the checks are
@@ -14,7 +13,11 @@ impl DirectTier {
         let mut admitted = 0usize;
         for layer in 0..48u32 {
             for chunk in all.chunks(64) {
-                admitted += self.open_group(binding, layer, chunk, |_, _| Ok(()))?.iter().filter(|(_, _, ready)| !*ready).count();
+                admitted += self
+                    .open_group(binding, layer, chunk, |_, _| Ok(()))?
+                    .iter()
+                    .filter(|(_, _, ready)| !*ready)
+                    .count();
             }
         }
         Ok(admitted)
@@ -78,7 +81,8 @@ impl DirectTier {
                 let mut opened: Vec<Opened> = Vec::new();
                 opened.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
                 for &expert in experts {
-                    let (spans, format) = self.opened_cache[Self::index(layer, expert)?].as_ref().ok_or(Error::IdentityMismatch)?;
+                    let (spans, format) =
+                        self.opened_cache[Self::index(layer, expert)?].as_ref().ok_or(Error::IdentityMismatch)?;
                     opened.push((spans.clone(), *format, true));
                 }
                 between(&mut self.pool, &opened)?;
@@ -149,7 +153,9 @@ impl DirectTier {
             for (i, &expert) in experts.iter().enumerate() {
                 let at = Self::index(layer, expert)?;
                 // admitted now (first use) or before: both leave `held` equal to the opened spans
-                if self.held[at].as_ref().is_some_and(|h| same_spans(h, &opened[i].0)) && self.opened_cache[at].is_none() {
+                if self.held[at].as_ref().is_some_and(|h| same_spans(h, &opened[i].0))
+                    && self.opened_cache[at].is_none()
+                {
                     self.opened_cache[at] = Some((opened[i].0.clone(), opened[i].1));
                 }
             }
@@ -190,19 +196,34 @@ impl<'a> CpuExpertPool<'a> {
                 let open_cache_on = pool_settings.open_cache;
                 let prefetch_text = pool_settings.prefetch.as_deref();
                 let prefetch_mode = super::super::prefetch_policy::Mode::from_value(prefetch_text, cfg!(windows));
-                let mut tier = DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on,
-                    prefetch: super::super::prefetch_policy::PrefetchPolicy::new(prefetch_mode) };
+                let mut tier = DirectTier {
+                    pool,
+                    held,
+                    routes,
+                    group_fence,
+                    lookahead_enabled,
+                    lookahead: None,
+                    next_resident: vec![false; EXPERTS as usize],
+                    opened_cache,
+                    open_cache_on,
+                    prefetch: super::super::prefetch_policy::PrefetchPolicy::new(prefetch_mode),
+                };
                 if admit_eager() {
                     let started = std::time::Instant::now();
                     let n = tier.admit_all(binding)?;
-                    eprintln!("leleka-serve cpu expert pool: {n} routed experts admitted at open in {:.2} s (LELEKA_CPU_ADMIT_EAGER=off admits at first use)", started.elapsed().as_secs_f64());
+                    eprintln!(
+                        "leleka-serve cpu expert pool: {n} routed experts admitted at open in {:.2} s (LELEKA_CPU_ADMIT_EAGER=off admits at first use)",
+                        started.elapsed().as_secs_f64()
+                    );
                 }
                 Some(tier)
             }
         };
         let legacy = match path {
             PoolPath::Direct => None,
-            PoolPath::Legacy | PoolPath::Crosscheck => Some(CpuMissWorkspace::new(binding, workers).map_err(runtime_error)?),
+            PoolPath::Legacy | PoolPath::Crosscheck => {
+                Some(CpuMissWorkspace::new(binding, workers).map_err(runtime_error)?)
+            }
         };
         if path != PoolPath::Direct {
             eprintln!("leleka-serve cpu expert pool: {path:?} path (LELEKA_CPU_POOL)");

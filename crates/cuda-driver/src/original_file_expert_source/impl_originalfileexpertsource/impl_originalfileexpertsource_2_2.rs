@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     /// Genuine original primary cache membership, complete fill and Context fence,
     /// not caller-provided booleans. Additional/rank lists retain Original validation.
@@ -44,9 +43,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             }
         }
         let (mut offsets, mut bytes) = self.plan(&primary, additional)?;
-        let mut lend = options
-            .lend_from_slot
-            .filter(|s| *s < cache.slots() && additional.is_empty());
+        let mut lend = options.lend_from_slot.filter(|s| *s < cache.slots() && additional.is_empty());
         let physical = available_memory()?;
         let room = physical.saturating_sub(options.headroom_bytes);
         let mut budget = options.budget_bytes;
@@ -100,8 +97,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             }
             if keep_from < cache.slots() {
                 let mut core = Vec::new();
-                core.try_reserve_exact(primary.len())
-                    .map_err(|_| Error::HostAllocation)?;
+                core.try_reserve_exact(primary.len()).map_err(|_| Error::HostAllocation)?;
                 core.extend(primary.iter().copied().filter(|p| p.2 < keep_from));
                 (offsets, bytes) = self.plan(&core, additional)?;
             }
@@ -119,9 +115,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             )
             .ok_or(Error::BudgetExceeded)?;
         if prospective_meta > META_CAP
-            || bytes
-                .checked_add(prospective_meta)
-                .is_none_or(|n| n > SOURCE_CAP)
+            || bytes.checked_add(prospective_meta).is_none_or(|n| n > SOURCE_CAP)
             || bytes
                 .checked_add(5 * stack)
                 .and_then(|n| n.checked_add(prospective_meta))
@@ -158,9 +152,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
                         for (i, &off) in offsets.iter().enumerate() {
                             if off != NONE
                                 && off < want
-                                && off
-                                    .checked_add(self.layer_bytes[i / EXPERTS])
-                                    .is_some_and(|end| end > want)
+                                && off.checked_add(self.layer_bytes[i / EXPERTS]).is_some_and(|end| end > want)
                             {
                                 cut = off;
                                 break;
@@ -180,13 +172,10 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             // Closed raw records derived only from retained mapped source and actual arena.
             // Six Original layer workers; one actor participates. No Context/Rc is sent.
             let mut per_layer = Vec::new();
-            per_layer
-                .try_reserve_exact(LAYERS)
-                .map_err(|_| Error::HostAllocation)?;
+            per_layer.try_reserve_exact(LAYERS).map_err(|_| Error::HostAllocation)?;
             for l in 0..LAYERS {
                 let mut jobs = Vec::new();
-                jobs.try_reserve_exact(EXPERTS)
-                    .map_err(|_| Error::HostAllocation)?;
+                jobs.try_reserve_exact(EXPERTS).map_err(|_| Error::HostAllocation)?;
                 for e in 0..EXPERTS {
                     let off = offsets[l * EXPERTS + e];
                     if off != NONE {
@@ -218,9 +207,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             };
             thread::scope(|s| {
                 let mut workers = Vec::new();
-                workers
-                    .try_reserve_exact(5)
-                    .map_err(|_| Error::HostAllocation)?;
+                workers.try_reserve_exact(5).map_err(|_| Error::HostAllocation)?;
                 for _ in 0..5 {
                     workers.push(
                         thread::Builder::new()
@@ -240,9 +227,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             if let Some(e) = first.into_inner().map_err(|_| Error::HostAllocation)? {
                 return Err(e);
             }
-            self.lease
-                .validate_current()
-                .map_err(|_| Error::InvalidSize)?;
+            self.lease.validate_current().map_err(|_| Error::InvalidSize)?;
             Ok(())
         })();
         let pop = guard.finish();
@@ -276,11 +261,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         self.arena = Some(arena);
         self.offsets = offsets;
         self.ready = true;
-        self.lent_slots = if lend.is_some() {
-            cache.slots() - keep_from
-        } else {
-            0
-        };
+        self.lent_slots = if lend.is_some() { cache.slots() - keep_from } else { 0 };
         Ok(())
     }
 }

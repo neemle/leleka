@@ -60,18 +60,10 @@ pub(crate) struct CpuPoolSettings {
 
 impl MemorySettings {
     pub(super) fn from_source(env: &impl EnvSource) -> Self {
-        let tuning = |key: &str, default: f32| {
-            number::<f32>(env, key)
-                .filter(|v| v.is_finite())
-                .unwrap_or(default)
-        };
+        let tuning = |key: &str, default: f32| number::<f32>(env, key).filter(|v| v.is_finite()).unwrap_or(default);
         Self {
             route_tail_skip: trimmed_number::<u32>(env, "LELEKA_ROUTE_TAIL_SKIP"),
-            route_tail_skip_max_cached: trimmed_number::<f64>(
-                env,
-                "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED",
-            )
-            .unwrap_or(90.0),
+            route_tail_skip_max_cached: trimmed_number::<f64>(env, "LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED").unwrap_or(90.0),
             span_cache: on_unless_off(env, "LELEKA_SPAN_CACHE"),
             refill_defer: one_of(env, "LELEKA_REFILL_DEFER", &["on", "1"]),
             swap_wait: on_unless_off(env, "LELEKA_SERVE_SWAP_WAIT"),

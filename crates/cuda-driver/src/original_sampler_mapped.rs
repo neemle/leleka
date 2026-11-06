@@ -1,11 +1,7 @@
 //! Private fixed mapped-host allocation. Caller holds actual Context and drains before CPU access/free.
 use crate::{Error, Result};
 const BYTES: usize = 64 + 4096 * 4; // mapped request parameters and authentic penalty-ring base.
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
     use super::*;
     use std::ffi::c_void;
@@ -24,14 +20,7 @@ mod enabled {
         }
     }
     fn check(op: &'static str, n: i32) -> Result<()> {
-        if n == 0 {
-            Ok(())
-        } else {
-            Err(Error::Driver {
-                operation: op,
-                code: n,
-            })
-        }
+        if n == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: n }) }
     }
     macro_rules! sym {
         ($l:ident,$s:literal,$t:ty) => {{
@@ -54,9 +43,7 @@ mod enabled {
     impl MappedAllocation {
         pub(crate) fn new() -> Result<Self> {
             // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-            let library = Library(unsafe {
-                libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-            });
+            let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
             if library.0.is_null() {
                 return Err(Error::LibraryUnavailable);
             }
@@ -70,22 +57,14 @@ mod enabled {
             if ptr.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
             }
-            let mut owner = Self {
-                library: Some(library),
-                host: Some(ptr as usize),
-                alias: 0,
-                free,
-            };
+            let mut owner = Self { library: Some(library), host: Some(ptr as usize), alias: 0, free };
             // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags are 0.
-            let op = check("cuMemHostGetDevicePointer_v2", unsafe {
-                address(&mut owner.alias, ptr, 0)
-            });
+            let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut owner.alias, ptr, 0) });
             if let Err(primary) = op {
                 let _ = owner.close();
                 return Err(primary);
             }
-            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0)
-            {
+            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0) {
                 let _ = owner.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
@@ -101,9 +80,7 @@ mod enabled {
         }
         pub(crate) fn address(&self, offset: usize, n: usize) -> Result<u64> {
             self.range(offset, n)?;
-            self.alias
-                .checked_add(offset as u64)
-                .ok_or(Error::InvalidSize)
+            self.alias.checked_add(offset as u64).ok_or(Error::InvalidSize)
         }
         fn range(&self, o: usize, n: usize) -> Result<usize> {
             let p = self.host.ok_or(Error::ContextPoisoned)?;
@@ -183,12 +160,7 @@ mod enabled {
             }
         }
         fn owner(b: &Block) -> MappedAllocation {
-            MappedAllocation {
-                library: None,
-                host: Some(b.addr()),
-                alias: b.addr() as u64,
-                free: fake_free,
-            }
+            MappedAllocation { library: None, host: Some(b.addr()), alias: b.addr() as u64, free: fake_free }
         }
         #[test]
         fn mapped_audit_sampler_params_and_history_fit_exactly_and_close_frees_once() {
@@ -213,11 +185,7 @@ mod enabled {
         }
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::MappedAllocation;
 #[cfg(not(all(
     feature = "cuda-driver",

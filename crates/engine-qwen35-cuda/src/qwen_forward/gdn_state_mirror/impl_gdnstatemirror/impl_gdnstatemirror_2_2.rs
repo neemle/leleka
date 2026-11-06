@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> GdnStateMirror<'ctx> {
-
     pub(in super::super::super) fn compute_borrowed(
         &mut self,
         prior: &GdnPrior,
@@ -14,14 +11,8 @@ impl<'ctx> GdnStateMirror<'ctx> {
         txn: &super::super::super::QwenStepTxn<'_, '_>,
         inputs: super::super::super::chain::ScalarRecurrenceBorrow<'_, 'ctx>,
     ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
-        let (scope, [qk, h, gate, beta]) = inputs.into_parts(
-            self.context,
-            &self.binding,
-            &self.failed,
-            prior,
-            identity,
-            txn,
-        )?;
+        let (scope, [qk, h, gate, beta]) =
+            inputs.into_parts(self.context, &self.binding, &self.failed, prior, identity, txn)?;
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
@@ -42,9 +33,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
             self.misses += 1;
         }
         let mut temporary = Vec::new();
-        temporary
-            .try_reserve_exact(1)
-            .map_err(|_| Error::InputAllocation)?;
+        temporary.try_reserve_exact(1).map_err(|_| Error::InputAllocation)?;
         let mut next = None;
         let mut output = None;
         let operation = (|| -> Result<super::super::super::CandidatePair> {
@@ -68,10 +57,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
                 )
                 .map_err(driver_error)?;
             Ok((
-                download(
-                    next.as_ref().ok_or(Error::IdentityMismatch)?,
-                    STATE_ELEMENTS,
-                )?,
+                download(next.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?,
                 download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?,
             ))
         })();
@@ -129,12 +115,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         identity: TokenLayer,
         history: Box<[f32]>,
     ) -> Result<GdnPending> {
-        let MirrorNext {
-            context,
-            source,
-            buffer,
-            values,
-        } = next;
+        let MirrorNext { context, source, buffer, values } = next;
         let admitted = (|| -> Result<(GdnStateKey, GdnPending)> {
             if self.failed.get() {
                 return Err(Error::CudaExecution);
@@ -180,7 +161,11 @@ impl<'ctx> GdnStateMirror<'ctx> {
     /// The device image of `prior` when this mirror holds exactly that state (identity of the producing state, never a
     /// position): the buffer moves to the caller and a fresh one takes its place, so the chunk starts from the very bytes
     /// it downloaded as `prior` instead of converting and uploading them again. `adopt_chunk` releases the stand-in.
-    pub(in super::super::super) fn take_resident_for(&mut self, prior: &GdnPrior, cache: &super::super::super::DenseWeightCache<'ctx>) -> Result<Option<DeviceBuffer<'ctx>>> {
+    pub(in super::super::super) fn take_resident_for(
+        &mut self,
+        prior: &GdnPrior,
+        cache: &super::super::super::DenseWeightCache<'ctx>,
+    ) -> Result<Option<DeviceBuffer<'ctx>>> {
         if self.failed.get()
             || !prior.mirror_admits(&self.binding, self.layer)
             || !self.key.as_ref().is_some_and(|key| key.matches(prior))
@@ -207,11 +192,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
             || !prior.mirror_admits(&self.binding, self.layer)
         {
             let _ = self.release_buffer(buffer);
-            return Err(if self.failed.get() {
-                Error::CudaExecution
-            } else {
-                Error::IdentityMismatch
-            });
+            return Err(if self.failed.get() { Error::CudaExecution } else { Error::IdentityMismatch });
         }
         self.key = None;
         let Some(old) = self.buffer.take() else {

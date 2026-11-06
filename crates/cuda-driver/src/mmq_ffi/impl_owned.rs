@@ -27,11 +27,7 @@ impl Drop for Owned {
 }
 pub(super) fn fastdiv(d: u32) -> [u32; 3] {
     let l = 32 - (d - 1).leading_zeros();
-    [
-        (((1u64 << 32) * ((1u64 << l) - u64::from(d)) / u64::from(d)) + 1) as u32,
-        l,
-        d,
-    ]
+    [(((1u64 << 32) * ((1u64 << l) - u64::from(d)) / u64::from(d)) + 1) as u32, l, d]
 }
 impl MmqQuantArguments {
     pub(crate) fn new(input: BufferHandle, packed: BufferHandle, l: Layout) -> Self {
@@ -76,23 +72,8 @@ impl MmqArguments {
         // SAFETY: private exact upstream 24-param ABI, null unused one-expert inputs.
         unsafe {
             let s = &mut *owner.0.as_ptr();
-            s.addresses = [
-                weights.0,
-                packed.0,
-                0,
-                0,
-                output.0,
-                tmp.map_or(0, |p| p.0),
-                0,
-            ];
-            s.divisors = [
-                fastdiv(l.columns / l.qk),
-                fastdiv(1),
-                fastdiv(1),
-                fastdiv(1),
-                fastdiv(1),
-                fastdiv(1),
-            ];
+            s.addresses = [weights.0, packed.0, 0, 0, output.0, tmp.map_or(0, |p| p.0), 0];
+            s.divisors = [fastdiv(l.columns / l.qk), fastdiv(1), fastdiv(1), fastdiv(1), fastdiv(1), fastdiv(1)];
             s.integers = [
                 l.rows as i32,
                 l.tokens as i32,
@@ -138,12 +119,7 @@ impl MmqFixupArguments {
         unsafe {
             let s = &mut *owner.0.as_ptr();
             s.addresses[..4].copy_from_slice(&[0, 0, output.0, tmp.0]);
-            s.divisors[..4].copy_from_slice(&[
-                fastdiv(l.columns / l.qk),
-                fastdiv(1),
-                fastdiv(1),
-                fastdiv(1),
-            ]);
+            s.divisors[..4].copy_from_slice(&[fastdiv(l.columns / l.qk), fastdiv(1), fastdiv(1), fastdiv(1)]);
             s.integers[..5].copy_from_slice(&[
                 l.rows as i32,
                 l.tokens as i32,

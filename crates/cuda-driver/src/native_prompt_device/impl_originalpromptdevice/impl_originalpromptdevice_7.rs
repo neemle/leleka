@@ -3,21 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalPromptDevice<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
         let mut result = Ok(());
-        for m in [
-            self.pack.take(),
-            self.ple.take(),
-            self.gr.take(),
-            self.stage.take(),
-        ]
-            .into_iter()
-            .flatten()
-        {
+        for m in [self.pack.take(), self.ple.take(), self.gr.take(), self.stage.take()].into_iter().flatten() {
             let r = if self.context.is_poisoned() {
                 std::mem::forget(m);
                 Err(Error::ContextPoisoned)
@@ -36,10 +26,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             }
             result = combine(result, r);
         }
-        for b in [self.status.take(), self.stage_scratch.take()]
-            .into_iter()
-            .flatten()
-        {
+        for b in [self.status.take(), self.stage_scratch.take()].into_iter().flatten() {
             let r = if self.context.is_poisoned() {
                 std::mem::forget(b);
                 Err(Error::ContextPoisoned)

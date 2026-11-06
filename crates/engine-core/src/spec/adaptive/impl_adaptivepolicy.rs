@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl AdaptivePolicy {
     pub fn new(cfg: AdaptiveConfig) -> Self {
         Self {
@@ -40,7 +39,8 @@ impl AdaptivePolicy {
     /// A new request: the content changes, so the fast biases restart (the cell statistics and the costs persist).
     /// `min_p`: the request's chain floor, the policy's upper bound (0 = none given: the default bound).
     pub fn begin_request(&mut self, min_p: f32) {
-        self.cfg.min_p_hi = if min_p > 0.0 && min_p.is_finite() { min_p.max(self.cfg.min_p_lo) } else { self.hi_default };
+        self.cfg.min_p_hi =
+            if min_p > 0.0 && min_p.is_finite() { min_p.max(self.cfg.min_p_lo) } else { self.hi_default };
         self.bias_mtp = 0.0;
         self.bias_suf = [0.0; 2];
         self.last = None;
@@ -176,7 +176,9 @@ impl AdaptivePolicy {
                 if self.cost_n[c.t] >= 3.0 && stale < 48 {
                     continue;
                 }
-                if pick.is_none_or(|p| self.cost_n[c.t] < self.cost_n[p.t] || (self.cost_n[c.t] == self.cost_n[p.t] && c.rate > p.rate)) {
+                if pick.is_none_or(|p| {
+                    self.cost_n[c.t] < self.cost_n[p.t] || (self.cost_n[c.t] == self.cost_n[p.t] && c.rate > p.rate)
+                }) {
                     pick = Some(*c);
                 }
             }
@@ -191,7 +193,16 @@ impl AdaptivePolicy {
         for (d, &p) in offer.mtp_probs.iter().take(MAX_T).enumerate() {
             probs[d] = p;
         }
-        Choice { origin: best.origin, t: best.t, expected: best.expected, rate: best.rate, explored, probs, matched: offer.suffix_match, agrees: offer.suffix_agrees }
+        Choice {
+            origin: best.origin,
+            t: best.t,
+            expected: best.expected,
+            rate: best.rate,
+            explored,
+            probs,
+            matched: offer.suffix_match,
+            agrees: offer.suffix_agrees,
+        }
     }
 
     // ---- learning ---------------------------------------------------------------------------------------------
@@ -216,7 +227,11 @@ impl AdaptivePolicy {
                 Origin::Suffix => {
                     let (cl, m) = (c.agrees as usize ^ 1, m_bucket(c.matched));
                     let predicted = self.suffix_row_rate(j, c.matched, c.agrees);
-                    if j == 1 { self.suf_first[cl][m].add(hit, decay) } else { self.suf_cont[cl][m].add(hit, decay) }
+                    if j == 1 {
+                        self.suf_first[cl][m].add(hit, decay)
+                    } else {
+                        self.suf_cont[cl][m].add(hit, decay)
+                    }
                     self.bias_suf[cl] = (self.bias_suf[cl] + eta * ((hit as u8 as f64) - predicted)).clamp(-2.5, 2.5);
                 }
             }
@@ -256,7 +271,12 @@ impl AdaptivePolicy {
             for v in f.iter_mut() {
                 *v *= 0.97;
             }
-            f[0] += 1.0; f[1] += x; f[2] += x * x; f[3] += y; f[4] += x * y; f[5] += y / (1.0 + PRIOR_SLOPE * x);
+            f[0] += 1.0;
+            f[1] += x;
+            f[2] += x * x;
+            f[3] += y;
+            f[4] += x * y;
+            f[5] += y / (1.0 + PRIOR_SLOPE * x);
         }
         self.drafts_ewma += 0.1 * (drafts_after as f64 - self.drafts_ewma);
         self.hold_t = (c.t as f64).max(self.hold_t * 0.92);
@@ -295,7 +315,8 @@ impl AdaptivePolicy {
         } else {
             0.04
         };
-        (rate * (self.cfg.row_q * self.row_slope_ms() + self.cfg.draft_step_ms) / self.survive_ewma.max(0.2)).clamp(0.0, 0.99)
+        (rate * (self.cfg.row_q * self.row_slope_ms() + self.cfg.draft_step_ms) / self.survive_ewma.max(0.2))
+            .clamp(0.0, 0.99)
     }
 
     /// How deep the next MTP chain should go and the draft probability below which it stops. A chain step costs
@@ -304,11 +325,14 @@ impl AdaptivePolicy {
     pub fn draft_plan(&self) -> DraftPlan {
         let max_drafts = ((self.hold_t.ceil() as usize).max(2)).min(self.cfg.max_drafts.max(1));
         let a_req = self.bar();
-        let rates: [f64; P_BUCKETS] = std::array::from_fn(|b| sigmoid(logit(self.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET)) + self.bias_mtp));
+        let rates: [f64; P_BUCKETS] =
+            std::array::from_fn(|b| sigmoid(logit(self.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET)) + self.bias_mtp));
         let mut min_p = self.cfg.min_p_hi;
         if self.cfg.smooth_floor {
             // the smallest p at which the calibrated acceptance (linear between the bucket centres) reaches the bar
-            let centre = |b: usize| -> f64 { if b + 1 < P_BUCKETS { 0.5 * (P_EDGES[b] + P_EDGES[b + 1]) as f64 } else { 0.975 } };
+            let centre = |b: usize| -> f64 {
+                if b + 1 < P_BUCKETS { 0.5 * (P_EDGES[b] + P_EDGES[b + 1]) as f64 } else { 0.975 }
+            };
             let mut found = None;
             for b in 0..P_BUCKETS {
                 if rates[b] >= a_req {

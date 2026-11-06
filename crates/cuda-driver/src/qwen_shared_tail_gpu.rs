@@ -6,12 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const ENABLE: &str = "LELEKA_STRA172_RUN_SHARED_TAIL";
 const PRODUCT_WORDS: usize = 9_601;
-const GU: [SharedGuKind; 4] = [
-    SharedGuKind::Q4K,
-    SharedGuKind::Q5K,
-    SharedGuKind::Q6K,
-    SharedGuKind::Iq4Xs,
-];
+const GU: [SharedGuKind; 4] = [SharedGuKind::Q4K, SharedGuKind::Q5K, SharedGuKind::Q6K, SharedGuKind::Iq4Xs];
 const DOWN: [SharedDownKind; 2] = [SharedDownKind::Q8_0, SharedDownKind::Iq4Nl];
 
 #[derive(Default, Debug)]
@@ -42,15 +37,11 @@ fn original_first_shared_tail_all_products_status_reset_and_cleanup() {
     let driver = Driver::load().expect("actual CUDA driver");
     let device = driver.device(0).expect("device");
     let foreign = device.create_context(1024 * 1024).expect("foreign context");
-    let tiny = device
-        .create_context(TOTAL + RESERVE - 1)
-        .expect("budget refusal context");
+    let tiny = device.create_context(TOTAL + RESERVE - 1).expect("budget refusal context");
     let budget_refused = matches!(tiny.shared_expert_workspace(), Err(Error::BudgetExceeded));
     let tiny_empty = tiny.allocated_bytes() == 0;
     let tiny_close = tiny.close();
-    let context = device
-        .create_context(160 * 1024 * 1024)
-        .expect("bounded reserved context");
+    let context = device.create_context(160 * 1024 * 1024).expect("bounded reserved context");
     let result = catch_unwind(AssertUnwindSafe(|| run(&context, &foreign)));
     // All run-local owners, including the workspace and RAII alias guard, have
     // already closed or unwound. Attempt both context drains and destruction
@@ -93,31 +84,31 @@ fn original_first_shared_tail_all_products_status_reset_and_cleanup() {
 #[path = "qwen_shared_tail_gpu/read_fn.rs"]
 mod read_fn;
 #[allow(unused_imports)]
-use read_fn::read;
+use read_fn::down_payload;
 #[allow(unused_imports)]
 use read_fn::f32_bytes;
 #[allow(unused_imports)]
 use read_fn::finite;
 #[allow(unused_imports)]
+use read_fn::gu_payload;
+#[allow(unused_imports)]
 use read_fn::input;
+#[allow(unused_imports)]
+use read_fn::original_projection;
 #[allow(unused_imports)]
 use read_fn::packet;
 #[allow(unused_imports)]
+use read_fn::read;
+#[allow(unused_imports)]
 use read_fn::scalar_weights;
 #[allow(unused_imports)]
-use read_fn::gu_payload;
-#[allow(unused_imports)]
-use read_fn::down_payload;
-#[allow(unused_imports)]
 use read_fn::weights;
-#[allow(unused_imports)]
-use read_fn::original_projection;
 #[path = "qwen_shared_tail_gpu/original_fn.rs"]
 mod original_fn;
 #[allow(unused_imports)]
-use original_fn::original;
-#[allow(unused_imports)]
 use original_fn::compare;
+#[allow(unused_imports)]
+use original_fn::original;
 #[path = "qwen_shared_tail_gpu/guard_probe_fn.rs"]
 mod guard_probe_fn;
 #[allow(unused_imports)]

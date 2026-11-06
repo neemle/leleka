@@ -5,9 +5,7 @@ use super::*;
 
 pub(super) fn words<T>(bytes: &[u8], decode: fn([u8; 4]) -> T) -> Result<Box<[T]>> {
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(bytes.len() / 4)
-        .map_err(|_| Error::HostAllocation)?;
+    values.try_reserve_exact(bytes.len() / 4).map_err(|_| Error::HostAllocation)?;
     values.extend(bytes.as_chunks::<4>().0.iter().map(|word| decode(*word)));
     Ok(values.into_boxed_slice())
 }
@@ -28,9 +26,7 @@ pub(super) fn check_slot_map(slot: &[i32], tokens: usize) -> Result<()> {
 }
 pub(super) fn staging(bytes: usize) -> Result<Vec<u8>> {
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(bytes)
-        .map_err(|_| Error::HostAllocation)?;
+    result.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
     result.resize(bytes, 0);
     Ok(result)
 }

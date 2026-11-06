@@ -21,13 +21,7 @@ impl<'a, 'c, 'd> Serving<'a, 'c, 'd> {
         loaded: &'a LoadedModel,
         weights: &'a mut Weights<'c, 'd>,
     ) -> Self {
-        Self {
-            env,
-            bound,
-            context,
-            loaded,
-            weights,
-        }
+        Self { env, bound, context, loaded, weights }
     }
 }
 
@@ -42,16 +36,14 @@ enum Flow {
 // the Original's best-prefix / slot / byte-budget policy. Disabled (the
 // default) this is exactly the former single resident prefix.
 pub(super) fn new_conversations<'c>() -> Conversations<'c> {
-    ResidentConversations::<PrefixSession<'_>>::new(
-        ResidentPolicy::from_environment().unwrap_or_else(|reason| {
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stderr().lock(),
-                "leleka-conversation configuration-rejected reason={reason}; parking disabled"
-            );
-            ResidentPolicy::disabled()
-        }),
-    )
+    ResidentConversations::<PrefixSession<'_>>::new(ResidentPolicy::from_environment().unwrap_or_else(|reason| {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "leleka-conversation configuration-rejected reason={reason}; parking disabled"
+        );
+        ResidentPolicy::disabled()
+    }))
 }
 
 pub(super) fn serve_commands<'c>(
@@ -87,11 +79,7 @@ fn dispatch<'c>(
             return Ok(unload(sv.loaded, candidate, reply, unload_reply));
         }
         Command::Generate(candidate, request, cancel, reply) => {
-            handle_generate(
-                sv,
-                conversations,
-                Job::new(candidate, request, cancel, reply),
-            )?;
+            handle_generate(sv, conversations, Job::new(candidate, request, cancel, reply))?;
         }
     }
     Ok(Flow::Continue)
@@ -99,15 +87,11 @@ fn dispatch<'c>(
 
 fn refuse_load(conversations: &mut Conversations<'_>, reply: Reply<LoadedModel>) {
     conversations.clear();
-    let _ = reply.send(Err(exhausted(
-        "unload the existing model before another load",
-    )));
+    let _ = reply.send(Err(exhausted("unload the existing model before another load")));
 }
 
 fn refuse_reconfigure(reply: Reply<String>) {
-    let _ = reply.send(Err(unsupported(
-        "this backend cannot be reconfigured at run time",
-    )));
+    let _ = reply.send(Err(unsupported("this backend cannot be reconfigured at run time")));
 }
 
 /// The loop ends when the handle is the loaded one; its reply is kept until the model is closed.

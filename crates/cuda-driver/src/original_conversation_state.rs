@@ -53,9 +53,16 @@ pub enum OriginalRegion {
     Gdn,
     /// The PLE history window.
     PleHist,
-    Idx { owned: usize, kind: OriginalIdxKind },
+    Idx {
+        owned: usize,
+        kind: OriginalIdxKind,
+    },
     /// `resident` selects the VRAM slots over the authoritative copy.
-    Kv { layer: OriginalKvLayer, pool: OriginalKvPool, resident: bool },
+    Kv {
+        layer: OriginalKvLayer,
+        pool: OriginalKvPool,
+        resident: bool,
+    },
 }
 
 /// The model geometry fields the session layout knows. `ssm_k_heads` is not
@@ -127,8 +134,22 @@ pub struct OriginalSessionFacts {
 /// Authoritative mapped-host K/V and the drafter ring: memory the session
 /// arena does not contain. Implemented by the owner of those allocations.
 pub trait OriginalHostKv {
-    fn read(&mut self, layer: OriginalKvLayer, pool: OriginalKvPool, resident: bool, offset: usize, dst: &mut [u8]) -> Result<()>;
-    fn write(&mut self, layer: OriginalKvLayer, pool: OriginalKvPool, resident: bool, offset: usize, src: &[u8]) -> Result<()>;
+    fn read(
+        &mut self,
+        layer: OriginalKvLayer,
+        pool: OriginalKvPool,
+        resident: bool,
+        offset: usize,
+        dst: &mut [u8],
+    ) -> Result<()>;
+    fn write(
+        &mut self,
+        layer: OriginalKvLayer,
+        pool: OriginalKvPool,
+        resident: bool,
+        offset: usize,
+        src: &[u8],
+    ) -> Result<()>;
     /// `kv_stream_reset` on a streamed layer's device map.
     fn reset_stream_map(&mut self, owned: usize) -> Result<()>;
     /// `kv_ring_restore` of host blocks `[begin, end)` into a ring's slots.

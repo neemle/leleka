@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
     /// Record the T-token window graph for `t` (split windows use two groups).
     /// `resources` is this graph's own aggregate (its head rows hold `t` rows).
@@ -23,7 +22,12 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
             let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
             policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
             static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| eprintln!("leleka-serve qsa decode top-k: {} (compute capability {cc})", if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }));
+            SAID.call_once(|| {
+                eprintln!(
+                    "leleka-serve qsa decode top-k: {} (compute capability {cc})",
+                    if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }
+                )
+            });
         }
         // the sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per recording
         {
@@ -84,5 +88,9 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
 /// A graph instantiate that ran out of device memory, named by the graph that did not fit (`window` = its T, 0 = the commit graph).
 /// Any other error, and an out-of-memory that came with a cleanup failure (`Multiple`), stays as it is.
 pub(crate) fn graph_oom_at(error: Error, window: usize) -> Error {
-    if crate::original_gpu_schedule::is_graph_out_of_memory(&error) { Error::GraphOutOfMemory { window } } else { error }
+    if crate::original_gpu_schedule::is_graph_out_of_memory(&error) {
+        Error::GraphOutOfMemory { window }
+    } else {
+        error
+    }
 }

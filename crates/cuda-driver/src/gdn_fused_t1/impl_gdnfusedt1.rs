@@ -3,28 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GdnFusedT1<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
         let required = STATUS_BYTES + RESERVE;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            status: None,
-            module: None,
-            functions: None,
-            failed: false,
-        };
+        let mut owner = Self { context, status: None, module: None, functions: None, failed: false };
         let result = (|| {
             owner.status = Some(context.allocate(STATUS_BYTES)?);
             let guard = context.enter().inspect_err(|_| {
@@ -92,22 +82,15 @@ impl<'ctx> GdnFusedT1<'ctx> {
     pub fn begin<'lease>(&'lease mut self) -> Result<GdnFusedPrefix<'lease, 'ctx>> {
         let status = self.status_handle()?;
         let mut held = Vec::new();
-        held.try_reserve_exact(24)
-            .map_err(|_| Error::HostAllocation)?;
+        held.try_reserve_exact(24).map_err(|_| Error::HostAllocation)?;
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(24)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(24).map_err(|_| Error::HostAllocation)?;
         let (grid, block) = linear(SLOTS)?;
         commands.push(Command {
-            function: self.functions.as_ref().ok_or(Error::ContextPoisoned)?
-                [FusedKernel::Zero.index()],
+            function: self.functions.as_ref().ok_or(Error::ContextPoisoned)?[FusedKernel::Zero.index()],
             grid,
             block,
-            args: ffi::GdnPrefillArguments::new(&[
-                ffi::KernelArg::Pointer(status),
-                ffi::KernelArg::U32(SLOTS as u32),
-            ])?,
+            args: ffi::GdnPrefillArguments::new(&[ffi::KernelArg::Pointer(status), ffi::KernelArg::U32(SLOTS as u32)])?,
         });
         Ok(GdnFusedPrefix {
             batch: self,

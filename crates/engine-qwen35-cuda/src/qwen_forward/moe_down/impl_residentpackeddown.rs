@@ -15,10 +15,7 @@ impl<'ctx> ResidentPackedDown<'ctx> {
     }
     pub(super) fn validate(&self, scope: &DownScope<'_>) -> Result<()> {
         scope.check()?;
-        if self.refused
-            || !Rc::ptr_eq(&self.epoch, &scope.epoch)
-            || !std::ptr::eq(self.context, scope.context)
-        {
+        if self.refused || !Rc::ptr_eq(&self.epoch, &scope.epoch) || !std::ptr::eq(self.context, scope.context) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -42,8 +39,9 @@ impl<'ctx> ResidentPackedDown<'ctx> {
     }
     /// Private whole-window loan. The actual scope and complete slot coverage
     /// are checked before lending; no public buffer/row certificate is created.
-    pub(in super::super) fn completed_buffer(&self,scope:&DownScope<'ctx>)->Result<&DeviceBuffer<'ctx>> {
-        self.complete(scope)?;self.output.buffer()
+    pub(in super::super) fn completed_buffer(&self, scope: &DownScope<'ctx>) -> Result<&DeviceBuffer<'ctx>> {
+        self.complete(scope)?;
+        self.output.buffer()
     }
     /// All actual disjoint packets are admitted before a closed finite producer
     /// performs its one synchronized group copy. No partial coverage publish.
@@ -64,9 +62,7 @@ impl<'ctx> ResidentPackedDown<'ctx> {
             }
             {
                 let mut copies = Vec::new();
-                copies
-                    .try_reserve_exact(packets.len())
-                    .map_err(|_| Error::InputAllocation)?;
+                copies.try_reserve_exact(packets.len()).map_err(|_| Error::InputAllocation)?;
                 for (column, (packet, slot)) in packets.iter_mut().enumerate() {
                     copies.push((
                         u32::try_from(column).map_err(|_| Error::Overflow)?,
@@ -128,12 +124,7 @@ impl<'ctx> ResidentPackedDown<'ctx> {
         let mut output = scope.allocate(N * 4)?;
         let result = scope
             .context
-            .moe_combine_f64(
-                self.output.buffer()?,
-                weights,
-                scaled.output.buffer()?,
-                output.buffer_mut()?,
-            )
+            .moe_combine_f64(self.output.buffer()?, weights, scaled.output.buffer()?, output.buffer_mut()?)
             .map_err(driver_error)
             .and_then(|()| download_f32(output.buffer()?, N));
         scope.record(&result);

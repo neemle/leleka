@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> SharedExpertWorkspace<'ctx> {
-
     /// Bounded completed queue, never a general asynchronous/operator API.
     /// Numeric flags are arbitrated in the original producer order after the final drain.
     pub fn compose<'lease>(
@@ -17,10 +15,7 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
     ) -> Result<SharedTailCompletion<'lease, 'ctx>> {
         let handles = self.handles()?;
         let inputs = self.inputs(activation, &weights, packed, handles)?;
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let kernels = self.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
         let mut route = staging(40)?;
         for (value, out) in route_weights.iter().zip(route.as_chunks_mut::<4>().0) {
@@ -30,19 +25,11 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
         let mut scalar_staging = staging(4)?;
         let mut final_staging = staging(10240)?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(2560)
-            .map_err(|_| Error::HostAllocation)?;
+        values.try_reserve_exact(2560).map_err(|_| Error::HostAllocation)?;
         values.resize(2560, 0.0);
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(20)
-            .map_err(|_| Error::HostAllocation)?;
-        commands.push(Command::Guard(
-            kernels.guard[0],
-            12,
-            ffi::MmqResidentArguments::zero(handles[9], 12),
-        ));
+        commands.try_reserve_exact(20).map_err(|_| Error::HostAllocation)?;
+        commands.push(Command::Guard(kernels.guard[0], 12, ffi::MmqResidentArguments::zero(handles[9], 12)));
         let statuses = status_spans(handles[9])?;
         append_projection(
             &mut commands,
@@ -53,13 +40,7 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
             640,
             2560,
         )?;
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            handles[0],
-            statuses[1],
-            640,
-        );
+        append_finite(&mut commands, kernels.guard[1], handles[0], statuses[1], 640);
         append_projection(
             &mut commands,
             kernels.gu[weights.gu_kind[1].index()],
@@ -69,26 +50,14 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
             640,
             2560,
         )?;
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            handles[1],
-            statuses[3],
-            640,
-        );
+        append_finite(&mut commands, kernels.guard[1], handles[1], statuses[3], 640);
         self.append_qwen(
             &mut commands,
             kernels.qwen[0],
             Operation::MoeSwiglu,
             &[self.buffer(0)?, self.buffer(1)?, self.buffer(2)?],
         )?;
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            handles[2],
-            statuses[4],
-            640,
-        );
+        append_finite(&mut commands, kernels.guard[1], handles[2], statuses[4], 640);
         append_projection(
             &mut commands,
             kernels.down[weights.down_kind.index()],
@@ -98,13 +67,7 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
             2560,
             640,
         )?;
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            handles[3],
-            statuses[6],
-            2560,
-        );
+        append_finite(&mut commands, kernels.guard[1], handles[3], statuses[6], 2560);
         self.append_qwen(
             &mut commands,
             kernels.qwen[1],
@@ -118,40 +81,16 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
             Operation::MoeSharedScale,
             &[self.buffer(3)?, self.buffer(4)?, self.buffer(5)?],
         )?;
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            handles[5],
-            statuses[8],
-            2560,
-        );
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            inputs[5],
-            statuses[9],
-            25600,
-        );
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            handles[10],
-            statuses[10],
-            10,
-        );
+        append_finite(&mut commands, kernels.guard[1], handles[5], statuses[8], 2560);
+        append_finite(&mut commands, kernels.guard[1], inputs[5], statuses[9], 25600);
+        append_finite(&mut commands, kernels.guard[1], handles[10], statuses[10], 10);
         self.append_qwen(
             &mut commands,
             kernels.qwen[3],
             Operation::MoeCombine,
             &[packed, self.buffer(10)?, self.buffer(5)?, self.buffer(6)?],
         )?;
-        append_finite(
-            &mut commands,
-            kernels.guard[1],
-            handles[6],
-            statuses[11],
-            2560,
-        );
+        append_finite(&mut commands, kernels.guard[1], handles[6], statuses[11], 2560);
         // All exact shapes/ranges/aliases/assets and owned staging precede the first write.
         let guard = match self.context.enter() {
             Ok(guard) => guard,
@@ -170,25 +109,13 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
         }
         // These are blocking cuMemcpyDtoH calls, in one final drain phase, not async DMA.
         if operation.is_ok() {
-            operation = self
-                .context
-                .driver
-                .api
-                .copy_to(handles[9], &mut status_staging);
+            operation = self.context.driver.api.copy_to(handles[9], &mut status_staging);
         }
         if operation.is_ok() {
-            operation = self
-                .context
-                .driver
-                .api
-                .copy_to(handles[4], &mut scalar_staging);
+            operation = self.context.driver.api.copy_to(handles[4], &mut scalar_staging);
         }
         if operation.is_ok() {
-            operation = self
-                .context
-                .driver
-                .api
-                .copy_to(handles[6], &mut final_staging);
+            operation = self.context.driver.api.copy_to(handles[6], &mut final_staging);
         }
         let sync = self.context.driver.api.synchronize();
         let pop = guard.finish();
@@ -197,14 +124,7 @@ impl<'ctx> SharedExpertWorkspace<'ctx> {
             self.context.poisoned.set(true);
         }
         if sync.is_err() || pop.is_err() {
-            std::mem::forget((
-                commands,
-                route,
-                status_staging,
-                scalar_staging,
-                final_staging,
-                values,
-            ));
+            std::mem::forget((commands, route, status_staging, scalar_staging, final_staging, values));
             return combine(combine(operation, sync), pop).map(|()| unreachable!("failed drain"));
         }
         combine(combine(operation, sync), pop)?;

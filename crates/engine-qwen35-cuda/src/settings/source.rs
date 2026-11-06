@@ -66,9 +66,7 @@ impl MapEnv {
     /// The `key=value` pairs of a table.
     #[cfg(test)]
     pub(crate) fn of(pairs: &[(&str, &str)]) -> Self {
-        pairs
-            .iter()
-            .fold(Self::new(), |env, (key, value)| env.with(key, value))
+        pairs.iter().fold(Self::new(), |env, (key, value)| env.with(key, value))
     }
 }
 
@@ -111,11 +109,8 @@ mod tests {
     #[test]
     fn prefix_listing_keeps_only_the_operator_namespace() {
         let env = MapEnv::of(&[("LELEKA_A", "1"), ("STRATA_B", "2"), ("PATH", "/bin")]);
-        let names: Vec<String> = env
-            .entries_with_prefix(&["LELEKA_", "STRATA_"])
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
+        let names: Vec<String> =
+            env.entries_with_prefix(&["LELEKA_", "STRATA_"]).into_iter().map(|(name, _)| name).collect();
         assert_eq!(names, ["LELEKA_A", "STRATA_B"]);
     }
 }

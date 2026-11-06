@@ -5,8 +5,7 @@
 
 use super::buffer::ConversationBuffer;
 use super::cache::{
-    CheckpointKey, ConversationCache, ConversationCheckpoint, ConversationImageKey, ConversationKv,
-    SavedConversation,
+    CheckpointKey, ConversationCache, ConversationCheckpoint, ConversationImageKey, ConversationKv, SavedConversation,
 };
 use super::memory::{mem_available, memory_admit};
 use super::retention::eviction_victim;
@@ -16,12 +15,10 @@ fn golden() -> Value {
     serde_json::from_str(include_str!("golden/cache_golden.json")).expect("golden fixture parses")
 }
 fn u(v: &Value) -> u64 {
-    v.as_u64()
-        .unwrap_or_else(|| panic!("expected unsigned, got {v}"))
+    v.as_u64().unwrap_or_else(|| panic!("expected unsigned, got {v}"))
 }
 fn i(v: &Value) -> i64 {
-    v.as_i64()
-        .unwrap_or_else(|| panic!("expected signed, got {v}"))
+    v.as_i64().unwrap_or_else(|| panic!("expected signed, got {v}"))
 }
 fn exact<T>(items: impl ExactSizeIterator<Item = T>) -> Vec<T> {
     let mut v = Vec::with_capacity(items.len());
@@ -32,27 +29,15 @@ fn ids(v: &Value) -> Vec<i32> {
     exact(v.as_array().unwrap().iter().map(|x| i(x) as i32))
 }
 fn imgs(v: &Value) -> Vec<ConversationImageKey> {
-    exact(v.as_array().unwrap().iter().map(|p| ConversationImageKey {
-        start: i(&p[0]),
-        hash: u(&p[1]),
-    }))
+    exact(v.as_array().unwrap().iter().map(|p| ConversationImageKey { start: i(&p[0]), hash: u(&p[1]) }))
 }
 
 #[test]
 fn struct_sizes_match_the_compiled_original() {
     let g = golden();
-    assert_eq!(
-        u(&g["sizes"]["checkpoint"]) as usize,
-        std::mem::size_of::<ConversationCheckpoint>()
-    );
-    assert_eq!(
-        u(&g["sizes"]["kv"]) as usize,
-        std::mem::size_of::<ConversationKv>()
-    );
-    assert_eq!(
-        u(&g["sizes"]["image_key"]) as usize,
-        std::mem::size_of::<ConversationImageKey>()
-    );
+    assert_eq!(u(&g["sizes"]["checkpoint"]) as usize, std::mem::size_of::<ConversationCheckpoint>());
+    assert_eq!(u(&g["sizes"]["kv"]) as usize, std::mem::size_of::<ConversationKv>());
+    assert_eq!(u(&g["sizes"]["image_key"]) as usize, std::mem::size_of::<ConversationImageKey>());
 }
 
 #[test]
@@ -73,36 +58,15 @@ fn buffer_traces_match_bytes_peaks_segments_and_content() {
                     probe[0]
                 );
             }
-            assert_eq!(
-                buf.allocation_peak(n) as u64,
-                u(&state["peak"]),
-                "case {c} step {step}: peak"
-            );
+            assert_eq!(buf.allocation_peak(n) as u64, u(&state["peak"]), "case {c} step {step}: peak");
             buf.resize(n, value).unwrap();
-            assert_eq!(
-                buf.size() as u64,
-                u(&state["size"]),
-                "case {c} step {step}: size"
-            );
-            assert_eq!(
-                buf.bytes() as u64,
-                u(&state["bytes"]),
-                "case {c} step {step}: bytes"
-            );
-            assert_eq!(
-                buf.segment_count() as u64,
-                u(&state["segments"]),
-                "case {c} step {step}: segments"
-            );
+            assert_eq!(buf.size() as u64, u(&state["size"]), "case {c} step {step}: size");
+            assert_eq!(buf.bytes() as u64, u(&state["bytes"]), "case {c} step {step}: bytes");
+            assert_eq!(buf.segment_count() as u64, u(&state["segments"]), "case {c} step {step}: segments");
             for at in state["bytes_at"].as_array().unwrap() {
                 let mut byte = [0u8];
                 assert!(buf.read(&mut byte, u(&at[0]) as usize));
-                assert_eq!(
-                    byte[0] as u64,
-                    u(&at[1]),
-                    "case {c} step {step}: byte at {}",
-                    at[0]
-                );
+                assert_eq!(byte[0] as u64, u(&at[1]), "case {c} step {step}: byte at {}", at[0]);
             }
         }
     }
@@ -113,11 +77,7 @@ fn eviction_victims_match() {
     let g = golden();
     for case in g["eviction"].as_array().unwrap() {
         let stamps: Vec<u64> = case["stamps"].as_array().unwrap().iter().map(u).collect();
-        assert_eq!(
-            eviction_victim(&stamps, i(&case["cap"])) as u64,
-            u(&case["victim"]),
-            "{case}"
-        );
+        assert_eq!(eviction_victim(&stamps, i(&case["cap"])) as u64, u(&case["victim"]), "{case}");
     }
 }
 
@@ -163,27 +123,19 @@ fn build(spec: &Value) -> SavedConversation {
 fn cache_traces_match_every_observable() {
     let g = golden();
     for (t, trace) in g["cache_traces"].as_array().unwrap().iter().enumerate() {
-        let mut cache = ConversationCache::<SavedConversation>::new(
-            u(&trace["budget"]) as usize,
-            u(&trace["slots"]) as usize,
-        );
+        let mut cache =
+            ConversationCache::<SavedConversation>::new(u(&trace["budget"]) as usize, u(&trace["slots"]) as usize);
         for (step, entry) in trace["ops"].as_array().unwrap().iter().enumerate() {
             let (call, res, state) = (&entry["call"], &entry["res"], &entry["state"]);
             let ctx = format!("trace {t} step {step}: {call}");
             match call["op"].as_str().unwrap() {
                 "put" => {
-                    let ok = cache
-                        .put(build(&call["spec"]), u(&call["held"]) as usize)
-                        .is_ok();
+                    let ok = cache.put(build(&call["spec"]), u(&call["held"]) as usize).is_ok();
                     assert_eq!(ok, res["ok"].as_bool().unwrap(), "{ctx}");
                 }
                 "best" => {
                     let prompt = ids(&call["prompt"]);
-                    let m = cache.best(
-                        &prompt,
-                        &imgs(&call["imgs"]),
-                        call["cvec"].as_bool().unwrap(),
-                    );
+                    let m = cache.best(&prompt, &imgs(&call["imgs"]), call["cvec"].as_bool().unwrap());
                     assert_eq!(m.index as u64, u(&res["index"]), "{ctx}");
                     assert_eq!(m.tokens, i(&res["tokens"]), "{ctx}");
                     assert_eq!(m.live, res["live"].as_bool().unwrap(), "{ctx}");
@@ -200,18 +152,9 @@ fn cache_traces_match_every_observable() {
                     }
                 }
                 "room" => {
-                    let (incoming, held) =
-                        (u(&call["incoming"]) as usize, u(&call["held"]) as usize);
-                    assert_eq!(
-                        cache.can_fit(incoming, held),
-                        res["fit"].as_bool().unwrap(),
-                        "{ctx}"
-                    );
-                    assert_eq!(
-                        cache.make_room(incoming, held),
-                        res["ok"].as_bool().unwrap(),
-                        "{ctx}"
-                    );
+                    let (incoming, held) = (u(&call["incoming"]) as usize, u(&call["held"]) as usize);
+                    assert_eq!(cache.can_fit(incoming, held), res["fit"].as_bool().unwrap(), "{ctx}");
+                    assert_eq!(cache.make_room(incoming, held), res["ok"].as_bool().unwrap(), "{ctx}");
                 }
                 "retain" => {
                     let sizes = call["sizes"].as_array().unwrap();
@@ -238,21 +181,9 @@ fn cache_traces_match_every_observable() {
             }
             assert_eq!(cache.bytes() as u64, u(&state["bytes"]), "{ctx}: bytes");
             assert_eq!(cache.size() as u64, u(&state["size"]), "{ctx}: size");
-            assert_eq!(
-                cache.evictions() as u64,
-                u(&state["evictions"]),
-                "{ctx}: evictions"
-            );
-            assert_eq!(
-                cache.superseded() as u64,
-                u(&state["superseded"]),
-                "{ctx}: superseded"
-            );
-            assert_eq!(
-                cache.retained_bytes() as u64,
-                u(&state["retained"]),
-                "{ctx}: retained"
-            );
+            assert_eq!(cache.evictions() as u64, u(&state["evictions"]), "{ctx}: evictions");
+            assert_eq!(cache.superseded() as u64, u(&state["superseded"]), "{ctx}: superseded");
+            assert_eq!(cache.retained_bytes() as u64, u(&state["retained"]), "{ctx}: retained");
         }
     }
 }
@@ -260,8 +191,5 @@ fn cache_traces_match_every_observable() {
 // Keep the key type exercised by the public API from this module as well.
 #[allow(dead_code)]
 fn _keys(c: &ConversationCheckpoint) -> CheckpointKey<'_> {
-    CheckpointKey {
-        ids: &c.ids,
-        imgs: &c.imgs,
-    }
+    CheckpointKey { ids: &c.ids, imgs: &c.imgs }
 }

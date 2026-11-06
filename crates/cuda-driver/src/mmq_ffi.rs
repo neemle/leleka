@@ -28,7 +28,7 @@ pub(crate) struct MmqOriginalGatherArguments(Owned);
 mod impl_owned;
 #[allow(unused_imports)]
 use impl_owned::fastdiv;
-#[path = "mmq_ffi/impl_mmqresidentarguments.rs"]
-mod impl_mmqresidentarguments;
 #[path = "mmq_ffi/impl_mmqoriginalgatherarguments.rs"]
 mod impl_mmqoriginalgatherarguments;
+#[path = "mmq_ffi/impl_mmqresidentarguments.rs"]
+mod impl_mmqresidentarguments;

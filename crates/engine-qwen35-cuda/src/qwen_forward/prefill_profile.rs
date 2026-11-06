@@ -65,10 +65,32 @@ pub(crate) enum Stage {
     Lend,
 }
 const STAGES: [Stage; 26] = [
-    Stage::Input, Stage::InputEmbedding, Stage::InputPle, Stage::Initialize, Stage::InitSources, Stage::InitUpload, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::GdnStateIn,
-    Stage::GdnCompute, Stage::GdnStateOut, Stage::Qsa,
-    Stage::FfnRead, Stage::Moe, Stage::MoePrepare, Stage::MoeSpans, Stage::MoeRing, Stage::MoeFinish, Stage::Inject,
-    Stage::Final, Stage::DraftKv, Stage::FinishPreview, Stage::Publish, Stage::Lend,
+    Stage::Input,
+    Stage::InputEmbedding,
+    Stage::InputPle,
+    Stage::Initialize,
+    Stage::InitSources,
+    Stage::InitUpload,
+    Stage::Ple,
+    Stage::Validate,
+    Stage::AttnRead,
+    Stage::Gdn,
+    Stage::GdnStateIn,
+    Stage::GdnCompute,
+    Stage::GdnStateOut,
+    Stage::Qsa,
+    Stage::FfnRead,
+    Stage::Moe,
+    Stage::MoePrepare,
+    Stage::MoeSpans,
+    Stage::MoeRing,
+    Stage::MoeFinish,
+    Stage::Inject,
+    Stage::Final,
+    Stage::DraftKv,
+    Stage::FinishPreview,
+    Stage::Publish,
+    Stage::Lend,
 ];
 impl Stage {
     fn name(self) -> &'static str {
@@ -185,8 +207,20 @@ pub(crate) fn end_chunk(first: u64, tokens: usize) {
     }
     // Time of the chunk outside every top-level span (the nested moe.* and inject spans are excluded).
     let top = [
-        Stage::Input, Stage::Initialize, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::Qsa,
-        Stage::FfnRead, Stage::Moe, Stage::Final, Stage::DraftKv, Stage::FinishPreview, Stage::Publish, Stage::Lend,
+        Stage::Input,
+        Stage::Initialize,
+        Stage::Ple,
+        Stage::Validate,
+        Stage::AttnRead,
+        Stage::Gdn,
+        Stage::Qsa,
+        Stage::FfnRead,
+        Stage::Moe,
+        Stage::Final,
+        Stage::DraftKv,
+        Stage::FinishPreview,
+        Stage::Publish,
+        Stage::Lend,
     ];
     let covered: Duration = top.iter().map(|s| acc[s.index()]).sum();
     line.push_str(&format!(" other={:.1}", ms(total.saturating_sub(covered))));

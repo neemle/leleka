@@ -19,11 +19,7 @@ impl RoutedSourceHealth<'_, '_> {
 impl MoeWeightCache<'_> {
     pub(super) fn note_permanent_lookup(&mut self, key: MoeWeightDescriptor, hit: bool) {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if (self
-            .pinned
-            .as_ref()
-            .is_some_and(|pool| pool.shared.is_some())
-            || self.adaptive_shared.is_some())
+        if (self.pinned.as_ref().is_some_and(|pool| pool.shared.is_some()) || self.adaptive_shared.is_some())
             && let Some(charged) = self.main.get(&key).map(|entry| entry.charged_bytes)
         {
             if hit {

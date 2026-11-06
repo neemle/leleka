@@ -21,10 +21,7 @@ impl<'ctx> QsaNativeGate<'ctx> {
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(RESERVE)
-            .is_none_or(|n| n > context.budget_bytes())
+        if context.allocated_bytes().checked_add(RESERVE).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < RESERVE
         {
             return Err(Error::BudgetExceeded);
@@ -37,10 +34,7 @@ impl<'ctx> QsaNativeGate<'ctx> {
                 return Err(error);
             }
         };
-        let loaded = Module::load(
-            include_bytes!("qsa_native_gate.ptx"),
-            &[c"leleka_qsa_native_gate"],
-        );
+        let loaded = Module::load(include_bytes!("qsa_native_gate.ptx"), &[c"leleka_qsa_native_gate"]);
         let pop = guard.finish();
         let module = match loaded {
             Ok(module) => {
@@ -60,11 +54,7 @@ impl<'ctx> QsaNativeGate<'ctx> {
                 return combine(Err(error), pop);
             }
         };
-        let owner = Self {
-            context,
-            module: Some(module),
-            failed: false,
-        };
+        let owner = Self { context, module: Some(module), failed: false };
         if context.memory_info()?.0 < RESERVE {
             return combine(Err(Error::BudgetExceeded), owner.close());
         }

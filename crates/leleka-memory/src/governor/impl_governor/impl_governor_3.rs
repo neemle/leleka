@@ -3,23 +3,30 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Governor {
-
     /// [`Self::guard_archive`] for a sparse memfd: `extents` are the `(offset, len)` ranges that hold data, everything else of the
     /// `len`-byte descriptor is a hole. Only the extents are locked and healed (locking or populating a hole allocates zero
     /// pages for it, which would turn the sparse copy back into the full archive), the lock limit is judged against their
     /// size, and the report says so. `None` is the whole archive.
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-    pub fn guard_archive_extents(&self, fd: std::os::fd::BorrowedFd<'_>, len: u64, extents: Option<&[crate::lock::Span]>) -> Result<LockReport, Refusal> {
+    pub fn guard_archive_extents(
+        &self,
+        fd: std::os::fd::BorrowedFd<'_>,
+        len: u64,
+        extents: Option<&[crate::lock::Span]>,
+    ) -> Result<LockReport, Refusal> {
         let started = self.inner.clock.now();
         let facts = self.probe();
         let mode = self.inner.cfg.lock_mode;
         if let Some(spans) = extents
             && let Err(why) = crate::lock::check_spans(spans, len)
         {
-            return Err(Refusal { code: "memlock", message: format!("the sparse archive extents are invalid: {why}"), numbers: vec![("archive".to_owned(), len)], advice: vec![] });
+            return Err(Refusal {
+                code: "memlock",
+                message: format!("the sparse archive extents are invalid: {why}"),
+                numbers: vec![("archive".to_owned(), len)],
+                advice: vec![],
+            });
         }
         // the bytes that are resident and have to be locked
         let resident = extents.map_or(len, crate::lock::spans_bytes);
@@ -54,7 +61,12 @@ impl Governor {
                 };
                 self.log(&format!("WARNING: cannot map the sealed KAR memfd for the residency guard: {e}"));
                 if mode == LockMode::Require {
-                    return Err(Refusal { code: "memlock", message: format!("mmap of the archive failed: {e}"), numbers: vec![], advice: vec![] });
+                    return Err(Refusal {
+                        code: "memlock",
+                        message: format!("mmap of the archive failed: {e}"),
+                        numbers: vec![],
+                        advice: vec![],
+                    });
                 }
                 return Ok(report);
             }
@@ -68,14 +80,19 @@ impl Governor {
                     if *hard == u64::MAX { "unlimited".into() } else { (hard >> 20).to_string() },
                     need >> 20
                 );
-                self.log(&format!("WARNING: the sealed KAR memfd ({}) stays swappable: {why}. To keep it resident: {}", gib(resident), advice.join(" | ")));
+                self.log(&format!(
+                    "WARNING: the sealed KAR memfd ({}) stays swappable: {why}. To keep it resident: {}",
+                    gib(resident),
+                    advice.join(" | ")
+                ));
                 LockOutcome::NotAttempted { why }
             }
             LockDecision::Attempt { raise_soft_to } => {
                 if let Some(to) = raise_soft_to
-                    && let Err(e) = crate::lock::raise_memlock_soft(*to) {
-                        self.log(&format!("WARNING: could not raise the soft RLIMIT_MEMLOCK to {} MiB: {e}", to >> 20));
-                    }
+                    && let Err(e) = crate::lock::raise_memlock_soft(*to)
+                {
+                    self.log(&format!("WARNING: could not raise the soft RLIMIT_MEMLOCK to {} MiB: {e}", to >> 20));
+                }
                 let policy = self.policy();
                 let swapped = self.mapping_swapped(&mapping).unwrap_or(0);
                 let src = self.inner.src.clone();
@@ -90,9 +107,17 @@ impl Governor {
                     None => mapping.lock(GIB, allow),
                 };
                 match &outcome {
-                    LockOutcome::Locked { bytes } => self.log(&format!("sealed KAR memfd locked in RAM: {} (mlock, never swapped)", gib(*bytes))),
-                    LockOutcome::Partial { locked, why, .. } => self.log(&format!("WARNING: sealed KAR memfd lock stopped at {} of {}: {why}", gib(*locked), gib(len))),
-                    LockOutcome::NotAttempted { why } => self.log(&format!("sealed KAR memfd lock not attempted: {why}")),
+                    LockOutcome::Locked { bytes } => {
+                        self.log(&format!("sealed KAR memfd locked in RAM: {} (mlock, never swapped)", gib(*bytes)))
+                    }
+                    LockOutcome::Partial { locked, why, .. } => self.log(&format!(
+                        "WARNING: sealed KAR memfd lock stopped at {} of {}: {why}",
+                        gib(*locked),
+                        gib(len)
+                    )),
+                    LockOutcome::NotAttempted { why } => {
+                        self.log(&format!("sealed KAR memfd lock not attempted: {why}"))
+                    }
                 }
                 outcome
             }
@@ -110,14 +135,34 @@ impl Governor {
         if mode == LockMode::Require && !matches!(outcome, LockOutcome::Locked { .. }) {
             let (numbers, advice) = match &decision {
                 LockDecision::Insufficient { need, soft, hard, advice } => (
-                    vec![("needed to lock".to_owned(), *need), ("RLIMIT_MEMLOCK soft".to_owned(), *soft), ("RLIMIT_MEMLOCK hard".to_owned(), *hard)],
+                    vec![
+                        ("needed to lock".to_owned(), *need),
+                        ("RLIMIT_MEMLOCK soft".to_owned(), *soft),
+                        ("RLIMIT_MEMLOCK hard".to_owned(), *hard),
+                    ],
                     advice.clone(),
                 ),
                 _ => (vec![("archive".to_owned(), resident)], vec![]),
             };
-            return Err(Refusal { code: "memlock", message: format!("LELEKA_MEMORY_LOCK=require but the sealed KAR memfd could not be locked ({outcome:?})"), numbers, advice });
+            return Err(Refusal {
+                code: "memlock",
+                message: format!(
+                    "LELEKA_MEMORY_LOCK=require but the sealed KAR memfd could not be locked ({outcome:?})"
+                ),
+                numbers,
+                advice,
+            });
         }
-        *lock(&self.inner.guarded) = Some(Guarded { mapping, report: report.clone(), extents: extents.map(<[_]>::to_vec), cursor: 0, last_swapped: 0, warned_swapped: 0, last_check: None, last: None });
+        *lock(&self.inner.guarded) = Some(Guarded {
+            mapping,
+            report: report.clone(),
+            extents: extents.map(<[_]>::to_vec),
+            cursor: 0,
+            last_swapped: 0,
+            warned_swapped: 0,
+            last_check: None,
+            last: None,
+        });
         Ok(report)
     }
 
@@ -156,9 +201,10 @@ impl Governor {
         }
         if self.inner.cfg.heal && r.swapped_bytes >= 16 * MIB && self.level() == Level::Normal {
             let budget = self.inner.cfg.heal_bytes_per_tick.min(r.swapped_bytes.max(GIB));
-            let ok = self.inner.src.facts()
-                .effective_available()
-                .is_some_and(|a| a.saturating_sub(budget.min(r.swapped_bytes)) >= policy.soft_floor + policy.reserve);
+            let ok =
+                self.inner.src.facts().effective_available().is_some_and(|a| {
+                    a.saturating_sub(budget.min(r.swapped_bytes)) >= policy.soft_floor + policy.reserve
+                });
             if ok {
                 let mut done = 0;
                 match g.extents.clone() {
@@ -170,7 +216,9 @@ impl Governor {
                                 g.cursor = 0;
                             }
                             let want = (256 * MIB).min(budget - done);
-                            let Some((offset, piece)) = crate::lock::compact_piece(&spans, g.cursor, want) else { break };
+                            let Some((offset, piece)) = crate::lock::compact_piece(&spans, g.cursor, want) else {
+                                break;
+                            };
                             // whole pages; the last page of the last extent may be partial and is rounded up by the kernel
                             let n = if g.cursor + piece == total || piece < 4096 { piece } else { piece / 4096 * 4096 };
                             if g.mapping.populate(offset, n).is_err() {

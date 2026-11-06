@@ -29,29 +29,16 @@ pub(super) fn kar_mtp_requested(requested: &RuntimeConfig) -> bool {
 // prefills prompt tiles and verifies draft windows through chunked/grouped
 // MoE paths that read the GGUF experts, so combining them would build the
 // KV cache from one expert set and decode from another. Refuse, not mix.
-fn refuse_kar_experts_with_mtp(
-    config: &NativeBackendConfig,
-    requested: &RuntimeConfig,
-) -> Result<(), BackendError> {
-    if config.kar_expert_source.is_some()
-        && matches!(
-            requested.inference_mode,
-            InferenceMode::ExperimentalMtp { .. }
-        )
-    {
-        return Err(load_failure(
-            LoadPhase::Selection,
-            unsupported("KAR expert source does not support the MTP flow"),
-        ));
+fn refuse_kar_experts_with_mtp(config: &NativeBackendConfig, requested: &RuntimeConfig) -> Result<(), BackendError> {
+    if config.kar_expert_source.is_some() && matches!(requested.inference_mode, InferenceMode::ExperimentalMtp { .. }) {
+        return Err(load_failure(LoadPhase::Selection, unsupported("KAR expert source does not support the MTP flow")));
     }
     Ok(())
 }
 
 // Experimental modes: validate the combination with the Original's selection rules and refuse cheaply,
 // before any model byte is read, while nothing in the forward pass consumes them.
-fn plan_experimental(
-    config: &NativeBackendConfig,
-) -> Result<Option<experimental_modes::Plan>, BackendError> {
+fn plan_experimental(config: &NativeBackendConfig) -> Result<Option<experimental_modes::Plan>, BackendError> {
     experimental_modes::plan(&config.experimental)
         .and_then(|plan| experimental_modes::ensure_consumed(&plan).map(|()| plan))
         .map_err(|e| load_failure(LoadPhase::Config, experimental_error(e)))
@@ -118,11 +105,7 @@ fn log_original_refusal(env: &LoadEnv<'_>, requested: &RuntimeConfig, has_plan: 
 }
 
 /// The evaluation executions each demand an explicit KAR PLE MTP Load (and, for most, an observer).
-fn check_execution_gates(
-    env: &LoadEnv<'_>,
-    requested: &RuntimeConfig,
-    gguf_ple: bool,
-) -> Result<(), BackendError> {
+fn check_execution_gates(env: &LoadEnv<'_>, requested: &RuntimeConfig, gguf_ple: bool) -> Result<(), BackendError> {
     let kar_mtp = kar_mtp_requested(requested);
     match execution_gate_message(env.execution, kar_mtp, env.observer.is_some(), gguf_ple) {
         Some(message) => Err(load_failure(LoadPhase::Selection, invalid(message))),
@@ -145,9 +128,7 @@ pub(super) fn execution_gate_message(
         {
             Some("resident MMQ evaluation requires explicit KAR PLE MTP Load")
         }
-        EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
-            if !gguf_ple && !kar_mtp =>
-        {
+        EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr if !gguf_ple && !kar_mtp => {
             Some("IQ3 windowed256 retained GR experiment requires explicit KAR PLE MTP Load")
         }
         EvaluationExecution::ExperimentalWindowed256RetainedGr if !kar_mtp || !observed => {
@@ -157,25 +138,14 @@ pub(super) fn execution_gate_message(
     }
 }
 
-fn validate_selection(
-    config: &NativeBackendConfig,
-    requested: &RuntimeConfig,
-) -> Result<(), BackendError> {
+fn validate_selection(config: &NativeBackendConfig, requested: &RuntimeConfig) -> Result<(), BackendError> {
     let kar_present = config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some();
-    validate_kar_selection(requested, kar_present)
-        .map_err(|e| load_failure(LoadPhase::Selection, e))?;
-    validate_mtp_selection(requested, config.mtp_source.is_some())
-        .map_err(|e| load_failure(LoadPhase::Selection, e))
+    validate_kar_selection(requested, kar_present).map_err(|e| load_failure(LoadPhase::Selection, e))?;
+    validate_mtp_selection(requested, config.mtp_source.is_some()).map_err(|e| load_failure(LoadPhase::Selection, e))
 }
 
-fn check_memory_ceiling(
-    config: &NativeBackendConfig,
-    requested: &RuntimeConfig,
-) -> Result<(), BackendError> {
-    if requested
-        .gpu_memory_limit_bytes
-        .is_some_and(|limit| limit < config.gpu_budget_bytes)
-    {
+fn check_memory_ceiling(config: &NativeBackendConfig, requested: &RuntimeConfig) -> Result<(), BackendError> {
+    if requested.gpu_memory_limit_bytes.is_some_and(|limit| limit < config.gpu_budget_bytes) {
         return Err(load_failure(
             LoadPhase::Config,
             exhausted("requested memory ceiling is below native owner budget"),
@@ -185,57 +155,38 @@ fn check_memory_ceiling(
 }
 
 /// What the memory governor hands back at startup (`docs/memory-safety.md`); nothing off the CUDA platforms.
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) type Governed = Option<&'static leleka_memory::Governor>;
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) type Governed = ();
 
 // The memory budget, before a single model byte is read: refuse with numbers when the fixed footprint does not fit,
 // otherwise size the caches from what is left and keep the sealed KAR memfd resident (`docs/memory-safety.md`).
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn start_governor(env: &LoadEnv<'_>) -> Result<Governed, BackendError> {
     let Some(options) = env.original else {
         return Ok(None);
     };
     let fail = |e| load_failure(LoadPhase::Config, e);
-    let governor =
-        crate::memory_governor::startup(&governor_args(env.config, options), env.settings)
-            .map_err(fail)?;
+    let governor = crate::memory_governor::startup(&governor_args(env.config, options), env.settings).map_err(fail)?;
     if let Some(archive) = env.config.kar_ple_inherited.as_ref() {
         crate::memory_governor::guard_archive(governor, archive).map_err(fail)?;
     }
     Ok(Some(governor))
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn start_governor(_: &LoadEnv<'_>) -> Result<Governed, BackendError> {
     Ok(())
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn governor_args(
     config: &NativeBackendConfig,
     options: &original_serve::OriginalServeOptions,
 ) -> crate::memory_governor::StartArgs {
     let inherited = config.kar_ple_inherited.as_ref();
     crate::memory_governor::StartArgs {
-        kv_resident: options
-            .kv_resident
-            .unwrap_or(leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS),
+        kv_resident: options.kv_resident.unwrap_or(leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS),
         gpu_budget_bytes: config.gpu_budget_bytes,
         kar_file_backed: inherited.map(InheritedKarArchive::file_backed),
         kar_sparse_bytes: inherited

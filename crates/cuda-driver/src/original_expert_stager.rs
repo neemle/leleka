@@ -4,8 +4,8 @@
 use crate::ffi::original_stager as abi;
 use crate::{Context, DeviceBuffer, Error, OriginalGpuStream, Result, combine};
 use leleka_model_format::qwen4exp::{
-    FileExpertSourceLease, LayerRole, ResidentExpertBankLease, ResidentExpertBankMember,
-    ResidentExpertBankSpan, TensorRole,
+    FileExpertSourceLease, LayerRole, ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan,
+    TensorRole,
 };
 use std::{
     io::Read,
@@ -103,12 +103,9 @@ pub struct OriginalStagerCompleted<'ctx> {
 #[path = "original_stream_all.rs"]
 mod stream_all;
 pub use stream_all::{
-    OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllForward,
-    OriginalStreamAllOptions,
+    OriginalStreamAll, OriginalStreamAllCompleted, OriginalStreamAllForward, OriginalStreamAllOptions,
 };
-pub(crate) use stream_all::{
-    OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember,
-};
+pub(crate) use stream_all::{OriginalStreamAllGatheredGroup, OriginalStreamAllGroupProducer, OriginalStreamAllMember};
 
 /// Source-owned actual contiguous G/U/D assembly, never a finite/pinned or
 /// current-row certificate. The source FD and genuine Context remain retained
@@ -126,8 +123,6 @@ mod tests;
 
 mod impl_originalstageroptions;
 mod impl_shared;
-#[allow(unused_imports)]
-use impl_shared::worker;
 #[cfg(windows)]
 #[allow(unused_imports)]
 use impl_shared::available_memory;
@@ -136,6 +131,8 @@ use impl_shared::available_memory;
 use impl_shared::available_memory;
 #[allow(unused_imports)]
 use impl_shared::metadata;
+#[allow(unused_imports)]
+use impl_shared::worker;
 mod impl_context;
 mod impl_originalexpertstager;
 mod impl_originalstagerbatch;

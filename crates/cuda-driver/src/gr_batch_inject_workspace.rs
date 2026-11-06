@@ -48,10 +48,7 @@ fn layout(shape: GrBatchInjectShape) -> Result<qwen_ffi::Layout> {
     for bytes in result.bytes.iter_mut().take(result.count) {
         *bytes = bytes.checked_mul(tokens).ok_or(Error::InvalidQwenShape)?;
     }
-    result.columns = result
-        .columns
-        .checked_mul(tokens as u32)
-        .ok_or(Error::InvalidQwenShape)?;
+    result.columns = result.columns.checked_mul(tokens as u32).ok_or(Error::InvalidQwenShape)?;
     result.grid_y = tokens as u32;
     Ok(result)
 }
@@ -62,13 +59,8 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
         }
         // Validate the SAME original module receipt before any allocation.
         qwen_ffi::gr_batch_preview_ptx()?;
-        let required = GR_BATCH_INJECT_WORKSPACE_BYTES
-            .checked_add(RESERVE)
-            .ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget_bytes())
+        let required = GR_BATCH_INJECT_WORKSPACE_BYTES.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -90,12 +82,7 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
             let load = (|| {
                 let module = context.driver.api.load_gr_batch_preview_module()?;
                 owner.module = Some(module);
-                owner.kernel = Some(
-                    context
-                        .driver
-                        .api
-                        .qwen_function(module, Operation::InjectResidual)?,
-                );
+                owner.kernel = Some(context.driver.api.qwen_function(module, Operation::InjectResidual)?);
                 Ok(())
             })();
             let pop = guard.finish();
@@ -120,22 +107,14 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
         self.failed || self.context.is_poisoned() || self.context.handle.is_none()
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.buffers
-            .iter()
-            .flatten()
-            .flatten()
-            .map(|buffer| buffer.bytes)
-            .sum()
+        self.buffers.iter().flatten().flatten().map(|buffer| buffer.bytes).sum()
     }
     fn handles(&self, shape: GrBatchInjectShape) -> Result<[ffi::BufferHandle; 9]> {
         if self.is_failed() || self.module.is_none() || self.kernel.is_none() {
             return Err(Error::ContextPoisoned);
         }
         // Fixed stack ledger; no heap allocation in whole-owner validation.
-        let first = self.buffers[0][0]
-            .as_ref()
-            .and_then(|b| b.handle)
-            .ok_or(Error::ContextPoisoned)?;
+        let first = self.buffers[0][0].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?;
         let mut owned = [(first, 0usize); 12];
         let mut count = 0;
         for (bank, buffers) in self.buffers.iter().enumerate() {
@@ -150,11 +129,7 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
                 }
                 let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
                 handle.validate_projection_extent(bytes, 4)?;
-                if owned
-                    .iter()
-                    .take(count)
-                    .any(|(prior, prior_bytes)| handle.overlaps(bytes, *prior, *prior_bytes))
-                {
+                if owned.iter().take(count).any(|(prior, prior_bytes)| handle.overlaps(bytes, *prior, *prior_bytes)) {
                     return Err(Error::OutputAliasesInput);
                 }
                 owned[count] = (handle, bytes);
@@ -167,13 +142,7 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
         for i in 0..4 {
             (handles[i], bytes[i]) = owned[start + i];
         }
-        ranges_layout(
-            Operation::InjectResidual,
-            layout(shape)?,
-            handles,
-            bytes,
-            false,
-        )?;
+        ranges_layout(Operation::InjectResidual, layout(shape)?, handles, bytes, false)?;
         if self.context.allocated_bytes() > self.context.budget_bytes() {
             return Err(Error::BudgetExceeded);
         }
@@ -195,28 +164,15 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
         }
         let handles = self.handles(shape)?;
         let tokens = shape.tokens();
-        if streams.len() != 10240 * tokens
-            || blocks.len() != 2560 * tokens
-            || injects.len() != 4 * tokens
-        {
+        if streams.len() != 10240 * tokens || blocks.len() != 2560 * tokens || injects.len() != 4 * tokens {
             return Err(Error::InvalidQwenShape);
         }
-        if streams
-            .iter()
-            .chain(blocks)
-            .chain(injects)
-            .any(|value| !value.is_finite())
-        {
+        if streams.iter().chain(blocks).chain(injects).any(|value| !value.is_finite()) {
             return Err(Error::InvalidDriverValue("GR batch injection finite input"));
         }
         // Fallible initialized staging is retained through every attempted command.
         let staging = [encode(streams)?, encode(blocks)?, encode(injects)?];
-        let mut arguments = Box::new(Arguments::with_layout(
-            Operation::InjectResidual,
-            layout(shape)?,
-            handles,
-            0.,
-        ));
+        let mut arguments = Box::new(Arguments::with_layout(Operation::InjectResidual, layout(shape)?, handles, 0.));
         let kernel = self.kernel.ok_or(Error::ContextPoisoned)?;
         let guard = self.context.enter()?;
         let mut commands = Ok(());
@@ -227,11 +183,7 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
             }
         }
         if commands.is_ok() {
-            commands = self.context.driver.api.launch_qwen(
-                kernel,
-                Operation::InjectResidual,
-                &mut arguments,
-            );
+            commands = self.context.driver.api.launch_qwen(kernel, Operation::InjectResidual, &mut arguments);
         }
         // Fence all attempted uploads/launches, including the first failed call.
         let sync = self.context.driver.api.synchronize();
@@ -246,9 +198,7 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
             std::mem::forget((staging, arguments));
         }
         combine(combine(commands, sync), pop)?;
-        let output = self.buffers[shape.bank()][3]
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?;
+        let output = self.buffers[shape.bank()][3].as_ref().ok_or(Error::ContextPoisoned)?;
         let readback = match output.copy_to_owned(40960 * tokens) {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -259,16 +209,8 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
             }
         };
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(10240 * tokens)
-            .map_err(|_| Error::HostAllocation)?;
-        values.extend(
-            readback
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|bytes| f32::from_le_bytes(*bytes)),
-        );
+        values.try_reserve_exact(10240 * tokens).map_err(|_| Error::HostAllocation)?;
+        values.extend(readback.as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)));
         Ok(values.into_boxed_slice())
     }
     pub fn close(mut self) -> Result<()> {
@@ -320,9 +262,7 @@ impl Drop for GrBatchInjectWorkspace<'_> {
 }
 fn encode(values: &[f32]) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(values.len() * 4)
-        .map_err(|_| Error::HostAllocation)?;
+    bytes.try_reserve_exact(values.len() * 4).map_err(|_| Error::HostAllocation)?;
     bytes.extend(values.iter().flat_map(|value| value.to_le_bytes()));
     Ok(bytes)
 }

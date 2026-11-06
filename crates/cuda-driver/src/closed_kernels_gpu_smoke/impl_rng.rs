@@ -5,18 +5,12 @@ use super::*;
 
 impl Rng {
     pub(super) fn next(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.0 >> 32) as u32
     }
     /// A standard-normal-ish value (sum of twelve uniforms).
     pub(super) fn normal(&mut self) -> f32 {
-        (0..12)
-            .map(|_| (self.next() >> 8) as f32 / 16_777_216.0)
-            .sum::<f32>()
-            - 6.0
+        (0..12).map(|_| (self.next() >> 8) as f32 / 16_777_216.0).sum::<f32>() - 6.0
     }
 }
 
@@ -54,18 +48,11 @@ pub(super) fn download(b: &DeviceBuffer<'_>, len: usize) -> Vec<u8> {
     all
 }
 pub(super) fn f32s(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-        .collect()
+    bytes.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
 }
 pub(super) fn open<'c>(ctx: &'c Context<'c>, program: Program) -> ClosedKernels<'c> {
-    ClosedKernels::open(ctx, program).unwrap_or_else(|e| {
-        panic!(
-            "{} open failed ({e}); TODO-ROOT: build PTX and freeze the pin",
-            program.name()
-        )
-    })
+    ClosedKernels::open(ctx, program)
+        .unwrap_or_else(|e| panic!("{} open failed ({e}); TODO-ROOT: build PTX and freeze the pin", program.name()))
 }
 
 pub(super) fn zero_kv<'c>(ctx: &'c Context<'c>) -> DeviceBuffer<'c> {
@@ -73,16 +60,8 @@ pub(super) fn zero_kv<'c>(ctx: &'c Context<'c>) -> DeviceBuffer<'c> {
 }
 
 pub(super) fn json_bytes(v: &serde_json::Value) -> Vec<u8> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x.as_u64().unwrap() as u8)
-        .collect()
+    v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect()
 }
 pub(super) fn json_f32(v: &serde_json::Value) -> Vec<f32> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x.as_f64().unwrap() as f32)
-        .collect()
+    v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect()
 }

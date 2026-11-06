@@ -14,11 +14,11 @@ pub(in crate::qwen_forward) struct TargetStepOrigin {
     next_position: u64,
 }
 impl TargetStepOrigin {
-    pub(in crate::qwen_forward) fn next_position(&self) -> u64 { self.next_position }
+    pub(in crate::qwen_forward) fn next_position(&self) -> u64 {
+        self.next_position
+    }
     pub(in crate::qwen_forward) fn same_prefix(&self, other: &Self) -> bool {
-        self.same_session(other)
-            && self.generation == other.generation
-            && self.next_position == other.next_position
+        self.same_session(other) && self.generation == other.generation && self.next_position == other.next_position
     }
     pub(in crate::qwen_forward) fn same_session(&self, other: &Self) -> bool {
         self.binding.matches(&other.binding) && Rc::ptr_eq(&self.owner, &other.owner)
@@ -110,8 +110,10 @@ impl QwenSession<'_> {
     /// recurrence, complete QSA pages/index pool/tail/dead block, and PLE.
     /// Callers retain at most the accepted prefix plus four draft checkpoints.
     pub(in crate::qwen_forward) fn checkpoint(&mut self) -> Result<SessionCheckpoint> {
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-        if self.resident_qsa_states.iter().any(Option::is_some){return Err(Error::Unsupported(super::Stage::Session));}
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if self.resident_qsa_states.iter().any(Option::is_some) {
+            return Err(Error::Unsupported(super::Stage::Session));
+        }
         if self.owner_thread != std::thread::current().id() {
             return Err(Error::IdentityMismatch);
         }
@@ -133,12 +135,11 @@ impl QwenSession<'_> {
 
     /// Restore the entire accepted target prefix only after device completion.
     /// Device failure is sticky even when the checkpoint predates the failure.
-    pub(in crate::qwen_forward) fn restore_checkpoint(
-        &mut self,
-        prior: &SessionCheckpoint,
-    ) -> Result<()> {
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-        if self.resident_qsa_states.iter().any(Option::is_some){return Err(Error::Unsupported(super::Stage::Session));}
+    pub(in crate::qwen_forward) fn restore_checkpoint(&mut self, prior: &SessionCheckpoint) -> Result<()> {
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if self.resident_qsa_states.iter().any(Option::is_some) {
+            return Err(Error::Unsupported(super::Stage::Session));
+        }
         if self.owner_thread != std::thread::current().id()
             || !self.binding.matches(&prior.binding)
             || !Rc::ptr_eq(&self.owner, &prior.owner)
@@ -150,10 +151,7 @@ impl QwenSession<'_> {
         if self.cuda_failed {
             return Err(Error::CudaExecution);
         }
-        let generation = self
-            .checkpoint_generation
-            .checked_add(1)
-            .ok_or(Error::Overflow)?;
+        let generation = self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
         self.complete_cuda()?;
         // Fence every capability from the rejected branch before publication.
         // The next window must snapshot the restored accepted prefix anew.
@@ -179,10 +177,8 @@ mod tests {
         let gdn_layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
         let qsa_layer = LayerId::new(3, Dimension::new(48).unwrap()).unwrap();
         session.ple_state = Some(PlePrior::zero(identity.clone(), &session.ple_owner).unwrap());
-        session.gdn_states[0] =
-            Some(GdnPrior::zero(identity.clone(), &session.gdn_owner, gdn_layer).unwrap());
-        session.qsa_states[3] =
-            Some(QsaIndexPrior::empty(identity, &session.qsa_owner, qsa_layer).unwrap());
+        session.gdn_states[0] = Some(GdnPrior::zero(identity.clone(), &session.gdn_owner, gdn_layer).unwrap());
+        session.qsa_states[3] = Some(QsaIndexPrior::empty(identity, &session.qsa_owner, qsa_layer).unwrap());
         let snapshot = session.checkpoint().unwrap();
         // This mutates actual session fields, not a duplicate checkpoint model.
         // Numerical stage candidates themselves are covered by their own tests.
@@ -193,25 +189,9 @@ mod tests {
         session.qsa_states[3] = None;
         session.restore_checkpoint(&snapshot).unwrap();
         assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
-        assert!(
-            session
-                .ple_state
-                .as_ref()
-                .unwrap()
-                .same_state(snapshot.ple.as_ref().unwrap())
-        );
-        assert!(
-            session.gdn_states[0]
-                .as_ref()
-                .unwrap()
-                .same_state(snapshot.gdn[0].as_ref().unwrap())
-        );
-        assert!(
-            session.qsa_states[3]
-                .as_ref()
-                .unwrap()
-                .same_state(snapshot.qsa[3].as_ref().unwrap())
-        );
+        assert!(session.ple_state.as_ref().unwrap().same_state(snapshot.ple.as_ref().unwrap()));
+        assert!(session.gdn_states[0].as_ref().unwrap().same_state(snapshot.gdn[0].as_ref().unwrap()));
+        assert!(session.qsa_states[3].as_ref().unwrap().same_state(snapshot.qsa[3].as_ref().unwrap()));
     }
 
     #[test]
@@ -220,22 +200,13 @@ mod tests {
         let mut session = QwenSession::test_session(identity.clone());
         let snapshot = session.checkpoint().unwrap();
         session.cuda_failed = true;
-        assert_eq!(
-            session.restore_checkpoint(&snapshot),
-            Err(Error::CudaExecution)
-        );
+        assert_eq!(session.restore_checkpoint(&snapshot), Err(Error::CudaExecution));
         assert!(session.cuda_failed);
         session.cuda_failed = false; // synthetic test repair, never production recovery
         session.reset().unwrap();
-        assert_eq!(
-            session.restore_checkpoint(&snapshot),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(session.restore_checkpoint(&snapshot), Err(Error::IdentityMismatch));
         let mut other = QwenSession::test_session(identity);
-        assert_eq!(
-            other.restore_checkpoint(&snapshot),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(other.restore_checkpoint(&snapshot), Err(Error::IdentityMismatch));
     }
 
     #[test]
@@ -250,10 +221,7 @@ mod tests {
         let new_prefix = session.checkpoint().unwrap();
         session.next_position = 4;
         session.predecessors = [12, 13];
-        assert_eq!(
-            session.restore_checkpoint(&rejected_tail),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(session.restore_checkpoint(&rejected_tail), Err(Error::IdentityMismatch));
         assert_eq!((session.next_position, session.predecessors), (4, [12, 13]));
         session.restore_checkpoint(&new_prefix).unwrap();
         assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));

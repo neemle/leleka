@@ -5,7 +5,9 @@
 //!
 //!   cargo test --release -p leleka-native-cpu-expert --test borrowed_group_parity
 //!   (the ignored `group_path_cost` prints the model-free cost of both paths)
-use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, CpuPool, DirectCpuPool, DownFormat, GateUpFormat, PreparedJob};
+use leleka_native_cpu_expert::{
+    BorrowedExpert, BorrowedGroup, CpuPool, DirectCpuPool, DownFormat, GateUpFormat, PreparedJob,
+};
 use std::time::Instant;
 
 const H: usize = 2560;
@@ -110,7 +112,15 @@ fn plan(ids: &[usize], include: &[bool]) -> Vec<(usize, Vec<(usize, usize)>)> {
 
 /// The previous serve path: copy every role into owned boxes, build owned inputs, run batches of 12 with
 /// a join between them, scatter every expert's rows into the output.
-fn owned_path(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, bank: &[Expert], tokens: &[f32], jobs: &[(usize, Vec<(usize, usize)>)], out: &mut [f32]) {
+fn owned_path(
+    pool: &mut CpuPool,
+    gu: GateUpFormat,
+    down: DownFormat,
+    bank: &[Expert],
+    tokens: &[f32],
+    jobs: &[(usize, Vec<(usize, usize)>)],
+    out: &mut [f32],
+) {
     for batch in jobs.chunks(OLD_BATCH) {
         let mut prepared = Vec::with_capacity(batch.len());
         for (e, pairs) in batch {
@@ -120,8 +130,16 @@ fn owned_path(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, bank: &[Ex
                 input.extend_from_slice(&tokens[row * H..(row + 1) * H]);
             }
             prepared.push(
-                PreparedJob::new(gu, down, x.gate.clone().into_boxed_slice(), x.up.clone().into_boxed_slice(), x.down.clone().into_boxed_slice(), input.into_boxed_slice(), pairs.len())
-                    .expect("owned job"),
+                PreparedJob::new(
+                    gu,
+                    down,
+                    x.gate.clone().into_boxed_slice(),
+                    x.up.clone().into_boxed_slice(),
+                    x.down.clone().into_boxed_slice(),
+                    input.into_boxed_slice(),
+                    pairs.len(),
+                )
+                .expect("owned job"),
             );
         }
         let done = pool.start(prepared, 48 << 20).expect("start").join().expect("join");
@@ -135,10 +153,21 @@ fn owned_path(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, bank: &[Ex
     }
 }
 
-fn borrowed_path(pool: &mut DirectCpuPool, gu: GateUpFormat, down: DownFormat, bank: &[Expert], tokens: &[f32], jobs: &[(usize, Vec<(usize, usize)>)], out: &mut [f32]) {
-    let experts: Vec<BorrowedExpert<'_>> =
-        jobs.iter().map(|(e, pairs)| BorrowedExpert { gate: &bank[*e].gate, up: &bank[*e].up, down: &bank[*e].down, pairs }).collect();
-    pool.compute_group(gu, down, &BorrowedGroup { tokens, experts: &experts, stride: TOP_K }, out).expect("borrowed group");
+fn borrowed_path(
+    pool: &mut DirectCpuPool,
+    gu: GateUpFormat,
+    down: DownFormat,
+    bank: &[Expert],
+    tokens: &[f32],
+    jobs: &[(usize, Vec<(usize, usize)>)],
+    out: &mut [f32],
+) {
+    let experts: Vec<BorrowedExpert<'_>> = jobs
+        .iter()
+        .map(|(e, pairs)| BorrowedExpert { gate: &bank[*e].gate, up: &bank[*e].up, down: &bank[*e].down, pairs })
+        .collect();
+    pool.compute_group(gu, down, &BorrowedGroup { tokens, experts: &experts, stride: TOP_K }, out)
+        .expect("borrowed group");
 }
 
 const PAIRS: [(GateUpFormat, DownFormat); 10] = [
@@ -178,18 +207,30 @@ fn borrowed_group_is_bit_identical_to_the_owned_batches() {
                 owned_path(&mut owned, gu, down, &bank, &tokens, &jobs, &mut a);
                 if share != 100 {
                     // the file-mapped source's prefetch phase reads only: the group computes the same bits
-                    let refs: Vec<BorrowedExpert<'_>> =
-                        jobs.iter().map(|(e, pairs)| BorrowedExpert { gate: &bank[*e].gate, up: &bank[*e].up, down: &bank[*e].down, pairs }).collect();
+                    let refs: Vec<BorrowedExpert<'_>> = jobs
+                        .iter()
+                        .map(|(e, pairs)| BorrowedExpert {
+                            gate: &bank[*e].gate,
+                            up: &bank[*e].up,
+                            down: &bank[*e].down,
+                            pairs,
+                        })
+                        .collect();
                     direct.prefetch(gu, down, &refs).expect("prefetch");
                 }
                 borrowed_path(&mut direct, gu, down, &bank, &tokens, &jobs, &mut b);
                 let differing = a.iter().zip(&b).filter(|(x, y)| x.to_bits() != y.to_bits()).count();
                 assert_eq!(differing, 0, "{gu:?} x {down:?} rows={rows} share={share}: {differing} floats differ");
                 // A digest of every output bit: compared across builds to prove a kernel change bit-exact.
-                let digest = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3));
+                let digest = b
+                    .iter()
+                    .fold(0xcbf2_9ce4_8422_2325u64, |h, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3));
                 eprintln!("DIGEST {gu:?} {down:?} rows={rows} share={share} {digest:016x}");
                 let computed: usize = jobs.iter().map(|(_, p)| p.len()).sum();
-                assert!(b.iter().filter(|v| v.is_finite()).count() == computed * H, "{gu:?} x {down:?}: only planned rows written, all finite");
+                assert!(
+                    b.iter().filter(|v| v.is_finite()).count() == computed * H,
+                    "{gu:?} x {down:?}: only planned rows written, all finite"
+                );
                 groups += 1;
             }
         }
@@ -216,36 +257,67 @@ fn borrowed_group_refuses_bad_shapes_without_touching_out() {
         assert!(direct.compute_group(gu, down, &group, &mut out).is_err());
     }
     let short = BorrowedExpert { gate: &bank[0].gate[1..], up: &bank[0].up, down: &bank[0].down, pairs: &pairs_a };
-    assert!(direct.compute_group(gu, down, &BorrowedGroup { tokens: &tokens, experts: &[short], stride: TOP_K }, &mut out).is_err());
+    assert!(
+        direct
+            .compute_group(gu, down, &BorrowedGroup { tokens: &tokens, experts: &[short], stride: TOP_K }, &mut out)
+            .is_err()
+    );
     let wrong_format = [x(&pairs_a)];
-    assert!(direct.compute_group(GateUpFormat::Iq3Xxs, down, &BorrowedGroup { tokens: &tokens, experts: &wrong_format, stride: TOP_K }, &mut out).is_err());
+    assert!(
+        direct
+            .compute_group(
+                GateUpFormat::Iq3Xxs,
+                down,
+                &BorrowedGroup { tokens: &tokens, experts: &wrong_format, stride: TOP_K },
+                &mut out
+            )
+            .is_err()
+    );
     let mut nan = tokens.clone();
     nan[5] = f32::NAN;
-    assert!(direct.compute_group(gu, down, &BorrowedGroup { tokens: &nan, experts: &wrong_format, stride: TOP_K }, &mut out).is_err());
+    assert!(
+        direct
+            .compute_group(gu, down, &BorrowedGroup { tokens: &nan, experts: &wrong_format, stride: TOP_K }, &mut out)
+            .is_err()
+    );
     assert!(out.iter().all(|&v| v == -3.0), "a refused group writes nothing");
     // and the pool still serves a good group afterwards
     let good = [x(&pairs_a)];
-    direct.compute_group(gu, down, &BorrowedGroup { tokens: &tokens, experts: &good, stride: TOP_K }, &mut out).expect("good group");
+    direct
+        .compute_group(gu, down, &BorrowedGroup { tokens: &tokens, experts: &good, stride: TOP_K }, &mut out)
+        .expect("good group");
     assert!(out[H..2 * H].iter().all(|v| v.is_finite()));
 }
 
 /// The previous runtime prepare step per expert also copied each role out of the source (`block`) and
 /// scanned every block header (`encoded_finite`) before `PreparedJob::new` copied them again.
-fn owned_path_with_source_copy(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, bank: &[Expert], tokens: &[f32], jobs: &[(usize, Vec<(usize, usize)>)], out: &mut [f32]) {
+fn owned_path_with_source_copy(
+    pool: &mut CpuPool,
+    gu: GateUpFormat,
+    down: DownFormat,
+    bank: &[Expert],
+    tokens: &[f32],
+    jobs: &[(usize, Vec<(usize, usize)>)],
+    out: &mut [f32],
+) {
     let (_, gb) = gate_up_block(gu);
     let (_, db) = down_block(down);
-    let scan = |bytes: &[u8], block: usize| bytes.chunks_exact(block).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00);
+    let scan = |bytes: &[u8], block: usize| {
+        bytes.chunks_exact(block).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00)
+    };
     for batch in jobs.chunks(OLD_BATCH) {
         let mut prepared = Vec::with_capacity(batch.len());
         for (e, pairs) in batch {
             let x = &bank[*e];
-            let (g, u, d) = (x.gate.clone().into_boxed_slice(), x.up.clone().into_boxed_slice(), x.down.clone().into_boxed_slice());
+            let (g, u, d) =
+                (x.gate.clone().into_boxed_slice(), x.up.clone().into_boxed_slice(), x.down.clone().into_boxed_slice());
             assert!(scan(&g, gb) && scan(&u, gb) && scan(&d, db));
             let mut input = Vec::with_capacity(pairs.len() * H);
             for &(row, _) in pairs {
                 input.extend_from_slice(&tokens[row * H..(row + 1) * H]);
             }
-            prepared.push(PreparedJob::new(gu, down, g, u, d, input.into_boxed_slice(), pairs.len()).expect("owned job"));
+            prepared
+                .push(PreparedJob::new(gu, down, g, u, d, input.into_boxed_slice(), pairs.len()).expect("owned job"));
         }
         let done = pool.start(prepared, 48 << 20).expect("start").join().expect("join");
         for (job, (_, pairs)) in done.into_iter().zip(batch) {

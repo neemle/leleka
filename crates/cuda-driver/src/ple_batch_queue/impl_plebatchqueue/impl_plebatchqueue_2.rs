@@ -3,31 +3,42 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> PleBatchQueue<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, mode: PleBf16Mode) -> Result<Self> {
-        Self::new_capacity(context,mode,64)
+        Self::new_capacity(context, mode, 64)
     }
-    pub(in super::super) fn new_capacity(context:&'ctx Context<'ctx>,mode:PleBf16Mode,capacity:usize)->Result<Self> {
-        if !(1..=8192).contains(&capacity) {return Err(Error::InvalidQwenShape);}
-        let mut sizes=SIZES; for (i,size) in sizes.iter_mut().enumerate() {if i!=2 {*size=(*size/64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;}}
+    pub(in super::super) fn new_capacity(
+        context: &'ctx Context<'ctx>,
+        mode: PleBf16Mode,
+        capacity: usize,
+    ) -> Result<Self> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidQwenShape);
+        }
+        let mut sizes = SIZES;
+        for (i, size) in sizes.iter_mut().enumerate() {
+            if i != 2 {
+                *size = (*size / 64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;
+            }
+        }
         let ptx = assets()?; // explicit pending refusal before any allocation/module.
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        let required = sizes.iter().try_fold(0usize,|sum,n|sum.checked_add(*n).ok_or(Error::BudgetExceeded))?
+        let required = sizes
+            .iter()
+            .try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?
             .checked_add(RESERVE)
             .ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self {
-            capacity, sizes, context,
+            capacity,
+            sizes,
+            context,
             buffers: std::array::from_fn(|_| None),
             pack_module: None,
             module: None,
@@ -60,11 +71,15 @@ impl<'ctx> PleBatchQueue<'ctx> {
         }
         Ok(owner)
     }
-    pub fn prompt_device_bytes(capacity:usize)->Result<usize> {
-        if !(1..=8192).contains(&capacity) {return Err(Error::InvalidQwenShape);}
-        Ok(368640+(PLE_BATCH_QUEUE_BYTES-368640)/64*capacity)
+    pub fn prompt_device_bytes(capacity: usize) -> Result<usize> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(368640 + (PLE_BATCH_QUEUE_BYTES - 368640) / 64 * capacity)
     }
-    pub fn capacity(&self)->usize {self.capacity}
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
     pub fn allocated_bytes(&self) -> usize {
         self.buffers.iter().flatten().map(DeviceBuffer::len).sum()
     }

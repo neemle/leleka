@@ -5,21 +5,9 @@ use super::*;
 
 impl DenseKv {
     pub(super) fn empty(binding: BindingIdentity, owner: Rc<Cell<u64>>) -> Self {
-        Self {
-            binding,
-            owner,
-            next_position: 0,
-            cells: Rc::new(Vec::new()),
-            produced: None,
-            parent: Weak::new(),
-        }
+        Self { binding, owner, next_position: 0, cells: Rc::new(Vec::new()), produced: None, parent: Weak::new() }
     }
-    pub(in crate::qwen_forward) fn append(
-        &self,
-        frame: &MtpFrame,
-        key: Box<[u8]>,
-        value: Box<[u8]>,
-    ) -> Result<Self> {
+    pub(in crate::qwen_forward) fn append(&self, frame: &MtpFrame, key: Box<[u8]>, value: Box<[u8]>) -> Result<Self> {
         if !self.binding.matches(&frame.binding)
             || !Rc::ptr_eq(&self.owner, &frame.epoch)
             || frame.generation != frame.epoch.get()
@@ -50,14 +38,8 @@ impl DenseKv {
             || !Rc::ptr_eq(&self.owner, &frame.epoch)
             || frame.generation != frame.epoch.get()
             || self.next_position != frame.position.get() + 1
-            || self.cells.len()
-                != usize::try_from(self.next_position)
-                    .map_err(|_| Error::Overflow)?
-                    .min(WINDOW)
-            || self
-                .produced
-                .as_ref()
-                .is_none_or(|source| !source.same(frame))
+            || self.cells.len() != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(WINDOW)
+            || self.produced.as_ref().is_none_or(|source| !source.same(frame))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -72,22 +54,16 @@ impl DenseKv {
     pub(super) fn ring_lineage(&self, old: &Self, frame: &MtpFrame) -> bool {
         self.binding.matches(&old.binding)
             && Rc::ptr_eq(&self.owner, &old.owner)
-            && old.produced.as_ref().is_some_and(|prior| {
-                prior.generation == frame.generation && prior.origin.same_branch(&frame.origin)
-            })
+            && old
+                .produced
+                .as_ref()
+                .is_some_and(|prior| prior.generation == frame.generation && prior.origin.same_branch(&frame.origin))
     }
-    pub(in crate::qwen_forward) fn ring_append(
-        &self,
-        old: &Self,
-        frame: &MtpFrame,
-    ) -> Result<bool> {
+    pub(in crate::qwen_forward) fn ring_append(&self, old: &Self, frame: &MtpFrame) -> Result<bool> {
         self.ring_validate(frame)?;
         Ok(self.ring_lineage(old, frame)
             && old.next_position.checked_add(1) == Some(self.next_position)
-            && self
-                .parent
-                .upgrade()
-                .is_some_and(|p| Rc::ptr_eq(&p, &old.cells)))
+            && self.parent.upgrade().is_some_and(|p| Rc::ptr_eq(&p, &old.cells)))
     }
     pub(in crate::qwen_forward) fn ring_last(&self, frame: &MtpFrame) -> Result<(&[u8], &[u8])> {
         self.ring_validate(frame)?;
@@ -101,22 +77,12 @@ impl DenseKv {
             || !Rc::ptr_eq(&self.owner, &frame.epoch)
             || frame.generation != frame.epoch.get()
             || self.next_position != frame.position.get() + 1
-            || self.cells.len()
-                != usize::try_from(self.next_position)
-                    .map_err(|_| Error::Overflow)?
-                    .min(WINDOW)
-            || self
-                .produced
-                .as_ref()
-                .is_none_or(|source| !source.same(frame))
+            || self.cells.len() != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(WINDOW)
+            || self.produced.as_ref().is_none_or(|source| !source.same(frame))
         {
             return Err(Error::IdentityMismatch);
         }
-        let bytes = self
-            .cells
-            .len()
-            .checked_mul(HALF_ROW)
-            .ok_or(Error::Overflow)?;
+        let bytes = self.cells.len().checked_mul(HALF_ROW).ok_or(Error::Overflow)?;
         let mut keys = reserve(bytes)?;
         let mut values = reserve(bytes)?;
         for cell in self.cells.iter() {
@@ -132,12 +98,7 @@ pub(super) fn validate_half(bytes: &[u8]) -> Result<()> {
     if bytes.len() != HALF_ROW {
         return Err(Error::InvalidDimension);
     }
-    if bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .any(|b| u16::from_le_bytes(*b) & 0x7c00 == 0x7c00)
-    {
+    if bytes.as_chunks::<2>().0.iter().any(|b| u16::from_le_bytes(*b) & 0x7c00 == 0x7c00) {
         return Err(Error::NonFinite);
     }
     Ok(())

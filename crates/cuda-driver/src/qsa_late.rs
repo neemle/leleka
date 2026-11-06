@@ -21,12 +21,12 @@ pub(crate) const TOPK_SAMPLE: usize = 4;
 /// Frozen by `scripts/gpu-bringup/seal_pins.py` after `compile_assets.py` (extra-seal-plan.json, group qsa-late).
 pub(crate) const PIN: PtxPin = PtxPin {
     source_sha256: [
-        64, 47, 113, 181, 108, 16, 68, 196, 128, 106, 244, 32, 149, 48, 241, 195, 61, 244, 215, 40,
-        122, 196, 211, 179, 159, 198, 67, 87, 158, 195, 212, 27,
+        64, 47, 113, 181, 108, 16, 68, 196, 128, 106, 244, 32, 149, 48, 241, 195, 61, 244, 215, 40, 122, 196, 211, 179,
+        159, 198, 67, 87, 158, 195, 212, 27,
     ],
     ptx_sha256: [
-        235, 200, 188, 10, 172, 27, 212, 167, 69, 64, 237, 36, 108, 0, 150, 13, 16, 21, 150, 48, 32,
-        17, 51, 230, 210, 31, 48, 110, 254, 177, 186, 47,
+        235, 200, 188, 10, 172, 27, 212, 167, 69, 64, 237, 36, 108, 0, 150, 13, 16, 21, 150, 48, 32, 17, 51, 230, 210,
+        31, 48, 110, 254, 177, 186, 47,
     ],
 };
 pub(crate) fn admit() -> Result<(), KarDecodeError> {
@@ -70,7 +70,14 @@ pub(crate) fn topk_entry(tile_reach: usize) -> (usize, u32) {
         }),
     };
     static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| eprintln!("leleka-serve qsa prompt top-k: {} (tiles of {} blocks and more), override {}", if wide { "wide" } else { "fast" }, TOPK_WIDE_MIN_BLOCKS, TOPK_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed)));
+    SAID.call_once(|| {
+        eprintln!(
+            "leleka-serve qsa prompt top-k: {} (tiles of {} blocks and more), override {}",
+            if wide { "wide" } else { "fast" },
+            TOPK_WIDE_MIN_BLOCKS,
+            TOPK_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed)
+        )
+    });
     topk_choice(wide, tile_reach)
 }
 fn topk_choice(wide: bool, tile_reach: usize) -> (usize, u32) {
@@ -86,7 +93,8 @@ pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
     #[cfg(feature = "sm86")]
     {
         let Ok(guard) = context.enter() else { return false };
-        let loadable = crate::arch_ptx::loadable(PTX) && (crate::arch_ptx::native_sm120() || std::env::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
+        let loadable = crate::arch_ptx::loadable(PTX)
+            && (crate::arch_ptx::native_sm120() || std::env::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
         return guard.finish().is_ok() && loadable;
     }
     #[cfg(not(feature = "sm86"))]
@@ -105,14 +113,23 @@ mod tests {
         assert_eq!(super::topk_choice(true, super::TOPK_WIDE_MIN_BLOCKS), (super::TOPK_WIDE, 1024));
         assert_eq!(super::topk_choice(true, 65_538), (super::TOPK_WIDE, 1024));
         // the entry indices are the positions in ENTRIES
-        for (i, name) in [(super::TOPK_FAST, "leleka_qsa_topk_fast"), (super::SCORE_SCAN_FAST, "leleka_qsa_score_scan_fast"), (super::TOPK_WIDE, "leleka_qsa_topk_wide"), (super::TOPK_WIDE_FAILED, "leleka_qsa_topk_wide_failed"), (super::TOPK_SAMPLE, "leleka_qsa_topk_sample")] {
+        for (i, name) in [
+            (super::TOPK_FAST, "leleka_qsa_topk_fast"),
+            (super::SCORE_SCAN_FAST, "leleka_qsa_score_scan_fast"),
+            (super::TOPK_WIDE, "leleka_qsa_topk_wide"),
+            (super::TOPK_WIDE_FAILED, "leleka_qsa_topk_wide_failed"),
+            (super::TOPK_SAMPLE, "leleka_qsa_topk_sample"),
+        ] {
             assert_eq!(super::ENTRIES[i].to_str().unwrap(), name);
         }
     }
 
     #[test]
     fn the_asset_is_the_sealed_one_and_exports_its_entries() {
-        assert!(super::admit().is_ok(), "qsa_late.ptx does not match its pin (re-seal with scripts/gpu-bringup/seal_pins.py)");
+        assert!(
+            super::admit().is_ok(),
+            "qsa_late.ptx does not match its pin (re-seal with scripts/gpu-bringup/seal_pins.py)"
+        );
         let text = std::str::from_utf8(&super::PTX[..super::PTX.len() - 1]).expect("PTX is text");
         for entry in super::ENTRIES {
             assert!(text.contains(entry.to_str().unwrap()), "entry {entry:?} missing");

@@ -15,20 +15,11 @@ pub(crate) struct Arguments {
 impl Arguments {
     pub(crate) fn new(values: Vec<Arg>) -> Result<Self> {
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(values.len())
-            .map_err(|_| Error::HostAllocation)?;
-        Ok(Self {
-            values: values.into_boxed_slice(),
-            pointers,
-        })
+        pointers.try_reserve_exact(values.len()).map_err(|_| Error::HostAllocation)?;
+        Ok(Self { values: values.into_boxed_slice(), pointers })
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
     use super::*;
     type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> i32;
@@ -61,14 +52,7 @@ mod enabled {
         }
     }
     fn check(op: &'static str, code: i32) -> Result<()> {
-        if code == 0 {
-            Ok(())
-        } else {
-            Err(Error::Driver {
-                operation: op,
-                code,
-            })
-        }
+        if code == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code }) }
     }
     macro_rules! sym {
         ($l:ident,$n:literal,$t:ty) => {{
@@ -93,9 +77,7 @@ mod enabled {
             if ptx.windows(8).any(|w| w == b"UNSEALED") || ptx.last() != Some(&0) {
                 return Err(Error::UnsupportedQwenOperation);
             }
-            let l = Library(unsafe {
-                libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-            });
+            let l = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
             if l.0.is_null() {
                 return Err(Error::LibraryUnavailable);
             }
@@ -109,19 +91,11 @@ mod enabled {
             let mut minor = 0;
             let mut shared = 0;
             let mut optin = 0;
-            check("cuDeviceGetAttribute", unsafe {
-                attr(&mut major, 75, device)
-            })?;
-            check("cuDeviceGetAttribute", unsafe {
-                attr(&mut minor, 76, device)
-            })?;
-            check("cuDeviceGetAttribute", unsafe {
-                attr(&mut shared, 8, device)
-            })?;
+            check("cuDeviceGetAttribute", unsafe { attr(&mut major, 75, device) })?;
+            check("cuDeviceGetAttribute", unsafe { attr(&mut minor, 76, device) })?;
+            check("cuDeviceGetAttribute", unsafe { attr(&mut shared, 8, device) })?;
             // CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN (the Original's smpbo for the opt-in).
-            check("cuDeviceGetAttribute", unsafe {
-                attr(&mut optin, 97, device)
-            })?;
+            check("cuDeviceGetAttribute", unsafe { attr(&mut optin, 97, device) })?;
             if major < 8 || shared < 45584 {
                 return Err(Error::UnsupportedQwenOperation);
             }
@@ -134,15 +108,10 @@ mod enabled {
                 module: None,
                 functions: Vec::new(),
             };
-            owner
-                .functions
-                .try_reserve_exact(entries.len())
-                .map_err(|_| Error::HostAllocation)?;
+            owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
             let result = (|| {
                 let mut m = std::ptr::null_mut();
-                check("cuModuleLoadData", unsafe {
-                    load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-                })?;
+                check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
                 if m.is_null() {
                     return Err(Error::InvalidDriverValue("cuModuleLoadData"));
                 }
@@ -182,16 +151,11 @@ mod enabled {
             {
                 return Err(Error::InvalidQwenShape);
             }
-            let f = *self
-                .functions
-                .get(index)
-                .ok_or(Error::UnsupportedQwenOperation)?;
+            let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
             if shared > 48 * 1024 {
                 // The Original's cudaFuncSetAttribute(MaxDynamicSharedMemorySize) before a >48 KiB launch
                 // (CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES = 8).
-                check("cuFuncSetAttribute", unsafe {
-                    (self.func_attr)(f as *mut c_void, 8, shared as i32)
-                })?;
+                check("cuFuncSetAttribute", unsafe { (self.func_attr)(f as *mut c_void, 8, shared as i32) })?;
             }
             args.pointers.clear();
             for v in &mut args.values {
@@ -241,11 +205,7 @@ mod enabled {
         }
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::Module;
 #[cfg(not(all(
     feature = "cuda-driver",
@@ -265,15 +225,7 @@ impl Module {
     pub(crate) fn caps(&self) -> [u32; 3] {
         [0; 3]
     }
-    pub(crate) fn launch(
-        &self,
-        _: usize,
-        _: [u32; 3],
-        _: u32,
-        _: u32,
-        _: usize,
-        _: &mut Arguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: [u32; 3], _: u32, _: u32, _: usize, _: &mut Arguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn close(self) -> Result<()> {

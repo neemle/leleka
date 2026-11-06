@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(in super::super) fn mtp_s2_full_layout(operation: Operation, expert: u32) -> Result<Layout> {
     if expert >= 512 {
         return Err(Error::InvalidQwenShape);
@@ -41,22 +40,12 @@ pub(in super::super) fn mtp_s2_full_layout(operation: Operation, expert: u32) ->
 
 pub(super) fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
     let (bytes, align, count, outputs, grid, block) = match operation {
-        Operation::MtpGrAttentionDown => (
-            [40960, 40960, 6553600, 81920, 1280, 16, 16, 0, 0],
-            [16, 16, 16, 16, 16, 4, 4, 1, 1],
-            7,
-            112,
-            41,
-            256,
-        ),
-        Operation::MtpGrAttentionUp => (
-            [40960, 40960, 6553600, 1280, 16, 10240, 0, 0, 0],
-            [16, 16, 16, 16, 4, 16, 1, 1, 1],
-            6,
-            32,
-            80,
-            256,
-        ),
+        Operation::MtpGrAttentionDown => {
+            ([40960, 40960, 6553600, 81920, 1280, 16, 16, 0, 0], [16, 16, 16, 16, 16, 4, 4, 1, 1], 7, 112, 41, 256)
+        }
+        Operation::MtpGrAttentionUp => {
+            ([40960, 40960, 6553600, 1280, 16, 10240, 0, 0, 0], [16, 16, 16, 16, 4, 16, 1, 1, 1], 6, 32, 80, 256)
+        }
         Operation::MtpGrMlpDown => (
             [40960, 10240, 16, 40960, 6553600, 81920, 1280, 16, 16],
             [16, 16, 4, 16, 16, 16, 16, 4, 4],
@@ -73,46 +62,13 @@ pub(super) fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
             80,
             256,
         ),
-        Operation::MtpQuant2560 => (
-            [10240, 2720, 320, 0, 0, 0, 0, 0, 0],
-            [4, 4, 4, 1, 1, 1, 1, 1, 1],
-            3,
-            6,
-            1,
-            128,
-        ),
-        Operation::MtpQuant640 => (
-            [2560, 680, 80, 0, 0, 0, 0, 0, 0],
-            [4, 4, 4, 1, 1, 1, 1, 1, 1],
-            3,
-            6,
-            1,
-            128,
-        ),
-        Operation::MtpS2GateUp => (
-            [20480, 2560, 2720, 320, 128, 0, 0, 0, 0],
-            [8, 2, 4, 4, 4, 1, 1, 1, 1],
-            5,
-            16,
-            1,
-            256,
-        ),
-        Operation::MtpS2Down => (
-            [10240, 1280, 680, 80, 256, 0, 0, 0, 0],
-            [8, 2, 4, 4, 4, 1, 1, 1, 1],
-            5,
-            16,
-            1,
-            256,
-        ),
-        Operation::MtpS2Swiglu => (
-            [5120, 2560, 0, 0, 0, 0, 0, 0, 0],
-            [4, 4, 1, 1, 1, 1, 1, 1, 1],
-            2,
-            2,
-            3,
-            256,
-        ),
+        Operation::MtpQuant2560 => ([10240, 2720, 320, 0, 0, 0, 0, 0, 0], [4, 4, 4, 1, 1, 1, 1, 1, 1], 3, 6, 1, 128),
+        Operation::MtpQuant640 => ([2560, 680, 80, 0, 0, 0, 0, 0, 0], [4, 4, 4, 1, 1, 1, 1, 1, 1], 3, 6, 1, 128),
+        Operation::MtpS2GateUp => {
+            ([20480, 2560, 2720, 320, 128, 0, 0, 0, 0], [8, 2, 4, 4, 4, 1, 1, 1, 1], 5, 16, 1, 256)
+        }
+        Operation::MtpS2Down => ([10240, 1280, 680, 80, 256, 0, 0, 0, 0], [8, 2, 4, 4, 4, 1, 1, 1, 1], 5, 16, 1, 256),
+        Operation::MtpS2Swiglu => ([5120, 2560, 0, 0, 0, 0, 0, 0, 0], [4, 4, 1, 1, 1, 1, 1, 1, 1], 2, 2, 3, 256),
         _ => return None,
     };
     Some(Layout {
@@ -134,25 +90,9 @@ pub(super) fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
 }
 pub(super) fn mtp_input_layout(operation: Operation) -> Option<Layout> {
     let (bytes, count, rows, columns, grid, block) = match operation {
-        Operation::MtpEmbeddingNorm => {
-            ([10240, 10240, 10240, 0, 0, 0, 0, 0, 0], 3, 1, 2560, 1, 1024)
-        }
-        Operation::MtpHiddenNorm => (
-            [40960, 40960, 40960, 0, 0, 0, 0, 0, 0],
-            3,
-            1,
-            10240,
-            1,
-            1024,
-        ),
-        Operation::MtpBroadcast => (
-            [40960, 10240, 40960, 0, 0, 0, 0, 0, 0],
-            3,
-            10240,
-            2560,
-            40,
-            256,
-        ),
+        Operation::MtpEmbeddingNorm => ([10240, 10240, 10240, 0, 0, 0, 0, 0, 0], 3, 1, 2560, 1, 1024),
+        Operation::MtpHiddenNorm => ([40960, 40960, 40960, 0, 0, 0, 0, 0, 0], 3, 1, 10240, 1, 1024),
+        Operation::MtpBroadcast => ([40960, 10240, 40960, 0, 0, 0, 0, 0, 0], 3, 10240, 2560, 40, 256),
         _ => return None,
     };
     Some(Layout {
@@ -185,17 +125,7 @@ pub(in super::super) fn mtp_dense_layout(operation: Operation, position: u32) ->
     let scalar = chunks as usize * 24 * 4;
     let (bytes, align, count, outputs, grid, grid_y, integer) = match operation {
         Operation::MtpDenseChunk => (
-            [
-                24576,
-                width as usize * 1024,
-                width as usize * 1024,
-                acc,
-                scalar,
-                scalar,
-                0,
-                0,
-                0,
-            ],
+            [24576, width as usize * 1024, width as usize * 1024, acc, scalar, scalar, 0, 0, 0],
             [16, 16, 16, 4, 4, 4, 1, 1, 0],
             6,
             56,
@@ -203,15 +133,9 @@ pub(in super::super) fn mtp_dense_layout(operation: Operation, position: u32) ->
             2,
             None,
         ),
-        Operation::MtpDenseMerge => (
-            [acc, scalar, scalar, 24576, 0, 0, 0, 0, 0],
-            [4, 4, 4, 4, 1, 1, 1, 1, 0],
-            4,
-            8,
-            24,
-            1,
-            Some((chunks, 4)),
-        ),
+        Operation::MtpDenseMerge => {
+            ([acc, scalar, scalar, 24576, 0, 0, 0, 0, 0], [4, 4, 4, 4, 1, 1, 1, 1, 0], 4, 8, 24, 1, Some((chunks, 4)))
+        }
         _ => return Err(Error::InvalidQwenShape),
     };
     Ok(Layout {

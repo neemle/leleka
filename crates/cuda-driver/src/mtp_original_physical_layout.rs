@@ -19,9 +19,7 @@ const WINDOW: usize = 32768;
 const CHUNKS: usize = 512;
 
 fn aligned(n: usize) -> Result<usize> {
-    n.checked_add(ALIGN - 1)
-        .map(|n| n & !(ALIGN - 1))
-        .ok_or(Error::InvalidSize)
+    n.checked_add(ALIGN - 1).map(|n| n & !(ALIGN - 1)).ok_or(Error::InvalidSize)
 }
 
 fn product(a: usize, b: usize) -> Result<usize> {
@@ -50,8 +48,7 @@ impl Layout {
         let attention_scratch = product(product(CHUNKS, HEADS)?, 258 * 4)?;
         // `moe_hit_grouped_scratch_bytes(10, 2560, ...)` in the upstream
         // full-row path.  The full path is explicitly one row at a time.
-        let hit_scratch =
-            10 * 1280 * 4 + aligned(10 * 20 * 34)? + 2 * aligned(10 * 20 * 4)? + 80 * 4;
+        let hit_scratch = 10 * 1280 * 4 + aligned(10 * 20 * 34)? + 2 * aligned(10 * 20 * 4)? + 80 * 4;
         let sizes = [
             product(t, 4)?,                        // tok_
             product(t, 32)?,                       // step_ (2*T rows, four i32s)
@@ -106,17 +103,9 @@ impl Layout {
         let mut bytes: usize = 0;
         for (i, size) in sizes.iter().copied().enumerate() {
             offsets[i] = bytes;
-            bytes = bytes
-                .checked_add(aligned(size)?)
-                .ok_or(Error::InvalidSize)?;
+            bytes = bytes.checked_add(aligned(size)?).ok_or(Error::InvalidSize)?;
         }
-        Ok(Self {
-            t,
-            cap: WINDOW,
-            sizes,
-            offsets,
-            bytes,
-        })
+        Ok(Self { t, cap: WINDOW, sizes, offsets, bytes })
     }
 
     pub(super) fn span<'ctx>(
@@ -130,12 +119,8 @@ impl Layout {
         if bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > size) {
             return Err(Error::InvalidSize);
         }
-        let start = self.offsets[role]
-            .checked_add(offset)
-            .ok_or(Error::InvalidSize)?;
-        bank.handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(bank.bytes, start, bytes)
+        let start = self.offsets[role].checked_add(offset).ok_or(Error::InvalidSize)?;
+        bank.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(bank.bytes, start, bytes)
     }
 
     /// Maps TailLayout's legacy indices onto their literal MtpDrafter roles.
@@ -194,11 +179,7 @@ impl Layout {
             sizes[out] = self.sizes[role];
             offsets[out] = self.offsets[role];
         }
-        Scratch {
-            sizes,
-            offsets,
-            bytes: self.bytes,
-        }
+        Scratch { sizes, offsets, bytes: self.bytes }
     }
 
     /// Separately-owned full-path buffers which the upstream carve keeps live
@@ -213,11 +194,7 @@ impl Layout {
             640,
             if coupled { 64 } else { 0 },
             if coupled { product(4096 + t, 4)? } else { 0 },
-            if coupled {
-                product(vocab.div_ceil(4096), 64 * 8)?
-            } else {
-                0
-            },
+            if coupled { product(vocab.div_ceil(4096), 64 * 8)? } else { 0 },
             product(vocab, 4)?,
         ])
     }
@@ -248,9 +225,7 @@ impl Records {
 
     pub(super) fn address(&self, offset: usize, bytes: usize) -> Result<u64> {
         self.range(offset, bytes)?;
-        self.alias
-            .checked_add(offset as u64)
-            .ok_or(Error::InvalidSize)
+        self.alias.checked_add(offset as u64).ok_or(Error::InvalidSize)
     }
 
     pub(super) fn planned_bytes(t: usize, coupled: bool) -> Result<usize> {
@@ -260,17 +235,9 @@ impl Records {
         let records = t
             .checked_mul(236)
             .and_then(|n| n.checked_add(384))
-            .and_then(|n| {
-                if coupled {
-                    n.checked_add(64 + 4096 * 4)
-                } else {
-                    Some(n)
-                }
-            })
+            .and_then(|n| if coupled { n.checked_add(64 + 4096 * 4) } else { Some(n) })
             .ok_or(Error::InvalidSize)?;
-        aligned(records)?
-            .checked_add(product(t, 40960)?)
-            .ok_or(Error::InvalidSize)
+        aligned(records)?.checked_add(product(t, 40960)?).ok_or(Error::InvalidSize)
     }
 }
 
@@ -318,10 +285,7 @@ mod tests {
         for t in 1..=MAX_T {
             for coupled in [false, true] {
                 let records = t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
-                assert_eq!(
-                    Records::planned_bytes(t, coupled),
-                    Ok(((records + 255) & !255) + t * 40960)
-                );
+                assert_eq!(Records::planned_bytes(t, coupled), Ok(((records + 255) & !255) + t * 40960));
             }
         }
         assert!(Records::planned_bytes(0, false).is_err());

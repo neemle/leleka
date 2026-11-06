@@ -6,9 +6,7 @@ use super::*;
 pub(super) fn next_source_id() -> Result<u64> {
     let mut current = NEXT_SOURCE_ID.load(Ordering::Relaxed);
     loop {
-        let next = current
-            .checked_add(1)
-            .ok_or("resident source identity exhausted")?;
+        let next = current.checked_add(1).ok_or("resident source identity exhausted")?;
         match NEXT_SOURCE_ID.compare_exchange(current, next, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => return Ok(current),
             Err(actual) => current = actual,

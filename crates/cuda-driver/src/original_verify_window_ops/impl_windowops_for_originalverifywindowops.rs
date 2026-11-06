@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn embed(&mut self) -> Result<()> {
         let g = self.geometry();
@@ -64,13 +63,25 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.mmvq(layer, projection, rows))
     }
     fn gdn_conv(&mut self, layer: usize, rows: Rows) -> Result<()> {
-        self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::Conv, self.capture, layer, rows.begin, rows.end)
+        self.resources.base.journal.capture_layer_stage(
+            OriginalVerifyGdnStage::Conv,
+            self.capture,
+            layer,
+            rows.begin,
+            rows.end,
+        )
     }
     fn gdn_alpha_beta(&mut self, layer: usize, rows: Rows) -> Result<()> {
         if self.side_gdn() {
             return Ok(()); // issued on side stream 0 by `issue_gdn_side`
         }
-        self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::AlphaBeta, self.capture, layer, rows.begin, rows.end)
+        self.resources.base.journal.capture_layer_stage(
+            OriginalVerifyGdnStage::AlphaBeta,
+            self.capture,
+            layer,
+            rows.begin,
+            rows.end,
+        )
     }
     fn gdn_recurrence(&mut self, layer: usize, rows: Rows) -> Result<()> {
         if self.side_gdn() {
@@ -78,7 +89,13 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
             self.capture.side_join(0)?;
             self.capture.side_join(1)?;
         }
-        self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::Recurrence, self.capture, layer, rows.begin, rows.end)
+        self.resources.base.journal.capture_layer_stage(
+            OriginalVerifyGdnStage::Recurrence,
+            self.capture,
+            layer,
+            rows.begin,
+            rows.end,
+        )
     }
     fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
         self.plan_launch(|p| p.qsa_index_k(q, rows, batched))
@@ -133,7 +150,11 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
             let layout = self.plan();
             let flag = self.mapped_flag(11)?;
             let device = self.journal().address("plan", self.plan_group_offset(rows.group), layout.words * 4)?;
-            let mapped = self.journal().physical.mapped_address(14, rows.group * layout.mapped_stride() * 4, layout.words * 4)?;
+            let mapped = self.journal().physical.mapped_address(
+                14,
+                rows.group * layout.mapped_stride() * 4,
+                layout.words * 4,
+            )?;
             return self.launch(vec![Launch::new(
                 &chain::CHAIN,
                 chain::E_WAIT_COPY_I32,
@@ -147,7 +168,8 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         // The pool's GPU plan, copied from mapped host memory into this group's device block.
         let layout = self.plan();
         let device = self.journal().address("plan", self.plan_group_offset(rows.group), layout.words * 4)?;
-        let mapped = self.journal().physical.mapped_address(14, rows.group * layout.mapped_stride() * 4, layout.words * 4)?;
+        let mapped =
+            self.journal().physical.mapped_address(14, rows.group * layout.mapped_stride() * 4, layout.words * 4)?;
         self.submit(vec![command(
             "verify_copy_i32_from_mapped_kernel",
             [1, 1, 1],

@@ -25,7 +25,8 @@ fn golden_expert_stream_traces_match_the_extracted_original() {
         let (pin_mod, tr_mod) = (u(&p["pinned_mod"]), u(&p["transient_mod"]));
         let resident = move |_l: usize, e: usize| res_mod != 0 && e % res_mod == res_rem;
         let pinned = move |_l: usize, e: usize| pin_mod != 0 && e % pin_mod == 0;
-        let transient = move |l: usize, e: usize| !(pin_mod != 0 && e % pin_mod == 0) && tr_mod != 0 && (e + l) % tr_mod == 0;
+        let transient =
+            move |l: usize, e: usize| !(pin_mod != 0 && e % pin_mod == 0) && tr_mod != 0 && (e + l) % tr_mod == 0;
         let view = SourceView {
             n_layers,
             n_expert,
@@ -34,8 +35,14 @@ fn golden_expert_stream_traces_match_the_extracted_original() {
             pinned: &pinned,
             transient: &transient,
         };
-        let orders: Vec<Vec<usize>> = p["orders"].as_array().unwrap().iter().map(|o| o.as_array().unwrap().iter().map(u).collect()).collect();
-        let cfg = StreamConfig { ring: u(&p["ring"]), stager_ring: u(&p["stager_ring"]), rows: u(&p["rows"]), stream_all_min: STREAM_ALL_MIN_DEFAULT };
+        let orders: Vec<Vec<usize>> =
+            p["orders"].as_array().unwrap().iter().map(|o| o.as_array().unwrap().iter().map(u).collect()).collect();
+        let cfg = StreamConfig {
+            ring: u(&p["ring"]),
+            stager_ring: u(&p["stager_ring"]),
+            rows: u(&p["rows"]),
+            stream_all_min: STREAM_ALL_MIN_DEFAULT,
+        };
         let mut planner = Planner::new();
         for chunk in 0..u(&p["chunks"]) {
             planner.plan_chunk(chunk, &cfg, &view, lb, le, &orders).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -107,7 +114,11 @@ fn ring_slots_is_the_original_rule() {
     assert_eq!(ring_slots(4096, &RingPolicy { pinned_share: 0.9, ..d }), 384);
     // the layer split's override (#340)
     assert_eq!(ring_slots(4096, &RingPolicy { ring_override: 200, ..d }), 200);
-    assert_eq!(ring_slots(4096, &RingPolicy { ring_override: 4, ..d }), 16, "the setter's value is clamped, not honoured as STAGE");
+    assert_eq!(
+        ring_slots(4096, &RingPolicy { ring_override: 4, ..d }),
+        16,
+        "the setter's value is clamped, not honoured as STAGE"
+    );
     assert_eq!(ring_slots(4096, &RingPolicy { ring_override: 9999, ..d }), RING_MAX);
     // STRATA_PREFILL_RING wins, and exactly STAGE selects routed-only staging for any chunk size
     assert_eq!(ring_slots(4096, &RingPolicy { env_ring: Some(100), ring_override: 200, ..d }), 100);
@@ -144,7 +155,14 @@ fn stream_sequence_orders_layers_then_experts_and_skips_resident() {
     let resident = |l: usize, e: usize| (l + e) % 3 == 0;
     let pinned = |_l: usize, e: usize| e % 2 == 0;
     let transient = |_l: usize, e: usize| e == 5;
-    let view = SourceView { n_layers: 5, n_expert: 8, cache_present: true, resident: &resident, pinned: &pinned, transient: &transient };
+    let view = SourceView {
+        n_layers: 5,
+        n_expert: 8,
+        cache_present: true,
+        resident: &resident,
+        pinned: &pinned,
+        transient: &transient,
+    };
     let seq = StreamSequence::build(&view, 1, 3);
     assert_eq!(seq.seq_start.len(), 6);
     assert_eq!(seq.seq_start[0], 0);
@@ -166,7 +184,14 @@ fn the_checker_rejects_unsafe_schedules() {
     // build a safe trace, then break it three ways
     let none = |_: usize, _: usize| false;
     let pinned = |_: usize, _: usize| true;
-    let view = SourceView { n_layers: 2, n_expert: 40, cache_present: false, resident: &none, pinned: &pinned, transient: &none };
+    let view = SourceView {
+        n_layers: 2,
+        n_expert: 40,
+        cache_present: false,
+        resident: &none,
+        pinned: &pinned,
+        transient: &none,
+    };
     let cfg = StreamConfig { ring: 16, stager_ring: 16, rows: 2048, stream_all_min: 1024 };
     let orders = vec![(0..40).collect::<Vec<_>>(), (0..40).collect::<Vec<_>>()];
     let mut planner = Planner::new();
@@ -203,7 +228,14 @@ fn the_checker_rejects_unsafe_schedules() {
 fn staged_path_never_uses_more_than_eight_slots_and_keeps_the_lookahead() {
     let none = |_: usize, _: usize| false;
     let pinned = |_: usize, e: usize| e % 2 == 0;
-    let view = SourceView { n_layers: 3, n_expert: 64, cache_present: false, resident: &none, pinned: &pinned, transient: &none };
+    let view = SourceView {
+        n_layers: 3,
+        n_expert: 64,
+        cache_present: false,
+        resident: &none,
+        pinned: &pinned,
+        transient: &none,
+    };
     // ring 384 but only 100 rows: below stream_all_min, so the staged walk runs
     let cfg = StreamConfig { ring: 384, stager_ring: 16, rows: 100, stream_all_min: 1024 };
     let order: Vec<usize> = (0..64).collect();
@@ -217,14 +249,16 @@ fn staged_path_never_uses_more_than_eight_slots_and_keeps_the_lookahead() {
     // the first compute of a layer happens only after STAGE experts were staged ahead (lookahead 7 + the expert)
     let layer0 = planner.ops.iter().position(|o| matches!(o, SchedOp::Layer(0))).unwrap();
     let first_compute = planner.ops[layer0..].iter().position(|o| matches!(o, SchedOp::Compute { .. })).unwrap();
-    let copies_before = planner.ops[layer0..layer0 + first_compute].iter().filter(|o| matches!(o, SchedOp::RecordCopied(_))).count();
+    let copies_before =
+        planner.ops[layer0..layer0 + first_compute].iter().filter(|o| matches!(o, SchedOp::RecordCopied(_))).count();
     assert_eq!(copies_before, STAGE);
 }
 
 #[test]
 fn rejects_unsorted_or_out_of_range_routing() {
     let none = |_: usize, _: usize| false;
-    let view = SourceView { n_layers: 1, n_expert: 4, cache_present: false, resident: &none, pinned: &none, transient: &none };
+    let view =
+        SourceView { n_layers: 1, n_expert: 4, cache_present: false, resident: &none, pinned: &none, transient: &none };
     let cfg = StreamConfig { ring: 8, stager_ring: 16, rows: 10, stream_all_min: 1024 };
     assert_eq!(Planner::new().plan_chunk(0, &cfg, &view, 0, 1, &[vec![2, 1]]), Err(PlanError::OrderNotAscending));
     assert_eq!(Planner::new().plan_chunk(0, &cfg, &view, 0, 1, &[vec![0, 4]]), Err(PlanError::RoutedIdOutOfRange));

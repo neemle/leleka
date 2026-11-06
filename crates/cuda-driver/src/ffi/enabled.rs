@@ -21,8 +21,7 @@ type MemFreeV2 = unsafe extern "C" fn(CuDevicePtr) -> CuResult;
 type MemGetInfoV2 = unsafe extern "C" fn(*mut usize, *mut usize) -> CuResult;
 type MemcpyHtoDV2 = unsafe extern "C" fn(CuDevicePtr, *const c_void, usize) -> CuResult;
 type ModuleLoadData = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> CuResult;
-type ModuleGetFunction =
-    unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> CuResult;
+type ModuleGetFunction = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> CuResult;
 type ModuleUnload = unsafe extern "C" fn(*mut c_void) -> CuResult;
 type LaunchKernel = unsafe extern "C" fn(
     *mut c_void,
@@ -40,8 +39,7 @@ type LaunchKernel = unsafe extern "C" fn(
 static FIXED_PTX: &[u8] = concat!(include_str!("../vector_add.ptx"), "\0").as_bytes();
 static MATVEC_PTX: &[u8] = concat!(include_str!("../matvec.ptx"), "\0").as_bytes();
 static Q5_K_PTX: &[u8] = concat!(include_str!("../q5_k_q8_1.ptx"), "\0").as_bytes();
-static COMMON_QUANTIZER_PTX: &[u8] =
-    concat!(include_str!("../q8_1_quantize.ptx"), "\0").as_bytes();
+static COMMON_QUANTIZER_PTX: &[u8] = concat!(include_str!("../q8_1_quantize.ptx"), "\0").as_bytes();
 static Q6_K_PTX: &[u8] = concat!(include_str!("../q6_k_q8_1.ptx"), "\0").as_bytes();
 type MemcpyDtoHV2 = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
 type MemcpyDtoDV2 = unsafe extern "C" fn(CuDevicePtr, CuDevicePtr, usize) -> CuResult;
@@ -87,9 +85,7 @@ macro_rules! symbol {
         // SAFETY: valid owned library handle and static C name.
         let address = unsafe { libc::dlsym($library.0, $name.as_ptr()) };
         if address.is_null() {
-            return Err(Error::MissingSymbol(
-                $name.to_str().expect("static ASCII symbol"),
-            ));
+            return Err(Error::MissingSymbol($name.to_str().expect("static ASCII symbol")));
         }
         // SAFETY: the fixed ABI name is paired with its exact
         // documented signature. Linux64 supports dlsym function

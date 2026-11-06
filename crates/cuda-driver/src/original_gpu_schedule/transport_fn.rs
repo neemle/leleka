@@ -15,11 +15,7 @@ pub(super) fn poison(c: &Context<'_>) {
     c.retain_driver();
 }
 pub(super) fn healthy(c: &Context<'_>) -> Result<()> {
-    if c.is_poisoned() || c.handle.is_none() {
-        Err(Error::ContextPoisoned)
-    } else {
-        Ok(())
-    }
+    if c.is_poisoned() || c.handle.is_none() { Err(Error::ContextPoisoned) } else { Ok(()) }
 }
 /// A graph instantiate (or upload) that ran out of device memory. Recoverable: the call did not run, no state changed, and the
 /// driver returns the memory-allocation error without a sticky error (upstream a8c1d4b7 / 2a9a67c1: their engine died on it).
@@ -38,7 +34,12 @@ pub(super) fn call<T>(c: &Context<'_>, api: &abi::Api, f: impl FnOnce(&abi::Api)
     call_unless(c, api, f, |_| false)
 }
 /// `call`, except that an error `recoverable` accepts does not poison the context (the caller undoes what it did and goes on).
-pub(super) fn call_unless<T>(c: &Context<'_>, api: &abi::Api, f: impl FnOnce(&abi::Api) -> Result<T>, recoverable: fn(&Error) -> bool) -> Result<T> {
+pub(super) fn call_unless<T>(
+    c: &Context<'_>,
+    api: &abi::Api,
+    f: impl FnOnce(&abi::Api) -> Result<T>,
+    recoverable: fn(&Error) -> bool,
+) -> Result<T> {
     healthy(c)?;
     let guard = c.enter().inspect_err(|_| poison(c))?;
     let op = f(api);
@@ -56,16 +57,14 @@ pub(super) fn injected_window_oom(policy: OriginalCapturePolicy) -> bool {
     if policy != OriginalCapturePolicy::VerifierWindow {
         return false;
     }
-    let at = *AT.get_or_init(|| std::env::var("LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0));
+    let at = *AT.get_or_init(|| {
+        std::env::var("LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    });
     at != 0 && SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1 == at
 }
 impl Stream<'_> {
     pub(super) fn bump(&self) -> Result<u64> {
-        let next = self
-            .sequence
-            .get()
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let next = self.sequence.get().checked_add(1).ok_or(Error::InvalidQwenShape)?;
         self.sequence.set(next);
         Ok(next)
     }
@@ -152,10 +151,8 @@ impl Context<'_> {
     pub fn original_gpu_stream(&self, kind: OriginalStreamKind) -> Result<OriginalGpuStream<'_>> {
         healthy(self)?;
         let api = Rc::new(abi::Api::load()?);
-        let h = call(self, &api, |a| {
-            a.stream_create(kind == OriginalStreamKind::NonBlocking)
-        })
-        .inspect_err(|_| std::mem::forget(api.clone()))?;
+        let h = call(self, &api, |a| a.stream_create(kind == OriginalStreamKind::NonBlocking))
+            .inspect_err(|_| std::mem::forget(api.clone()))?;
         Ok(OriginalGpuStream {
             inner: Rc::new(Stream {
                 context: self,
@@ -170,10 +167,8 @@ impl Context<'_> {
     pub fn original_gpu_event(&self, kind: OriginalEventKind) -> Result<OriginalGpuEvent<'_>> {
         healthy(self)?;
         let api = Rc::new(abi::Api::load()?);
-        let h = call(self, &api, |a| {
-            a.event_create(kind == OriginalEventKind::Timing)
-        })
-        .inspect_err(|_| std::mem::forget(api.clone()))?;
+        let h = call(self, &api, |a| a.event_create(kind == OriginalEventKind::Timing))
+            .inspect_err(|_| std::mem::forget(api.clone()))?;
         Ok(OriginalGpuEvent {
             context: self,
             api,

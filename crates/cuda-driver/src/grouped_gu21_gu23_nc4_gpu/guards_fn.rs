@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) -> Result<()> {
     for format in [RoutedFormat::IQ3_S, RoutedFormat::IQ4_XS] {
         let raw = gu_weights(format, 11);
@@ -25,12 +24,8 @@ pub(super) fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Ve
                     == Err(Error::InvalidProjectionShape),
             );
             checks.push(
-                context.project_routed_gate_up_columns(
-                    &weights,
-                    &[&owner],
-                    &mut output,
-                    RoutedFormat::IQ4_NL,
-                ) == Err(Error::UnsupportedProjection),
+                context.project_routed_gate_up_columns(&weights, &[&owner], &mut output, RoutedFormat::IQ4_NL)
+                    == Err(Error::UnsupportedProjection),
             );
             let mut short = context.allocate(2556)?;
             checks.push(
@@ -40,23 +35,15 @@ pub(super) fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Ve
             short.release()?;
             let short_weight = context.allocate(raw.len() - 2)?;
             checks.push(
-                context.project_routed_gate_up_columns(
-                    &short_weight,
-                    &[&owner],
-                    &mut output,
-                    format,
-                ) == Err(Error::InvalidProjectionShape),
+                context.project_routed_gate_up_columns(&short_weight, &[&owner], &mut output, format)
+                    == Err(Error::InvalidProjectionShape),
             );
             short_weight.release()?;
             let foreign = device.create_context(raw.len() + 4096)?;
             let foreign_weight = upload(&foreign, &raw)?;
             checks.push(
-                context.project_routed_gate_up_columns(
-                    &foreign_weight,
-                    &[&owner],
-                    &mut output,
-                    format,
-                ) == Err(Error::ContextMismatch),
+                context.project_routed_gate_up_columns(&foreign_weight, &[&owner], &mut output, format)
+                    == Err(Error::ContextMismatch),
             );
             foreign_weight.release()?;
             checks.push(foreign.allocated_bytes() == 0);
@@ -65,23 +52,16 @@ pub(super) fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Ve
             checks.push(context.allocated_bytes() == charge);
             // Genuine T5 exercises the four-column tile plus its live tail.
             // Every original scalar column completes FIRST for each fault/reset.
-            let extra_inputs: Vec<_> = (2..6)
-                .map(|column| upload(context, &input(column, false)))
-                .collect::<Result<_>>()?;
-            let extra_prepared: Vec<_> = extra_inputs
-                .iter()
-                .map(|input| context.prepare_routed_gate_up_q8(input))
-                .collect::<Result<_>>()?;
+            let extra_inputs: Vec<_> =
+                (2..6).map(|column| upload(context, &input(column, false))).collect::<Result<_>>()?;
+            let extra_prepared: Vec<_> =
+                extra_inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input)).collect::<Result<_>>()?;
             let mut refs = vec![&owner];
             refs.extend(extra_prepared.iter());
             let mut multi_output = upload(context, &[0xa5; 5 * 2560])?;
             // Raw numerical outputs are inspected by the same full finite
             // consumer; no usable finite product is manufactured after failure.
-            let block_bytes = if format == RoutedFormat::IQ3_S {
-                110
-            } else {
-                136
-            };
+            let block_bytes = if format == RoutedFormat::IQ3_S { 110 } else { 136 };
             for bits in [0x7e01u16, 0x7c00, 0xfc00] {
                 let mut malformed = raw.clone();
                 let last = (640 * 10 - 1) * block_bytes;
@@ -89,36 +69,23 @@ pub(super) fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Ve
                 weights.copy_from(&malformed)?;
                 let mut expected = Vec::new();
                 for column in &refs {
-                    context.project_routed_gate_up_prepared(
-                        &weights,
-                        column,
-                        &mut scalar,
-                        format,
-                    )?;
+                    context.project_routed_gate_up_prepared(&weights, column, &mut scalar, format)?;
                     expected.extend_from_slice(&read(&scalar)?);
                 }
-                context.project_routed_gate_up_columns(
-                    &weights,
-                    &refs,
-                    &mut multi_output,
-                    format,
-                )?;
+                context.project_routed_gate_up_columns(&weights, &refs, &mut multi_output, format)?;
                 let actual = read(&multi_output)?;
                 checks.push(
-                    expected
+                    expected.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x).is_finite()).eq(actual
                         .as_chunks::<4>()
                         .0
                         .iter()
-                        .map(|x| f32::from_le_bytes(*x).is_finite())
-                        .eq(actual
-                            .as_chunks::<4>()
-                            .0
-                            .iter()
-                            .map(|x| f32::from_le_bytes(*x).is_finite())),
+                        .map(|x| f32::from_le_bytes(*x).is_finite())),
                 );
-                checks.push(actual.chunks_exact(2560).all(|column| {
-                    !f32::from_le_bytes(column[2556..].try_into().unwrap()).is_finite()
-                }));
+                checks.push(
+                    actual
+                        .chunks_exact(2560)
+                        .all(|column| !f32::from_le_bytes(column[2556..].try_into().unwrap()).is_finite()),
+                );
             }
             weights.copy_from(&raw)?;
             let mut expected = Vec::new();
@@ -143,10 +110,7 @@ pub(super) fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Ve
             let mut bad = valid.clone();
             bad[10236..].copy_from_slice(&bits.to_le_bytes());
             activation.copy_from(&bad)?;
-            checks.push(matches!(
-                context.prepare_routed_gate_up_q8(&activation),
-                Err(Error::InvalidQ8Activation)
-            ));
+            checks.push(matches!(context.prepare_routed_gate_up_q8(&activation), Err(Error::InvalidQ8Activation)));
             activation.copy_from(&valid)?;
             context.prepare_routed_gate_up_q8(&activation)?.close()?;
         }
@@ -158,20 +122,13 @@ pub(super) fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Ve
         // Five genuine distinct Context/Q8 input owners, not repeated pointers.
         let small = device.create_context(raw.len() + 5 * (10240 + 2880) + 5 * 2560 + 39)?;
         let w = upload(&small, &raw)?;
-        let inputs: Vec<_> = (0..5)
-            .map(|column| upload(&small, &input(column, false)))
-            .collect::<Result<_>>()?;
+        let inputs: Vec<_> = (0..5).map(|column| upload(&small, &input(column, false))).collect::<Result<_>>()?;
         let mut out = upload(&small, &[0xa5; 5 * 2560])?;
-        let owners: Vec<_> = inputs
-            .iter()
-            .map(|input| small.prepare_routed_gate_up_q8(input))
-            .collect::<Result<_>>()?;
+        let owners: Vec<_> =
+            inputs.iter().map(|input| small.prepare_routed_gate_up_q8(input)).collect::<Result<_>>()?;
         let refs: Vec<_> = owners.iter().collect();
         let charge = small.allocated_bytes();
-        checks.push(
-            small.project_routed_gate_up_columns(&w, &refs, &mut out, format)
-                == Err(Error::BudgetExceeded),
-        );
+        checks.push(small.project_routed_gate_up_columns(&w, &refs, &mut out, format) == Err(Error::BudgetExceeded));
         checks.push(read(&out)? == vec![0xa5; 5 * 2560] && small.allocated_bytes() == charge);
         drop(refs);
         for owner in owners {

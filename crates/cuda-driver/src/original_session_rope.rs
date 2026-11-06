@@ -8,13 +8,17 @@
 //! angles on the device.  Rust and the Original must be compared on the target
 //! libc before this module is used as a numerical-parity claim.
 
-use super::{add, mul, OriginalSessionSpan};
+use super::{OriginalSessionSpan, add, mul};
 use crate::{Error, Result};
 
 const PI: f64 = 3.14159265358979323846;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OriginalRopeScalingType { None, Linear, YaRN }
+pub(crate) enum OriginalRopeScalingType {
+    None,
+    Linear,
+    YaRN,
+}
 
 /// Direct field-for-field source port of `strata::kernels::RopeScaling`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,19 +52,25 @@ impl Default for OriginalRopeScaling {
 
 impl OriginalRopeScaling {
     pub(crate) fn freq_scale(self) -> f64 {
-        if self.kind == OriginalRopeScalingType::None { 1.0 }
-        else if self.freq_scale_in > 0.0 { self.freq_scale_in }
-        else { 1.0 / self.factor }
+        if self.kind == OriginalRopeScalingType::None {
+            1.0
+        } else if self.freq_scale_in > 0.0 {
+            self.freq_scale_in
+        } else {
+            1.0 / self.factor
+        }
     }
 
     pub(crate) fn mscale(self) -> f64 {
-        if self.ext_factor == 0.0 { self.attn_factor }
-        else { self.attn_factor * (1.0 + 0.1 * (1.0 / self.freq_scale()).ln()) }
+        if self.ext_factor == 0.0 {
+            self.attn_factor
+        } else {
+            self.attn_factor * (1.0 + 0.1 * (1.0 / self.freq_scale()).ln())
+        }
     }
 
     fn corr_dim(self, n_rot: usize, beta: f64) -> f64 {
-        n_rot as f64 * (self.orig_ctx / (beta * 2.0 * PI)).ln()
-            / (2.0 * self.freq_base.ln())
+        n_rot as f64 * (self.orig_ctx / (beta * 2.0 * PI)).ln() / (2.0 * self.freq_base.ln())
     }
 
     pub(crate) fn corr_dims(self, n_rot: usize) -> (f64, f64) {
@@ -72,17 +82,31 @@ impl OriginalRopeScaling {
     /// Equivalent to `rope_scaling_invalid`: values inert under `none` remain
     /// accepted by source policy after frequency-base validation.
     pub(crate) fn validate(self) -> Result<()> {
-        if !self.freq_base.is_finite() || self.freq_base <= 1.0 { return Err(Error::InvalidQwenShape); }
-        if self.kind == OriginalRopeScalingType::None { return Ok(()); }
-        if !self.factor.is_finite() || self.factor < 1.0
-            || !self.freq_scale_in.is_finite() || self.freq_scale_in < 0.0
-            || !self.freq_scale().is_finite() || self.freq_scale() <= 0.0
-            || !self.orig_ctx.is_finite() || self.orig_ctx < 1.0
-            || !self.ext_factor.is_finite() || self.ext_factor < 0.0
-            || !self.attn_factor.is_finite() || self.attn_factor <= 0.0
-            || !self.beta_fast.is_finite() || self.beta_fast <= 0.0
-            || !self.beta_slow.is_finite() || self.beta_slow <= 0.0
-            || !self.mscale().is_finite() || self.mscale() <= 0.0 {
+        if !self.freq_base.is_finite() || self.freq_base <= 1.0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        if self.kind == OriginalRopeScalingType::None {
+            return Ok(());
+        }
+        if !self.factor.is_finite()
+            || self.factor < 1.0
+            || !self.freq_scale_in.is_finite()
+            || self.freq_scale_in < 0.0
+            || !self.freq_scale().is_finite()
+            || self.freq_scale() <= 0.0
+            || !self.orig_ctx.is_finite()
+            || self.orig_ctx < 1.0
+            || !self.ext_factor.is_finite()
+            || self.ext_factor < 0.0
+            || !self.attn_factor.is_finite()
+            || self.attn_factor <= 0.0
+            || !self.beta_fast.is_finite()
+            || self.beta_fast <= 0.0
+            || !self.beta_slow.is_finite()
+            || self.beta_slow <= 0.0
+            || !self.mscale().is_finite()
+            || self.mscale() <= 0.0
+        {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
@@ -105,7 +129,9 @@ pub(crate) struct OriginalRopeTable {
 
 impl OriginalRopeTable {
     pub(crate) fn build(n_rot: usize, max_positions: usize, scaling: OriginalRopeScaling) -> Result<Self> {
-        if n_rot == 0 || n_rot % 2 != 0 || max_positions == 0 { return Err(Error::InvalidQwenShape); }
+        if n_rot == 0 || n_rot % 2 != 0 || max_positions == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
         scaling.validate()?;
         let half = n_rot / 2;
         let len = mul(max_positions, half)?;
@@ -118,41 +144,49 @@ impl OriginalRopeTable {
 
         if scaling.kind == OriginalRopeScalingType::None {
             // `build_rope_table(int,double,...)`, statement order preserved.
-            for p in 0..max_positions { for i in 0..half {
-                let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
-                let ang = p as f64 * inv;
-                cos[p * half + i] = ang.cos() as f32;
-                sin[p * half + i] = ang.sin() as f32;
-            }}
+            for p in 0..max_positions {
+                for i in 0..half {
+                    let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
+                    let ang = p as f64 * inv;
+                    cos[p * half + i] = ang.cos() as f32;
+                    sin[p * half + i] = ang.sin() as f32;
+                }
+            }
         } else {
             let fs = scaling.freq_scale();
             let ms = scaling.mscale();
             let (low, high) = scaling.corr_dims(n_rot);
             let correct = scaling.ext_factor != 0.0;
-            for p in 0..max_positions { for i in 0..half {
-                let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
-                let extrap = p as f64 * inv;
-                let interp = fs * extrap;
-                let mut ang = interp;
-                if correct {
-                    let ramp = yarn_ramp(low as f32, high as f32, i) as f64 * scaling.ext_factor;
-                    ang = interp * (1.0 - ramp) + extrap * ramp;
+            for p in 0..max_positions {
+                for i in 0..half {
+                    let inv = scaling.freq_base.powf(-2.0 * i as f64 / n_rot as f64);
+                    let extrap = p as f64 * inv;
+                    let interp = fs * extrap;
+                    let mut ang = interp;
+                    if correct {
+                        let ramp = yarn_ramp(low as f32, high as f32, i) as f64 * scaling.ext_factor;
+                        ang = interp * (1.0 - ramp) + extrap * ramp;
+                    }
+                    cos[p * half + i] = (ang.cos() * ms) as f32;
+                    sin[p * half + i] = (ang.sin() * ms) as f32;
                 }
-                cos[p * half + i] = (ang.cos() * ms) as f32;
-                sin[p * half + i] = (ang.sin() * ms) as f32;
-            }}
+            }
         }
         Ok(Self { n_rot, max_positions, scaling, cos, sin })
     }
 
-    pub(crate) fn bytes(&self) -> Result<usize> { mul(add(self.cos.len(), self.sin.len())?, 4) }
+    pub(crate) fn bytes(&self) -> Result<usize> {
+        mul(add(self.cos.len(), self.sin.len())?, 4)
+    }
 
     /// Exact destination selection. The caller must copy `cos` then `sin`,
     /// call the native registry only for n_rot==64, and synchronize before
     /// a capture that can observe the table.
     pub(crate) fn upload_plan(&self, cos: OriginalSessionSpan, sin: OriginalSessionSpan) -> Result<OriginalRopeUpload> {
         let bytes = mul(self.cos.len(), 4)?;
-        if cos.bytes != bytes || sin.bytes != bytes { return Err(Error::InvalidSize); }
+        if cos.bytes != bytes || sin.bytes != bytes {
+            return Err(Error::InvalidSize);
+        }
         Ok(OriginalRopeUpload { cos, sin, bytes, registry_required: self.n_rot == 64 })
     }
 }

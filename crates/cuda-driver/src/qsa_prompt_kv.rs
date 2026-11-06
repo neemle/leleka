@@ -3,8 +3,8 @@
 use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
 use crate::qsa_prompt_host_ffi::MappedAllocation;
 use crate::qsa_prompt_resolver::Resolver;
-use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 use crate::serving_context::geometry;
+use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 use std::rc::Rc;
 // The `pub const` sizes below are the frozen TRAINED-context (262144 cells) values and are kept for the
 // public API; every internal use derives the size of the configured serving context from
@@ -23,10 +23,7 @@ pub const QSA_PROMPT_MAX_SNAPSHOT_METADATA_BYTES: usize = std::mem::size_of::<Sn
     + 2 * std::mem::size_of::<usize>()
     + std::mem::size_of::<Box<[Rc<Page>]>>()
     + 2 * std::mem::size_of::<usize>()
-    + 65536
-        * (std::mem::size_of::<Rc<Page>>()
-            + std::mem::size_of::<Page>()
-            + 2 * std::mem::size_of::<usize>());
+    + 65536 * (std::mem::size_of::<Rc<Page>>() + std::mem::size_of::<Page>() + 2 * std::mem::size_of::<usize>());
 pub const QSA_PROMPT_MAPPED_HOST_BYTES: usize = 276_825_088;
 const RESERVE: usize = 128 * 1024 * 1024;
 const PAGE: [usize; 4] = [2048, 2048, 64, 64];
@@ -85,28 +82,28 @@ pub struct QsaPromptStage<'ctx> {
 #[path = "qsa_prompt_device_kv.rs"]
 mod device_kv;
 
-#[path="qsa_mapped_journal.rs"]
+#[path = "qsa_mapped_journal.rs"]
 mod mapped_journal;
-pub use mapped_journal::{OriginalQsaMappedJournal,OriginalQsaMappedPrefix,OriginalQsaMappedAppend};
+pub use mapped_journal::{OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix};
 
-#[path="qsa_resident_transport.rs"]
+#[path = "qsa_resident_transport.rs"]
 mod resident_transport;
-pub use resident_transport::{OriginalQsaResidentTransport,set_qsa_prefetch_override};
+pub use resident_transport::{OriginalQsaResidentTransport, set_qsa_prefetch_override};
 
 mod offsets_fn;
-#[allow(unused_imports)]
-use offsets_fn::offsets;
-#[allow(unused_imports)]
-use offsets_fn::stage_runs;
-#[allow(unused_imports)]
-use offsets_fn::resident_runs;
-#[allow(unused_imports)]
-pub(crate) use offsets_fn::checked;
 #[allow(unused_imports)]
 use offsets_fn::admit;
 #[allow(unused_imports)]
 use offsets_fn::bytes_i32;
-mod impl_qsapromptkv;
+#[allow(unused_imports)]
+pub(crate) use offsets_fn::checked;
+#[allow(unused_imports)]
+use offsets_fn::offsets;
+#[allow(unused_imports)]
+use offsets_fn::resident_runs;
+#[allow(unused_imports)]
+use offsets_fn::stage_runs;
 mod impl_drop_for_qsapromptkv;
+mod impl_qsapromptkv;
 #[allow(unused_imports)]
 pub(crate) use impl_drop_for_qsapromptkv::read_range;

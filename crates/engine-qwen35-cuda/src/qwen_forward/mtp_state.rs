@@ -1,7 +1,7 @@
 //! Immutable dense draft K/V and complete bounded draft checkpoints.
 use super::{
-    BindingIdentity, Cell, Dimension, Error, ModelBinding, MtpFrame, Position, Rc, Result,
-    TargetStepOrigin, TokenId, reserve,
+    BindingIdentity, Cell, Dimension, Error, ModelBinding, MtpFrame, Position, Rc, Result, TargetStepOrigin, TokenId,
+    reserve,
 };
 use std::rc::Weak;
 const WINDOW: usize = 32768;
@@ -11,10 +11,10 @@ type HalfWindow = (Box<[u8]>, Box<[u8]>);
 mod chunk;
 #[path = "mtp_state_warming.rs"]
 mod warming;
-pub(in crate::qwen_forward) use warming::{MtpKvPrefill, ReadyMtpKvPrefill};
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use chunk::MtpChunkNumericSnapshot;
 pub(in crate::qwen_forward) use chunk::MtpChunkStage;
+pub(in crate::qwen_forward) use warming::{MtpKvPrefill, ReadyMtpKvPrefill};
 struct CellPair {
     key: Box<[u8]>,
     value: Box<[u8]>,

@@ -20,9 +20,7 @@ pub(super) fn effective_identity(
 }
 
 fn fold_mode_digest(env: &LoadEnv<'_>, binding: &ModelBinding, digest: String) -> String {
-    let digest = if env.execution
-        == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
-    {
+    let digest = if env.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr {
         execution_mode_digest(&digest)
     } else {
         digest
@@ -34,28 +32,19 @@ fn fold_mode_digest(env: &LoadEnv<'_>, binding: &ModelBinding, digest: String) -
     };
     // An experimental mode changes model outputs, so it changes the mode (all-off leaves the digest alone).
     let digest = experimental_modes::mode_digest(&digest, &env.config.experimental);
-    if env.original.is_some() {
-        original_serve_execution_digest(&digest)
-    } else {
-        digest
-    }
+    if env.original.is_some() { original_serve_execution_digest(&digest) } else { digest }
 }
 
 pub(super) fn check_not_cancelled(shared: &Shared) -> Result<(), BackendError> {
     if shared.shutdown.load(Ordering::Acquire) {
-        return Err(load_failure(
-            LoadPhase::Cancellation,
-            unavailable("native load cancelled"),
-        ));
+        return Err(load_failure(LoadPhase::Cancellation, unavailable("native load cancelled")));
     }
     Ok(())
 }
 
 // Only a bounded, pinned metadata file is read here. Complete source SHA
 // admission precedes Driver/Context allocation and cannot change on RPCs.
-pub(super) fn read_profile(
-    optimized: Option<&OptimizedBackendConfig>,
-) -> Result<Option<Vec<u8>>, BackendError> {
+pub(super) fn read_profile(optimized: Option<&OptimizedBackendConfig>) -> Result<Option<Vec<u8>>, BackendError> {
     optimized
         .and_then(|options| options.ranked_profile.as_ref())
         .map(read_ranked_expert_profile)
@@ -74,17 +63,10 @@ pub(super) fn policy_digest(
     };
     let profile = options.ranked_profile.as_ref();
     if !flags.queued_owners {
-        return Ok(optimized_execution_digest(
-            &digest,
-            profile.map(|source| source.sha256.as_str()),
-        ));
+        return Ok(optimized_execution_digest(&digest, profile.map(|source| source.sha256.as_str())));
     }
-    let source = profile.ok_or_else(|| {
-        load_failure(
-            LoadPhase::Selection,
-            invalid("queued owners require ranked profile"),
-        )
-    })?;
+    let source =
+        profile.ok_or_else(|| load_failure(LoadPhase::Selection, invalid("queued owners require ranked profile")))?;
     Ok(queued_family_digest(flags, &digest, &source.sha256))
 }
 
@@ -109,12 +91,7 @@ pub(super) fn build_loaded(
     requested: &RuntimeConfig,
 ) -> Result<LoadedModel, BackendError> {
     let loaded = LoadedModel {
-        handle: format!(
-            "native-{}-{}-{}",
-            std::process::id(),
-            env.instance,
-            env.serial
-        ),
+        handle: format!("native-{}-{}-{}", std::process::id(), env.instance, env.serial),
         descriptor: identity.model,
         load_config_version: LOAD_CONFIG_VERSION,
         effective_mode: identity.mode,
@@ -122,11 +99,6 @@ pub(super) fn build_loaded(
     };
     loaded
         .validate_for_load(&loaded.descriptor, requested)
-        .map_err(|_| {
-            load_failure(
-                LoadPhase::Identity,
-                unavailable("native load identity failed"),
-            )
-        })?;
+        .map_err(|_| load_failure(LoadPhase::Identity, unavailable("native load identity failed")))?;
     Ok(loaded)
 }

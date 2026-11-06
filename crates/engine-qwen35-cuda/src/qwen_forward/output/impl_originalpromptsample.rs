@@ -3,35 +3,77 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl OriginalPromptSample {
-    pub(in crate::qwen_forward) fn greedy(binding:&ModelBinding,completed:&super::super::prompt_device_rows::PromptDeviceFinal,
-        txn:&super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,logits:FiniteLogits)->Result<Self>{
+    pub(in crate::qwen_forward) fn greedy(
+        binding: &ModelBinding,
+        completed: &super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+        logits: FiniteLogits,
+    ) -> Result<Self> {
         txn.validate_final(completed)?;
-        logits.validate_for(&binding.identity(),completed.token(),completed.position())?;
-        let next=greedy(logits)?;
+        logits.validate_for(&binding.identity(), completed.token(), completed.position())?;
+        let next = greedy(logits)?;
         txn.validate_final(completed)?;
-        if txn.known_prompt_next()?.is_some(){return Err(Error::IdentityMismatch);}
-        Ok(Self{binding:binding.identity(),phase:txn.phase(),token:completed.token(),position:completed.position(),next,conditioning:false})
+        if txn.known_prompt_next()?.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(Self {
+            binding: binding.identity(),
+            phase: txn.phase(),
+            token: completed.token(),
+            position: completed.position(),
+            next,
+            conditioning: false,
+        })
     }
-    pub(in crate::qwen_forward) fn conditioning(binding:&ModelBinding,completed:&super::super::prompt_device_rows::PromptDeviceFinal,
-        txn:&super::super::session::original_prompt::OriginalPromptTxn<'_, '_>)->Result<Self>{
+    pub(in crate::qwen_forward) fn conditioning(
+        binding: &ModelBinding,
+        completed: &super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+    ) -> Result<Self> {
         txn.validate_final(completed)?;
-        let next=txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
+        let next = txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
         completed.validate_conditioning(next)?;
-        Ok(Self{binding:binding.identity(),phase:txn.phase(),token:completed.token(),position:completed.position(),next,conditioning:true})
+        Ok(Self {
+            binding: binding.identity(),
+            phase: txn.phase(),
+            token: completed.token(),
+            position: completed.position(),
+            next,
+            conditioning: true,
+        })
     }
-    pub(in crate::qwen_forward) fn validate(&self,binding:&ModelBinding,completed:&super::super::prompt_device_rows::PromptDeviceFinal,
-        txn:&super::super::session::original_prompt::OriginalPromptTxn<'_, '_>)->Result<()> {
+    pub(in crate::qwen_forward) fn validate(
+        &self,
+        binding: &ModelBinding,
+        completed: &super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+    ) -> Result<()> {
         txn.validate_final(completed)?;
-        if !self.binding.matches(&binding.identity())||!self.phase.same(&txn.phase())
-            ||self.token!=completed.token()||self.position!=completed.position(){return Err(Error::IdentityMismatch);}
-        if self.conditioning {if txn.known_prompt_next()!=Ok(Some(self.next)){return Err(Error::IdentityMismatch);}completed.validate_conditioning(self.next)?;}
-        else if txn.known_prompt_next()?.is_some(){return Err(Error::IdentityMismatch);}
+        if !self.binding.matches(&binding.identity())
+            || !self.phase.same(&txn.phase())
+            || self.token != completed.token()
+            || self.position != completed.position()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.conditioning {
+            if txn.known_prompt_next() != Ok(Some(self.next)) {
+                return Err(Error::IdentityMismatch);
+            }
+            completed.validate_conditioning(self.next)?;
+        } else if txn.known_prompt_next()?.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
         Ok(())
     }
-    pub(in crate::qwen_forward) fn next(&self)->TokenId{self.next}
-    pub(in crate::qwen_forward) fn emitted(&self)->Option<TokenId>{if self.conditioning{None}else{Some(self.next)}}
+    pub(in crate::qwen_forward) fn next(&self) -> TokenId {
+        self.next
+    }
+    pub(in crate::qwen_forward) fn emitted(&self) -> Option<TokenId> {
+        if self.conditioning { None } else { Some(self.next) }
+    }
 }
 
 impl FiniteLogits {

@@ -20,9 +20,7 @@ pub(super) fn upload_bytes<'ctx>(context: &'ctx Context<'_>, bytes: &[u8]) -> Re
 pub(super) fn upload_f32<'ctx>(context: &'ctx Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'ctx>> {
     validate_values(values, values.len())?;
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?).map_err(|_| Error::InputAllocation)?;
     for value in values {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
@@ -31,22 +29,12 @@ pub(super) fn upload_f32<'ctx>(context: &'ctx Context<'_>, values: &[f32]) -> Re
 pub(super) fn download_f32(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
     let mut bytes = Vec::new();
     let byte_count = count.checked_mul(4).ok_or(Error::Overflow)?;
-    bytes
-        .try_reserve_exact(byte_count)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(byte_count).map_err(|_| Error::InputAllocation)?;
     bytes.resize(byte_count, 0);
     buffer.copy_to(&mut bytes).map_err(driver_error)?;
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
-    values.extend(
-        bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|word| f32::from_le_bytes(*word)),
-    );
+    values.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    values.extend(bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
     validate_values(&values, count)?;
     Ok(values.into_boxed_slice())
 }
@@ -60,7 +48,9 @@ pub(super) fn binding_error(error: InputBindingError) -> Error {
     }
 }
 pub(super) fn driver_error(error: DriverError) -> Error {
-    if crate::driver_errors_traced(){eprintln!("driver error: {error:?}");}
+    if crate::driver_errors_traced() {
+        eprintln!("driver error: {error:?}");
+    }
     match error {
         DriverError::UnsupportedQwenOperation
         | DriverError::UnsupportedProjection

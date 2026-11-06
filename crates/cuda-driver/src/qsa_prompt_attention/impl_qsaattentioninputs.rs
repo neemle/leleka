@@ -23,7 +23,7 @@ impl Context<'_> {
     pub fn qsa_prompt_attention(&self) -> Result<QsaPromptAttention<'_>> {
         QsaPromptAttention::new(self)
     }
-    pub fn qsa_prompt_attention_for_capacity(&self,capacity:usize)->Result<QsaPromptAttention<'_>> {
-        QsaPromptAttention::new_capacity(self,capacity)
+    pub fn qsa_prompt_attention_for_capacity(&self, capacity: usize) -> Result<QsaPromptAttention<'_>> {
+        QsaPromptAttention::new_capacity(self, capacity)
     }
 }

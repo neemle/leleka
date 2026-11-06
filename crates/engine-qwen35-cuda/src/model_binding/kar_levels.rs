@@ -6,8 +6,8 @@
 #![allow(dead_code, unused_imports)]
 
 pub(crate) use leleka_model_format::kar_levels::{
-    ArchiveSlot, ArchiveView, ClassLevels, GpuRows, GpuWindow, KarLevelSelector, KarLevelsError,
-    LevelPolicy, ScratchBudget, ScratchBytes, Selection, TensorClass,
+    ArchiveSlot, ArchiveView, ClassLevels, GpuRows, GpuWindow, KarLevelSelector, KarLevelsError, LevelPolicy,
+    ScratchBudget, ScratchBytes, Selection, TensorClass,
 };
 
 use leleka_cuda_driver::kar_decode_levels::{DecodeGeometry, MultiplyGeometry};
@@ -16,13 +16,7 @@ use leleka_model_format::kar_kernel_model::WindowPlan;
 /// The driver-side geometry for a planned window, or `None` if the driver's
 /// own derivation disagrees with the planner (planner/driver drift).
 pub(crate) fn driver_geometry(plan: &WindowPlan) -> Option<DecodeGeometry> {
-    let g = DecodeGeometry::for_window(
-        u32::from(plan.level),
-        plan.group,
-        plan.start,
-        u64::from(plan.count),
-    )
-    .ok()?;
+    let g = DecodeGeometry::for_window(u32::from(plan.level), plan.group, plan.start, u64::from(plan.count)).ok()?;
     let p = &plan.params;
     let same = g.level == p.level
         && g.group == p.group
@@ -39,11 +33,7 @@ pub(crate) fn driver_geometry(plan: &WindowPlan) -> Option<DecodeGeometry> {
 }
 
 pub(crate) fn driver_shape(rows: &GpuRows) -> MultiplyGeometry {
-    MultiplyGeometry {
-        columns: rows.shape.columns,
-        rows: rows.shape.rows,
-        tokens: rows.shape.tokens,
-    }
+    MultiplyGeometry { columns: rows.shape.columns, rows: rows.shape.rows, tokens: rows.shape.tokens }
 }
 
 #[cfg(test)]
@@ -102,10 +92,7 @@ mod tests {
                 let start = next() % n;
                 let count = 1 + next() % (n - start);
                 let plan = plan_window(&r, level, start, count).unwrap();
-                assert!(
-                    driver_geometry(&plan).is_some(),
-                    "L{level} g{group} {start}+{count}"
-                );
+                assert!(driver_geometry(&plan).is_some(), "L{level} g{group} {start}+{count}");
             }
         }
     }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn render(state: &State, measured: &Measured) -> String {
     let mib = |bytes: Option<u64>| bytes.map_or(0, |b| b >> 20);
     let ram = measured.meminfo.mem_total.map(|total| Ram {
@@ -11,7 +10,8 @@ pub(super) fn render(state: &State, measured: &Measured) -> String {
         available_mib: mib(measured.meminfo.mem_available),
         process_rss_mib: mib(measured.status.vm_rss),
         process_pinned_mib: mib(measured.status.vm_pin),
-        swap_used_mib: measured.meminfo.swap_total.unwrap_or(0).saturating_sub(measured.meminfo.swap_free.unwrap_or(0)) >> 20,
+        swap_used_mib: measured.meminfo.swap_total.unwrap_or(0).saturating_sub(measured.meminfo.swap_free.unwrap_or(0))
+            >> 20,
     });
     let live_rate = match (state.phase, state.first_token) {
         (Phase::Decode, Some(first)) if state.produced_now > 1 => {
@@ -61,15 +61,23 @@ pub(super) fn render(state: &State, measured: &Measured) -> String {
             max_tokens: state.context_max,
             used_pct: ratio(state.context_live, state.context_max).map(|r| (r * 1e4).round() / 1e2),
         },
-        nan_guard: NanGuard { healed_windows: state.nan_healed, unhealed_windows: state.nan_unhealed, last: state.nan_last.clone() },
+        nan_guard: NanGuard {
+            healed_windows: state.nan_healed,
+            unhealed_windows: state.nan_unhealed,
+            last: state.nan_last.clone(),
+        },
         spec: Spec {
             rounds: state.spec_rounds,
             tokens: state.spec_tokens,
-            tokens_per_round: (state.spec_rounds > 0).then(|| (state.spec_tokens as f64 / state.spec_rounds as f64 * 100.0).round() / 100.0),
+            tokens_per_round: (state.spec_rounds > 0)
+                .then(|| (state.spec_tokens as f64 / state.spec_rounds as f64 * 100.0).round() / 100.0),
         },
         expert_tier: state.expert_tier.map(|counters| Tier {
             counters,
-            vram_ratio: ratio(counters.vram_entries, counters.vram_entries + counters.pcie_entries + counters.cpu_entries),
+            vram_ratio: ratio(
+                counters.vram_entries,
+                counters.vram_entries + counters.pcie_entries + counters.cpu_entries,
+            ),
         }),
         last_request: state.last_request.clone(),
         settings: lock(&SETTINGS).clone(),

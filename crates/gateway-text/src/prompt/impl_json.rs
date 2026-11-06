@@ -28,12 +28,9 @@ impl Json {
             Plain::Number(n) => Self::Number(n.clone()),
             Plain::String(s) => Self::String(s.clone()),
             Plain::Array(items) => Self::Array(items.iter().map(Self::from_value).collect()),
-            Plain::Object(fields) => Self::Object(
-                fields
-                    .iter()
-                    .map(|(k, v)| (k.clone(), Self::from_value(v)))
-                    .collect(),
-            ),
+            Plain::Object(fields) => {
+                Self::Object(fields.iter().map(|(k, v)| (k.clone(), Self::from_value(v))).collect())
+            }
         }
     }
 
@@ -50,11 +47,7 @@ impl Json {
                 if fields.contains_key("type") {
                     keys.sort_by_key(|key| (schema_order(key), key.as_str()));
                 }
-                Self::Object(
-                    keys.into_iter()
-                        .map(|k| (k.clone(), Self::from_schema_value(&fields[k])))
-                        .collect(),
-                )
+                Self::Object(keys.into_iter().map(|k| (k.clone(), Self::from_schema_value(&fields[k]))).collect())
             }
             other => Self::from_value(other),
         }
@@ -135,9 +128,7 @@ impl<'de> Deserialize<'de> for Json {
             }
 
             fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Json, E> {
-                serde_json::Number::from_f64(v)
-                    .map(Json::Number)
-                    .ok_or_else(|| E::custom("non-finite number"))
+                serde_json::Number::from_f64(v).map(Json::Number).ok_or_else(|| E::custom("non-finite number"))
             }
 
             fn visit_str<E>(self, v: &str) -> Result<Json, E> {
@@ -182,11 +173,7 @@ pub(super) fn py_space(c: char) -> bool {
 
 /// Jinja's `trim` filter is `str.strip(chars)`.
 pub(super) fn trim(value: Value, chars: Option<String>) -> String {
-    let text = if value.is_undefined() {
-        String::new()
-    } else {
-        value.to_string()
-    };
+    let text = if value.is_undefined() { String::new() } else { value.to_string() };
     match chars {
         None => text.trim_matches(py_space).to_owned(),
         Some(set) => text.trim_matches(|c| set.contains(c)).to_owned(),
@@ -196,12 +183,7 @@ pub(super) fn trim(value: Value, chars: Option<String>) -> String {
 /// Python's `repr(float)` as `json.dumps` writes it: shortest round-trip digits, exponent form outside 1e-4..1e16.
 pub(super) fn python_float(value: f64) -> String {
     if value == 0.0 {
-        return if value.is_sign_negative() {
-            "-0.0"
-        } else {
-            "0.0"
-        }
-        .to_owned();
+        return if value.is_sign_negative() { "-0.0" } else { "0.0" }.to_owned();
     }
     let scientific = format!("{value:e}"); // shortest digits: "-1.2345e-5"
     let (mantissa, exponent) = scientific.split_once('e').expect("exponent");
@@ -228,10 +210,6 @@ pub(super) fn python_float(value: f64) -> String {
             out.push('.');
             out.push_str(&digits[1..]);
         }
-        format!(
-            "{out}e{}{:02}",
-            if exponent < 0 { '-' } else { '+' },
-            exponent.abs()
-        )
+        format!("{out}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
     }
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MtpOriginalInt8<'ctx> {
     pub(in super::super) fn validate(&self) -> Result<()> {
         if self.is_failed() {
@@ -11,12 +10,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         }
         self.physical()?.validate_context(self.context)?;
         for i in 0..15 {
-            if self
-                .physical()?
-                .selected
-                .as_ref()
-                .is_some_and(|s| s.provides(i))
-            {
+            if self.physical()?.selected.as_ref().is_some_and(|s| s.provides(i)) {
                 continue;
             }
             let b = self.buffer(i)?;
@@ -26,12 +20,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 s.reject_main_alias(b)?;
             }
             for j in 0..i {
-                if self
-                    .physical()?
-                    .selected
-                    .as_ref()
-                    .is_some_and(|s| s.provides(j))
-                {
+                if self.physical()?.selected.as_ref().is_some_and(|s| s.provides(j)) {
                     continue;
                 }
                 let other = self.buffer(j)?;
@@ -57,13 +46,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
     ) -> Result<u64> {
         let addr = checked(self.context, b, n)?;
         self.reject_state_alias(b)?;
-        if self
-            .physical()?
-            .mapped
-            .try_borrow()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .is_some()
-        {
+        if self.physical()?.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_some() {
             let mapped = self.mapped()?;
             let ma = mapped.address(0, MTP_ORIGINAL_PINNED_HOST_BYTES)?;
             if addr < ma + MTP_ORIGINAL_PINNED_HOST_BYTES as u64 && ma < addr + n as u64 {
@@ -145,22 +128,12 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         if op.is_ok() {
             for command in &mut commands {
                 let result = match command {
-                    Command::Kernel {
-                        asset,
-                        index,
-                        grid,
-                        block,
-                        args,
-                    } => modules[*asset]
+                    Command::Kernel { asset, index, grid, block, args } => modules[*asset]
                         .as_ref()
-                        .map_or(Err(Error::ContextPoisoned), |m| {
-                            m.launch(*index, *grid, *block, 0, stream, args)
-                        }),
-                    Command::Copy { dst, src, bytes } => modules[1]
-                        .as_ref()
-                        .map_or(Err(Error::ContextPoisoned), |m| {
-                            m.copy(*dst, *src, *bytes, stream)
-                        }),
+                        .map_or(Err(Error::ContextPoisoned), |m| m.launch(*index, *grid, *block, 0, stream, args)),
+                    Command::Copy { dst, src, bytes } => {
+                        modules[1].as_ref().map_or(Err(Error::ContextPoisoned), |m| m.copy(*dst, *src, *bytes, stream))
+                    }
                 };
                 if let Err(e) = result {
                     op = Err(e);
@@ -189,13 +162,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         values: Vec<Arg>,
     ) -> Result<()> {
         commands.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-        commands.push(Command::Kernel {
-            asset,
-            index,
-            grid,
-            block,
-            args: Arguments::new(values)?,
-        });
+        commands.push(Command::Kernel { asset, index, grid, block, args: Arguments::new(values)? });
         Ok(())
     }
     pub(in super::super) fn finite(&self, commands: &mut Vec<Command>, a: u64, n: usize, status: usize) -> Result<()> {
@@ -205,11 +172,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             11,
             [64, 1, 1],
             [256, 1, 1],
-            vec![
-                Arg::U64(a),
-                Arg::I32(n as i32),
-                Arg::U64(self.sub(10, status * 4, 4)?),
-            ],
+            vec![Arg::U64(a), Arg::I32(n as i32), Arg::U64(self.sub(10, status * 4, 4)?)],
         )
     }
     pub(in super::super) fn flags(&mut self) -> Result<[u32; STATUS_WORDS]> {

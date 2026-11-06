@@ -5,34 +5,18 @@
 #[ignore = "Root-only original-first owned whole-buffer readback proof"]
 fn owned_readback_original_first_preserves_gdn_extents_and_raw_words() {
     let driver = super::Driver::load().unwrap();
-    let context = driver
-        .device(0)
-        .unwrap()
-        .create_context(16 * 1024 * 1024)
-        .unwrap();
+    let context = driver.device(0).unwrap().create_context(16 * 1024 * 1024).unwrap();
     let mut exact_bytes = 0usize;
     let mut bounds = 0usize;
     // Full real recurrence state, convolution history and readout extents.
     for size in [3_145_728usize, 122_880, 24_576] {
         let mut buffer = context.allocate(size).unwrap();
         for round in 0..2u32 {
-            let words = [
-                0u32,
-                0x8000_0000,
-                0x3f80_0000,
-                0xbf80_0000,
-                0x7f80_0000,
-                0xff80_0000,
-                0x7fc0_0101,
-                1,
-            ];
+            let words = [0u32, 0x8000_0000, 0x3f80_0000, 0xbf80_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_0101, 1];
             let mut source = Vec::with_capacity(size);
             for i in 0..size / 4 {
-                let word = if i < words.len() {
-                    words[i]
-                } else {
-                    (i as u32).wrapping_mul(0x9e37_79b9).wrapping_add(round)
-                };
+                let word =
+                    if i < words.len() { words[i] } else { (i as u32).wrapping_mul(0x9e37_79b9).wrapping_add(round) };
                 source.extend_from_slice(&word.to_le_bytes());
             }
             buffer.copy_from(&source).unwrap();
@@ -44,16 +28,8 @@ fn owned_readback_original_first_preserves_gdn_extents_and_raw_words() {
             // The downstream original LE conversion preserves all bits,
             // including signed zero and nonfinite values (later rejected
             // by the unchanged GDN finite guard).
-            for (a, b) in original
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .zip(owned.as_chunks::<4>().0)
-            {
-                assert_eq!(
-                    f32::from_le_bytes(*a).to_bits(),
-                    f32::from_le_bytes(*b).to_bits()
-                );
+            for (a, b) in original.as_chunks::<4>().0.iter().zip(owned.as_chunks::<4>().0) {
+                assert_eq!(f32::from_le_bytes(*a).to_bits(), f32::from_le_bytes(*b).to_bits());
             }
             exact_bytes += size;
             for invalid in [0, size - 1, size + 1] {
@@ -109,10 +85,7 @@ fn sizes_and_error_composition() {
     assert_eq!(valid_size(1), Ok(()));
     assert_eq!(
         combine::<()>(Err(Error::InvalidSize), Err(Error::UnexpectedContext)),
-        Err(Error::Multiple {
-            primary: Box::new(Error::InvalidSize),
-            secondary: Box::new(Error::UnexpectedContext)
-        })
+        Err(Error::Multiple { primary: Box::new(Error::InvalidSize), secondary: Box::new(Error::UnexpectedContext) })
     );
 }
 #[test]
@@ -122,10 +95,7 @@ fn vector_count_geometry_boundaries() {
     }
     for n in [1u32, 127, 128, 129, 1025, u32::MAX] {
         let bytes = usize::try_from(u64::from(n) * 4).unwrap();
-        assert_eq!(
-            vector_shape(bytes),
-            Ok((n, u32::try_from(u64::from(n).div_ceil(128)).unwrap()))
-        );
+        assert_eq!(vector_shape(bytes), Ok((n, u32::try_from(u64::from(n).div_ceil(128)).unwrap())));
     }
     assert!(vector_shape((u32::MAX as usize + 1) * 4).is_err());
 }
@@ -154,10 +124,7 @@ fn matvec_shape_boundaries() {
     assert_eq!(shape.vector_bytes, u32::MAX as usize * 4);
     let largest_columns = (isize::MAX as usize / 4) / u32::MAX as usize;
     assert!(matvec_shape(u32::MAX as usize, largest_columns).is_ok());
-    assert_eq!(
-        matvec_shape(u32::MAX as usize, largest_columns + 1),
-        Err(Error::InvalidMatvecShape)
-    );
+    assert_eq!(matvec_shape(u32::MAX as usize, largest_columns + 1), Err(Error::InvalidMatvecShape));
     // Element count is deliberately not restricted to u32.
     assert!(matvec_shape(65536, 65536).is_ok());
 }
@@ -166,36 +133,20 @@ fn matvec_allocation_identity_and_absent_handles() {
     let shape = matvec_shape(1, 1).unwrap();
     let h = |v| Some(ffi::BufferHandle::synthetic(v));
     for handles in [(h(4), h(8), h(4)), (h(4), h(8), h(8))] {
-        assert!(matches!(
-            matvec_allocations(handles.0, handles.1, handles.2, &shape),
-            Err(Error::OutputAliasesInput)
-        ));
+        assert!(matches!(matvec_allocations(handles.0, handles.1, handles.2, &shape), Err(Error::OutputAliasesInput)));
     }
     for handles in [(None, h(8), h(12)), (h(4), None, h(12)), (h(4), h(8), None)] {
-        assert!(matches!(
-            matvec_allocations(handles.0, handles.1, handles.2, &shape),
-            Err(Error::ContextPoisoned)
-        ));
+        assert!(matches!(matvec_allocations(handles.0, handles.1, handles.2, &shape), Err(Error::ContextPoisoned)));
     }
-    for handles in [
-        (h(u64::MAX - 3), h(8), h(12)),
-        (h(4), h(u64::MAX - 3), h(12)),
-        (h(4), h(8), h(u64::MAX - 3)),
-    ] {
-        assert!(matches!(
-            matvec_allocations(handles.0, handles.1, handles.2, &shape),
-            Err(Error::InvalidMatvecShape)
-        ));
+    for handles in [(h(u64::MAX - 3), h(8), h(12)), (h(4), h(u64::MAX - 3), h(12)), (h(4), h(8), h(u64::MAX - 3))] {
+        assert!(matches!(matvec_allocations(handles.0, handles.1, handles.2, &shape), Err(Error::InvalidMatvecShape)));
     }
     assert!(matvec_allocations(h(4), h(4), h(12), &shape).is_ok());
 }
 #[cfg(not(feature = "cuda-driver"))]
 #[test]
 fn matvec_private_admission_refuses_without_cuda() {
-    let driver = Driver {
-        api: Rc::new(ffi::Api),
-        version: 0,
-    };
+    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
     let context = Context {
         driver: &driver,
         handle: None,
@@ -225,20 +176,11 @@ fn matvec_private_admission_refuses_without_cuda() {
         window_modules: RefCell::new(Vec::new()),
         deferred_frees: RefCell::new(Vec::new()),
     };
-    let make = |handle| DeviceBuffer {
-        context: &context,
-        handle,
-        bytes: 4,
-        _thread: PhantomData,
-        borrowed: false,
-    };
+    let make = |handle| DeviceBuffer { context: &context, handle, bytes: 4, _thread: PhantomData, borrowed: false };
     let matrix = make(Some(ffi::BufferHandle::synthetic(4)));
     let vector = make(Some(ffi::BufferHandle::synthetic(8)));
     let mut output = make(Some(ffi::BufferHandle::synthetic(12)));
-    assert_eq!(
-        context.matvec_f32(&matrix, &vector, &mut output, 1, 1),
-        Err(Error::ContextPoisoned)
-    );
+    assert_eq!(context.matvec_f32(&matrix, &vector, &mut output, 1, 1), Err(Error::ContextPoisoned));
     // No native context exists in this test. Pure allocation identity and
     // extent instruments supply the remaining impossible-safe-call cases.
     assert_eq!(context.allocated_bytes(), 12);

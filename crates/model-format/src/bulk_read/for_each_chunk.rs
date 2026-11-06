@@ -3,27 +3,17 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Read `file[start .. start + len]` in blocks on several threads and hand each block to `sink(absolute_offset, bytes)`.
 /// Blocks arrive in no particular order, from different threads; each covers a distinct range of at most `plan.chunk`
 /// bytes. The first error stops the others and is returned.
-pub fn for_each_chunk<F>(
-    file: &File,
-    start: u64,
-    len: u64,
-    plan: Plan,
-    sink: F,
-) -> io::Result<Report>
+pub fn for_each_chunk<F>(file: &File, start: u64, len: u64, plan: Plan, sink: F) -> io::Result<Report>
 where
     F: Fn(u64, &[u8]) -> io::Result<()> + Sync,
 {
     let began = Instant::now();
     let file_len = file.metadata()?.len();
     if start.checked_add(len).is_none_or(|end| end > file_len) {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "the span is beyond the end of the file",
-        ));
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the span is beyond the end of the file"));
     }
     let chunk = (plan.chunk.max(ALIGN) / ALIGN * ALIGN) as u64;
     let mut strategy = plan.strategy;
@@ -35,11 +25,7 @@ where
         }
     }
     if len == 0 {
-        return Ok(Report {
-            strategy,
-            bytes: 0,
-            elapsed: began.elapsed(),
-        });
+        return Ok(Report { strategy, bytes: 0, elapsed: began.elapsed() });
     }
     // The block that reaches the file's last bytes may be shorter than its aligned length: `read_full` stops at the end.
     let threads = plan.threads.clamp(1, len.div_ceil(chunk) as usize);
@@ -90,11 +76,7 @@ where
     if used != Strategy::Direct {
         evict(file, start, len);
     }
-    Ok(Report {
-        strategy: used,
-        bytes: len,
-        elapsed: began.elapsed(),
-    })
+    Ok(Report { strategy: used, bytes: len, elapsed: began.elapsed() })
 }
 
 /// Fill `dest` with `file[start .. start + dest.len()]`.
@@ -111,9 +93,7 @@ pub fn read_into(file: &File, start: u64, dest: &mut [u8], plan: Plan) -> io::Re
             .lock()
             .map_err(|_| io::Error::other("destination lock poisoned"))?;
         if piece.len() != bytes.len() {
-            return Err(io::Error::other(
-                "block length differs from the destination piece",
-            ));
+            return Err(io::Error::other("block length differs from the destination piece"));
         }
         piece.copy_from_slice(bytes);
         Ok(())

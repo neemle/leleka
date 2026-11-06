@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl OriginalMtpFullForward<'_> {
     pub(in super::super) fn plan(
         &self,
@@ -18,16 +17,10 @@ impl OriginalMtpFullForward<'_> {
         }
         let o = &self.inner;
         let w = &o.weights;
-        let wa = |i: usize| -> Result<u64> {
-            Ok(w.roles[i]
-                .handle
-                .ok_or(Error::ContextPoisoned)?
-                .qwen_address())
-        };
+        let wa = |i: usize| -> Result<u64> { Ok(w.roles[i].handle.ok_or(Error::ContextPoisoned)?.qwen_address()) };
         let a = |i| o.address(i);
         let mut v = Vec::new();
-        v.try_reserve_exact(110)
-            .map_err(|_| Error::HostAllocation)?;
+        v.try_reserve_exact(110).map_err(|_| Error::HostAllocation)?;
         // Prefix quantized mixed remains live: Q uses same Q8 image as K and V.
         // Original Q split is 24 distinct width256 rows, equivalent to its 2D D2D.
         let qfull = a(0)?;
@@ -47,13 +40,7 @@ impl OriginalMtpFullForward<'_> {
             [12288, 1, 1],
             [32, 4, 1],
             0,
-            vec![
-                F::U64(qweight),
-                F::U64(p.q),
-                F::U64(qfull),
-                F::I32(2560),
-                F::I32(12288),
-            ],
+            vec![F::U64(qweight), F::U64(p.q), F::U64(qfull), F::I32(2560), F::I32(12288)],
         )?;
         self.finite_tail(&mut v, qfull, 12288, 0)?;
         // Copy commands remain distinct byte transports (24 literal rows); their
@@ -66,13 +53,7 @@ impl OriginalMtpFullForward<'_> {
             [24, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                F::U64(qcur),
-                F::U64(wa(1)?),
-                F::U64(qcur),
-                F::I32(256),
-                F::F32(1e-6),
-            ],
+            vec![F::U64(qcur), F::U64(wa(1)?), F::U64(qcur), F::I32(256), F::F32(1e-6)],
         )?;
         self.finite_tail(&mut v, qcur, 6144, 1)?;
         let kv = &policy.kv;
@@ -170,8 +151,20 @@ impl OriginalMtpFullForward<'_> {
         }
         push(
             &mut v,
-            if daily { symbols::DAILY_ASSET } else if chain_mtp { symbols::CHAIN_ASSET } else { 19 },
-            if daily { symbols::DAILY_MERGE_V2 } else if chain_mtp { symbols::CHAIN_QSA_MERGE_N } else { 1 },
+            if daily {
+                symbols::DAILY_ASSET
+            } else if chain_mtp {
+                symbols::CHAIN_ASSET
+            } else {
+                19
+            },
+            if daily {
+                symbols::DAILY_MERGE_V2
+            } else if chain_mtp {
+                symbols::CHAIN_QSA_MERGE_N
+            } else {
+                1
+            },
             [24, 1, 1],
             [256, 1, 1],
             0,
@@ -185,13 +178,7 @@ impl OriginalMtpFullForward<'_> {
             [24, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                F::U64(attn),
-                F::U64(qfull),
-                F::U64(gated),
-                F::I32(24),
-                F::I32(256),
-            ],
+            vec![F::U64(attn), F::U64(qfull), F::U64(gated), F::I32(24), F::I32(256)],
         )?;
         self.finite_tail(&mut v, gated, 6144, 4)?;
         self.quant(&mut v, gated, p.q, 6144)?;
@@ -200,12 +187,7 @@ impl OriginalMtpFullForward<'_> {
         self.finite_tail(&mut v, bo, 2560, 6)?;
         self.mlp_gr(&mut v, p, bo, policy)?;
         self.finite_tail(&mut v, p.r, 10240, 7)?;
-        self.finite_tail(
-            &mut v,
-            p.scalar.address(7, p.scalar.max_t * 40960)?,
-            10240,
-            8,
-        )?;
+        self.finite_tail(&mut v, p.scalar.address(7, p.scalar.max_t * 40960)?, 10240, 8)?;
         self.finite_tail(&mut v, p.scalar.address(8, p.scalar.max_t * 1280)?, 320, 9)?;
         self.finite_tail(&mut v, a(20)?, 4, 10)?;
         self.finite_tail(&mut v, p.mixed, 2560, 11)?;
@@ -213,15 +195,7 @@ impl OriginalMtpFullForward<'_> {
         self.mmvf(&mut v, p.mixed, wa(7)?, router, 2560, 512)?;
         self.finite_tail(&mut v, router, 512, 12)?;
         if policy.native_router {
-            push(
-                &mut v,
-                3,
-                0,
-                [1, 1, 1],
-                [32, 8, 1],
-                0,
-                vec![F::U64(router), F::U64(a(7)?), F::U64(a(6)?)],
-            )?;
+            push(&mut v, 3, 0, [1, 1, 1], [32, 8, 1], 0, vec![F::U64(router), F::U64(a(7)?), F::U64(a(6)?)])?;
         } else {
             push(
                 &mut v,
@@ -230,22 +204,11 @@ impl OriginalMtpFullForward<'_> {
                 [1, 1, 1],
                 [512, 1, 1],
                 (512 + 512 * 8 + 512 * 4) as u32,
-                vec![
-                    F::U64(router),
-                    F::I32(1),
-                    F::I32(512),
-                    F::I32(10),
-                    F::U64(a(7)?),
-                    F::U64(a(6)?),
-                ],
+                vec![F::U64(router), F::I32(1), F::I32(512), F::I32(10), F::U64(a(7)?), F::U64(a(6)?)],
             )?;
         }
         self.finite_tail(&mut v, a(6)?, 10, 13)?;
-        let expert = w
-            .experts
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .qwen_address();
+        let expert = w.experts.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
         push(
             &mut v,
             0,
@@ -297,15 +260,7 @@ impl OriginalMtpFullForward<'_> {
             ],
         )?;
         self.finite_tail(&mut v, s2, 12800, 14)?;
-        push(
-            &mut v,
-            0,
-            3,
-            [6400usize.div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![F::U64(s2), F::I64(6400)],
-        )?;
+        push(&mut v, 0, 3, [6400usize.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0, vec![F::U64(s2), F::I64(6400)])?;
         self.finite_tail(&mut v, s2, 6400, 15)?;
         push(
             &mut v,
@@ -335,15 +290,7 @@ impl OriginalMtpFullForward<'_> {
         )?;
         self.finite_tail(&mut v, a(9)?, 25600, 16)?;
         // Shared projection consumes original mixed, not its unconditional BF16 image.
-        push(
-            &mut v,
-            10,
-            0,
-            [10, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![F::U64(p.mixed), F::U64(a(23)?), F::I64(2560)],
-        )?;
+        push(&mut v, 10, 0, [10, 1, 1], [256, 1, 1], 0, vec![F::U64(p.mixed), F::U64(a(23)?), F::I64(2560)])?;
         self.quant(&mut v, p.mixed, p.q, 2560)?;
         self.q8_tail(&mut v, p.q, 2560, 17)?;
         self.mmvq(&mut v, wa(8)?, p.q, a(18)?, 2560, 640)?;
@@ -375,31 +322,13 @@ impl OriginalMtpFullForward<'_> {
                 [1, 1, 1],
                 [256, 1, 1],
                 0,
-                vec![
-                    F::U64(a(23)?),
-                    F::U64(wa(11)?),
-                    F::U64(a(22)?),
-                    F::I32(2560),
-                ],
+                vec![F::U64(a(23)?), F::U64(wa(11)?), F::U64(a(22)?), F::I32(2560)],
             )?;
         }
         self.finite_tail(&mut v, a(22)?, 1, 23)?;
-        push(
-            &mut v,
-            2,
-            3,
-            [20, 1, 1],
-            [128, 1, 1],
-            0,
-            vec![F::U64(a(11)?), F::U64(a(22)?), F::I32(2560)],
-        )?;
+        push(&mut v, 2, 3, [20, 1, 1], [128, 1, 1], 0, vec![F::U64(a(11)?), F::U64(a(22)?), F::I32(2560)])?;
         self.finite_tail(&mut v, a(11)?, 2560, 24)?;
-        let mut combine_args = vec![
-            F::U64(a(9)?),
-            F::U64(a(6)?),
-            F::U64(a(11)?),
-            F::U64(o.combined()?),
-        ];
+        let mut combine_args = vec![F::U64(a(9)?), F::U64(a(6)?), F::U64(a(11)?), F::U64(o.combined()?)];
         if policy.native_combine {
             combine_args.extend([F::I64(2560), F::I32(10)]);
         } else {
@@ -441,14 +370,7 @@ impl OriginalMtpFullForward<'_> {
                 [40, 1, 1],
                 [256, 1, 1],
                 16,
-                vec![
-                    F::U64(p.r),
-                    F::U64(o.combined()?),
-                    F::U64(a(20)?),
-                    F::I32(2560),
-                    F::I32(4),
-                    F::U64(p.r),
-                ],
+                vec![F::U64(p.r), F::U64(o.combined()?), F::U64(a(20)?), F::I32(2560), F::I32(4), F::U64(p.r)],
             )?;
         }
         self.finite_tail(&mut v, p.r, 10240, 26)?;
@@ -456,24 +378,14 @@ impl OriginalMtpFullForward<'_> {
         self.finite_tail(&mut v, a(24)?, 2560, 27)?;
         self.quant(&mut v, a(24)?, p.q, 2560)?;
         self.q8_tail(&mut v, p.q, 2560, 28)?;
-        let (name, grid, block, iq) =
-            head_dispatch::head_dispatch(w.head_kind, 2560, w.vocab, 1, w.dispatch)?;
+        let (name, grid, block, iq) = head_dispatch::head_dispatch(w.head_kind, 2560, w.vocab, 1, w.dispatch)?;
         let asset = if iq { 14 } else { 13 };
         let index = fixed_entry(asset, name)?;
-        let mut args = vec![F::U64(
-            w.head.handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
-        )];
+        let mut args = vec![F::U64(w.head.handle.ok_or(Error::ContextPoisoned)?.qwen_address())];
         if iq {
-            args.push(F::U64(
-                crate::native_head_row_bytes(w.head_kind, 2560)? as u64
-            ));
+            args.push(F::U64(crate::native_head_row_bytes(w.head_kind, 2560)? as u64));
         }
-        args.extend([
-            F::U64(p.q),
-            F::U64(o.logits()?),
-            F::I32(2560),
-            F::I32(w.vocab as i32),
-        ]);
+        args.extend([F::U64(p.q), F::U64(o.logits()?), F::I32(2560), F::I32(w.vocab as i32)]);
         if iq {
             args.push(F::I32(1));
         }
@@ -488,21 +400,13 @@ impl OriginalMtpFullForward<'_> {
             let sub = w
                 .subset
                 .as_ref()
-                .map(|(f, _)| {
-                    f.handle
-                        .ok_or(Error::ContextPoisoned)
-                        .map(|h| h.qwen_address())
-                })
+                .map(|(f, _)| f.handle.ok_or(Error::ContextPoisoned).map(|h| h.qwen_address()))
                 .transpose()?
                 .unwrap_or(0);
             let inv = w
                 .subset
                 .as_ref()
-                .map(|(_, i)| {
-                    i.handle
-                        .ok_or(Error::ContextPoisoned)
-                        .map(|h| h.qwen_address())
-                })
+                .map(|(_, i)| i.handle.ok_or(Error::ContextPoisoned).map(|h| h.qwen_address()))
                 .transpose()?
                 .unwrap_or(0);
             push(
@@ -593,12 +497,7 @@ impl OriginalMtpFullForward<'_> {
                 [1, 1, 1],
                 [1024, 1, 1],
                 0,
-                vec![
-                    F::U64(o.logits()?),
-                    F::I32(w.vocab as i32),
-                    F::U64(o.address(34)?),
-                    F::U64(o.address(35)?),
-                ],
+                vec![F::U64(o.logits()?), F::I32(w.vocab as i32), F::U64(o.address(34)?), F::U64(o.address(35)?)],
             )?;
             if let Some((forward, _)) = &w.subset {
                 push(

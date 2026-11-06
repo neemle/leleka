@@ -14,8 +14,8 @@ const RESERVE: usize = 128 * 1024 * 1024;
 const PTX: &[u8] = concat!(include_str!("qsa_selected_kv.ptx"), "\0").as_bytes();
 // Root replaces these ONLY after real offline NVCC output is pinned in a new derivative.
 const PTX_SHA: Option<[u8; 32]> = Some([
-    79, 42, 210, 4, 16, 155, 221, 151, 74, 124, 150, 93, 8, 217, 6, 74, 245, 39, 86, 177, 246, 252,
-    21, 2, 127, 71, 125, 226, 253, 136, 63, 146,
+    79, 42, 210, 4, 16, 155, 221, 151, 74, 124, 150, 93, 8, 217, 6, 74, 245, 39, 86, 177, 246, 252, 21, 2, 127, 71,
+    125, 226, 253, 136, 63, 146,
 ]);
 const PTX_BYTES: Option<usize> = Some(3842);
 
@@ -85,9 +85,7 @@ mod selected_kv_installed {
         }
         let driver = Driver::load().expect("actual CUDA library");
         let device = driver.device(0).expect("actual device");
-        let context = device
-            .create_context(256 * 1024 * 1024)
-            .expect("bounded actual context");
+        let context = device.create_context(256 * 1024 * 1024).expect("bounded actual context");
         let mut buffers = Vec::new();
         let mut workspace = None;
         let mut differences = 0usize;
@@ -95,13 +93,7 @@ mod selected_kv_installed {
         let mut guards = 0usize;
         let operation: Result<()> = (|| {
             let query: Vec<u8> = (0..6144)
-                .flat_map(|i| {
-                    if i % 3 == 0 {
-                        0.125f32.to_le_bytes()
-                    } else {
-                        (-0.125f32).to_le_bytes()
-                    }
-                })
+                .flat_map(|i| if i % 3 == 0 { 0.125f32.to_le_bytes() } else { (-0.125f32).to_le_bytes() })
                 .collect();
             buffers.push(upload(&context, &query)?);
             buffers.push(context.allocate(24576)?);
@@ -136,21 +128,14 @@ mod selected_kv_installed {
                     } else {
                         0
                     };
-                    keys[j * CELL..(j + 1) * CELL]
-                        .copy_from_slice(&packed(&[slot as usize], old_seed));
-                    values[j * CELL..(j + 1) * CELL]
-                        .copy_from_slice(&packed(&[slot as usize], old_seed + 7));
+                    keys[j * CELL..(j + 1) * CELL].copy_from_slice(&packed(&[slot as usize], old_seed));
+                    values[j * CELL..(j + 1) * CELL].copy_from_slice(&packed(&[slot as usize], old_seed + 7));
                 }
                 let key = upload(&context, &keys)?;
                 let value = upload(&context, &values)?;
                 let (query_owner, output_owner) = buffers.split_at_mut(1);
-                let reference = context.qsa_attend(
-                    &query_owner[0],
-                    &key,
-                    &value,
-                    &mut output_owner[0],
-                    selected.len() as u32,
-                );
+                let reference =
+                    context.qsa_attend(&query_owner[0], &key, &value, &mut output_owner[0], selected.len() as u32);
                 let cleanup = combine(key.release(), value.release());
                 combine(reference, cleanup)?;
                 let expected = read(&buffers[1], 24576)?;
@@ -192,15 +177,9 @@ mod selected_kv_installed {
                 guards += 1;
                 {
                     let previous = right[0].handle;
-                    let alias = RestoreHandle {
-                        buffer: &mut right[0],
-                        previous,
-                    };
+                    let alias = RestoreHandle { buffer: &mut right[0], previous };
                     alias.buffer.handle = left[0].handle;
-                    if !matches!(
-                        products.attend(&left[0], &mut *alias.buffer),
-                        Err(Error::OutputAliasesInput)
-                    ) {
+                    if !matches!(products.attend(&left[0], &mut *alias.buffer), Err(Error::OutputAliasesInput)) {
                         return Err(Error::InvalidDriverValue("QSA alias guard"));
                     }
                     guards += 1;
@@ -230,13 +209,8 @@ mod selected_kv_installed {
                 {
                     return Err(Error::InvalidDriverValue("QSA full output finite"));
                 }
-                differences += actual
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .zip(expected.as_chunks::<4>().0)
-                    .filter(|(a, b)| a != b)
-                    .count();
+                differences +=
+                    actual.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0).filter(|(a, b)| a != b).count();
                 compared += 6144;
                 drop(products);
                 let generation = owner.generation;
@@ -244,14 +218,10 @@ mod selected_kv_installed {
                 for refused in [
                     owner.prepare(12, &[], &[], &[], &[0]).is_err(),
                     owner.prepare(layer, &[], &[], &[], &[0, 0]).is_err(),
-                    owner
-                        .prepare(layer, &[0, 0], &vec![0; 2048], &vec![0; 2048], &[0])
-                        .is_err(),
+                    owner.prepare(layer, &[0, 0], &vec![0; 2048], &vec![0; 2048], &[0]).is_err(),
                     owner.prepare(layer, &[], &[], &[], &[2051]).is_err(),
                     owner.prepare(layer, &[], &[], &[], &[18]).is_err(),
-                    owner
-                        .prepare(layer, &[0], &vec![0; 1023], &vec![0; 1023], &[0])
-                        .is_err(),
+                    owner.prepare(layer, &[0], &vec![0; 1023], &vec![0; 1023], &[0]).is_err(),
                 ] {
                     if !refused {
                         return Err(Error::InvalidDriverValue("QSA guard accepted"));
@@ -260,17 +230,11 @@ mod selected_kv_installed {
                 }
                 let mut nonfinite = vec![0; 1024];
                 nonfinite[510..512].copy_from_slice(&0x7e00u16.to_le_bytes());
-                if owner
-                    .prepare(layer, &[0], &nonfinite, &vec![0; 1024], &[0])
-                    .is_ok()
-                {
+                if owner.prepare(layer, &[0], &nonfinite, &vec![0; 1024], &[0]).is_ok() {
                     return Err(Error::InvalidDriverValue("QSA nonfinite accepted"));
                 }
                 guards += 1;
-                if owner.generation != generation
-                    || context.allocated_bytes() != charged
-                    || owner.is_failed()
-                {
+                if owner.generation != generation || context.allocated_bytes() != charged || owner.is_failed() {
                     return Err(Error::InvalidDriverValue("QSA prewrite mutation"));
                 }
             }
@@ -286,8 +250,7 @@ mod selected_kv_installed {
                     .iter()
                     .flat_map(|&cell| {
                         (0..512).flat_map(move |lane| {
-                            let bits = (0x2000u16 + cell as u16 + seed)
-                                | if lane % 2 == 0 { 0 } else { 0x8000 };
+                            let bits = (0x2000u16 + cell as u16 + seed) | if lane % 2 == 0 { 0 } else { 0x8000 };
                             bits.to_le_bytes()
                         })
                     })
@@ -298,20 +261,14 @@ mod selected_kv_installed {
             let key = upload(&context, &keys)?;
             let value = upload(&context, &values)?;
             let (query_owner, output_owner) = buffers.split_at_mut(1);
-            let reference =
-                context.qsa_attend(&query_owner[0], &key, &value, &mut output_owner[0], 2051);
+            let reference = context.qsa_attend(&query_owner[0], &key, &value, &mut output_owner[0], 2051);
             let released = combine(key.release(), value.release());
             combine(reference, released)?;
             let expected_output = read(&buffers[1], 24576)?;
             let owner = workspace.as_mut().ok_or(Error::ContextPoisoned)?;
             let generation = owner.generation;
-            let products = owner.prepare(
-                11,
-                &misses,
-                &max_packed(&missing_ids, 3),
-                &max_packed(&missing_ids, 10),
-                &selected,
-            )?;
+            let products =
+                owner.prepare(11, &misses, &max_packed(&missing_ids, 3), &max_packed(&missing_ids, 10), &selected)?;
             if products.width() != 2051 || products.generation() != generation + 1 {
                 return Err(Error::InvalidDriverValue("QSA max-width witness"));
             }
@@ -355,9 +312,7 @@ mod selected_kv_installed {
             drop(products);
             Ok(())
         })();
-        let mut cleanup = workspace
-            .take()
-            .map_or(Ok(()), QsaSelectedKvWorkspace::close);
+        let mut cleanup = workspace.take().map_or(Ok(()), QsaSelectedKvWorkspace::close);
         drop(workspace);
         for buffer in buffers.drain(..) {
             cleanup = combine(cleanup, buffer.release());
@@ -381,8 +336,8 @@ mod selected_kv_installed {
 mod asset_fn;
 #[allow(unused_imports)]
 pub(crate) use asset_fn::asset;
-mod impl_qsaselectedkvworkspace;
 mod impl_drop_for_qsaselectedkvworkspace;
+mod impl_qsaselectedkvworkspace;
 #[allow(unused_imports)]
 use impl_drop_for_qsaselectedkvworkspace::owned_bytes;
 #[allow(unused_imports)]

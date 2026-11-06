@@ -55,11 +55,7 @@ impl QsaSelectedKvProducts<'_, '_> {
                 return Err(error);
             }
         };
-        let launch = w
-            .context
-            .driver
-            .api
-            .launch_qwen(function, Operation::QsaAttend, &mut args);
+        let launch = w.context.driver.api.launch_qwen(function, Operation::QsaAttend, &mut args);
         let sync = w.context.driver.api.synchronize();
         let pop = guard.finish();
         if launch.is_err() || sync.is_err() || pop.is_err() {
@@ -74,15 +70,13 @@ impl QsaSelectedKvProducts<'_, '_> {
 }
 pub(super) fn owned_bytes(input: &[u8]) -> Result<Vec<u8>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(input.len())
-        .map_err(|_| Error::HostAllocation)?;
+    v.try_reserve_exact(input.len()).map_err(|_| Error::HostAllocation)?;
     v.extend_from_slice(input);
     Ok(v)
 }
 pub(super) fn slot_bytes(input: &[u32]) -> Result<Vec<u8>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(input.len() * 4)
-        .map_err(|_| Error::HostAllocation)?;
+    v.try_reserve_exact(input.len() * 4).map_err(|_| Error::HostAllocation)?;
     for n in input {
         v.extend_from_slice(&n.to_le_bytes());
     }

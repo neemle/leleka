@@ -7,8 +7,7 @@ use super::*;
 // owner. Prefix planning uses the same physical resources without requiring a
 // second stream; standalone scalar producer validation remains byte-exact.
 pub(super) fn validate_scalar_prefix(s: &OriginalMtpScalarPrefill<'_>) -> Result<()> {
-    if s.failed || s.context.is_poisoned() || s.modules.iter().any(Option::is_none) || s.has_pending
-    {
+    if s.failed || s.context.is_poisoned() || s.modules.iter().any(Option::is_none) || s.has_pending {
         return Err(Error::ContextPoisoned);
     }
     if s.stream.as_ref().is_some_and(OriginalGpuStream::is_failed) {
@@ -17,10 +16,7 @@ pub(super) fn validate_scalar_prefix(s: &OriginalMtpScalarPrefill<'_>) -> Result
     for (b, n) in [
         (&s.scratch, s.layout.bytes),
         (&s.records, s.prompt_cap * 29 * 4),
-        (
-            &s.status,
-            (s.prompt_cap.div_ceil(s.max_t) + 1) * SCALAR_FLAGS * 4,
-        ),
+        (&s.status, (s.prompt_cap.div_ceil(s.max_t) + 1) * SCALAR_FLAGS * 4),
     ] {
         checked(s.context, b.as_ref().ok_or(Error::ContextPoisoned)?, n)?;
     }
@@ -36,14 +32,7 @@ pub(super) fn push(
     args: Vec<F>,
 ) -> Result<()> {
     v.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-    v.push(FullCommand {
-        asset,
-        index,
-        grid,
-        block,
-        shared,
-        args: FA::new(args)?,
-    });
+    v.push(FullCommand { asset, index, grid, block, shared, args: FA::new(args)? });
     Ok(())
 }
 /// `LELEKA_SM120_ATTN_DAILY_MTP=1` (opt-in, default off, untested on the real model): the MTP draft step's attention chunk and merge are upstream's

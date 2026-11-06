@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// The layer-one path consumes and stages the real PLE producer before GR.
 /// This helper is also the entry for later layers when their FFN provider is
 /// connected; it cannot manufacture a missing preceding residual.
@@ -31,8 +30,7 @@ pub(super) fn read_layer_attention<'cache, 'ctx>(
                 InputStage::apply_ple_cached(binding, previous, &prior, txn, cache),
             )?;
             ple.validate_origin(&binding.identity())?;
-            ple.identity()
-                .validate(txn.token(), txn.position(), layer)?;
+            ple.identity().validate(txn.token(), txn.position(), layer)?;
 
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if super::super::oracle_capture::enabled() {
@@ -42,13 +40,7 @@ pub(super) fn read_layer_attention<'cache, 'ctx>(
             txn.stage_ple(&prior, pending)?;
             GrStage::read_attention_after_ple(binding, layer, &ple, txn, cache)
         }
-        _ => GrStage::read_attention(
-            binding,
-            layer,
-            previous.ok_or(Error::IdentityMismatch)?,
-            txn,
-            cache,
-        ),
+        _ => GrStage::read_attention(binding, layer, previous.ok_or(Error::IdentityMismatch)?, txn, cache),
     }
 }
 
@@ -80,34 +72,23 @@ pub(super) fn prepare_layer_attention_micro(
                 txn.position(),
                 match ple_micro {
                     Some(batch) => batch.take_ready(binding, previous, &prior, txn),
-                    None => {
-                        InputStage::apply_ple_cached(binding, previous, &prior, txn, Some(cache))
-                    }
+                    None => InputStage::apply_ple_cached(binding, previous, &prior, txn, Some(cache)),
                 },
             )?;
             ple.validate_origin(&binding.identity())?;
-            ple.identity()
-                .validate(txn.token(), txn.position(), layer)?;
+            ple.identity().validate(txn.token(), txn.position(), layer)?;
             let pending = ple.take_pending()?;
             txn.stage_ple(&prior, pending)?;
             GrStage::prepare_micro_after_ple(binding, layer, &ple, txn)
         }
-        _ => GrStage::prepare_micro_after_ffn(
-            binding,
-            layer,
-            previous.ok_or(Error::IdentityMismatch)?,
-            txn,
-        ),
+        _ => GrStage::prepare_micro_after_ffn(binding, layer, previous.ok_or(Error::IdentityMismatch)?, txn),
     }
 }
 
 pub(super) fn validate_layer_plan(binding: &ModelBinding) -> Result<Dimension> {
     validate_descriptors(
         binding.layer_count(),
-        binding
-            .ordered_layers()
-            .iter()
-            .map(|layer| (layer.index(), layer.kind())),
+        binding.ordered_layers().iter().map(|layer| (layer.index(), layer.kind())),
     )
 }
 

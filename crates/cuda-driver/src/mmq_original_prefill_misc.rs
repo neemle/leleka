@@ -41,7 +41,15 @@ pub enum GatherNative {
 }
 /// `gather_native(gate, up, gu_half_bytes, down, d_bytes, gu_dst, d_dst)`: every address and both byte counts
 /// 16-aligned selects the `uint4` copy, otherwise the byte copy; grid `blocks(2 * na + nc)`.
-pub fn gather_native_plan(gate: u64, up: u64, gu_half_bytes: u64, down: u64, d_bytes: u64, gu_dst: u64, d_dst: u64) -> GatherNative {
+pub fn gather_native_plan(
+    gate: u64,
+    up: u64,
+    gu_half_bytes: u64,
+    down: u64,
+    d_bytes: u64,
+    gu_dst: u64,
+    d_dst: u64,
+) -> GatherNative {
     let a16 = (gate | up | down | gu_dst | d_dst | gu_half_bytes | d_bytes) % 16 == 0;
     if a16 {
         let (na, nc) = ((gu_half_bytes / 16) as i64, (d_bytes / 16) as i64);
@@ -72,7 +80,11 @@ pub fn strata_q2_convert(blob: &[u8]) -> Result<(Vec<u16>, Vec<u16>), &'static s
         } else {
             let j = i - GU_BLOCKS as i64;
             let (row, b) = ((j / 10) as usize, (j % 10) as usize);
-            (O_D_CODES + row * 160 + b * 16, O_D_SC + (row * 10 + b) * 2, &mut dn[(j as usize) * 9..(j as usize) * 9 + 9])
+            (
+                O_D_CODES + row * 160 + b * 16,
+                O_D_SC + (row * 10 + b) * 2,
+                &mut dn[(j as usize) * 9..(j as usize) * 9 + 9],
+            )
         };
         out[0] = word(scale);
         for k in 0..8 {
@@ -142,7 +154,10 @@ mod tests {
     fn gather_native_picks_the_copy_width_like_the_original() {
         let g = |gate, up, half, down, d, gu_dst, d_dst| gather_native_plan(gate, up, half, down, d, gu_dst, d_dst);
         // Q2_0 expert of the IQ packs: gate/up half 1280/2 rows... aligned everywhere: uint4 copy
-        assert_eq!(g(0x1000, 0x2000, 640 * 1280, 0x3000, 2560 * 160, 0x4000, 0x5000), GatherNative::Copy16 { na: 51_200, nc: 25_600, blocks: blocks(2 * 51_200 + 25_600) });
+        assert_eq!(
+            g(0x1000, 0x2000, 640 * 1280, 0x3000, 2560 * 160, 0x4000, 0x5000),
+            GatherNative::Copy16 { na: 51_200, nc: 25_600, blocks: blocks(2 * 51_200 + 25_600) }
+        );
         // one misaligned address or byte count falls to the byte copy
         for bad in 0..7 {
             let mut a = [0x1000u64, 0x2000, 640 * 1280, 0x3000, 2560 * 160, 0x4000, 0x5000];
@@ -168,7 +183,10 @@ mod tests {
         assert_eq!(&words_to_bytes(&gu[1..9])[..], &blob[0..16]);
         let last = D_BLOCKS - 1;
         assert_eq!(dn[last * 9], u16::from_le_bytes([blob[O_D_SC + last * 2], blob[O_D_SC + last * 2 + 1]]));
-        assert_eq!(&words_to_bytes(&dn[last * 9 + 1..last * 9 + 9])[..], &blob[O_D_CODES + 2559 * 160 + 9 * 16..O_D_CODES + 2559 * 160 + 10 * 16]);
+        assert_eq!(
+            &words_to_bytes(&dn[last * 9 + 1..last * 9 + 9])[..],
+            &blob[O_D_CODES + 2559 * 160 + 9 * 16..O_D_CODES + 2559 * 160 + 10 * 16]
+        );
         // gather (both widths) and iota
         for (key, width) in [("copy16", 16usize), ("copy1", 1usize)] {
             let c = &g[key];

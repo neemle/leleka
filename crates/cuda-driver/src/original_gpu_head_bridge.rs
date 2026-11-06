@@ -2,20 +2,13 @@
 //! Child of original_gpu_schedule; uses its actual private graph/stream owners.
 use super::*;
 use crate::{
-    DeviceBuffer, NativeHeadSampling, NativeHeadSelection, OriginalNativeHead,
-    OriginalNativeHeadGraphResources,
+    DeviceBuffer, NativeHeadSampling, NativeHeadSelection, OriginalNativeHead, OriginalNativeHeadGraphResources,
 };
 impl<'ctx, R: OriginalNativeHeadGraphResources<'ctx>> OriginalGpuGraph<'ctx, R> {
     pub fn validate_native_head(&self, head: &OriginalNativeHead<'ctx>) -> Result<()> {
         self.validate()?;
         head.validate_context(self.context)?;
-        if !self
-            .resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .native_head_rows()?
-            .belongs_to(head)
-        {
+        if !self.resources.as_ref().ok_or(Error::ContextPoisoned)?.native_head_rows()?.belongs_to(head) {
             return Err(Error::ContextMismatch);
         }
         Ok(())
@@ -28,12 +21,7 @@ impl<'ctx, R: OriginalNativeHeadGraphResources<'ctx>> OriginalGpuGraph<'ctx, R> 
         self.validate()?;
         stream.validate_context(self.context)?;
         // A captured but never replayed graph does not contain completed logits.
-        if !self.launched
-            || !self
-                .last
-                .as_ref()
-                .is_some_and(|s| Rc::ptr_eq(s, &stream.inner))
-        {
+        if !self.launched || !self.last.as_ref().is_some_and(|s| Rc::ptr_eq(s, &stream.inner)) {
             return Err(Error::InvalidQwenShape);
         }
         let receipt = stream.synchronize_with_receipt()?;
@@ -57,12 +45,7 @@ impl<'ctx, R: OriginalNativeHeadGraphResources<'ctx>> OriginalGpuGraph<'ctx, R> 
         consume: impl FnOnce(NativeHeadSelection, &DeviceBuffer<'ctx>) -> Result<T>,
     ) -> Result<T> {
         let selection = self.native_head_after_launch(stream, sampling)?;
-        let logits = self
-            .resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .native_head_rows()?
-            .completed_logits()?;
+        let logits = self.resources.as_ref().ok_or(Error::ContextPoisoned)?.native_head_rows()?.completed_logits()?;
         consume(selection, logits)
     }
 }

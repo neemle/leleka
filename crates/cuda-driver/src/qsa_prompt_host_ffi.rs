@@ -3,15 +3,9 @@ use crate::{Error, Result};
 /// Original payload + four 256 B cursor alignment allowances, for the configured serving context
 /// (`276_825_088` at the trained 262144 cells).
 fn configured_bytes() -> Result<usize> {
-    crate::serving_context::geometry()
-        .mapped_host_bytes()
-        .map_err(|_| Error::InvalidSize)
+    crate::serving_context::geometry().mapped_host_bytes().map_err(|_| Error::InvalidSize)
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
     use super::*;
     use std::ffi::c_void;
@@ -32,14 +26,7 @@ mod enabled {
         }
     }
     fn check(op: &'static str, n: i32) -> Result<()> {
-        if n == 0 {
-            Ok(())
-        } else {
-            Err(Error::Driver {
-                operation: op,
-                code: n,
-            })
-        }
+        if n == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: n }) }
     }
     macro_rules! sym {
         ($l:ident,$s:literal,$t:ty) => {{
@@ -62,9 +49,7 @@ mod enabled {
     impl MappedAllocation {
         pub(crate) fn new() -> Result<Self> {
             // SAFETY: fixed library name and flags; the returned handle (checked non-null next) is owned by `Library`.
-            let library = Library(unsafe {
-                libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-            });
+            let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
             if library.0.is_null() {
                 return Err(Error::LibraryUnavailable);
             }
@@ -79,23 +64,14 @@ mod enabled {
             if ptr.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
             }
-            let mut owner = Self {
-                library: Some(library),
-                host: Some(ptr as usize),
-                alias: 0,
-                bytes,
-                free,
-            };
+            let mut owner = Self { library: Some(library), host: Some(ptr as usize), alias: 0, bytes, free };
             // SAFETY: `ptr` is the base of the live cuMemHostAlloc allocation above (DEVICEMAP), valid out pointer.
-            let op = check("cuMemHostGetDevicePointer_v2", unsafe {
-                address(&mut owner.alias, ptr, 0)
-            });
+            let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut owner.alias, ptr, 0) });
             if let Err(primary) = op {
                 let _ = owner.close();
                 return Err(primary);
             }
-            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0)
-            {
+            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0) {
                 let _ = owner.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
@@ -111,9 +87,7 @@ mod enabled {
         }
         pub(crate) fn address(&self, offset: usize, n: usize) -> Result<u64> {
             self.range(offset, n)?;
-            self.alias
-                .checked_add(offset as u64)
-                .ok_or(Error::InvalidSize)
+            self.alias.checked_add(offset as u64).ok_or(Error::InvalidSize)
         }
         fn range(&self, o: usize, n: usize) -> Result<usize> {
             let p = self.host.ok_or(Error::ContextPoisoned)?;
@@ -165,11 +139,7 @@ mod enabled {
         }
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::MappedAllocation;
 #[cfg(not(all(
     feature = "cuda-driver",

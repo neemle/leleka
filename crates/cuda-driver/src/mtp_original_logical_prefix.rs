@@ -29,10 +29,7 @@ impl OriginalMtpSkippedPrefix {
     pub fn validate_current(&self, ring: &MtpOriginalInt8<'_>) -> Result<()> {
         ring.validate_snapshot(&self.physical)?;
         if ring.generation != self.generation
-            || !ring
-                .current
-                .as_ref()
-                .is_some_and(|s| Rc::ptr_eq(&s.0, &self.physical.0))
+            || !ring.current.as_ref().is_some_and(|s| Rc::ptr_eq(&s.0, &self.physical.0))
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -77,9 +74,7 @@ impl MtpOriginalInt8<'_> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let end = cell0
-            .checked_add(residual.rows())
-            .ok_or(Error::InvalidSize)?;
+        let end = cell0.checked_add(residual.rows()).ok_or(Error::InvalidSize)?;
         if end > full_prompt_length || end > MTP_ORIGINAL_MAX_CELLS {
             return Err(Error::InvalidProjectionShape);
         }
@@ -94,11 +89,7 @@ impl MtpOriginalInt8<'_> {
             }
             old.logical_end
         } else {
-            if self
-                .current
-                .as_ref()
-                .is_some_and(|s| !Rc::ptr_eq(&s.0, &physical_prior.0))
-            {
+            if self.current.as_ref().is_some_and(|s| !Rc::ptr_eq(&s.0, &physical_prior.0)) {
                 return Err(Error::InvalidQwenShape);
             }
             if self.current.is_none() && physical_prior.0.end != 0 {
@@ -114,10 +105,7 @@ impl MtpOriginalInt8<'_> {
         if end > first_needed {
             return Ok(None);
         }
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let result = OriginalMtpSkippedPrefix {
             physical: physical_prior.clone(),
             generation,
@@ -138,18 +126,12 @@ impl MtpOriginalInt8<'_> {
     /// graph/window guards and successful drain, not these integers, authorize it.
     pub(crate) fn begin_original_graph_mutation(&mut self, prior: &MtpInt8Snapshot) -> Result<u64> {
         self.validate_snapshot(prior)?;
-        if self
-            .current
-            .as_ref()
-            .is_some_and(|s| !Rc::ptr_eq(&s.0, &prior.0))
+        if self.current.as_ref().is_some_and(|s| !Rc::ptr_eq(&s.0, &prior.0))
             || self.current.is_none() && prior.0.end != 0
         {
             return Err(Error::InvalidQwenShape);
         }
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         self.current = None;
         self.generation = generation;
         Ok(generation)
@@ -177,17 +159,14 @@ impl MtpOriginalInt8<'_> {
         }
         // The leading pages are shared with the prior (whole chunks, no per-page work); only the pages from `page0` on are read back.
         let mut tail = Vec::new();
-        tail.try_reserve_exact(page1.saturating_sub(page0))
-            .map_err(|_| Error::HostAllocation)?;
+        tail.try_reserve_exact(page1.saturating_sub(page0)).map_err(|_| Error::HostAllocation)?;
         for p in page0..page1 {
             let mut runs: [Vec<u8>; 4] = std::array::from_fn(|_| Vec::new());
             for (i, n) in PAGE_BYTES.into_iter().enumerate() {
                 runs[i] = zero_bytes(n)?;
             }
             self.read_encoded_page(p, &mut runs)?;
-            tail.push(Rc::new(Page {
-                runs: runs.map(Vec::into_boxed_slice),
-            }));
+            tail.push(Rc::new(Page { runs: runs.map(Vec::into_boxed_slice) }));
         }
         let snapshot = MtpInt8Snapshot(Rc::new(Snapshot {
             origin: self.origin.clone(),

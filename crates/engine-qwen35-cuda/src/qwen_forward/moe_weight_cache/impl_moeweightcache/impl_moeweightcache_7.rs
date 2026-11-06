@@ -3,27 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(crate) fn validate(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
         if self.failed.get()
             || self.context.is_poisoned()
-            || self
-                .routed_finite
-                .as_ref()
-                .is_some_and(|owner| owner.is_failed())
-            || self
-                .routed_workspace
-                .as_ref()
-                .is_some_and(|owner| owner.is_failed())
-            || self
-                .routed_resident
-                .as_ref()
-                .is_some_and(|owner| owner.is_failed())
-            || self
-                .mtp_input_workspace
-                .as_ref()
-                .is_some_and(|owner| owner.is_failed())
+            || self.routed_finite.as_ref().is_some_and(|owner| owner.is_failed())
+            || self.routed_workspace.as_ref().is_some_and(|owner| owner.is_failed())
+            || self.routed_resident.as_ref().is_some_and(|owner| owner.is_failed())
+            || self.mtp_input_workspace.as_ref().is_some_and(|owner| owner.is_failed())
         {
             return Err(Error::CudaExecution);
         }
@@ -37,21 +24,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = &self.ephemeral_routed {
-            owner
-                .try_borrow()
-                .map_err(|_| Error::IdentityMismatch)?
-                .validate(binding, context)?;
+            owner.try_borrow().map_err(|_| Error::IdentityMismatch)?.validate(binding, context)?;
         }
         if !self.binding.matches(&binding.identity()) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
     }
-    pub(crate) fn prepare_step(
-        &mut self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-    ) -> Result<()> {
+    pub(crate) fn prepare_step(&mut self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
         self.validate(binding, context)?;
         self.room(0)
     }
@@ -74,16 +54,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
             // Query actual current-context availability before own-cache
             // admission; a snapshot is not a reservation against other actors.
             let (free, _) = self.context.memory_info().map_err(driver_error)?;
-            let physical_room = extra
-                .checked_add(WORKING_RESERVE)
-                .is_some_and(|needed| needed <= free);
+            let physical_room = extra.checked_add(WORKING_RESERVE).is_some_and(|needed| needed <= free);
             if physical_room
-                && room_fits(
-                    self.context.allocated_bytes(),
-                    self.context.budget_bytes(),
-                    self.main_bytes,
-                    extra,
-                )
+                && room_fits(self.context.allocated_bytes(), self.context.budget_bytes(), self.main_bytes, extra)
             {
                 return Ok(());
             }
@@ -94,14 +67,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 self.failed.set(true);
                 return Err(Error::CudaExecution);
             }
-            self.main_bytes = self
-                .main_bytes
-                .checked_sub(entry.charged_bytes)
-                .ok_or(Error::Overflow)?;
-            self.counters.eviction_bytes = self
-                .counters
-                .eviction_bytes
-                .saturating_add(entry.charged_bytes as u64);
+            self.main_bytes = self.main_bytes.checked_sub(entry.charged_bytes).ok_or(Error::Overflow)?;
+            self.counters.eviction_bytes = self.counters.eviction_bytes.saturating_add(entry.charged_bytes as u64);
             self.note_permanent_eviction(key, entry.charged_bytes);
         }
     }
@@ -119,10 +86,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             return Err(Error::CudaExecution);
         }
         self.counters.read_bytes = self.counters.read_bytes.saturating_add(bytes.len() as u64);
-        self.counters.upload_bytes = self
-            .counters
-            .upload_bytes
-            .saturating_add(bytes.len() as u64);
+        self.counters.upload_bytes = self.counters.upload_bytes.saturating_add(bytes.len() as u64);
         Ok(buffer)
     }
     pub(in super::super) fn main_entry_protected(
@@ -172,20 +136,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     }
                     return Err(Error::IdentityMismatch);
                 }
-                self.counters.read_bytes =
-                    self.counters.read_bytes.saturating_add(bytes.len() as u64);
-                self.counters.upload_bytes = self
-                    .counters
-                    .upload_bytes
-                    .saturating_add(charged_bytes as u64);
+                self.counters.read_bytes = self.counters.read_bytes.saturating_add(bytes.len() as u64);
+                self.counters.upload_bytes = self.counters.upload_bytes.saturating_add(charged_bytes as u64);
                 EncodedWeight::Dual(format, owner)
             } else {
                 EncodedWeight::Raw(self.upload(&bytes)?)
             };
-            let main_bytes = self
-                .main_bytes
-                .checked_add(charged_bytes)
-                .ok_or(Error::Overflow)?;
+            let main_bytes = self.main_bytes.checked_add(charged_bytes).ok_or(Error::Overflow)?;
             if let Err(primary) = self.commit_lru_updates(update, 1) {
                 if weight.close().is_err() {
                     self.failed.set(true);
@@ -193,14 +150,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 return Err(primary);
             }
             self.main_bytes = main_bytes;
-            self.main.insert(
-                key,
-                Entry {
-                    weight,
-                    charged_bytes,
-                    age: self.age,
-                },
-            );
+            self.main.insert(key, Entry { weight, charged_bytes, age: self.age });
         }
         self.note_permanent_lookup(key, hit);
         let entry = self.main.get_mut(&key).ok_or(Error::IdentityMismatch)?;

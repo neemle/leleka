@@ -7,9 +7,7 @@ pub(super) fn checked_chunk_end(start: u64, rows: usize, limit: usize) -> Result
     if !matches!(limit, 64 | 256) || rows == 0 || rows > limit {
         return Err(Error::IdentityMismatch);
     }
-    let end = start
-        .checked_add(u64::try_from(rows).map_err(|_| Error::Overflow)?)
-        .ok_or(Error::Overflow)?;
+    let end = start.checked_add(u64::try_from(rows).map_err(|_| Error::Overflow)?).ok_or(Error::Overflow)?;
     if end > crate::qwen_forward::contract::serving_cells() {
         return Err(Error::InvalidPosition);
     }
@@ -85,13 +83,8 @@ impl MtpSession {
             || !self.binding.matches(&self.kv.binding)
             || !Rc::ptr_eq(&self.epoch, &self.kv.owner)
             || self.kv.cells.len()
-                != usize::try_from(self.next_position)
-                    .map_err(|_| Error::Overflow)?
-                    .min(super::super::WINDOW)
-            || self
-                .target_owner
-                .as_ref()
-                .is_some_and(|old| !old.same_branch(&anchor))
+                != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(super::super::WINDOW)
+            || self.target_owner.as_ref().is_some_and(|old| !old.same_branch(&anchor))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -174,37 +167,23 @@ impl MtpChunkStage<'_> {
             || self.candidate.next_position != end
             || self.candidate.kv.next_position != end
             || self.candidate.kv.cells.len()
-                != usize::try_from(end)
-                    .map_err(|_| Error::Overflow)?
-                    .min(super::super::WINDOW)
+                != usize::try_from(end).map_err(|_| Error::Overflow)?.min(super::super::WINDOW)
             || !Rc::ptr_eq(&self.candidate.kv.owner, &self.candidate.epoch)
             || !self.candidate.kv.binding.matches(&self.original.binding)
         {
             return Err(Error::IdentityMismatch);
         }
         if end > self.start_position {
-            let frame = self
-                .candidate
-                .kv
-                .produced
-                .as_ref()
-                .ok_or(Error::IdentityMismatch)?;
+            let frame = self.candidate.kv.produced.as_ref().ok_or(Error::IdentityMismatch)?;
             frame.validate(binding, target)?;
             if frame.position.get().checked_add(1) != Some(end)
                 || !frame.origin.same_prefix(&self.anchor)
-                || self
-                    .candidate
-                    .target_owner
-                    .as_ref()
-                    .is_none_or(|owner| !owner.same_prefix(&self.anchor))
+                || self.candidate.target_owner.as_ref().is_none_or(|owner| !owner.same_prefix(&self.anchor))
             {
                 return Err(Error::IdentityMismatch);
             }
             super::super::super::validate_values(
-                self.candidate
-                    .residual
-                    .as_ref()
-                    .ok_or(Error::IdentityMismatch)?,
+                self.candidate.residual.as_ref().ok_or(Error::IdentityMismatch)?,
                 10240,
             )?;
         }

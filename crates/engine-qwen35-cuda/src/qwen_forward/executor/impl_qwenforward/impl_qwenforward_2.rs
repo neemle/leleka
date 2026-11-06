@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl QwenForward {
     pub(crate) fn step(
         binding: &ModelBinding,
@@ -48,10 +46,8 @@ impl QwenForward {
         output: Option<&OutputStage<'_, '_>>,
         kar_cache: Option<&mut KarPleCache<'_>>,
     ) -> Result<TokenId> {
-        Self::step_core(
-            binding, token, pos, session, output, kar_cache, None, None, false, false,
-        )
-        .and_then(|(predicted, _)| predicted.ok_or(Error::IdentityMismatch))
+        Self::step_core(binding, token, pos, session, output, kar_cache, None, None, false, false)
+            .and_then(|(predicted, _)| predicted.ok_or(Error::IdentityMismatch))
     }
 
     /// Retain the pre-output four-stream residual only for explicit MTP use.

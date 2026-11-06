@@ -1,0 +1,196 @@
+//! Moved out of the parent module by STRA-338: impl Default_for_NativeActivation, impl NativeActivation, fn native_gu_rows, fn native_down_rows, fn gu_multi_route, fn group_dot ....
+
+#[allow(unused_imports)]
+use super::*;
+
+impl<const BYTES: usize> Default for NativeActivation<BYTES> {
+    fn default() -> Self {
+        Self { bytes: [0; BYTES], n: 0, kind: Kind::F32 }
+    }
+}
+impl<const BYTES: usize> NativeActivation<BYTES> {
+    pub fn quantize(&mut self, kind: Kind, input: &[f32]) -> Result<()> {
+        if !super::super::rust_simd::avx2_ok() {
+            return Err(Error::Unsupported);
+        }
+        let bytes = kind.activation_bytes(input.len())?;
+        if input.is_empty() || bytes > BYTES {
+            return Err(Error::Shape);
+        } /* SAFETY: avx2_ok() above; `bytes == activation_bytes(len) <= BYTES`, and `self.bytes` is at offset 0 of a 64-aligned repr(C) struct. */
+        unsafe {
+            super::super::rust_ggml::quantize_raw(kind, input, &mut self.bytes[..bytes]);
+        }
+        self.kind = kind;
+        self.n = input.len();
+        Ok(())
+    }
+    pub fn encoded_bytes(&self) -> Result<usize> {
+        self.kind.activation_bytes(self.n)
+    }
+    pub(in super::super) fn check(&self, kind: Kind, n: usize) -> Result<()> {
+        if self.n != n || self.kind.activation_id() != kind.activation_id() {
+            return Err(Error::Shape);
+        }
+        Ok(())
+    }
+    pub(in super::super) fn raw(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+pub fn native_gu_rows(
+    f: &NativeFormat,
+    blob: &[u8],
+    act: &[&NativeActivation],
+    ff: &mut [&mut [f32]],
+    r0: usize,
+    r1: usize,
+) -> Result<()> {
+    f.validate()?;
+    if !super::super::rust_simd::avx2_ok() {
+        return Err(Error::Unsupported);
+    }
+    if blob.len() != f.bytes
+        || act.is_empty()
+        || act.len() > i32::MAX as usize
+        || act.len() != ff.len()
+        || r0 > r1
+        || r1 > f.n_ff
+        || ff.iter().any(|v| v.len() != f.n_ff)
+    {
+        return Err(Error::Shape);
+    }
+    for a in act {
+        a.check(f.gu, f.n_embd)?;
+    }
+    let d = super::super::rust_simd::dispatch();
+    if d.iq512
+        && (act.len() as i32) >= d.mt_min
+        && matches!(f.gu.original_id(), 16 | 17 | 18 | 21 | 22)
+        && !super::super::rust_simd::dq_ok()
+    {
+        return Err(Error::Unsupported);
+    }
+    for r in r0..r1 {
+        let gr = &blob[r * f.gu_row..(r + 1) * f.gu_row];
+        let ur = &blob[f.up_offset + r * f.gu_row..f.up_offset + (r + 1) * f.gu_row];
+        for at in (0..act.len()).step_by(8) {
+            let end = (at + 8).min(act.len());
+            let chunk = &act[at..end];
+            let mut g = [0.0; 8];
+            let mut u = [0.0; 8]; /* SAFETY: module header; avx2_ok() and (iq512 && dq_ok) checked above, gr/ur are whole rows of a validated blob. */
+            unsafe {
+                group_dot_policy(f.gu, gr, chunk, &mut g[..chunk.len()], d, true, act.len());
+                group_dot_policy(f.gu, ur, chunk, &mut u[..chunk.len()], d, true, act.len());
+            }
+            for t in 0..chunk.len() {
+                ff[at + t][r] = super::super::rust_simd::silu(g[t], u[t]);
+            }
+        }
+    }
+    Ok(())
+}
+pub fn native_down_rows<const BYTES: usize>(
+    f: &NativeFormat,
+    blob: &[u8],
+    hq: &[&NativeActivation<BYTES>],
+    out: &mut [&mut [f32]],
+    r0: usize,
+    r1: usize,
+) -> Result<()> {
+    f.validate()?;
+    if !super::super::rust_simd::avx2_ok() {
+        return Err(Error::Unsupported);
+    }
+    if blob.len() != f.bytes
+        || hq.is_empty()
+        || hq.len() > i32::MAX as usize
+        || hq.len() != out.len()
+        || r0 > r1
+        || r1 > f.n_embd
+        || out.iter().any(|v| v.len() != f.n_embd)
+    {
+        return Err(Error::Shape);
+    }
+    for a in hq {
+        a.check(f.down, f.n_ff)?;
+    }
+    let d = super::super::rust_simd::dispatch();
+    for r in r0..r1 {
+        let row = &blob[f.down_offset + r * f.down_row..f.down_offset + (r + 1) * f.down_row];
+        for at in (0..hq.len()).step_by(8) {
+            let end = (at + 8).min(hq.len());
+            let chunk = &hq[at..end];
+            let mut v = [0.0; 8]; /* SAFETY: module header; avx2_ok() checked above, `row` is a whole down row of a validated blob. */
+            unsafe {
+                group_dot_policy(f.down, row, chunk, &mut v[..chunk.len()], d, false, hq.len());
+            }
+            for t in 0..chunk.len() {
+                out[at + t][r] = v[t];
+            }
+        }
+    }
+    Ok(())
+}
+/// Multi-token gate/up kernel choice of native_expert.cpp native_gu_rows (`nt >= mt_min && (iq512_supported || (!cpu512 && iq256_supported))`):
+/// Some(true) = the 512-bit kernel, Some(false) = the 256-bit one, None = ggml's per-token dot. IQ4_XS (23) has only the 256-bit kernel and
+/// takes it on an AVX2-only tree (STRA-329: this site omitted it, rust_pool.rs `f.gu==23&&!d.avx512` has it since STRA-324).
+pub(in super::super) fn gu_multi_route(k: i32, policy_nt: i32, d: &super::super::rust_simd::Dispatch) -> Option<bool> {
+    if policy_nt < d.mt_min {
+        return None;
+    }
+    let wide = matches!(k, 16 | 17 | 18 | 21 | 22);
+    if wide && d.iq512 {
+        return Some(true);
+    }
+    if (wide || k == 23 && !d.avx512) && d.iq256 {
+        return Some(false);
+    }
+    None
+}
+// Inputs are genuine initialized banks admitted above, never external cast handles.
+pub(in super::super) unsafe fn group_dot<const BYTES: usize>(
+    kind: Kind,
+    row: &[u8],
+    act: &[&NativeActivation<BYTES>],
+    out: &mut [f32],
+    d: &super::super::rust_simd::Dispatch,
+    gu: bool,
+) {
+    unsafe {
+        let mut raw: [&[u8]; 8] = [&[]; 8];
+        for t in 0..act.len() {
+            raw[t] = act[t].raw();
+        }
+        group_dot_bytes(kind, row, act[0].n, &raw[..act.len()], out, d, gu)
+    }
+}
+pub(in super::super) unsafe fn group_dot_bytes(
+    kind: Kind,
+    row: &[u8],
+    n: usize,
+    act: &[&[u8]],
+    out: &mut [f32],
+    d: &super::super::rust_simd::Dispatch,
+    gu: bool,
+) {
+    unsafe {
+        group_dot_bytes_policy(kind, row, n, act, out, d, gu, act.len());
+    }
+}
+pub(super) unsafe fn group_dot_policy<const BYTES: usize>(
+    kind: Kind,
+    row: &[u8],
+    act: &[&NativeActivation<BYTES>],
+    out: &mut [f32],
+    d: &super::super::rust_simd::Dispatch,
+    gu: bool,
+    policy_nt: usize,
+) {
+    unsafe {
+        let mut raw: [&[u8]; 8] = [&[]; 8];
+        for t in 0..act.len() {
+            raw[t] = act[t].raw();
+        }
+        group_dot_bytes_policy(kind, row, act[0].n, &raw[..act.len()], out, d, gu, policy_nt)
+    }
+}

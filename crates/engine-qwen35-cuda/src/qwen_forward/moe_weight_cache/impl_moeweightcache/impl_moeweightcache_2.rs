@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Source-only experimental candidate: preserve a reusable 1 GiB spill floor.
     /// Root must bind this policy in fixture/serving identity before selection.
@@ -29,7 +28,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// passes false when it loads the draft layer from an RT directory (`--mtp-rt-dir`, the product path): that path streams its own copy of the
     /// experts (`original_mtp_rt_bank`) and never reads this one, so keeping both held 675 MiB of VRAM (and the host copy during the upload) for nothing.
     /// The pack's dense roles are still uploaded: the draft-KV recording of the prompt path reads them through `mtp_matrix`.
-    pub(crate) fn new_with_mtp_experts(binding: &ModelBinding, context: &'ctx Context<'ctx>, mtp_experts: bool) -> Result<Self> {
+    pub(crate) fn new_with_mtp_experts(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        mtp_experts: bool,
+    ) -> Result<Self> {
         let mut cache = Self {
             context,
             binding: binding.identity(),
@@ -110,17 +113,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
             let mut total = 0usize;
             for role in pack.dense_roles(binding).map_err(binding_error)? {
                 let rows = pack.dense_complete(binding, role).map_err(binding_error)?;
-                total = total
-                    .checked_add(rows.bytes().len())
-                    .ok_or(Error::Overflow)?;
+                total = total.checked_add(rows.bytes().len()).ok_or(Error::Overflow)?;
                 if total > MTP_DENSE_LIMIT {
                     return Err(Error::InvalidDimension);
                 }
                 let f32 = if rows.kind() == MtpKind::F32 {
                     let mut values = Vec::new();
-                    values
-                        .try_reserve_exact(rows.bytes().len() / 4)
-                        .map_err(|_| Error::InputAllocation)?;
+                    values.try_reserve_exact(rows.bytes().len() / 4).map_err(|_| Error::InputAllocation)?;
                     for word in rows.bytes().as_chunks::<4>().0 {
                         values.push(f32::from_le_bytes(*word));
                     }
@@ -129,17 +128,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     None
                 };
                 let buffer = cache.upload(rows.bytes())?;
-                cache
-                    .dense
-                    .try_reserve(1)
-                    .map_err(|_| Error::InputAllocation)?;
+                cache.dense.try_reserve(1).map_err(|_| Error::InputAllocation)?;
                 cache.counters.misses = cache.counters.misses.saturating_add(1);
                 cache.dense.push(Dense {
                     role,
                     kind: rows.kind(),
                     rows: rows.rows(),
                     columns: rows.columns(),
-                    buffer:Rc::new(buffer),
+                    buffer: Rc::new(buffer),
                     f32,
                 });
             }
@@ -156,20 +152,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// Explicit private native-certified activation experiment. The immutable
     /// workspace policy applies to GU and Down; normal new()/new_mmq() retain
     /// their existing native/original-D4 policy, respectively.
-    pub(crate) fn new_native_mmq(
-        binding: &ModelBinding,
-        context: &'ctx Context<'ctx>,
-    ) -> Result<Self> {
+    pub(crate) fn new_native_mmq(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         let workspace = context.native_mmq_workspace().map_err(driver_error)?;
         Self::assemble_mmq(binding, context, workspace)
     }
     /// Private source-only candidate: raw integer MMA is admitted only for
     /// legal routed GU18. All persistent scratch (including 13,107,200 bytes
     /// of integer dots) is charged before MTP upload and main-cache growth.
-    pub(crate) fn new_native_integer_iq3_mmq(
-        binding: &ModelBinding,
-        context: &'ctx Context<'ctx>,
-    ) -> Result<Self> {
+    pub(crate) fn new_native_integer_iq3_mmq(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         Self::new_native_integer_iq3_mmq_with_prompt(binding, context, false)
     }
     pub(in super::super) fn new_native_integer_iq3_mmq_with_prompt(
@@ -181,7 +171,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             context.native_integer_iq3_mmq_original_formats_workspace()
         } else {
             context.native_integer_iq3_mmq_workspace()
-        }.map_err(driver_error)?;
+        }
+        .map_err(driver_error)?;
         let mut cache = Self::assemble_mmq(binding, context, workspace)?;
         cache.mmq_policy = MmqRoutingPolicy::NativeIntegerIq3;
         cache.original_prompt_mmq = original_prompt;
@@ -224,12 +215,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !binding.has_mtp() {
             return Err(Error::IdentityMismatch);
         }
-        if !room_fits(
-            context.allocated_bytes(),
-            context.budget_bytes(),
-            0,
-            128 * 1024 * 1024,
-        ) {
+        if !room_fits(context.allocated_bytes(), context.budget_bytes(), 0, 128 * 1024 * 1024) {
             return Err(Error::InputAllocation);
         }
         let ring = context.mtp_dense_kv_ring().map_err(driver_error)?;
@@ -240,12 +226,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 return Err(primary);
             }
         };
-        let resident = MtpKvResident::new(
-            binding.identity(),
-            context,
-            Rc::clone(&cache.mmq_owner),
-            ring,
-        )?;
+        let resident = MtpKvResident::new(binding.identity(), context, Rc::clone(&cache.mmq_owner), ring)?;
         *cache.mtp_kv.borrow_mut() = Some(resident);
         Ok(cache)
     }

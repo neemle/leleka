@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     /// Literal cached device-input or mapped-input per-T graph scheduling.
     /// Unsupported storage/math branches return explicit fallback, never completion.
@@ -29,28 +28,17 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             return Ok(DraftKvOutcome::Fallback(DraftKvFallback::Empty));
         }
         if kv.mode != 0 || kv.hybrid || kv.rotated || kv.q4 {
-            return Ok(DraftKvOutcome::Fallback(
-                DraftKvFallback::UnsupportedStorage,
-            ));
+            return Ok(DraftKvOutcome::Fallback(DraftKvFallback::UnsupportedStorage));
         }
         if kv.alternate_f16 {
             return Ok(DraftKvOutcome::Fallback(DraftKvFallback::AlternateF16));
         }
         if kv.rope_table_enabled || kv.multimodal_positions {
-            return Ok(DraftKvOutcome::Fallback(
-                DraftKvFallback::UnsupportedRopeTable,
-            ));
+            return Ok(DraftKvOutcome::Fallback(DraftKvFallback::UnsupportedRopeTable));
         }
-        if [
-            kv.theta_scale,
-            kv.freq_scale,
-            kv.corr_low,
-            kv.corr_high,
-            kv.ext_factor,
-            kv.mscale,
-        ]
-        .iter()
-        .any(|x| !x.is_finite())
+        if [kv.theta_scale, kv.freq_scale, kv.corr_low, kv.corr_high, kv.ext_factor, kv.mscale]
+            .iter()
+            .any(|x| !x.is_finite())
             || kv.theta_scale <= 0.0
             || kv.freq_scale <= 0.0
             || kv.mscale <= 0.0
@@ -66,17 +54,12 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         if !residual.context_matches(self.context)
             || tokens.len() != residual.rows()
             || tokens.len() > self.prompt_cap
-            || cell0
-                .checked_add(tokens.len())
-                .is_none_or(|n| n > MTP_ORIGINAL_MAX_CELLS)
+            || cell0.checked_add(tokens.len()).is_none_or(|n| n > MTP_ORIGINAL_MAX_CELLS)
             || ring.max_t < self.max_t
         {
             return Err(Error::InvalidProjectionShape);
         }
-        if tokens
-            .iter()
-            .any(|t| *t < 0 || *t as usize >= embedding.vocab())
-        {
+        if tokens.iter().any(|t| *t < 0 || *t as usize >= embedding.vocab()) {
             return Err(Error::InvalidProjectionShape);
         }
         // Original skips WHOLE groups whose end<=first_needed, not individual rows.
@@ -90,27 +73,17 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let end = cell0 + tokens.len();
         let rows = residual.lease_mut();
         let (rh, rbytes) = rows.common_span(OriginalPromptSpan::R)?;
-        for own in [&self.scratch, &self.records, &self.status]
-            .into_iter()
-            .flatten()
-        {
+        for own in [&self.scratch, &self.records, &self.status].into_iter().flatten() {
             if rh.overlaps(rbytes, own.handle.ok_or(Error::ContextPoisoned)?, own.bytes) {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        for own in [&self.scratch, &self.records, &self.status]
-            .into_iter()
-            .flatten()
-        {
+        for own in [&self.scratch, &self.records, &self.status].into_iter().flatten() {
             ring.reject_state_alias(own)?;
             let h = own.handle.ok_or(Error::ContextPoisoned)?;
             workspace.reject_alias(h, own.bytes)?;
             for other in ring.buffers()?.iter().flatten() {
-                if h.overlaps(
-                    own.bytes,
-                    other.handle.ok_or(Error::ContextPoisoned)?,
-                    other.bytes,
-                ) {
+                if h.overlaps(own.bytes, other.handle.ok_or(Error::ContextPoisoned)?, other.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
@@ -145,13 +118,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         for i in 0..11 {
             wh[i] = self.external(rows, workspace, ring, wr[i], extents[i])?;
         }
-        let eh = self.external(
-            rows,
-            workspace,
-            ring,
-            embedding.table,
-            embedding.table.bytes,
-        )?;
+        let eh = self.external(rows, workspace, ring, embedding.table, embedding.table.bytes)?;
         for i in 0..wr.len() {
             for j in 0..i {
                 if wh[i].overlaps(extents[i], wh[j], extents[j])
@@ -172,14 +139,8 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             kv.mscale.to_bits(),
             0,
         ];
-        if self
-            .retained
-            .as_ref()
-            .is_some_and(|old| !Rc::ptr_eq(old, &retained))
-            || self
-                .ring_id
-                .as_ref()
-                .is_some_and(|id| !id.same_owner(&prior.owner_id()))
+        if self.retained.as_ref().is_some_and(|old| !Rc::ptr_eq(old, &retained))
+            || self.ring_id.as_ref().is_some_and(|id| !id.same_owner(&prior.owner_id()))
             || self.policy_key.is_some_and(|old| old != key)
         {
             return Err(Error::InvalidProjectionShape);
@@ -187,20 +148,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         self.retained = Some(retained.clone());
         self.ring_id = Some(prior.owner_id());
         self.policy_key = Some(key);
-        let generation = ring
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = ring.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let first_page = first / 4;
         let count = end.div_ceil(4);
         let mut pages = Vec::new();
-        pages
-            .try_reserve_exact(count)
-            .map_err(|_| Error::HostAllocation)?;
+        pages.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
         let mut changed = Vec::new();
-        changed
-            .try_reserve_exact(count - first_page)
-            .map_err(|_| Error::HostAllocation)?;
+        changed.try_reserve_exact(count - first_page).map_err(|_| Error::HostAllocation)?;
         for p in 0..count {
             if p < first_page {
                 if let Some(old) = prior.0.pages.get(p) {
@@ -213,9 +167,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 runs[i] = zero_bytes(n)?;
             }
             if p < first_page {
-                pages.push(Rc::new(Page {
-                    runs: runs.map(Vec::into_boxed_slice),
-                }));
+                pages.push(Rc::new(Page { runs: runs.map(Vec::into_boxed_slice) }));
             } else {
                 changed.push(runs);
             }
@@ -226,10 +178,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         for (i, token) in tokens.iter().enumerate() {
             let cell = cell0 + i;
             rec[i * 4..i * 4 + 4].copy_from_slice(&token.to_le_bytes());
-            for (j, v) in [cell, cell + 1, (cell + 1) / 4, cell + 1]
-                .into_iter()
-                .enumerate()
-            {
+            for (j, v) in [cell, cell + 1, (cell + 1) / 4, cell + 1].into_iter().enumerate() {
                 let off = (n + i * 4 + j) * 4;
                 rec[off..off + 4].copy_from_slice(&(v as i32).to_le_bytes());
             }
@@ -239,10 +188,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             }
         }
         let rb = self.records.as_ref().ok_or(Error::ContextPoisoned)?;
-        let rec_h =
-            rb.handle
-                .ok_or(Error::ContextPoisoned)?
-                .checked_subspan(rb.bytes, 0, rec.len())?;
+        let rec_h = rb.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(rb.bytes, 0, rec.len())?;
         let mut staging = vec![(rec_h, rec)];
         let mut cmds = Vec::new();
         cmds.try_reserve(128).map_err(|_| Error::HostAllocation)?;
@@ -276,32 +222,16 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             let pos = self.address(14, t * 96)?;
             let mut copies = [
                 (tok, rec_h.qwen_address() + (c * 4) as u64, t * 4),
-                (
-                    step,
-                    rec_h.qwen_address() + ((n + c * 4) * 4) as u64,
-                    t * 16,
-                ),
-                (
-                    pos,
-                    rec_h.qwen_address() + ((n * 5 + c * 24) * 4) as u64,
-                    t * 96,
-                ),
-                (
-                    rin,
-                    rh.checked_subspan(rbytes, c * 40960, t * 40960)?
-                        .qwen_address(),
-                    t * 40960,
-                ),
+                (step, rec_h.qwen_address() + ((n + c * 4) * 4) as u64, t * 16),
+                (pos, rec_h.qwen_address() + ((n * 5 + c * 24) * 4) as u64, t * 96),
+                (rin, rh.checked_subspan(rbytes, c * 40960, t * 40960)?.qwen_address(), t * 40960),
             ]
             .map(|(dst, src, bytes)| ScalarCommand::Copy { dst, src, bytes });
             let needs_capture = self
                 .graphs
                 .as_mut()
                 .ok_or(Error::ContextPoisoned)?
-                .find_mut(OriginalGraphKey::MtpPrefill {
-                    rows: t as u8,
-                    device_inputs: !policy.per_group_sync,
-                })?
+                .find_mut(OriginalGraphKey::MtpPrefill { rows: t as u8, device_inputs: !policy.per_group_sync })?
                 .is_none();
             if needs_capture {
                 // Captured per-T forward owns fixed whole scratch/status and stable arguments.
@@ -315,16 +245,11 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                     vec![Arg::U64(self.flag(0, 0)?), Arg::I32(64)],
                 )?;
                 if policy.per_group_sync {
-                    let mapped = self
-                        .mapped
-                        .try_borrow()
-                        .map_err(|_| Error::InvalidQwenShape)?;
+                    let mapped = self.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
                     let m = mapped.as_ref().ok_or(Error::ContextPoisoned)?;
-                    for (dst, offset, count) in [
-                        (tok, 0, t),
-                        (step, self.max_t * 4, t * 4),
-                        (pos, self.max_t * 20, t * 24),
-                    ] {
+                    for (dst, offset, count) in
+                        [(tok, 0, t), (step, self.max_t * 4, t * 4), (pos, self.max_t * 20, t * 24)]
+                    {
                         Self::kernel(
                             &mut cmds,
                             3,
@@ -332,18 +257,12 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                             [1, 1, 1],
                             [128, 1, 1],
                             0,
-                            vec![
-                                Arg::U64(dst),
-                                Arg::U64(m.address(offset, count * 4)?),
-                                Arg::I32(count as i32),
-                            ],
+                            vec![Arg::U64(dst), Arg::U64(m.address(offset, count * 4)?), Arg::I32(count as i32)],
                         )?;
                     }
                 }
                 match embedding.kind {
-                    EmbeddingKind::Native {
-                        kind, row_bytes, ..
-                    } => Self::kernel(
+                    EmbeddingKind::Native { kind, row_bytes, .. } => Self::kernel(
                         &mut cmds,
                         1,
                         0,
@@ -359,15 +278,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                             Arg::U64(emb),
                         ],
                     )?,
-                    EmbeddingKind::Compressed {
-                        bits,
-                        bias,
-                        group,
-                        codes,
-                        scales,
-                        offsets,
-                        ..
-                    } => Self::kernel(
+                    EmbeddingKind::Compressed { bits, bias, group, codes, scales, offsets, .. } => Self::kernel(
                         &mut cmds,
                         0,
                         5,
@@ -377,11 +288,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                         vec![
                             Arg::U64(eh.qwen_address()),
                             Arg::U64(eh.qwen_address() + codes as u64),
-                            Arg::U64(if offsets {
-                                eh.qwen_address() + (codes + scales) as u64
-                            } else {
-                                0
-                            }),
+                            Arg::U64(if offsets { eh.qwen_address() + (codes + scales) as u64 } else { 0 }),
                             Arg::U64(tok),
                             Arg::I64(2560),
                             Arg::I32(bits),
@@ -401,13 +308,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                     [t as u32, 1, 1],
                     [1024, 1, 1],
                     0,
-                    vec![
-                        Arg::U64(emb),
-                        Arg::U64(wh[0].qwen_address()),
-                        Arg::U64(en),
-                        Arg::I32(2560),
-                        Arg::F32(1e-6),
-                    ],
+                    vec![Arg::U64(emb), Arg::U64(wh[0].qwen_address()), Arg::U64(en), Arg::I32(2560), Arg::F32(1e-6)],
                 )?;
                 self.finite(&mut cmds, en, t * 2560, group, 1)?;
                 let q = self.address(15, 8 * 80 * 36)?;
@@ -422,27 +323,14 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                     [t as u32, 1, 1],
                     [1024, 1, 1],
                     0,
-                    vec![
-                        Arg::U64(rin),
-                        Arg::U64(wh[2].qwen_address()),
-                        Arg::U64(hn),
-                        Arg::I32(10240),
-                        Arg::F32(1e-6),
-                    ],
+                    vec![Arg::U64(rin), Arg::U64(wh[2].qwen_address()), Arg::U64(hn), Arg::I32(10240), Arg::F32(1e-6)],
                 )?;
                 self.finite(&mut cmds, hn, t * 10240, group, 3)?;
                 for hc in (0..t * 4).step_by(8) {
                     let cols = 8.min(t * 4 - hc);
                     Self::quant(&mut cmds, hn + (hc * 10240) as u64, q, cols)?;
                     self.q8_guard(&mut cmds, q, cols, group, 4)?;
-                    Self::project(
-                        &mut cmds,
-                        wh[3].qwen_address(),
-                        q,
-                        h2 + (hc * 10240) as u64,
-                        cols,
-                        2560,
-                    )?;
+                    Self::project(&mut cmds, wh[3].qwen_address(), q, h2 + (hc * 10240) as u64, cols, 2560)?;
                 }
                 self.finite(&mut cmds, h2, t * 10240, group, 4)?;
                 Self::kernel(
@@ -452,13 +340,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                     [40, t as u32, 1],
                     [256, 1, 1],
                     0,
-                    vec![
-                        Arg::U64(h2),
-                        Arg::U64(e2),
-                        Arg::U64(r),
-                        Arg::I64(2560),
-                        Arg::I32(4),
-                    ],
+                    vec![Arg::U64(h2), Arg::U64(e2), Arg::U64(r), Arg::I64(2560), Arg::I32(4)],
                 )?;
                 self.finite(&mut cmds, r, t * 10240, group, 5)?;
                 self.gr(&mut cmds, t, &wh, policy)?;
@@ -483,13 +365,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                         [2, 1, 1],
                         [256, 1, 1],
                         0,
-                        vec![
-                            Arg::U64(k),
-                            Arg::U64(wh[9].qwen_address()),
-                            Arg::U64(k),
-                            Arg::I32(256),
-                            Arg::F32(1e-6),
-                        ],
+                        vec![Arg::U64(k), Arg::U64(wh[9].qwen_address()), Arg::U64(k), Arg::I32(256), Arg::F32(1e-6)],
                     )?;
                     self.finite(&mut cmds, k, 512, group, 12)?;
                     Self::kernel(
@@ -574,11 +450,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 &retained,
                 ring,
                 &mut cmds,
-                if policy.per_group_sync {
-                    &mut copies[3..]
-                } else {
-                    &mut copies[..]
-                },
+                if policy.per_group_sync { &mut copies[3..] } else { &mut copies[..] },
                 &tokens[c..c + t],
                 cell0 + c,
             ) {
@@ -600,9 +472,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             ring.read_encoded_page(first_page + p, runs)?;
         }
         for runs in changed {
-            pages.push(Rc::new(Page {
-                runs: runs.map(Vec::into_boxed_slice),
-            }));
+            pages.push(Rc::new(Page { runs: runs.map(Vec::into_boxed_slice) }));
         }
         let snapshot = MtpInt8Snapshot(Rc::new(Snapshot {
             origin: ring.origin.clone(),
@@ -612,11 +482,6 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         }));
         ring.current = Some(snapshot.clone());
         ring.generation = generation;
-        Ok(DraftKvOutcome::Completed(CompletedDraftKv {
-            snapshot,
-            first_materialized: first,
-            end,
-            generation,
-        }))
+        Ok(DraftKvOutcome::Completed(CompletedDraftKv { snapshot, first_materialized: first, end, generation }))
     }
 }

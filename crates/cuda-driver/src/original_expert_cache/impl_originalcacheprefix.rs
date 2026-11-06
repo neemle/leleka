@@ -4,11 +4,7 @@
 use super::*;
 
 impl OriginalCachePrefix<'_> {
-    pub(crate) fn completed_slot_span(
-        &self,
-        layer: usize,
-        expert: usize,
-    ) -> Result<Option<(usize, usize)>> {
+    pub(crate) fn completed_slot_span(&self, layer: usize, expert: usize) -> Result<Option<(usize, usize)>> {
         let slot = self.table.slot_of(layer, expert);
         if slot < 0 {
             return Ok(None);
@@ -29,10 +25,7 @@ impl<'ctx> Context<'ctx> {
         experts: usize,
         blob_bytes: usize,
     ) -> Result<OriginalExpertCache<'ctx>> {
-        OriginalExpertCache::open(
-            self,
-            OriginalExpertSlots::uniform(slots, layers, experts, blob_bytes)?,
-        )
+        OriginalExpertCache::open(self, OriginalExpertSlots::uniform(slots, layers, experts, blob_bytes)?)
     }
     pub fn original_expert_cache_sized(
         &'ctx self,
@@ -40,9 +33,6 @@ impl<'ctx> Context<'ctx> {
         layers: usize,
         experts: usize,
     ) -> Result<OriginalExpertCache<'ctx>> {
-        OriginalExpertCache::open(
-            self,
-            OriginalExpertSlots::sized(slot_bytes, layers, experts)?,
-        )
+        OriginalExpertCache::open(self, OriginalExpertSlots::sized(slot_bytes, layers, experts)?)
     }
 }

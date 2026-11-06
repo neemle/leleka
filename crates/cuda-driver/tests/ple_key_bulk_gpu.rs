@@ -1,10 +1,6 @@
 //! Closed PLE Key full projection against unchanged 64-row projection calls.
 //! Geometry/transport equality only; no serving-state, model-quality or speed claim.
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer, Driver};
 
 const ROWS: usize = 10240;
@@ -46,11 +42,7 @@ fn activation(zero: bool) -> Vec<u8> {
     (0..COLUMNS)
         .flat_map(|column| {
             let value = if zero {
-                if column.is_multiple_of(2) {
-                    -0.0f32
-                } else {
-                    0.0
-                }
+                if column.is_multiple_of(2) { -0.0f32 } else { 0.0 }
             } else {
                 ((column % 31) as f32 - 15.) / 8.
             };
@@ -66,17 +58,7 @@ fn project(
     output: &mut DeviceBuffer<'_>,
     rows: usize,
 ) {
-    context
-        .bf16_f32(
-            weights,
-            input,
-            output,
-            Bf16ProjectionShape {
-                rows,
-                columns: COLUMNS,
-            },
-        )
-        .unwrap();
+    context.bf16_f32(weights, input, output, Bf16ProjectionShape { rows, columns: COLUMNS }).unwrap();
 }
 
 fn word(bytes: &[u8]) -> u32 {
@@ -93,15 +75,9 @@ fn compare(context: &Context<'_>, whole: &DeviceBuffer<'_>, encoded: &[u8], zero
     let actual = read(&output, OUTPUT_BYTES);
     let mut legacy = Vec::with_capacity(OUTPUT_BYTES);
     for first in (0..ROWS).step_by(TILE_ROWS) {
-        let tile = upload(
-            context,
-            &encoded[first * STRIDE..(first + TILE_ROWS) * STRIDE],
-        );
+        let tile = upload(context, &encoded[first * STRIDE..(first + TILE_ROWS) * STRIDE]);
         let mut tile_output = upload(context, &[0x5a; TILE_ROWS * 4]);
-        assert_eq!(
-            context.allocated_bytes(),
-            initial + TILE_BYTES + TILE_ROWS * 4
-        );
+        assert_eq!(context.allocated_bytes(), initial + TILE_BYTES + TILE_ROWS * 4);
         project(context, &tile, &x, &mut tile_output, TILE_ROWS);
         legacy.extend_from_slice(&read(&tile_output, TILE_ROWS * 4));
         tile_output.release().unwrap();
@@ -110,12 +86,7 @@ fn compare(context: &Context<'_>, whole: &DeviceBuffer<'_>, encoded: &[u8], zero
     }
     assert_eq!(actual.len(), OUTPUT_BYTES);
     assert_eq!(legacy.len(), OUTPUT_BYTES);
-    for (row, (actual, reference)) in actual
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(legacy.as_chunks::<4>().0.iter())
-        .enumerate()
+    for (row, (actual, reference)) in actual.as_chunks::<4>().0.iter().zip(legacy.as_chunks::<4>().0.iter()).enumerate()
     {
         let actual = word(actual);
         let reference = word(reference);
@@ -149,17 +120,8 @@ fn late_nonfinite(context: &Context<'_>, whole: &mut DeviceBuffer<'_>, encoded: 
     let mut tile_output = upload(context, &[0x5a; TILE_ROWS * 4]);
     project(context, &tile, &x, &mut tile_output, TILE_ROWS);
     let legacy = read(&tile_output, TILE_ROWS * 4);
-    assert_eq!(
-        context.allocated_bytes(),
-        initial + TILE_BYTES + TILE_ROWS * 4
-    );
-    assert!(
-        actual[..OUTPUT_BYTES - 4]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|bytes| f32::from_bits(word(bytes)).is_finite())
-    );
+    assert_eq!(context.allocated_bytes(), initial + TILE_BYTES + TILE_ROWS * 4);
+    assert!(actual[..OUTPUT_BYTES - 4].as_chunks::<4>().0.iter().all(|bytes| f32::from_bits(word(bytes)).is_finite()));
     assert!(f32::from_bits(word(&actual[OUTPUT_BYTES - 4..])).is_nan());
     for (actual, reference) in actual[OUTPUT_BYTES - TILE_ROWS * 4..OUTPUT_BYTES - 4]
         .as_chunks::<4>()
@@ -171,13 +133,7 @@ fn late_nonfinite(context: &Context<'_>, whole: &mut DeviceBuffer<'_>, encoded: 
         assert_eq!(word(actual), word(reference));
     }
     assert!(f32::from_bits(word(&legacy[TILE_ROWS * 4 - 4..])).is_nan());
-    assert!(
-        !actual
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|bytes| f32::from_bits(word(bytes)).is_finite())
-    );
+    assert!(!actual.as_chunks::<4>().0.iter().all(|bytes| f32::from_bits(word(bytes)).is_finite()));
     assert_eq!(read(&x, INPUT_BYTES), input);
     assert_eq!(read(whole, WEIGHT_BYTES), encoded);
     tile_output.release().unwrap();

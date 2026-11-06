@@ -21,9 +21,7 @@ pub(super) fn project_group<'ctx>(
     let selection = MoeExpertSelection::Routed { slot: first.slot };
     // All three native matrix descriptors must match before a cache mutation.
     for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
-        let original = binding
-            .moe_weight_descriptor(weights, selection, role)
-            .map_err(binding_error)?;
+        let original = binding.moe_weight_descriptor(weights, selection, role).map_err(binding_error)?;
         for pair in pairs {
             let other = binding
                 .moe_weight_descriptor(
@@ -42,15 +40,11 @@ pub(super) fn project_group<'ctx>(
     let mut hidden = None;
     let operation = (|| {
         let mut refs = Vec::new();
-        refs.try_reserve_exact(pairs.len())
-            .map_err(|_| Error::InputAllocation)?;
+        refs.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
         for pair in pairs {
             refs.push(&prepared[pair.row]);
         }
-        for (role, output) in [
-            (MoeMatrixRole::Gate, &mut gate),
-            (MoeMatrixRole::Up, &mut up),
-        ] {
+        for (role, output) in [(MoeMatrixRole::Gate, &mut gate), (MoeMatrixRole::Up, &mut up)] {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
@@ -71,12 +65,9 @@ pub(super) fn project_group<'ctx>(
                 // this complete projection. Gate and Up remain separate calls.
                 scope.with_workspace(|workspace| {
                     match matrix {
-                        CachedMoeMatrix::Raw(raw) => workspace.project_gate_up_columns(
-                            raw,
-                            &refs,
-                            grouped.buffer_mut()?,
-                            format,
-                        ),
+                        CachedMoeMatrix::Raw(raw) => {
+                            workspace.project_gate_up_columns(raw, &refs, grouped.buffer_mut()?, format)
+                        }
                         CachedMoeMatrix::Dual(actual, owner) => {
                             if dual_routed_format(actual) != format {
                                 return Err(Error::IdentityMismatch);
@@ -87,29 +78,34 @@ pub(super) fn project_group<'ctx>(
                     .map_err(driver_error)
                 })?;
             } else {
-            match matrix {
-                CachedMoeMatrix::Raw(raw) => context.project_routed_gate_up_columns(
-                    raw,
-                    &refs,
-                    grouped.buffer_mut()?,
-                    format,
-                ),
-                CachedMoeMatrix::Dual(actual, owner) => {
-                    if dual_routed_format(actual) != format {
-                        return Err(Error::IdentityMismatch);
+                match matrix {
+                    CachedMoeMatrix::Raw(raw) => {
+                        context.project_routed_gate_up_columns(raw, &refs, grouped.buffer_mut()?, format)
                     }
-                    owner.native_gate_up_columns(&refs, grouped.buffer_mut()?)
+                    CachedMoeMatrix::Dual(actual, owner) => {
+                        if dual_routed_format(actual) != format {
+                            return Err(Error::IdentityMismatch);
+                        }
+                        owner.native_gate_up_columns(&refs, grouped.buffer_mut()?)
+                    }
                 }
-            }
-            .map_err(driver_error)?;
+                .map_err(driver_error)?;
             }
             // Preserve the original finite Gate then Up stage boundary. No
             // per-column transfer or ownership reconstruction occurs here.
             if uses_adaptive(cache) {
-                scope.finite_stage(grouped.buffer()?, if role == MoeMatrixRole::Gate {
-                    leleka_cuda_driver::RoutedFiniteStage::Gate
-                } else { leleka_cuda_driver::RoutedFiniteStage::Up }, pairs.len())?;
-            } else { download_f32(grouped.buffer()?, pairs.len() * FF)?; }
+                scope.finite_stage(
+                    grouped.buffer()?,
+                    if role == MoeMatrixRole::Gate {
+                        leleka_cuda_driver::RoutedFiniteStage::Gate
+                    } else {
+                        leleka_cuda_driver::RoutedFiniteStage::Up
+                    },
+                    pairs.len(),
+                )?;
+            } else {
+                download_f32(grouped.buffer()?, pairs.len() * FF)?;
+            }
         }
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
@@ -119,30 +115,28 @@ pub(super) fn project_group<'ctx>(
             .moe_swiglu_columns(
                 gate.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
                 up.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                hidden
-                    .as_mut()
-                    .ok_or(Error::IdentityMismatch)?
-                    .buffer_mut()?,
+                hidden.as_mut().ok_or(Error::IdentityMismatch)?.buffer_mut()?,
                 pairs.len(),
             )
             .map_err(driver_error)?;
         let hidden_values = if uses_adaptive(cache) {
-            scope.finite_stage(hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                leleka_cuda_driver::RoutedFiniteStage::Hidden, pairs.len())?;
+            scope.finite_stage(
+                hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
+                leleka_cuda_driver::RoutedFiniteStage::Hidden,
+                pairs.len(),
+            )?;
             None
-        } else { Some(download_f32(hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?, pairs.len() * FF)?) };
-        let kind = weights
-            .kind(selection, MoeMatrixRole::Down)
-            .map_err(binding_error)?;
+        } else {
+            Some(download_f32(hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?, pairs.len() * FF)?)
+        };
+        let kind = weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
         let format = match kind {
             MoeMatrixKind::RoutedIq4Nl => RoutedFormat::IQ4_NL,
             MoeMatrixKind::Q2_0 => RoutedFormat::Q2_0,
             _ => return Err(Error::Unsupported(Stage::MoeExpert)),
         };
         let mut selections = Vec::new();
-        selections
-            .try_reserve_exact(pairs.len())
-            .map_err(|_| Error::InputAllocation)?;
+        selections.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
         for pair in pairs {
             if down[pair.row][pair.slot].is_some() {
                 return Err(Error::IdentityMismatch);
@@ -161,9 +155,9 @@ pub(super) fn project_group<'ctx>(
                 if adaptive_workspace {
                     return scope.with_workspace(|workspace| {
                         let result = match matrix {
-                            CachedMoeMatrix::Raw(raw) => workspace.project_down_columns(
-                                raw, input, out, pairs.len(), format,
-                            ),
+                            CachedMoeMatrix::Raw(raw) => {
+                                workspace.project_down_columns(raw, input, out, pairs.len(), format)
+                            }
                             CachedMoeMatrix::Dual(actual, owner) => {
                                 if dual_routed_format(actual) != format {
                                     return Err(Error::IdentityMismatch);
@@ -199,11 +193,7 @@ pub(super) fn project_group<'ctx>(
                         if dual_routed_format(actual) != format {
                             return Err(Error::IdentityMismatch);
                         }
-                        owner.native_down_columns(
-                            input,
-                            u32::try_from(pairs.len()).map_err(|_| Error::Overflow)?,
-                            out,
-                        )
+                        owner.native_down_columns(input, u32::try_from(pairs.len()).map_err(|_| Error::Overflow)?, out)
                     }
                 };
                 match result {
@@ -219,7 +209,7 @@ pub(super) fn project_group<'ctx>(
                             None => download_f32(input, pairs.len() * FF)?,
                         };
                         ordered_down_refusal(context, kind, matrix, &actual_values, &selections, scope, cancel)
-                    },
+                    }
                     Err(error) => Err(driver_error(error)),
                 }
             },

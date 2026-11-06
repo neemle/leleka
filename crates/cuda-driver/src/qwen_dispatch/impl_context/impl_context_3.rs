@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Context<'_> {
-
     pub(in super::super) fn kar_ple_call(
         &self,
         operation: Operation,
@@ -24,22 +21,12 @@ impl Context<'_> {
                 in_place: false,
             },
         )?;
-        execute(
-            self,
-            &self.qwen_kernels,
-            asset,
-            Arguments::with_layout(operation, layout, handles, 0.0),
-        )
+        execute(self, &self.qwen_kernels, asset, Arguments::with_layout(operation, layout, handles, 0.0))
     }
 
     /// Fixed experimental PLE row-cache scatter. Missing qualification refuses
     /// before native mutation. Zero misses must skip this call.
-    pub fn kar_ple_scatter(
-        &self,
-        cache: &mut DeviceBuffer<'_>,
-        updates: &DeviceBuffer<'_>,
-        count: u32,
-    ) -> Result<()> {
+    pub fn kar_ple_scatter(&self, cache: &mut DeviceBuffer<'_>, updates: &DeviceBuffer<'_>, count: u32) -> Result<()> {
         self.kar_ple_call(Operation::KarPleScatter, &[cache, updates], count)
     }
 
@@ -56,11 +43,7 @@ impl Context<'_> {
             return Err(Error::InvalidQwenShape);
         }
         let parts = u32::try_from(books.bytes / 8).map_err(|_| Error::InvalidQwenShape)?;
-        self.kar_ple_call(
-            Operation::KarPleDecode,
-            &[cache, slots, books, output],
-            parts,
-        )
+        self.kar_ple_call(Operation::KarPleDecode, &[cache, slots, books, output], parts)
     }
 
     pub(in super::super) fn qsa_call(
@@ -73,10 +56,7 @@ impl Context<'_> {
         // committed assets cannot rotate a scaled context, so a scaled serving context must never reach them.
         if matches!(
             operation,
-            Operation::QsaRopeQ
-                | Operation::QsaRopeK
-                | Operation::QsaRopeIndexQ
-                | Operation::QsaIndexAppend
+            Operation::QsaRopeQ | Operation::QsaRopeK | Operation::QsaRopeIndexQ | Operation::QsaIndexAppend
         ) && crate::serving_context::serving_context().rope_is_scaled()
         {
             return Err(Error::UnsupportedQwenOperation);
@@ -92,12 +72,7 @@ impl Context<'_> {
                 in_place: false,
             },
         )?;
-        execute(
-            self,
-            &self.qwen_kernels,
-            asset,
-            Arguments::with_layout(operation, layout, handles, 0.0),
-        )
+        execute(self, &self.qwen_kernels, asset, Arguments::with_layout(operation, layout, handles, 0.0))
     }
 
     /// Closed QSA split q gate; unqualified assets refuse before mutation.
@@ -137,31 +112,16 @@ impl Context<'_> {
         gamma: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::QsaNormIndexQ,
-            &[input, gamma, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::QsaNormIndexQ, &[input, gamma, output], 0.0, false)
     }
 
     /// Closed QSA rope q; unqualified assets refuse before mutation.
-    pub fn qsa_rope_q(
-        &self,
-        input: &DeviceBuffer<'_>,
-        position: u32,
-        output: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn qsa_rope_q(&self, input: &DeviceBuffer<'_>, position: u32, output: &mut DeviceBuffer<'_>) -> Result<()> {
         self.qsa_call(Operation::QsaRopeQ, &[input, output], position)
     }
 
     /// Closed QSA rope k; unqualified assets refuse before mutation.
-    pub fn qsa_rope_k(
-        &self,
-        input: &DeviceBuffer<'_>,
-        position: u32,
-        output: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn qsa_rope_k(&self, input: &DeviceBuffer<'_>, position: u32, output: &mut DeviceBuffer<'_>) -> Result<()> {
         self.qsa_call(Operation::QsaRopeK, &[input, output], position)
     }
 
@@ -184,11 +144,7 @@ impl Context<'_> {
         next: &mut DeviceBuffer<'_>,
         position: u32,
     ) -> Result<()> {
-        self.qsa_call(
-            Operation::QsaIndexAppend,
-            &[raw, gamma, prior, next],
-            position,
-        )
+        self.qsa_call(Operation::QsaIndexAppend, &[raw, gamma, prior, next], position)
     }
 
     /// Closed QSA pack kv; unqualified assets refuse before mutation.
@@ -199,12 +155,7 @@ impl Context<'_> {
         packed_key: &mut DeviceBuffer<'_>,
         packed_value: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::QsaPackKv,
-            &[key, value, packed_key, packed_value],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::QsaPackKv, &[key, value, packed_key, packed_value], 0.0, false)
     }
 
     /// Closed QSA block scores; unqualified assets refuse before mutation.
@@ -216,11 +167,7 @@ impl Context<'_> {
         scores: &mut DeviceBuffer<'_>,
         position: u32,
     ) -> Result<()> {
-        self.qsa_call(
-            Operation::QsaBlockScores,
-            &[pooled, dead, index_query, scores],
-            position,
-        )
+        self.qsa_call(Operation::QsaBlockScores, &[pooled, dead, index_query, scores], position)
     }
 
     /// Score only the exact initialized prefix of a bounded pooled-key owner.

@@ -277,7 +277,8 @@ pub fn parse_smaps(text: &str) -> Vec<SmapsEntry> {
     let mut entries: Vec<SmapsEntry> = Vec::new();
     for line in text.lines() {
         let first = line.split_ascii_whitespace().next().unwrap_or("");
-        let is_header = first.contains('-') && first.chars().all(|c| c.is_ascii_hexdigit() || c == '-') && !first.ends_with(':');
+        let is_header =
+            first.contains('-') && first.chars().all(|c| c.is_ascii_hexdigit() || c == '-') && !first.ends_with(':');
         if is_header {
             let mut fields = line.split_ascii_whitespace();
             let range = fields.next().unwrap_or("");

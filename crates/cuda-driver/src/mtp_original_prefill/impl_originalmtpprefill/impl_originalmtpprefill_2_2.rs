@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn project(
@@ -46,10 +45,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         }
         let xq = r.address(17, q8_bytes(rows)?)?;
         let ids = r.address(18, rows * 4)?;
-        let bound = r
-            .handle(19, 16)?
-            .checked_subspan(16, bound_slot * 8, 8)?
-            .qwen_address();
+        let bound = r.handle(19, 16)?.checked_subspan(16, bound_slot * 8, 8)?.qwen_address();
         Self::kernel(
             cmds,
             2,
@@ -80,10 +76,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             [72, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                A::U64(xq + (rows * 20 * 144) as u64),
-                A::I32((128 * 144) as i32),
-            ],
+            vec![A::U64(xq + (rows * 20 * 144) as u64), A::I32((128 * 144) as i32)],
         )?;
         Self::kernel(
             cmds,
@@ -92,19 +85,10 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             [(rows * 20).div_ceil(256) as u32, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                A::U64(xq),
-                A::I32((rows * 20) as i32),
-                A::U64(self.status(stage)?.qwen_address()),
-            ],
+            vec![A::U64(xq), A::I32((rows * 20) as i32), A::U64(self.status(stage)?.qwen_address())],
         )?;
         let tmp = if fix {
-            self.tmp
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .handle
-                .ok_or(Error::ContextPoisoned)?
-                .qwen_address()
+            self.tmp.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address()
         } else {
             0
         };

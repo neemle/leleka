@@ -19,7 +19,12 @@ const MMQ_GROUP: usize = 16;
 const MMQ_TAIL: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PrefillPhase { Common, Gdn, Qsa, Moe }
+pub enum PrefillPhase {
+    Common,
+    Gdn,
+    Qsa,
+    Moe,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrefillSpan {
@@ -75,8 +80,12 @@ pub struct OriginalPrefillLayout {
     pub ring_slots: usize,
 }
 
-fn add(a: usize, b: usize) -> Result<usize> { a.checked_add(b).ok_or(Error::InvalidSize) }
-fn mul(a: usize, b: usize) -> Result<usize> { a.checked_mul(b).ok_or(Error::InvalidSize) }
+fn add(a: usize, b: usize) -> Result<usize> {
+    a.checked_add(b).ok_or(Error::InvalidSize)
+}
+fn mul(a: usize, b: usize) -> Result<usize> {
+    a.checked_mul(b).ok_or(Error::InvalidSize)
+}
 
 struct Alloc {
     used: usize,
@@ -112,10 +121,17 @@ fn q8_bytes(rows: usize, columns: usize) -> Result<usize> {
 fn gdn(t: usize) -> Result<Alloc> {
     let mut a = Alloc::new(PrefillPhase::Gdn);
     for (name, columns, width) in [
-        ("qkv", C, 4), ("z", ZV, 4), ("ab", 2 * HV, 4),
-        ("gate", HV, 4), ("beta", HV, 4), ("hbuf", C, 4),
-        ("y", ZV, 4), ("y_h", ZV, 2),
-    ] { a.rows(name, t, columns, width)?; }
+        ("qkv", C, 4),
+        ("z", ZV, 4),
+        ("ab", 2 * HV, 4),
+        ("gate", HV, 4),
+        ("beta", HV, 4),
+        ("hbuf", C, 4),
+        ("y", ZV, 4),
+        ("y_h", ZV, 2),
+    ] {
+        a.rows(name, t, columns, width)?;
+    }
     Ok(a)
 }
 
@@ -123,11 +139,18 @@ fn qsa(o: &PrefillLayoutOptions) -> Result<Alloc> {
     let mut a = Alloc::new(PrefillPhase::Qsa);
     let t = o.capacity;
     for (name, columns, width) in [
-        ("Kc", 512, 4), ("Vc", 512, 4), ("Qf", 12288, 4),
-        ("q", ZV, 4), ("idx_raw", 128, 4), ("q_idx", 512, 4),
-        ("attn", ZV, 4), ("attn_h", ZV, 2),
+        ("Kc", 512, 4),
+        ("Vc", 512, 4),
+        ("Qf", 12288, 4),
+        ("q", ZV, 4),
+        ("idx_raw", 128, 4),
+        ("q_idx", 512, 4),
+        ("attn", ZV, 4),
+        ("attn_h", ZV, 2),
         ("sel_ids", o.qsa_selection, 4),
-    ] { a.rows(name, t, columns, width)?; }
+    ] {
+        a.rows(name, t, columns, width)?;
+    }
     a.rows("sel_scores", 256, o.qsa_max_blocks, 4)?;
     // qsa_decode_attn_scratch_floats: ceil(cap/64)*heads*(256+2)+64.
     let chunks = add(o.qsa_selection, 63)? / 64;
@@ -141,15 +164,21 @@ fn moe(o: &PrefillLayoutOptions) -> Result<Alloc> {
     let tk = mul(t, K)?;
     let mut a = Alloc::new(PrefillPhase::Moe);
     a.rows("logits", t, o.n_expert, 4)?;
-    for name in ["w", "ids", "slot_dev", "src_dev"] { a.take(name, tk, 4)?; }
-    if o.mmq_fallback { a.rows("Xs", tk, N, 2)?; }
+    for name in ["w", "ids", "slot_dev", "src_dev"] {
+        a.take(name, tk, 4)?;
+    }
+    if o.mmq_fallback {
+        a.rows("Xs", tk, N, 2)?;
+    }
     a.rows("GU", tk, 1280, 4)?;
-    if o.mmq_fallback { a.rows("Hh", tk, 640, 2)?; }
+    if o.mmq_fallback {
+        a.rows("Hh", tk, 640, 2)?;
+    }
     a.rows("Dm", tk, N, 4)?;
-    for (name, columns, width) in [
-        ("sgate", 640, 4), ("sup", 640, 4), ("sh_h", 640, 2),
-        ("shared", N, 4), ("sg", 1, 4),
-    ] { a.rows(name, t, columns, width)?; }
+    for (name, columns, width) in [("sgate", 640, 4), ("sup", 640, 4), ("sh_h", 640, 2), ("shared", N, 4), ("sg", 1, 4)]
+    {
+        a.rows(name, t, columns, width)?;
+    }
     if o.mmq_any {
         a.take("Xq", q8_bytes(tk, N)?, 1)?;
         a.rows("H", tk, 640, 4)?;
@@ -166,16 +195,24 @@ fn take_kv(a: &mut Alloc, stage: PrefillKvStage) -> Result<()> {
             a.rows("kv_v_pool", rows, head_dim, 2)?;
         }
         PrefillKvStage::Q4 { rows, head_dim } => {
-            if head_dim == 0 || !head_dim.is_multiple_of(32) { return Err(Error::InvalidSize); }
+            if head_dim == 0 || !head_dim.is_multiple_of(32) {
+                return Err(Error::InvalidSize);
+            }
             let per_head = mul(head_dim / 32, 18)?;
             a.rows("kv_k_q4", rows, per_head, 1)?;
             a.rows("kv_v_q4", rows, per_head, 1)?;
         }
         PrefillKvStage::Int8 { rows, head_dim, without_key } => {
-            if head_dim == 0 || !head_dim.is_multiple_of(64) { return Err(Error::InvalidSize); }
-            if !without_key { a.rows("kv_k_q", rows, head_dim, 1)?; }
+            if head_dim == 0 || !head_dim.is_multiple_of(64) {
+                return Err(Error::InvalidSize);
+            }
+            if !without_key {
+                a.rows("kv_k_q", rows, head_dim, 1)?;
+            }
             a.rows("kv_v_q", rows, head_dim, 1)?;
-            if !without_key { a.rows("kv_k_scale", rows, head_dim / 64, 2)?; }
+            if !without_key {
+                a.rows("kv_k_scale", rows, head_dim / 64, 2)?;
+            }
             a.rows("kv_v_scale", rows, head_dim / 64, 2)?;
         }
     }
@@ -188,23 +225,34 @@ impl PrefillLayoutOptions {
             return Err(Error::InvalidSize);
         }
         let selected = self.ring_override.unwrap_or(if self.pinned_share >= 0.9 { 384 } else { 96 });
-        if self.ring_override == Some(8) { return Ok(8); }
+        if self.ring_override == Some(8) {
+            return Ok(8);
+        }
         Ok(if self.capacity >= self.stream_all_min { selected.clamp(16, 512) } else { 8 })
     }
 
     pub fn carve(&self) -> Result<OriginalPrefillLayout> {
-        if self.capacity == 0 || self.n_expert == 0 || self.n_expert > i32::MAX as usize
-            || self.qsa_heads == 0 || self.qsa_selection == 0 || self.qsa_max_blocks == 0
-            || self.max_expert_blob == 0 || self.bf16x2_hc && !self.bf16x2
+        if self.capacity == 0
+            || self.n_expert == 0
+            || self.n_expert > i32::MAX as usize
+            || self.qsa_heads == 0
+            || self.qsa_selection == 0
+            || self.qsa_max_blocks == 0
+            || self.max_expert_blob == 0
+            || self.bf16x2_hc && !self.bf16x2
             || self.mmq_any && (self.mmq_gu_max == 0 || self.mmq_down_max == 0)
-        { return Err(Error::InvalidSize); }
+        {
+            return Err(Error::InvalidSize);
+        }
         let t = self.capacity;
         let mut a = Alloc::new(PrefillPhase::Common);
         a.take("gemm_scratch", GEMM_SCRATCH, 2)?;
         a.take("gemm_workspace", GEMM_WS, 1)?;
         a.rows("emb", t, N, 4)?;
         a.rows("R", t, D, 4)?;
-        if self.gr_unfused { a.rows("xn", t, D, 4)?; }
+        if self.gr_unfused {
+            a.rows("xn", t, D, 4)?;
+        }
         a.rows("grs", t, HC, 4)?;
         a.rows("xn16", t, D, 2)?;
         a.rows("lo", t, LR, 4)?;
@@ -219,13 +267,17 @@ impl PrefillLayoutOptions {
             a.rows("xn16_lo", t, D, 2)?;
             a.rows("lo16_lo", t, LR, 2)?;
         }
-        if self.bf16x2 { a.rows("mixed_bf_lo", t, N, 2)?; }
+        if self.bf16x2 {
+            a.rows("mixed_bf_lo", t, N, 2)?;
+        }
         a.rows("steps_dev", t, 4, 4)?;
         let mut shared = [gdn(t)?, qsa(self)?, moe(self)?];
         let shared_region_bytes = shared.iter().map(|x| x.used).max().ok_or(Error::InvalidSize)?;
         let shared_region_offset = a.take("attention_moe_region", shared_region_bytes, 1)?;
         for layout in &mut shared {
-            for span in &mut layout.spans { span.offset = add(span.offset, shared_region_offset)?; }
+            for span in &mut layout.spans {
+                span.offset = add(span.offset, shared_region_offset)?;
+            }
             a.spans.try_reserve(layout.spans.len()).map_err(|_| Error::HostAllocation)?;
             a.spans.append(&mut layout.spans);
         }
@@ -243,25 +295,39 @@ impl PrefillLayoutOptions {
         let ring_slots = self.original_ring_slots()?;
         // Names intentionally share one role; the index is the span occurrence.
         // room for three page-aligned supersets (claude/ledger: LELEKA_PREFILL_ALIGNED_COPY, default on)
-        let slot_bytes = if crate::mapped_expert_bank::aligned_copy_enabled() { add(self.max_expert_blob, crate::mapped_expert_bank::ALIGNED_COPY_SLACK)? } else { self.max_expert_blob };
-        for _ in 0..ring_slots { a.take("stage_dev", slot_bytes, 1)?; }
+        let slot_bytes = if crate::mapped_expert_bank::aligned_copy_enabled() {
+            add(self.max_expert_blob, crate::mapped_expert_bank::ALIGNED_COPY_SLACK)?
+        } else {
+            self.max_expert_blob
+        };
+        for _ in 0..ring_slots {
+            a.take("stage_dev", slot_bytes, 1)?;
+        }
         a.rows("ple_emb", t, N, 4)?;
         a.take("ple_norm", D, 4)?;
         let mut owned = Alloc::new(PrefillPhase::Common);
-        if self.kv_stage_own { take_kv(&mut owned, self.kv_stage)?; }
-        else { take_kv(&mut a, self.kv_stage)?; }
+        if self.kv_stage_own {
+            take_kv(&mut owned, self.kv_stage)?;
+        } else {
+            take_kv(&mut a, self.kv_stage)?;
+        }
         // Preserve Original's deliberately separate sizing sequence: it reserves
         // T*D FP32 `xn` even in fused mode, but does not count carve's T*HC `grs`.
         let xn = (add(mul(mul(t, D)?, 4)?, 511)? & !255) as usize;
         let grs = (add(mul(mul(t, HC)?, 4)?, 511)? & !255) as usize;
-        let source_count = if self.gr_unfused { a.used.checked_sub(grs) }
-            else { add(a.used, xn)?.checked_sub(grs) }.ok_or(Error::InvalidSize)?;
+        let source_count = if self.gr_unfused { a.used.checked_sub(grs) } else { add(a.used, xn)?.checked_sub(grs) }
+            .ok_or(Error::InvalidSize)?;
         let source_bytes_needed = add(source_count, 8 << 20)?;
         Ok(OriginalPrefillLayout {
-            capacity: t, spans: a.spans, borrowed_bytes: a.used,
-            separately_owned_bytes: owned.used, separately_owned_spans: owned.spans,
+            capacity: t,
+            spans: a.spans,
+            borrowed_bytes: a.used,
+            separately_owned_bytes: owned.used,
+            separately_owned_spans: owned.spans,
             source_bytes_needed,
-            shared_region_offset, shared_region_bytes, ring_slots,
+            shared_region_offset,
+            shared_region_bytes,
+            ring_slots,
         })
     }
 }

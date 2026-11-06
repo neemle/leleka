@@ -27,10 +27,7 @@ fn index() -> String {
 #[test]
 fn exact_closed_receipts_and_runtime_index() {
     assert_eq!(DESCRIPTORS.len(), 31);
-    assert_eq!(
-        DESCRIPTORS.iter().map(|d| d.source_bytes).sum::<u64>(),
-        5_214_301_696
-    );
+    assert_eq!(DESCRIPTORS.iter().map(|d| d.source_bytes).sum::<u64>(), 5_214_301_696);
     for d in DESCRIPTORS {
         assert_eq!(d.source_shape.iter().product::<u64>() * 2, d.source_bytes);
         assert_eq!(d.source_sha256.len(), 64);
@@ -43,8 +40,8 @@ fn exact_closed_receipts_and_runtime_index() {
     assert_eq!(
         <[u8; 32]>::from(Sha256::digest(text.as_bytes())),
         [
-            153, 20, 86, 207, 78, 178, 102, 235, 138, 136, 140, 52, 158, 84, 141, 17, 188, 100,
-            15, 93, 189, 145, 73, 67, 154, 169, 120, 106, 240, 247, 50, 253
+            153, 20, 86, 207, 78, 178, 102, 235, 138, 136, 140, 52, 158, 84, 141, 17, 188, 100, 15, 93, 189, 145, 73,
+            67, 154, 169, 120, 106, 240, 247, 50, 253
         ]
     );
 }
@@ -65,10 +62,17 @@ fn rt_contract_lists_the_consumed_dense_roles_by_name() {
     assert_eq!(rt_dense_shape(MtpRole::ExpertGateUp), None);
     assert_eq!(rt_dense_name(MtpRole::ExpertDown), None);
     // every nine-name requirement of the Original loader is a q8_0 role here
-    for name in ["fc_embedding.weight", "fc_hidden.weight", "self_attn.q_proj.weight",
-        "self_attn.k_proj.weight", "self_attn.v_proj.weight", "self_attn.o_proj.weight",
-        "mlp.shared_expert.gate_proj.weight", "mlp.shared_expert.up_proj.weight",
-        "mlp.shared_expert.down_proj.weight"] {
+    for name in [
+        "fc_embedding.weight",
+        "fc_hidden.weight",
+        "self_attn.q_proj.weight",
+        "self_attn.k_proj.weight",
+        "self_attn.v_proj.weight",
+        "self_attn.o_proj.weight",
+        "mlp.shared_expert.gate_proj.weight",
+        "mlp.shared_expert.up_proj.weight",
+        "mlp.shared_expert.down_proj.weight",
+    ] {
         let role = DESCRIPTORS.iter().find(|d| d.name == name).unwrap().role;
         assert_eq!(rt_dense_shape(role).unwrap().0, MtpKind::Q8_0, "{name}");
     }
@@ -106,10 +110,7 @@ fn bounded_rows_and_lossless_q2_planes_preserve_signed_zero_and_codes() {
     assert_eq!(&out[2..18], &codes[..16]);
     assert_eq!(&out[18..20], &[0, 0x80]);
     assert_eq!(&out[20..], &codes[16..]);
-    assert_eq!(
-        interleave_q2(&codes, &[0, 0x7c, 0, 0], &mut out),
-        Err(InputBindingError::NonFinite)
-    );
+    assert_eq!(interleave_q2(&codes, &[0, 0x7c, 0, 0], &mut out), Err(InputBindingError::NonFinite));
     assert!(interleave_q2(&codes, &[], &mut out).is_err());
 }
 #[test]
@@ -128,24 +129,15 @@ fn nonfinite_weights_refuse_and_zero_signs_remain_exact() {
             v
         }),
     ] {
-        assert_eq!(
-            validate_numeric(kind, &bytes),
-            Err(InputBindingError::NonFinite)
-        );
+        assert_eq!(validate_numeric(kind, &bytes), Err(InputBindingError::NonFinite));
     }
     assert_eq!(validate_numeric(MtpKind::Bf16, &[0, 0x80]), Ok(()));
-    assert_eq!(
-        validate_numeric(MtpKind::F32, &(-0.0f32).to_le_bytes()),
-        Ok(())
-    );
+    assert_eq!(validate_numeric(MtpKind::F32, &(-0.0f32).to_le_bytes()), Ok(()));
 }
 #[test]
 fn identity_is_opaque_and_not_recreated_from_metadata() {
     let first = BindingIdentity::test_identity();
     let second = BindingIdentity::test_identity();
     assert_eq!(validate_identity(&first, &first.clone()), Ok(()));
-    assert_eq!(
-        validate_identity(&first, &second),
-        Err(InputBindingError::Metadata)
-    );
+    assert_eq!(validate_identity(&first, &second), Err(InputBindingError::Metadata));
 }

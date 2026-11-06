@@ -3,6 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
+#[path = "impl_moeweightcache/impl_moeweightcache_10.rs"]
+mod impl_moeweightcache_10;
 #[path = "impl_moeweightcache/impl_moeweightcache_2.rs"]
 mod impl_moeweightcache_2;
 #[path = "impl_moeweightcache/impl_moeweightcache_2_2.rs"]
@@ -21,5 +23,3 @@ mod impl_moeweightcache_7;
 mod impl_moeweightcache_8;
 #[path = "impl_moeweightcache/impl_moeweightcache_9.rs"]
 mod impl_moeweightcache_9;
-#[path = "impl_moeweightcache/impl_moeweightcache_10.rs"]
-mod impl_moeweightcache_10;

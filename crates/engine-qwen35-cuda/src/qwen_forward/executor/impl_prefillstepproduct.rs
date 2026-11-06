@@ -16,22 +16,13 @@ impl PrefillStepProduct {
         {
             return Err(Error::IdentityMismatch);
         }
-        Ok((
-            self.token,
-            self.position,
-            &self.streams,
-            self.origin.clone(),
-        ))
+        Ok((self.token, self.position, &self.streams, self.origin.clone()))
     }
 }
 impl TargetStepProduct {
     /// Observation only: validates the actual current committed product first.
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn test_prefix_residual(
-        &self,
-        binding: &ModelBinding,
-        session: &QwenSession<'_>,
-    ) -> Result<Box<[u32]>> {
+    pub(crate) fn test_prefix_residual(&self, binding: &ModelBinding, session: &QwenSession<'_>) -> Result<Box<[u32]>> {
         let (_, _, values, _) = self.mtp_source(binding, session)?;
         Ok(values.iter().map(|value| value.to_bits()).collect())
     }
@@ -48,12 +39,7 @@ impl TargetStepProduct {
         {
             return Err(Error::IdentityMismatch);
         }
-        Ok((
-            self.token,
-            self.position,
-            &self.streams,
-            self.origin.clone(),
-        ))
+        Ok((self.token, self.position, &self.streams, self.origin.clone()))
     }
 
     pub(crate) fn predicted(&self, session: &QwenSession<'_>) -> Result<TokenId> {
@@ -72,10 +58,7 @@ impl TargetStepProduct {
         session: &QwenSession<'_>,
     ) -> Result<&[f32]> {
         self.origin.validate(session)?;
-        if !self.binding.matches(&binding.identity())
-            || self.token != token
-            || self.position != position
-        {
+        if !self.binding.matches(&binding.identity()) || self.token != token || self.position != position {
             return Err(Error::IdentityMismatch);
         }
         Ok(&self.streams)

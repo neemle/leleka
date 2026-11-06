@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -30,9 +29,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 } else {
                     match self.context.enter() {
                         Ok(g) => combine(
-                            Rc::try_unwrap(m)
-                                .map_err(|_| Error::InvalidQwenShape)
-                                .and_then(Module::close),
+                            Rc::try_unwrap(m).map_err(|_| Error::InvalidQwenShape).and_then(Module::close),
                             g.finish(),
                         ),
                         Err(e) => {

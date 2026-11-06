@@ -5,22 +5,14 @@ use super::*;
 use crate::pressure_port::ScriptedPressure;
 use leleka_obs::time::ManualClock;
 
-const SHAPE: RequestShape = RequestShape {
-    prompt_tokens: 1000,
-    max_new_tokens: 100,
-    max_context: 262_144,
-};
+const SHAPE: RequestShape = RequestShape { prompt_tokens: 1000, max_new_tokens: 100, max_context: 262_144 };
 
 /// A governor whose host reads `available_mib` one reading per probe, on a clock that stands still.
 fn scripted(available_mib: &[u64]) -> (Governor, ManualClock) {
     let clock = ManualClock::new();
     let mut cfg = GovernorConfig::new(Policy::for_host(121 * GIB, false));
     cfg.log = false;
-    let g = Governor::with_parts(
-        cfg,
-        ScriptedPressure::available_mib(available_mib),
-        AnyClock::from(clock.clone()),
-    );
+    let g = Governor::with_parts(cfg, ScriptedPressure::available_mib(available_mib), AnyClock::from(clock.clone()));
     g.set_prefix_budget(8 * GIB);
     (g, clock)
 }
@@ -41,28 +33,18 @@ fn pressure_that_rises_steps_up_at_once_and_one_level_at_a_time_down_after_three
     let (g, _clock) = scripted(&script);
     let seen = levels_after(&g, script.len() as u64);
     use Level::{Normal, Reject, Shed};
-    assert_eq!(
-        seen,
-        [
-            Normal, Shed, Reject, Reject, Reject, Shed, Shed, Shed, Normal
-        ]
-    );
+    assert_eq!(seen, [Normal, Shed, Reject, Reject, Reject, Shed, Shed, Shed, Normal]);
     assert_eq!(g.report()["counters"]["level_changes"], 4);
 }
 
 #[test]
 fn a_host_that_flaps_around_the_soft_floor_never_steps_down() {
-    let script: Vec<u64> = (0..10)
-        .map(|i| if i % 2 == 0 { 3000 } else { 20_000 })
-        .collect();
+    let script: Vec<u64> = (0..10).map(|i| if i % 2 == 0 { 3000 } else { 20_000 }).collect();
     let (g, _clock) = scripted(&script);
     let seen = levels_after(&g, script.len() as u64);
     assert!(seen.iter().all(|level| *level == Level::Shed), "{seen:?}");
     let report = g.report();
-    assert_eq!(
-        report["counters"]["level_changes"], 1,
-        "one transition, then held: {report}"
-    );
+    assert_eq!(report["counters"]["level_changes"], 1, "one transition, then held: {report}");
     assert_eq!(report["counters"]["samples"], 10);
 }
 
@@ -79,17 +61,9 @@ fn the_prefix_budget_steps_down_a_quarter_once_per_second_of_the_clock() {
     let (g, clock) = scripted(&[3000]);
     g.sample_at(0);
     assert_eq!(g.directive(8 * GIB).prefix_budget, Some(6 * GIB));
-    assert_eq!(
-        g.directive(6 * GIB).prefix_budget,
-        Some(6 * GIB),
-        "no second step in the same instant"
-    );
+    assert_eq!(g.directive(6 * GIB).prefix_budget, Some(6 * GIB), "no second step in the same instant");
     clock.advance_ms(999);
-    assert_eq!(
-        g.directive(6 * GIB).prefix_budget,
-        Some(6 * GIB),
-        "999 ms is not a second"
-    );
+    assert_eq!(g.directive(6 * GIB).prefix_budget, Some(6 * GIB), "999 ms is not a second");
     clock.advance_ms(1);
     assert_eq!(g.directive(6 * GIB).prefix_budget, Some(6 * GIB / 4 * 3));
     assert_eq!(g.report()["counters"]["shed_steps"], 2);
@@ -136,9 +110,7 @@ fn admission_follows_the_level_the_scripted_host_drives_it_to() {
     assert_eq!(g.level(), Level::Shed);
     assert_eq!(g.admit(&SHAPE), Admission::Admit, "shedding still serves");
     g.sample_at(3000);
-    let Admission::Refuse(refusal) = g.admit(&SHAPE) else {
-        panic!("rejecting must refuse")
-    };
+    let Admission::Refuse(refusal) = g.admit(&SHAPE) else { panic!("rejecting must refuse") };
     assert_eq!((refusal.status, refusal.code), (503, "memory_pressure"));
     assert!(refusal.retry_after_secs >= 5, "{refusal:?}");
     let report = g.report();
@@ -150,29 +122,15 @@ fn admission_follows_the_level_the_scripted_host_drives_it_to() {
 fn a_request_whose_own_transient_would_cross_the_hard_floor_is_refused_on_the_scripted_host() {
     // 2.1 GiB available: above the 2 GiB hard floor, but the 256 MiB transient of one request would cross it
     let (g, _clock) = scripted(&[2150]);
-    let Admission::Refuse(refusal) = g.admit(&SHAPE) else {
-        panic!("must refuse")
-    };
+    let Admission::Refuse(refusal) = g.admit(&SHAPE) else { panic!("must refuse") };
     assert_eq!(refusal.code, "memory_pressure");
-    assert!(
-        refusal.message.contains("hard floor"),
-        "{}",
-        refusal.message
-    );
+    assert!(refusal.message.contains("hard floor"), "{}", refusal.message);
 }
 
 #[test]
 fn a_context_that_can_never_fit_is_a_400_and_does_not_read_the_host() {
     let (g, _clock) = scripted(&[20_000]);
-    let Admission::Refuse(refusal) = g.admit(&RequestShape {
-        prompt_tokens: 262_144,
-        ..SHAPE
-    }) else {
-        panic!()
-    };
-    assert_eq!(
-        (refusal.status, refusal.code),
-        (400, "context_length_exceeded")
-    );
+    let Admission::Refuse(refusal) = g.admit(&RequestShape { prompt_tokens: 262_144, ..SHAPE }) else { panic!() };
+    assert_eq!((refusal.status, refusal.code), (400, "context_length_exceeded"));
     assert_eq!(g.report()["counters"]["rejected_context"], 1);
 }

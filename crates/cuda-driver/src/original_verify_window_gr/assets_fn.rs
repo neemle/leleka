@@ -3,18 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Every module this family may launch from (the lead preloads them BEFORE capture).
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {
-    vec![
-        &GR_FUSED,
-        &GR_NORM,
-        &GR_POST,
-        &PLE_BATCH,
-        &proj::BF16,
-        &proj::HEAD_NATIVE,
-        &proj::HEAD_IQ,
-    ]
+    vec![&GR_FUSED, &GR_NORM, &GR_POST, &PLE_BATCH, &proj::BF16, &proj::HEAD_NATIVE, &proj::HEAD_IQ]
 }
 impl GrVariant {
     /// `env_variant()`: `STRATA_HC_SPLIT` unset / empty / other = staged, `0` plain, `1` split.
@@ -112,7 +103,11 @@ pub(crate) fn shared_attributes(cfg: &GrConfig) -> Vec<(&'static AssetSpec, &'st
         // the chain down kernels stage up to 3 x 6 tokens (92,160 B) or 2 x 8 tokens (81,920 B) of activations
         let bytes = cfg.usable_shared.min(3 * 6 * (STAGED_TILE * 4)) as usize;
         out.push((&super::super::chain::CHAIN, super::super::chain::E_GR_DOWN_NB3, bytes));
-        out.push((&super::super::chain::CHAIN, super::super::chain::E_GR_DOWN_NB2, cfg.usable_shared.min(2 * 8 * (STAGED_TILE * 4)) as usize));
+        out.push((
+            &super::super::chain::CHAIN,
+            super::super::chain::E_GR_DOWN_NB2,
+            cfg.usable_shared.min(2 * 8 * (STAGED_TILE * 4)) as usize,
+        ));
     }
     out
 }

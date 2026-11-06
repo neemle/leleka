@@ -22,12 +22,7 @@ fn retained_key_and_whole_value_match_original_40_tiles_and_fence_abort() {
         let embedding = source(2560, 17, 8., 64., zero);
         let streams = source(10240, 19, 9., 64., zero);
         let history = source(92160, 23, 11., 128., zero);
-        let snapshot: Vec<_> = embedding
-            .iter()
-            .chain(&streams)
-            .chain(&history)
-            .map(|x| x.to_bits())
-            .collect();
+        let snapshot: Vec<_> = embedding.iter().chain(&streams).chain(&history).map(|x| x.to_bits()).collect();
         let expected = original(&ctx, &matrices, &embedding, &streams, &history);
         assert_eq!(ctx.allocated_bytes(), charged);
         let failed = Rc::new(Cell::new(false));
@@ -50,20 +45,10 @@ fn retained_key_and_whole_value_match_original_40_tiles_and_fence_abort() {
         }
         exact(&actual.streams, &expected[9].1);
         exact(&actual.history, &expected[8].1);
-        assert_eq!(
-            embedding
-                .iter()
-                .chain(&streams)
-                .chain(&history)
-                .map(|x| x.to_bits())
-                .collect::<Vec<_>>(),
-            snapshot
-        );
+        assert_eq!(embedding.iter().chain(&streams).chain(&history).map(|x| x.to_bits()).collect::<Vec<_>>(), snapshot);
         assert!(!failed.get());
         assert_eq!(ctx.allocated_bytes(), charged);
-        println!(
-            "PLE_KEY_RETAINED zero={zero} trace_words=166404 returned_words=102400 exact=true"
-        );
+        println!("PLE_KEY_RETAINED zero={zero} trace_words=166404 returned_words=102400 exact=true");
     }
     let embedding = vec![0.125; 2560];
     let streams = vec![0.125; 10240];
@@ -75,21 +60,9 @@ fn retained_key_and_whole_value_match_original_40_tiles_and_fence_abort() {
                 &matrices.key,
                 &matrices.value,
                 matrices.aux(),
-                if short == 0 {
-                    &embedding[..2559]
-                } else {
-                    &embedding
-                },
-                if short == 1 {
-                    &streams[..10239]
-                } else {
-                    &streams
-                },
-                if short == 2 {
-                    &history[..92159]
-                } else {
-                    &history
-                },
+                if short == 0 { &embedding[..2559] } else { &embedding },
+                if short == 1 { &streams[..10239] } else { &streams },
+                if short == 2 { &history[..92159] } else { &history },
                 Rc::new(Cell::new(false))
             ),
             Err(Error::InvalidDimension)
@@ -131,16 +104,7 @@ fn retained_key_and_whole_value_match_original_40_tiles_and_fence_abort() {
     short_value.release().unwrap();
     let wrong = ctx.allocate(4).unwrap();
     assert!(matches!(
-        compose(
-            &ctx,
-            &matrices.key,
-            &wrong,
-            matrices.aux(),
-            &embedding,
-            &streams,
-            &history,
-            Rc::new(Cell::new(false))
-        ),
+        compose(&ctx, &matrices.key, &wrong, matrices.aux(), &embedding, &streams, &history, Rc::new(Cell::new(false))),
         Err(Error::InvalidDimension)
     ));
     assert!(matches!(
@@ -239,34 +203,16 @@ fn retained_key_and_whole_value_match_original_40_tiles_and_fence_abort() {
     matrices.aux[3].copy_from(&conv_bytes).unwrap();
     let mut first = Transport::new(&ctx, Rc::new(Cell::new(false))).unwrap();
     let finite = owned_key(&mut first, &matrices);
-    assert_eq!(
-        first.validate(&finite, Role::KeyNorm),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(first.validate(&finite, Role::KeyNorm), Err(Error::IdentityMismatch));
     let second = Transport::new(&ctx, Rc::new(Cell::new(false))).unwrap();
-    assert_eq!(
-        second.validate(&finite, Role::Key),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(second.validate(&finite, Role::Key), Err(Error::IdentityMismatch));
     second.finish(Ok(())).unwrap();
     let bad = first.allocate(4).unwrap();
-    assert!(matches!(
-        first.certify(bad, Role::Key),
-        Err(Error::InvalidDimension)
-    ));
-    assert!(matches!(
-        first.certify(usize::MAX, Role::Value),
-        Err(Error::IdentityMismatch)
-    ));
+    assert!(matches!(first.certify(bad, Role::Key), Err(Error::InvalidDimension)));
+    assert!(matches!(first.certify(usize::MAX, Role::Value), Err(Error::IdentityMismatch)));
     first.release(finite.index).unwrap();
-    assert_eq!(
-        first.validate(&finite, Role::Key),
-        Err(Error::IdentityMismatch)
-    );
-    assert_eq!(
-        first.finish::<()>(Err(Error::NonFinite)),
-        Err(Error::NonFinite)
-    );
+    assert_eq!(first.validate(&finite, Role::Key), Err(Error::IdentityMismatch));
+    assert_eq!(first.finish::<()>(Err(Error::NonFinite)), Err(Error::NonFinite));
     assert_eq!(ctx.allocated_bytes(), charged);
     {
         let mut t = Transport::new(&ctx, Rc::new(Cell::new(false))).unwrap();
@@ -274,27 +220,17 @@ fn retained_key_and_whole_value_match_original_40_tiles_and_fence_abort() {
     }
     assert_eq!(ctx.allocated_bytes(), charged);
     let sticky = Rc::new(Cell::new(true));
-    assert!(matches!(
-        Transport::new(&ctx, sticky.clone()),
-        Err(Error::CudaExecution)
-    ));
+    assert!(matches!(Transport::new(&ctx, sticky.clone()), Err(Error::CudaExecution)));
     assert!(sticky.get());
-    let tiny = device
-        .create_context(super::super::PLE_DEVICE_PEAK - 1)
-        .unwrap();
-    assert!(matches!(
-        Transport::new(&tiny, Rc::new(Cell::new(false))),
-        Err(Error::InputAllocation)
-    ));
+    let tiny = device.create_context(super::super::PLE_DEVICE_PEAK - 1).unwrap();
+    assert!(matches!(Transport::new(&tiny, Rc::new(Cell::new(false))), Err(Error::InputAllocation)));
     assert_eq!(tiny.allocated_bytes(), 0);
     tiny.close().unwrap();
     matrices.unchanged();
     matrices.close();
     assert_eq!(ctx.allocated_bytes(), 0);
     ctx.close().unwrap();
-    println!(
-        "PLE_KEY_RETAINED total_exact_words=537608 guards=20 aborts=2 cleanup=0 sticky_policy_only=true"
-    );
+    println!("PLE_KEY_RETAINED total_exact_words=537608 guards=20 aborts=2 cleanup=0 sticky_policy_only=true");
 }
 
 #[path = "ple_key_retained_gpu/bf16_fn.rs"]
@@ -302,14 +238,14 @@ mod bf16_fn;
 #[allow(unused_imports)]
 use bf16_fn::bf16;
 #[allow(unused_imports)]
-use bf16_fn::source;
-#[allow(unused_imports)]
 use bf16_fn::exact;
-#[allow(unused_imports)]
-use bf16_fn::value_bytes;
-#[allow(unused_imports)]
-use bf16_fn::run;
 #[allow(unused_imports)]
 use bf16_fn::original;
 #[allow(unused_imports)]
 use bf16_fn::owned_key;
+#[allow(unused_imports)]
+use bf16_fn::run;
+#[allow(unused_imports)]
+use bf16_fn::source;
+#[allow(unused_imports)]
+use bf16_fn::value_bytes;

@@ -4,9 +4,7 @@
 //! rounding equivalence or expose a model/row/finite capability.
 use super::*;
 
-const SIZES: [usize; 11] = [
-    40960, 40960, 1280, 1280, 40960, 40960, 10240, 16, 10240, 40960, 32,
-];
+const SIZES: [usize; 11] = [40960, 40960, 1280, 1280, 40960, 40960, 10240, 16, 10240, 40960, 32];
 const OPS: [Operation; 6] = [
     Operation::Norm,
     Operation::Down,
@@ -35,15 +33,7 @@ pub struct GrMicrobatchRead<'ctx> {
     phase: u8,
     failed: bool,
 }
-const STAGES: [&str; 7] = [
-    "GR norm",
-    "GR down",
-    "GR silu",
-    "GR up",
-    "GR products",
-    "GR mixed",
-    "GR inject",
-];
+const STAGES: [&str; 7] = ["GR norm", "GR down", "GR silu", "GR up", "GR products", "GR mixed", "GR inject"];
 
 #[cfg(test)]
 mod tests {
@@ -60,10 +50,7 @@ mod tests {
                     assert!(end <= whole);
                 }
                 assert_eq!(end, tokens * bytes);
-                assert_eq!(
-                    checked_row(tokens, tokens, bytes),
-                    Err(Error::InvalidQwenShape)
-                );
+                assert_eq!(checked_row(tokens, tokens, bytes), Err(Error::InvalidQwenShape));
             }
         }
         for invalid in [0, 65, usize::MAX] {
@@ -72,12 +59,7 @@ mod tests {
     }
 }
 
-#[cfg(all(
-    test,
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64",
-    feature = "cuda-driver"
-))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 mod installed {
     use super::*;
     use crate::Driver;
@@ -95,26 +77,14 @@ mod installed {
         block: &[f32],
     ) -> Result<OriginalValues> {
         let mut buffers = Vec::new();
-        buffers
-            .try_reserve_exact(10)
-            .map_err(|_| Error::HostAllocation)?;
+        buffers.try_reserve_exact(10).map_err(|_| Error::HostAllocation)?;
         for bytes in SIZES.iter().take(10) {
             buffers.push(context.allocate(*bytes)?);
         }
         let result = (|| {
             buffers[0].copy_from_owned(encode(streams)?)?;
-            let [
-                residual,
-                xn,
-                down,
-                activated,
-                gates,
-                products,
-                mixed,
-                inject,
-                output,
-                candidate,
-            ] = buffers.as_mut_slice()
+            let [residual, xn, down, activated, gates, products, mixed, inject, output, candidate] =
+                buffers.as_mut_slice()
             else {
                 return Err(Error::InvalidQwenShape);
             };
@@ -137,36 +107,21 @@ mod installed {
             context.gr_inject_residual_f32(residual, output, inject, candidate)?;
             Ok((mixed_values, injection_values, decode(candidate)?))
         })();
-        let cleanup = buffers
-            .into_iter()
-            .rev()
-            .fold(Ok(()), |old, buffer| combine(old, buffer.release()));
+        let cleanup = buffers.into_iter().rev().fold(Ok(()), |old, buffer| combine(old, buffer.release()));
         combine(result, cleanup)
     }
     #[test]
     #[ignore = "Root-only changed genuine T-bank transport arithmetic gate"]
     fn original_first_microbank_read_inject_ffn_all_rows_bits_and_cleanup() {
-        assert_eq!(
-            std::env::var("LELEKA_STRA169_RUN_GR_MICROBATCH").as_deref(),
-            Ok("yes")
-        );
+        assert_eq!(std::env::var("LELEKA_STRA169_RUN_GR_MICROBATCH").as_deref(), Ok("yes"));
         let driver = Driver::load().unwrap();
         let device = driver.device(0).unwrap();
         let context = device.create_context(192 * 1024 * 1024).unwrap();
         let mut weights = Vec::new();
-        for (count, bf16) in [
-            (10240, false),
-            (320 * 10240, true),
-            (10240 * 320, true),
-            (4 * 10240, true),
-        ] {
+        for (count, bf16) in [(10240, false), (320 * 10240, true), (10240 * 320, true), (4 * 10240, true)] {
             let mut bytes = Vec::new();
             for i in 0..count {
-                let value = if bf16 {
-                    if i % 13 == 0 { 0.015625f32 } else { 0.0 }
-                } else {
-                    1.0f32
-                };
+                let value = if bf16 { if i % 13 == 0 { 0.015625f32 } else { 0.0 } } else { 1.0f32 };
                 if bf16 {
                     bytes.extend_from_slice(&((value.to_bits() >> 16) as u16).to_le_bytes());
                 } else {
@@ -176,25 +131,14 @@ mod installed {
             weights.push(upload(&context, &bytes).unwrap());
         }
         let result = (|| -> Result<usize> {
-            let refs: [&DeviceBuffer<'_>; 4] = weights
-                .iter()
-                .collect::<Vec<_>>()
-                .try_into()
-                .map_err(|_| Error::InvalidQwenShape)?;
+            let refs: [&DeviceBuffer<'_>; 4] =
+                weights.iter().collect::<Vec<_>>().try_into().map_err(|_| Error::InvalidQwenShape)?;
             let mut words = 0usize;
             for tokens in [1usize, 3, 64] {
                 let streams: Vec<f32> = (0..tokens * 10240)
-                    .map(|i| {
-                        if i % 29 == 0 {
-                            -0.0
-                        } else {
-                            ((i % 97) as f32 - 48.) * 0.00390625
-                        }
-                    })
+                    .map(|i| if i % 29 == 0 { -0.0 } else { ((i % 97) as f32 - 48.) * 0.00390625 })
                     .collect();
-                let blocks: Vec<f32> = (0..tokens * 2560)
-                    .map(|i| ((i % 19) as f32 - 9.) * 0.015625)
-                    .collect();
+                let blocks: Vec<f32> = (0..tokens * 2560).map(|i| ((i % 19) as f32 - 9.) * 0.015625).collect();
                 let mut expected_mixed = Vec::new();
                 let mut expected_inject = Vec::new();
                 let mut expected_streams = Vec::new();
@@ -256,9 +200,7 @@ mod installed {
             // Same ONE changed-bank entry: a late gamma NaN/Inf is
             // observed by the old full read FIRST, then ordered bank status;
             // valid weights reuse the completed numerical-refusal owner.
-            let streams: Vec<f32> = (0..3 * 10240)
-                .map(|i| ((i % 31) as f32 + 1.) / 32.)
-                .collect();
+            let streams: Vec<f32> = (0..3 * 10240).map(|i| ((i % 31) as f32 + 1.) / 32.).collect();
             let blocks = vec![0.125f32; 3 * 2560];
             let expected = original(&context, refs, &streams[..10240], &blocks[..2560])?.0;
             let mut bank = context.gr_microbatch_read(3, &streams)?;
@@ -276,26 +218,18 @@ mod installed {
                         && !bank.is_failed();
                     bad.release()?;
                     if !refused {
-                        return Err(Error::InvalidDriverValue(
-                            "GR micro full finite arbitration",
-                        ));
+                        return Err(Error::InvalidDriverValue("GR micro full finite arbitration"));
                     }
                     let valid = bank.read(refs, 1e-6)?;
-                    if !valid.mixed[..2560]
-                        .iter()
-                        .zip(expected.iter())
-                        .all(|(a, b)| a.to_bits() == b.to_bits())
-                    {
+                    if !valid.mixed[..2560].iter().zip(expected.iter()).all(|(a, b)| a.to_bits() == b.to_bits()) {
                         return Err(Error::InvalidDriverValue("GR micro status reset"));
                     }
                     let mut invalid_block = blocks.clone();
                     let last = invalid_block.len() - 1;
                     invalid_block[last] = invalid;
                     let before = bank.phase;
-                    if !matches!(
-                        bank.inject(&invalid_block),
-                        Err(Error::InvalidDriverValue("GR micro block finite"))
-                    ) || bank.phase != before
+                    if !matches!(bank.inject(&invalid_block), Err(Error::InvalidDriverValue("GR micro block finite")))
+                        || bank.phase != before
                         || bank.is_failed()
                     {
                         return Err(Error::InvalidDriverValue("GR micro prewrite refusal"));
@@ -316,17 +250,12 @@ mod installed {
             }
             Ok(words)
         })();
-        let cleanup = weights
-            .into_iter()
-            .rev()
-            .fold(Ok(()), |old, buffer| combine(old, buffer.release()));
+        let cleanup = weights.into_iter().rev().fold(Ok(()), |old, buffer| combine(old, buffer.release()));
         let allocated = context.allocated_bytes();
         let closed = context.close();
         let words = combine(combine(result, cleanup), closed).unwrap();
         assert_eq!(allocated, 0);
-        eprintln!(
-            "GR microbank original-FIRST words={words} bit_exact=true allocated0=true context_closed=true"
-        );
+        eprintln!("GR microbank original-FIRST words={words} bit_exact=true allocated0=true context_closed=true");
     }
 }
 
@@ -336,9 +265,9 @@ mod impl_context;
 use impl_context::checked_row;
 #[allow(unused_imports)]
 use impl_context::encode;
-#[path = "gr_batch_read/impl_grmicrobatchread.rs"]
-mod impl_grmicrobatchread;
 #[path = "gr_batch_read/impl_drop_for_grmicrobatchread.rs"]
 mod impl_drop_for_grmicrobatchread;
+#[path = "gr_batch_read/impl_grmicrobatchread.rs"]
+mod impl_grmicrobatchread;
 #[allow(unused_imports)]
 use impl_drop_for_grmicrobatchread::decode;

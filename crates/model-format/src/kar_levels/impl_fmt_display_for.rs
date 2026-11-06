@@ -13,10 +13,9 @@ impl fmt::Display for KarLevelsError {
             Self::HostAllocation => f.write_str("KAR host packet allocation failed"),
             Self::Layout(reason) => f.write_str(reason),
             Self::NonFinite => f.write_str("KAR expert computation produced a non-finite value"),
-            Self::Budget { needed, available } => write!(
-                f,
-                "KAR scratch needs {needed} bytes but only {available} remain"
-            ),
+            Self::Budget { needed, available } => {
+                write!(f, "KAR scratch needs {needed} bytes but only {available} remain")
+            }
         }
     }
 }
@@ -50,19 +49,13 @@ impl TensorClass {
         }
     }
     pub(super) fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|c| *c == self)
-            .expect("class is in ALL")
+        Self::ALL.iter().position(|c| *c == self).expect("class is in ALL")
     }
 }
 impl ClassLevels {
     pub fn uniform(level: u8) -> Result<Self> {
         check_level(level)?;
-        Ok(Self {
-            default: level,
-            per_class: [None; 7],
-        })
+        Ok(Self { default: level, per_class: [None; 7] })
     }
     pub fn with(mut self, class: TensorClass, level: u8) -> Result<Self> {
         check_level(level)?;
@@ -83,11 +76,7 @@ pub(super) fn check_level(level: u8) -> Result<()> {
 impl ArchiveView {
     /// `records` must come from an archive whose payload CRCs and full SHA-256
     /// were verified by the caller; this only re-validates record layouts.
-    pub fn from_records(
-        sha256: [u8; 32],
-        archive_bytes: u64,
-        records: Vec<KarNestedRecord>,
-    ) -> Result<Self> {
+    pub fn from_records(sha256: [u8; 32], archive_bytes: u64, records: Vec<KarNestedRecord>) -> Result<Self> {
         let mut map = BTreeMap::new();
         for record in records {
             let section_end = record
@@ -95,30 +84,20 @@ impl ArchiveView {
                 .checked_add(record.section_bytes)
                 .ok_or(KarLevelsError::Overlay("KAR section overflows"))?;
             if record.validate().is_err() || section_end > archive_bytes {
-                return Err(KarLevelsError::Overlay(
-                    "KAR record layout is invalid or outside its archive",
-                ));
+                return Err(KarLevelsError::Overlay("KAR record layout is invalid or outside its archive"));
             }
             if map.insert(record.name.clone(), record).is_some() {
                 return Err(KarLevelsError::Overlay("duplicate KAR record name"));
             }
         }
-        Ok(Self {
-            sha256,
-            archive_bytes,
-            records: map,
-        })
+        Ok(Self { sha256, archive_bytes, records: map })
     }
     pub fn from_inspection(
         inspection: &KarInspection,
         sha256: [u8; 32],
     ) -> std::result::Result<Self, Box<dyn std::error::Error>> {
         let records = inspection.nested_records()?;
-        Ok(Self::from_records(
-            sha256,
-            inspection.summary().archive_bytes,
-            records,
-        )?)
+        Ok(Self::from_records(sha256, inspection.summary().archive_bytes, records)?)
     }
     pub fn records(&self) -> impl Iterator<Item = &KarNestedRecord> {
         self.records.values()
@@ -134,63 +113,35 @@ impl ArchiveView {
 impl KarLevelSelector {
     /// Overlay records must replace same-named base records with identical
     /// shape; anything else is a mapping the resolver should have rejected.
-    pub fn new(
-        base: ArchiveView,
-        overlay: Option<ArchiveView>,
-        policy: LevelPolicy,
-    ) -> Result<Self> {
+    pub fn new(base: ArchiveView, overlay: Option<ArchiveView>, policy: LevelPolicy) -> Result<Self> {
         if let Some(overlay) = &overlay {
             if overlay.sha256 == base.sha256 {
-                return Err(KarLevelsError::Overlay(
-                    "overlay archive is the base archive",
-                ));
+                return Err(KarLevelsError::Overlay("overlay archive is the base archive"));
             }
             for (name, replacement) in &overlay.records {
                 let Some(original) = base.records.get(name) else {
-                    return Err(KarLevelsError::Overlay(
-                        "overlay record has no base record to replace",
-                    ));
+                    return Err(KarLevelsError::Overlay("overlay record has no base record to replace"));
                 };
-                if original.dimensions != replacement.dimensions
-                    || original.n_elements != replacement.n_elements
-                {
-                    return Err(KarLevelsError::Overlay(
-                        "overlay record shape differs from its base record",
-                    ));
+                if original.dimensions != replacement.dimensions || original.n_elements != replacement.n_elements {
+                    return Err(KarLevelsError::Overlay("overlay record shape differs from its base record"));
                 }
             }
         }
-        Ok(Self {
-            base,
-            overlay,
-            policy,
-        })
+        Ok(Self { base, overlay, policy })
     }
 
     /// Which archive serves `name` and at which level, per class policy.
     pub fn resolve(&self, name: &str) -> Result<Selection<'_>> {
         let class = TensorClass::classify(name);
         let (slot, record, level) = match self.overlay.as_ref().and_then(|o| o.records.get(name)) {
-            Some(record) => (
-                ArchiveSlot::Overlay,
-                record,
-                self.policy.overlay.level_for(class),
-            ),
+            Some(record) => (ArchiveSlot::Overlay, record, self.policy.overlay.level_for(class)),
             None => {
-                let record = self
-                    .base
-                    .records
-                    .get(name)
-                    .ok_or_else(|| KarLevelsError::UnknownTensor(name.to_owned()))?;
+                let record =
+                    self.base.records.get(name).ok_or_else(|| KarLevelsError::UnknownTensor(name.to_owned()))?;
                 (ArchiveSlot::Base, record, self.policy.base.level_for(class))
             }
         };
-        Ok(Selection {
-            class,
-            slot,
-            level,
-            record,
-        })
+        Ok(Selection { class, slot, level, record })
     }
 
     pub fn archive(&self, slot: ArchiveSlot) -> Option<&ArchiveView> {
@@ -202,25 +153,15 @@ impl KarLevelSelector {
 
     /// Compressed bytes if every named tensor stayed resident at its selected
     /// level (the libkar `kar_reserve` prefix), checked against a budget.
-    pub fn resident_bytes<'a>(
-        &self,
-        names: impl IntoIterator<Item = &'a str>,
-        budget: u64,
-    ) -> Result<u64> {
+    pub fn resident_bytes<'a>(&self, names: impl IntoIterator<Item = &'a str>, budget: u64) -> Result<u64> {
         let mut total = 0u64;
         for name in names {
             total = total
                 .checked_add(self.resolve(name)?.resident_prefix_bytes()?)
-                .ok_or(KarLevelsError::Budget {
-                    needed: u64::MAX,
-                    available: budget,
-                })?;
+                .ok_or(KarLevelsError::Budget { needed: u64::MAX, available: budget })?;
         }
         if total > budget {
-            return Err(KarLevelsError::Budget {
-                needed: total,
-                available: budget,
-            });
+            return Err(KarLevelsError::Budget { needed: total, available: budget });
         }
         Ok(total)
     }

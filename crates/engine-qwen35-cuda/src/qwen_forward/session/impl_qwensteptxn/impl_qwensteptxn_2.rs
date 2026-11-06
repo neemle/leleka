@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'driver> QwenStepTxn<'_, 'driver> {
     pub(in super::super::super) fn token(&self) -> TokenId {
         self.token
@@ -42,10 +40,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         if self.session.cuda_failed {
             return Err(Error::CudaExecution);
         }
-        self.session
-            .cuda
-            .as_deref()
-            .ok_or(Error::Unsupported(Stage::Session))
+        self.session.cuda.as_deref().ok_or(Error::Unsupported(Stage::Session))
     }
 
     /// Validate the complete bounded identities before any input artifact row
@@ -84,10 +79,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(in super::super::super) fn input(&self) -> Result<Rc<InputReady>> {
         self.check_owner()?;
-        self.input
-            .as_ref()
-            .map(Rc::clone)
-            .ok_or(Error::Unsupported(Stage::Input))
+        self.input.as_ref().map(Rc::clone).ok_or(Error::Unsupported(Stage::Input))
     }
 
     pub(in super::super) fn ple_layer(&self) -> Result<LayerId> {
@@ -107,9 +99,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         if self.ple_prior.is_none() {
             let prior = match &self.session.ple_state {
                 Some(prior) => prior.clone(),
-                None if self.position.get() == 0 => {
-                    PlePrior::zero(self.binding.clone(), &self.session.ple_owner)?
-                }
+                None if self.position.get() == 0 => PlePrior::zero(self.binding.clone(), &self.session.ple_owner)?,
                 None => return Err(Error::IdentityMismatch),
             };
             prior.validate(&self.binding, &self.session.ple_owner, self.position)?;
@@ -123,11 +113,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
         prior.validate(&self.binding, &self.session.ple_owner, self.position)?;
-        if !self
-            .ple_prior
-            .as_ref()
-            .is_some_and(|current| current.same_state(prior))
-        {
+        if !self.ple_prior.as_ref().is_some_and(|current| current.same_state(prior)) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -135,10 +121,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(in super::super::super) fn stage_ple(&mut self, prior: &PlePrior, pending: PlePending) -> Result<()> {
         self.validate_ple_prior(prior)?;
-        pending.validate(
-            prior,
-            TokenLayer::new(self.token, self.position, self.ple_layer()?),
-        )?;
+        pending.validate(prior, TokenLayer::new(self.token, self.position, self.ple_layer()?))?;
         if self.ple_pending.is_some() {
             return Err(Error::IdentityMismatch);
         }
@@ -148,10 +131,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(in super::super) fn gdn_slot(&self, layer: LayerId) -> Result<usize> {
         self.check_owner()?;
-        let expected = LayerId::new(
-            u64::from(layer.get()),
-            Dimension::new(u64::from(self.session.layer_count))?,
-        )?;
+        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(self.session.layer_count))?)?;
         let index = layer.get() as usize;
         if expected != layer || index >= STATE_CAPACITY || !self.session.gdn_layers[index] {
             return Err(Error::InvalidLayer);
@@ -174,20 +154,14 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
             prior.validate(&self.binding, &self.session.gdn_owner, layer, self.position)?;
             self.gdn_priors[index] = Some(prior);
         }
-        Ok(self.gdn_priors[index]
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .clone())
+        Ok(self.gdn_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone())
     }
 
     pub(in super::super::super) fn validate_gdn_prior(&self, prior: &GdnPrior, layer: LayerId) -> Result<()> {
         let index = self.gdn_slot(layer)?;
         self.validate_binding(&self.session.binding)?;
         prior.validate(&self.binding, &self.session.gdn_owner, layer, self.position)?;
-        if !self.gdn_priors[index]
-            .as_ref()
-            .is_some_and(|current| current.same_state(prior))
-        {
+        if !self.gdn_priors[index].as_ref().is_some_and(|current| current.same_state(prior)) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -207,10 +181,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(in super::super) fn qsa_slot(&self, layer: LayerId) -> Result<usize> {
         self.check_owner()?;
-        let expected = LayerId::new(
-            u64::from(layer.get()),
-            Dimension::new(u64::from(self.session.layer_count))?,
-        )?;
+        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(self.session.layer_count))?)?;
         let index = layer.get() as usize;
         if expected != layer || index >= STATE_CAPACITY || !self.session.qsa_layers[index] {
             return Err(Error::InvalidLayer);
@@ -218,23 +189,31 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         Ok(index)
     }
 
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-    pub(in super::super::super) fn native_qsa_prior(&mut self,layer:LayerId,
-        kv:&leleka_cuda_driver::QsaPromptKv<'_>)->Result<QsaIndexPrior> {
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(in super::super::super) fn native_qsa_prior(
+        &mut self,
+        layer: LayerId,
+        kv: &leleka_cuda_driver::QsaPromptKv<'_>,
+    ) -> Result<QsaIndexPrior> {
         kv.validate_context(self.cuda_context()?).map_err(super::super::super::qsa_index::driver_error)?;
-        let index=self.qsa_slot(layer)?;
-        let prior=self.qsa_prior(layer)?;
+        let index = self.qsa_slot(layer)?;
+        let prior = self.qsa_prior(layer)?;
         if !prior.has_native_kv() {
             // Only the genuine empty current session can create its initial
             // snapshot from this real KV owner. Existing FP16 state never migrates.
-            if self.position.get()!=0 || prior.next_position()!=0
-                || self.session.qsa_states[index].is_some() || self.qsa_pending[index].is_some()
-            {return Err(Error::IdentityMismatch);}
-            self.qsa_priors[index]=Some(QsaIndexPrior::empty_native(self.binding.clone(),
-                &self.session.qsa_owner,layer,kv)?);
+            if self.position.get() != 0
+                || prior.next_position() != 0
+                || self.session.qsa_states[index].is_some()
+                || self.qsa_pending[index].is_some()
+            {
+                return Err(Error::IdentityMismatch);
+            }
+            self.qsa_priors[index] =
+                Some(QsaIndexPrior::empty_native(self.binding.clone(), &self.session.qsa_owner, layer, kv)?);
         }
-        let prior=self.qsa_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone();
-        self.validate_qsa_prior(&prior,layer)?;
-        prior.native_snapshot(kv)?;Ok(prior)
+        let prior = self.qsa_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone();
+        self.validate_qsa_prior(&prior, layer)?;
+        prior.native_snapshot(kv)?;
+        Ok(prior)
     }
 }

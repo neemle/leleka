@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> GdnStateMirror<'ctx> {
     pub(in crate::qwen_forward) fn new(
         binding: BindingIdentity,
@@ -22,10 +20,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         // consume the scratch reserve. Uninitialized placeholders cannot hit.
         preflight_budget(
             context.budget_bytes(),
-            context
-                .allocated_bytes()
-                .checked_add(MIRROR_BYTES)
-                .ok_or(Error::Overflow)?,
+            context.allocated_bytes().checked_add(MIRROR_BYTES).ok_or(Error::Overflow)?,
         )?;
         let buffer = context.allocate(MIRROR_BYTES).map_err(driver_error)?;
         Ok(Self {
@@ -71,8 +66,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         if identity.layer() != prior.layer() || identity.position().get() != prior.next_position() {
             return Err(Error::IdentityMismatch);
         }
-        let (mut readout, next) =
-            self.compute_inner(prior, inputs[0], inputs[1], inputs[2], inputs[3], inputs[4])?;
+        let (mut readout, next) = self.compute_inner(prior, inputs[0], inputs[1], inputs[2], inputs[3], inputs[4])?;
         readout.identity = Some(identity);
         readout.scope = Some(scope);
         Ok((readout, next))
@@ -93,14 +87,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
         if !prior.mirror_admits(&self.binding, self.layer) {
             return Err(Error::IdentityMismatch);
         }
-        for (values, count) in [
-            (prior.values(), STATE_ELEMENTS),
-            (q, 2048),
-            (k, 2048),
-            (v, VALUES),
-            (gate, 48),
-            (beta, 48),
-        ] {
+        for (values, count) in
+            [(prior.values(), STATE_ELEMENTS), (q, 2048), (k, 2048), (v, VALUES), (gate, 48), (beta, 48)]
+        {
             validate_values(values, count)?;
         }
         let resident = self.buffer.as_ref().ok_or(Error::CudaExecution)?;
@@ -116,9 +105,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
             self.misses += 1;
         }
         let mut temporary = Vec::new();
-        temporary
-            .try_reserve_exact(7)
-            .map_err(|_| Error::InputAllocation)?;
+        temporary.try_reserve_exact(7).map_err(|_| Error::InputAllocation)?;
         let mut next = None;
         let mut output = None;
         let operation = (|| -> Result<super::super::super::CandidatePair> {
@@ -147,10 +134,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
                 )
                 .map_err(driver_error)?;
             Ok((
-                download(
-                    next.as_ref().ok_or(Error::IdentityMismatch)?,
-                    STATE_ELEMENTS,
-                )?,
+                download(next.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?,
                 download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?,
             ))
         })();

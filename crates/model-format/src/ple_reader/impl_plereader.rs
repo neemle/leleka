@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl PleReader {
     /// `source` is the table's file. The table must fit exactly in it from
     /// `table_offset` (the caller's GGUF parse checks that; the length is
@@ -18,13 +17,9 @@ impl PleReader {
         if cfg.n_rows > u64::from(EMPTY) {
             return err("the row count exceeds the 32-bit row index");
         }
-        let table_end = cfg
-            .n_rows
-            .checked_mul(cfg.row_bytes as u64)
-            .and_then(|bytes| bytes.checked_add(cfg.table_offset));
-        let len = source
-            .len()
-            .map_err(|e| PleError(format!("PleReader: cannot size the table file ({e})")))?;
+        let table_end =
+            cfg.n_rows.checked_mul(cfg.row_bytes as u64).and_then(|bytes| bytes.checked_add(cfg.table_offset));
+        let len = source.len().map_err(|e| PleError(format!("PleReader: cannot size the table file ({e})")))?;
         if table_end.is_none_or(|end| end > len) {
             return err("the table extends past the end of the file");
         }
@@ -36,9 +31,7 @@ impl PleReader {
             Some(n) => n.min(cfg.max_inflight),
         };
         let seed = 0x9E37_79B9_7F4A_7C15
-            ^ std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(1, |d| d.as_micros() as u64);
+            ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_micros() as u64);
         let state = State {
             queue: VecDeque::new(),
             tickets: HashMap::new(),
@@ -50,10 +43,7 @@ impl PleReader {
             error: None,
             stop: false,
             inflight: 0,
-            keep: KeepAlive {
-                rng: if seed == 0 { 1 } else { seed },
-                ..KeepAlive::default()
-            },
+            keep: KeepAlive { rng: if seed == 0 { 1 } else { seed }, ..KeepAlive::default() },
         };
         let shared = Arc::new(Shared {
             source,
@@ -64,16 +54,10 @@ impl PleReader {
             done: Condvar::new(),
             keep_cv: Condvar::new(),
         });
-        let mut reader = Self {
-            shared: Arc::clone(&shared),
-            workers: Vec::new(),
-            keepalive: None,
-        };
+        let mut reader = Self { shared: Arc::clone(&shared), workers: Vec::new(), keepalive: None };
         for index in 0..threads {
             let worker = Arc::clone(&shared);
-            let spawned = thread::Builder::new()
-                .name(format!("ple-reader-{index}"))
-                .spawn(move || worker.worker());
+            let spawned = thread::Builder::new().name(format!("ple-reader-{index}")).spawn(move || worker.worker());
             match spawned {
                 Ok(handle) => reader.workers.push(handle),
                 Err(e) => return err(format!("cannot create I/O worker: {e}")),
@@ -100,10 +84,7 @@ impl PleReader {
         st.next_ticket = st.next_ticket.wrapping_add(1).max(1);
         let now = Instant::now();
         let rearm = !st.keep.period.is_zero()
-            && st
-                .keep
-                .last_issue
-                .is_none_or(|last| now.duration_since(last) > st.keep.window);
+            && st.keep.last_issue.is_none_or(|last| now.duration_since(last) > st.keep.window);
         st.keep.last_issue = Some(now);
         let mut out = vec![0u8; rows.len() * rb];
         let State { cache, stats, .. } = &mut *st;
@@ -113,11 +94,7 @@ impl PleReader {
             pending = 0; // the reader failed: `collect` reports it, nothing is queued
         } else {
             for read in reads {
-                st.queue.push_back(Job {
-                    read,
-                    ticket: id,
-                    keepalive: false,
-                });
+                st.queue.push_back(Job { read, ticket: id, keepalive: false });
             }
         }
         st.tickets.insert(id, TicketState { pending, out });
@@ -128,10 +105,7 @@ impl PleReader {
         if rearm || pending > 0 {
             shared.keep_cv.notify_all();
         }
-        Ticket {
-            id,
-            shared: Arc::clone(shared),
-        }
+        Ticket { id, shared: Arc::clone(shared) }
     }
 
     /// Block until every row of the ticket is in the returned buffer.
@@ -174,10 +148,7 @@ impl PleReader {
                 _ => {
                     let mut st = lock(&shared.state);
                     st.fail("the table file changed size after verification");
-                    return Err(st
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| PleError("PleReader: size check failed".into())));
+                    return Err(st.error.clone().unwrap_or_else(|| PleError("PleReader: size check failed".into())));
                 }
             }
         }
@@ -202,9 +173,8 @@ impl PleReader {
         }
         if threaded && !period.is_zero() && self.keepalive.is_none() {
             let worker = Arc::clone(&self.shared);
-            if let Ok(handle) = thread::Builder::new()
-                .name("ple-reader-keepalive".into())
-                .spawn(move || worker.keepalive_worker())
+            if let Ok(handle) =
+                thread::Builder::new().name("ple-reader-keepalive".into()).spawn(move || worker.keepalive_worker())
             {
                 self.keepalive = Some(handle);
             }

@@ -19,11 +19,7 @@ pub fn original_serve_choice(
         context_tokens: config.context_tokens,
     };
     // The probe is only consulted when the mode could select the Original path.
-    let unsealed = if mode == OriginalServeMode::Preview {
-        Vec::new()
-    } else {
-        original_serve::current_unsealed()
-    };
+    let unsealed = if mode == OriginalServeMode::Preview { Vec::new() } else { original_serve::current_unsealed() };
     original_serve::choose(mode, &facts, &unsealed)
 }
 /// The Original-literal mode17 serve backend: the generate.cpp serve loop (`OriginalSpecController` over
@@ -36,13 +32,8 @@ pub fn spawn_backend_original_serve(
     config: NativeBackendConfig,
     options: OriginalServeOptions,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
-        return Err(unsupported(
-            "Original serve CUDA owners require Linux x86_64",
-        ));
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("Original serve CUDA owners require Linux x86_64"));
     }
     options.validate()?;
     match original_serve_choice(options.mode, &config)? {
@@ -70,18 +61,11 @@ pub fn spawn_backend_experimental_original_serve(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if ranked_profile.path.as_os_str().is_empty()
-        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
-    {
-        return Err(invalid(
-            "Original serve requires the pinned ranked profile selection",
-        ));
+    if ranked_profile.path.as_os_str().is_empty() || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA {
+        return Err(invalid("Original serve requires the pinned ranked profile selection"));
     }
     spawn_backend_original_serve(
         config,
-        OriginalServeOptions {
-            mode: OriginalServeMode::Original,
-            ..OriginalServeOptions::default()
-        },
+        OriginalServeOptions { mode: OriginalServeMode::Original, ..OriginalServeOptions::default() },
     )
 }

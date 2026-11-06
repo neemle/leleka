@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'c> ClosedKernels<'c> {
-
     // --------------------------------------------------------------------------- short FlashAttention
 
     /// `native_flash_attn_short_step`: one query, Q 24x256 f32, K/V 2x256 f16 cells (`capacity` of them each), device
@@ -32,8 +29,7 @@ impl<'c> ClosedKernels<'c> {
         let bytes = flash_bytes(capacity)?;
         let address = |b: &DeviceBuffer<'_>| -> Result<usize> {
             let handle = b.handle.ok_or(Error::ContextPoisoned)?;
-            usize::try_from(handle.qwen_address())
-                .or_else(|_| invalid("device address exceeds usize"))
+            usize::try_from(handle.qwen_address()).or_else(|_| invalid("device address exceeds usize"))
         };
         let launch = flash::admit(&flash::Arguments {
             n_head: flash::HEADS as i64,
@@ -54,67 +50,18 @@ impl<'c> ClosedKernels<'c> {
         })
         .map_err(|e| ExperimentalError::Invalid(e.message()))?;
         let mut operands = vec![
-            Operand {
-                role: Role::Q,
-                buffer: q,
-                min: bytes.q,
-                offset: 0,
-                writes: false,
-            },
-            Operand {
-                role: Role::K,
-                buffer: k,
-                min: bytes.kv,
-                offset: 0,
-                writes: false,
-            },
-            Operand {
-                role: Role::V,
-                buffer: v,
-                min: bytes.kv,
-                offset: 0,
-                writes: false,
-            },
-            Operand {
-                role: Role::Step,
-                buffer: step,
-                min: bytes.step,
-                offset: 0,
-                writes: false,
-            },
-            Operand {
-                role: Role::Out,
-                buffer: out,
-                min: bytes.out,
-                offset: 0,
-                writes: true,
-            },
-            Operand {
-                role: Role::Status,
-                buffer: status,
-                min: bytes.status,
-                offset: 0,
-                writes: true,
-            },
+            Operand { role: Role::Q, buffer: q, min: bytes.q, offset: 0, writes: false },
+            Operand { role: Role::K, buffer: k, min: bytes.kv, offset: 0, writes: false },
+            Operand { role: Role::V, buffer: v, min: bytes.kv, offset: 0, writes: false },
+            Operand { role: Role::Step, buffer: step, min: bytes.step, offset: 0, writes: false },
+            Operand { role: Role::Out, buffer: out, min: bytes.out, offset: 0, writes: true },
+            Operand { role: Role::Status, buffer: status, min: bytes.status, offset: 0, writes: true },
         ];
         if let Some(mask) = mask {
-            operands.push(Operand {
-                role: Role::Mask,
-                buffer: mask,
-                min: bytes.mask,
-                offset: 0,
-                writes: false,
-            });
+            operands.push(Operand { role: Role::Mask, buffer: mask, min: bytes.mask, offset: 0, writes: false });
         }
         let slots = flash_slots(max_context, mask.is_some());
-        let launch = self.build(
-            FLASH_SHORT,
-            launch.grid,
-            launch.block,
-            launch.dynamic_shared,
-            &slots,
-            &operands,
-        )?;
+        let launch = self.build(FLASH_SHORT, launch.grid, launch.block, launch.dynamic_shared, &slots, &operands)?;
         self.run(vec![launch])
     }
 
@@ -124,8 +71,7 @@ impl<'c> ClosedKernels<'c> {
     /// `0x7fc00000`, in slices of at most `0x7FFFFFFF` blocks of 256 threads, under one drain.
     pub fn poison_f32(&self, buffer: &mut DeviceBuffer<'_>) -> Result<()> {
         self.expect(Program::DevicePoison)?;
-        let plan =
-            device_arena::poison_launches(buffer.bytes as u64, device_arena::POISON_MAX_BLOCKS);
+        let plan = device_arena::poison_launches(buffer.bytes as u64, device_arena::POISON_MAX_BLOCKS);
         if plan.is_empty() {
             return invalid("poison needs at least one float");
         }
@@ -138,12 +84,7 @@ impl<'c> ClosedKernels<'c> {
                 offset: slice.float_offset * 4,
                 writes: true,
             }];
-            let grid = [
-                u32::try_from(slice.blocks)
-                    .or_else(|_| invalid("poison slice exceeds the grid"))?,
-                1,
-                1,
-            ];
+            let grid = [u32::try_from(slice.blocks).or_else(|_| invalid("poison slice exceeds the grid"))?, 1, 1];
             launches.push(self.build(
                 POISON_F32,
                 grid,
@@ -180,43 +121,13 @@ impl<'c> ClosedKernels<'c> {
             return invalid("the S-form has an offset exactly when an offset buffer is passed");
         }
         let mut operands = vec![
-            Operand {
-                role: Role::X,
-                buffer: x,
-                min: bytes.x,
-                offset: 0,
-                writes: false,
-            },
-            Operand {
-                role: Role::Codes,
-                buffer: codes,
-                min: bytes.codes,
-                offset: 0,
-                writes: false,
-            },
-            Operand {
-                role: Role::Scales,
-                buffer: scales,
-                min: bytes.scales,
-                offset: 0,
-                writes: false,
-            },
-            Operand {
-                role: Role::Y,
-                buffer: y,
-                min: bytes.y,
-                offset: 0,
-                writes: true,
-            },
+            Operand { role: Role::X, buffer: x, min: bytes.x, offset: 0, writes: false },
+            Operand { role: Role::Codes, buffer: codes, min: bytes.codes, offset: 0, writes: false },
+            Operand { role: Role::Scales, buffer: scales, min: bytes.scales, offset: 0, writes: false },
+            Operand { role: Role::Y, buffer: y, min: bytes.y, offset: 0, writes: true },
         ];
         if let (Some(buffer), Some(min)) = (offset, bytes.offset) {
-            operands.push(Operand {
-                role: Role::Offset,
-                buffer,
-                min,
-                offset: 0,
-                writes: false,
-            });
+            operands.push(Operand { role: Role::Offset, buffer, min, offset: 0, writes: false });
         }
         let slots = s_gemv_slots(plan, form, n_in, n_out, offset.is_some());
         let launch = self.build(
@@ -242,16 +153,6 @@ impl<'c> ClosedKernels<'c> {
         scales: &DeviceBuffer<'_>,
         y: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.s_gemv(
-            plan,
-            &SForm::default(),
-            n_in,
-            n_out,
-            x,
-            codes,
-            scales,
-            None,
-            y,
-        )
+        self.s_gemv(plan, &SForm::default(), n_in, n_out, x, codes, scales, None, y)
     }
 }

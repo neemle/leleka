@@ -11,11 +11,7 @@ impl HostBuffer {
         self.pageable.as_ref().map_or(self.bytes, Vec::capacity)
     }
     pub(crate) fn slot(&self, event: usize) -> WorkerSlot {
-        WorkerSlot {
-            address: self.address,
-            bytes: self.bytes,
-            event,
-        }
+        WorkerSlot { address: self.address, bytes: self.bytes, event }
     }
 }
 impl CopyJob {
@@ -69,9 +65,7 @@ impl CopyJob {
     }
 }
 impl ExpertFileMap {
-    pub(crate) fn open(
-        owner: &leleka_model_format::qwen4exp::FileExpertSourceLease,
-    ) -> Result<Self> {
+    pub(crate) fn open(owner: &leleka_model_format::qwen4exp::FileExpertSourceLease) -> Result<Self> {
         #[cfg(unix)]
         use std::os::fd::AsRawFd;
         owner.validate_current().map_err(|_| Error::InvalidSize)?;
@@ -85,14 +79,7 @@ impl ExpertFileMap {
         // missing pages; this is the same contract as `VerifiedGgufFile`, not detectable here.
         #[cfg(unix)]
         let ptr = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                bytes,
-                libc::PROT_READ,
-                libc::MAP_SHARED,
-                owner.file().as_raw_fd(),
-                0,
-            )
+            libc::mmap(std::ptr::null_mut(), bytes, libc::PROT_READ, libc::MAP_SHARED, owner.file().as_raw_fd(), 0)
         };
         #[cfg(unix)]
         if ptr == libc::MAP_FAILED {
@@ -117,10 +104,7 @@ impl ExpertFileMap {
             }
             return Err(Error::InvalidSize);
         }
-        let map = Self {
-            address: ptr as usize,
-            bytes,
-        };
+        let map = Self { address: ptr as usize, bytes };
         owner.validate_current().map_err(|_| Error::InvalidSize)?;
         Ok(map)
     }
@@ -150,17 +134,12 @@ impl Drop for ExpertFileMap {
 impl CopyJob {
     pub(crate) fn owned_blob(&self) -> Result<Box<[u8]>> {
         let mut data = Vec::new();
-        data.try_reserve_exact(self.bytes)
-            .map_err(|_| Error::HostAllocation)?;
+        data.try_reserve_exact(self.bytes).map_err(|_| Error::HostAllocation)?;
         if data.capacity() > self.bytes {
             return Err(Error::BudgetExceeded);
         }
         data.resize(self.bytes, 0);
-        self.copy_to(WorkerSlot {
-            address: data.as_mut_ptr() as usize,
-            bytes: data.len(),
-            event: 0,
-        })?;
+        self.copy_to(WorkerSlot { address: data.as_mut_ptr() as usize, bytes: data.len(), event: 0 })?;
         Ok(data.into_boxed_slice())
     }
 }

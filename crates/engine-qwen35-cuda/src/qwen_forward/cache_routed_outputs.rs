@@ -23,24 +23,15 @@ pub(in crate::qwen_forward) struct RoutedOutputBank<'ctx> {
 }
 
 impl<'ctx> RoutedOutputBank<'ctx> {
-    pub(in crate::qwen_forward) fn new(
-        binding: BindingIdentity,
-        context: &'ctx Context<'ctx>,
-    ) -> Result<Self> {
+    pub(in crate::qwen_forward) fn new(binding: BindingIdentity, context: &'ctx Context<'ctx>) -> Result<Self> {
         if context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
         if Self::metadata_extent() > METADATA_LIMIT {
             return Err(Error::InputAllocation);
         }
-        let needed = ROUTED_OUTPUT_BANK_BYTES
-            .checked_add(RESERVE)
-            .ok_or(Error::Overflow)?;
-        if context
-            .allocated_bytes()
-            .checked_add(needed)
-            .is_none_or(|n| n > context.budget_bytes())
-        {
+        let needed = ROUTED_OUTPUT_BANK_BYTES.checked_add(RESERVE).ok_or(Error::Overflow)?;
+        if context.allocated_bytes().checked_add(needed).is_none_or(|n| n > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let (free, _) = context.memory_info().map_err(driver_error)?;
@@ -98,11 +89,7 @@ impl<'ctx> RoutedOutputBank<'ctx> {
         self.failed.get() || self.context.is_poisoned()
     }
 
-    pub(in crate::qwen_forward) fn validate(
-        &self,
-        binding: &BindingIdentity,
-        context: &Context<'_>,
-    ) -> Result<()> {
+    pub(in crate::qwen_forward) fn validate(&self, binding: &BindingIdentity, context: &Context<'_>) -> Result<()> {
         if !self.binding.matches(binding) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
@@ -132,19 +119,12 @@ impl<'ctx> RoutedOutputBank<'ctx> {
             return Err(Error::InvalidDimension);
         }
         let next = self.completed.get().checked_add(1).ok_or(Error::Overflow)?;
-        let mut loan = self
-            .slots
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut loan = self.slots.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let start = (columns - 1) * ROLES;
-        let roles: &mut [Option<DeviceBuffer<'ctx>>; ROLES] = (&mut loan[start..start + ROLES])
-            .try_into()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let roles: &mut [Option<DeviceBuffer<'ctx>>; ROLES] =
+            (&mut loan[start..start + ROLES]).try_into().map_err(|_| Error::IdentityMismatch)?;
         for (slot, per_column) in roles.iter().zip(ROLE_BYTES) {
-            if slot
-                .as_ref()
-                .is_none_or(|buffer| buffer.len() != per_column * columns)
-            {
+            if slot.as_ref().is_none_or(|buffer| buffer.len() != per_column * columns) {
                 self.failed.set(true);
                 return Err(Error::IdentityMismatch);
             }
@@ -176,11 +156,7 @@ impl<'ctx> RoutedOutputBank<'ctx> {
     }
 
     fn drain(&mut self) -> Result<()> {
-        let mut primary = if self.is_failed() {
-            Some(Error::CudaExecution)
-        } else {
-            None
-        };
+        let mut primary = if self.is_failed() { Some(Error::CudaExecution) } else { None };
         for slot in self.slots.get_mut() {
             if let Some(buffer) = slot.take()
                 && let Err(error) = buffer.release()

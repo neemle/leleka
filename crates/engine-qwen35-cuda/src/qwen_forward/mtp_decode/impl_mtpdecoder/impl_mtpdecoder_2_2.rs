@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl MtpDecoder {
-
     /// Selected only by the existing explicit IQ3 integer/native Down policy.
     /// Draft depth remains configured; target batch capacity is separately
     /// admitted. Only predictions consumed by that capacity are generated/countable.
@@ -44,9 +42,10 @@ impl MtpDecoder {
         let seed_host_charge = if reuse_first_seed { self.draft.first_seed_host_charge()? } else { 0 };
         let host_remaining = self.prefill_host_remaining(512 * 1024 * 1024)?;
         let host_remaining = if reuse_first_seed {
-            host_remaining.checked_sub(seed_host_charge)
-                .ok_or(Error::InputAllocation)?
-        } else { host_remaining };
+            host_remaining.checked_sub(seed_host_charge).ok_or(Error::InputAllocation)?
+        } else {
+            host_remaining
+        };
         // Pure complete-state admission before any draft/canonical mutation.
         let capacity = QwenForward::mtp_target_window_capacity(
             binding,
@@ -58,7 +57,9 @@ impl MtpDecoder {
                 // Independent actual CPU wave and ephemeral staging coexist.
                 // Both are inside the unchanged 512MiB request admission.
                 host_remaining.checked_sub((48 + 16) * 1024 * 1024).ok_or(Error::InputAllocation)?
-            } else { host_remaining },
+            } else {
+                host_remaining
+            },
         )?;
         let target_prior = target.checkpoint()?;
         let mut draft_priors = reserve(1)?;
@@ -79,21 +80,11 @@ impl MtpDecoder {
                     break;
                 }
                 let input = match previous.as_ref() {
-                    Some(product) => {
-                        MtpInput::from_previous(binding, target, &self.draft, product, cache)?
-                    }
-                    None => MtpInput::from_target(
-                        binding,
-                        target,
-                        &self.draft,
-                        &source,
-                        candidate,
-                        cache,
-                    )?,
+                    Some(product) => MtpInput::from_previous(binding, target, &self.draft, product, cache)?,
+                    None => MtpInput::from_target(binding, target, &self.draft, &source, candidate, cache)?,
                 };
-                let seed_frame = if reuse_first_seed && previous.is_none() {
-                    Some(input.frame().clone())
-                } else { None };
+                let seed_frame =
+                    if reuse_first_seed && previous.is_none() { Some(input.frame().clone()) } else { None };
                 let product = mtp::step(binding, target, &mut self.draft, input, output, cache)?;
                 if let Some(frame) = seed_frame {
                     first_seed = Some((self.draft.checkpoint_first_seed(seed_host_charge)?, frame));
@@ -106,14 +97,10 @@ impl MtpDecoder {
             if let Some((seed, frame)) = first_seed {
                 // Recheck the authoritative target source before coupled restore.
                 source.mtp_source(binding, target)?;
-                if source.predicted(target)? != frame.token()
-                    || source.position(target)? != frame.position()
-                {
+                if source.predicted(target)? != frame.token() || source.position(target)? != frame.position() {
                     return Err(Error::IdentityMismatch.into());
                 }
-                self.draft.restore_first_seed(
-                    binding, target, &frame, &seed, &mut draft_priors[0],
-                )?;
+                self.draft.restore_first_seed(binding, target, &frame, &seed, &mut draft_priors[0])?;
                 // The seed is now the actual committed draft; dropping its extra
                 // checkpoint precedes target journal/catchup allocation.
             } else {
@@ -136,7 +123,9 @@ impl MtpDecoder {
             // Complete the previous refill after genuine draft compute but before
             // target window journal allocation, preserving the shared host cap.
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            if cache.uses_strata_adaptive_experts() { cache.poll_strata_adaptive(binding, true)?; }
+            if cache.uses_strata_adaptive_experts() {
+                cache.poll_strata_adaptive(binding, true)?;
+            }
             let pending_result = {
                 let mut observe_cancel = || {
                     let current = cancelled();
@@ -157,11 +146,9 @@ impl MtpDecoder {
                     &mut observe_cancel,
                 )
             };
-            let pending =
-                pending_result.map_err(|error| window_stage_error(error, stage_cancelled))?;
+            let pending = pending_result.map_err(|error| window_stage_error(error, stage_cancelled))?;
             let accepted = pending.accepted_rows();
-            if accepted == 0 || accepted > rows || accepted > capacity || accepted > spec.remaining
-            {
+            if accepted == 0 || accepted > rows || accepted > capacity || accepted > spec.remaining {
                 return Err(Error::IdentityMismatch.into());
             }
             // Capacity was reserved before work; accepted IDs/counters are
@@ -174,7 +161,13 @@ impl MtpDecoder {
                     stage_cancelled |= current;
                     current
                 };
-                pending.publish_joint_with_gdn_replay(binding, &mut self.draft, cache, Some(dense_cache), &mut observe_cancel)
+                pending.publish_joint_with_gdn_replay(
+                    binding,
+                    &mut self.draft,
+                    cache,
+                    Some(dense_cache),
+                    &mut observe_cancel,
+                )
             };
             let product = published.map_err(|error| window_stage_error(error, stage_cancelled))?;
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -191,12 +184,7 @@ impl MtpDecoder {
             Ok((product, eos, draft_steps))
         })();
         match result {
-            Ok((product, eos, draft_steps)) => Ok(MtpVerifiedWindow {
-                tokens,
-                latest: product,
-                eos,
-                draft_steps,
-            }),
+            Ok((product, eos, draft_steps)) => Ok(MtpVerifiedWindow { tokens, latest: product, eos, draft_steps }),
             Err(error) => {
                 if let MtpWindowError::Forward(cause) = error {
                     target.note_mtp_failure(&cause);
@@ -213,7 +201,9 @@ impl MtpDecoder {
                 }
                 #[cfg(test)]
                 if target_restore.is_err() || draft_restore.is_err() {
-                    eprintln!("MTP candidate rollback primary={error:?} target={target_restore:?} draft={draft_restore:?}");
+                    eprintln!(
+                        "MTP candidate rollback primary={error:?} target={target_restore:?} draft={draft_restore:?}"
+                    );
                 }
                 let _ = draft_restore;
                 Err(error)

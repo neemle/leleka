@@ -22,8 +22,7 @@
 #![allow(dead_code)]
 
 use super::kar_levels::{
-    ArchiveSlot, ArchiveView, ClassLevels, GpuRows, KarLevelSelector, KarLevelsError, LevelPolicy,
-    ScratchBytes,
+    ArchiveSlot, ArchiveView, ClassLevels, GpuRows, KarLevelSelector, KarLevelsError, LevelPolicy, ScratchBytes,
 };
 use leleka_cuda_driver::Context;
 use leleka_model_format::kar::KarInspection;
@@ -100,9 +99,7 @@ impl KarExpertSource {
             .and_then(|base| Ok((base, ClassLevels::uniform(config.levels.overlay)?)))
             .map_err(KarSourceError::Level)?;
         if config.scratch_budget_bytes == 0 {
-            return Err(KarSourceError::Config(
-                "KAR scratch budget must be positive",
-            ));
+            return Err(KarSourceError::Config("KAR scratch budget must be positive"));
         }
         let (base, base_view) = open_archive(&config.base)?;
         let (overlay, overlay_view) = match &config.overlay {
@@ -112,14 +109,8 @@ impl KarExpertSource {
             }
             None => (None, None),
         };
-        let selector = KarLevelSelector::new(
-            base_view,
-            overlay_view,
-            LevelPolicy {
-                base: levels.0,
-                overlay: levels.1,
-            },
-        )?;
+        let selector =
+            KarLevelSelector::new(base_view, overlay_view, LevelPolicy { base: levels.0, overlay: levels.1 })?;
         let source = Self {
             selector,
             base,
@@ -133,9 +124,7 @@ impl KarExpertSource {
 
     /// 48 layers x gate/up/down, exact shapes, plannable first and last expert.
     fn validate_map(&self) -> Result<()> {
-        Ok(self
-            .selector
-            .validate_expert_map(LAYERS, EXPERTS, HIDDEN, FF)?)
+        Ok(self.selector.validate_expert_map(LAYERS, EXPERTS, HIDDEN, FF)?)
     }
 
     /// Identity of this source: archive pins, overlay presence and levels.
@@ -165,9 +154,9 @@ impl KarExpertSource {
         match rows.window.slot {
             ArchiveSlot::Base => stage_window(&self.base, &rows.window.plan),
             ArchiveSlot::Overlay => stage_window(
-                self.overlay.as_ref().ok_or(KarSourceError::Layout(
-                    "overlay-served record without an overlay archive",
-                ))?,
+                self.overlay
+                    .as_ref()
+                    .ok_or(KarSourceError::Layout("overlay-served record without an overlay archive"))?,
                 &rows.window.plan,
             ),
         }
@@ -176,11 +165,7 @@ impl KarExpertSource {
 
     /// Admission against the operator budget and the context's remaining
     /// device budget; performed before any allocation or launch.
-    pub(crate) fn admit_scratch(
-        &self,
-        rows: &[GpuRows; 3],
-        available_device: u64,
-    ) -> Result<ScratchBytes> {
+    pub(crate) fn admit_scratch(&self, rows: &[GpuRows; 3], available_device: u64) -> Result<ScratchBytes> {
         let scratch = expert_scratch(rows);
         if scratch.aligned > self.scratch_budget || scratch.aligned > available_device {
             return Err(KarSourceError::Budget);
@@ -200,15 +185,9 @@ impl KarExpertSource {
             return Err(KarSourceError::NonFinite);
         }
         let rows = self.plan_expert(layer, expert)?;
-        let available = context
-            .budget_bytes()
-            .saturating_sub(context.allocated_bytes()) as u64;
+        let available = context.budget_bytes().saturating_sub(context.allocated_bytes()) as u64;
         self.admit_scratch(&rows, available)?;
-        let packets = [
-            self.stage(&rows[0])?,
-            self.stage(&rows[1])?,
-            self.stage(&rows[2])?,
-        ];
+        let packets = [self.stage(&rows[0])?, self.stage(&rows[1])?, self.stage(&rows[2])?];
         run_device(context, &rows, &packets, input)
     }
 }
@@ -220,9 +199,7 @@ fn open_archive(reference: &KarArchiveRef) -> Result<(KarInspection, ArchiveView
     }
     let mut inspection = KarInspection::inspect(file).map_err(|_| KarSourceError::Open)?;
     // Full SHA-256 pin + every payload CRC on the retained descriptor.
-    inspection
-        .verify_archive(&reference.sha256)
-        .map_err(|_| KarSourceError::Verify)?;
+    inspection.verify_archive(&reference.sha256).map_err(|_| KarSourceError::Verify)?;
     let view = ArchiveView::from_inspection(&inspection, reference.sha256)
         .map_err(|_| KarSourceError::Layout("KAR nested record directory is invalid"))?;
     Ok((inspection, view))
@@ -244,26 +221,16 @@ pub(crate) fn config_identity_digest(config: &KarExpertSourceConfig) -> [u8; 32]
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-fn run_device(
-    context: &Context<'_>,
-    rows: &[GpuRows; 3],
-    packets: &[Vec<u8>; 3],
-    input: &[f32],
-) -> Result<Box<[f32]>> {
+fn run_device(context: &Context<'_>, rows: &[GpuRows; 3], packets: &[Vec<u8>; 3], input: &[f32]) -> Result<Box<[f32]>> {
     use super::kar_levels::{driver_geometry, driver_shape};
     use leleka_cuda_driver::kar_decode_levels::KarDecodeError;
     use leleka_cuda_driver::kar_decode_levels_gpu::{KarDecodeLevels, KarMatrix};
     let matrix = |i: usize| -> Result<KarMatrix<'_>> {
         // The driver derives the launch geometry independently; any
         // disagreement with the planner is drift and must never launch.
-        let geometry = driver_geometry(&rows[i].window.plan).ok_or(KarSourceError::Layout(
-            "planner and driver geometry disagree",
-        ))?;
-        Ok(KarMatrix {
-            geometry,
-            shape: driver_shape(&rows[i]),
-            packet: &packets[i],
-        })
+        let geometry = driver_geometry(&rows[i].window.plan)
+            .ok_or(KarSourceError::Layout("planner and driver geometry disagree"))?;
+        Ok(KarMatrix { geometry, shape: driver_shape(&rows[i]), packet: &packets[i] })
     };
     let map = |error: KarDecodeError| match error {
         KarDecodeError::Unpinned => KarSourceError::Unsupported,
@@ -271,26 +238,16 @@ fn run_device(
         KarDecodeError::DeviceStatus(_) => KarSourceError::Device("device status"),
         KarDecodeError::Invalid(reason) => KarSourceError::Device(reason),
         KarDecodeError::Driver(leleka_cuda_driver::Error::BudgetExceeded)
-        | KarDecodeError::Driver(leleka_cuda_driver::Error::HostAllocation) => {
-            KarSourceError::Budget
-        }
+        | KarDecodeError::Driver(leleka_cuda_driver::Error::HostAllocation) => KarSourceError::Budget,
         KarDecodeError::Driver(_) => KarSourceError::Device("driver"),
     };
     let (gate, up, down) = (matrix(0)?, matrix(1)?, matrix(2)?);
     let program = KarDecodeLevels::open(context).map_err(map)?;
-    program
-        .expert_mlp_to_host(&gate, &up, &down, input)
-        .map(Vec::into_boxed_slice)
-        .map_err(map)
+    program.expert_mlp_to_host(&gate, &up, &down, input).map(Vec::into_boxed_slice).map_err(map)
 }
 
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
-fn run_device(
-    _: &Context<'_>,
-    _: &[GpuRows; 3],
-    _: &[Vec<u8>; 3],
-    _: &[f32],
-) -> Result<Box<[f32]>> {
+fn run_device(_: &Context<'_>, _: &[GpuRows; 3], _: &[Vec<u8>; 3], _: &[f32]) -> Result<Box<[f32]>> {
     Err(KarSourceError::Unsupported)
 }
 
@@ -300,18 +257,10 @@ mod tests {
 
     fn config(overlay: bool, base_level: u8, overlay_level: u8) -> KarExpertSourceConfig {
         KarExpertSourceConfig {
-            base: KarArchiveRef {
-                path: PathBuf::from("/nonexistent/base.kar"),
-                sha256: [1; 32],
-            },
-            overlay: overlay.then(|| KarArchiveRef {
-                path: PathBuf::from("/nonexistent/overlay.kar"),
-                sha256: [2; 32],
-            }),
-            levels: KarExpertLevels {
-                base: base_level,
-                overlay: overlay_level,
-            },
+            base: KarArchiveRef { path: PathBuf::from("/nonexistent/base.kar"), sha256: [1; 32] },
+            overlay: overlay
+                .then(|| KarArchiveRef { path: PathBuf::from("/nonexistent/overlay.kar"), sha256: [2; 32] }),
+            levels: KarExpertLevels { base: base_level, overlay: overlay_level },
             scratch_budget_bytes: 1 << 20,
         }
     }
@@ -321,33 +270,22 @@ mod tests {
         let base = config_identity_digest(&config(false, 2, 3));
         assert_ne!(base, config_identity_digest(&config(true, 2, 3)));
         assert_ne!(base, config_identity_digest(&config(false, 3, 3)));
-        assert_ne!(
-            config_identity_digest(&config(true, 2, 3)),
-            config_identity_digest(&config(true, 2, 4))
-        );
+        assert_ne!(config_identity_digest(&config(true, 2, 3)), config_identity_digest(&config(true, 2, 4)));
         assert_eq!(base, config_identity_digest(&config(false, 2, 3)));
     }
 
     #[test]
     fn open_fails_closed_before_touching_files_on_bad_policy_or_budget() {
         for bad in [(1u8, 3u8), (2, 6), (0, 0), (9, 2)] {
-            assert!(matches!(
-                KarExpertSource::open(&config(false, bad.0, bad.1)),
-                Err(KarSourceError::Level(_))
-            ));
+            assert!(matches!(KarExpertSource::open(&config(false, bad.0, bad.1)), Err(KarSourceError::Level(_))));
         }
         let mut zero = config(false, 2, 3);
         zero.scratch_budget_bytes = 0;
         assert_eq!(
             KarExpertSource::open(&zero).err(),
-            Some(KarSourceError::Config(
-                "KAR scratch budget must be positive"
-            ))
+            Some(KarSourceError::Config("KAR scratch budget must be positive"))
         );
         // A missing archive is an Open failure, never a panic or partial source.
-        assert_eq!(
-            KarExpertSource::open(&config(false, 2, 3)).err(),
-            Some(KarSourceError::Open)
-        );
+        assert_eq!(KarExpertSource::open(&config(false, 2, 3)).err(), Some(KarSourceError::Open));
     }
 }

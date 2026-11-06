@@ -11,9 +11,7 @@ impl<'ctx> Context<'ctx> {
         if self.allocated.get().checked_add(ALLOCATED_BYTES).is_none_or(|n| n > self.budget) {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = RoutedGroupWorkspace {
-            context: self, table: None, q8: None, status: None, failed: false,
-        };
+        let mut owner = RoutedGroupWorkspace { context: self, table: None, q8: None, status: None, failed: false };
         let operation = (|| {
             owner.table = Some(self.allocate(TABLE_BYTES)?);
             owner.q8 = Some(self.allocate(Q8_BYTES)?);
@@ -29,20 +27,27 @@ impl<'ctx> Context<'ctx> {
 }
 impl RoutedGroupWorkspace<'_> {
     pub fn allocated_bytes(&self) -> usize {
-        [&self.table, &self.q8, &self.status].into_iter()
-            .filter_map(Option::as_ref).map(DeviceBuffer::len).sum()
+        [&self.table, &self.q8, &self.status].into_iter().filter_map(Option::as_ref).map(DeviceBuffer::len).sum()
     }
-    pub fn is_failed(&self) -> bool { self.failed || self.context.is_poisoned() }
+    pub fn is_failed(&self) -> bool {
+        self.failed || self.context.is_poisoned()
+    }
     pub(super) fn validate(&self) -> Result<()> {
         if self.is_failed() || self.context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
         let buffers = [self.table.as_ref(), self.q8.as_ref(), self.status.as_ref()];
         let mut handles: [Option<(ffi::BufferHandle, usize)>; 3] = [None; 3];
-        for (index, (buffer, (bytes, alignment))) in buffers.into_iter().zip([(TABLE_BYTES, 8), (Q8_BYTES, 4), (4, 4)]).enumerate() {
+        for (index, (buffer, (bytes, alignment))) in
+            buffers.into_iter().zip([(TABLE_BYTES, 8), (Q8_BYTES, 4), (4, 4)]).enumerate()
+        {
             let buffer = buffer.ok_or(Error::ContextPoisoned)?;
-            if !std::ptr::eq(buffer.context, self.context) { return Err(Error::ContextMismatch); }
-            if buffer.bytes != bytes { return Err(Error::InvalidProjectionShape); }
+            if !std::ptr::eq(buffer.context, self.context) {
+                return Err(Error::ContextMismatch);
+            }
+            if buffer.bytes != bytes {
+                return Err(Error::InvalidProjectionShape);
+            }
             let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
             handle.validate_projection_extent(bytes, alignment)?;
             if handles.iter().flatten().any(|&(prior, size)| handle.overlaps(bytes, prior, size)) {
@@ -53,7 +58,9 @@ impl RoutedGroupWorkspace<'_> {
         Ok(())
     }
     pub(super) fn disjoint(&self, source: &DeviceBuffer<'_>) -> Result<()> {
-        if !std::ptr::eq(source.context, self.context) { return Err(Error::ContextMismatch); }
+        if !std::ptr::eq(source.context, self.context) {
+            return Err(Error::ContextMismatch);
+        }
         let input = source.handle.ok_or(Error::ContextPoisoned)?;
         for buffer in [self.table.as_ref(), self.q8.as_ref(), self.status.as_ref()] {
             let buffer = buffer.ok_or(Error::ContextPoisoned)?;
@@ -72,24 +79,35 @@ impl RoutedGroupWorkspace<'_> {
         }
     }
     pub fn project_gate_up_columns(
-        &mut self, weights: &DeviceBuffer<'_>, columns: &[&RoutedGateUpQ8<'_>],
-        output: &mut DeviceBuffer<'_>, format: RoutedFormat,
+        &mut self,
+        weights: &DeviceBuffer<'_>,
+        columns: &[&RoutedGateUpQ8<'_>],
+        output: &mut DeviceBuffer<'_>,
+        format: RoutedFormat,
     ) -> Result<()> {
         self.gate_up_weight(NativeWeights::Raw(weights), columns, output, format)
     }
     pub fn project_down_columns(
-        &mut self, weights: &DeviceBuffer<'_>, hidden: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>, total: usize, format: RoutedFormat,
+        &mut self,
+        weights: &DeviceBuffer<'_>,
+        hidden: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        total: usize,
+        format: RoutedFormat,
     ) -> Result<()> {
         self.down_weight(NativeWeights::Raw(weights), hidden, output, total, format)
     }
-    pub fn close(mut self) -> Result<()> { self.release() }
+    pub fn close(mut self) -> Result<()> {
+        self.release()
+    }
     pub(super) fn release(&mut self) -> Result<()> {
         let mut result = Ok(());
         for slot in [&mut self.status, &mut self.q8, &mut self.table] {
             if let Some(buffer) = slot.take() {
                 let released = buffer.release();
-                if released.is_err() { self.context.poisoned.set(true); }
+                if released.is_err() {
+                    self.context.poisoned.set(true);
+                }
                 result = combine(result, released);
             }
         }
@@ -97,13 +115,18 @@ impl RoutedGroupWorkspace<'_> {
     }
 }
 impl Drop for RoutedGroupWorkspace<'_> {
-    fn drop(&mut self) { let _ = self.release(); }
+    fn drop(&mut self) {
+        let _ = self.release();
+    }
 }
 
 impl RoutedGroupWorkspace<'_> {
     pub(in super::super) fn gate_up_weight(
-        &mut self, weight_owner: NativeWeights<'_, '_>,
-        columns: &[&RoutedGateUpQ8<'_>], output: &mut DeviceBuffer<'_>, format: RoutedFormat,
+        &mut self,
+        weight_owner: NativeWeights<'_, '_>,
+        columns: &[&RoutedGateUpQ8<'_>],
+        output: &mut DeviceBuffer<'_>,
+        format: RoutedFormat,
     ) -> Result<()> {
         self.validate()?;
         let context = self.context;
@@ -123,17 +146,10 @@ impl RoutedGroupWorkspace<'_> {
         if !(1..=64).contains(&columns.len()) {
             return Err(Error::InvalidProjectionShape);
         }
-        let shape = projection_shape(ProjectionSpec {
-            kind: ProjectionKind::Routed(format),
-            rows: 640,
-            columns: 2560,
-        })?;
+        let shape =
+            projection_shape(ProjectionSpec { kind: ProjectionKind::Routed(format), rows: 640, columns: 2560 })?;
         weight_owner.validate(
-            ProjectionSpec {
-                kind: ProjectionKind::Routed(format),
-                rows: 640,
-                columns: 2560,
-            },
+            ProjectionSpec { kind: ProjectionKind::Routed(format), rows: 640, columns: 2560 },
             shape.weight_bytes,
         )?;
         if output.bytes != columns.len() * 2560 {
@@ -144,10 +160,7 @@ impl RoutedGroupWorkspace<'_> {
         }
         let weight = weights.handle.ok_or(Error::ContextPoisoned)?;
         let out = output.handle.ok_or(Error::ContextPoisoned)?;
-        weight.validate_projection_extent(
-            shape.weight_bytes,
-            ProjectionKind::Routed(format).weight_alignment(),
-        )?;
+        weight.validate_projection_extent(shape.weight_bytes, ProjectionKind::Routed(format).weight_alignment())?;
         out.validate_projection_extent(output.bytes, 4)?;
         if out.overlaps(output.bytes, weight, weights.bytes) {
             return Err(Error::OutputAliasesInput);
@@ -156,9 +169,7 @@ impl RoutedGroupWorkspace<'_> {
         self.disjoint(output)?;
         let table_handle = self.table.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(columns.len() * 8)
-            .map_err(|_| Error::BudgetExceeded)?;
+        pointers.try_reserve_exact(columns.len() * 8).map_err(|_| Error::BudgetExceeded)?;
         for column in columns {
             let scratch = column.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
             for buffer in [column.activation, scratch] {
@@ -172,19 +183,10 @@ impl RoutedGroupWorkspace<'_> {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            if column.activation.bytes != 10240
-                || scratch.bytes != 2880
-                || context.common_quantizer.get().is_none()
-            {
+            if column.activation.bytes != 10240 || scratch.bytes != 2880 || context.common_quantizer.get().is_none() {
                 return Err(Error::InvalidProjectionShape);
             }
-            pointers.extend_from_slice(
-                &scratch
-                    .handle
-                    .ok_or(Error::ContextPoisoned)?
-                    .qwen_address()
-                    .to_le_bytes(),
-            );
+            pointers.extend_from_slice(&scratch.handle.ok_or(Error::ContextPoisoned)?.qwen_address().to_le_bytes());
         }
         let result = (|| {
             self.table.as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &pointers)?;

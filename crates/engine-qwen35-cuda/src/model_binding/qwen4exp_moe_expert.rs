@@ -1,7 +1,5 @@
 //! Selected packed MoE rows from the original verified artifact owners.
-use super::{
-    BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, TensorRole,
-};
+use super::{BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, TensorRole};
 
 #[path = "qwen4exp_moe_encoded_finite.rs"]
 mod encoded_finite;
@@ -90,26 +88,11 @@ mod tests {
     }
     #[test]
     fn expert_roles_cannot_reinterpret_rank_format_or_packed_extent() {
-        assert_eq!(
-            descriptor(21, &[2560, 640, 512], 360448000, true, false),
-            Ok((MoeMatrixKind::Iq3S, 1100))
-        );
-        assert_eq!(
-            descriptor(20, &[640, 2560, 512], 471859200, true, true),
-            Ok((MoeMatrixKind::RoutedIq4Nl, 360))
-        );
-        assert_eq!(
-            descriptor(42, &[640, 2560, 512], 235929600, true, true),
-            Ok((MoeMatrixKind::Q2_0, 180))
-        );
-        assert_eq!(
-            descriptor(13, &[2560, 640], 1126400, false, false),
-            Ok((MoeMatrixKind::Q5K, 1760))
-        );
-        assert_eq!(
-            descriptor(8, &[640, 2560], 1740800, false, true),
-            Ok((MoeMatrixKind::Q8_0, 680))
-        );
+        assert_eq!(descriptor(21, &[2560, 640, 512], 360448000, true, false), Ok((MoeMatrixKind::Iq3S, 1100)));
+        assert_eq!(descriptor(20, &[640, 2560, 512], 471859200, true, true), Ok((MoeMatrixKind::RoutedIq4Nl, 360)));
+        assert_eq!(descriptor(42, &[640, 2560, 512], 235929600, true, true), Ok((MoeMatrixKind::Q2_0, 180)));
+        assert_eq!(descriptor(13, &[2560, 640], 1126400, false, false), Ok((MoeMatrixKind::Q5K, 1760)));
+        assert_eq!(descriptor(8, &[640, 2560], 1740800, false, true), Ok((MoeMatrixKind::Q8_0, 680)));
         for (raw, dims, bytes) in [
             (21, &[640, 2560, 512][..], 360448000),
             (21, &[2560, 640][..], 360448000),
@@ -131,17 +114,10 @@ mod owned_payload_handoff {
     fn consumed_encoded_block_retains_allocation_and_whole_payload() {
         // Ownership-only synthetic bytes; not a model/finite/descriptor proof.
         // Multiple rows and every byte value exercise the entire moved span.
-        let expected: Vec<u8> = (0..62_720)
-            .map(|index| ((index * 37 + index / 256) % 256) as u8)
-            .collect();
+        let expected: Vec<u8> = (0..62_720).map(|index| ((index * 37 + index / 256) % 256) as u8).collect();
         let source = expected.clone().into_boxed_slice();
         let pointer = source.as_ptr();
-        let block = MoeExpertBlock {
-            kind: MoeMatrixKind::Iq3Xxs,
-            columns: 2560,
-            rows: 64,
-            bytes: source,
-        };
+        let block = MoeExpertBlock { kind: MoeMatrixKind::Iq3Xxs, columns: 2560, rows: 64, bytes: source };
         assert_eq!(block.kind(), MoeMatrixKind::Iq3Xxs);
         assert_eq!(block.columns(), 2560);
         assert_eq!(block.rows(), 64);
@@ -171,15 +147,15 @@ pub(crate) struct MoeRoutedSourceScope<'source, 'group> {
 #[path = "qwen4exp_moe_expert/impl_moeexpertweights.rs"]
 mod impl_moeexpertweights;
 #[allow(unused_imports)]
+use impl_moeexpertweights::descriptor;
+#[allow(unused_imports)]
 use impl_moeexpertweights::index;
 #[allow(unused_imports)]
 use impl_moeexpertweights::matrix_kind;
 #[allow(unused_imports)]
-use impl_moeexpertweights::descriptor;
+use impl_moeexpertweights::validate_range;
 #[allow(unused_imports)]
 use impl_moeexpertweights::validate_selected;
-#[allow(unused_imports)]
-use impl_moeexpertweights::validate_range;
 #[path = "qwen4exp_moe_expert/impl_modelbinding.rs"]
 mod impl_modelbinding;
 #[path = "qwen4exp_moe_expert/routed_source_descriptor_fn.rs"]

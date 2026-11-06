@@ -28,12 +28,9 @@ fn retained_gate_up_matches_legacy_chain_and_closes_failed_candidates() {
     saturation_and_refusals(&context);
     let small = device.create_context(2 * FF * 4).unwrap();
     assert_eq!(
-        finish_cached_mlp(
-            &small,
-            raw(&small, &[0.25; FF]),
-            raw(&small, &[0.5; FF]),
-            |_| panic!("budget must refuse before Down")
-        )
+        finish_cached_mlp(&small, raw(&small, &[0.25; FF]), raw(&small, &[0.5; FF]), |_| panic!(
+            "budget must refuse before Down"
+        ))
         .err(),
         Some(Error::InputAllocation)
     );
@@ -57,21 +54,21 @@ fn retained_gate_up_matches_legacy_chain_and_closes_failed_candidates() {
 #[path = "moe_activation_reuse_gpu/encoded_fn.rs"]
 mod encoded_fn;
 #[allow(unused_imports)]
+use encoded_fn::bounded_gate_up;
+#[allow(unused_imports)]
+use encoded_fn::compare_mlp;
+#[allow(unused_imports)]
+use encoded_fn::down;
+#[allow(unused_imports)]
+use encoded_fn::down_projection;
+#[allow(unused_imports)]
 use encoded_fn::encoded;
 #[allow(unused_imports)]
 use encoded_fn::exact;
 #[allow(unused_imports)]
-use encoded_fn::bounded_gate_up;
-#[allow(unused_imports)]
-use encoded_fn::down_projection;
+use encoded_fn::format_case;
 #[allow(unused_imports)]
 use encoded_fn::raw;
-#[allow(unused_imports)]
-use encoded_fn::down;
-#[allow(unused_imports)]
-use encoded_fn::compare_mlp;
-#[allow(unused_imports)]
-use encoded_fn::format_case;
 #[path = "moe_activation_reuse_gpu/former_fixture_domain_refusal_fn.rs"]
 mod former_fixture_domain_refusal_fn;
 #[allow(unused_imports)]

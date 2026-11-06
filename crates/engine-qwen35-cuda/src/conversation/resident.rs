@@ -42,12 +42,7 @@ pub struct ResidentPolicy {
 impl ResidentPolicy {
     /// Parking off: exactly one live continuation, as before.
     pub const fn disabled() -> Self {
-        Self {
-            budget_bytes: 0,
-            slots: 4,
-            fixed_bytes: 118_038_528,
-            bytes_per_token: 24_576,
-        }
+        Self { budget_bytes: 0, slots: 4, fixed_bytes: 118_038_528, bytes_per_token: 24_576 }
     }
 
     pub fn enabled(&self) -> bool {
@@ -56,8 +51,7 @@ impl ResidentPolicy {
 
     /// Accounted bytes of a session that committed `tokens` tokens.
     pub fn estimate(&self, tokens: usize) -> usize {
-        self.fixed_bytes
-            .saturating_add(tokens.saturating_mul(self.bytes_per_token))
+        self.fixed_bytes.saturating_add(tokens.saturating_mul(self.bytes_per_token))
     }
 
     /// Strict parse of the operator knobs (`LELEKA_CONVERSATION_CACHE_MIB`,
@@ -68,9 +62,7 @@ impl ResidentPolicy {
             if text.is_empty() || text.len() > 12 || !text.bytes().all(|b| b.is_ascii_digit()) {
                 return Err("invalid conversation cache setting");
             }
-            let value: u64 = text
-                .parse()
-                .map_err(|_| "invalid conversation cache setting")?;
+            let value: u64 = text.parse().map_err(|_| "invalid conversation cache setting")?;
             if value > max {
                 return Err("conversation cache setting out of range");
             }
@@ -78,8 +70,8 @@ impl ResidentPolicy {
         }
         let mut policy = Self::disabled();
         if let Some(text) = mib {
-            policy.budget_bytes = usize::try_from(number(text, 1 << 22)? << 20)
-                .map_err(|_| "conversation cache too large")?;
+            policy.budget_bytes =
+                usize::try_from(number(text, 1 << 22)? << 20).map_err(|_| "conversation cache too large")?;
         }
         if let Some(text) = slots {
             policy.slots = number(text, 64)? as usize;
@@ -96,15 +88,9 @@ impl ResidentPolicy {
     pub(crate) fn from_source(env: &impl EnvSource) -> Result<Self, &'static str> {
         let read = |name: &str| match env.get_os(name) {
             None => Ok(None),
-            Some(value) => value
-                .into_string()
-                .map(Some)
-                .map_err(|_| "invalid conversation cache setting"),
+            Some(value) => value.into_string().map(Some).map_err(|_| "invalid conversation cache setting"),
         };
-        let (mib, slots) = (
-            read("LELEKA_CONVERSATION_CACHE_MIB")?,
-            read("LELEKA_CONVERSATION_CACHE_SLOTS")?,
-        );
+        let (mib, slots) = (read("LELEKA_CONVERSATION_CACHE_MIB")?, read("LELEKA_CONVERSATION_CACHE_SLOTS")?);
         Self::from_values(mib.as_deref(), slots.as_deref())
     }
 }
@@ -163,12 +149,7 @@ fn as_ids(tokens: &[u32]) -> Option<Vec<i32>> {
 impl<S> ResidentConversations<S> {
     pub fn new(policy: ResidentPolicy) -> Self {
         let cache = ConversationCache::new(policy.budget_bytes, policy.slots);
-        Self {
-            policy,
-            live: None,
-            cache,
-            events: Vec::new(),
-        }
+        Self { policy, live: None, cache, events: Vec::new() }
     }
 
     pub fn policy(&self) -> ResidentPolicy {
@@ -203,10 +184,8 @@ impl<S> ResidentConversations<S> {
         // No checkpoint chain here, so nothing is superseded: the explicit
         // reservation is `make_room`'s oldest-first eviction.
         if !self.cache.make_room(live.bytes, held) {
-            self.events.push(format!(
-                "conversation cache: skip parking ({} MiB exceeds available budget)",
-                live.bytes >> 20
-            ));
+            self.events
+                .push(format!("conversation cache: skip parking ({} MiB exceeds available budget)", live.bytes >> 20));
             return;
         }
         let tokens = live.ids.len();
@@ -229,24 +208,17 @@ impl<S> ResidentConversations<S> {
     /// candidate it rejects is dropped. The live candidate may reuse a prompt
     /// equal to its committed tokens; parked candidates keep the Original's
     /// rule that the last prompt token always starts the next window.
-    pub fn take_for(
-        &mut self,
-        prompt: &[u32],
-        mut usable: impl FnMut(&S) -> bool,
-    ) -> Option<Resumed<S>> {
+    pub fn take_for(&mut self, prompt: &[u32], mut usable: impl FnMut(&S) -> bool) -> Option<Resumed<S>> {
         let Some(ids) = as_ids(prompt) else {
             self.live = None;
             return None;
         };
         // Strict equality of every committed token; length may equal the prompt.
-        let live_ok = self.live.as_ref().is_some_and(|l| {
-            !l.ids.is_empty() && l.ids.len() <= ids.len() && ids[..l.ids.len()] == l.ids[..]
-        });
-        let mut live_len = if live_ok {
-            self.live.as_ref().map_or(0, |l| l.ids.len())
-        } else {
-            0
-        };
+        let live_ok = self
+            .live
+            .as_ref()
+            .is_some_and(|l| !l.ids.is_empty() && l.ids.len() <= ids.len() && ids[..l.ids.len()] == l.ids[..]);
+        let mut live_len = if live_ok { self.live.as_ref().map_or(0, |l| l.ids.len()) } else { 0 };
         if live_ok
             && let Some(l) = &self.live
             && !usable(&l.session)
@@ -255,16 +227,11 @@ impl<S> ResidentConversations<S> {
             live_len = 0;
         }
         let best = self.cache.best(prompt, &[], true);
-        let mut incoming = if best.tokens as usize > live_len {
-            self.cache.take(best.index)
-        } else {
-            None
-        };
+        let mut incoming = if best.tokens as usize > live_len { self.cache.take(best.index) } else { None };
         if let Some(p) = &incoming
             && !usable(&p.session)
         {
-            self.events
-                .push("conversation cache: discard unusable parked session".into());
+            self.events.push("conversation cache: discard unusable parked session".into());
             incoming = None;
         }
         let swap = incoming.is_some() || live_len == 0;
@@ -279,19 +246,11 @@ impl<S> ResidentConversations<S> {
                 self.cache.size(),
                 self.cache.bytes()
             ));
-            return Some(Resumed {
-                tokens: p.ids.len(),
-                session: p.session,
-                source: ResumeSource::Parked,
-            });
+            return Some(Resumed { tokens: p.ids.len(), session: p.session, source: ResumeSource::Parked });
         }
         if live_len > 0 {
             let l = self.live.take()?;
-            return Some(Resumed {
-                tokens: l.ids.len(),
-                session: l.session,
-                source: ResumeSource::Live,
-            });
+            return Some(Resumed { tokens: l.ids.len(), session: l.session, source: ResumeSource::Live });
         }
         None
     }
@@ -301,11 +260,7 @@ impl<S> ResidentConversations<S> {
         match as_ids(committed) {
             Some(ids) if !ids.is_empty() => {
                 let bytes = self.policy.estimate(ids.len());
-                self.live = Some(ParkedResident {
-                    ids,
-                    bytes,
-                    session,
-                });
+                self.live = Some(ParkedResident { ids, bytes, session });
             }
             _ => self.live = None,
         }

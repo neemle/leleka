@@ -7,10 +7,7 @@
 //! first-request state (`reset_expert_tier`: starting profile set, empty adaptive counts, fresh controller), so a request
 //! never sees the placement an earlier request adapted; the arms of one prompt run back to back, the order reversed on
 //! alternate prompts (ABBA drift balance).
-use crate::qwen_forward::{
-    original_serve_request::ServeRequest,
-    original_serve_stack::OriginalServeStack,
-};
+use crate::qwen_forward::{original_serve_request::ServeRequest, original_serve_stack::OriginalServeStack};
 
 #[derive(Clone, Debug)]
 pub(super) struct ArmSpec {
@@ -28,15 +25,21 @@ pub(super) fn parse_arms(text: &str) -> Vec<ArmSpec> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|label| {
-            let mut arm = ArmSpec { label: label.to_owned(), adapt_every: 0, seed_swaps: 0, keep: 0.0, usage: 0.0, decay: 1.0 };
+            let mut arm =
+                ArmSpec { label: label.to_owned(), adapt_every: 0, seed_swaps: 0, keep: 0.0, usage: 0.0, decay: 1.0 };
             for token in label.split('+') {
                 let (name, value) = token.split_once('=').map_or((token, None), |(n, v)| (n, Some(v)));
-                let num = |v: Option<&str>| v.map(|v| v.parse::<f64>().unwrap_or_else(|_| panic!("arm {label}: bad number in {token}")));
+                let num = |v: Option<&str>| {
+                    v.map(|v| v.parse::<f64>().unwrap_or_else(|_| panic!("arm {label}: bad number in {token}")))
+                };
                 match name {
                     "static" => arm.adapt_every = 0,
                     "adaptive" => arm.adapt_every = 4,
                     "every" => arm.adapt_every = num(value).expect("every=N") as u32,
-                    "seed" => arm.seed_swaps = num(value).map_or(crate::qwen_forward::original_serve_seed::DEFAULT_SEED_SWAPS, |n| n as usize),
+                    "seed" => {
+                        arm.seed_swaps = num(value)
+                            .map_or(crate::qwen_forward::original_serve_seed::DEFAULT_SEED_SWAPS, |n| n as usize)
+                    }
                     "keep" => arm.keep = num(value).expect("keep=F") as f32,
                     "usage" => arm.usage = num(value).expect("usage=F") as f32,
                     "id" => {}
@@ -95,15 +98,20 @@ pub(super) fn serve_arm(
     let started = std::time::Instant::now();
     let mut first: Option<std::time::Duration> = None;
     let mut out = Vec::new();
-    let served = stack.serve(request, &mut |round| {
-        if first.is_none() {
-            first = Some(started.elapsed());
-        }
-        out.extend_from_slice(round);
-        Ok(())
-    }, &mut || false);
+    let served = stack.serve(
+        request,
+        &mut |round| {
+            if first.is_none() {
+                first = Some(started.elapsed());
+            }
+            out.extend_from_slice(round);
+            Ok(())
+        },
+        &mut || false,
+    );
     let total = started.elapsed();
-    let outcome = served.unwrap_or_else(|e| panic!("arm {} {tag} failed: {e:?} health={:?}", arm.label, stack.health()));
+    let outcome =
+        served.unwrap_or_else(|e| panic!("arm {} {tag} failed: {e:?} health={:?}", arm.label, stack.health()));
     let ttft = first.unwrap_or(total);
     let decode_s = (total - ttft).as_secs_f64();
     let decode_tps = if out.len() > 1 && decode_s > 0.0 { (out.len() - 1) as f64 / decode_s } else { 0.0 };
@@ -129,7 +137,11 @@ pub(super) fn serve_arm(
         rate(&marks, marks.len(), 1),
         stats.map_or(0, |s| s.adaptations),
     );
-    eprintln!("DBG arm-output {} {tag}: {}", arm.label, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
+    eprintln!(
+        "DBG arm-output {} {tag}: {}",
+        arm.label,
+        out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" ")
+    );
     ArmRun { tokens: out }
 }
 
@@ -142,7 +154,10 @@ mod tests {
         let arms = parse_arms("static, static+seed ,adaptive+seed=512+keep=1.5+usage=0.25,every=8");
         assert_eq!(arms.len(), 4);
         assert_eq!((arms[0].adapt_every, arms[0].seed_swaps), (0, 0));
-        assert_eq!((arms[1].adapt_every, arms[1].seed_swaps), (0, crate::qwen_forward::original_serve_seed::DEFAULT_SEED_SWAPS));
+        assert_eq!(
+            (arms[1].adapt_every, arms[1].seed_swaps),
+            (0, crate::qwen_forward::original_serve_seed::DEFAULT_SEED_SWAPS)
+        );
         assert_eq!((arms[2].adapt_every, arms[2].seed_swaps, arms[2].keep, arms[2].usage), (4, 512, 1.5, 0.25));
         assert_eq!(arms[3].adapt_every, 8);
         assert_eq!(arms_for(&arms, 0)[0].label, "static");

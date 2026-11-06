@@ -8,11 +8,8 @@ pub(super) fn geometry(position: u64) -> Result<DenseGeometry> {
         return Err(Error::InvalidPosition);
     }
     let position = u32::try_from(position).map_err(|_| Error::InvalidPosition)?;
-    let width = usize::try_from(position)
-        .map_err(|_| Error::Overflow)?
-        .checked_add(1)
-        .ok_or(Error::Overflow)?
-        .min(WINDOW);
+    let width =
+        usize::try_from(position).map_err(|_| Error::Overflow)?.checked_add(1).ok_or(Error::Overflow)?.min(WINDOW);
     let half_bytes = width.checked_mul(HALF_CELL).ok_or(Error::Overflow)?;
     let scratch = width
         .div_ceil(64)
@@ -29,25 +26,14 @@ pub(super) fn geometry(position: u64) -> Result<DenseGeometry> {
         .and_then(|n| n.checked_add(2 * Q * 4))
         .and_then(|n| n.checked_add(2 * 1024 * 1024))
         .ok_or(Error::Overflow)?;
-    Ok(DenseGeometry {
-        position,
-        width,
-        half_bytes,
-        scratch,
-        device_bytes,
-    })
+    Ok(DenseGeometry { position, width, half_bytes, scratch, device_bytes })
 }
 pub(super) fn validate_window(keys: &[u8], values: &[u8], geometry: &DenseGeometry) -> Result<()> {
     if keys.len() != geometry.half_bytes || values.len() != geometry.half_bytes {
         return Err(Error::InvalidDimension);
     }
     for bytes in [keys, values] {
-        if bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .any(|word| u16::from_le_bytes(*word) & 0x7c00 == 0x7c00)
-        {
+        if bytes.as_chunks::<2>().0.iter().any(|word| u16::from_le_bytes(*word) & 0x7c00 == 0x7c00) {
             return Err(Error::NonFinite);
         }
     }
@@ -93,20 +79,11 @@ pub(super) fn pack_kv(context: &Context<'_>, k: &[f32], v: &[f32]) -> Result<Pac
     validate_values(v, KV)?;
     let k = upload(context, k)?;
     let v = upload(context, v)?;
-    let mut key = context
-        .allocate(HALF_CELL)
-        .map_err(attention_driver_error)?;
-    let mut value = context
-        .allocate(HALF_CELL)
-        .map_err(attention_driver_error)?;
+    let mut key = context.allocate(HALF_CELL).map_err(attention_driver_error)?;
+    let mut value = context.allocate(HALF_CELL).map_err(attention_driver_error)?;
     let result: Result<PackedKv> = (|| {
-        context
-            .qsa_pack_kv(&k, &v, &mut key, &mut value)
-            .map_err(attention_driver_error)?;
-        Ok((
-            download_bytes(&key, HALF_CELL)?,
-            download_bytes(&value, HALF_CELL)?,
-        ))
+        context.qsa_pack_kv(&k, &v, &mut key, &mut value).map_err(attention_driver_error)?;
+        Ok((download_bytes(&key, HALF_CELL)?, download_bytes(&value, HALF_CELL)?))
     })();
     let cleanup = release([k, v, key, value]);
     let result = result?;
@@ -119,9 +96,7 @@ pub(super) fn split(context: &Context<'_>, full: &[f32]) -> Result<QGate> {
     let mut q = allocate(context, Q)?;
     let mut gate = allocate(context, Q)?;
     let result: Result<QGate> = (|| {
-        context
-            .qsa_split_q_gate(&full, &mut q, &mut gate)
-            .map_err(attention_driver_error)?;
+        context.qsa_split_q_gate(&full, &mut q, &mut gate).map_err(attention_driver_error)?;
         Ok((download(&q, Q)?, download(&gate, Q)?))
     })();
     let cleanup = release([full, q, gate]);
@@ -163,9 +138,7 @@ pub(super) fn apply_gate(context: &Context<'_>, values: &[f32], gate: &[f32]) ->
     let gate = upload(context, gate)?;
     let mut out = allocate(context, Q)?;
     let result: Result<Box<[f32]>> = (|| {
-        context
-            .qsa_gate_f32(&x, &gate, &mut out)
-            .map_err(attention_driver_error)?;
+        context.qsa_gate_f32(&x, &gate, &mut out).map_err(attention_driver_error)?;
         download(&out, Q)
     })();
     let cleanup = release([x, gate, out]);

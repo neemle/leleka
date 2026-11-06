@@ -3,18 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-pub(super) fn run_cuda(
-    context: &Context<'_>,
-    values: &[f32; EXPERTS],
-) -> Result<([i32; SELECTED], [f32; SELECTED])> {
+pub(super) fn run_cuda(context: &Context<'_>, values: &[f32; EXPERTS]) -> Result<([i32; SELECTED], [f32; SELECTED])> {
     let mut logits_bytes = [0_u8; LOGITS_BYTES];
-    for (chunk, value) in logits_bytes
-        .as_chunks_mut::<{ std::mem::size_of::<f32>() }>()
-        .0
-        .iter_mut()
-        .zip(values)
-    {
+    for (chunk, value) in logits_bytes.as_chunks_mut::<{ std::mem::size_of::<f32>() }>().0.iter_mut().zip(values) {
         chunk.copy_from_slice(&value.to_ne_bytes());
     }
 
@@ -23,18 +14,12 @@ pub(super) fn run_cuda(
     let mut weights_buffer = context.allocate(WEIGHTS_BYTES).map_err(map_driver_error)?;
 
     input.copy_from(&logits_bytes).map_err(map_driver_error)?;
-    context
-        .qwen_route_top10(&input, &mut ids_buffer, &mut weights_buffer)
-        .map_err(map_driver_error)?;
+    context.qwen_route_top10(&input, &mut ids_buffer, &mut weights_buffer).map_err(map_driver_error)?;
 
     let mut ids_bytes = [0_u8; IDS_BYTES];
     let mut weights_bytes = [0_u8; WEIGHTS_BYTES];
-    ids_buffer
-        .copy_to(&mut ids_bytes)
-        .map_err(map_driver_error)?;
-    weights_buffer
-        .copy_to(&mut weights_bytes)
-        .map_err(map_driver_error)?;
+    ids_buffer.copy_to(&mut ids_bytes).map_err(map_driver_error)?;
+    weights_buffer.copy_to(&mut weights_bytes).map_err(map_driver_error)?;
 
     // Explicit releases are part of success: a cleanup/restoration failure
     // withholds the host result. On an earlier error, Drop remains best-effort
@@ -45,19 +30,11 @@ pub(super) fn run_cuda(
 
     let ids = std::array::from_fn(|index| {
         let start = index * std::mem::size_of::<i32>();
-        i32::from_ne_bytes(
-            ids_bytes[start..start + 4]
-                .try_into()
-                .expect("fixed ID extent"),
-        )
+        i32::from_ne_bytes(ids_bytes[start..start + 4].try_into().expect("fixed ID extent"))
     });
     let weights = std::array::from_fn(|index| {
         let start = index * std::mem::size_of::<f32>();
-        f32::from_ne_bytes(
-            weights_bytes[start..start + 4]
-                .try_into()
-                .expect("fixed weight extent"),
-        )
+        f32::from_ne_bytes(weights_bytes[start..start + 4].try_into().expect("fixed weight extent"))
     });
     Ok((ids, weights))
 }

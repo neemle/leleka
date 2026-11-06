@@ -57,11 +57,7 @@ impl<'ctx> Selected<'ctx> {
             return Err(Error::InvalidSize);
         }
         let (b, base, size) = match i {
-            0..=4 => (
-                self.state.as_ref().ok_or(Error::ContextPoisoned)?,
-                self.layout.offsets[i],
-                self.layout.sizes[i],
-            ),
+            0..=4 => (self.state.as_ref().ok_or(Error::ContextPoisoned)?, self.layout.offsets[i], self.layout.sizes[i]),
             5..=9 | 12 | 13 => {
                 let k = match i {
                     5 => 0,
@@ -75,11 +71,7 @@ impl<'ctx> Selected<'ctx> {
                 let (o, s) = self.main_spans[k];
                 (&*self.main, o, s)
             }
-            14 => (
-                self.state.as_ref().ok_or(Error::ContextPoisoned)?,
-                self.layout.offsets[9],
-                self.layout.sizes[9],
-            ),
+            14 => (self.state.as_ref().ok_or(Error::ContextPoisoned)?, self.layout.offsets[9], self.layout.sizes[9]),
             _ => return Err(Error::InvalidSize),
         };
         if offset.checked_add(n).is_none_or(|e| e > size) {
@@ -109,10 +101,7 @@ impl<'ctx> Selected<'ctx> {
             return Err(Error::OutputAliasesInput);
         }
         for (i, (o, n)) in self.main_spans.into_iter().enumerate() {
-            self.main
-                .handle
-                .ok_or(Error::ContextPoisoned)?
-                .checked_subspan(self.main_bytes, o, n)?;
+            self.main.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.main_bytes, o, n)?;
             for (p, m) in self.main_spans.iter().take(i) {
                 if o < *p + *m && *p < o + n {
                     return Err(Error::OutputAliasesInput);
@@ -179,8 +168,7 @@ impl<'ctx> Selected<'ctx> {
     pub(in super::super) fn copy_from(&self, i: usize, offset: usize, input: &[u8]) -> Result<()> {
         let h = self.span(i, offset, input.len())?;
         let mut v = Vec::new();
-        v.try_reserve_exact(input.len())
-            .map_err(|_| Error::HostAllocation)?;
+        v.try_reserve_exact(input.len()).map_err(|_| Error::HostAllocation)?;
         v.extend_from_slice(input);
         self.transfer(h, v, false).map(|_| ())
     }

@@ -48,7 +48,14 @@ fn matrix(rng: &mut Rng, bytes: usize, block: usize) -> Vec<u8> {
     out
 }
 
-fn run(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, blobs: &[Vec<u8>; 3], tokens: &[f32], n: usize) -> Vec<f32> {
+fn run(
+    pool: &mut CpuPool,
+    gu: GateUpFormat,
+    down: DownFormat,
+    blobs: &[Vec<u8>; 3],
+    tokens: &[f32],
+    n: usize,
+) -> Vec<f32> {
     let job = PreparedJob::new(
         gu,
         down,
@@ -59,7 +66,11 @@ fn run(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, blobs: &[Vec<u8>;
         n,
     )
     .expect("job");
-    let done = pool.start(vec![job], 48 << 20).expect("start").join().unwrap_or_else(|e| panic!("join {gu:?} + {down:?} n={n}: {e:?}"));
+    let done = pool
+        .start(vec![job], 48 << 20)
+        .expect("start")
+        .join()
+        .unwrap_or_else(|e| panic!("join {gu:?} + {down:?} n={n}: {e:?}"));
     done.into_iter().next().expect("one job").into_values().to_vec()
 }
 
@@ -67,18 +78,35 @@ fn run(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, blobs: &[Vec<u8>;
 fn the_first_two_tokens_do_not_depend_on_the_group_size() {
     let mut pool = CpuPool::new(1).expect("pool");
     let mut rng = Rng(0x0329_5eed_9e37_79b9);
-    let gates = [GateUpFormat::Iq2Xxs, GateUpFormat::Iq2Xs, GateUpFormat::Iq3Xxs, GateUpFormat::Iq3S, GateUpFormat::Iq2S, GateUpFormat::Iq4Xs, GateUpFormat::Q2_0];
+    let gates = [
+        GateUpFormat::Iq2Xxs,
+        GateUpFormat::Iq2Xs,
+        GateUpFormat::Iq3Xxs,
+        GateUpFormat::Iq3S,
+        GateUpFormat::Iq2S,
+        GateUpFormat::Iq4Xs,
+        GateUpFormat::Q2_0,
+    ];
     for gu in gates {
         for down in [DownFormat::Iq4Nl, DownFormat::Q2_0] {
             let (gq, gb) = gate_up_block(gu);
             let (dq, db) = down_block(down);
-            let blobs = [matrix(&mut rng, H / gq * gb * FF, gb), matrix(&mut rng, H / gq * gb * FF, gb), matrix(&mut rng, FF / dq * db * H, db)];
-            let tokens: Vec<f32> = (0..8 * H).map(|_| ((rng.next() >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0)).collect();
+            let blobs = [
+                matrix(&mut rng, H / gq * gb * FF, gb),
+                matrix(&mut rng, H / gq * gb * FF, gb),
+                matrix(&mut rng, FF / dq * db * H, db),
+            ];
+            let tokens: Vec<f32> =
+                (0..8 * H).map(|_| ((rng.next() >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0)).collect();
             let base = run(&mut pool, gu, down, &blobs, &tokens, 2);
             for n in 3..=8 {
                 let wide = run(&mut pool, gu, down, &blobs, &tokens, n);
                 for i in 0..2 * H {
-                    assert_eq!(wide[i].to_bits(), base[i].to_bits(), "{gu:?} + {down:?}: {n} tokens differ from 2 tokens at output {i}");
+                    assert_eq!(
+                        wide[i].to_bits(),
+                        base[i].to_bits(),
+                        "{gu:?} + {down:?}: {n} tokens differ from 2 tokens at output {i}"
+                    );
                 }
             }
         }

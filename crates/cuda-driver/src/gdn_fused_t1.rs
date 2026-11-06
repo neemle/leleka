@@ -50,8 +50,8 @@ pub const GDN_FUSED_T1_PERSISTENT_BYTES: usize = STATUS_BYTES;
 const FUSED_PTX_LEN: usize = 51663;
 // TODO-ROOT: sha256 of offline_gdn_fused_t1.ptx (without the trailing NUL).
 const FUSED_PTX_SHA256: [u8; 32] = [
-    123, 208, 9, 9, 39, 60, 65, 6, 85, 195, 225, 120, 30, 88, 210, 26, 225, 84, 24, 31, 189, 116,
-    198, 178, 17, 85, 116, 140, 151, 3, 93, 211,
+    123, 208, 9, 9, 39, 60, 65, 6, 85, 195, 225, 120, 30, 88, 210, 26, 225, 84, 24, 31, 189, 116, 198, 178, 17, 85,
+    116, 140, 151, 3, 93, 211,
 ];
 
 // ------------------------------------------------------------------ kernel table
@@ -228,17 +228,7 @@ mod tests {
             seen.push(step);
             step = step.next();
         }
-        assert_eq!(
-            seen,
-            [
-                Step::Inputs,
-                Step::Seed,
-                Step::Conv,
-                Step::Ab,
-                Step::Norm,
-                Step::Fetch
-            ]
-        );
+        assert_eq!(seen, [Step::Inputs, Step::Seed, Step::Conv, Step::Ab, Step::Norm, Step::Fetch]);
         assert_eq!(Step::Done.next(), Step::Done);
     }
 
@@ -248,15 +238,9 @@ mod tests {
         assert_eq!(decode_statuses(&bytes(&statuses), SLOTS).unwrap(), None);
         statuses[GdnFusedStage::Gate.slot()] = 1;
         statuses[GdnFusedStage::State.slot()] = 1;
-        assert_eq!(
-            decode_statuses(&bytes(&statuses), SLOTS).unwrap(),
-            Some(GdnFusedStage::Gate)
-        );
+        assert_eq!(decode_statuses(&bytes(&statuses), SLOTS).unwrap(), Some(GdnFusedStage::Gate));
         statuses[GdnFusedStage::Qkv.slot()] = 1;
-        assert_eq!(
-            decode_statuses(&bytes(&statuses), SLOTS).unwrap(),
-            Some(GdnFusedStage::Qkv)
-        );
+        assert_eq!(decode_statuses(&bytes(&statuses), SLOTS).unwrap(), Some(GdnFusedStage::Qkv));
     }
 
     #[test]
@@ -275,13 +259,7 @@ mod tests {
     fn kernel_table_is_closed_and_geometry_matches_the_original_launches() {
         for (index, kernel) in FUSED_KERNELS.into_iter().enumerate() {
             assert_eq!(kernel.index(), index);
-            assert!(
-                kernel
-                    .entry()
-                    .to_str()
-                    .unwrap()
-                    .starts_with("leleka_gdn_fused_")
-            );
+            assert!(kernel.entry().to_str().unwrap().starts_with("leleka_gdn_fused_"));
         }
         // fused_gdn_conv_l2: channels / S blocks of S; fused_gdn_ab: (2 h_v + 7) / 8 blocks of 256;
         // fused_gdn_step_norm: h_v blocks of (S, RG).
@@ -295,10 +273,7 @@ mod tests {
     #[test]
     fn unpinned_artifact_fails_closed_and_pins_check_length_and_digest() {
         static GOOD: &[u8] = b".version 8.0\n\0";
-        assert!(matches!(
-            pinned(GOOD, 0, [0; 32]),
-            Err(Error::InvalidDriverValue(_))
-        ));
+        assert!(matches!(pinned(GOOD, 0, [0; 32]), Err(Error::InvalidDriverValue(_))));
         let digest = crate::qwen_ffi::sha256(&GOOD[..GOOD.len() - 1]);
         assert!(pinned(GOOD, GOOD.len() - 1, digest).is_ok());
         assert!(pinned(GOOD, GOOD.len() - 2, digest).is_err());
@@ -309,32 +284,27 @@ mod tests {
     }
 }
 
-#[cfg(all(
-    test,
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_fused_t1_gpu.rs"]
 mod gpu;
 
 #[path = "gdn_fused_t1/pinned_fn.rs"]
 mod pinned_fn;
 #[allow(unused_imports)]
-use pinned_fn::pinned;
+use pinned_fn::decode_statuses;
 #[allow(unused_imports)]
 pub(crate) use pinned_fn::fused_asset;
 #[allow(unused_imports)]
 use pinned_fn::linear;
 #[allow(unused_imports)]
-use pinned_fn::decode_statuses;
-#[path = "gdn_fused_t1/impl_gdnfusedt1.rs"]
-mod impl_gdnfusedt1;
+use pinned_fn::pinned;
 #[path = "gdn_fused_t1/impl_gdnfusedprefix.rs"]
 mod impl_gdnfusedprefix;
+#[path = "gdn_fused_t1/impl_gdnfusedt1.rs"]
+mod impl_gdnfusedt1;
 #[path = "gdn_fused_t1/words_fn.rs"]
 mod words_fn;
 #[allow(unused_imports)]
-use words_fn::words;
-#[allow(unused_imports)]
 use words_fn::staging;
+#[allow(unused_imports)]
+use words_fn::words;

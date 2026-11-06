@@ -25,7 +25,10 @@ pub(crate) const E_ATTN_MERGE_V2: &str = "leleka_qsa_decode_merge_v2";
 pub(crate) static ATTN_DAILY: AssetSpec = AssetSpec {
     name: "sm120_attn_daily.ptx",
     ptx: concat!(include_str!("sm120_attn_daily.ptx"), "\0").as_bytes(),
-    sha: [73, 254, 226, 193, 238, 114, 44, 253, 105, 185, 137, 63, 194, 92, 42, 62, 145, 177, 230, 181, 184, 134, 234, 111, 57, 33, 127, 124, 167, 213, 98, 213],
+    sha: [
+        73, 254, 226, 193, 238, 114, 44, 253, 105, 185, 137, 63, 194, 92, 42, 62, 145, 177, 230, 181, 184, 134, 234,
+        111, 57, 33, 127, 124, 167, 213, 98, 213,
+    ],
     entries: &[E_ATTN_CHUNK_DAILY, E_ATTN_MERGE_V2],
     unsealed: "Original verifier asset unsealed: sm120_attn_daily.ptx (ATTN_DAILY decode attention chunk and merge)",
 };
@@ -45,7 +48,10 @@ pub(crate) const GU_SWIGLU_TYPES: [u32; 6] = [16, 17, 18, 21, 22, 23];
 pub(crate) static GU_SWIGLU: AssetSpec = AssetSpec {
     name: "sm120_gu_swiglu.ptx",
     ptx: concat!(include_str!("sm120_gu_swiglu.ptx"), "\0").as_bytes(),
-    sha: [107, 0, 213, 80, 35, 131, 13, 91, 78, 112, 245, 194, 119, 44, 69, 22, 61, 118, 18, 91, 59, 9, 185, 31, 8, 119, 145, 191, 64, 140, 101, 123],
+    sha: [
+        107, 0, 213, 80, 35, 131, 13, 91, 78, 112, 245, 194, 119, 44, 69, 22, 61, 118, 18, 91, 59, 9, 185, 31, 8, 119,
+        145, 191, 64, 140, 101, 123,
+    ],
     entries: &E_GU_SWIGLU,
     unsealed: "Original verifier asset unsealed: sm120_gu_swiglu.ptx (GU_SWIGLU fused expert gate/up + SwiGLU + q8_1)",
 };

@@ -31,11 +31,11 @@
 //!
 //! Run: `cargo test -p leleka-engine-qwen35-cuda -- --ignored --exact backend::original_serve_prefix_smoke::original_serve_prefix_cache_smoke`.
 use super::*;
+use crate::qwen_forward::original_serve_stack::dbg_el;
 use crate::qwen_forward::{
     original_serve_request::{ServeError, ServeRequest},
     original_serve_stack::{OriginalServeStack, PrefixBudget, PrefixConfig, StackConfig},
 };
-use crate::qwen_forward::original_serve_stack::dbg_el;
 use std::env;
 
 fn required_path(name: &str) -> PathBuf {
@@ -119,7 +119,8 @@ fn serve_one(
     cancel_probes: Option<usize>,
     cancel_rounds: Option<usize>,
 ) -> Result<Served, ServeError> {
-    let request = ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, vec![eos as i32]);
+    let request =
+        ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, vec![eos as i32]);
     let started = std::time::Instant::now();
     let first = std::cell::Cell::new(None::<f64>);
     let rounds = std::cell::Cell::new(0usize);
@@ -164,16 +165,20 @@ fn original_serve_prefix_cache_smoke() {
     let mode = text("LELEKA_PFX_MODE", "prefix");
     let scenario = text("LELEKA_PFX_SCENARIO", "grid");
     let verify = text("LELEKA_PFX_VERIFY", "none");
-    let (shared_n, sessions_n, turns_n) = (number("LELEKA_PFX_SHARED", 8000), number("LELEKA_PFX_SESSIONS", 3), number("LELEKA_PFX_TURNS", 3));
-    let (start_n, grow_n, end_n) = (number("LELEKA_PFX_START", 2000), number("LELEKA_PFX_GROW", 2500), number("LELEKA_PFX_END", 40_000));
+    let (shared_n, sessions_n, turns_n) =
+        (number("LELEKA_PFX_SHARED", 8000), number("LELEKA_PFX_SESSIONS", 3), number("LELEKA_PFX_TURNS", 3));
+    let (start_n, grow_n, end_n) =
+        (number("LELEKA_PFX_START", 2000), number("LELEKA_PFX_GROW", 2500), number("LELEKA_PFX_END", 40_000));
     let max_new = number("LELEKA_PFX_MAX_NEW", 16);
     let capacity = number("LELEKA_PFX_CAPACITY", 2048);
     let max_context = number("LELEKA_ORIGINAL_SERVE_MAX_CONTEXT", 262_144);
     let resident = number("LELEKA_ORIGINAL_SERVE_KV_RESIDENT", 20_480);
 
     let laptop = env::var("LELEKA_PFX_LAPTOP").is_ok_and(|v| v == "yes");
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
@@ -187,9 +192,13 @@ fn original_serve_prefix_cache_smoke() {
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
     let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
     let inherited = match env::var_os("LELEKA_LAPTOP_KAR_FILE") {
-        Some(path) if laptop => InheritedKarArchive::open_read_only_file(std::path::Path::new(&path), provenance).expect("read-only KAR admission failed"),
+        Some(path) if laptop => InheritedKarArchive::open_read_only_file(std::path::Path::new(&path), provenance)
+            .expect("read-only KAR admission failed"),
         _ => {
-            let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+            let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+                .expect("missing inherited sealed archive descriptor")
+                .parse()
+                .expect("invalid descriptor");
             InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed")
         }
     };
@@ -219,7 +228,10 @@ fn original_serve_prefix_cache_smoke() {
     let mut rng = Rng(0x5eed_1234_abcd_0001);
     let tok = |s: &str, special: bool| tokenizer.encode(s, special).expect("tokenization failed");
     let t0 = std::time::Instant::now();
-    let mut system = tok("<|im_start|>system\nYou are a coding agent. Tools: shell, apply_patch, read_file, search. Repository notes follow.\n", true);
+    let mut system = tok(
+        "<|im_start|>system\nYou are a coding agent. Tools: shell, apply_patch, read_file, search. Repository notes follow.\n",
+        true,
+    );
     system.extend(filler(&tokenizer, &mut rng, 0, shared_n.saturating_sub(system.len() + 4)));
     system.extend(tok("<|im_end|>\n", true));
     let mut sessions: Vec<Session> = Vec::new();
@@ -281,7 +293,12 @@ fn original_serve_prefix_cache_smoke() {
                 "auto" => PrefixBudget::Auto,
                 other => PrefixBudget::Bytes(other.parse::<u64>().expect("LELEKA_PFX_MIB: auto or MiB") << 20),
             };
-            config.prefix = Some(PrefixConfig { budget, block_tokens: number("LELEKA_PFX_BLOCK", 0), laptop, ..PrefixConfig::auto() });
+            config.prefix = Some(PrefixConfig {
+                budget,
+                block_tokens: number("LELEKA_PFX_BLOCK", 0),
+                laptop,
+                ..PrefixConfig::auto()
+            });
         }
         "legacy" => {}
         "off" => config.conversation = None,
@@ -289,7 +306,10 @@ fn original_serve_prefix_cache_smoke() {
     }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
-    eprintln!("PFX stack: capacity={capacity} kv_resident={resident} max_context={max_context} expert tier {:?}", config.expert_tier);
+    eprintln!(
+        "PFX stack: capacity={capacity} kv_resident={resident} max_context={max_context} expert tier {:?}",
+        config.expert_tier
+    );
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
@@ -364,9 +384,11 @@ fn original_serve_prefix_cache_smoke() {
                 failed.push(format!("verify req {i}"));
                 // localise: where the ids first differ, and whether each arm is repeatable on its own
                 let at = served.tokens.iter().zip(&full.tokens).position(|(a, b)| a != b);
-                let cached_again = serve_one(&mut stack, &prompt, max_new, eos, None, None).expect("repeat cached read failed");
+                let cached_again =
+                    serve_one(&mut stack, &prompt, max_new, eos, None, None).expect("repeat cached read failed");
                 stack.prefix_bypass(true);
-                let full_again = serve_one(&mut stack, &prompt, max_new, eos, None, None).expect("repeat full read failed");
+                let full_again =
+                    serve_one(&mut stack, &prompt, max_new, eos, None, None).expect("repeat full read failed");
                 stack.prefix_bypass(false);
                 eprintln!(
                     "PFX-VERIFY-DIAG req={i} first_difference_at={at:?} cached_repeat_equal_cached={} (reused {}) full_repeat_equal_full={} cached_repeat_equal_full={}",
@@ -393,9 +415,20 @@ fn original_serve_prefix_cache_smoke() {
     // ---- the pool protocol on the live cache ----
     if let Some(summary) = stack.prefix_summary(512) {
         let json = serde_json::to_string(&summary).expect("summary json");
-        eprintln!("PFX-POOL summary: namespace={} nodes={} blocks={} heads={} json_bytes={} truncated={}", summary.namespace, summary.nodes, summary.blocks, summary.heads.len(), json.len(), summary.truncated);
+        eprintln!(
+            "PFX-POOL summary: namespace={} nodes={} blocks={} heads={} json_bytes={} truncated={}",
+            summary.namespace,
+            summary.nodes,
+            summary.blocks,
+            summary.heads.len(),
+            json.len(),
+            summary.truncated
+        );
         for s in 0..sessions_n {
-            let chain = crate::prefix_cache::chain(&sessions[s].prompt.iter().map(|&t| t as i32).collect::<Vec<_>>(), summary.block_tokens as usize);
+            let chain = crate::prefix_cache::chain(
+                &sessions[s].prompt.iter().map(|&t| t as i32).collect::<Vec<_>>(),
+                summary.block_tokens as usize,
+            );
             let started = std::time::Instant::now();
             let from_summary = summary.match_tokens(&chain);
             let query = stack.prefix_match(&chain).map_or(0, |m| m.cached_tokens);
@@ -413,7 +446,10 @@ fn original_serve_prefix_cache_smoke() {
     if env::var("LELEKA_PFX_CANCEL").is_ok_and(|v| v == "yes") && mode == "prefix" {
         let s = 0usize;
         let mut next = sessions[s].prompt.clone();
-        next.extend(tok("<tool_call>shell {\"cmd\": \"ls\"}</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n", true));
+        next.extend(tok(
+            "<tool_call>shell {\"cmd\": \"ls\"}</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n",
+            true,
+        ));
         next.extend(filler(&tokenizer, &mut rng, 1, 3 * capacity.min(2048)));
         next.extend(tok("\n</tool_response><|im_end|>\n<|im_start|>assistant\n", true));
         let cancelled_prefill = serve_one(&mut stack, &next, max_new, eos, Some(3), None);
@@ -433,7 +469,8 @@ fn original_serve_prefix_cache_smoke() {
         }
         // a switch to another session right after a cancelled request
         let other = sessions[1 % sessions_n].prompt.clone();
-        let switched = serve_one(&mut stack, &other, max_new, eos, None, None).expect("switch after cancellation failed");
+        let switched =
+            serve_one(&mut stack, &other, max_new, eos, None, None).expect("switch after cancellation failed");
         eprintln!("PFX-CANCEL switch reused={} out={}", switched.reused, ids(&switched.tokens));
     }
     if let Some(line) = stack.prefix_metrics() {

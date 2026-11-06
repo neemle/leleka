@@ -8,12 +8,7 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         format: RoutedFormat,
     ) -> Result<()> {
-        self.project_routed_gate_up_columns_weight(
-            NativeWeights::Raw(weights),
-            columns,
-            output,
-            format,
-        )
+        self.project_routed_gate_up_columns_weight(NativeWeights::Raw(weights), columns, output, format)
     }
     pub(super) fn project_routed_gate_up_columns_weight(
         &self,
@@ -38,17 +33,10 @@ impl Context<'_> {
         if !(1..=64).contains(&columns.len()) {
             return Err(Error::InvalidProjectionShape);
         }
-        let shape = projection_shape(ProjectionSpec {
-            kind: ProjectionKind::Routed(format),
-            rows: 640,
-            columns: 2560,
-        })?;
+        let shape =
+            projection_shape(ProjectionSpec { kind: ProjectionKind::Routed(format), rows: 640, columns: 2560 })?;
         weight_owner.validate(
-            ProjectionSpec {
-                kind: ProjectionKind::Routed(format),
-                rows: 640,
-                columns: 2560,
-            },
+            ProjectionSpec { kind: ProjectionKind::Routed(format), rows: 640, columns: 2560 },
             shape.weight_bytes,
         )?;
         if output.bytes != columns.len() * 2560 {
@@ -59,18 +47,13 @@ impl Context<'_> {
         }
         let weight = weights.handle.ok_or(Error::ContextPoisoned)?;
         let out = output.handle.ok_or(Error::ContextPoisoned)?;
-        weight.validate_projection_extent(
-            shape.weight_bytes,
-            ProjectionKind::Routed(format).weight_alignment(),
-        )?;
+        weight.validate_projection_extent(shape.weight_bytes, ProjectionKind::Routed(format).weight_alignment())?;
         out.validate_projection_extent(output.bytes, 4)?;
         if out.overlaps(output.bytes, weight, weights.bytes) {
             return Err(Error::OutputAliasesInput);
         }
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(columns.len() * 8)
-            .map_err(|_| Error::BudgetExceeded)?;
+        pointers.try_reserve_exact(columns.len() * 8).map_err(|_| Error::BudgetExceeded)?;
         for column in columns {
             let scratch = column.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
             for buffer in [column.activation, scratch] {
@@ -83,19 +66,10 @@ impl Context<'_> {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            if column.activation.bytes != 10240
-                || scratch.bytes != 2880
-                || self.common_quantizer.get().is_none()
-            {
+            if column.activation.bytes != 10240 || scratch.bytes != 2880 || self.common_quantizer.get().is_none() {
                 return Err(Error::InvalidProjectionShape);
             }
-            pointers.extend_from_slice(
-                &scratch
-                    .handle
-                    .ok_or(Error::ContextPoisoned)?
-                    .qwen_address()
-                    .to_le_bytes(),
-            );
+            pointers.extend_from_slice(&scratch.handle.ok_or(Error::ContextPoisoned)?.qwen_address().to_le_bytes());
         }
         let mut table = self.allocate(pointers.len())?;
         let result = (|| {
@@ -117,12 +91,8 @@ impl Context<'_> {
             };
             let mut arguments = ffi::ProjectionArguments::new(weight, table_handle, out, 640, 2560);
             let guard = self.enter()?;
-            let launch = self.driver.api.launch_grouped_projection(
-                kernel.function,
-                160,
-                columns.len() as u32,
-                &mut arguments,
-            );
+            let launch =
+                self.driver.api.launch_grouped_projection(kernel.function, 160, columns.len() as u32, &mut arguments);
             self.complete_launch(launch, arguments, guard)
         })();
         combine(result, table.release())
@@ -182,16 +152,9 @@ mod installed_tests {
     #[test]
     #[ignore = "root-only installed CUDA grouped projection gate"]
     fn installed_grouped_native_gu18_gu22_matches_actual_scalar_columns() {
-        assert_eq!(
-            std::env::var("LELEKA_STRA169_RUN_MOE_GROUP").unwrap(),
-            "yes"
-        );
+        assert_eq!(std::env::var("LELEKA_STRA169_RUN_MOE_GROUP").unwrap(), "yes");
         let driver = Driver::load().unwrap();
-        let context = driver
-            .device(0)
-            .unwrap()
-            .create_context(8 * 1024 * 1024)
-            .unwrap();
+        let context = driver.device(0).unwrap().create_context(8 * 1024 * 1024).unwrap();
         let mut words = 0;
         for (format, block_bytes) in [(RoutedFormat::IQ3_XXS, 98), (RoutedFormat::IQ2_S, 82)] {
             let stride = 10 * block_bytes;
@@ -221,29 +184,18 @@ mod installed_tests {
                         upload(&context, &bytes)
                     })
                     .collect();
-                let prepared: Vec<_> = inputs
-                    .iter()
-                    .map(|input| context.prepare_routed_gate_up_q8(input).unwrap())
-                    .collect();
+                let prepared: Vec<_> =
+                    inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input).unwrap()).collect();
                 let refs: Vec<_> = prepared.iter().collect();
                 let mut grouped = upload(&context, &vec![0xa5; total * 2560]);
                 let allocated = context.allocated_bytes();
-                context
-                    .project_routed_gate_up_columns(&weights, &refs, &mut grouped, format)
-                    .unwrap();
+                context.project_routed_gate_up_columns(&weights, &refs, &mut grouped, format).unwrap();
                 assert_eq!(context.allocated_bytes(), allocated);
                 let actual = read(&grouped, total * 2560);
                 let mut scalar = context.allocate(2560).unwrap();
                 let mut copied = context.allocate(2560).unwrap();
                 for column in 0..total {
-                    context
-                        .project_routed_gate_up_prepared(
-                            &weights,
-                            refs[column],
-                            &mut scalar,
-                            format,
-                        )
-                        .unwrap();
+                    context.project_routed_gate_up_prepared(&weights, refs[column], &mut scalar, format).unwrap();
                     let expected = read(&scalar, 2560);
                     for word in expected.as_chunks::<4>().0 {
                         assert!(f32::from_le_bytes(*word).is_finite());
@@ -253,9 +205,7 @@ mod installed_tests {
                         expected,
                         "{format:?} T{total} col{column}"
                     );
-                    context
-                        .copy_routed_gate_up_column(&grouped, total, column, &mut copied)
-                        .unwrap();
+                    context.copy_routed_gate_up_column(&grouped, total, column, &mut copied).unwrap();
                     assert_eq!(read(&copied, 2560), expected);
                     words += 640;
                 }

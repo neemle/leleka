@@ -3,21 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn plan_with_per_token(
-    max_context: u64,
-    per_token: u64,
-    c: &Costs,
-    pool: u64,
-) -> R<Plan> {
+pub(super) fn plan_with_per_token(max_context: u64, per_token: u64, c: &Costs, pool: u64) -> R<Plan> {
     if c.expert_blob == 0 {
         return Err(PlanError::Geometry("expert_blob must be non-zero"));
     }
     let kv_bytes = mul(per_token, max_context)?;
     let dram_experts = add(c.dense_bytes, c.embd_bytes)?;
-    let fixed = add(
-        add(add(dram_experts, c.mtp_bytes)?, c.workspace_bytes)?,
-        c.state_bytes,
-    )?;
+    let fixed = add(add(add(dram_experts, c.mtp_bytes)?, c.workspace_bytes)?, c.state_bytes)?;
     let need = add(kv_bytes, fixed)?;
     if need > pool {
         return does_not_close(format!(
@@ -28,9 +20,7 @@ pub(super) fn plan_with_per_token(
     let cache_slots = cache_bytes / c.expert_blob;
     let vram_used = pool - cache_bytes % c.expert_blob;
     if cache_slots == 0 {
-        return does_not_close(format!(
-            "no room for even one expert cache slot at max-context {max_context}"
-        ));
+        return does_not_close(format!("no room for even one expert cache slot at max-context {max_context}"));
     }
     Ok(Plan {
         max_context,
@@ -95,10 +85,7 @@ pub fn engine_resident_estimate(
     let kv_layer = kv_pool_bytes(&s, pages, fmt)?;
     let pooled_rows = ctx_per_slot / g.qsa_block + 2;
     let idx_layer = add(
-        add(
-            mul(mul(g.qsa_block - 1, g.indexer_key_dim)?, 4)?,
-            mul(g.indexer_key_dim, 4)?,
-        )?,
+        add(mul(mul(g.qsa_block - 1, g.indexer_key_dim)?, 4)?, mul(g.indexer_key_dim, 4)?)?,
         mul(mul(pooled_rows, g.indexer_key_dim)?, 4)?,
     )?;
     let per_slot_kv = mul(layers, kv_layer)?;
@@ -112,15 +99,6 @@ pub fn engine_resident_estimate(
     let page_tables = mul(slots, per_slot_pt)?;
     let indexer_stores = mul(slots, per_slot_idx)?;
     let rope_tables = mul(slots, per_slot_rope)?;
-    let total = add(
-        add(add(kv_pools, page_tables)?, indexer_stores)?,
-        rope_tables,
-    )?;
-    Ok(EngineResidentEstimate {
-        kv_pools,
-        page_tables,
-        indexer_stores,
-        rope_tables,
-        total,
-    })
+    let total = add(add(add(kv_pools, page_tables)?, indexer_stores)?, rope_tables)?;
+    Ok(EngineResidentEstimate { kv_pools, page_tables, indexer_stores, rope_tables, total })
 }

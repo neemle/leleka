@@ -1,8 +1,7 @@
 //! Retained layer-one PLE weights. Closed matrices may be read once in full;
 //! compute still uses the original exact 64-row operations.
 use super::{
-    BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding,
-    Qwen4ExpArtifact, TensorRole,
+    BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact, TensorRole,
 };
 
 const N: usize = 2560;
@@ -95,41 +94,14 @@ impl ModelBinding {
         for r in [PleMatrixRole::Key, PleMatrixRole::Value] {
             let (r, rows) = matrix(r);
             let d = a.tensor(r).map_err(|_| E::Geometry)?;
-            descriptor(
-                d.kind(),
-                d.dimensions(),
-                d.byte_length(),
-                30,
-                &[N as u64, rows as u64],
-                N * rows * 2,
-            )?;
+            descriptor(d.kind(), d.dimensions(), d.byte_length(), 30, &[N as u64, rows as u64], N * rows * 2)?;
         }
-        for r in [
-            LayerRole::PleNormKey,
-            LayerRole::PleNormQuery,
-            LayerRole::PleNormConv,
-        ] {
+        for r in [LayerRole::PleNormKey, LayerRole::PleNormQuery, LayerRole::PleNormConv] {
             let d = a.tensor(role(r)).map_err(|_| E::Geometry)?;
-            descriptor(
-                d.kind(),
-                d.dimensions(),
-                d.byte_length(),
-                0,
-                &[HC as u64],
-                HC * 4,
-            )?;
+            descriptor(d.kind(), d.dimensions(), d.byte_length(), 0, &[HC as u64], HC * 4)?;
         }
-        let d = a
-            .tensor(role(LayerRole::PleConv1d))
-            .map_err(|_| E::Geometry)?;
-        descriptor(
-            d.kind(),
-            d.dimensions(),
-            d.byte_length(),
-            1,
-            &[4, HC as u64],
-            HC * 4 * 2,
-        )?;
+        let d = a.tensor(role(LayerRole::PleConv1d)).map_err(|_| E::Geometry)?;
+        descriptor(d.kind(), d.dimensions(), d.byte_length(), 1, &[4, HC as u64], HC * 4 * 2)?;
         let norm_key = norm(&mut a, LayerRole::PleNormKey)?;
         let norm_query = norm(&mut a, LayerRole::PleNormQuery)?;
         let norm_conv = norm(&mut a, LayerRole::PleNormConv)?;
@@ -143,13 +115,7 @@ impl ModelBinding {
             }
             conv.push(h);
         }
-        Ok(PleWeights {
-            binding: self.identity(),
-            norm_key,
-            norm_query,
-            norm_conv,
-            conv: conv.into_boxed_slice(),
-        })
+        Ok(PleWeights { binding: self.identity(), norm_key, norm_query, norm_conv, conv: conv.into_boxed_slice() })
     }
     pub(crate) fn ple_matrix_block(
         &self,
@@ -165,11 +131,7 @@ impl ModelBinding {
         range(first, count, rows)?;
         self.ple_matrix_span(weights, r, first, count, rows)
     }
-    pub(crate) fn ple_matrix_full(
-        &self,
-        weights: &PleWeights,
-        r: PleMatrixRole,
-    ) -> InputResult<PleWeightBlock> {
+    pub(crate) fn ple_matrix_full(&self, weights: &PleWeights, r: PleMatrixRole) -> InputResult<PleWeightBlock> {
         if !weights.matches(&self.identity()) {
             return Err(E::Geometry);
         }
@@ -189,24 +151,14 @@ impl ModelBinding {
         }
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let d = a.tensor(r).map_err(|_| E::Geometry)?;
-        descriptor(
-            d.kind(),
-            d.dimensions(),
-            d.byte_length(),
-            30,
-            &[N as u64, rows as u64],
-            N * rows * 2,
-        )?;
+        descriptor(d.kind(), d.dimensions(), d.byte_length(), 30, &[N as u64, rows as u64], N * rows * 2)?;
         let values = read_rows(&mut a, r, first, count, N * 2 * count)?;
         for bits in values.as_chunks::<2>().0 {
             if !f32::from_bits(u32::from(u16::from_le_bytes(*bits)) << 16).is_finite() {
                 return Err(E::NonFinite);
             }
         }
-        Ok(PleWeightBlock {
-            bytes: values.into_boxed_slice(),
-            rows: count,
-        })
+        Ok(PleWeightBlock { bytes: values.into_boxed_slice(), rows: count })
     }
     pub(crate) fn validate_ple_sources(&self) -> InputResult<()> {
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
@@ -240,11 +192,7 @@ fn read_rows(
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
     a.stream_rows(r, first as u64, count as u64, |chunk| {
-        if bytes
-            .len()
-            .checked_add(chunk.len())
-            .is_none_or(|end| end > limit)
-        {
+        if bytes.len().checked_add(chunk.len()).is_none_or(|end| end > limit) {
             return Err(std::io::ErrorKind::InvalidData.into());
         }
         bytes.extend_from_slice(chunk);
@@ -260,12 +208,7 @@ fn read(a: &mut Qwen4ExpArtifact, r: TensorRole, row: u64, limit: usize) -> Inpu
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
     a.stream_row(r, row, |chunk| {
-        if chunk.len() > 65536
-            || bytes
-                .len()
-                .checked_add(chunk.len())
-                .is_none_or(|end| end > limit)
-        {
+        if chunk.len() > 65536 || bytes.len().checked_add(chunk.len()).is_none_or(|end| end > limit) {
             return Err(std::io::ErrorKind::InvalidData.into());
         }
         bytes.extend_from_slice(chunk);
@@ -295,32 +238,9 @@ mod tests {
     use super::*;
     #[test]
     fn ple_inventory_requires_original_formats_and_geometry() {
-        assert_eq!(
-            descriptor(
-                30,
-                &[2560, 10240],
-                52_428_800,
-                30,
-                &[2560, 10240],
-                52_428_800
-            ),
-            Ok(())
-        );
-        assert_eq!(
-            descriptor(
-                0,
-                &[2560, 10240],
-                104_857_600,
-                30,
-                &[2560, 10240],
-                52_428_800
-            ),
-            Err(E::UnsupportedKind)
-        );
-        assert_eq!(
-            descriptor(1, &[10240, 4], 81920, 1, &[4, 10240], 81920),
-            Err(E::Geometry)
-        );
+        assert_eq!(descriptor(30, &[2560, 10240], 52_428_800, 30, &[2560, 10240], 52_428_800), Ok(()));
+        assert_eq!(descriptor(0, &[2560, 10240], 104_857_600, 30, &[2560, 10240], 52_428_800), Err(E::UnsupportedKind));
+        assert_eq!(descriptor(1, &[10240, 4], 81920, 1, &[4, 10240], 81920), Err(E::Geometry));
     }
     #[test]
     fn ple_blocks_refuse_zero_large_overflow_and_end_before_read() {

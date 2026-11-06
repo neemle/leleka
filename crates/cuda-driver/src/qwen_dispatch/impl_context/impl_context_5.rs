@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Context<'_> {
     /// The unchanged recurrence consumes fixed Q/K/V ranges of completed
     /// producer allocations. No general buffer view or range is exposed.
@@ -41,19 +39,12 @@ impl Context<'_> {
         let q = owners[1].checked_subspan(40960, 0, 8192)?;
         let k = owners[1].checked_subspan(40960, 8192, 8192)?;
         let v = owners[2].checked_subspan(40960, 16384, 24576)?;
-        let handles = [
-            owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0],
-        ];
+        let handles = [owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0]];
         ranges_layout(Operation::GdnStep, original, handles, original.bytes, false)?;
         // Same asset, eight-operand ABI, geometry and completed execution as
         // the original separate-input method. Runtime retains full finite
         // producer checks and authenticated row ownership before this call.
-        execute(
-            self,
-            &self.qwen_kernels,
-            asset,
-            Arguments::with_layout(Operation::GdnStep, original, handles, 0.0),
-        )
+        execute(self, &self.qwen_kernels, asset, Arguments::with_layout(Operation::GdnStep, original, handles, 0.0))
     }
     pub fn gdn_out_norm_f32(
         &self,
@@ -63,12 +54,7 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         epsilon: f32,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::GdnOutNorm,
-            &[input, z, gamma, output],
-            epsilon,
-            false,
-        )
+        self.qwen_call(Operation::GdnOutNorm, &[input, z, gamma, output], epsilon, false)
     }
     /// One fixed512-expert/top10 router. Exact whole buffers are logits2048B,
     /// IDs40B and weights40B; each is aligned4 and owned by this Context.
@@ -92,24 +78,21 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         shape: crate::Bf16ProjectionShape,
     ) -> Result<()> {
-        let (asset, layout, handles) = admission(
-            self,
-            &[weights, activation, output],
-            Admission {
-                operation: Operation::Bf16,
-                layout: qwen_ffi::bf16_layout(shape.rows, shape.columns),
-                asset: qwen_ffi::asset(Operation::Bf16),
-                epsilon: 0.0,
-                in_place: false,
-            },
-        )
-        .map_err(|error| {
-            if error == Error::InvalidQwenShape {
-                Error::InvalidBf16ProjectionShape
-            } else {
-                error
-            }
-        })?;
+        let (asset, layout, handles) =
+            admission(
+                self,
+                &[weights, activation, output],
+                Admission {
+                    operation: Operation::Bf16,
+                    layout: qwen_ffi::bf16_layout(shape.rows, shape.columns),
+                    asset: qwen_ffi::asset(Operation::Bf16),
+                    epsilon: 0.0,
+                    in_place: false,
+                },
+            )
+            .map_err(|error| {
+                if error == Error::InvalidQwenShape { Error::InvalidBf16ProjectionShape } else { error }
+            })?;
         let arguments = Arguments::with_layout(Operation::Bf16, layout, handles, 0.0);
         execute(self, &self.qwen_kernels, asset, arguments)
     }
@@ -131,12 +114,7 @@ impl Context<'_> {
                 in_place,
             },
         )?;
-        execute(
-            self,
-            &self.qwen_kernels,
-            asset,
-            Arguments::with_layout(operation, layout, handles, epsilon),
-        )
+        execute(self, &self.qwen_kernels, asset, Arguments::with_layout(operation, layout, handles, epsilon))
     }
     pub(in super::super::super) fn unload_qwen_kernels(&self) -> Result<()> {
         unload(self, &self.qwen_kernels)

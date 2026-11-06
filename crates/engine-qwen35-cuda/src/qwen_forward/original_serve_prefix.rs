@@ -19,7 +19,8 @@
 //! cancelled or failed request never claims cells it did not finish writing.
 use super::super::contract::Error;
 use crate::prefix_cache::{
-    budget, fingerprint, ByteSize, Consider, PolicyParams, PrefixMatch, PrefixStore, PrefixSummary, Reject, Stats, StoreConfig,
+    ByteSize, Consider, PolicyParams, PrefixMatch, PrefixStore, PrefixSummary, Reject, Stats, StoreConfig, budget,
+    fingerprint,
 };
 use leleka_obs::time::{AnyClock, Clock, Stopwatch};
 
@@ -116,7 +117,12 @@ pub(super) enum ChunkOutcome {
     Rejected(Reject),
     /// The host is short of memory: nothing was built.
     LowMemory,
-    Admitted { tokens: usize, new_blocks: usize, bytes: usize, park_ms: f64 },
+    Admitted {
+        tokens: usize,
+        new_blocks: usize,
+        bytes: usize,
+        park_ms: f64,
+    },
 }
 
 struct Req {

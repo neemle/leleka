@@ -37,8 +37,7 @@ pub const ENTRY_SWIGLU: &CStr = c"leleka_kar_swiglu_f32";
 pub const MAX_SWIGLU_VALUES: u64 = 1 << 20;
 
 /// Frozen-asset bytes plus the single ABI NUL, like every other fixed asset.
-pub static KAR_DECODE_LEVELS_PTX: &[u8] =
-    concat!(include_str!("kar_decode_levels.ptx"), "\0").as_bytes();
+pub static KAR_DECODE_LEVELS_PTX: &[u8] = concat!(include_str!("kar_decode_levels.ptx"), "\0").as_bytes();
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KarDecodeError {
@@ -90,12 +89,12 @@ pub struct PtxPin {
 /// TODO-ROOT: freeze after `nvcc` build and the `#[ignore]d` GPU smoke.
 pub const KAR_DECODE_LEVELS_PIN: PtxPin = PtxPin {
     source_sha256: [
-        19, 150, 144, 13, 105, 87, 184, 78, 93, 160, 43, 71, 157, 11, 101, 150, 134, 16, 117, 250,
-        161, 60, 121, 117, 131, 93, 199, 90, 90, 111, 127, 126,
+        19, 150, 144, 13, 105, 87, 184, 78, 93, 160, 43, 71, 157, 11, 101, 150, 134, 16, 117, 250, 161, 60, 121, 117,
+        131, 93, 199, 90, 90, 111, 127, 126,
     ],
     ptx_sha256: [
-        236, 105, 119, 135, 224, 0, 83, 16, 0, 94, 177, 105, 167, 88, 49, 94, 181, 80, 58, 199, 103,
-        26, 56, 73, 94, 234, 234, 244, 251, 42, 142, 201,
+        236, 105, 119, 135, 224, 0, 83, 16, 0, 94, 177, 105, 167, 88, 49, 94, 181, 80, 58, 199, 103, 26, 56, 73, 94,
+        234, 234, 244, 251, 42, 142, 201,
     ],
 };
 
@@ -104,11 +103,7 @@ pub fn admit_ptx(ptx: &'static [u8], pin: &PtxPin) -> Result<()> {
     if pin.source_sha256 == [0; 32] || pin.ptx_sha256 == [0; 32] {
         return Err(KarDecodeError::Unpinned);
     }
-    if ptx.len() < 2
-        || ptx.last() != Some(&0)
-        || ptx[..ptx.len() - 1].contains(&0)
-        || !ptx.is_ascii()
-    {
+    if ptx.len() < 2 || ptx.last() != Some(&0) || ptx[..ptx.len() - 1].contains(&0) || !ptx.is_ascii() {
         return Err(KarDecodeError::Unpinned);
     }
     if qwen_ffi::sha256(&ptx[..ptx.len() - 1]) != pin.ptx_sha256 {
@@ -208,8 +203,7 @@ impl DecodeGeometry {
         let groups_needed = (u64::from(self.head_group) + count - 1) / group + 1;
         if words_needed > u64::from(self.window_words)
             || groups_needed > u64::from(self.window_groups)
-            || u64::from(self.scales_offset) + 2 * u64::from(self.window_groups)
-                > u64::from(self.packet_bytes)
+            || u64::from(self.scales_offset) + 2 * u64::from(self.window_groups) > u64::from(self.packet_bytes)
             || u64::from(self.planes_offset) + level * u64::from(self.plane_stride_words) * 4
                 > u64::from(self.packet_bytes)
         {
@@ -326,11 +320,7 @@ pub struct ExpertShape {
 }
 impl ExpertShape {
     /// Check three decode windows against one expert's shape and return it.
-    pub fn from_matrices(
-        gate: &MultiplyGeometry,
-        up: &MultiplyGeometry,
-        down: &MultiplyGeometry,
-    ) -> Result<Self> {
+    pub fn from_matrices(gate: &MultiplyGeometry, up: &MultiplyGeometry, down: &MultiplyGeometry) -> Result<Self> {
         for g in [gate, up, down] {
             g.validate()?;
             if g.tokens != 1 {
@@ -344,20 +334,13 @@ impl ExpertShape {
         {
             return invalid("KAR expert gate/up/down shapes are inconsistent");
         }
-        Ok(Self {
-            hidden: gate.columns,
-            ff: gate.rows,
-        })
+        Ok(Self { hidden: gate.columns, ff: gate.rows })
     }
 }
 
 /// Interpret a status word read back from the device.
 pub fn check_status(bits: u32) -> Result<()> {
-    if bits == 0 {
-        Ok(())
-    } else {
-        Err(KarDecodeError::DeviceStatus(bits))
-    }
+    if bits == 0 { Ok(()) } else { Err(KarDecodeError::DeviceStatus(bits)) }
 }
 
 #[cfg(test)]

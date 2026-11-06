@@ -28,25 +28,12 @@ pub(super) fn load_weights<'c, 'd>(
     let output = load_output(binding, context, flags.queued_owners)?;
     let kar_cache = load_kar_cache(binding, context)?;
     let mut optimized_dense = load_optimized_dense(env, binding, context, flags)?;
-    let moe_cache = load_moe(
-        env,
-        binding,
-        context,
-        flags,
-        ranked_profile,
-        &mut optimized_dense,
-    )?;
+    let moe_cache = load_moe(env, binding, context, flags, ranked_profile, &mut optimized_dense)?;
     let mtp_resident_bytes = mtp_resident_bytes(&moe_cache)?;
     let dense_cache = staged_or_plain_dense(binding, context, &mut optimized_dense)?;
     // The optional staging owner is empty after take; end its Context borrow.
     drop(optimized_dense);
-    Ok(Weights {
-        dense_cache,
-        moe_cache,
-        kar_cache,
-        output,
-        mtp_resident_bytes,
-    })
+    Ok(Weights { dense_cache, moe_cache, kar_cache, output, mtp_resident_bytes })
 }
 
 fn load_output<'c, 'd>(
@@ -54,34 +41,21 @@ fn load_output<'c, 'd>(
     context: &'c Context<'d>,
     queued_owners: bool,
 ) -> Result<OutputStage<'c, 'd>, BackendError> {
-    let stage = if queued_owners {
-        load_compact_output(binding, context)?
-    } else {
-        OutputStage::load(binding, context)
-    };
+    let stage =
+        if queued_owners { load_compact_output(binding, context)? } else { OutputStage::load(binding, context) };
     stage.map_err(|e| {
-        load_forward_failure(
-            LoadPhase::OutputHead,
-            e,
-            exhausted("native output head initialization failed"),
-        )
+        load_forward_failure(LoadPhase::OutputHead, e, exhausted("native output head initialization failed"))
     })
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn load_compact_output<'c, 'd>(
     binding: &ModelBinding,
     context: &'c Context<'d>,
 ) -> Result<ForwardResult<OutputStage<'c, 'd>>, BackendError> {
     Ok(OutputStage::load_compact(binding, context))
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 fn load_compact_output<'c, 'd>(
     _: &ModelBinding,
     _: &'c Context<'d>,
@@ -97,13 +71,7 @@ fn load_kar_cache<'c>(
         .kar_ple_binding()
         .map(|provider| KarPleCache::new(context, provider))
         .transpose()
-        .map_err(|e| {
-            load_forward_failure(
-                LoadPhase::KarCache,
-                e,
-                exhausted("KAR PLE cache initialization failed"),
-            )
-        })
+        .map_err(|e| load_forward_failure(LoadPhase::KarCache, e, exhausted("KAR PLE cache initialization failed")))
 }
 
 fn staged_or_plain_dense<'c>(
@@ -122,18 +90,11 @@ fn load_plain_dense<'c>(
     context: &'c Context<'_>,
 ) -> Result<DenseWeightCache<'c>, BackendError> {
     DenseWeightCache::new(binding, context).map_err(|e| {
-        load_forward_failure(
-            LoadPhase::DenseWeightCache,
-            e,
-            exhausted("dense weight cache initialization failed"),
-        )
+        load_forward_failure(LoadPhase::DenseWeightCache, e, exhausted("dense weight cache initialization failed"))
     })
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn load_optimized_dense<'c>(
     env: &LoadEnv<'_>,
     binding: &ModelBinding,
@@ -144,9 +105,7 @@ fn load_optimized_dense<'c>(
         return Ok(None);
     }
     let built = if flags.resident_owners {
-        DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(
-            binding, context,
-        )
+        DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(binding, context)
     } else if flags.retained_scratch {
         DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention(binding, context)
     } else if flags.queued_owners {
@@ -155,17 +114,10 @@ fn load_optimized_dense<'c>(
         DenseWeightCache::new_qsa_selected_router(binding, context)
     };
     built.map(Some).map_err(|e| {
-        load_forward_failure(
-            LoadPhase::DenseWeightCache,
-            e,
-            exhausted("optimized dense initialization failed"),
-        )
+        load_forward_failure(LoadPhase::DenseWeightCache, e, exhausted("optimized dense initialization failed"))
     })
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 fn load_optimized_dense<'c>(
     _: &LoadEnv<'_>,
     _: &ModelBinding,
@@ -178,22 +130,11 @@ fn load_optimized_dense<'c>(
 /// Resident MTP bytes: the upload of the cache build minus the ranked-profile preload.
 fn mtp_resident_bytes(moe_cache: &MoeWeightCache<'_>) -> Result<u64, BackendError> {
     let initial_cache_upload_bytes = moe_cache.counters().upload_bytes;
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    ))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let profile_preload_bytes = moe_cache.profile_preload_upload_bytes();
-    #[cfg(not(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let profile_preload_bytes = 0;
     initial_cache_upload_bytes
         .checked_sub(profile_preload_bytes)
-        .ok_or_else(|| {
-            load_failure(
-                LoadPhase::MoeWeightCache,
-                invalid("cache preload accounting mismatch"),
-            )
-        })
+        .ok_or_else(|| load_failure(LoadPhase::MoeWeightCache, invalid("cache preload accounting mismatch")))
 }

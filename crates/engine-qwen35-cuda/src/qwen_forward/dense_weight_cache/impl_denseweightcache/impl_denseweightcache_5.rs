@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> DenseWeightCache<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn gdn_batch_resources(
@@ -45,11 +44,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if self.gr_batch_workspace.is_none() {
             return Err(Error::IdentityMismatch);
         }
-        let count = self
-            .gr_batch_completed
-            .get()
-            .checked_add(1)
-            .ok_or(Error::Overflow)?;
+        let count = self.gr_batch_completed.get().checked_add(1).ok_or(Error::Overflow)?;
         self.gr_batch_completed.set(count);
         Ok(())
     }
@@ -67,11 +62,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         identity: super::super::super::contract::TokenLayer,
     ) -> Result<Rc<QkScratch<'ctx>>> {
         self.retained_context(binding, context)?;
-        let resident = self
-            .gdn
-            .get(identity.layer().get() as usize)
-            .and_then(Option::as_ref)
-            .ok_or(Error::InvalidLayer)?;
+        let resident =
+            self.gdn.get(identity.layer().get() as usize).and_then(Option::as_ref).ok_or(Error::InvalidLayer)?;
         if !Rc::ptr_eq(&self.owner, &resident.owner)
             || resident.weights.layer() != identity.layer().get()
             || identity.layer().get() % 4 == 3
@@ -104,11 +96,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         source: &'source [f32],
     ) -> Result<QsaInputLease<'slot, 'source, 'ctx>> {
         self.retained_context(binding, context)?;
-        let resident = self
-            .qsa
-            .get(layer as usize)
-            .and_then(Option::as_ref)
-            .ok_or(Error::InvalidLayer)?;
+        let resident = self.qsa.get(layer as usize).and_then(Option::as_ref).ok_or(Error::InvalidLayer)?;
         if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
             return Err(Error::IdentityMismatch);
         }
@@ -130,18 +118,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Option<RefMut<'_, QsaSelectedCache<'ctx>>>> {
         self.retained_context(binding, context)?;
-        let resident = self
-            .qsa
-            .get(layer as usize)
-            .and_then(Option::as_ref)
-            .ok_or(Error::InvalidLayer)?;
+        let resident = self.qsa.get(layer as usize).and_then(Option::as_ref).ok_or(Error::InvalidLayer)?;
         if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
             return Err(Error::IdentityMismatch);
         }
-        self.qsa_selected
-            .as_ref()
-            .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
-            .transpose()
+        self.qsa_selected.as_ref().map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch)).transpose()
     }
     pub(in super::super::super) fn qsa_select(
         &self,
@@ -167,11 +148,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         source: &'source [f32],
     ) -> Result<GdnInputLease<'slot, 'source, 'ctx>> {
         self.retained_context(binding, context)?;
-        let resident = self
-            .gdn
-            .get(layer as usize)
-            .and_then(Option::as_ref)
-            .ok_or(Error::InvalidLayer)?;
+        let resident = self.gdn.get(layer as usize).and_then(Option::as_ref).ok_or(Error::InvalidLayer)?;
         if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
             return Err(Error::IdentityMismatch);
         }
@@ -192,10 +169,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super::super) fn gdn(&self, binding: &ModelBinding, layer: u32) -> Result<&GdnResident> {
         self.check(binding)?;
         self.hit()?;
-        self.gdn
-            .get(layer as usize)
-            .and_then(Option::as_ref)
-            .ok_or(Error::InvalidLayer)
+        self.gdn.get(layer as usize).and_then(Option::as_ref).ok_or(Error::InvalidLayer)
     }
     pub(in super::super::super) fn gdn_mirror(
         &self,
@@ -207,11 +181,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
-        let resident = self
-            .gdn
-            .get(layer as usize)
-            .and_then(Option::as_ref)
-            .ok_or(Error::InvalidLayer)?;
+        let resident = self.gdn.get(layer as usize).and_then(Option::as_ref).ok_or(Error::InvalidLayer)?;
         if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
             return Err(Error::IdentityMismatch);
         }
@@ -225,10 +195,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super::super) fn qsa(&self, binding: &ModelBinding, layer: u32) -> Result<&QsaResident> {
         self.check(binding)?;
         self.hit()?;
-        self.qsa
-            .get(layer as usize)
-            .and_then(Option::as_ref)
-            .ok_or(Error::InvalidLayer)
+        self.qsa.get(layer as usize).and_then(Option::as_ref).ok_or(Error::InvalidLayer)
     }
     pub(in super::super::super) fn gr(&self, binding: &ModelBinding, role: GrRole) -> Result<&GrResident> {
         self.check(binding)?;

@@ -27,14 +27,7 @@ fn draft() -> (MtpSession, MtpFrame) {
     (draft, frame)
 }
 fn pending(draft: &MtpSession, frame: &MtpFrame) -> DenseKv {
-    draft
-        .kv
-        .append(
-            frame,
-            vec![0; HALF_ROW].into_boxed_slice(),
-            vec![0; HALF_ROW].into_boxed_slice(),
-        )
-        .unwrap()
+    draft.kv.append(frame, vec![0; HALF_ROW].into_boxed_slice(), vec![0; HALF_ROW].into_boxed_slice()).unwrap()
 }
 // Metadata/lineage tests only: these synthetic sessions do not certify a
 // real target producer, CUDA completion or numerical model equivalence.
@@ -101,11 +94,18 @@ fn first_seed_coupled_refusal_never_remints_or_mutates() {
             4 => original.binding = BindingIdentity::test_identity(),
             5 => seed.next_position = 2,
             6 => {
-                let unrelated = pending(&MtpSession {
-                    binding: draft.binding.clone(), epoch: Rc::clone(&draft.epoch),
-                    next_position: 0, kv: original.kv.clone(), residual: None,
-                    target_owner: None, retained: Rc::clone(&draft.retained),
-                }, &frame);
+                let unrelated = pending(
+                    &MtpSession {
+                        binding: draft.binding.clone(),
+                        epoch: Rc::clone(&draft.epoch),
+                        next_position: 0,
+                        kv: original.kv.clone(),
+                        residual: None,
+                        target_owner: None,
+                        retained: Rc::clone(&draft.retained),
+                    },
+                    &frame,
+                );
                 draft.kv = unrelated;
             }
             7 => {
@@ -157,7 +157,9 @@ fn first_seed_actual_capacity_and_existing_five_checkpoint_cap() {
     assert!(matches!(draft.checkpoint_first_seed(actual - 1), Err(Error::InputAllocation)));
     assert_eq!(draft.retained.get(), 0);
     let mut retained = Vec::new();
-    for _ in 0..5 { retained.push(draft.checkpoint_first_seed(actual).unwrap()); }
+    for _ in 0..5 {
+        retained.push(draft.checkpoint_first_seed(actual).unwrap());
+    }
     assert!(matches!(draft.checkpoint_first_seed(actual), Err(Error::InputAllocation)));
     assert_eq!(draft.retained.get(), 5);
     drop(retained);
@@ -170,9 +172,7 @@ fn ring_requires_exact_parent_epoch_and_branch() {
     let (mut draft, frame) = draft();
     let first = pending(&draft, &frame);
     assert!(first.ring_same(&first.clone(), &frame).unwrap());
-    draft
-        .commit(&frame, first.clone(), vec![0.0; 10240].into_boxed_slice())
-        .unwrap();
+    draft.commit(&frame, first.clone(), vec![0.0; 10240].into_boxed_slice()).unwrap();
     let mut next_frame = frame.clone();
     next_frame.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
     let next = pending(&draft, &next_frame);
@@ -184,30 +184,20 @@ fn ring_requires_exact_parent_epoch_and_branch() {
     unrelated.owner = Rc::new(Cell::new(0));
     assert!(!next.ring_append(&unrelated, &next_frame).unwrap());
     draft.epoch.set(1);
-    assert_eq!(
-        next.ring_validate(&next_frame),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(next.ring_validate(&next_frame), Err(Error::IdentityMismatch));
     next_frame.generation = 1;
-    assert_eq!(
-        next.ring_validate(&next_frame),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(next.ring_validate(&next_frame), Err(Error::IdentityMismatch));
 }
 #[test]
 fn ring_restore_requires_reload_for_old_numerical_mirror() {
     let (mut draft, frame) = draft();
     let first = pending(&draft, &frame);
-    draft
-        .commit(&frame, first.clone(), vec![0.0; 10240].into_boxed_slice())
-        .unwrap();
+    draft.commit(&frame, first.clone(), vec![0.0; 10240].into_boxed_slice()).unwrap();
     let checkpoint = draft.checkpoint().unwrap();
     let mut next_frame = frame.clone();
     next_frame.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
     let second = pending(&draft, &next_frame);
-    draft
-        .commit(&next_frame, second, vec![0.0; 10240].into_boxed_slice())
-        .unwrap();
+    draft.commit(&next_frame, second, vec![0.0; 10240].into_boxed_slice()).unwrap();
     draft.restore(&checkpoint).unwrap();
     next_frame.generation = draft.epoch.get();
     let restored = pending(&draft, &next_frame);
@@ -234,30 +224,19 @@ fn mtp_new_pending_token_epoch_and_residual_refuse_atomically() {
     let stale = pending(&draft, &frame);
     let mut wrong = frame.clone();
     wrong.token = TokenId::new(2, Dimension::new(248320).unwrap()).unwrap();
-    assert_eq!(
-        draft.commit(&wrong, stale.clone(), vec![0.0; 10240].into_boxed_slice()),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(draft.commit(&wrong, stale.clone(), vec![0.0; 10240].into_boxed_slice()), Err(Error::IdentityMismatch));
     assert_eq!(draft.next_position, 0);
     let initial = draft.checkpoint().unwrap();
     draft.restore(&initial).unwrap();
     wrong.generation = 1;
-    assert_eq!(
-        draft.commit(&wrong, stale, vec![0.0; 10240].into_boxed_slice()),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(draft.commit(&wrong, stale, vec![0.0; 10240].into_boxed_slice()), Err(Error::IdentityMismatch));
     let fresh = pending(&draft, &wrong);
     let mut invalid = vec![0.0; 10240];
     invalid[10239] = f32::NAN;
-    assert_eq!(
-        draft.commit(&wrong, fresh.clone(), invalid.into_boxed_slice()),
-        Err(Error::NonFinite)
-    );
+    assert_eq!(draft.commit(&wrong, fresh.clone(), invalid.into_boxed_slice()), Err(Error::NonFinite));
     assert_eq!(draft.next_position, 0);
     assert!(draft.residual.is_none());
-    draft
-        .commit(&wrong, fresh, vec![0.0; 10240].into_boxed_slice())
-        .unwrap();
+    draft.commit(&wrong, fresh, vec![0.0; 10240].into_boxed_slice()).unwrap();
     assert_eq!(draft.next_position, 1);
     assert_eq!(draft.residual.as_ref().unwrap().len(), 10240);
 }

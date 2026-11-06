@@ -3,15 +3,12 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> QsaPromptKv<'ctx> {
     pub(in super::super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
         let slots = crate::serving_context::kv_resident_pages()?;
         admit(
             c,
-            geometry()
-                .resident_bytes_with(slots, Resolver::map_bytes(slots)?)
-                .map_err(|_| Error::BudgetExceeded)?,
+            geometry().resident_bytes_with(slots, Resolver::map_bytes(slots)?).map_err(|_| Error::BudgetExceeded)?,
         )?;
         let mut o = Self {
             context: c,
@@ -33,23 +30,14 @@ impl<'ctx> QsaPromptKv<'ctx> {
                 .and_then(|(_, available)| usize::try_from(available).ok())
                 .ok_or(Error::HostAllocation)?;
             #[cfg(unix)]
-            let text =
-                std::fs::read_to_string("/proc/meminfo").map_err(|_| Error::HostAllocation)?;
+            let text = std::fs::read_to_string("/proc/meminfo").map_err(|_| Error::HostAllocation)?;
             #[cfg(unix)]
             let available = text
                 .lines()
-                .find_map(|line| {
-                    line.strip_prefix("MemAvailable:")?
-                        .split_whitespace()
-                        .next()?
-                        .parse::<usize>()
-                        .ok()
-                })
+                .find_map(|line| line.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<usize>().ok())
                 .and_then(|n| n.checked_mul(1024))
                 .ok_or(Error::HostAllocation)?;
-            let mapped_host = geometry()
-                .mapped_host_bytes()
-                .map_err(|_| Error::HostAllocation)?;
+            let mapped_host = geometry().mapped_host_bytes().map_err(|_| Error::HostAllocation)?;
             if available < mapped_host + 8 * 1024 * 1024 * 1024 {
                 return Err(Error::HostAllocation);
             }
@@ -84,11 +72,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
     }
     pub fn empty_snapshot(&self) -> Result<QsaKvSnapshot> {
         self.validate()?;
-        Ok(QsaKvSnapshot(Rc::new(Snapshot {
-            origin: self.origin.clone(),
-            pages: Rc::new(Box::new([])),
-            end: 0,
-        })))
+        Ok(QsaKvSnapshot(Rc::new(Snapshot { origin: self.origin.clone(), pages: Rc::new(Box::new([])), end: 0 })))
     }
     pub fn owner_id(&self) -> QsaKvOwnerId {
         QsaKvOwnerId(self.origin.clone())
@@ -117,10 +101,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         self.pools.validate(self.context, resident_runs(self.slots)?)?;
-        self.resolver
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate()?;
+        self.resolver.as_ref().ok_or(Error::ContextPoisoned)?.validate()?;
         if self.mapped.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -158,10 +139,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         self.validate_snapshot(s)?;
         w.validate_context(self.context)?;
         if self.current.as_ref().is_some_and(|x| Rc::ptr_eq(x, &s.0))
-            && self
-                .mapped_current
-                .as_ref()
-                .is_some_and(|x| Rc::ptr_eq(x, &s.0))
+            && self.mapped_current.as_ref().is_some_and(|x| Rc::ptr_eq(x, &s.0))
         {
             return Ok(());
         }
@@ -184,10 +162,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
                 m.write(offsets[i] + p * PAGE[i], &page.bytes[i])?;
             }
         }
-        self.resolver
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .reset(w, self.pools.table()?)?;
+        self.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w, self.pools.table()?)?;
         self.mapped_current = Some(s.0.clone());
         self.current = Some(s.0.clone());
         Ok(())
@@ -210,20 +185,11 @@ impl<'ctx> QsaPromptKv<'ctx> {
         let host = self.host_addresses()?;
         let resident = self.pools.addresses()?;
         let table = self.pools.table()?;
-        self.resolver
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .resolve(w, table, ids, steps, t, host, resident)?;
+        self.resolver.as_mut().ok_or(Error::ContextPoisoned)?.resolve(w, table, ids, steps, t, host, resident)?;
         Ok((resident, table, s.0.end))
     }
     pub(crate) fn reject_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {
-        for own in self
-            .pools
-            .buffers
-            .iter()
-            .flatten()
-            .chain(self.pools.table.iter())
-        {
+        for own in self.pools.buffers.iter().flatten().chain(self.pools.table.iter()) {
             if own.handle.ok_or(Error::ContextPoisoned)?.overlaps(
                 own.bytes,
                 b.handle.ok_or(Error::ContextPoisoned)?,
@@ -232,10 +198,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        self.resolver
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .reject_alias(b)
+        self.resolver.as_ref().ok_or(Error::ContextPoisoned)?.reject_alias(b)
     }
     /// Inputs are the genuine full F32 normalized/RoPE K,V outputs, not half cells.
     /// Successful result is privately minted after quantization/scales/full completion.
@@ -246,9 +209,15 @@ impl<'ctx> QsaPromptKv<'ctx> {
         prior: &QsaKvSnapshot,
         inputs: &QsaKvInputs<'_, '_>,
     ) -> Result<CompletedQsaKvAppend> {
-        self.append_bounded(workspace,stage,prior,inputs,64)
+        self.append_bounded(workspace, stage, prior, inputs, 64)
     }
-    pub fn append_for_prompt(&mut self,workspace:&mut NativeBatchWorkspace<'ctx>,stage:&mut QsaPromptStage<'ctx>,prior:&QsaKvSnapshot,inputs:&QsaKvInputs<'_, '_>)->Result<CompletedQsaKvAppend> {
-        self.append_bounded(workspace,stage,prior,inputs,8192)
+    pub fn append_for_prompt(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut QsaPromptStage<'ctx>,
+        prior: &QsaKvSnapshot,
+        inputs: &QsaKvInputs<'_, '_>,
+    ) -> Result<CompletedQsaKvAppend> {
+        self.append_bounded(workspace, stage, prior, inputs, 8192)
     }
 }

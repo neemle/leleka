@@ -74,11 +74,11 @@ What the service is doing, and why a request was slow or failed, is in its logs;
 
 ## Repository layout
 
-- `crates/` — the runtime: `leleka-runtime` (engine), `cuda-driver` (CUDA Driver API, sealed PTX), `leleka-memory` (memory governor), `obs` (logging), `deploy` (the `leleka` binary), model-format, tokenizer, sampler and CPU kernels.
+- `crates/` — the runtime: `engine-qwen35-cuda` (the engine; `leleka-runtime` is its facade), `engine-core` (pure engine domain), `cuda-driver` (CUDA Driver API, sealed PTX), `leleka-memory` (memory governor), `obs` (logging), `deploy` (the `leleka` binary), model-format, tokenizer, sampler and CPU kernels.
 - `control-plane/`, `desktop-core/` — the HTTP/Responses gateway (`strata-next`) and the engine/daemon processes.
 - `engine/strata/` — the pinned upstream Strata, the reference (unmodified by Leleka).
 - `deploy/`, `scripts/` — profiles, service templates, release packager (`scripts/release/`), test and measurement tooling (Python is allowed there, never in serving).
-- `PROJECT_CHARTER.md`, `docs/` — requirements, provenance, decisions, gates and measurements.
+- `PROJECT_CHARTER.md`, `docs/` — requirements, provenance, decisions, gates and measurements. Architecture: `docs/architecture/hexagonal.md`.
 
 Model weights, request captures, credentials, logs and generated artifacts stay outside Git.
 

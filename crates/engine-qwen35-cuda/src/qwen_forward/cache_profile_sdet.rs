@@ -86,21 +86,14 @@ fn expected_prefix(
     charges: &[[usize; 3]; 48],
     limits: ProfileLimits,
 ) -> (usize, usize, usize, usize) {
-    let largest = charges
-        .iter()
-        .map(|roles| roles.iter().sum::<usize>())
-        .max()
-        .unwrap();
+    let largest = charges.iter().map(|roles| roles.iter().sum::<usize>()).max().unwrap();
     let spill = largest + limits.window_spill;
     let work = spill + limits.working_reserve;
-    let capacity = [
-        limits.main_cap - spill,
-        limits.device_budget - limits.allocated - work,
-        limits.physical_free - work,
-    ]
-    .into_iter()
-    .min()
-    .unwrap();
+    let capacity =
+        [limits.main_cap - spill, limits.device_budget - limits.allocated - work, limits.physical_free - work]
+            .into_iter()
+            .min()
+            .unwrap();
     let mut available = capacity;
     let mut count = 0;
     for &(layer, _) in pairs {
@@ -114,33 +107,15 @@ fn expected_prefix(
     (count, capacity - available, spill, largest)
 }
 
-fn compare_plan(
-    profile: &RankedProfile,
-    charges: &[[usize; 3]; 48],
-    limits: ProfileLimits,
-) -> PrefixPlan {
+fn compare_plan(profile: &RankedProfile, charges: &[[usize; 3]; 48], limits: ProfileLimits) -> PrefixPlan {
     // Original-order ledger is established BEFORE the candidate plan.
     let expected = expected_prefix(profile.ordered_pairs(), charges, limits);
     let plan = PrefixPlan::new(profile, charges, limits).unwrap();
-    assert_eq!(
-        (
-            plan.prefix,
-            plan.charged_bytes,
-            plan.spill_reserve,
-            plan.largest_triplet
-        ),
-        expected
-    );
-    assert_eq!(
-        plan.selected.iter().filter(|selected| **selected).count(),
-        expected.0
-    );
+    assert_eq!((plan.prefix, plan.charged_bytes, plan.spill_reserve, plan.largest_triplet), expected);
+    assert_eq!(plan.selected.iter().filter(|selected| **selected).count(), expected.0);
     for (rank, &(layer, expert)) in profile.ordered_pairs().iter().enumerate() {
         for role in 0..3 {
-            assert_eq!(
-                plan.contains(u32::from(layer), Some(u32::from(expert)), role),
-                rank < expected.0
-            );
+            assert_eq!(plan.contains(u32::from(layer), Some(u32::from(expert)), role), rank < expected.0);
         }
     }
     assert!(!plan.contains(48, Some(0), 0));
@@ -150,8 +125,7 @@ fn compare_plan(
     assert!(profile.metadata_bytes() + plan.metadata_bytes() < HOST_CAP);
     assert_eq!(
         profile.metadata_bytes(),
-        profile.pairs.capacity() * std::mem::size_of::<(u16, u16)>()
-            + std::mem::size_of::<RankedProfile>()
+        profile.pairs.capacity() * std::mem::size_of::<(u16, u16)>() + std::mem::size_of::<RankedProfile>()
     );
     assert_eq!(
         plan.metadata_bytes(),
@@ -177,14 +151,7 @@ fn original_decoder_first_ranked_profile_prefix_spill_and_atomic_refusals() {
     assert_eq!(profile.ordered_pairs().len(), 24_576);
     assert!(RankedProfile::parse(&full, [0; 32]).is_err());
 
-    for length in [
-        0usize,
-        4,
-        23,
-        BASE_BYTES - 1,
-        BASE_BYTES + 1,
-        full.len() - 1,
-    ] {
+    for length in [0usize, 4, 23, BASE_BYTES - 1, BASE_BYTES + 1, full.len() - 1] {
         refused(&full[..length], Error::IdentityMismatch);
     }
     let mut extra = full.clone();
@@ -261,12 +228,7 @@ fn original_decoder_first_ranked_profile_prefix_spill_and_atomic_refusals() {
         }
         assert_eq!(compare_plan(&profile, &charges, one).prefix, 1);
     }
-    let snapshot = (
-        profile.pairs.clone(),
-        accepted.selected.clone(),
-        accepted.prefix,
-        accepted.charged_bytes,
-    );
+    let snapshot = (profile.pairs.clone(), accepted.selected.clone(), accepted.prefix, accepted.charged_bytes);
     let mut rejects = Vec::new();
     for field in 0..3 {
         let mut no = tiny;
@@ -298,16 +260,9 @@ fn original_decoder_first_ranked_profile_prefix_spill_and_atomic_refusals() {
     no.working_reserve = usize::MAX;
     rejects.push((charges, no, Error::Overflow));
     for (bad_charges, bad_limits, expected) in rejects {
-        assert!(
-            matches!(PrefixPlan::new(&profile,&bad_charges,bad_limits),Err(error) if error == expected)
-        );
+        assert!(matches!(PrefixPlan::new(&profile,&bad_charges,bad_limits),Err(error) if error == expected));
         assert_eq!(
-            (
-                profile.pairs.clone(),
-                accepted.selected.clone(),
-                accepted.prefix,
-                accepted.charged_bytes
-            ),
+            (profile.pairs.clone(), accepted.selected.clone(), accepted.prefix, accepted.charged_bytes),
             snapshot
         );
     }

@@ -8,36 +8,48 @@ const POOL_BYTES: u64 = 160 * 1024 * 1024;
 const FUTURE_HEADROOM: u64 = 8 * 1024 * 1024 * 1024;
 
 pub(super) fn admit_pool(binding: &ModelBinding, metadata: usize) -> Result<()> {
-    let report = binding.resident_expert_source_report().map_err(binding_error)?
-        .ok_or(Error::IdentityMismatch)?;
-    if report.bank_count != 144 || report.source_cap_bytes != MODEL_SOURCE_CAP
-        || report.future_headroom_bytes != FUTURE_HEADROOM || metadata > HOST_CAP
+    let report = binding.resident_expert_source_report().map_err(binding_error)?.ok_or(Error::IdentityMismatch)?;
+    if report.bank_count != 144
+        || report.source_cap_bytes != MODEL_SOURCE_CAP
+        || report.future_headroom_bytes != FUTURE_HEADROOM
+        || metadata > HOST_CAP
         || report.source_bytes > report.charged_bytes
-    { return Err(Error::IdentityMismatch); }
+    {
+        return Err(Error::IdentityMismatch);
+    }
     let metadata = u64::try_from(metadata).map_err(|_| Error::Overflow)?;
-    let charged = report.charged_bytes.checked_add(metadata)
-        .and_then(|n| n.checked_add(POOL_BYTES)).ok_or(Error::Overflow)?;
-    if charged > MODEL_SOURCE_CAP { return Err(Error::InputAllocation); }
+    let charged =
+        report.charged_bytes.checked_add(metadata).and_then(|n| n.checked_add(POOL_BYTES)).ok_or(Error::Overflow)?;
+    if charged > MODEL_SOURCE_CAP {
+        return Err(Error::InputAllocation);
+    }
     // Existing bank/KAR/Dense owners are already reflected in MemAvailable.
     // Charge only not-yet-constructed pool/metadata and genuine future safety.
     // This is a fail-closed snapshot, not a reservation against other processes.
-    let needed = POOL_BYTES.checked_add(metadata)
-        .and_then(|n| n.checked_add(FUTURE_HEADROOM)).ok_or(Error::Overflow)?;
-    if memory_available()? < needed { return Err(Error::InputAllocation); }
+    let needed =
+        POOL_BYTES.checked_add(metadata).and_then(|n| n.checked_add(FUTURE_HEADROOM)).ok_or(Error::Overflow)?;
+    if memory_available()? < needed {
+        return Err(Error::InputAllocation);
+    }
     Ok(())
 }
 fn memory_available() -> Result<u64> {
     let mut text = String::new();
     #[cfg(not(target_os = "windows"))]
-    File::open("/proc/meminfo").map_err(|_| Error::InputAllocation)?
-        .take(65537).read_to_string(&mut text).map_err(|_| Error::InputAllocation)?;
+    File::open("/proc/meminfo")
+        .map_err(|_| Error::InputAllocation)?
+        .take(65537)
+        .read_to_string(&mut text)
+        .map_err(|_| Error::InputAllocation)?;
     // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
     #[cfg(target_os = "windows")]
     {
         use leleka_memory::ProcSource;
         text = leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)?;
     }
-    if text.len() > 65536 { return Err(Error::InputAllocation); }
+    if text.len() > 65536 {
+        return Err(Error::InputAllocation);
+    }
     let mut available = None;
     let mut total = None;
     for line in text.lines() {
@@ -48,14 +60,19 @@ fn memory_available() -> Result<u64> {
             "MemTotal:" => &mut total,
             _ => continue,
         };
-        if destination.is_some() { return Err(Error::InputAllocation); }
-        let value = parts.next().ok_or(Error::InputAllocation)?
-            .parse::<u64>().map_err(|_| Error::InputAllocation)?;
-        if parts.next() != Some("kB") || parts.next().is_some() { return Err(Error::InputAllocation); }
+        if destination.is_some() {
+            return Err(Error::InputAllocation);
+        }
+        let value = parts.next().ok_or(Error::InputAllocation)?.parse::<u64>().map_err(|_| Error::InputAllocation)?;
+        if parts.next() != Some("kB") || parts.next().is_some() {
+            return Err(Error::InputAllocation);
+        }
         *destination = Some(value.checked_mul(1024).ok_or(Error::Overflow)?);
     }
     let available = available.ok_or(Error::InputAllocation)?;
     let total = total.ok_or(Error::InputAllocation)?;
-    if total == 0 || available > total { return Err(Error::InputAllocation); }
+    if total == 0 || available > total {
+        return Err(Error::InputAllocation);
+    }
     Ok(available)
 }

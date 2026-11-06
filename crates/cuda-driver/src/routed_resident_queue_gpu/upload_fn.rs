@@ -32,11 +32,7 @@ pub(super) fn weights(format: RoutedFormat) -> Vec<u8> {
             }
             // Keep ordinary composed SwiGLU sums representable by native Q8_1
             // HALF headers. Large finite/NaN refusal cases overwrite this below.
-            let scale = if matches!(format, RoutedFormat::IQ4_NL | RoutedFormat::Q2_0) {
-                0x1400u16
-            } else {
-                0x0010u16
-            };
+            let scale = if matches!(format, RoutedFormat::IQ4_NL | RoutedFormat::Q2_0) { 0x1400u16 } else { 0x0010u16 };
             bytes[..2].copy_from_slice(&scale.to_le_bytes());
         }
     }
@@ -68,11 +64,7 @@ pub(super) fn view<'a, 'ctx>(
     }
 }
 pub(super) fn finite(bytes: &[u8]) -> bool {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .all(|v| f32::from_le_bytes(*v).is_finite())
+    bytes.as_chunks::<4>().0.iter().all(|v| f32::from_le_bytes(*v).is_finite())
 }
 pub(super) fn original(
     context: &Context<'_>,
@@ -97,13 +89,7 @@ pub(super) fn original(
     if !finite(&products[2]) {
         return Ok((Some(RoutedResidentRefusal::Hidden), products));
     }
-    match context.project_routed_down_columns(
-        weights.down,
-        hidden,
-        down,
-        columns.len(),
-        weights.down_format,
-    ) {
+    match context.project_routed_down_columns(weights.down, hidden, down, columns.len(), weights.down_format) {
         Ok(()) => {}
         Err(Error::InvalidQ8Activation) => {
             return Ok((Some(RoutedResidentRefusal::DownQuant), products));
@@ -111,20 +97,12 @@ pub(super) fn original(
         Err(e) => return Err(e),
     }
     products.push(read(down)?);
-    Ok((
-        (!finite(&products[3])).then_some(RoutedResidentRefusal::Down),
-        products,
-    ))
+    Ok(((!finite(&products[3])).then_some(RoutedResidentRefusal::Down), products))
 }
 pub(super) fn compare(original: &[u8], actual: &[u8], report: &mut Report) {
     report.products += 1;
     report.errors += usize::from(original.len() != actual.len());
-    for (a, b) in original
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(actual.as_chunks::<4>().0)
-    {
+    for (a, b) in original.as_chunks::<4>().0.iter().zip(actual.as_chunks::<4>().0) {
         report.words += 1;
         report.differences += usize::from(a != b);
     }
@@ -152,10 +130,7 @@ pub(super) fn pair(
     report.errors += usize::from(completion.completed_down().is_some() != expected.is_none());
     report.errors += usize::from(
         completion.completed_hidden().is_some()
-            != matches!(
-                expected,
-                None | Some(RoutedResidentRefusal::DownQuant | RoutedResidentRefusal::Down)
-            ),
+            != matches!(expected, None | Some(RoutedResidentRefusal::DownQuant | RoutedResidentRefusal::Down)),
     );
     // Original finite-prefix products are meaningful even on refusal; later
     // speculative products are neither expected nor published.

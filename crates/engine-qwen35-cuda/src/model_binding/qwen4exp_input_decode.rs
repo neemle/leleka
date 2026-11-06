@@ -20,18 +20,14 @@ pub(super) fn row_bytes(kind: u32, values: usize) -> InputResult<usize> {
     if values == 0 || !values.is_multiple_of(elements) {
         return Err(InputBindingError::Geometry);
     }
-    (values / elements)
-        .checked_mul(bytes)
-        .ok_or(InputBindingError::Geometry)
+    (values / elements).checked_mul(bytes).ok_or(InputBindingError::Geometry)
 }
 pub(super) fn row(kind: u32, bytes: &[u8], values: usize) -> InputResult<Box<[f32]>> {
     if bytes.len() != row_bytes(kind, values)? {
         return Err(InputBindingError::Geometry);
     }
     let mut output = Vec::new();
-    output
-        .try_reserve_exact(values)
-        .map_err(|_| InputBindingError::Allocation)?;
+    output.try_reserve_exact(values).map_err(|_| InputBindingError::Allocation)?;
     output.resize(values, 0.0);
     match kind {
         0 | 1 | 30 => scalar(kind, bytes, &mut output),
@@ -50,11 +46,7 @@ fn scalar(kind: u32, bytes: &[u8], output: &mut [f32]) {
     } else {
         for (value, encoded) in output.iter_mut().zip(bytes.as_chunks::<2>().0) {
             let bits = u16::from_le_bytes(*encoded);
-            *value = if kind == 1 {
-                quant::f16_bits_to_f32(bits)
-            } else {
-                f32::from_bits(u32::from(bits) << 16)
-            };
+            *value = if kind == 1 { quant::f16_bits_to_f32(bits) } else { f32::from_bits(u32::from(bits) << 16) };
         }
     }
 }
@@ -84,47 +76,26 @@ mod tests {
     fn iq4_nl_five_block_rows_match_independent_head_order_bits() {
         for case in reference::DECODE_CASES {
             let actual = row(20, &case.encoded, 160).unwrap();
-            assert_eq!(
-                actual.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                case.expected_words,
-                "{}",
-                case.name
-            );
+            assert_eq!(actual.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), case.expected_words, "{}", case.name);
         }
     }
     #[test]
     fn scalar_binary_formats_preserve_exact_finite_bits() {
         for (kind, bytes) in [(1, 0xbc00u16), (30, 0xbf80u16)] {
-            assert_eq!(
-                row(kind, &bytes.to_le_bytes(), 1).unwrap()[0].to_bits(),
-                (-1.0f32).to_bits()
-            );
+            assert_eq!(row(kind, &bytes.to_le_bytes(), 1).unwrap()[0].to_bits(), (-1.0f32).to_bits());
         }
         let input = [-0.0f32, 1.5];
         let bytes: Vec<_> = input.iter().flat_map(|v| v.to_le_bytes()).collect();
-        assert_eq!(
-            row(0, &bytes, 2)
-                .unwrap()
-                .iter()
-                .map(|v| v.to_bits())
-                .collect::<Vec<_>>(),
-            input.map(f32::to_bits)
-        );
+        assert_eq!(row(0, &bytes, 2).unwrap().iter().map(|v| v.to_bits()).collect::<Vec<_>>(), input.map(f32::to_bits));
     }
     #[test]
     fn invalid_sizes_kinds_and_nonfinite_payloads_are_not_published() {
-        assert_eq!(
-            row_bytes(999, 2560),
-            Err(InputBindingError::UnsupportedKind)
-        );
+        assert_eq!(row_bytes(999, 2560), Err(InputBindingError::UnsupportedKind));
         for values in [0, 159, 161, usize::MAX] {
             assert!(row_bytes(20, values).is_err());
         }
         assert_eq!(row(20, &[0; 89], 160), Err(InputBindingError::Geometry));
-        assert_eq!(
-            row(0, &f32::NAN.to_le_bytes(), 1),
-            Err(InputBindingError::NonFinite)
-        );
+        assert_eq!(row(0, &f32::NAN.to_le_bytes(), 1), Err(InputBindingError::NonFinite));
         let mut iq = [0; 90];
         iq[..2].copy_from_slice(&0x7c00u16.to_le_bytes());
         assert_eq!(row(20, &iq, 160), Err(InputBindingError::NonFinite));

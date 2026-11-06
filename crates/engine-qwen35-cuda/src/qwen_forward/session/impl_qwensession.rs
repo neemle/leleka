@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'driver> QwenSession<'driver> {
     pub(in crate::qwen_forward) fn note_mtp_failure(&mut self, error: &Error) {
         if *error == Error::CudaExecution {
@@ -36,10 +35,7 @@ impl<'driver> QwenSession<'driver> {
             checkpoint_generation: 0,
             cuda_failed: false,
             layer_count: binding.layer_count(),
-            ple_required: binding
-                .ordered_layers()
-                .get(1)
-                .is_some_and(|d| d.index() == 1),
+            ple_required: binding.ordered_layers().get(1).is_some_and(|d| d.index() == 1),
             ple_owner: PleOwner::new(),
             ple_state: None,
             gdn_layers: std::array::from_fn(|index| {
@@ -59,8 +55,8 @@ impl<'driver> QwenSession<'driver> {
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
             state_lag: None,
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-            resident_qsa_states: std::array::from_fn(|_|None),
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            resident_qsa_states: std::array::from_fn(|_| None),
         }
     }
 
@@ -71,9 +67,7 @@ impl<'driver> QwenSession<'driver> {
         if self.cuda_failed {
             return Err(Error::CudaExecution);
         }
-        self.cuda
-            .as_deref()
-            .ok_or(Error::Unsupported(Stage::Session))
+        self.cuda.as_deref().ok_or(Error::Unsupported(Stage::Session))
     }
     /// Retain one real Context; its Driver borrow must outlive the session.
     /// This does not qualify any provider or make a full forward available.
@@ -81,10 +75,7 @@ impl<'driver> QwenSession<'driver> {
         Self::for_binding_on_shared_device(binding, Rc::new(context))
     }
 
-    pub(crate) fn for_binding_on_shared_device(
-        binding: &ModelBinding,
-        context: Rc<Context<'driver>>,
-    ) -> Self {
+    pub(crate) fn for_binding_on_shared_device(binding: &ModelBinding, context: Rc<Context<'driver>>) -> Self {
         let mut session = Self::for_binding(binding);
         session.cuda = Some(context);
         session
@@ -133,8 +124,7 @@ impl<'driver> QwenSession<'driver> {
         binding: &BindingIdentity,
         execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<TokenId>,
     ) -> Result<TokenId> {
-        self.transact_completion(token, position, binding, |txn| execute(txn).map(Some))?
-            .ok_or(Error::IdentityMismatch)
+        self.transact_completion(token, position, binding, |txn| execute(txn).map(Some))?.ok_or(Error::IdentityMismatch)
     }
 
     /// Private completion seam; None requires a genuine finish_prefill producer.
@@ -191,8 +181,10 @@ impl<'driver> QwenSession<'driver> {
         self.qsa_owner = QsaOwner::new();
         self.qsa_states = std::array::from_fn(|_| None);
         self.state_lag = None;
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-        {self.resident_qsa_states=std::array::from_fn(|_|None);}
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        {
+            self.resident_qsa_states = std::array::from_fn(|_| None);
+        }
         self.cuda_failed = false;
         Ok(())
     }
@@ -221,8 +213,8 @@ impl QwenSession<'_> {
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
             state_lag: None,
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-            resident_qsa_states: std::array::from_fn(|_|None),
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            resident_qsa_states: std::array::from_fn(|_| None),
         }
     }
 }

@@ -17,9 +17,7 @@ const LOGIT_BYTES: usize = 993_280;
 const PTX_SHA: &str = "8c00d8c7fe1678fc8674d66d63022646600ec03931d06bbb69db7e015909cfa1";
 
 fn evidence_root() -> PathBuf {
-    let root = PathBuf::from(
-        std::env::var_os("LELEKA_HEAD_EVIDENCE").expect("explicit private evidence path"),
-    );
+    let root = PathBuf::from(std::env::var_os("LELEKA_HEAD_EVIDENCE").expect("explicit private evidence path"));
     assert!(root.is_absolute());
     root
 }
@@ -35,11 +33,7 @@ fn hash_file(path: &Path) -> String {
         }
         digest.update(&chunk[..count]);
     }
-    digest
-        .finalize()
-        .iter()
-        .map(|v| format!("{v:02x}"))
-        .collect()
+    digest.finalize().iter().map(|v| format!("{v:02x}")).collect()
 }
 
 fn scale(row: usize) -> u8 {
@@ -82,9 +76,7 @@ fn expected_q8() -> [u8; Q8_BYTES] {
 }
 
 fn expected_logits() -> Vec<u8> {
-    (0..ROWS)
-        .flat_map(|row| expected_word(row).to_le_bytes())
-        .collect()
+    (0..ROWS).flat_map(|row| expected_word(row).to_le_bytes()).collect()
 }
 
 #[test]
@@ -93,11 +85,7 @@ fn prepare_independent_full_vocabulary_fixture() {
     let root = evidence_root();
     fs::create_dir_all(&root).unwrap();
     let input_path = root.join("full-vocabulary.input");
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&input_path)
-        .unwrap();
+    let file = fs::OpenOptions::new().write(true).create_new(true).open(&input_path).unwrap();
     let mut input = std::io::BufWriter::with_capacity(1 << 20, file);
     for word in [0x3631_4b51, ROWS as u32, COLUMNS as u32] {
         input.write_all(&word.to_le_bytes()).unwrap();
@@ -111,24 +99,15 @@ fn prepare_independent_full_vocabulary_fixture() {
     } // F32 127
     input.flush().unwrap();
     drop(input);
-    assert_eq!(
-        fs::metadata(&input_path).unwrap().len(),
-        (12 + WEIGHT_BYTES + COLUMNS * 4) as u64
-    );
+    assert_eq!(fs::metadata(&input_path).unwrap().len(), (12 + WEIGHT_BYTES + COLUMNS * 4) as u64);
     fs::write(root.join("literal-q8.bin"), expected_q8()).unwrap();
     fs::write(root.join("literal-logits.bin"), expected_logits()).unwrap();
-    let manifest = [
-        "full-vocabulary.input",
-        "literal-q8.bin",
-        "literal-logits.bin",
-    ]
-    .into_iter()
-    .map(|name| format!("{}  {name}\n", hash_file(&root.join(name))))
-    .collect::<String>();
+    let manifest = ["full-vocabulary.input", "literal-q8.bin", "literal-logits.bin"]
+        .into_iter()
+        .map(|name| format!("{}  {name}\n", hash_file(&root.join(name))))
+        .collect::<String>();
     fs::write(root.join("literal-sha256.txt"), &manifest).unwrap();
-    println!(
-        "FULL_VOCABULARY_CPU_PREP rows={ROWS} columns={COLUMNS} expected_argmax=248319\n{manifest}"
-    );
+    println!("FULL_VOCABULARY_CPU_PREP rows={ROWS} columns={COLUMNS} expected_argmax=248319\n{manifest}");
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
@@ -151,10 +130,7 @@ fn installed_driver_full_vocabulary_matches_original_and_literal_words() {
     let manifest = fs::read_to_string(root.join("literal-sha256.txt")).unwrap();
     for line in manifest.lines() {
         let (sha, name) = line.split_once("  ").unwrap();
-        assert!(matches!(
-            name,
-            "full-vocabulary.input" | "literal-q8.bin" | "literal-logits.bin"
-        ));
+        assert!(matches!(name, "full-vocabulary.input" | "literal-q8.bin" | "literal-logits.bin"));
         assert_eq!(hash_file(&root.join(name)), sha);
     }
     let input_path = root.join("full-vocabulary.input");
@@ -172,16 +148,9 @@ fn installed_driver_full_vocabulary_matches_original_and_literal_words() {
     let mut weights = vec![0; WEIGHT_BYTES];
     input.read_exact(&mut weights).unwrap();
     for (row, actual) in weights.as_chunks::<2100>().0.iter().enumerate() {
-        assert_eq!(
-            *actual,
-            packed_row(scale(row)),
-            "independent packed row {row}"
-        );
+        assert_eq!(*actual, packed_row(scale(row)), "independent packed row {row}");
     }
-    let activation = vec![0x42fe_0000_u32.to_le_bytes(); COLUMNS]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
+    let activation = vec![0x42fe_0000_u32.to_le_bytes(); COLUMNS].into_iter().flatten().collect::<Vec<_>>();
     let mut actual_activation = vec![0; COLUMNS * 4];
     input.read_exact(&mut actual_activation).unwrap();
     assert_eq!(actual_activation, activation);
@@ -202,11 +171,7 @@ fn installed_driver_full_vocabulary_matches_original_and_literal_words() {
         .unwrap();
     fs::write(root.join("native.stdout"), &process.stdout).unwrap();
     fs::write(root.join("native.stderr"), &process.stderr).unwrap();
-    assert!(
-        process.status.success(),
-        "{}",
-        String::from_utf8_lossy(&process.stderr)
-    );
+    assert!(process.status.success(), "{}", String::from_utf8_lossy(&process.stderr));
     let native_bytes = fs::read(&native_output).unwrap();
     assert_eq!(native_bytes.len(), 16 + 2 * Q8_BYTES + LOGIT_BYTES);
     assert_eq!(
@@ -218,10 +183,7 @@ fn installed_driver_full_vocabulary_matches_original_and_literal_words() {
             .as_slice()
     );
     assert_eq!(&native_bytes[16..16 + Q8_BYTES], expected_q8());
-    assert_eq!(
-        &native_bytes[16 + Q8_BYTES..16 + 2 * Q8_BYTES],
-        expected_q8()
-    );
+    assert_eq!(&native_bytes[16 + Q8_BYTES..16 + 2 * Q8_BYTES], expected_q8());
     let literal = expected_logits();
     assert_eq!(&native_bytes[16 + 2 * Q8_BYTES..], literal);
 
@@ -237,22 +199,8 @@ fn installed_driver_full_vocabulary_matches_original_and_literal_words() {
     dy.copy_from(&vec![0xa5; LOGIT_BYTES]).unwrap();
     let resident = context.allocated_bytes();
     assert_eq!(resident, WEIGHT_BYTES + COLUMNS * 4 + LOGIT_BYTES);
-    context
-        .q6_k_q8_1(
-            &dw,
-            &dx,
-            &mut dy,
-            Q6KProjectionShape {
-                rows: ROWS,
-                columns: COLUMNS,
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        context.allocated_bytes(),
-        resident,
-        "quantizer scratch/status released"
-    );
+    context.q6_k_q8_1(&dw, &dx, &mut dy, Q6KProjectionShape { rows: ROWS, columns: COLUMNS }).unwrap();
+    assert_eq!(context.allocated_bytes(), resident, "quantizer scratch/status released");
     let mut logits = vec![0; LOGIT_BYTES];
     dy.copy_to(&mut logits).unwrap();
     assert_eq!(logits, literal, "all 248320 exact independent F32 words");

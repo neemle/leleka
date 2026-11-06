@@ -27,26 +27,15 @@ fn the_trace_switches_are_on_when_set_to_anything() {
 #[test]
 fn a_raw_os_value_counts_as_set() {
     let raw = std::ffi::OsString::from("x");
-    let settings =
-        DiagnosticsSettings::from_source(&MapEnv::new().with_os("LELEKA_TRACE_PLE", raw));
+    let settings = DiagnosticsSettings::from_source(&MapEnv::new().with_os("LELEKA_TRACE_PLE", raw));
     assert!(settings.trace_ple);
 }
 
 #[test]
 fn the_serve_profile_is_set_non_empty_and_not_zero() {
     assert!(!diag(&[]).serve_profile);
-    for (value, want) in [
-        ("1", true),
-        ("on", true),
-        ("00", true),
-        ("0", false),
-        ("", false),
-    ] {
-        assert_eq!(
-            diag(&[("LELEKA_SERVE_PROFILE", value)]).serve_profile,
-            want,
-            "{value:?}"
-        );
+    for (value, want) in [("1", true), ("on", true), ("00", true), ("0", false), ("", false)] {
+        assert_eq!(diag(&[("LELEKA_SERVE_PROFILE", value)]).serve_profile, want, "{value:?}");
     }
 }
 

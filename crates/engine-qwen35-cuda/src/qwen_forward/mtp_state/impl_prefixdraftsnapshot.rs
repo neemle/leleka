@@ -42,10 +42,7 @@ impl MtpSession {
             || self.kv.next_position != self.next_position
             || self.next_position == 0
             || self.next_position > crate::qwen_forward::contract::serving_cells()
-            || self
-                .target_owner
-                .as_ref()
-                .is_none_or(|old| !old.same_session(&current.origin))
+            || self.target_owner.as_ref().is_none_or(|old| !old.same_session(&current.origin))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -77,7 +74,8 @@ impl MtpSession {
 }
 
 pub(super) fn first_seed_retained_charge(cells: usize) -> Result<usize> {
-    cells.checked_mul(std::mem::size_of::<Rc<CellPair>>())
+    cells
+        .checked_mul(std::mem::size_of::<Rc<CellPair>>())
         .and_then(|n| n.checked_add(10240 * 4 + 2 * HALF_ROW))
         .and_then(|n| n.checked_add(std::mem::size_of::<MtpCheckpoint>()))
         .and_then(|n| n.checked_add(std::mem::size_of::<MtpFrame>() + 1024))

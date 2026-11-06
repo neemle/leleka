@@ -2,12 +2,12 @@
 use super::contract::{Error, Result};
 use super::qsa_index::{binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
-    MoeWeightDescriptor, MtpKind, MtpRole,
+    BindingIdentity, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole, MoeWeightDescriptor, MtpKind,
+    MtpRole,
 };
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, MmqFormat, MmqWeights, MmqWorkspace, MtpInputWorkspace,
-    RoutedFiniteStage, RoutedGroupWorkspace, RoutedStageFiniteGuard,
+    Context, DeviceBuffer, MmqFormat, MmqWeights, MmqWorkspace, MtpInputWorkspace, RoutedFiniteStage,
+    RoutedGroupWorkspace, RoutedStageFiniteGuard,
 };
 use std::cell::{Cell, RefCell};
 #[path = "mtp_kv_resident.rs"]
@@ -19,6 +19,9 @@ use cache_lru_index::{LruIndex, PreparedUpdates};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_ephemeral_routed.rs"]
 mod cache_ephemeral_routed;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "cache_original_prompt.rs"]
+mod cache_original_prompt;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_profile.rs"]
 mod cache_profile;
@@ -32,9 +35,6 @@ mod cache_routed_outputs;
 #[path = "cache_strata_adaptive.rs"]
 mod cache_strata_adaptive;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "cache_original_prompt.rs"]
-mod cache_original_prompt;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use cache_original_prompt::{PREFILL_STREAM_OVERRIDE, set_span_cache_override};
 pub(crate) use cache_profile::{LearnedMainWitness, SharedPermanentWitness};
 pub(crate) use cache_strata_adaptive::AdaptiveWitness;
@@ -42,9 +42,9 @@ pub(crate) use cache_strata_adaptive::AdaptiveWitness;
 #[path = "cache_original_verify.rs"]
 mod cache_original_verify;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(in crate::qwen_forward) use cache_original_verify::SharedKeys;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use cache_ephemeral_routed::observe_cancel;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use cache_original_verify::SharedKeys;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -189,7 +189,8 @@ pub(crate) struct MoeWeightCache<'ctx> {
     /// `LELEKA_PREFILL_MOE_SPAN_CACHE`: the resolved bank spans and formats of every admitted (layer, expert), keyed like `original_finite_experts`
     /// and valid for the same bank (its address is kept); a later chunk takes them without re-walking the binding (descriptors, bank spans).
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    original_span_cache: (usize, Vec<Option<([leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3], [MmqFormat; 3])>>),
+    original_span_cache:
+        (usize, Vec<Option<([leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3], [MmqFormat; 3])>>),
     /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the host
     /// route counts the MoE stage already reads (no device work); `None` while no capture is requested.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -283,75 +284,27 @@ mod cache_policy_sdet {
         };
         let keys = [
             routed,
-            MoeWeightDescriptor {
-                layer: 13,
-                ..routed
-            },
-            MoeWeightDescriptor {
-                expert: Some(0),
-                ..routed
-            },
-            MoeWeightDescriptor {
-                expert: Some(511),
-                ..routed
-            },
+            MoeWeightDescriptor { layer: 13, ..routed },
+            MoeWeightDescriptor { expert: Some(0), ..routed },
+            MoeWeightDescriptor { expert: Some(511), ..routed },
             MoeWeightDescriptor { role: 1, ..routed },
-            MoeWeightDescriptor {
-                raw_kind: 18,
-                bytes: 627_200,
-                ..routed
-            },
-            MoeWeightDescriptor {
-                expert: None,
-                raw_kind: 13,
-                bytes: 1_126_400,
-                ..routed
-            },
-            MoeWeightDescriptor {
-                role: 2,
-                raw_kind: 42,
-                columns: 640,
-                rows: 2560,
-                bytes: 460_800,
-                ..routed
-            },
-            MoeWeightDescriptor {
-                expert: None,
-                role: 3,
-                raw_kind: 30,
-                rows: 1,
-                bytes: 5120,
-                ..routed
-            },
+            MoeWeightDescriptor { raw_kind: 18, bytes: 627_200, ..routed },
+            MoeWeightDescriptor { expert: None, raw_kind: 13, bytes: 1_126_400, ..routed },
+            MoeWeightDescriptor { role: 2, raw_kind: 42, columns: 640, rows: 2560, bytes: 460_800, ..routed },
+            MoeWeightDescriptor { expert: None, role: 3, raw_kind: 30, rows: 1, bytes: 5120, ..routed },
         ];
-        let mut ages: HashMap<_, _> = keys
-            .into_iter()
-            .enumerate()
-            .map(|(i, key)| (key, (i + 1) as u64))
-            .collect();
+        let mut ages: HashMap<_, _> = keys.into_iter().enumerate().map(|(i, key)| (key, (i + 1) as u64)).collect();
         assert_eq!(ages.len(), 9);
-        assert_eq!(
-            oldest_weight(ages.iter().map(|(key, age)| (*key, *age))),
-            Some(routed)
-        );
+        assert_eq!(oldest_weight(ages.iter().map(|(key, age)| (*key, *age))), Some(routed));
         // A route reorder that selects the same actual expert reuses its key.
         assert_eq!(ages.insert(routed, 20), Some(1));
         assert_eq!(ages.len(), 9);
-        assert_eq!(
-            oldest_weight(ages.iter().map(|(key, age)| (*key, *age))),
-            Some(keys[1])
-        );
+        assert_eq!(oldest_weight(ages.iter().map(|(key, age)| (*key, *age))), Some(keys[1]));
         assert_eq!(ages.insert(keys[1], 21), Some(2));
-        assert_eq!(
-            oldest_weight(ages.iter().map(|(key, age)| (*key, *age))),
-            Some(keys[2])
-        );
+        assert_eq!(oldest_weight(ages.iter().map(|(key, age)| (*key, *age))), Some(keys[2]));
         // Selection returns the complete original descriptor, including a
         // shared scalar role, and never just a route slot or expert number.
-        assert_eq!(
-            oldest_weight([(keys[7], 9), (keys[8], 1), (keys[3], 8)].into_iter()),
-            Some(keys[8])
-        );
+        assert_eq!(oldest_weight([(keys[7], 9), (keys[8], 1), (keys[3], 8)].into_iter()), Some(keys[8]));
     }
 }
 
@@ -362,29 +315,29 @@ pub(super) struct RoutedSourceHealth<'cache, 'ctx> {
     failed: &'cache Cell<bool>,
 }
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-#[path="cache_original_mtp_weights.rs"]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "cache_original_mtp_weights.rs"]
 mod original_mtp_weights;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use original_mtp_weights::RetainedOriginalMtpWeights;
 
 mod validate_ranked_profile_fn;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[allow(unused_imports)]
-pub(crate) use validate_ranked_profile_fn::validate_ranked_profile;
-#[allow(unused_imports)]
-pub(super) use validate_ranked_profile_fn::room_fits;
-#[allow(unused_imports)]
-pub(super) use validate_ranked_profile_fn::oldest_weight;
 #[allow(unused_imports)]
 use validate_ranked_profile_fn::dual_layout;
+#[allow(unused_imports)]
+use validate_ranked_profile_fn::integer_iq3_triplet;
+#[allow(unused_imports)]
+pub(super) use validate_ranked_profile_fn::oldest_weight;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use validate_ranked_profile_fn::original_dual_layout;
 #[allow(unused_imports)]
 use validate_ranked_profile_fn::original_mmq_triplet;
 #[allow(unused_imports)]
-use validate_ranked_profile_fn::integer_iq3_triplet;
-mod impl_routedworkspaceowner;
+pub(super) use validate_ranked_profile_fn::room_fits;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[allow(unused_imports)]
+pub(crate) use validate_ranked_profile_fn::validate_ranked_profile;
 mod impl_moeweightcache;
-mod impl_routedsourcehealth;
 mod impl_moeweightcache_2;
+mod impl_routedsourcehealth;
+mod impl_routedworkspaceowner;

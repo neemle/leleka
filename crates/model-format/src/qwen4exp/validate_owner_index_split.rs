@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn validate_owner_index_split(owners: &[VerifiedGgufFile; 2]) -> Result<(), BindingError> {
     for (number, owner) in owners.iter().enumerate() {
         let summary = &owner.index().summary;
@@ -49,11 +48,7 @@ pub(super) fn required_uint(metadata: &MetadataSnapshot, key: &'static str) -> R
     }
 }
 
-pub(super) fn required_u32(
-    metadata: &MetadataSnapshot,
-    key: &'static str,
-    expected: u32,
-) -> Result<u32, BindingError> {
+pub(super) fn required_u32(metadata: &MetadataSnapshot, key: &'static str, expected: u32) -> Result<u32, BindingError> {
     let value = required_uint(metadata, key)?;
     if value != u64::from(expected) {
         return Err(BindingError::Metadata(key));
@@ -98,35 +93,25 @@ pub(super) fn topology(metadata: &MetadataSnapshot) -> Result<Qwen4ExpTopology, 
     let compression_ratios = required_array(
         metadata,
         "qwen4exp.attention.compress_ratios",
-        &(0..48)
-            .map(|layer| if layer % 4 == 3 { 4 } else { 0 })
-            .collect::<Vec<_>>(),
+        &(0..48).map(|layer| if layer % 4 == 3 { 4 } else { 0 }).collect::<Vec<_>>(),
     )?;
     let full_attention_interval = required_u32(metadata, "qwen4exp.full_attention_interval", 4)?;
     let expert_count = required_u32(metadata, "qwen4exp.expert_count", 512)?;
     let expert_used_count = required_u32(metadata, "qwen4exp.expert_used_count", 10)?;
-    let expert_feed_forward_length =
-        required_u32(metadata, "qwen4exp.expert_feed_forward_length", 640)?;
-    let expert_shared_feed_forward_length =
-        required_u32(metadata, "qwen4exp.expert_shared_feed_forward_length", 640)?;
+    let expert_feed_forward_length = required_u32(metadata, "qwen4exp.expert_feed_forward_length", 640)?;
+    let expert_shared_feed_forward_length = required_u32(metadata, "qwen4exp.expert_shared_feed_forward_length", 640)?;
     let attention_head_count = required_u32(metadata, "qwen4exp.attention.head_count", 24)?;
     let attention_head_count_kv = required_u32(metadata, "qwen4exp.attention.head_count_kv", 2)?;
     let attention_key_length = required_u32(metadata, "qwen4exp.attention.key_length", 256)?;
     let attention_value_length = required_u32(metadata, "qwen4exp.attention.value_length", 256)?;
     let rms_epsilon = required_float(metadata, "qwen4exp.attention.layer_norm_rms_epsilon")?;
     if (rms_epsilon - 1.0e-6).abs() > 1.0e-12 {
-        return Err(BindingError::Metadata(
-            "qwen4exp.attention.layer_norm_rms_epsilon",
-        ));
+        return Err(BindingError::Metadata("qwen4exp.attention.layer_norm_rms_epsilon"));
     }
     let hc_count = required_u32(metadata, "qwen4exp.hyper_connection.count", 4)?;
     let hc_low_rank = required_u32(metadata, "qwen4exp.hyper_connection.low_rank", 320)?;
     let rope_dimension_count = required_u32(metadata, "qwen4exp.rope.dimension_count", 64)?;
-    let rope_dimension_sections = required_array(
-        metadata,
-        "qwen4exp.rope.dimension_sections",
-        &[11, 11, 10, 0],
-    )?;
+    let rope_dimension_sections = required_array(metadata, "qwen4exp.rope.dimension_sections", &[11, 11, 10, 0])?;
     let rope_frequency_base = required_float(metadata, "qwen4exp.rope.freq_base")?;
     if rope_frequency_base != 10_000_000.0 {
         return Err(BindingError::Metadata("qwen4exp.rope.freq_base"));
@@ -139,8 +124,7 @@ pub(super) fn topology(metadata: &MetadataSnapshot) -> Result<Qwen4ExpTopology, 
     let ssm_group_count = required_u32(metadata, "qwen4exp.ssm.group_count", 16)?;
     let ssm_time_step_rank = required_u32(metadata, "qwen4exp.ssm.time_step_rank", 48)?;
     let ssm_inner_size = required_u32(metadata, "qwen4exp.ssm.inner_size", 6144)?;
-    let per_layer_embedding_length =
-        required_u32(metadata, "qwen4exp.embedding_length_per_layer_input", 160)?;
+    let per_layer_embedding_length = required_u32(metadata, "qwen4exp.embedding_length_per_layer_input", 160)?;
     let ple_layers = required_array(metadata, "qwen4exp.ple.layers", &[1])?;
     let ple_ngram_size = required_u32(metadata, "qwen4exp.ple.ngram_size", 3)?;
     let ple_heads_per_ngram = required_u32(metadata, "qwen4exp.ple.heads_per_ngram", 8)?;
@@ -173,9 +157,8 @@ pub(super) fn topology(metadata: &MetadataSnapshot) -> Result<Qwen4ExpTopology, 
         metadata,
         "qwen4exp.ple.head_vocab_sizes",
         &[
-            20_000_003, 20_000_023, 20_000_033, 20_000_047, 20_000_059, 20_000_063, 20_000_069,
-            20_000_077, 20_000_081, 20_000_093, 20_000_107, 20_000_147, 20_000_153, 20_000_159,
-            20_000_161, 20_000_171,
+            20_000_003, 20_000_023, 20_000_033, 20_000_047, 20_000_059, 20_000_063, 20_000_069, 20_000_077, 20_000_081,
+            20_000_093, 20_000_107, 20_000_147, 20_000_153, 20_000_159, 20_000_161, 20_000_171,
         ],
     )?;
     let ple_layer_multipliers = required_array(

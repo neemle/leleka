@@ -26,10 +26,7 @@ pub struct HostMemory {
 
 impl HostMemory {
     pub fn new() -> Self {
-        Self {
-            ple_prev: [-1, -1],
-            ..Self::default()
-        }
+        Self { ple_prev: [-1, -1], ..Self::default() }
     }
 
     pub fn put(&mut self, region: StateRegion, bytes: Vec<u8>) {
@@ -39,15 +36,9 @@ impl HostMemory {
     /// Pooled indexer rows have one storage regardless of residency.
     fn key(region: StateRegion) -> StateRegion {
         match region {
-            StateRegion::Kv {
-                layer,
-                pool: super::model::KvPool::Pooled,
-                ..
-            } => StateRegion::Kv {
-                layer,
-                pool: super::model::KvPool::Pooled,
-                resident: false,
-            },
+            StateRegion::Kv { layer, pool: super::model::KvPool::Pooled, .. } => {
+                StateRegion::Kv { layer, pool: super::model::KvPool::Pooled, resident: false }
+            }
             other => other,
         }
     }
@@ -57,9 +48,7 @@ impl HostMemory {
     }
 
     pub fn get_mut(&mut self, region: StateRegion) -> &mut Vec<u8> {
-        self.regions
-            .get_mut(&Self::key(region))
-            .expect("region exists")
+        self.regions.get_mut(&Self::key(region)).expect("region exists")
     }
 
     pub fn reset_counters(&mut self) {
@@ -82,37 +71,21 @@ impl HostMemory {
 impl StateMemory for HostMemory {
     fn synchronize(&mut self) -> Result<(), String> {
         self.sync_calls += 1;
-        if self.sync_calls == self.fail_sync {
-            Err("unknown error".into())
-        } else {
-            Ok(())
-        }
+        if self.sync_calls == self.fail_sync { Err("unknown error".into()) } else { Ok(()) }
     }
 
     fn read(&mut self, region: StateRegion, offset: usize, dst: &mut [u8]) -> Result<(), String> {
         self.account(dst.len())?;
-        let source = self
-            .regions
-            .get(&Self::key(region))
-            .ok_or("no such region")?;
-        let end = offset
-            .checked_add(dst.len())
-            .filter(|&e| e <= source.len())
-            .ok_or("read out of range")?;
+        let source = self.regions.get(&Self::key(region)).ok_or("no such region")?;
+        let end = offset.checked_add(dst.len()).filter(|&e| e <= source.len()).ok_or("read out of range")?;
         dst.copy_from_slice(&source[offset..end]);
         Ok(())
     }
 
     fn write(&mut self, region: StateRegion, offset: usize, src: &[u8]) -> Result<(), String> {
         self.account(src.len())?;
-        let target = self
-            .regions
-            .get_mut(&Self::key(region))
-            .ok_or("no such region")?;
-        let end = offset
-            .checked_add(src.len())
-            .filter(|&e| e <= target.len())
-            .ok_or("write out of range")?;
+        let target = self.regions.get_mut(&Self::key(region)).ok_or("no such region")?;
+        let end = offset.checked_add(src.len()).filter(|&e| e <= target.len()).ok_or("write out of range")?;
         target[offset..end].copy_from_slice(src);
         Ok(())
     }
@@ -122,11 +95,7 @@ impl StateMemory for HostMemory {
     }
 
     fn reset_streaming_residency(&mut self, layer: KvLayer) -> Result<(), String> {
-        self.page_tables
-            .entry(layer)
-            .or_default()
-            .iter_mut()
-            .for_each(|slot| *slot = -1);
+        self.page_tables.entry(layer).or_default().iter_mut().for_each(|slot| *slot = -1);
         Ok(())
     }
 
@@ -145,16 +114,8 @@ impl StateMemory for HostMemory {
             super::model::KvPool::KScale,
             super::model::KvPool::VScale,
         ] {
-            let host = StateRegion::Kv {
-                layer,
-                pool,
-                resident: false,
-            };
-            let slots = StateRegion::Kv {
-                layer,
-                pool,
-                resident: true,
-            };
+            let host = StateRegion::Kv { layer, pool, resident: false };
+            let slots = StateRegion::Kv { layer, pool, resident: true };
             let Some(source) = self.regions.get(&host).cloned() else {
                 continue;
             };

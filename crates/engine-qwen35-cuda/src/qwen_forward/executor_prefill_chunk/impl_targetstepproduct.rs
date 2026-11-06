@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl TargetStepProduct {
     // Only the already checked joint chunk publisher supplies this owned
     // actual final source. Intermediate rows never have predicted IDs.
@@ -11,14 +10,7 @@ impl TargetStepProduct {
         commit: super::super::super::session::chunk::ChunkCommit,
     ) -> Option<Self> {
         let (binding, token, position, output, streams, origin) = commit.into_parts();
-        output.map(|predicted| Self {
-            binding,
-            token,
-            position,
-            predicted,
-            streams,
-            origin,
-        })
+        output.map(|predicted| Self { binding, token, position, predicted, streams, origin })
     }
 }
 

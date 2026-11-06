@@ -13,12 +13,7 @@ impl PhysicalRing<'_> {
             || c.is_poisoned()
             || c.handle.is_none()
             || self.modules.iter().any(Option::is_none)
-            || (self.selected.is_none()
-                && self
-                    .mapped
-                    .try_borrow()
-                    .map_err(|_| Error::InvalidQwenShape)?
-                    .is_none())
+            || (self.selected.is_none() && self.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_none())
         {
             return Err(Error::ContextPoisoned);
         }
@@ -130,11 +125,7 @@ pub(super) fn checked(c: &Context<'_>, b: &DeviceBuffer<'_>, n: usize) -> Result
     Ok(h.qwen_address())
 }
 pub(super) fn rows_range(first: usize, rows: usize, max_t: usize) -> Result<()> {
-    if !(1..=max_t).contains(&rows)
-        || first
-            .checked_add(rows)
-            .is_none_or(|e| e > MTP_ORIGINAL_MAX_CELLS)
-    {
+    if !(1..=max_t).contains(&rows) || first.checked_add(rows).is_none_or(|e| e > MTP_ORIGINAL_MAX_CELLS) {
         return Err(Error::InvalidQwenShape);
     }
     Ok(())

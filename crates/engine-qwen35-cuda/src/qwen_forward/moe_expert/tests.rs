@@ -4,36 +4,22 @@ use super::*;
 #[test]
 fn completed_tiles_keep_all_rows_and_late_failure_withholds_candidate() {
     let values = collect_rows(N, |first, count| {
-        Ok((first..first + count)
-            .map(|i| i as f32)
-            .collect::<Vec<_>>()
-            .into_boxed_slice())
+        Ok((first..first + count).map(|i| i as f32).collect::<Vec<_>>().into_boxed_slice())
     })
     .unwrap();
     assert_eq!(values[0], 0.0);
     assert_eq!(values[639], 639.0);
     assert_eq!(values[2559], 2559.0);
-    for error in [
-        Error::InputRead,
-        Error::InputAllocation,
-        Error::CudaExecution,
-    ] {
+    for error in [Error::InputRead, Error::InputAllocation, Error::CudaExecution] {
         let mut calls = 0;
         let result = collect_rows(N, |first, count| {
             calls += 1;
-            if first == 2496 {
-                Err(error)
-            } else {
-                Ok(vec![1.0; count].into_boxed_slice())
-            }
+            if first == 2496 { Err(error) } else { Ok(vec![1.0; count].into_boxed_slice()) }
         });
         assert_eq!(result, Err(error));
         assert_eq!(calls, 40);
     }
-    assert_eq!(
-        collect_rows(639, |_, _| unreachable!()),
-        Err(Error::InvalidDimension)
-    );
+    assert_eq!(collect_rows(639, |_, _| unreachable!()), Err(Error::InvalidDimension));
 }
 #[test]
 fn nonfinite_last_expert_output_refuses_and_signedzero_is_retained() {

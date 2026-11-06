@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
-
     pub(in super::super) fn stage_raw(&mut self, formats: [MmqFormat; 3], raw: [ffi::BufferHandle; 3]) -> Result<()> {
         let n = (self.counts.len() - self.next).min(16);
         if self.completed || self.staged >= n {
@@ -24,56 +22,28 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let wh = self.handle(WG, self.staged * gu.raw_weight * 2, gu.raw_weight * 2, 4)?;
         let dh = self.handle(WD, self.staged * down.raw_weight, down.raw_weight, 4)?;
         for (i, h) in raw.iter().enumerate() {
-            let amount = if i < 2 {
-                gu.raw_weight
-            } else {
-                down.raw_weight
-            };
+            let amount = if i < 2 { gu.raw_weight } else { down.raw_weight };
             h.validate_projection_extent(amount, 16)?;
             for (j, prior) in raw.iter().take(i).enumerate() {
-                let prior_amount = if j < 2 {
-                    gu.raw_weight
-                } else {
-                    down.raw_weight
-                };
+                let prior_amount = if j < 2 { gu.raw_weight } else { down.raw_weight };
                 if h.overlaps(amount, *prior, prior_amount) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            for owner in b
-                .buffers
-                .iter()
-                .chain(self.workspace.buffers.iter())
-                .flatten()
-            {
-                if h.overlaps(
-                    amount,
-                    owner.handle.ok_or(Error::ContextPoisoned)?,
-                    owner.bytes,
-                ) {
+            for owner in b.buffers.iter().chain(self.workspace.buffers.iter()).flatten() {
+                if h.overlaps(amount, owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
         }
         for (i, h) in raw.iter().enumerate() {
-            self.reject_arena_alias(
-                *h,
-                if i < 2 {
-                    gu.raw_weight
-                } else {
-                    down.raw_weight
-                },
-            )?;
+            self.reject_arena_alias(*h, if i < 2 { gu.raw_weight } else { down.raw_weight })?;
         }
         // All admitted formats have real 16-byte-aligned lengths/owners. This is
         // exactly Original gather_native's copy16 branch, not three host-staged copies.
         wh.validate_projection_extent(gu.raw_weight * 2, 16)?;
         dh.validate_projection_extent(down.raw_weight, 16)?;
-        for (h, bytes) in [
-            (raw[0], gu.raw_weight),
-            (raw[1], gu.raw_weight),
-            (raw[2], down.raw_weight),
-        ] {
+        for (h, bytes) in [(raw[0], gu.raw_weight), (raw[1], gu.raw_weight), (raw[2], down.raw_weight)] {
             h.validate_projection_extent(bytes, 16)?;
         }
         let mut commands = commands()?;
@@ -102,12 +72,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let down = formats[2].layout(1)?;
         for (i, span) in spans.iter().enumerate() {
             if span.raw_kind() != kind(formats[i])
-                || span.bytes().len()
-                    != if i < 2 {
-                        gu.raw_weight
-                    } else {
-                        down.raw_weight
-                    }
+                || span.bytes().len() != if i < 2 { gu.raw_weight } else { down.raw_weight }
             {
                 return Err(Error::InvalidProjectionShape);
             }

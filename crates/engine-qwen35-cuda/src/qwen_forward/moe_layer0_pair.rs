@@ -3,13 +3,7 @@ use super::*;
 use crate::qwen_forward::layer0_mmq_observation as observation;
 fn counters(cache: &MoeWeightCache<'_>) -> [u64; 5] {
     let c = cache.counters();
-    [
-        c.hits,
-        c.misses,
-        c.read_bytes,
-        c.upload_bytes,
-        c.eviction_bytes,
-    ]
+    [c.hits, c.misses, c.read_bytes, c.upload_bytes, c.eviction_bytes]
 }
 fn validate_sources(
     binding: &ModelBinding,
@@ -27,8 +21,7 @@ fn validate_sources(
         if position.get() != index as u64 {
             return Err(Error::IdentityMismatch);
         }
-        row.row()
-            .validate(&binding.identity(), token, position, layer)?;
+        row.row().validate(&binding.identity(), token, position, layer)?;
         let ids: [u32; K] = std::array::from_fn(|slot| row.row().route.experts()[slot].get());
         let weights: [f32; K] = std::array::from_fn(|slot| row.row().route.weights()[slot].get());
         if initial {

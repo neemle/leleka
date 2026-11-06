@@ -17,9 +17,7 @@
 //! and lower tensor error alone does not pass the model-quality gate.
 
 use crate::kar::{KarInspection, KarNestedRecord};
-use crate::kar_kernel_model::{
-    self as model, KernelModelError, MAX_LEVEL, MAX_TOKENS, MIN_LEVEL, RowPlan, WindowPlan,
-};
+use crate::kar_kernel_model::{self as model, KernelModelError, MAX_LEVEL, MAX_TOKENS, MIN_LEVEL, RowPlan, WindowPlan};
 use std::{collections::BTreeMap, fmt};
 
 /// Bytes of the device status word.

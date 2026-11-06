@@ -19,7 +19,13 @@ const ENTRIES: &[&CStr] = &[
 ];
 // Root supplies only a pinned NUL-terminated compiled Original asset after integration.
 // No executable placeholder and no environment substitution.
-const ASSET_PIN: Option<(usize, [u8; 32])> = Some((475756, [89, 26, 163, 221, 165, 47, 65, 240, 209, 149, 65, 108, 240, 147, 150, 37, 104, 210, 248, 61, 111, 118, 42, 150, 120, 190, 97, 148, 108, 236, 183, 91]));
+const ASSET_PIN: Option<(usize, [u8; 32])> = Some((
+    475756,
+    [
+        89, 26, 163, 221, 165, 47, 65, 240, 209, 149, 65, 108, 240, 147, 150, 37, 104, 210, 248, 61, 111, 118, 42, 150,
+        120, 190, 97, 148, 108, 236, 183, 91,
+    ],
+));
 pub use crate::original_sampler_params::SamplerParams;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SamplerPath {
@@ -54,7 +60,7 @@ pub struct OriginalSampler<'ctx> {
 mod asset_fn;
 #[allow(unused_imports)]
 use asset_fn::asset;
-mod impl_originalsampler;
 mod impl_drop_for_originalsampler;
+mod impl_originalsampler;
 #[allow(unused_imports)]
 pub(crate) use impl_drop_for_originalsampler::sampler_asset_sealed;

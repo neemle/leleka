@@ -7,10 +7,7 @@ fn persistent_directory_boundaries_preserve_retained_roots_and_payload_identity(
     assert!(empty.is_empty());
     assert_eq!(empty.iter().len(), 0);
     assert!(empty.get(0).is_none());
-    assert!(matches!(
-        empty.replace_last(Rc::new(9)),
-        Err(Error::InvalidDimension)
-    ));
+    assert!(matches!(empty.replace_last(Rc::new(9)), Err(Error::InvalidDimension)));
 
     let payloads: Vec<_> = (0..65536u32).map(Rc::new).collect();
     let mut directory = empty.clone();
@@ -34,10 +31,7 @@ fn persistent_directory_boundaries_preserve_retained_roots_and_payload_identity(
     let clone = directory.clone();
     assert!(Rc::ptr_eq(root, clone.root.as_ref().unwrap()));
     assert_eq!(Rc::strong_count(&payloads[65535]), payload_refs);
-    assert!(matches!(
-        directory.appended(Rc::new(7)),
-        Err(Error::InvalidDimension)
-    ));
+    assert!(matches!(directory.appended(Rc::new(7)), Err(Error::InvalidDimension)));
     assert!(Rc::ptr_eq(root, directory.root.as_ref().unwrap()));
 
     for prior in &retained {
@@ -56,14 +50,8 @@ fn persistent_directory_boundaries_preserve_retained_roots_and_payload_identity(
         let replacement = Rc::new(900000u32);
         let replaced = prior.replace_last(Rc::clone(&replacement)).unwrap();
         assert_eq!(replaced.len(), prior.len());
-        assert!(Rc::ptr_eq(
-            replaced.get(prior.len() - 1).unwrap(),
-            &replacement
-        ));
-        assert!(Rc::ptr_eq(
-            prior.get(prior.len() - 1).unwrap(),
-            &payloads[prior.len() - 1]
-        ));
+        assert!(Rc::ptr_eq(replaced.get(prior.len() - 1).unwrap(), &replacement));
+        assert!(Rc::ptr_eq(prior.get(prior.len() - 1).unwrap(), &payloads[prior.len() - 1]));
         for (actual, expected) in replaced.iter().take(prior.len() - 1).zip(&payloads) {
             assert!(Rc::ptr_eq(actual, expected));
         }

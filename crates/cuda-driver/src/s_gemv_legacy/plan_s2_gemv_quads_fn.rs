@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// `s2_gemv_quads`: one block per row; the Original only checks `n_in % 4`.
 pub fn plan_s2_gemv_quads(n_in: i64, n_out: i64, threads_per_row: i32) -> Result<Option<Plan>, Error> {
     const WHO: &str = "s2_gemv_quads";
@@ -17,7 +16,11 @@ pub fn plan_s2_gemv_quads(n_in: i64, n_out: i64, threads_per_row: i32) -> Result
     let grid = grid_for(WHO, n_out)?;
     Ok(Some(Plan {
         kernel: Kernel::S2GemvQuads,
-        launch: Launch { grid: [grid, 1, 1], block: [threads_per_row as u32, 1, 1], dynamic_shared: threads_per_row as u32 * 4 },
+        launch: Launch {
+            grid: [grid, 1, 1],
+            block: [threads_per_row as u32, 1, 1],
+            dynamic_shared: threads_per_row as u32 * 4,
+        },
         group_shift: 0,
     }))
 }
@@ -35,7 +38,11 @@ pub fn plan_s2_gemv_q8(n_in: i64, n_out: i64, threads_per_row: i32) -> Result<Op
     let grid = grid_for(WHO, n_out)?;
     Ok(Some(Plan {
         kernel: Kernel::S2GemvQ8,
-        launch: Launch { grid: [grid, 1, 1], block: [threads_per_row as u32, 1, 1], dynamic_shared: threads_per_row as u32 * 4 },
+        launch: Launch {
+            grid: [grid, 1, 1],
+            block: [threads_per_row as u32, 1, 1],
+            dynamic_shared: threads_per_row as u32 * 4,
+        },
         group_shift: 0,
     }))
 }
@@ -139,7 +146,8 @@ impl Weights<'_> {
         let g = o * (self.n_in / self.form.group_elems as usize) + e / self.form.group_elems as usize;
         let d = self.scales[g];
         let b = self.offset.map_or(0.0, |off| off[g]);
-        decode(code_at(self.row_codes(o), self.form.code_bits as u32, e), self.form.code_bias, self.form.codebook) * d + b
+        decode(code_at(self.row_codes(o), self.form.code_bits as u32, e), self.form.code_bias, self.form.codebook) * d
+            + b
     }
 }
 

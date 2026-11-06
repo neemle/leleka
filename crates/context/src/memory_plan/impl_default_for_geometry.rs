@@ -25,18 +25,14 @@ impl Default for Geometry {
 
 impl Geometry {
     pub fn n_gdn_layers(&self) -> Result<u64, PlanError> {
-        self.n_layers
-            .checked_sub(self.n_qsa_layers)
-            .ok_or(PlanError::Geometry("n_qsa_layers exceeds n_layers"))
+        self.n_layers.checked_sub(self.n_qsa_layers).ok_or(PlanError::Geometry("n_qsa_layers exceeds n_layers"))
     }
 
     /// Rejects values that would divide by zero or underflow in the Original's integer arithmetic.
     pub fn validate(&self) -> Result<(), PlanError> {
         self.n_gdn_layers()?;
         if self.kv_group == 0 || self.qsa_block == 0 || self.ssm_d_conv == 0 {
-            return Err(PlanError::Geometry(
-                "kv_group, qsa_block and ssm_d_conv must be non-zero",
-            ));
+            return Err(PlanError::Geometry("kv_group, qsa_block and ssm_d_conv must be non-zero"));
         }
         Ok(())
     }
@@ -44,14 +40,7 @@ impl Geometry {
 
 impl Default for Costs {
     fn default() -> Self {
-        Self {
-            expert_blob: 1_382_400,
-            dense_bytes: 0,
-            embd_bytes: 0,
-            mtp_bytes: 0,
-            workspace_bytes: 0,
-            state_bytes: 0,
-        }
+        Self { expert_blob: 1_382_400, dense_bytes: 0, embd_bytes: 0, mtp_bytes: 0, workspace_bytes: 0, state_bytes: 0 }
     }
 }
 
@@ -77,10 +66,7 @@ pub(super) fn add(a: u64, b: u64) -> R<u64> {
 /// GDN recurrence + conv history, bytes per sequence (plan.hpp `state_bytes`).
 pub fn state_bytes(g: &Geometry) -> R<u64> {
     g.validate()?;
-    let recurrence = mul(
-        mul(mul(g.ssm_state_size, g.ssm_v_heads)?, g.ssm_state_size)?,
-        4,
-    )?;
+    let recurrence = mul(mul(mul(g.ssm_state_size, g.ssm_v_heads)?, g.ssm_state_size)?, 4)?;
     let conv = mul(mul(g.ssm_d_conv - 1, g.ssm_conv_channels)?, 4)?;
     mul(g.n_gdn_layers()?, add(recurrence, conv)?)
 }
@@ -127,37 +113,24 @@ impl KvFormat {
 
 impl KvShapes {
     pub fn real() -> Self {
-        Self {
-            n_head_kv: 2,
-            head_dim: 256,
-            page_size: 4,
-        }
+        Self { n_head_kv: 2, head_dim: 256, page_size: 4 }
     }
     pub fn from_geometry(g: &Geometry) -> Self {
-        Self {
-            n_head_kv: g.n_kv_heads,
-            head_dim: g.head_dim,
-            page_size: 4,
-        }
+        Self { n_head_kv: g.n_kv_heads, head_dim: g.head_dim, page_size: 4 }
     }
     pub(super) fn validate(&self, fmt: KvFormat) -> R<()> {
         if self.page_size == 0 {
             return Err(PlanError::Geometry("page_size must be non-zero"));
         }
         if fmt != KvFormat::Fp16 && !self.head_dim.is_multiple_of(KV_Q8_GROUP) {
-            return Err(PlanError::Geometry(
-                "quantised KV needs head_dim to be a multiple of 64",
-            ));
+            return Err(PlanError::Geometry("quantised KV needs head_dim to be a multiple of 64"));
         }
         Ok(())
     }
 }
 
 pub(super) fn q8_bytes_per_cell(s: &KvShapes) -> R<u64> {
-    add(
-        mul(mul(s.n_head_kv, s.head_dim)?, 2)?,
-        mul(mul(s.n_head_kv, s.head_dim / KV_Q8_GROUP)?, 4)?,
-    )
+    add(mul(mul(s.n_head_kv, s.head_dim)?, 2)?, mul(mul(s.n_head_kv, s.head_dim / KV_Q8_GROUP)?, 4)?)
 }
 pub(super) fn q4_bytes_per_head(head_dim: u64) -> R<u64> {
     mul(head_dim / QK4_0, BLOCK_Q4_0_BYTES)
@@ -175,10 +148,7 @@ pub fn kv_cell_bytes(s: &KvShapes, fmt: KvFormat) -> R<u64> {
         KvFormat::K8V4 => {
             let rows = s.n_head_kv;
             add(
-                add(
-                    mul(rows, s.head_dim)?,
-                    mul(mul(rows, s.head_dim / KV_Q8_GROUP)?, 2)?,
-                )?,
+                add(mul(rows, s.head_dim)?, mul(mul(rows, s.head_dim / KV_Q8_GROUP)?, 2)?)?,
                 mul(rows, q4_bytes_per_head(s.head_dim)?)?,
             )
         }
@@ -216,12 +186,6 @@ pub fn make_plan(max_context: u64, g: &Geometry, c: &Costs, pool: u64) -> R<Plan
 }
 
 /// EXTENSION: `make_plan` with another KV format's bytes per token. `Int8` reproduces [`make_plan`].
-pub fn make_plan_with_format(
-    max_context: u64,
-    g: &Geometry,
-    fmt: KvFormat,
-    c: &Costs,
-    pool: u64,
-) -> R<Plan> {
+pub fn make_plan_with_format(max_context: u64, g: &Geometry, fmt: KvFormat, c: &Costs, pool: u64) -> R<Plan> {
     plan_with_per_token(max_context, kv_bytes_per_token(g, fmt)?, c, pool)
 }

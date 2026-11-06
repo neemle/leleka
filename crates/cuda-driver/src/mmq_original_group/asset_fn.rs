@@ -10,8 +10,7 @@ pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
         2 => include_bytes!("../mmq_original_group_fixup.ptx"),
         _ => return Err(Error::InvalidProjectionShape),
     };
-    let (size, sha) =
-        SEALED[kind as usize].ok_or(Error::InvalidDriverValue("unsealed Original MMQ group"))?;
+    let (size, sha) = SEALED[kind as usize].ok_or(Error::InvalidDriverValue("unsealed Original MMQ group"))?;
     if bytes.len() != size
         || bytes.last() != Some(&0)
         || !bytes[..bytes.len() - 1].is_ascii()
@@ -46,27 +45,16 @@ pub(super) fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
 /// Actual eager group-bank charge; scratch depends on the real SM count, not a
 /// guessed device. This excludes unchanged existing workspace/native owners.
 pub fn original_mmq_group_bank_bytes(capacity: u32, sms: u32) -> Result<usize> {
-    sizes(capacity, sms)?
-        .into_iter()
-        .try_fold(0usize, |a, b| a.checked_add(b).ok_or(Error::BudgetExceeded))
+    sizes(capacity, sms)?.into_iter().try_fold(0usize, |a, b| a.checked_add(b).ok_or(Error::BudgetExceeded))
 }
 impl<'ctx> OriginalGroupBank<'ctx> {
-    pub(super) fn new(
-        context: &'ctx Context<'ctx>,
-        sms: u32,
-        capacity: u32,
-        arena_only: bool,
-    ) -> Result<Self> {
+    pub(super) fn new(context: &'ctx Context<'ctx>, sms: u32, capacity: u32, arena_only: bool) -> Result<Self> {
         for k in 0..3 {
             asset(k)?;
         }
         crate::bringup_trace!("PROBE group bank new: sms={sms} capacity={capacity}");
         let sizes = sizes(capacity, sms)?;
-        let charge = if arena_only {
-            sizes[TMP]
-        } else {
-            original_mmq_group_bank_bytes(capacity, sms)?
-        };
+        let charge = if arena_only { sizes[TMP] } else { original_mmq_group_bank_bytes(capacity, sms)? };
         if context
             .allocated_bytes()
             .checked_add(charge)
@@ -75,11 +63,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        if context.memory_info()?.0
-            < charge
-                .checked_add(128 * 1024 * 1024)
-                .ok_or(Error::BudgetExceeded)?
-        {
+        if context.memory_info()?.0 < charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)? {
             return Err(Error::BudgetExceeded);
         }
         let mut bank = Self {
@@ -128,7 +112,9 @@ impl<'ctx> OriginalGroupBank<'ctx> {
                             continue;
                         }
                         let kind = kind(format);
-                        crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
+                        crate::bringup_trace!(
+                            "PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}"
+                        );
                         let f = context.driver.api.mmq_original_group_function(
                             bank.modules[1].ok_or(Error::ContextPoisoned)?,
                             kind,
@@ -150,7 +136,9 @@ impl<'ctx> OriginalGroupBank<'ctx> {
                 }
                 Ok(())
             })();
-            if let Err(e) = &operation { crate::bringup_trace!("PROBE group operation err: {e:?}"); }
+            if let Err(e) = &operation {
+                crate::bringup_trace!("PROBE group operation err: {e:?}");
+            }
             let pop = guard.finish();
             if operation.is_err() || pop.is_err() {
                 context.poisoned.set(true);
@@ -158,14 +146,9 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             combine(operation, pop)?;
             // Module residency is not an invented typed charge. Requery actual physical
             // room after the real loads before allocating this complete charged bank.
-            let required = charge
-                .checked_add(128 * 1024 * 1024)
-                .ok_or(Error::BudgetExceeded)?;
+            let required = charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
             if context.memory_info()?.0 < required
-                || context
-                    .allocated_bytes()
-                    .checked_add(required)
-                    .is_none_or(|n| n > context.budget)
+                || context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             {
                 return Err(Error::BudgetExceeded);
             }
@@ -185,18 +168,9 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        self.buffers
-            .get(index)
-            .and_then(Option::as_ref)
-            .ok_or(Error::ContextPoisoned)
+        self.buffers.get(index).and_then(Option::as_ref).ok_or(Error::ContextPoisoned)
     }
-    pub(super) fn handle(
-        &self,
-        index: usize,
-        offset: usize,
-        bytes: usize,
-        align: u64,
-    ) -> Result<ffi::BufferHandle> {
+    pub(super) fn handle(&self, index: usize, offset: usize, bytes: usize, align: u64) -> Result<ffi::BufferHandle> {
         let b = self.buffer(index)?;
         if !std::ptr::eq(self.context, b.context) {
             return Err(Error::ContextMismatch);

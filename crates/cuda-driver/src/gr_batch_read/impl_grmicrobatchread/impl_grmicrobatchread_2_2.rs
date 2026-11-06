@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GrMicrobatchRead<'ctx> {
     // Seven separate actual status words per row preserve complete ordered
     // Norm/Down/Silu/Up/products/mixed/inject refusal arbitration. The reused
@@ -14,13 +13,9 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         }
         self.validate(&weights)?;
         let mut arguments = Vec::new();
-        arguments
-            .try_reserve_exact(self.tokens)
-            .map_err(|_| Error::HostAllocation)?;
+        arguments.try_reserve_exact(self.tokens).map_err(|_| Error::HostAllocation)?;
         let mut scans = Vec::new();
-        scans
-            .try_reserve_exact(self.tokens * 7)
-            .map_err(|_| Error::HostAllocation)?;
+        scans.try_reserve_exact(self.tokens * 7).map_err(|_| Error::HostAllocation)?;
         for row in 0..self.tokens {
             arguments.push(self.row_arguments(row, weights, epsilon)?);
             for (stage, slot) in [1, 2, 3, 4, 5, 6, 7].into_iter().enumerate() {
@@ -39,9 +34,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         let guard = self.context.enter()?;
         let kernels = (|| {
             let mut result = Vec::new();
-            result
-                .try_reserve_exact(6)
-                .map_err(|_| Error::HostAllocation)?;
+            result.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
             for operation in OPS {
                 result.push(registered(
                     self.context,
@@ -73,11 +66,8 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
                 if commands.is_err() {
                     break;
                 }
-                commands = self.context.driver.api.launch_qwen(
-                    kernels[stage].function,
-                    OPS[stage],
-                    &mut row_args[stage],
-                );
+                commands =
+                    self.context.driver.api.launch_qwen(kernels[stage].function, OPS[stage], &mut row_args[stage]);
                 if commands.is_ok() {
                     let scan_stage = if stage == 5 { 6 } else { stage };
                     let words = SIZES[[1, 2, 3, 4, 5, 7][stage]] / 4;
@@ -91,11 +81,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
                     }
                 }
                 if stage == 4 && commands.is_ok() {
-                    commands = self.context.driver.api.launch_mmq_resident(
-                        finite,
-                        2560,
-                        &mut scans[row * 7 + 5],
-                    );
+                    commands = self.context.driver.api.launch_mmq_resident(finite, 2560, &mut scans[row * 7 + 5]);
                     if commands.is_ok() {
                         completed_scans += 1;
                     }
@@ -105,11 +91,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
                 break;
             }
         }
-        let read_status = if initialized {
-            self.context.driver.api.copy_to(status, &mut readback)
-        } else {
-            Ok(())
-        };
+        let read_status = if initialized { self.context.driver.api.copy_to(status, &mut readback) } else { Ok(()) };
         let status_read = initialized && read_status.is_ok();
         let commands = combine(commands, read_status);
         let sync = self.context.driver.api.synchronize();
@@ -133,9 +115,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
                             break;
                         }
                         scan_index += 1;
-                        let flag = u32::from_le_bytes(
-                            bytes.try_into().map_err(|_| Error::InvalidQwenShape)?,
-                        );
+                        let flag = u32::from_le_bytes(bytes.try_into().map_err(|_| Error::InvalidQwenShape)?);
                         if flag & !1 != 0 {
                             self.failed = true;
                             return Err(Error::InvalidDriverValue("GR micro finite status"));
@@ -152,7 +132,6 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
             self.phase = 1;
             return Ok(GrMicroValues { mixed, inject });
         }
-        combine(combine(commands, sync), pop)
-            .map(|()| unreachable!("uncertain completion is an error"))
+        combine(combine(commands, sync), pop).map(|()| unreachable!("uncertain completion is an error"))
     }
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalNativeHeadRows<'ctx> {
     pub(in super::super) fn sample_commands(
         &self,
@@ -18,11 +17,8 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         let output = self.output_address()?;
         let v = self.head.vocab as i32;
         let t = self.t as i32;
-        let shared = if history != 0 && history_len > 0 && p.penalty_last_n > 0 {
-            self.head.vocab.div_ceil(32) * 4
-        } else {
-            0
-        };
+        let shared =
+            if history != 0 && history_len > 0 && p.penalty_last_n > 0 { self.head.vocab.div_ceil(32) * 4 } else { 0 };
         let mut c = Vec::new();
         c.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
         if p.greedy || p.temperature <= 0.0 {
@@ -66,12 +62,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
                 None
             };
             if let Some(scratch) = scratch {
-                let k = if p.top_k > 0 && p.top_k < 64 {
-                    p.top_k
-                } else {
-                    64
-                }
-                .min(v);
+                let k = if p.top_k > 0 && p.top_k < 64 { p.top_k } else { 64 }.min(v);
                 c.push(cmd(
                     "sampler_split_part_kernel",
                     [blocks as u32, self.t as u32, 1],
@@ -126,17 +117,11 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         }
         // Same per-(device, actual stream) lifetime as Original. All fixed-T banks
         // share this model owner; streams never share a scratch buffer.
-        let mut slots = self
-            .head
-            .sampling
-            .try_borrow_mut()
-            .map_err(|_| Error::InvalidQwenShape)?;
+        let mut slots = self.head.sampling.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         let at = match slots.iter().position(|slot| slot.stream == stream_key) {
             Some(at) => at,
             None => {
-                slots
-                    .try_reserve_exact(1)
-                    .map_err(|_| Error::HostAllocation)?;
+                slots.try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
                 slots.push(SamplingScratch {
                     stream: stream_key,
                     buffer: None,
@@ -154,9 +139,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         if slot.failed != 0 && entries >= slot.failed {
             return Ok(None);
         }
-        slot.retired
-            .try_reserve_exact(1)
-            .map_err(|_| Error::HostAllocation)?;
+        slot.retired.try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
         let want = (2 * slot.entries).min(CAP).max(entries);
         for n in [want, entries] {
             // Admission refusal is the original allocation-failure fallback; do not
@@ -175,11 +158,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
                     slot.entries = n;
                     return slot.buffer.as_ref().map(address).transpose();
                 }
-                Err(Error::BudgetExceeded)
-                | Err(Error::Driver {
-                    operation: "cuMemAlloc_v2",
-                    code: 2,
-                }) => {}
+                Err(Error::BudgetExceeded) | Err(Error::Driver { operation: "cuMemAlloc_v2", code: 2 }) => {}
                 Err(e) => return Err(e),
             }
         }
@@ -195,11 +174,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         self.close_inner()
     }
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
-        if self.mixed.is_none()
-            && self.q8.is_none()
-            && self.logits.is_none()
-            && self.mapped.is_none()
-        {
+        if self.mixed.is_none() && self.q8.is_none() && self.logits.is_none() && self.mapped.is_none() {
             return Ok(());
         }
         self.failed.set(true);
@@ -208,10 +183,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         if sync.is_err() || context.is_poisoned() {
             context.poison();
             context.retain_driver();
-            for b in [self.mixed.take(), self.q8.take(), self.logits.take()]
-                .into_iter()
-                .flatten()
-            {
+            for b in [self.mixed.take(), self.q8.take(), self.logits.take()].into_iter().flatten() {
                 std::mem::forget(b);
             }
             if let Some(m) = self.mapped.take() {
@@ -222,10 +194,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         }
         self.commands.get_mut().clear();
         let mut result = Ok(());
-        for b in [self.mixed.take(), self.q8.take(), self.logits.take()]
-            .into_iter()
-            .flatten()
-        {
+        for b in [self.mixed.take(), self.q8.take(), self.logits.take()].into_iter().flatten() {
             result = combine(result, b.release());
         }
         let guard = context.enter()?;

@@ -154,10 +154,7 @@ mod tests {
     fn column_rows_are_only_whole_batch_multiples_of_one_qkv_row() {
         assert_eq!(column_row_offset(QKV_BYTES, 0).unwrap(), 0);
         assert_eq!(column_row_offset(3 * QKV_BYTES, 2).unwrap(), 2 * QKV_BYTES);
-        assert_eq!(
-            column_row_offset(64 * QKV_BYTES, 63).unwrap(),
-            63 * QKV_BYTES
-        );
+        assert_eq!(column_row_offset(64 * QKV_BYTES, 63).unwrap(), 63 * QKV_BYTES);
         for (total, row) in [
             (0, 0),
             (QKV_BYTES - 4, 0),
@@ -166,10 +163,7 @@ mod tests {
             (65 * QKV_BYTES, 0),
             (QKV_BYTES, usize::MAX),
         ] {
-            assert!(matches!(
-                column_row_offset(total, row),
-                Err(Error::InvalidQwenShape)
-            ));
+            assert!(matches!(column_row_offset(total, row), Err(Error::InvalidQwenShape)));
         }
     }
 
@@ -204,15 +198,9 @@ mod tests {
         assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap().1, None);
         words[GdnQueueStage::Gate.slot()] = 1;
         words[GdnQueueStage::NextState.slot()] = 1;
-        assert_eq!(
-            decode_statuses(&bytes(&words), SLOTS).unwrap().1,
-            Some(GdnQueueStage::Gate)
-        );
+        assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap().1, Some(GdnQueueStage::Gate));
         words[GdnQueueStage::Alpha.slot()] = 1;
-        assert_eq!(
-            decode_statuses(&bytes(&words), SLOTS).unwrap().1,
-            Some(GdnQueueStage::Alpha)
-        );
+        assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap().1, Some(GdnQueueStage::Alpha));
     }
 
     #[test]
@@ -220,41 +208,24 @@ mod tests {
         let mut words = [0u32; SLOTS];
         words[GdnQueueStage::Z.slot()] = 1;
         // Only the first Z-1 stages were admitted: a set unused slot is invalid.
-        assert!(matches!(
-            decode_statuses(&bytes(&words), GdnQueueStage::Z.slot()),
-            Err(Error::InvalidDriverValue(_))
-        ));
+        assert!(matches!(decode_statuses(&bytes(&words), GdnQueueStage::Z.slot()), Err(Error::InvalidDriverValue(_))));
         words[GdnQueueStage::Z.slot()] = 2;
-        assert!(matches!(
-            decode_statuses(&bytes(&words), SLOTS),
-            Err(Error::InvalidDriverValue(_))
-        ));
-        assert!(matches!(
-            decode_statuses(&bytes(&words)[..STATUS_BYTES - 4], SLOTS),
-            Err(Error::InvalidQwenShape)
-        ));
-        assert!(matches!(
-            decode_statuses(&bytes(&[0; SLOTS]), SLOTS + 1),
-            Err(Error::InvalidQwenShape)
-        ));
+        assert!(matches!(decode_statuses(&bytes(&words), SLOTS), Err(Error::InvalidDriverValue(_))));
+        assert!(matches!(decode_statuses(&bytes(&words)[..STATUS_BYTES - 4], SLOTS), Err(Error::InvalidQwenShape)));
+        assert!(matches!(decode_statuses(&bytes(&[0; SLOTS]), SLOTS + 1), Err(Error::InvalidQwenShape)));
     }
 }
 
-#[cfg(all(
-    test,
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_closed_queue_gpu.rs"]
 mod gpu;
 
 #[path = "gdn_closed_queue/impl_gdnqueuestage.rs"]
 mod impl_gdnqueuestage;
 #[allow(unused_imports)]
-use impl_gdnqueuestage::decode_statuses;
-#[allow(unused_imports)]
 use impl_gdnqueuestage::column_row_offset;
+#[allow(unused_imports)]
+use impl_gdnqueuestage::decode_statuses;
 #[path = "gdn_closed_queue/impl_gdnrowprefix.rs"]
 mod impl_gdnrowprefix;
 #[path = "gdn_closed_queue/impl_gdnrowqueue.rs"]

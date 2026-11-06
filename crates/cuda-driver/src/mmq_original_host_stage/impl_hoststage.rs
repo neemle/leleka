@@ -93,7 +93,8 @@ impl HostStage {
         let mut sizes = Vec::new();
         sizes.try_reserve_exact(jobs.len()).map_err(|_| Error::HostAllocation)?;
         for job in &jobs {
-            sizes.push(job.pieces.iter().try_fold(0usize, |n, piece| n.checked_add(piece.1)).ok_or(Error::InvalidSize)?);
+            sizes
+                .push(job.pieces.iter().try_fold(0usize, |n, piece| n.checked_add(piece.1)).ok_or(Error::InvalidSize)?);
         }
         self.sizes = sizes;
         self.generation = self.generation.wrapping_add(1) & !NON_FINITE;
@@ -111,10 +112,7 @@ impl HostStage {
         }
         wake.jobs = list;
         wake.generation = self.generation;
-        self.shared.head.store(
-            (u64::from(self.generation) << 32) | ((self.jobs as u64) << 16),
-            Ordering::Release,
-        );
+        self.shared.head.store((u64::from(self.generation) << 32) | ((self.jobs as u64) << 16), Ordering::Release);
         drop(wake);
         self.shared.cv.notify_all();
         Ok(())
@@ -122,7 +120,12 @@ impl HostStage {
     /// Job `j`'s staged bytes (`length` of them), once its copy is ready. `release` is polled while waiting: it
     /// returns how many issued jobs' DMAs have completed, in order (the helpers wait for those buffers). `length`
     /// may not exceed what the job's helper copied: the buffers are uninitialised page-locked memory.
-    pub(in super::super) fn wait(&mut self, j: usize, length: usize, mut release: impl FnMut() -> Result<usize>) -> Result<&[u8]> {
+    pub(in super::super) fn wait(
+        &mut self,
+        j: usize,
+        length: usize,
+        mut release: impl FnMut() -> Result<usize>,
+    ) -> Result<&[u8]> {
         if j >= self.jobs || j != self.issued || length > self.shared.buffer_bytes || length > self.sizes[j] {
             return Err(Error::InvalidProjectionShape);
         }

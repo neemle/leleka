@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn launch_inner(
@@ -38,25 +37,17 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             || rows > self.max_t
             || a >= rows
             || first > prior.0.end
-            || first
-                .checked_add(rows.max(a + 1))
-                .is_none_or(|n| n > MTP_ORIGINAL_MAX_CELLS)
+            || first.checked_add(rows.max(a + 1)).is_none_or(|n| n > MTP_ORIGINAL_MAX_CELLS)
         {
             return Err(Error::InvalidQwenShape);
         }
-        if self
-            .direct_window_mode
-            .is_some_and(|old| old != direct_window)
-        {
+        if self.direct_window_mode.is_some_and(|old| old != direct_window) {
             return Err(Error::InvalidQwenShape);
         }
         self.direct_window_mode = Some(direct_window);
         let owner = prior.owner_id();
         let policy_key = policy.capture_key();
-        if self
-            .ring_owner
-            .as_ref()
-            .is_some_and(|old| !old.same_owner(&owner))
+        if self.ring_owner.as_ref().is_some_and(|old| !old.same_owner(&owner))
             || self.policy_key.is_some_and(|old| old != policy_key)
         {
             return Err(Error::InvalidQwenShape);
@@ -64,14 +55,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         self.ring_owner = Some(owner);
         self.policy_key = Some(policy_key);
         let cp = coupled.is_some();
-        if cp
-            && !self
-                .full
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .inner
-                .coupled
-        {
+        if cp && !self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.coupled {
             return Err(Error::InvalidQwenShape);
         }
         let window = Rc::new(window);
@@ -85,18 +69,11 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
                     rows,
                 )?;
             } else {
-                full.stage_first_residual(
-                    Rc::clone(&window),
-                    selection.take().ok_or(Error::InvalidQwenShape)?,
-                    rows,
-                )?;
+                full.stage_first_residual(Rc::clone(&window), selection.take().ok_or(Error::InvalidQwenShape)?, rows)?;
             }
         }
         let pol = policy.for_capture(0, cp);
-        let key = OriginalGraphKey::MtpRound {
-            rows: rows as u8,
-            coupled: cp,
-        };
+        let key = OriginalGraphKey::MtpRound { rows: rows as u8, coupled: cp };
         let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
         let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
         let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
@@ -124,10 +101,8 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         )?;
         drop(span_record);
         if first_capture {
-            self.graph_metadata = self
-                .graph_metadata
-                .checked_add(graph.mtp_resource_metadata()?)
-                .ok_or(Error::BudgetExceeded)?;
+            self.graph_metadata =
+                self.graph_metadata.checked_add(graph.mtp_resource_metadata()?).ok_or(Error::BudgetExceeded)?;
             if crate::host_profile::enabled() {
                 eprintln!("DBG mtp round graph rows {rows} (coupled {cp}): {:?} nodes", graph.nodes());
             }
@@ -143,12 +118,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         if first_rows.is_some() {
             graph.mtp_stage_first_after_capture()?;
         } else {
-            graph.mtp_stage_window(
-                stream,
-                Rc::clone(&window),
-                selection.take().ok_or(Error::InvalidQwenShape)?,
-                a,
-            )?;
+            graph.mtp_stage_window(stream, Rc::clone(&window), selection.take().ok_or(Error::InvalidQwenShape)?, a)?;
         }
         if let Some((params, history)) = coupled {
             graph.mtp_stage_sampling(params, history)?;
@@ -160,18 +130,8 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             }
             return Err(error);
         }
-        self.in_flight = Some(InFlightDraft {
-            window,
-            key,
-            generation,
-            a,
-            rows,
-            first,
-            max_drafts,
-            min_p,
-            coupled: cp,
-            policy_key,
-        });
+        self.in_flight =
+            Some(InFlightDraft { window, key, generation, a, rows, first, max_drafts, min_p, coupled: cp, policy_key });
         Ok(())
     }
 }

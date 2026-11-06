@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
     /// The combine-only program's single step (`begin_combine`): the same `moe_combine` over the caller-lent
     /// products of a drained window. `route_weights` is the exact `[t][10]` f32 route-weight buffer, `shared` the
@@ -48,9 +46,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         let private = self.batch.slots.as_mut().ok_or(Error::ContextPoisoned)?;
         let slot_h = private.handle.ok_or(Error::ContextPoisoned)?;
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(slot.len() * F32)
-            .map_err(|_| Error::HostAllocation)?;
+        bytes.try_reserve_exact(slot.len() * F32).map_err(|_| Error::HostAllocation)?;
         bytes.extend(slot.iter().flat_map(|v| v.to_le_bytes()));
         private.copy_from_range(0, &bytes)?;
         self.bindings.bind(Role::Slot, slot_h, SLOT_BYTES)?;
@@ -94,11 +90,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         }
         Ok(MoeBatchCompletion {
             refusal: drained.refusal,
-            route: if drained.refusal.is_none() {
-                drained.route
-            } else {
-                None
-            },
+            route: if drained.refusal.is_none() { drained.route } else { None },
         })
     }
 
@@ -147,15 +139,8 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
             }
             if sync.is_err() || pop.is_err() {
                 // Completion is uncertain: retain every actual argument/staging owner and every borrowed buffer.
-                std::mem::forget((
-                    self.commands,
-                    self.held,
-                    statuses,
-                    fetched_ids,
-                    fetched_weights,
-                ));
-                return combine(combine(operation, sync), pop)
-                    .map(|()| unreachable!("uncertain MoE batch drain"));
+                std::mem::forget((self.commands, self.held, statuses, fetched_ids, fetched_weights));
+                return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain MoE batch drain"));
             }
             combine(combine(operation, sync), pop)?;
         }
@@ -174,18 +159,12 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
             if ids.iter().any(|id| !(0..EXPERTS as i32).contains(id)) {
                 self.batch.failed = true;
                 self.batch.context.poisoned.set(true);
-                return Err(Error::InvalidDriverValue(
-                    "MoE route id outside the expert range",
-                ));
+                return Err(Error::InvalidDriverValue("MoE route id outside the expert range"));
             }
             Some(MoeRouteBatch { ids, weights })
         } else {
             None
         };
-        Ok(Drained {
-            refusal,
-            deferred: self.refusal,
-            route,
-        })
+        Ok(Drained { refusal, deferred: self.refusal, route })
     }
 }

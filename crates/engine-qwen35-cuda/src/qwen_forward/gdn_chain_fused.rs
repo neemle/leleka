@@ -57,9 +57,7 @@ impl<'ctx> Chain<'ctx> {
         let y = self.reserve_device(Role::Normalized)?;
         {
             let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(inputs.prior_history.len() * 4)
-                .map_err(|_| Error::InputAllocation)?;
+            bytes.try_reserve_exact(inputs.prior_history.len() * 4).map_err(|_| Error::InputAllocation)?;
             for value in inputs.prior_history {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
@@ -86,27 +84,15 @@ impl<'ctx> Chain<'ctx> {
             let y_buffer = this.operand_buffer(&y, Role::Normalized)?;
             let mut prefix = program.begin().map_err(driver_error)?;
             let admitted = (|| -> Result<()> {
-            prefix.scan_inputs(qkv, z).map_err(driver_error)?;
-            prefix.seed_state(resident, next_state).map_err(driver_error)?;
-            prefix
-                .conv_l2(next_buffer, inputs.conv_weights, h_buffer, inputs.epsilon)
-                .map_err(driver_error)?;
-            prefix
-                .ab(
-                    inputs.mixed,
-                    inputs.w_alpha,
-                    inputs.w_beta,
-                    inputs.dt,
-                    inputs.a,
-                    gate_buffer,
-                    beta_buffer,
-                )
-                .map_err(driver_error)?;
-            prefix
-                .step_norm(inputs.gamma, y_buffer, inputs.epsilon)
-                .map_err(driver_error)?;
-            prefix.fetch_candidate().map_err(driver_error)?;
-            Ok(())
+                prefix.scan_inputs(qkv, z).map_err(driver_error)?;
+                prefix.seed_state(resident, next_state).map_err(driver_error)?;
+                prefix.conv_l2(next_buffer, inputs.conv_weights, h_buffer, inputs.epsilon).map_err(driver_error)?;
+                prefix
+                    .ab(inputs.mixed, inputs.w_alpha, inputs.w_beta, inputs.dt, inputs.a, gate_buffer, beta_buffer)
+                    .map_err(driver_error)?;
+                prefix.step_norm(inputs.gamma, y_buffer, inputs.epsilon).map_err(driver_error)?;
+                prefix.fetch_candidate().map_err(driver_error)?;
+                Ok(())
             })();
             // The driver's methods latch admission errors; drain every real
             // admitted command so earlier numerics remain primary.
@@ -150,9 +136,14 @@ impl<'ctx> Chain<'ctx> {
         self.fixed_slots.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         let fixed = pool.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take(role)?;
         let is_fixed = fixed.is_some();
-        let buffer = match fixed { Some(buffer) => buffer, None => allocate(self.context, role.count())? };
+        let buffer = match fixed {
+            Some(buffer) => buffer,
+            None => allocate(self.context, role.count())?,
+        };
         let operand = self.track_device(role, buffer);
-        if is_fixed { self.fixed_slots.push((operand.slot, role)); }
+        if is_fixed {
+            self.fixed_slots.push((operand.slot, role));
+        }
         Ok(operand)
     }
     pub(in crate::qwen_forward::gdn) fn run_fused_verification_row(
@@ -176,9 +167,7 @@ impl<'ctx> Chain<'ctx> {
         let y = self.reserve_fused_verified(Role::Normalized)?;
         {
             let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(inputs.prior_history.len() * 4)
-                .map_err(|_| Error::InputAllocation)?;
+            bytes.try_reserve_exact(inputs.prior_history.len() * 4).map_err(|_| Error::InputAllocation)?;
             for value in inputs.prior_history {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
@@ -205,26 +194,14 @@ impl<'ctx> Chain<'ctx> {
             let y_buffer = this.operand_buffer(&y, Role::Normalized)?;
             let mut prefix = program.begin().map_err(driver_error)?;
             let admitted = (|| -> Result<()> {
-            prefix.scan_inputs(qkv, z).map_err(driver_error)?;
-            prefix.seed_state(resident, next_state).map_err(driver_error)?;
-            prefix
-                .conv_l2(next_buffer, inputs.conv_weights, h_buffer, inputs.epsilon)
-                .map_err(driver_error)?;
-            prefix
-                .ab(
-                    inputs.mixed,
-                    inputs.w_alpha,
-                    inputs.w_beta,
-                    inputs.dt,
-                    inputs.a,
-                    gate_buffer,
-                    beta_buffer,
-                )
-                .map_err(driver_error)?;
-            prefix
-                .step_norm(inputs.gamma, y_buffer, inputs.epsilon)
-                .map_err(driver_error)?;
-            Ok(())
+                prefix.scan_inputs(qkv, z).map_err(driver_error)?;
+                prefix.seed_state(resident, next_state).map_err(driver_error)?;
+                prefix.conv_l2(next_buffer, inputs.conv_weights, h_buffer, inputs.epsilon).map_err(driver_error)?;
+                prefix
+                    .ab(inputs.mixed, inputs.w_alpha, inputs.w_beta, inputs.dt, inputs.a, gate_buffer, beta_buffer)
+                    .map_err(driver_error)?;
+                prefix.step_norm(inputs.gamma, y_buffer, inputs.epsilon).map_err(driver_error)?;
+                Ok(())
             })();
             let _ = admitted;
             prefix.finish_device().map_err(driver_error)
@@ -236,7 +213,9 @@ impl<'ctx> Chain<'ctx> {
                 return Err(primary);
             }
         };
-        if completion.is_some() { return Err(Error::NonFinite); }
+        if completion.is_some() {
+            return Err(Error::NonFinite);
+        }
         // Full completed native H already contains the Original normalized Q/K.
         // Copy all actual bytes into the separately owned QK journal slot; do
         // not relabel H or reconstruct a caller-supplied numeric certificate.
@@ -244,14 +223,28 @@ impl<'ctx> Chain<'ctx> {
         let qk = self.reserve_fused_verified(Role::Qk)?;
         let mut qk_bytes = Vec::new();
         qk_bytes.try_reserve_exact(Role::Qk.count() * 4).map_err(|_| Error::InputAllocation)?;
-        for value in &h_values { qk_bytes.extend_from_slice(&value.to_le_bytes()); }
-        let copied = self.buffers.get_mut(qk.slot).and_then(Option::as_mut)
-            .ok_or(Error::IdentityMismatch)?.copy_from_owned(qk_bytes).map_err(driver_error);
-        if let Err(primary) = copied { self.note(primary); return Err(primary); }
+        for value in &h_values {
+            qk_bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        let copied = self
+            .buffers
+            .get_mut(qk.slot)
+            .and_then(Option::as_mut)
+            .ok_or(Error::IdentityMismatch)?
+            .copy_from_owned(qk_bytes)
+            .map_err(driver_error);
+        if let Err(primary) = copied {
+            self.note(primary);
+            return Err(primary);
+        }
         let history = download(self.operand_buffer(&next, Role::NextHistory)?, Role::NextHistory.count())?;
         Ok(FusedRow {
-            next_history: Product { slot: next.slot, role: Role::NextHistory,
-                epoch: next.epoch.clone(), values: history },
+            next_history: Product {
+                slot: next.slot,
+                role: Role::NextHistory,
+                epoch: next.epoch.clone(),
+                values: history,
+            },
             normalized: self.complete(y),
         })
     }

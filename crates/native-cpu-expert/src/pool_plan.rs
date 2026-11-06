@@ -155,7 +155,11 @@ mod tests {
         let two = cpu(256, &[64, 64]);
         assert_eq!(workers(&two), WORKERS_CAP);
         assert_eq!((plan_pool_workers(&two).packages, plan_pool_workers(&two).cores), (2, 128));
-        assert_eq!(workers(&cpu(80, &[20, 20])), 18, "2x20 cores: the host's socket only, minus the host and the reserve");
+        assert_eq!(
+            workers(&cpu(80, &[20, 20])),
+            18,
+            "2x20 cores: the host's socket only, minus the host and the reserve"
+        );
         assert_eq!(workers(&cpu(48, &[6, 18])), 5, "a smaller host socket decides");
     }
 

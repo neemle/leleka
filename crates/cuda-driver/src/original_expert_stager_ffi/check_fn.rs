@@ -4,14 +4,7 @@
 use super::*;
 
 pub(super) fn check(name: &'static str, code: i32) -> Result<()> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: name,
-            code,
-        })
-    }
+    if code == 0 { Ok(()) } else { Err(Error::Driver { operation: name, code }) }
 }
 impl Drop for Api {
     fn drop(&mut self) {

@@ -49,22 +49,21 @@ pub(crate) enum Tile {
     J64,
 }
 type TileFunctions = [[ffi::FunctionHandle; 7]; 4];
-pub(crate) const QUANT_ENTRY: &CStr =
-    c"_Z17quantize_mmq_q8_1IL18mmq_q8_1_ds_layout0ELb0EEvPKfPKiPvllllliii";
+pub(crate) const QUANT_ENTRY: &CStr = c"_Z17quantize_mmq_q8_1IL18mmq_q8_1_ds_layout0ELb0EEvPKfPKiPvllllliii";
 // ROOT replaces these None pins only with actual compiled, read-back PTX.
 // The marker files have no entry and cannot be admitted as executable artifacts.
 const ORIGINAL_FORMATS_MUL_PIN: Option<(usize, [u8; 32])> = Some((
     2072449,
     [
-        41, 217, 45, 234, 20, 9, 149, 134, 197, 124, 151, 10, 54, 70, 167, 142, 99, 26, 73, 154,
-        113, 87, 213, 106, 160, 226, 10, 193, 224, 180, 1, 54,
+        41, 217, 45, 234, 20, 9, 149, 134, 197, 124, 151, 10, 54, 70, 167, 142, 99, 26, 73, 154, 113, 87, 213, 106,
+        160, 226, 10, 193, 224, 180, 1, 54,
     ],
 ));
 const ORIGINAL_FORMATS_FIXUP_PIN: Option<(usize, [u8; 32])> = Some((
     309893,
     [
-        166, 106, 133, 108, 228, 151, 130, 32, 187, 176, 18, 87, 243, 52, 228, 72, 70, 206, 179,
-        77, 93, 195, 6, 223, 190, 186, 149, 101, 126, 5, 11, 243,
+        166, 106, 133, 108, 228, 151, 130, 32, 187, 176, 18, 87, 243, 52, 228, 72, 70, 206, 179, 77, 93, 195, 6, 223,
+        190, 186, 149, 101, 126, 5, 11, 243,
     ],
 ));
 type MmqObservation = (Box<[f32]>, Box<[u8]>);
@@ -95,12 +94,7 @@ mod mmq_numeric_gpu_tests;
 #[path = "mmq_resident.rs"]
 pub(crate) mod resident;
 
-#[cfg(all(
-    test,
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod triplet_upload_installed {
     use super::*;
 
@@ -109,17 +103,9 @@ mod triplet_upload_installed {
         let mut raw = bytes(layout.raw_weight)?;
         for (index, block) in raw.chunks_exact_mut(layout.block_bytes).enumerate() {
             for (offset, value) in block.iter_mut().enumerate().skip(2) {
-                *value = (index
-                    .wrapping_mul(17)
-                    .wrapping_add(offset * 29)
-                    .wrapping_add(salt)
-                    & 255) as u8;
+                *value = (index.wrapping_mul(17).wrapping_add(offset * 29).wrapping_add(salt) & 255) as u8;
             }
-            let scale = if negative_zero && index % 3 == 0 {
-                0x8000u16
-            } else {
-                0x1c00
-            };
+            let scale = if negative_zero && index % 3 == 0 { 0x8000u16 } else { 0x1c00 };
             block[..2].copy_from_slice(&scale.to_le_bytes());
         }
         Ok(raw)
@@ -143,60 +129,31 @@ mod triplet_upload_installed {
     #[test]
     #[ignore = "Root-only closed triplet upload transport proof"]
     fn original_three_uploads_first_triplet_exact_padding_refusals_cleanup() {
-        assert_eq!(
-            std::env::var("LELEKA_STRA172_RUN_MMQ_TRIPLET").as_deref(),
-            Ok("yes")
-        );
+        assert_eq!(std::env::var("LELEKA_STRA172_RUN_MMQ_TRIPLET").as_deref(), Ok("yes"));
         let driver = Driver::load().expect("installed driver");
         let device = driver.device(0).expect("device0");
-        let context = device
-            .create_context(16 * 1024 * 1024)
-            .expect("bounded context");
+        let context = device.create_context(16 * 1024 * 1024).expect("bounded context");
         let mut mismatch = false;
         let operation: Result<(usize, usize)> = (|| {
             let mut compared = 0;
             let mut guards = 0;
             for (formats, signed_zero) in [
-                (
-                    [
-                        MmqFormat::Iq3XxsGateUp,
-                        MmqFormat::Iq3XxsGateUp,
-                        MmqFormat::Iq4NlDown,
-                    ],
-                    false,
-                ),
-                (
-                    [
-                        MmqFormat::Iq2SGateUp,
-                        MmqFormat::Iq2SGateUp,
-                        MmqFormat::Q2Down,
-                    ],
-                    true,
-                ),
+                ([MmqFormat::Iq3XxsGateUp, MmqFormat::Iq3XxsGateUp, MmqFormat::Iq4NlDown], false),
+                ([MmqFormat::Iq2SGateUp, MmqFormat::Iq2SGateUp, MmqFormat::Q2Down], true),
             ] {
                 let sources = [
                     packed(formats[0], signed_zero, 0)?,
                     packed(formats[1], signed_zero, 83)?,
                     packed(formats[2], signed_zero, 167)?,
                 ];
-                let raw = [
-                    sources[0].as_slice(),
-                    sources[1].as_slice(),
-                    sources[2].as_slice(),
-                ];
+                let raw = [sources[0].as_slice(), sources[1].as_slice(), sources[2].as_slice()];
                 // The original independently completed producer runs FIRST.
                 let mut original = Vec::new();
-                original
-                    .try_reserve_exact(3)
-                    .map_err(|_| Error::HostAllocation)?;
+                original.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
                 for (format, source) in formats.into_iter().zip(raw) {
                     original.push(context.mmq_weights(format, source)?);
                 }
-                let references = [
-                    read(&original[0])?,
-                    read(&original[1])?,
-                    read(&original[2])?,
-                ];
+                let references = [read(&original[0])?, read(&original[1])?, read(&original[2])?];
                 let mut original_cleanup = Ok(());
                 for owner in original.into_iter().rev() {
                     let closed = owner.close();
@@ -231,8 +188,7 @@ mod triplet_upload_installed {
                 mismatch |= context.allocated_bytes() != baseline;
                 guards += 1;
                 mismatch |= !matches!(
-                    context
-                        .mmq_weight_triplet(formats, [raw[0], raw[1], &raw[2][..raw[2].len() - 1]]),
+                    context.mmq_weight_triplet(formats, [raw[0], raw[1], &raw[2][..raw[2].len() - 1]]),
                     Err(Error::InvalidProjectionShape)
                 );
                 mismatch |= context.allocated_bytes() != baseline;
@@ -250,10 +206,7 @@ mod triplet_upload_installed {
                     .into_iter()
                     .sum();
                 let small = device.create_context(charged - 1)?;
-                mismatch |= !matches!(
-                    small.mmq_weight_triplet(formats, raw),
-                    Err(Error::BudgetExceeded)
-                );
+                mismatch |= !matches!(small.mmq_weight_triplet(formats, raw), Err(Error::BudgetExceeded));
                 let small_allocated = small.allocated_bytes();
                 small.close()?;
                 mismatch |= small_allocated != 0;
@@ -270,34 +223,27 @@ mod triplet_upload_installed {
         assert!(!mismatch, "padded bytes/refusal admission differ");
         assert_eq!(guards, 8);
         assert_eq!(compared, 3_686_724);
-        println!(
-            "MMQ_TRIPLET compared_bytes={compared} guards={guards} allocated={allocated} exact=true"
-        );
+        println!("MMQ_TRIPLET compared_bytes={compared} guards={guards} allocated={allocated} exact=true");
     }
 }
 
-#[cfg(all(
-    test,
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "owned_gate_up_upload_gpu.rs"]
 mod owned_gate_up_upload_gpu;
 
-mod impl_tile;
 mod asset_fn;
+mod impl_tile;
 #[allow(unused_imports)]
 pub(crate) use asset_fn::asset;
-#[allow(unused_imports)]
-use asset_fn::original_formats_asset;
 #[allow(unused_imports)]
 use asset_fn::bytes;
 #[allow(unused_imports)]
 use asset_fn::finite_f32;
+#[allow(unused_imports)]
+use asset_fn::original_formats_asset;
 mod impl_context;
 mod release_triplet_fn;
 #[allow(unused_imports)]
 use release_triplet_fn::release_triplet;
-mod impl_mmqexperiment;
 mod impl_drop_for_mmqexperiment;
+mod impl_mmqexperiment;

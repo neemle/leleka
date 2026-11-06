@@ -23,9 +23,16 @@ pub(in crate::qwen_forward) struct LedgerCheckpoint {
 enum Window {
     Idle,
     /// `run` started at `position` with `rows` inputs; nothing is published yet.
-    Open { position: u64, rows: usize },
+    Open {
+        position: u64,
+        rows: usize,
+    },
     /// `commit` was enqueued for `keep` rows; the session is published when the event completes.
-    Committing { position: u64, rows: usize, keep: usize },
+    Committing {
+        position: u64,
+        rows: usize,
+        keep: usize,
+    },
 }
 
 pub(in crate::qwen_forward) struct ServeLedger {
@@ -50,7 +57,14 @@ impl ServeLedger {
         if committed.len() as u64 > limit {
             return Err(Error::InvalidPosition);
         }
-        Ok(Self { committed, limit, window: Window::Idle, dirty: false, failed: false, agreed: Cell::new(PrefixMemo::new()) })
+        Ok(Self {
+            committed,
+            limit,
+            window: Window::Idle,
+            dirty: false,
+            failed: false,
+            agreed: Cell::new(PrefixMemo::new()),
+        })
     }
     /// `committed == consumed`, examining only the tokens appended since the last successful comparison of the same buffer.
     pub(in crate::qwen_forward) fn agrees_with(&self, consumed: &[i32]) -> bool {
@@ -75,11 +89,7 @@ impl ServeLedger {
         self.failed = true;
     }
     fn live(&self) -> Result<()> {
-        if self.failed {
-            Err(Error::IdentityMismatch)
-        } else {
-            Ok(())
-        }
+        if self.failed { Err(Error::IdentityMismatch) } else { Ok(()) }
     }
 
     /// The controller's view must be the session's: `consumed` is exactly the committed sequence, the
@@ -179,7 +189,11 @@ impl ServeLedger {
     /// The controller asked to undo back to `checkpoint`. Possible only while the session never advanced
     /// past it (a window that did not publish); the owners are then repaired by the host at the end of
     /// the decode. A publication in between cannot be undone and poisons the ledger.
-    pub(in crate::qwen_forward) fn restore(&mut self, checkpoint: &LedgerCheckpoint, session_position: u64) -> Result<()> {
+    pub(in crate::qwen_forward) fn restore(
+        &mut self,
+        checkpoint: &LedgerCheckpoint,
+        session_position: u64,
+    ) -> Result<()> {
         if session_position != checkpoint.position
             || self.committed.len() != checkpoint.committed_len
             || matches!(self.window, Window::Committing { .. })
@@ -234,7 +248,10 @@ mod tests {
             l.committed.extend_from_slice(&t);
             consumed.extend_from_slice(&t);
             assert!(l.agrees_with(&consumed), "round {round}");
-            assert!(l.validate_current(&consumed, 7, consumed.len() as i64, consumed.len() as u64).is_ok(), "round {round}");
+            assert!(
+                l.validate_current(&consumed, 7, consumed.len() as i64, consumed.len() as u64).is_ok(),
+                "round {round}"
+            );
         }
         // the controller's newest token differs from the ledger's, or its length does
         let n = consumed.len();

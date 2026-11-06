@@ -114,7 +114,8 @@ fn cuda_source_carries_the_codebook_and_every_entry() {
         // macro-expanded entries are checked above through their invocations; the explicit ones by name
         let direct = src.contains(&format!("void {e}("));
         let via_macro = e.starts_with("leleka_s_gemv_") && !e.contains("q8k_split") && !e.contains("q8_0_split");
-        let split = (e.contains("q8k_split") || e.contains("q8_0_split")) && src.contains(&format!("LELEKA_S_GEMV_Q8_SPLIT({e},"));
+        let split = (e.contains("q8k_split") || e.contains("q8_0_split"))
+            && src.contains(&format!("LELEKA_S_GEMV_Q8_SPLIT({e},"));
         assert!(direct || via_macro || split, "entry {e} not found in s_gemv_legacy.cu");
     }
     // the s2_gemv_fast code table was generated: row b is [(b>>2k & 3) - 1 for k in 0..4]
@@ -145,14 +146,20 @@ fn plan_s_gemv_geometry_and_refusals() {
     assert_eq!(p.launch, Launch { grid: [80, 1, 1], block: [128, 1, 1], dynamic_shared: 0 });
     assert_eq!(plan_s_gemv(0, 5, &s4(), false), Ok(None));
     assert_eq!(plan_s_gemv(2560, 0, &s4(), false), Ok(None));
-    assert_eq!(plan_s_gemv(100, 8, &s4(), false), Err(Error::NInNotGroupMultiple { who: "s_gemv", n_in: 100, group: 32 }));
+    assert_eq!(
+        plan_s_gemv(100, 8, &s4(), false),
+        Err(Error::NInNotGroupMultiple { who: "s_gemv", n_in: 100, group: 32 })
+    );
     let mut f = s4();
     f.has_offset = true;
     assert_eq!(plan_s_gemv(64, 8, &f, false), Err(Error::OffsetMissing { who: "s_gemv" }));
     assert!(plan_s_gemv(64, 8, &f, true).is_ok());
     f.code_bits = 3;
     assert_eq!(plan_s_gemv(64, 8, &f, true), Err(Error::UnsupportedCodeBits { who: "s_gemv", bits: 3 }));
-    assert_eq!(Error::NInNotGroupMultiple { who: "s_gemv", n_in: 100, group: 32 }.message(), "s_gemv: n_in 100 is not a multiple of group_elems 32");
+    assert_eq!(
+        Error::NInNotGroupMultiple { who: "s_gemv", n_in: 100, group: 32 }.message(),
+        "s_gemv: n_in 100 is not a multiple of group_elems 32"
+    );
 }
 
 #[test]
@@ -163,31 +170,56 @@ fn plan_split_uses_a_row_per_block_and_shift_group() {
     assert_eq!(p.group_shift, 6);
     assert_eq!(p.launch, Launch { grid: [640, 1, 1], block: [64, 1, 1], dynamic_shared: 256 });
     for t in [0, 3, 2048, -1] {
-        assert_eq!(plan_s_gemv_split(2560, 640, &f, t, false), Err(Error::ThreadsPerRow { who: "s_gemv_split", threads: t }));
+        assert_eq!(
+            plan_s_gemv_split(2560, 640, &f, t, false),
+            Err(Error::ThreadsPerRow { who: "s_gemv_split", threads: t })
+        );
     }
     let odd = SForm { group_elems: 48, ..f };
-    assert_eq!(plan_s_gemv_split(2560, 8, &odd, 32, false), Err(Error::GroupNotPowerOfTwo { who: "s_gemv_split", group: 48 }));
+    assert_eq!(
+        plan_s_gemv_split(2560, 8, &odd, 32, false),
+        Err(Error::GroupNotPowerOfTwo { who: "s_gemv_split", group: 48 })
+    );
     let two = SForm { group_elems: 2, ..f };
-    assert_eq!(plan_s_gemv_split(64, 8, &two, 32, false), Err(Error::GroupNotMultiple { who: "s_gemv_split", group: 2, multiple: 4 }));
+    assert_eq!(
+        plan_s_gemv_split(64, 8, &two, 32, false),
+        Err(Error::GroupNotMultiple { who: "s_gemv_split", group: 2, multiple: 4 })
+    );
     // stricter than the Original: n_in must be a group multiple
     assert!(plan_s_gemv_split(2562, 8, &f, 32, false).is_err());
 }
 
 #[test]
 fn plan_q8_kernels_enforce_the_activation_contract() {
-    let f = SForm { code_bits: 4, code_bias: 0, group_elems: 32, codebook: Codebook::Iq4Nl, has_offset: false, act_kind: 1 };
+    let f = SForm {
+        code_bits: 4,
+        code_bias: 0,
+        group_elems: 32,
+        codebook: Codebook::Iq4Nl,
+        has_offset: false,
+        act_kind: 1,
+    };
     let p = plan_s_gemv_q8k_split(2560, 10240, &f).unwrap().unwrap();
     assert_eq!(p.launch, Launch { grid: [1280, 1, 1], block: [256, 1, 1], dynamic_shared: 0 });
     assert_eq!(p.group_shift, 5);
     assert_eq!(plan_s_gemv_q8k(2560, 10240, &f).unwrap().unwrap().launch.grid, [80, 1, 1]);
     // 640 is a multiple of 32 but not of 256: only the Q8_0 kernel serves ffn_down_shexp
-    assert_eq!(plan_s_gemv_q8k_split(640, 2560, &f), Err(Error::NInNotBlockMultiple { who: "s_gemv_q8k_split", n_in: 640, block: 256 }));
+    assert_eq!(
+        plan_s_gemv_q8k_split(640, 2560, &f),
+        Err(Error::NInNotBlockMultiple { who: "s_gemv_q8k_split", n_in: 640, block: 256 })
+    );
     let p0 = plan_s_gemv_q8_0_split(640, 2560, &f).unwrap().unwrap();
     assert_eq!(p0.kernel, Kernel::SGemvQ80Split(4));
     assert_eq!(p0.launch.grid, [320, 1, 1]);
-    assert_eq!(plan_s_gemv_q8_0_split(100, 8, &f), Err(Error::NInNotBlockMultiple { who: "s_gemv_q8_0_split", n_in: 100, block: 32 }));
+    assert_eq!(
+        plan_s_gemv_q8_0_split(100, 8, &f),
+        Err(Error::NInNotBlockMultiple { who: "s_gemv_q8_0_split", n_in: 100, block: 32 })
+    );
     let g8 = SForm { group_elems: 8, ..f };
-    assert_eq!(plan_s_gemv_q8_0_split(640, 8, &g8), Err(Error::GroupNotMultiple { who: "s_gemv_q8_0_split", group: 8, multiple: 16 }));
+    assert_eq!(
+        plan_s_gemv_q8_0_split(640, 8, &g8),
+        Err(Error::GroupNotMultiple { who: "s_gemv_q8_0_split", group: 8, multiple: 16 })
+    );
     let s2 = SForm { code_bits: 2, ..f };
     assert!(matches!(plan_s_gemv_q8k(256, 8, &s2), Err(Error::NoActivationContract { bits: 2, .. })));
     assert!(matches!(plan_s_gemv_q8k_split(256, 8, &s2), Err(Error::NoActivationContract { bits: 2, .. })));
@@ -196,11 +228,17 @@ fn plan_q8_kernels_enforce_the_activation_contract() {
 
 #[test]
 fn plan_s2_kernels() {
-    assert_eq!(plan_s2_gemv(2560, 300).unwrap().unwrap().launch, Launch { grid: [3, 1, 1], block: [128, 1, 1], dynamic_shared: 0 });
+    assert_eq!(
+        plan_s2_gemv(2560, 300).unwrap().unwrap().launch,
+        Launch { grid: [3, 1, 1], block: [128, 1, 1], dynamic_shared: 0 }
+    );
     assert!(plan_s2_gemv(100, 8).is_err());
     let q = plan_s2_gemv_quads(2560, 640, 32).unwrap().unwrap();
     assert_eq!(q.launch, Launch { grid: [640, 1, 1], block: [32, 1, 1], dynamic_shared: 128 });
-    assert_eq!(plan_s2_gemv_quads(6, 8, 32), Err(Error::NInNotBlockMultiple { who: "s2_gemv_quads", n_in: 6, block: 4 }));
+    assert_eq!(
+        plan_s2_gemv_quads(6, 8, 32),
+        Err(Error::NInNotBlockMultiple { who: "s2_gemv_quads", n_in: 6, block: 4 })
+    );
     assert!(plan_s2_gemv_quads(64, 8, 24).is_err());
     assert_eq!(plan_s2_gemv_q8(640, 8, 64).unwrap().unwrap().launch.dynamic_shared, 256);
     assert!(plan_s2_gemv_q8(96, 8, 64).is_err());

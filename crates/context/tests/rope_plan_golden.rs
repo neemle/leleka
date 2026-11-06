@@ -12,12 +12,10 @@
 #![allow(clippy::too_many_lines)]
 
 use leleka_context::memory_plan::{
-    Costs, Geometry, KvFormat, KvShapes, PlanError, cli_pool, kv_pool_bytes, make_plan,
-    make_plan_with_format, state_bytes,
+    Costs, Geometry, KvFormat, KvShapes, PlanError, cli_pool, kv_pool_bytes, make_plan, make_plan_with_format,
+    state_bytes,
 };
-use leleka_context::rope_scaling::{
-    RopeScaling, RopeScalingType, fill_rope_table, rope_scaled_angle,
-};
+use leleka_context::rope_scaling::{RopeScaling, RopeScalingType, fill_rope_table, rope_scaled_angle};
 use serde_json::Value;
 
 const ROPE_JSON: &str = include_str!("rope_plan_golden/rope_golden.json");
@@ -41,11 +39,7 @@ fn ulp_diff(a: f32, b: f32) -> u32 {
     }
     let map = |x: f32| {
         let u = x.to_bits() as i64;
-        if u >= 0x8000_0000 {
-            0x8000_0000 - (u & 0x7fff_ffff)
-        } else {
-            u + 0x8000_0000
-        }
+        if u >= 0x8000_0000 { 0x8000_0000 - (u & 0x7fff_ffff) } else { u + 0x8000_0000 }
     };
     (map(a) - map(b)).unsigned_abs() as u32
 }
@@ -107,18 +101,11 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
     let name = c["name"].as_str().unwrap();
     // validity message, exactly
     let want = c["invalid"].as_str();
-    assert_eq!(
-        sc.validate().err().map(|e| e.reason()),
-        want,
-        "{name}: validity"
-    );
+    assert_eq!(sc.validate().err().map(|e| e.reason()), want, "{name}: validity");
     // scalar resolutions: libm log is the only dependency
     let tol = if EXACT { 0.0 } else { 4.0 * f64::EPSILON };
     let near = |a: f64, b: f64| (a - b).abs() <= tol * b.abs().max(1.0);
-    assert!(
-        near(sc.freq_scale(), bits64(&c["freq_scale"])),
-        "{name}: freq_scale"
-    );
+    assert!(near(sc.freq_scale(), bits64(&c["freq_scale"])), "{name}: freq_scale");
     if want.is_none() || sc.freq_scale().is_finite() {
         assert!(near(sc.mscale(), bits64(&c["mscale"])), "{name}: mscale");
     }
@@ -126,18 +113,11 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
     for k in 0..2 {
         let want = bits64(&c["corr_dims"][k]);
         // a NaN from log(<0) of an invalid config: any NaN matches (payload/sign are libm detail)
-        assert!(
-            cd[k].to_bits() == want.to_bits() || (cd[k].is_nan() && want.is_nan()),
-            "{name}: corr_dims[{k}]"
-        );
+        assert!(cd[k].to_bits() == want.to_bits() || (cd[k].is_nan() && want.is_nan()), "{name}: corr_dims[{k}]");
     }
     let a = sc.kernel_args(n_rot);
     let w = &c["kernel_args"];
-    assert_eq!(
-        a.freq_scale.to_bits(),
-        bits32(&w["freq_scale"]).to_bits(),
-        "{name}: args.freq_scale"
-    );
+    assert_eq!(a.freq_scale.to_bits(), bits32(&w["freq_scale"]).to_bits(), "{name}: args.freq_scale");
     assert!(
         same_f32(a.corr_low, bits32(&w["corr_low"])),
         "{name}: args.corr_low: {:#010x} vs {:#010x}",
@@ -150,16 +130,8 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
         a.corr_high.to_bits(),
         bits32(&w["corr_high"]).to_bits()
     );
-    assert_eq!(
-        a.ext_factor.to_bits(),
-        bits32(&w["ext_factor"]).to_bits(),
-        "{name}: args.ext_factor"
-    );
-    assert_eq!(
-        a.attn_factor.to_bits(),
-        bits32(&w["attn_factor"]).to_bits(),
-        "{name}: args.attn_factor"
-    );
+    assert_eq!(a.ext_factor.to_bits(), bits32(&w["ext_factor"]).to_bits(), "{name}: args.ext_factor");
+    assert_eq!(a.attn_factor.to_bits(), bits32(&w["attn_factor"]).to_bits(), "{name}: args.attn_factor");
     // analytic float32 path
     for s in c["analytic"].as_array().unwrap() {
         let (co, si) = rope_scaled_angle(
@@ -198,18 +170,8 @@ fn check_tables(c: &Value, sc: &RopeScaling, n_rot: usize) {
             if p >= first && p < first + CHUNK {
                 let r = p - first;
                 for i in 0..half {
-                    assert_close(
-                        &format!("{name}: row {p} cos[{i}]"),
-                        cbuf[r * half + i],
-                        bits32(&s["cos"][i]),
-                        1,
-                    );
-                    assert_close(
-                        &format!("{name}: row {p} sin[{i}]"),
-                        sbuf[r * half + i],
-                        bits32(&s["sin"][i]),
-                        1,
-                    );
+                    assert_close(&format!("{name}: row {p} cos[{i}]"), cbuf[r * half + i], bits32(&s["cos"][i]), 1);
+                    assert_close(&format!("{name}: row {p} sin[{i}]"), sbuf[r * half + i], bits32(&s["sin"][i]), 1);
                 }
             }
         }
@@ -234,10 +196,7 @@ fn check_tables(c: &Value, sc: &RopeScaling, n_rot: usize) {
 }
 
 fn run_case(name: &str) {
-    let c = cases()
-        .into_iter()
-        .find(|c| c["name"] == name)
-        .expect("case in fixture");
+    let c = cases().into_iter().find(|c| c["name"] == name).expect("case in fixture");
     let sc = config_of(&c);
     let n_rot = c["n_rot"].as_u64().unwrap() as usize;
     check_scalars(&c, &sc, n_rot as i32);
@@ -277,30 +236,6 @@ rope_cases!(
     bad_mscale_negative,
 );
 
-#[test]
-fn every_fixture_case_has_a_test() {
-    let names: Vec<String> = cases()
-        .iter()
-        .map(|c| c["name"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(names.len(), 25);
-}
-
-#[test]
-fn yarn_is_observably_different_from_none() {
-    // the fixture would be vacuous if the scaled and unscaled tables were indistinguishable
-    let cs = cases();
-    let find = |n: &str| cs.iter().find(|c| c["name"] == n).unwrap().clone();
-    let (a, b) = (find("none_default"), find("yarn_2"));
-    assert_ne!(a["tables"][1]["cos_fnv1a64"], b["tables"][1]["cos_fnv1a64"]);
-    assert_ne!(
-        find("linear_2")["tables"][1]["cos_fnv1a64"],
-        b["tables"][1]["cos_fnv1a64"]
-    );
-    // yarn with ext_factor 0 and a non-unit mscale path differs from linear only by the log term being off
-    assert_eq!(find("yarn_ext0")["mscale"], find("linear_2")["mscale"]);
-}
-
 // ---- memory plan -------------------------------------------------------------------------------
 
 fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
@@ -338,10 +273,7 @@ fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
     Some(match make_plan(ctx, &g, &costs, pool) {
         Ok(p) => {
             // the format-generic path with INT8 must be the same plan
-            assert_eq!(
-                make_plan_with_format(ctx, &g, KvFormat::Int8, &costs, pool).unwrap(),
-                p
-            );
+            assert_eq!(make_plan_with_format(ctx, &g, KvFormat::Int8, &costs, pool).unwrap(), p);
             (0, p.to_text(), String::new())
         }
         Err(e @ PlanError::DoesNotClose(_)) => (1, String::new(), format!("strata-plan: {e}\n")),
@@ -349,64 +281,5 @@ fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
     })
 }
 
-#[test]
-fn strata_plan_cli_output_is_reproduced_exactly() {
-    let root: Value = serde_json::from_str(PLAN_JSON).unwrap();
-    assert_eq!(
-        root["state_bytes_default"].as_u64().unwrap(),
-        state_bytes(&Geometry::default()).unwrap()
-    );
-    let mut compared = 0;
-    let mut closed = 0;
-    let mut refused = 0;
-    for run in root["cli"].as_array().unwrap() {
-        let args: Vec<String> = run["args"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| a.as_str().unwrap().to_owned())
-            .collect();
-        let Some((exit, out, err)) = interpret_cli(&args) else {
-            assert!(matches!(run["exit"].as_i64().unwrap(), 0 | 2), "{args:?}");
-            continue;
-        };
-        assert_eq!(
-            exit as i64,
-            run["exit"].as_i64().unwrap(),
-            "{args:?}: exit code"
-        );
-        assert_eq!(out, run["stdout"].as_str().unwrap(), "{args:?}: stdout");
-        assert_eq!(err, run["stderr"].as_str().unwrap(), "{args:?}: stderr");
-        compared += 1;
-        if exit == 0 { closed += 1 } else { refused += 1 }
-    }
-    // the table must exercise both outcomes, or the comparison is vacuous
-    assert!(
-        compared >= 60 && closed >= 30 && refused >= 8,
-        "{compared} {closed} {refused}"
-    );
-}
-
-#[test]
-fn kv_pool_bytes_match_the_originals_layer_cpp() {
-    let root: Value = serde_json::from_str(PLAN_JSON).unwrap();
-    let rows = root["kv_pool"].as_array().unwrap();
-    assert!(rows.len() >= 80);
-    for r in rows {
-        let fmt = match r["format"].as_str().unwrap() {
-            "fp16" => KvFormat::Fp16,
-            "int8" => KvFormat::Int8,
-            "q4_0" => KvFormat::Q4_0,
-            "k8v4" => KvFormat::K8V4,
-            "int8-keyless" => KvFormat::Int8Keyless,
-            other => panic!("unknown format {other}"),
-        };
-        let s = KvShapes {
-            n_head_kv: r["n_head_kv"].as_u64().unwrap(),
-            head_dim: r["head_dim"].as_u64().unwrap(),
-            page_size: r["page_size"].as_u64().unwrap(),
-        };
-        let got = kv_pool_bytes(&s, r["pages"].as_u64().unwrap(), fmt).unwrap();
-        assert_eq!(got, r["bytes"].as_u64().unwrap(), "{r}");
-    }
-}
+#[path = "rope_plan_golden/every_fixture_case_has.rs"]
+mod every_fixture_case_has;

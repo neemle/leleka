@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl QwenForward {
-
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn step_core(
         binding: &ModelBinding,
@@ -30,11 +27,7 @@ impl QwenForward {
             }
             if let Some(cache) = moe_cache.as_deref_mut() {
                 let context = txn.cuda_context()?;
-                if dense_cache
-                    .map(|dense| dense.gdn_four_borrow(binding, context))
-                    .transpose()?
-                    .unwrap_or(false)
-                {
+                if dense_cache.map(|dense| dense.gdn_four_borrow(binding, context)).transpose()?.unwrap_or(false) {
                     cache.reserve_mmq_transient(binding, context, super::super::super::gdn::FOUR_BORROW_BYTES)?;
                 } else {
                     cache.prepare_step(binding, txn.cuda_context()?)?;
@@ -52,9 +45,7 @@ impl QwenForward {
                 pos,
                 match (binding.kar_ple_binding(), kar_cache) {
                     (None, None) => InputStage::consume(binding, token, pos, txn),
-                    (Some(_), Some(cache)) => {
-                        InputStage::consume_kar(binding, cache, token, pos, txn)
-                    }
+                    (Some(_), Some(cache)) => InputStage::consume_kar(binding, cache, token, pos, txn),
                     // Never interpret a missing or wrong loaded provider as a
                     // request to switch modes or fall back to the native rows.
                     _ => Err(Error::IdentityMismatch),
@@ -67,11 +58,7 @@ impl QwenForward {
                 super::super::super::oracle_capture::stage_f32(
                     -1,
                     "embedding",
-                    input
-                        .streams()
-                        .values()
-                        .get(..2560)
-                        .ok_or(Error::InvalidDimension)?,
+                    input.streams().values().get(..2560).ok_or(Error::InvalidDimension)?,
                 )?;
             }
             txn.stage_input(input)?;
@@ -95,10 +82,7 @@ impl QwenForward {
 
                 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::super::super::oracle_capture::enabled() {
-                    super::super::super::oracle_capture::stage_current(
-                        "gr_attention_mixed",
-                        residual.ready().mixed(),
-                    )?;
+                    super::super::super::oracle_capture::stage_current("gr_attention_mixed", residual.ready().mixed())?;
                     super::super::super::oracle_capture::stage_current(
                         "gr_attention_inject",
                         residual.ready().oracle_inject(),
@@ -112,14 +96,7 @@ impl QwenForward {
                                 ForwardPhase::Gdn,
                                 layer.get(),
                                 pos,
-                                GdnStage::step(
-                                    binding,
-                                    layer,
-                                    residual.ready(),
-                                    &prior,
-                                    txn,
-                                    dense_cache,
-                                ),
+                                GdnStage::step(binding, layer, residual.ready(), &prior, txn, dense_cache),
                             )?;
                             attention.validate_origin(&binding.identity())?;
                             attention.identity().validate(token, pos, layer)?;
@@ -137,13 +114,7 @@ impl QwenForward {
                                 ForwardPhase::GrAttentionInject,
                                 layer.get(),
                                 pos,
-                                GrStage::inject(
-                                    binding,
-                                    &mut residual,
-                                    attention.output(),
-                                    attention.identity(),
-                                    txn,
-                                ),
+                                GrStage::inject(binding, &mut residual, attention.output(), attention.identity(), txn),
                             )?
                         }
                         BoundLayerKind::Qsa => {
@@ -166,7 +137,10 @@ impl QwenForward {
                                         )
                                     })
                                     .transpose()?;
-                                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+                                #[cfg(not(all(
+                                    any(target_os = "linux", target_os = "windows"),
+                                    target_arch = "x86_64"
+                                )))]
                                 let native = None;
                                 if let Some(completed) = native {
                                     completed
@@ -200,9 +174,7 @@ impl QwenForward {
                                             prepared,
                                             txn,
                                             dense_cache,
-                                            dense_cache.and_then(
-                                                DenseWeightCache::qsa_attention_workspace,
-                                            ),
+                                            dense_cache.and_then(DenseWeightCache::qsa_attention_workspace),
                                         ),
                                     )?;
                                     attention
@@ -222,13 +194,7 @@ impl QwenForward {
                                 ForwardPhase::GrAttentionInject,
                                 layer.get(),
                                 pos,
-                                GrStage::inject(
-                                    binding,
-                                    &mut residual,
-                                    attention.output(),
-                                    attention.identity(),
-                                    txn,
-                                ),
+                                GrStage::inject(binding, &mut residual, attention.output(), attention.identity(), txn),
                             )?
                         }
                     };
@@ -237,10 +203,7 @@ impl QwenForward {
                 let injected = residual.finish(injected_result)?;
                 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::super::super::oracle_capture::enabled() {
-                    super::super::super::oracle_capture::stage_current(
-                        "residual_after_attention",
-                        injected.streams(),
-                    )?;
+                    super::super::super::oracle_capture::stage_current("residual_after_attention", injected.streams())?;
                 }
 
                 let mut ffn = diagnose(
@@ -253,29 +216,19 @@ impl QwenForward {
                 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::super::super::oracle_capture::enabled() {
                     super::super::super::oracle_capture::stage_current("gr_ffn_mixed", ffn.ready().mixed())?;
-                    super::super::super::oracle_capture::stage_current(
-                        "gr_ffn_inject",
-                        ffn.ready().oracle_inject(),
-                    )?;
+                    super::super::super::oracle_capture::stage_current("gr_ffn_inject", ffn.ready().oracle_inject())?;
                 }
                 let completed_result = (|| {
                     let route = diagnose(
                         ForwardPhase::MoeRoute,
                         layer.get(),
                         pos,
-                        MoeRouteStage::route_from_ffn(
-                            binding,
-                            layer,
-                            ffn.ready(),
-                            txn,
-                            dense_cache,
-                        ),
+                        MoeRouteStage::route_from_ffn(binding, layer, ffn.ready(), txn, dense_cache),
                     )?;
 
                     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     if super::super::super::oracle_capture::enabled() {
-                        let ids =
-                            std::array::from_fn::<_, 10, _>(|i| route.experts()[i].get() as i32);
+                        let ids = std::array::from_fn::<_, 10, _>(|i| route.experts()[i].get() as i32);
                         let weights = std::array::from_fn::<_, 10, _>(|i| route.weights()[i].get());
                         super::super::super::oracle_capture::stage_i32(layer.get() as i32, "router_ids", &ids)?;
                         super::super::super::oracle_capture::stage_current("router_weights", &weights)?;
@@ -284,14 +237,7 @@ impl QwenForward {
                         ForwardPhase::MoeExpert,
                         layer.get(),
                         pos,
-                        MoeExpertStage::execute(
-                            binding,
-                            layer,
-                            route,
-                            ffn.ready(),
-                            txn,
-                            moe_cache.as_deref_mut(),
-                        ),
+                        MoeExpertStage::execute(binding, layer, route, ffn.ready(), txn, moe_cache.as_deref_mut()),
                     )?;
                     experts.validate_origin(&binding.identity())?;
                     experts.identity().validate(token, pos, layer)?;
@@ -304,13 +250,7 @@ impl QwenForward {
                         ForwardPhase::GrFfnInject,
                         layer.get(),
                         pos,
-                        GrStage::inject(
-                            binding,
-                            &mut ffn,
-                            experts.output(),
-                            experts.identity(),
-                            txn,
-                        ),
+                        GrStage::inject(binding, &mut ffn, experts.output(), experts.identity(), txn),
                     )?;
                     Ok(completed)
                 })();
@@ -318,10 +258,7 @@ impl QwenForward {
 
                 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::super::super::oracle_capture::enabled() {
-                    super::super::super::oracle_capture::stage_current(
-                        "residual_after_moe",
-                        completed.streams(),
-                    )?;
+                    super::super::super::oracle_capture::stage_current("residual_after_moe", completed.streams())?;
                 }
                 txn.mark_layer_complete(&completed)?;
                 previous = Some(completed);
@@ -343,9 +280,7 @@ impl QwenForward {
             };
             if capture_mtp {
                 let mut owned = Vec::new();
-                owned
-                    .try_reserve_exact(10240)
-                    .map_err(|_| Error::InputAllocation)?;
+                owned.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
                 owned.extend_from_slice(final_residual.streams());
                 streams = Some(owned.into_boxed_slice());
             }

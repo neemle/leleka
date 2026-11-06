@@ -4,12 +4,9 @@
 use super::contract::{Dimension, Error, FiniteF32, LayerId, Position, Result, Stage, TokenId};
 use super::gr::{GrStage, InjectedResidual};
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, ModelBinding, OutputBindingError, OutputWeights,
-};
+use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, OutputBindingError, OutputWeights};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, HeadGreedySelection, HeadGreedyWorkspace, Q6KProjectionShape,
-    HEAD_GREEDY_WORKSPACE_BYTES,
+    Context, DeviceBuffer, HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace, Q6KProjectionShape,
 };
 
 const VOCABULARY: usize = 248_320;
@@ -53,12 +50,14 @@ pub(super) struct FiniteLogits {
 /// Authentic selected head result for one real pending final row. The private
 /// constructor below consumes a completed vocabulary witness; callers cannot
 /// substitute an arbitrary token as the MTP shifted final input.
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) struct OriginalPromptSample {
-    binding:BindingIdentity,
-    phase:std::rc::Rc<super::session::original_prompt::OriginalPromptPhase>,
-    token:TokenId,position:Position,next:TokenId,
-    conditioning:bool,
+    binding: BindingIdentity,
+    phase: std::rc::Rc<super::session::original_prompt::OriginalPromptPhase>,
+    token: TokenId,
+    position: Position,
+    next: TokenId,
+    conditioning: bool,
 }
 
 // Both alternatives are completed provider products. Compact never stands in
@@ -77,18 +76,18 @@ mod impl_originalpromptsample;
 mod impl_outputstage;
 mod impl_outputstage_2;
 #[allow(unused_imports)]
+use impl_outputstage_2::binding_error;
+#[allow(unused_imports)]
+use impl_outputstage_2::combine;
+#[allow(unused_imports)]
+use impl_outputstage_2::decode_logits;
+#[allow(unused_imports)]
+use impl_outputstage_2::driver_error;
+#[allow(unused_imports)]
+use impl_outputstage_2::encode_activation;
+#[allow(unused_imports)]
 pub(super) use impl_outputstage_2::greedy;
 #[allow(unused_imports)]
 use impl_outputstage_2::selected_token;
 #[allow(unused_imports)]
 use impl_outputstage_2::validate_weight_owner;
-#[allow(unused_imports)]
-use impl_outputstage_2::encode_activation;
-#[allow(unused_imports)]
-use impl_outputstage_2::decode_logits;
-#[allow(unused_imports)]
-use impl_outputstage_2::binding_error;
-#[allow(unused_imports)]
-use impl_outputstage_2::driver_error;
-#[allow(unused_imports)]
-use impl_outputstage_2::combine;

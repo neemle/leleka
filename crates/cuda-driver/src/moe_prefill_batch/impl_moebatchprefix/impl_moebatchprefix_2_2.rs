@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
-
     // ---------------------------------------------------------------- shared expert
     /// Dequantize the exact GGUF matrix to FP16 scratch (one thread per 32-value group) and enqueue
     /// `Y[t][rows] = X . W^T` through the adapter.
@@ -29,12 +26,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         let scratch_handle = self.bind(Role::Scratch, scratch, half_bytes, true)?;
         self.bind(output.0, output.1, output_bytes, false)?;
         let groups_per_row = depth / 32;
-        let function = self
-            .batch
-            .functions
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .dequant[format_index(format)];
+        let function = self.batch.functions.as_ref().ok_or(Error::ContextPoisoned)?.dequant[format_index(format)];
         self.push_function(
             function,
             linear(rows * groups_per_row)?,
@@ -54,14 +46,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
             x,
             w: scratch,
             y: output.1,
-            shape: GemmShape {
-                tokens: t,
-                rows,
-                depth,
-                ldy: rows,
-                y_offset: 0,
-                beta: 0.0,
-            },
+            shape: GemmShape { tokens: t, rows, depth, ldy: rows, y_offset: 0, beta: 0.0 },
         });
         Ok(())
     }
@@ -103,16 +88,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Up)?;
             let bytes = self.tokens * FF * F32;
-            self.project_native(
-                format,
-                (Role::UpW, weights),
-                scratch,
-                Role::MixedH,
-                (Role::SUp, sup),
-                FF,
-                N,
-                bytes,
-            )?;
+            self.project_native(format, (Role::UpW, weights), scratch, Role::MixedH, (Role::SUp, sup), FF, N, bytes)?;
             self.scan(MoeBatchStage::SUp, Role::SUp)?;
             self.step = self.step.next();
             Ok(())
@@ -184,22 +160,8 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
             self.bind(Role::Sg, sg, t * F32, false)?;
             let x = self.buffer_ref(Role::MixedBf)?;
             let lo = self.buffer_ref(Role::MixedBfLo).ok();
-            let shape = |beta| GemmShape {
-                tokens: t,
-                rows: 1,
-                depth: N,
-                ldy: 1,
-                y_offset: 0,
-                beta,
-            };
-            self.commands.push(Command::Gemm {
-                gemm: self.gemm,
-                bf16: true,
-                x,
-                w: scalar_w,
-                y: sg,
-                shape: shape(0.0),
-            });
+            let shape = |beta| GemmShape { tokens: t, rows: 1, depth: N, ldy: 1, y_offset: 0, beta };
+            self.commands.push(Command::Gemm { gemm: self.gemm, bf16: true, x, w: scalar_w, y: sg, shape: shape(0.0) });
             if let Some(lo) = lo {
                 self.commands.push(Command::Gemm {
                     gemm: self.gemm,
@@ -229,11 +191,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         slot: &[i32],
         bo: &'lease DeviceBuffer<'lease>,
     ) -> Result<()> {
-        let result = if self.combine_only {
-            Err(Error::InvalidQwenShape)
-        } else {
-            self.combine_body(dm, slot, bo)
-        };
+        let result = if self.combine_only { Err(Error::InvalidQwenShape) } else { self.combine_body(dm, slot, bo) };
         self.latch(result)
     }
 }

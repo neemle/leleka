@@ -5,7 +5,9 @@
 //!
 //!   BENCH_WORKERS (default 15)  BENCH_EXPERTS (default 256)  BENCH_CALLS (default 2000)
 //!   LELEKA_POOL_TIMING=1 cargo test --release -p leleka-native-cpu-expert --test cpu_service_bench -- --ignored --nocapture
-use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat, POOL_TIMING_NAMES};
+use leleka_native_cpu_expert::{
+    BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat, POOL_TIMING_NAMES,
+};
 
 const H: usize = 2560;
 const FF: usize = 640;
@@ -53,7 +55,11 @@ fn cpu_service_bench() {
     let calls = env_usize("BENCH_CALLS", 2000);
     let mut rng = Rng(0x5eed_cafe_f00d_1234);
     let experts: Vec<Expert> = (0..n_experts)
-        .map(|_| Expert { gate: blocks(&mut rng, FF * H / 256, 110), up: blocks(&mut rng, FF * H / 256, 110), down: blocks(&mut rng, H * FF / 32, 18) })
+        .map(|_| Expert {
+            gate: blocks(&mut rng, FF * H / 256, 110),
+            up: blocks(&mut rng, FF * H / 256, 110),
+            down: blocks(&mut rng, H * FF / 32, 18),
+        })
         .collect();
     let mut pool = match DirectCpuPool::new(workers) {
         Ok(p) => p,
@@ -79,7 +85,8 @@ fn cpu_service_bench() {
             let _ = pool.take_timing();
             let start = std::time::Instant::now();
             for _ in 0..calls {
-                let pairs: Vec<Vec<(usize, usize)>> = members.iter().enumerate().map(|(slot, toks)| toks.iter().map(|&t| (t, slot)).collect()).collect();
+                let pairs: Vec<Vec<(usize, usize)>> =
+                    members.iter().enumerate().map(|(slot, toks)| toks.iter().map(|&t| (t, slot)).collect()).collect();
                 let group_experts: Vec<BorrowedExpert<'_>> = pairs
                     .iter()
                     .map(|p| {
@@ -89,11 +96,16 @@ fn cpu_service_bench() {
                     })
                     .collect();
                 let group = BorrowedGroup { tokens: &tokens[..rows * H], experts: &group_experts, stride: TOP_K };
-                pool.compute_group(GateUpFormat::Iq3S, DownFormat::Iq4Nl, &group, &mut out[..rows * TOP_K * H]).expect("compute_group");
+                pool.compute_group(GateUpFormat::Iq3S, DownFormat::Iq4Nl, &group, &mut out[..rows * TOP_K * H])
+                    .expect("compute_group");
             }
             let us = start.elapsed().as_secs_f64() * 1e6 / calls as f64;
             let n = members.len() as f64;
-            let mut line = format!("pass {pass} {label}: {us:.1} us per call, {:.1} us per expert, {:.1} GB/s", us / n, n * 2.33e6 / us / 1e3);
+            let mut line = format!(
+                "pass {pass} {label}: {us:.1} us per call, {:.1} us per expert, {:.1} GB/s",
+                us / n,
+                n * 2.33e6 / us / 1e3
+            );
             if let Some(t) = pool.take_timing() {
                 line.push_str(" |");
                 for (name, ms) in POOL_TIMING_NAMES.iter().zip(t) {
@@ -134,11 +146,15 @@ fn cpu_service_bench() {
                 t_scan += t1.elapsed().as_secs_f64();
                 let e = [BorrowedExpert { gate: &x.gate, up: &x.up, down: &x.down, pairs: &pairs }];
                 let group = BorrowedGroup { tokens: &tokens[..H], experts: &e, stride: TOP_K };
-                pool.compute_group(GateUpFormat::Iq3S, DownFormat::Iq4Nl, &group, &mut out[..TOP_K * H]).expect("compute_group");
+                pool.compute_group(GateUpFormat::Iq3S, DownFormat::Iq4Nl, &group, &mut out[..TOP_K * H])
+                    .expect("compute_group");
             }
             let _ = pool.take_timing();
-            eprintln!("pass {pass} first use, branch_free={branch_free}: {:.1} us per expert (scan {:.1}, compute the rest)",
-                start.elapsed().as_secs_f64() * 1e6 / calls as f64, t_scan * 1e6 / calls as f64);
+            eprintln!(
+                "pass {pass} first use, branch_free={branch_free}: {:.1} us per expert (scan {:.1}, compute the rest)",
+                start.elapsed().as_secs_f64() * 1e6 / calls as f64,
+                t_scan * 1e6 / calls as f64
+            );
         }
     }
 }

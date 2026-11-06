@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'c> Experimental<'c> {
-
     // ------------------------------------------------------------------------------------ attention
 
     /// `qsa_decode_attn_batch` for the experimental KV modes: the chunk kernel of `pools`' mode, then the merge,
@@ -59,13 +56,7 @@ impl<'c> Experimental<'c> {
                 .ro(steps, n_q * STEP_BYTES)?
                 .i32(kv)
                 .i32(ps),
-            AttnPools::Keyless {
-                v_q,
-                v_scale,
-                cos,
-                sin,
-                mrope,
-            } => {
+            AttnPools::Keyless { v_q, v_scale, cos, sin, mrope } => {
                 let n_rot = leleka_experimental_ref::keyless::N_ROT as u64;
                 let c = self
                     .call(ATTN_CHUNK_M4)
@@ -79,11 +70,7 @@ impl<'c> Experimental<'c> {
                     Some(m) => c.ro(m, 4)?,
                     None => c.null(),
                 };
-                c.i32(n_rot as i32)
-                    .ro(ids, n_q * cap * 4)?
-                    .ro(steps, n_q * STEP_BYTES)?
-                    .i32(kv)
-                    .i32(ps)
+                c.i32(n_rot as i32).ro(ids, n_q * cap * 4)?.ro(steps, n_q * STEP_BYTES)?.i32(kv).i32(ps)
             }
         };
         let scratch_bytes = n_q * stride * 4;

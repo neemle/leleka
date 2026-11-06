@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MappedExpertBank<'ctx> {
     pub(in super::super) fn page_locked(&self, bytes: &[u8]) -> bool {
         let start = bytes.as_ptr() as usize;
@@ -44,10 +43,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
         if self.pageable {
             return Err(Error::UnsupportedQwenOperation);
         }
-        self.banks[n]
-            .alias
-            .checked_add(span.offset() as u64)
-            .ok_or(Error::InvalidSize)
+        self.banks[n].alias.checked_add(span.offset() as u64).ok_or(Error::InvalidSize)
     }
     /// Every check of a span against its retained bank except the device alias; returns the bank index.
     pub(in super::super) fn check(&self, span: &ResidentExpertBankSpan) -> Result<usize> {
@@ -70,10 +66,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
         if (!bank.registered && !self.pageable)
             || !span.belongs_to(&bank.member)
             || span.bytes().is_empty()
-            || span
-                .offset()
-                .checked_add(span.bytes().len())
-                .is_none_or(|n| n > bank.member.bytes().len())
+            || span.offset().checked_add(span.bytes().len()).is_none_or(|n| n > bank.member.bytes().len())
             || !span.offset().is_multiple_of(16)
             || !span.bytes().len().is_multiple_of(16)
         {
@@ -110,9 +103,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
             if !self.eligible(&spans) {
                 return Err(Error::InvalidSize);
             }
-            if !std::ptr::eq(scratch.context, self.context)
-                || scratch.tables.len() != 6
-                || scratch.arguments.len() != 3
+            if !std::ptr::eq(scratch.context, self.context) || scratch.tables.len() != 6 || scratch.arguments.len() != 3
             {
                 return Err(Error::ContextMismatch);
             }
@@ -122,19 +113,12 @@ impl<'ctx> MappedExpertBank<'ctx> {
                     return Err(Error::ContextMismatch);
                 }
                 if destination.bytes != span.bytes().len() {
-                    return Err(Error::ShapeMismatch {
-                        expected: span.bytes().len(),
-                        actual: destination.bytes,
-                    });
+                    return Err(Error::ShapeMismatch { expected: span.bytes().len(), actual: destination.bytes });
                 }
                 let handle = destination.handle.ok_or(Error::ContextPoisoned)?;
                 handle.validate_extent(destination.bytes)?;
                 for prior in &destinations[..n] {
-                    if handle.overlaps(
-                        destination.bytes,
-                        prior.handle.ok_or(Error::ContextPoisoned)?,
-                        prior.bytes,
-                    ) {
+                    if handle.overlaps(destination.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
                         return Err(Error::OutputAliasesInput);
                     }
                 }
@@ -173,29 +157,14 @@ impl<'ctx> MappedExpertBank<'ctx> {
                 let actual = pending.destinations.as_ref().expect("owned triplet");
                 pending.attempted = true;
                 pending.arguments[n] = api::MappedCopyArguments {
-                    source: pending.tables[n * 2]
-                        .handle
-                        .ok_or(Error::ContextPoisoned)?
-                        .qwen_address(),
-                    count: pending.tables[n * 2 + 1]
-                        .handle
-                        .ok_or(Error::ContextPoisoned)?
-                        .qwen_address(),
-                    destination: actual[n]
-                        .handle
-                        .ok_or(Error::ContextPoisoned)?
-                        .qwen_address(),
+                    source: pending.tables[n * 2].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
+                    count: pending.tables[n * 2 + 1].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
+                    destination: actual[n].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
                     words: (actual[n].bytes / 16) as i64,
                 };
-                api.copy_kernel(
-                    &mut pending.arguments[n],
-                    pending.stream.expect("actual stream"),
-                )?;
+                api.copy_kernel(&mut pending.arguments[n], pending.stream.expect("actual stream"))?;
             }
-            api.record(
-                pending.event.expect("actual event"),
-                pending.stream.expect("actual stream"),
-            )?;
+            api.record(pending.event.expect("actual event"), pending.stream.expect("actual stream"))?;
             pending.recorded = true;
             Ok(())
         })();

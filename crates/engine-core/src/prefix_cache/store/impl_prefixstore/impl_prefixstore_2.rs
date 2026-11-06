@@ -112,11 +112,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn tail_of(&self, key: u64) -> Option<(&B, usize, usize)> {
         let node = self.nodes.get(&key)?;
         let tail = node.tail.as_ref()?;
-        Some((
-            &tail.payload,
-            node.path.len() * self.cfg.block_tokens,
-            tail.tokens.len(),
-        ))
+        Some((&tail.payload, node.path.len() * self.cfg.block_tokens, tail.tokens.len()))
     }
     /// The payloads of the node's blocks from block `from_block` on, with their block indices.
     pub fn blocks_from(&self, key: u64, from_block: usize) -> Option<Vec<(usize, &B)>> {
@@ -146,10 +142,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             }
             prev = h;
             if self.nodes.contains_key(&h) {
-                best = Some(Match {
-                    key: h,
-                    tokens: end,
-                });
+                best = Some(Match { key: h, tokens: end });
             }
             // request-end checkpoints that extend this block (the longest whose tokens are the prompt's next ones)
             if let Some(keys) = self.tails.get(&h) {
@@ -162,10 +155,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
                         && best.is_none_or(|b| upto > b.tokens)
                         && tokens.get(end..upto).is_some_and(|t| t == &*tail.tokens)
                     {
-                        best = Some(Match {
-                            key: *key,
-                            tokens: upto,
-                        });
+                        best = Some(Match { key: *key, tokens: upto });
                     }
                 }
             }
@@ -176,10 +166,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// The deepest node among `chain` (chain values of a prompt's blocks, from [`super::hash::chain`]): the tokens
     /// of a cached prefix of that prompt, 0 when none. Hash-only (the router's query): it cannot see collisions.
     pub fn prefix_match(&self, chain: &[u64]) -> usize {
-        chain
-            .iter()
-            .rposition(|h| self.nodes.contains_key(h))
-            .map_or(0, |j| (j + 1) * self.cfg.block_tokens)
+        chain.iter().rposition(|h| self.nodes.contains_key(h)).map_or(0, |j| (j + 1) * self.cfg.block_tokens)
     }
 
     /// Every node as `(key, tokens)`, deepest first.
@@ -219,9 +206,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             return false;
         }
         let at = node.path.len() - 1;
-        self.nodes
-            .values()
-            .any(|other| other.path.len() > node.path.len() && other.path[at] == key)
+        self.nodes.values().any(|other| other.path.len() > node.path.len() && other.path[at] == key)
     }
 
     /// A request resumed from `m`. A hit on a branch point counts as evidence of sharing, a hit on a frontier as
@@ -233,11 +218,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     /// `record_hit` with the sharing verdict given by the caller.
     pub fn record_hit_as(&mut self, m: &Match, shared: bool) {
-        let weight = if shared {
-            self.cfg.policy.shared_weight
-        } else {
-            self.cfg.policy.continuation_weight
-        };
+        let weight = if shared { self.cfg.policy.shared_weight } else { self.cfg.policy.continuation_weight };
         let clock = self.clock;
         let half_life = self.cfg.policy.half_life;
         if let Some(node) = self.nodes.get_mut(&m.key) {

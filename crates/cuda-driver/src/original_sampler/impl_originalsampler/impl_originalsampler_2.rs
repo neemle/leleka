@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalSampler<'ctx> {
     pub(in super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -15,26 +14,10 @@ impl<'ctx> OriginalSampler<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let ptx = asset().ok_or(Error::UnsupportedQwenOperation)?;
-        let sizes = [
-            0,
-            rows * history.max(1) * 4,
-            rows * 4,
-            64,
-            (HIST + DRAFTS) * 4,
-            4,
-            4,
-            vocab * 4,
-            vocab * 4,
-        ];
-        let charge = sizes
-            .iter()
-            .try_fold(0usize, |a, b| a.checked_add(*b))
-            .ok_or(Error::InvalidSize)?;
+        let sizes = [0, rows * history.max(1) * 4, rows * 4, 64, (HIST + DRAFTS) * 4, 4, 4, vocab * 4, vocab * 4];
+        let charge = sizes.iter().try_fold(0usize, |a, b| a.checked_add(*b)).ok_or(Error::InvalidSize)?;
         let required = charge.checked_add(RESERVE).ok_or(Error::InvalidSize)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -82,12 +65,7 @@ impl<'ctx> OriginalSampler<'ctx> {
         Ok(owner)
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.buffers
-            .iter()
-            .flatten()
-            .chain(self.retired.iter())
-            .map(DeviceBuffer::len)
-            .sum()
+        self.buffers.iter().flatten().chain(self.retired.iter()).map(DeviceBuffer::len).sum()
     }
     pub fn host_bytes(&self) -> usize {
         self.mapped.as_ref().map_or(0, MappedAllocation::bytes)
@@ -105,17 +83,10 @@ impl<'ctx> OriginalSampler<'ctx> {
         Ok(())
     }
     pub(in super::super) fn buffer(&self, i: usize) -> Result<&DeviceBuffer<'ctx>> {
-        self.buffers
-            .get(i)
-            .and_then(Option::as_ref)
-            .ok_or(Error::ContextPoisoned)
+        self.buffers.get(i).and_then(Option::as_ref).ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn address(&self, i: usize) -> Result<u64> {
-        Ok(self
-            .buffer(i)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .qwen_address())
+        Ok(self.buffer(i)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address())
     }
     pub(in super::super) fn admit(&self, buffer: &DeviceBuffer<'_>, bytes: usize) -> Result<()> {
         self.validate_context(self.context)?;
@@ -123,10 +94,7 @@ impl<'ctx> OriginalSampler<'ctx> {
             return Err(Error::ContextMismatch);
         }
         if buffer.bytes != bytes {
-            return Err(Error::ShapeMismatch {
-                expected: bytes,
-                actual: buffer.bytes,
-            });
+            return Err(Error::ShapeMismatch { expected: bytes, actual: buffer.bytes });
         }
         let h = buffer.handle.ok_or(Error::ContextPoisoned)?;
         h.validate_projection_extent(bytes, 4)?;
@@ -152,18 +120,12 @@ impl<'ctx> OriginalSampler<'ctx> {
         if self.scratch_failed != 0 && entries >= self.scratch_failed {
             return Ok(false);
         }
-        self.retired
-            .try_reserve(1)
-            .map_err(|_| Error::HostAllocation)?;
+        self.retired.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         let want = (self.scratch_entries * 2).min(CAP).max(entries);
         for n in [want, entries] {
             let bytes = n * 8;
             let required = bytes + RESERVE;
-            if self
-                .context
-                .allocated_bytes()
-                .checked_add(required)
-                .is_none_or(|v| v > self.context.budget)
+            if self.context.allocated_bytes().checked_add(required).is_none_or(|v| v > self.context.budget)
                 || self.context.memory_info()?.0 < required
             {
                 continue;
@@ -176,11 +138,7 @@ impl<'ctx> OriginalSampler<'ctx> {
                     self.scratch_entries = n;
                     return Ok(true);
                 }
-                Err(Error::BudgetExceeded)
-                | Err(Error::Driver {
-                    operation: "cuMemAlloc_v2",
-                    code: 2,
-                }) => {}
+                Err(Error::BudgetExceeded) | Err(Error::Driver { operation: "cuMemAlloc_v2", code: 2 }) => {}
                 Err(error) => {
                     self.failed = true;
                     return Err(error);
@@ -191,10 +149,7 @@ impl<'ctx> OriginalSampler<'ctx> {
         Ok(false)
     }
     pub(in super::super) fn upload(&mut self, i: usize, bytes: &[u8]) -> Result<()> {
-        let r = self.buffers[i]
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .copy_from(bytes);
+        let r = self.buffers[i].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(bytes);
         if r.is_err() {
             self.failed = true;
         }

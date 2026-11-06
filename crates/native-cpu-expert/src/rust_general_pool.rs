@@ -1,75 +1,124 @@
 //! Original seven-mode ExpertPool with lifetime-bounded Rust job adapters.
 //! Each raw destination write is one disjoint claimed row; no whole mutable
 //! output slices are shared. Batch operands remain borrowed until done AND park.
-use std::{cell::UnsafeCell,sync::{Arc,Mutex,Condvar,OnceLock,atomic::{AtomicBool,AtomicU32,AtomicU64,AtomicI32,AtomicI64,Ordering}},thread,time::{Duration,Instant}};
-use super::{Error,Result,H,FF};
-use super::rust_legacy::{PlanarActivation,SingleScratch};
-use super::rust_native_general::NativeActivation;
 use super::rust_ggml::NativeFormat;
-use super::rust_topology::{CpuTopology,PoolAffinity};
-pub struct PlanarJob<'a>{pub blob:&'a[u8],pub activation:&'a PlanarActivation,pub output:&'a mut[f32]}
-pub struct PlanarJobMulti<'a>{pub blob:&'a[u8],pub activation:&'a[&'a PlanarActivation],pub output:&'a mut[&'a mut[f32]]}
-pub struct NativeJobMulti<'a>{pub blob:&'a[u8],pub activation:&'a[&'a NativeActivation],pub planar:&'a[&'a PlanarActivation],pub output:&'a mut[&'a mut[f32]]}
-#[derive(Clone,Copy)]struct Job{blob:*const u8,len:usize,nt:usize,a:[*const PlanarActivation;8],na:[*const NativeActivation;8],out:[*mut f32;8]}
-impl Default for Job{fn default()->Self{Self{blob:std::ptr::null(),len:0,nt:0,a:[std::ptr::null();8],na:[std::ptr::null();8],out:[std::ptr::null_mut();8]}}}
-#[repr(align(64))]struct Line<T>(T);
-struct Split{ff:[[f32;FF];8],a2:[PlanarActivation;8],hq:[[u8;1024];8]}
-impl Default for Split{fn default()->Self{Self{ff:[[0.0;FF];8],a2:std::array::from_fn(|_|PlanarActivation::default()),hq:[[0;1024];8]}}}
+use super::rust_legacy::{PlanarActivation, SingleScratch};
+use super::rust_native_general::NativeActivation;
+use super::rust_topology::{CpuTopology, PoolAffinity};
+use super::{Error, FF, H, Result};
+use std::{
+    cell::UnsafeCell,
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+pub struct PlanarJob<'a> {
+    pub blob: &'a [u8],
+    pub activation: &'a PlanarActivation,
+    pub output: &'a mut [f32],
+}
+pub struct PlanarJobMulti<'a> {
+    pub blob: &'a [u8],
+    pub activation: &'a [&'a PlanarActivation],
+    pub output: &'a mut [&'a mut [f32]],
+}
+pub struct NativeJobMulti<'a> {
+    pub blob: &'a [u8],
+    pub activation: &'a [&'a NativeActivation],
+    pub planar: &'a [&'a PlanarActivation],
+    pub output: &'a mut [&'a mut [f32]],
+}
+#[derive(Clone, Copy)]
+struct Job {
+    blob: *const u8,
+    len: usize,
+    nt: usize,
+    a: [*const PlanarActivation; 8],
+    na: [*const NativeActivation; 8],
+    out: [*mut f32; 8],
+}
+#[repr(align(64))]
+struct Line<T>(T);
+struct Split {
+    ff: [[f32; FF]; 8],
+    a2: [PlanarActivation; 8],
+    hq: [[u8; 1024]; 8],
+}
 // `hq` rows are reinterpreted as Q8Zero/Q8One (align 2) by rust_ggml::{quantize_raw,dot_raw}; pin the layout.
-const _: ()=assert!(std::mem::offset_of!(Split,hq)%4==0);
-#[repr(C,align(64))]struct SingleSplit{ff:[f32;FF],a2:PlanarActivation}
-impl Default for SingleSplit{fn default()->Self{Self{ff:[0.0;FF],a2:PlanarActivation::default()}}}
-struct Batch{jobs:Vec<Job>,format:Option<NativeFormat>,mode:u32,rows:usize,tasks:usize,parts:usize}
-struct Shared{head:Line<AtomicU64>,done:Line<AtomicU32>,parked:Line<AtomicU32>,epoch:Line<AtomicU32>,stop:Line<AtomicBool>,sleepers:Line<AtomicU32>,sleep_mu:Mutex<()>,sleep_cv:Condvar,spin:Duration,n:usize,batch:UnsafeCell<Batch>,split:Vec<UnsafeCell<Split>>,scratch:Vec<UnsafeCell<SingleScratch>>,single:Vec<UnsafeCell<SingleSplit>>,states:Vec<AtomicI32>,host:AtomicI32,host_ms:AtomicI64}
-// SAFETY: immutable batch publication is release/acquire. Tagged CAS grants one
-// disjoint row interval or whole expert. Scratch index belongs to worker/host.
-// Host mutation occurs only after both completion and all worker park barriers.
-// `batch.jobs` holds raw pointers into CALLER memory; they are cleared (`clear`) or dead before every return, and a
-// worker panic is turned into abort (catch_unwind in `new`). The host-thread drain is NOT unwind-guarded here: a host
-// panic inside `execute` would leave workers writing caller memory, which is why every extent is validated first.
-unsafe impl Sync for Shared{} unsafe impl Send for Shared{}
-fn alloc_with<T>(n:usize,make:impl FnMut()->T)->Result<Vec<T>>{let mut v=Vec::new();v.try_reserve_exact(n).map_err(|_|Error::Allocation)?;v.resize_with(n,make);Ok(v)}
-fn cells<T:Default>(n:usize)->Result<Vec<UnsafeCell<T>>>{alloc_with(n,||UnsafeCell::new(T::default()))}
-static RELEASE_GPU_WAITS:OnceLock<fn()>=OnceLock::new();
-pub fn install_release_gpu_waits(callback:fn())->Result<()>{RELEASE_GPU_WAITS.set(callback).map_err(|_|Error::Shape)}
-fn now_ms()->i64{static START:OnceLock<Instant>=OnceLock::new();START.get_or_init(Instant::now).elapsed().as_millis().min(i64::MAX as u128)as i64}
-impl Shared{
- fn publish(&self){self.epoch.0.fetch_add(1,Ordering::SeqCst);if self.sleepers.0.load(Ordering::SeqCst)!=0{let _lk=self.sleep_mu.lock().unwrap_or_else(|p|p.into_inner());self.sleep_cv.notify_all();}}
- fn claim(&self,e:u32)->Option<usize>{let mut h=self.head.0.load(Ordering::Acquire);loop{if (h>>32)as u32!=e{return None;}if h&0xffff>=(h>>16)&0xffff{return None;}match self.head.0.compare_exchange_weak(h,h+1,Ordering::AcqRel,Ordering::Acquire){Ok(_)=>return Some((h&0xffff)as usize),Err(next)=>h=next}}}
- fn state(&self,id:usize,s:i32){if id<self.n{self.states[id].store(s,Ordering::Relaxed);}else{self.host.store(s,Ordering::Relaxed);self.host_ms.store(now_ms(),Ordering::Relaxed);}}
- fn drain(&self,e:u32,id:usize){while let Some(i)=self.claim(e){self.state(id,i as i32);/* SAFETY: claim(e) granted exclusive task `i` of the published epoch; `id` is this thread's own scratch index (worker index, or `n` for the host). */unsafe{self.execute(i,id);}self.done.0.fetch_add(1,Ordering::Release);}}
- /// # Safety
- /// The caller holds a successful epoch-tagged claim of task `i` (or is the host running the single-worker path with all
- /// workers parked) and `id` is its exclusive scratch index. `batch.jobs[..]` pointers are live until the done+parked
- /// barriers. Modes 1/2 are only reached with `nt == 1` jobs; modes 0/3..6 bound `nt <= 8` and rows by FF/H.
- unsafe fn execute(&self,i:usize,id:usize){unsafe{let b=&*self.batch.get();if b.mode==0{let j=b.jobs[i];let a=&*j.a[0];let out=std::slice::from_raw_parts_mut(j.out[0],H);super::rust_legacy::whole_single(std::slice::from_raw_parts(j.blob,j.len),a,out,&mut*self.scratch[id].get());return;}
- let per=if b.mode==1||b.mode==3||b.mode==5{FF}else{H};let (mut at,end)=if b.mode<=2{let e=i/b.parts;let p=i%b.parts;(e*per+per*p/b.parts,e*per+per*(p+1)/b.parts)}else{(b.rows*i/b.tasks,b.rows*(i+1)/b.tasks)};
- while at<end{let e=at/per;let r0=at%per;let r1=per.min(r0+end-at);let j=b.jobs[e];let s=self.split[e].get();let (ff_ptr,a2_ptr)=if b.mode<=2{let z=self.single[e].get();(std::ptr::addr_of_mut!((*z).ff).cast::<f32>(),std::ptr::addr_of!((*z).a2))}else{(std::ptr::addr_of_mut!((*s).ff).cast::<f32>(),std::ptr::addr_of!((*s).a2).cast::<PlanarActivation>())};let blob=std::slice::from_raw_parts(j.blob,j.len);let n=j.nt;
- if b.mode<=4{let a0=if b.mode==1||b.mode==3{j.a[0]}else{a2_ptr};let mut a=[&*a0;8];for t in 0..n{a[t]=if b.mode==1||b.mode==3{&*j.a[t]}else{&*a2_ptr.add(t)};}if b.mode==1||b.mode==3{super::rust_legacy::gate_each(blob,&a[..n],r0,r1,|t,r,v|ff_ptr.add(t*FF+r).write(v));}else{super::rust_legacy::down_each(blob,&a[..n],r0,r1,|t,r,v|j.out[t].add(r).write(v));}}
- else{let f=b.format.as_ref().unwrap();let mut g=[0.0;8];let mut u=g;for r in r0..r1{let (kind,offset,stride,width)=if b.mode==5{(f.gu,0,f.gu_row,H)}else{(f.down,f.down_offset,f.down_row,FF)};let row=&blob[offset+r*stride..offset+(r+1)*stride];if kind.original_id()==42{let a0=if b.mode==5{&(*j.a[0]).0}else{&(*a2_ptr).0};let mut a=[a0;8];for t in 0..n{a[t]=if b.mode==5{&(*j.a[t]).0}else{&(*a2_ptr.add(t)).0};}if super::rust_simd::dispatch().avx512{super::rust_q2::dot512(row,&a[..n],&mut g[..n]);}else{super::rust_q2::dot256(row,&a[..n],&mut g[..n]);}if b.mode==5{let ur=&blob[f.up_offset+r*stride..f.up_offset+(r+1)*stride];if super::rust_simd::dispatch().avx512{super::rust_q2::dot512(ur,&a[..n],&mut u[..n]);}else{super::rust_q2::dot256(ur,&a[..n],&mut u[..n]);}}}else if b.mode==5{let mut a=[&*j.na[0];8];for t in 0..n{a[t]=&*j.na[t];}super::rust_native_general::group_dot(kind,row,&a[..n],&mut g[..n],super::rust_simd::dispatch(),true);let ur=&blob[f.up_offset+r*stride..f.up_offset+(r+1)*stride];super::rust_native_general::group_dot(kind,ur,&a[..n],&mut u[..n],super::rust_simd::dispatch(),true);}else{let base=std::ptr::addr_of!((*s).hq).cast::<[u8;1024]>();let mut a:[&[u8];8]=[&[];8];for t in 0..n{a[t]=&*base.add(t);}super::rust_native_general::group_dot_bytes(kind,row,FF,&a[..n],&mut g[..n],super::rust_simd::dispatch(),false);}debug_assert_eq!(width,if b.mode==5{H}else{FF});for t in 0..n{if b.mode==5{ff_ptr.add(t*FF+r).write(super::rust_simd::silu(g[t],u[t]));}else{j.out[t].add(r).write(g[t]);}}}}
- at+=r1-r0;}
- }}
- fn worker(&self,id:usize,core:i32){super::rust_platform::pin(core);let mut seen=0;self.parked.0.fetch_add(1,Ordering::AcqRel);loop{let at=Instant::now();let mut spins=0u32;while self.epoch.0.load(Ordering::Acquire)==seen{if self.stop.0.load(Ordering::Relaxed){return;}std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0||at.elapsed()<self.spin{continue;}let mut lk=self.sleep_mu.lock().unwrap_or_else(|p|p.into_inner());self.state(id,-2);self.sleepers.0.fetch_add(1,Ordering::SeqCst);while self.epoch.0.load(Ordering::SeqCst)==seen&&!self.stop.0.load(Ordering::Relaxed){lk=self.sleep_cv.wait(lk).unwrap_or_else(|p|p.into_inner());}self.sleepers.0.fetch_sub(1,Ordering::Relaxed);self.state(id,-1);}if self.stop.0.load(Ordering::Acquire){return;}seen=self.epoch.0.load(Ordering::Acquire);self.parked.0.fetch_sub(1,Ordering::AcqRel);self.state(id,-3);self.drain(seen,id);self.state(id,-1);self.parked.0.fetch_add(1,Ordering::AcqRel);}}
- fn stall(&self,what:&str)->!{eprintln!("strata: the CPU expert pool stalled {what}");if let Some(f)=RELEASE_GPU_WAITS.get(){f();}std::process::abort()}
- fn wait_parked(&self){self.state(self.n,-11);let mut spins=0u32;let mut t=Instant::now();while self.parked.0.load(Ordering::Acquire)!=self.n as u32{std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue;}if spins==1024{t=Instant::now();}else if t.elapsed()>Duration::from_secs(60){self.stall("waiting for workers to park");}}}
- fn wait_done(&self,n:usize){self.state(self.n,-12);let mut spins=0u32;let mut seen=0;let mut t=Instant::now();loop{let d=self.done.0.load(Ordering::Acquire);if d>=n as u32{return;}std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue;}if spins==1024||d!=seen{t=Instant::now();seen=d;}else if t.elapsed()>Duration::from_secs(60){self.stall("waiting for jobs to finish");}}}
+const _: () = assert!(std::mem::offset_of!(Split, hq) % 4 == 0);
+#[repr(C, align(64))]
+struct SingleSplit {
+    ff: [f32; FF],
+    a2: PlanarActivation,
 }
-#[derive(Clone,Debug)]pub struct Diagnostic{pub epoch:u32,pub batch_epoch:u32,pub claimed:u16,pub jobs:u16,pub done:u32,pub parked:u32,pub sleeping:u32,pub mode:u32,pub workers:Vec<i32>,pub host:i32,pub host_for_ms:i64}
-pub struct ExpertPool{shared:Arc<Shared>,threads:Vec<thread::JoinHandle<()>>,pub topology:CpuTopology,pub affinity:PoolAffinity,pub host_works:bool,pub ms_multi_gu:f64,pub ms_multi_q:f64,pub ms_multi_down:f64,pub multi_bytes:u64,phase:[f64;3]}
-impl ExpertPool{
- pub fn new(workers:i32,pin:bool,host_works:bool,affinity:PoolAffinity)->Result<Self>{if !super::rust_simd::avx2_ok()||super::rust_simd::avx512_ok()&&!super::rust_simd::dq_ok(){return Err(Error::Unsupported);}let topology=super::rust_topology::detect_cpu_topology(true,affinity);let n=if workers>0{workers as usize}else if topology.is_hybrid&&affinity!=PoolAffinity::All{topology.p_cores.saturating_sub(1).max(1)}else{topology.worker_cores.len().max(1)};if n.checked_add(1).and_then(|v|v.checked_mul(3)).is_none_or(|v|v>65535){return Err(Error::Shape);}let spin=std::env::var("STRATA_POOL_SPIN_US").map(|s|Duration::from_micros(super::rust_simd::atoi(&s).max(0)as u64)).unwrap_or(Duration::from_millis(20));let mut jobs=Vec::new();jobs.try_reserve_exact(96).map_err(|_|Error::Allocation)?;let shared=Arc::new(Shared{head:Line(AtomicU64::new(0)),done:Line(AtomicU32::new(0)),parked:Line(AtomicU32::new(0)),epoch:Line(AtomicU32::new(0)),stop:Line(AtomicBool::new(false)),sleepers:Line(AtomicU32::new(0)),sleep_mu:Mutex::new(()),sleep_cv:Condvar::new(),spin,n,batch:UnsafeCell::new(Batch{jobs,format:None,mode:0,rows:0,tasks:1,parts:1}),split:cells::<Split>(96)?,scratch:cells::<SingleScratch>(n+1)?,single:cells::<SingleSplit>(16)?,states:alloc_with(n,||AtomicI32::new(-1))?,host:AtomicI32::new(-10),host_ms:AtomicI64::new(now_ms())});let mut pool=Self{shared,threads:Vec::new(),topology,affinity,host_works,ms_multi_gu:0.0,ms_multi_q:0.0,ms_multi_down:0.0,multi_bytes:0,phase:[0.0;3]};pool.threads.try_reserve_exact(n).map_err(|_|Error::Allocation)?;for i in 0..n{let s=Arc::clone(&pool.shared);let core=if pin{pool.topology.worker_cores.get(i).copied().unwrap_or(-1)}else{-1};pool.threads.push(thread::Builder::new().name(format!("strata-general-expert-{i}")).spawn(move||{if std::panic::catch_unwind(std::panic::AssertUnwindSafe(||s.worker(i,core))).is_err(){std::process::abort();}}).map_err(|_|Error::Allocation)?);}Ok(pool)}
- pub fn workers(&self)->usize{self.shared.n}
- pub fn owned_bytes(&self)->Result<usize>{let s=&self.shared;let b=/* SAFETY: &self excludes the &mut self phase methods, so the host is not writing `batch`; workers only read it. */unsafe{&*s.batch.get()};let terms=[(s.split.capacity(),std::mem::size_of::<UnsafeCell<Split>>()),(s.scratch.capacity(),std::mem::size_of::<UnsafeCell<SingleScratch>>()),(s.single.capacity(),std::mem::size_of::<UnsafeCell<SingleSplit>>()),(s.states.capacity(),std::mem::size_of::<AtomicI32>()),(b.jobs.capacity(),std::mem::size_of::<Job>()),(self.threads.capacity(),std::mem::size_of::<thread::JoinHandle<()>>()),(self.topology.worker_cores.capacity(),std::mem::size_of::<i32>())];let mut bytes=std::mem::size_of::<Self>().checked_add(std::mem::size_of::<Shared>()).ok_or(Error::Shape)?;for (n,size)in terms{bytes=bytes.checked_add(n.checked_mul(size).ok_or(Error::Shape)?).ok_or(Error::Shape)?;}Ok(bytes)}pub fn pauses(&self)->i64{0}pub fn phase_ms(&self)->[f64;3]{self.phase}
- pub fn diagnostic(&self)->Diagnostic{let s=&self.shared;let h=s.head.0.load(Ordering::SeqCst);Diagnostic{epoch:s.epoch.0.load(Ordering::SeqCst),batch_epoch:(h>>32)as u32,claimed:(h&65535)as u16,jobs:((h>>16)&65535)as u16,done:s.done.0.load(Ordering::SeqCst),parked:s.parked.0.load(Ordering::SeqCst),sleeping:s.sleepers.0.load(Ordering::SeqCst),mode:/* SAFETY: as owned_bytes: a plain read of `mode` while the host cannot hold &mut self; workers never write it. */unsafe{(*s.batch.get()).mode},workers:s.states.iter().map(|s|s.load(Ordering::SeqCst)).collect(),host:s.host.load(Ordering::SeqCst),host_for_ms:now_ms()-s.host_ms.load(Ordering::SeqCst)}}
- fn phase(&mut self,mode:u32,tasks:usize,rows:usize,parts:usize){self.shared.wait_parked();/* SAFETY: all workers parked => host is the only accessor of `batch` until the Release store of `head`. */unsafe{let b=&mut*self.shared.batch.get();b.mode=mode;b.tasks=tasks;b.rows=rows;b.parts=parts;}self.shared.done.0.store(0,Ordering::Relaxed);let e=self.shared.epoch.0.load(Ordering::Relaxed).wrapping_add(1);self.shared.head.0.store(((e as u64)<<32)|((tasks as u64)<<16),Ordering::Release);self.shared.publish();if self.host_works{self.shared.drain(e,self.shared.n);}self.shared.wait_done(tasks);self.shared.wait_parked();self.shared.state(self.shared.n,-10);}
- fn load(&mut self,jobs:&[Job],format:Option<NativeFormat>)->Result<()>{self.shared.wait_parked();/* SAFETY: all workers parked => exclusive access to `batch`. */unsafe{let b=&mut*self.shared.batch.get();b.jobs.clear();b.jobs.try_reserve(jobs.len()).map_err(|_|Error::Allocation)?;b.jobs.extend_from_slice(jobs);b.format=format;}Ok(())}
- fn clear(&mut self){/* SAFETY: only called after the phase barriers (workers parked) or before any publication. */unsafe{let b=&mut*self.shared.batch.get();b.jobs.clear();b.format=None;b.mode=0;}}
- fn whole(&mut self,jobs:&[Job])->Result<()>{if jobs.is_empty(){return Ok(());}if jobs.len()>65535{return Err(Error::Shape);}let a=Instant::now();self.load(jobs,None)?;if self.shared.n==1{for i in 0..jobs.len(){/* SAFETY: n==1 and load() saw the lone worker parked; nothing is published here, so it stays parked and scratch[0] is host-only. mode is 0 (clear() after every operation). */unsafe{self.shared.execute(i,0);}}}else{let b=Instant::now();/* SAFETY: load() above waited for all workers to park. */unsafe{let batch=&mut*self.shared.batch.get();batch.mode=0;batch.tasks=jobs.len();}self.shared.done.0.store(0,Ordering::Relaxed);let epoch=self.shared.epoch.0.load(Ordering::Relaxed).wrapping_add(1);self.shared.head.0.store(((epoch as u64)<<32)|((jobs.len()as u64)<<16),Ordering::Release);self.shared.publish();if self.host_works{self.shared.drain(epoch,self.shared.n);}self.shared.wait_done(jobs.len());let c=Instant::now();self.shared.wait_parked();self.shared.state(self.shared.n,-10);let d=Instant::now();self.phase[0]+=(b-a).as_secs_f64()*1000.0;self.phase[1]+=(c-b).as_secs_f64()*1000.0;self.phase[2]+=(d-c).as_secs_f64()*1000.0;}self.clear();Ok(())}
- pub fn run(&mut self,jobs:&mut[PlanarJob<'_>])->Result<()>{let mut headers=Vec::new();headers.try_reserve_exact(jobs.len()).map_err(|_|Error::Allocation)?;for j in jobs{if j.blob.len()!=super::rust_legacy::BLOB||j.output.len()!=H||j.activation.0.nchunks!=80||!super::rust_legacy::legacy_supported(){return Err(Error::Shape);}let mut h=Job{blob:j.blob.as_ptr(),len:j.blob.len(),nt:1,..Job::default()};h.a[0]=j.activation;h.out[0]=j.output.as_mut_ptr();headers.push(h);}self.whole(&headers)}
- pub fn run_split(&mut self,jobs:&mut[PlanarJob<'_>])->Result<()>{if jobs.is_empty(){return Ok(());}if jobs.len()>16||self.shared.n==1||super::rust_legacy::oracle_q8_zero_enabled(){return self.run(jobs);}let t=Instant::now();let mut headers=[Job::default();16];for (i,j) in jobs.iter_mut().enumerate(){if j.blob.len()!=super::rust_legacy::BLOB||j.output.len()!=H||j.activation.0.nchunks!=80||!super::rust_legacy::legacy_supported(){return Err(Error::Shape);}headers[i].blob=j.blob.as_ptr();headers[i].len=j.blob.len();headers[i].nt=1;headers[i].a[0]=j.activation;headers[i].out[0]=j.output.as_mut_ptr();}let n=jobs.len();self.load(&headers[..n],None)?;let parts=(3*(self.shared.n+usize::from(self.host_works))).div_ceil(n).max(1);if n.checked_mul(parts).is_none_or(|v|v>65535){self.clear();return Err(Error::Shape);}self.phase(1,n*parts,n*FF,parts);/* SAFETY: phase() returned => done AND parked; e < n <= 16 = single.len(). */unsafe{for e in 0..n{let s=&mut*self.shared.single[e].get();if let Err(error)=s.a2.quantize(&s.ff){self.clear();return Err(error);}}}self.phase(2,n*parts,n*H,parts);self.clear();self.phase[1]+=t.elapsed().as_secs_f64()*1000.0;Ok(())}
- fn split_headers(&mut self,jobs:&[Job])->Result<()>{if jobs.is_empty(){return Ok(());}if jobs.len()>16||self.shared.n==1||super::rust_legacy::oracle_q8_zero_enabled(){return self.whole(jobs);}let t=Instant::now();self.load(jobs,None)?;let parts=(3*(self.shared.n+usize::from(self.host_works))).div_ceil(jobs.len()).max(1);if jobs.len().checked_mul(parts).is_none_or(|v|v>65535){self.clear();return Err(Error::Shape);}self.phase(1,jobs.len()*parts,jobs.len()*FF,parts);/* SAFETY: phase() returned => done AND parked; jobs.len() <= 16 = single.len(). */unsafe{for e in 0..jobs.len(){let z=&mut*self.shared.single[e].get();if let Err(error)=z.a2.quantize(&z.ff){self.clear();return Err(error);}}}self.phase(2,jobs.len()*parts,jobs.len()*H,parts);self.clear();self.phase[1]+=t.elapsed().as_secs_f64()*1000.0;Ok(())}
- pub fn run_split_multi(&mut self,jobs:&mut[PlanarJobMulti<'_>])->Result<()>{if jobs.is_empty(){return Ok(());}let mut all=Vec::new();all.try_reserve_exact(jobs.len()).map_err(|_|Error::Allocation)?;for j in jobs{if j.blob.len()!=super::rust_legacy::BLOB||j.activation.is_empty()||j.activation.len()>8||j.activation.len()!=j.output.len()||j.output.iter().any(|o|o.len()!=H)||j.activation.iter().any(|a|a.0.nchunks!=80)||!super::rust_legacy::legacy_supported(){return Err(Error::Shape);}let mut h=Job{blob:j.blob.as_ptr(),len:j.blob.len(),nt:j.activation.len(),..Job::default()};for t in 0..h.nt{h.a[t]=j.activation[t];h.out[t]=j.output[t].as_mut_ptr();}all.push(h);}if all.len()>96||super::rust_legacy::oracle_q8_zero_enabled(){let mut singles=Vec::new();singles.try_reserve_exact(all.len().checked_mul(8).ok_or(Error::Shape)?).map_err(|_|Error::Allocation)?;for j in all{for t in 0..j.nt{let mut h=j;h.nt=1;h.a[0]=j.a[t];h.out[0]=j.out[t];singles.push(h);}}for c in singles.chunks(16){self.split_headers(c)?;}return Ok(());}self.multi(&all,None)}
- pub fn run_split_multi_native(&mut self,f:&NativeFormat,jobs:&mut[NativeJobMulti<'_>])->Result<()>{f.validate()?;if f.n_embd!=H||f.n_ff!=FF{return Err(Error::Shape);}let mut all=Vec::new();all.try_reserve_exact(jobs.len()).map_err(|_|Error::Allocation)?;for j in jobs{let n=j.output.len();if j.blob.len()!=f.bytes||n==0||n>8||j.output.iter().any(|v|v.len()!=H){return Err(Error::Shape);}let q2=f.gu.original_id()==42;if (q2&&j.planar.len()!=n)||(!q2&&j.activation.len()!=n){return Err(Error::Shape);}let mut h=Job{blob:j.blob.as_ptr(),len:j.blob.len(),nt:n,..Job::default()};for t in 0..n{if q2{if j.planar[t].0.nchunks!=80{return Err(Error::Shape);}h.a[t]=j.planar[t];}else{j.activation[t].check(f.gu,H)?;h.na[t]=j.activation[t];}h.out[t]=j.output[t].as_mut_ptr();}all.push(h);}let elapsed=Instant::now();let before=self.phase[1];for c in all.chunks(96){self.multi(c,Some(f.clone()))?;}self.phase[1]=before+elapsed.elapsed().as_secs_f64()*1000.0;Ok(())}
- fn multi(&mut self,jobs:&[Job],fmt:Option<NativeFormat>)->Result<()>{let outer=Instant::now();let n=jobs.len();if n==0{return Ok(());}self.load(jobs,fmt.clone())?;let t0=if fmt.is_some(){Instant::now()}else{outer};let tasks=3*(self.shared.n+usize::from(self.host_works));self.phase(if fmt.is_some(){5}else{3},tasks,n*FF,1);let t1=Instant::now();/* SAFETY: phase() returned => done AND parked; n <= 96 = split.len(); nt <= 8 (validated by the run_split_multi* callers). */unsafe{for e in 0..n{let s=&mut*self.shared.split[e].get();for t in 0..jobs[e].nt{if let Some(f)=&fmt{if f.down.original_id()==42{let a=&mut s.a2[t].0;if super::rust_simd::dispatch().avx512{super::rust_quant::q8_one_avx512(&s.ff[t],a);}else{super::rust_quant::q8_one_avx2(&s.ff[t],a);}}else{super::rust_ggml::quantize_raw(f.down,&s.ff[t],&mut s.hq[t]);}}else{if let Err(error)=s.a2[t].quantize(&s.ff[t]){self.clear();return Err(error);}}}}}let t2=Instant::now();self.phase(if fmt.is_some(){6}else{4},tasks,n*H,1);let t3=Instant::now();self.ms_multi_gu+=(t1-t0).as_secs_f64()*1000.0;self.ms_multi_q+=(t2-t1).as_secs_f64()*1000.0;self.ms_multi_down+=(t3-t2).as_secs_f64()*1000.0;let next_bytes=self.multi_bytes.checked_add((n as u64)*(fmt.as_ref().map_or(super::rust_legacy::BLOB,|f|f.bytes)as u64));self.clear();self.multi_bytes=next_bytes.ok_or(Error::Shape)?;self.phase[1]+=(t3-t0).as_secs_f64()*1000.0;Ok(())}
+struct Batch {
+    jobs: Vec<Job>,
+    format: Option<NativeFormat>,
+    mode: u32,
+    rows: usize,
+    tasks: usize,
+    parts: usize,
 }
-impl Drop for ExpertPool{fn drop(&mut self){self.shared.stop.0.store(true,Ordering::Release);self.shared.publish();for t in self.threads.drain(..){let _=t.join();}}}
+struct Shared {
+    head: Line<AtomicU64>,
+    done: Line<AtomicU32>,
+    parked: Line<AtomicU32>,
+    epoch: Line<AtomicU32>,
+    stop: Line<AtomicBool>,
+    sleepers: Line<AtomicU32>,
+    sleep_mu: Mutex<()>,
+    sleep_cv: Condvar,
+    spin: Duration,
+    n: usize,
+    batch: UnsafeCell<Batch>,
+    split: Vec<UnsafeCell<Split>>,
+    scratch: Vec<UnsafeCell<SingleScratch>>,
+    single: Vec<UnsafeCell<SingleSplit>>,
+    states: Vec<AtomicI32>,
+    host: AtomicI32,
+    host_ms: AtomicI64,
+}
+static RELEASE_GPU_WAITS: OnceLock<fn()> = OnceLock::new();
+#[derive(Clone, Debug)]
+pub struct Diagnostic {
+    pub epoch: u32,
+    pub batch_epoch: u32,
+    pub claimed: u16,
+    pub jobs: u16,
+    pub done: u32,
+    pub parked: u32,
+    pub sleeping: u32,
+    pub mode: u32,
+    pub workers: Vec<i32>,
+    pub host: i32,
+    pub host_for_ms: i64,
+}
+pub struct ExpertPool {
+    shared: Arc<Shared>,
+    threads: Vec<thread::JoinHandle<()>>,
+    pub topology: CpuTopology,
+    pub affinity: PoolAffinity,
+    pub host_works: bool,
+    pub ms_multi_gu: f64,
+    pub ms_multi_q: f64,
+    pub ms_multi_down: f64,
+    pub multi_bytes: u64,
+    phase: [f64; 3],
+}
+
+mod impl_default_for_job;
+#[allow(unused_imports)]
+use impl_default_for_job::alloc_with;
+#[allow(unused_imports)]
+use impl_default_for_job::cells;
+#[allow(unused_imports)]
+pub use impl_default_for_job::install_release_gpu_waits;
+#[allow(unused_imports)]
+use impl_default_for_job::now_ms;
+mod impl_expertpool;
+mod impl_expertpool_2;
+mod impl_shared;
+mod impl_shared_2;

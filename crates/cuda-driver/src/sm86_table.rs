@@ -12,6 +12,7 @@ pub(crate) struct Companion {
 }
 
 /// Sorted by `key`.
+#[rustfmt::skip]
 pub(crate) static COMPANIONS: &[Companion] = &[
     Companion {
         name: "ple_bf16_pack.ptx",

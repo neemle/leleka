@@ -39,10 +39,7 @@ mod concurrent_gdn_budget_regression {
         let failed_allocated = 29_924_190_656usize;
         assert!(room_fits(failed_allocated, budget, 0, live_gdn));
         assert!(!room_fits(failed_allocated, budget, 0, live_with_inputs));
-        assert_eq!(
-            failed_allocated + live_with_inputs + WORKING_RESERVE - budget,
-            11_076,
-        );
+        assert_eq!(failed_allocated + live_with_inputs + WORKING_RESERVE - budget, 11_076,);
         let guarded_boundary = budget - live_with_inputs - WORKING_RESERVE;
         assert!(room_fits(guarded_boundary, budget, 0, live_with_inputs));
         assert!(!room_fits(guarded_boundary + 1, budget, 0, live_with_inputs));
@@ -92,10 +89,7 @@ mod reusable_spill_floor_planning {
         assert_eq!(original.charged_bytes, original.prefix * triplet);
         assert_eq!(original.spill_reserve, original_spill);
         assert_eq!(profile_window_spill_with_floor(0).unwrap(), window);
-        let with_floor = ProfileLimits {
-            window_spill: profile_window_spill_with_floor(floor).unwrap(),
-            ..old_limits
-        };
+        let with_floor = ProfileLimits { window_spill: profile_window_spill_with_floor(floor).unwrap(), ..old_limits };
         let candidate = PrefixPlan::new(&profile, &charges, with_floor).unwrap();
         assert_eq!(candidate.prefix, 4);
         assert_eq!(candidate.charged_bytes, 4 * triplet);

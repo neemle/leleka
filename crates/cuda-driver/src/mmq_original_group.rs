@@ -25,9 +25,27 @@ const FORMATS: [MmqFormat; 7] = [
 ];
 // ROOT seals actual compiled bytes; None is an intentional fail-closed source donor.
 const SEALED: [Option<(usize, [u8; 32])>; 3] = [
-    Some((6091, [169, 19, 153, 54, 0, 135, 140, 237, 209, 40, 190, 224, 247, 118, 137, 81, 25, 229, 86, 227, 63, 42, 215, 13, 173, 240, 142, 158, 26, 126, 185, 189])),
-    Some((13083404, [234, 13, 183, 133, 5, 40, 158, 142, 116, 58, 85, 46, 242, 61, 237, 152, 214, 104, 164, 137, 198, 121, 160, 228, 72, 147, 176, 0, 68, 91, 72, 199])),
-    Some((1455509, [168, 199, 81, 145, 186, 142, 247, 164, 87, 32, 130, 72, 80, 214, 76, 244, 67, 69, 155, 48, 188, 83, 121, 171, 128, 126, 184, 62, 38, 20, 136, 63])),
+    Some((
+        6091,
+        [
+            169, 19, 153, 54, 0, 135, 140, 237, 209, 40, 190, 224, 247, 118, 137, 81, 25, 229, 86, 227, 63, 42, 215,
+            13, 173, 240, 142, 158, 26, 126, 185, 189,
+        ],
+    )),
+    Some((
+        13083404,
+        [
+            234, 13, 183, 133, 5, 40, 158, 142, 116, 58, 85, 46, 242, 61, 237, 152, 214, 104, 164, 137, 198, 121, 160,
+            228, 72, 147, 176, 0, 68, 91, 72, 199,
+        ],
+    )),
+    Some((
+        1455509,
+        [
+            168, 199, 81, 145, 186, 142, 247, 164, 87, 32, 130, 72, 80, 214, 76, 244, 67, 69, 155, 48, 188, 83, 121,
+            171, 128, 126, 184, 62, 38, 20, 136, 63,
+        ],
+    )),
 ];
 pub(crate) struct OriginalGroupBank<'ctx> {
     context: &'ctx Context<'ctx>,
@@ -85,24 +103,24 @@ mod asset_fn;
 #[allow(unused_imports)]
 pub(crate) use asset_fn::asset;
 #[allow(unused_imports)]
-use asset_fn::sizes;
-#[allow(unused_imports)]
 pub use asset_fn::original_mmq_group_bank_bytes;
+#[allow(unused_imports)]
+use asset_fn::sizes;
 #[path = "mmq_original_group/kind_fn.rs"]
 mod kind_fn;
 #[allow(unused_imports)]
-use kind_fn::kind;
-#[allow(unused_imports)]
-use kind_fn::shared;
-#[allow(unused_imports)]
 use kind_fn::format_index;
 #[allow(unused_imports)]
+use kind_fn::kind;
+#[allow(unused_imports)]
 use kind_fn::layout;
+#[allow(unused_imports)]
+use kind_fn::shared;
 #[path = "mmq_original_group/impl_mmqworkspace.rs"]
 mod impl_mmqworkspace;
 #[path = "mmq_original_group/impl_originalmmqlayer.rs"]
 mod impl_originalmmqlayer;
-#[path = "mmq_original_group/impl_originalmmqoutput.rs"]
-mod impl_originalmmqoutput;
 #[path = "mmq_original_group/impl_originalmmqlayer_2.rs"]
 mod impl_originalmmqlayer_2;
+#[path = "mmq_original_group/impl_originalmmqoutput.rs"]
+mod impl_originalmmqoutput;

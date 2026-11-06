@@ -19,21 +19,12 @@ pub(super) fn close_weights(
     conversations.clear();
     drop(conversations);
     log_final_counters(&weights);
-    let Weights {
-        dense_cache,
-        moe_cache,
-        kar_cache,
-        output,
-        ..
-    } = weights;
+    let Weights { dense_cache, moe_cache, kar_cache, output, .. } = weights;
     let moe_closed = moe_cache.close();
     let dense_closed = dense_cache.close();
     drop(kar_cache);
     drop(output);
-    Closed {
-        caches_failed: moe_closed.is_err() || dense_closed.is_err(),
-        unload_reply,
-    }
+    Closed { caches_failed: moe_closed.is_err() || dense_closed.is_err(), unload_reply }
 }
 
 fn log_final_counters(weights: &Weights<'_, '_>) {
@@ -57,22 +48,13 @@ fn log_final_counters(weights: &Weights<'_, '_>) {
 }
 
 /// Close the context once nothing borrows it, mark the owner shut down on a failure and answer Unload.
-pub(super) fn close_context(
-    shared: &Shared,
-    context: Rc<Context<'_>>,
-    closed: Closed,
-) -> Result<(), BackendError> {
+pub(super) fn close_context(shared: &Shared, context: Rc<Context<'_>>, closed: Closed) -> Result<(), BackendError> {
     let context_closed = Rc::try_unwrap(context)
         .map_err(|_| unavailable("native context still borrowed"))?
         .close()
         .map_err(|_| unavailable("native context cleanup failed"));
-    let result = context_closed.and_then(|()| {
-        if closed.caches_failed {
-            Err(unavailable("weight cache cleanup failed"))
-        } else {
-            Ok(())
-        }
-    });
+    let result = context_closed
+        .and_then(|()| if closed.caches_failed { Err(unavailable("weight cache cleanup failed")) } else { Ok(()) });
     if result.is_err() {
         shared.shutdown.store(true, Ordering::Release);
     }

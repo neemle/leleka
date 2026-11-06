@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> NativeParity<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>) -> BenchResult<Self> {
         let ptx = sealed_ptx().ok_or("Original parity asset is unsealed")?;
@@ -33,16 +32,10 @@ impl<'ctx> NativeParity<'ctx> {
             entries: Vec::new(),
         };
         let admit = (|| {
-            state
-                .entries
-                .try_reserve_exact(ENTRIES.len())
-                .map_err(|_| "parity function allocation")?;
+            state.entries.try_reserve_exact(ENTRIES.len()).map_err(|_| "parity function allocation")?;
             for &name in ENTRIES {
                 let c = CString::new(name).map_err(|_| "parity entry NUL")?;
-                state.entries.push((
-                    name,
-                    message(state.api.as_ref().ok_or("parity ABI")?.function(module, &c))?,
-                ));
+                state.entries.push((name, message(state.api.as_ref().ok_or("parity ABI")?.function(module, &c))?));
             }
             Ok(())
         })();
@@ -60,18 +53,11 @@ impl<'ctx> NativeParity<'ctx> {
             let b = x.as_encoded_bytes();
             !b.is_empty() && b[0] != b'0'
         });
-        Ok(Self {
-            state: Rc::new(state),
-            old,
-        })
+        Ok(Self { state: Rc::new(state), old })
     }
     pub(in super::super) fn idle(&self) -> BenchResult<()> {
         self.state.healthy()?;
-        if self.state.active.get() {
-            Err("Original parity expert still owned".into())
-        } else {
-            Ok(())
-        }
+        if self.state.active.get() { Err("Original parity expert still owned".into()) } else { Ok(()) }
     }
     pub(in super::super) fn expert(&self, e: &NativeParityExpert<'ctx>) -> BenchResult<()> {
         self.state.healthy()?;
@@ -108,31 +94,14 @@ impl<'ctx> NativeParity<'ctx> {
         };
         self.state.active.set(true);
         let prepare = (|| {
-            e.buffers
-                .try_reserve_exact(10)
-                .map_err(|_| "parity expert directory")?;
-            for n in [
-                blob.len(),
-                NT * H * 4,
-                NT * (H / 32) * 36,
-                25344,
-                NT * H * 4,
-                8,
-                8,
-                4,
-                NT * 4,
-                NT * 4,
-            ] {
+            e.buffers.try_reserve_exact(10).map_err(|_| "parity expert directory")?;
+            for n in [blob.len(), NT * H * 4, NT * (H / 32) * 36, 25344, NT * H * 4, 8, 8, 4, NT * 4, NT * 4] {
                 e.buffers.push(message(self.state.context.allocate(n))?);
             }
             self.state.upload(&e.buffers[0], blob)?;
             self.state.upload(&e.buffers[1], &bytes_f32(input)?)?;
-            self.state.upload(
-                &e.buffers[5],
-                &address(&e.buffers[0], 0, blob.len())?.to_le_bytes(),
-            )?;
-            self.state
-                .upload(&e.buffers[6], &bytes_i32(&[0, NT as i32])?)?;
+            self.state.upload(&e.buffers[5], &address(&e.buffers[0], 0, blob.len())?.to_le_bytes())?;
+            self.state.upload(&e.buffers[6], &bytes_i32(&[0, NT as i32])?)?;
             self.state.upload(&e.buffers[7], &1i32.to_le_bytes())?;
             self.state.upload(&e.buffers[8], &bytes_i32(&[0, 1, 2])?)?;
             self.state.upload(&e.buffers[9], &bytes_i32(&[0, 1, 2])?)?;
@@ -193,12 +162,7 @@ impl<'ctx> NativeParity<'ctx> {
                 "parity_swiglu",
                 [8, 1, 1],
                 [256, 1, 1],
-                vec![
-                    Arg::Address(gate),
-                    Arg::Address(up),
-                    Arg::Address(hidden),
-                    Arg::I64(1920),
-                ],
+                vec![Arg::Address(gate), Arg::Address(up), Arg::Address(hidden), Arg::I64(1920)],
             )?,
             command(
                 "parity_quant",

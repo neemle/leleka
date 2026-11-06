@@ -17,36 +17,20 @@ impl<'ctx> Transport<'ctx> {
             submitted: false,
             drained: false,
         };
-        owner
-            .commands
-            .try_reserve_exact(COMMAND_CAP)
-            .map_err(|_| Error::HostAllocation)?;
-        owner
-            .flags
-            .try_reserve_exact(groups * 16)
-            .map_err(|_| Error::HostAllocation)?;
+        owner.commands.try_reserve_exact(COMMAND_CAP).map_err(|_| Error::HostAllocation)?;
+        owner.flags.try_reserve_exact(groups * 16).map_err(|_| Error::HostAllocation)?;
         owner.flags.resize(groups * 16, 0);
         let metadata = owner
             .commands
             .capacity()
             .checked_mul(std::mem::size_of::<Command>() + 512)
-            .and_then(|n| {
-                n.checked_add(owner.flags.capacity() + std::mem::size_of::<Self>() + 1024)
-            })
+            .and_then(|n| n.checked_add(owner.flags.capacity() + std::mem::size_of::<Self>() + 1024))
             .ok_or(Error::BudgetExceeded)?;
-        if owner.commands.capacity() > COMMAND_CAP
-            || metadata > host_allowance
-            || metadata > 16 << 20
-        {
+        if owner.commands.capacity() > COMMAND_CAP || metadata > host_allowance || metadata > 16 << 20 {
             return Err(Error::BudgetExceeded);
         }
-        let required = (groups * 16)
-            .checked_add(128 << 20)
-            .ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        let required = (groups * 16).checked_add(128 << 20).ok_or(Error::BudgetExceeded)?;
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -62,10 +46,7 @@ impl<'ctx> Transport<'ctx> {
         let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
             b.bytes,
-            group
-                .checked_mul(16)
-                .and_then(|n| n.checked_add(stage * 4))
-                .ok_or(Error::InvalidSize)?,
+            group.checked_mul(16).and_then(|n| n.checked_add(stage * 4)).ok_or(Error::InvalidSize)?,
             4,
         )
     }
@@ -91,11 +72,7 @@ impl<'ctx> Transport<'ctx> {
             self.context.poison();
             self.context.retain_driver();
         })?;
-        let copy = self
-            .context
-            .driver
-            .api
-            .copy_to(b.handle.ok_or(Error::ContextPoisoned)?, &mut self.flags);
+        let copy = self.context.driver.api.copy_to(b.handle.ok_or(Error::ContextPoisoned)?, &mut self.flags);
         let sync = self.context.driver.api.synchronize();
         let pop = guard.finish();
         if copy.is_err() || sync.is_err() || pop.is_err() {
@@ -134,19 +111,13 @@ impl Drop for Transport<'_> {
 }
 impl Drop for Producer<'_, '_, '_> {
     fn drop(&mut self) {
-        if self.transport.submitted && !self.transport.drained
-            || self.transport.context.is_poisoned()
-        {
+        if self.transport.submitted && !self.transport.drained || self.transport.context.is_poisoned() {
             let workspace = &mut *self.layer.workspace;
             workspace.failed = true;
             workspace.functions = None;
             workspace.context.poison();
             workspace.context.retain_driver();
-            std::mem::forget((
-                workspace.original_group.take(),
-                workspace.helper.take(),
-                workspace.experiment.take(),
-            ));
+            std::mem::forget((workspace.original_group.take(), workspace.helper.take(), workspace.experiment.take()));
         }
     }
 }

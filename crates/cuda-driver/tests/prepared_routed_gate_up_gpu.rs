@@ -1,13 +1,7 @@
 //! Changed per-step Q8 ownership against the admitted, unchanged projection path.
 //! Exact transport/math equality only; no model-quality or throughput claim.
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
-use leleka_cuda_driver::{
-    Context, DeviceBuffer, Driver, Error, ProjectionKind, ProjectionSpec, RoutedFormat,
-};
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use leleka_cuda_driver::{Context, DeviceBuffer, Driver, Error, ProjectionKind, ProjectionSpec, RoutedFormat};
 
 const ROWS: usize = 640;
 const COLUMNS: usize = 2560;
@@ -30,11 +24,8 @@ fn read(buffer: &DeviceBuffer<'_>, bytes: usize) -> Vec<u8> {
 fn activation(zero: bool) -> Vec<u8> {
     (0..COLUMNS)
         .flat_map(|i| {
-            let value = if zero {
-                if i.is_multiple_of(2) { -0.0f32 } else { 0.0 }
-            } else {
-                ((i % 31) as f32 - 15.) / 8.
-            };
+            let value =
+                if zero { if i.is_multiple_of(2) { -0.0f32 } else { 0.0 } } else { ((i % 31) as f32 - 15.) / 8. };
             value.to_le_bytes()
         })
         .collect()
@@ -65,11 +56,7 @@ fn pair(context: &Context<'_>, format: RoutedFormat, block_bytes: usize, zero: b
     let up = upload(context, &up_bytes);
     let mut output = upload(context, &[0xa5; OUTPUT_BYTES]);
     let initial = context.allocated_bytes();
-    let spec = ProjectionSpec {
-        kind: ProjectionKind::Routed(format),
-        rows: ROWS,
-        columns: COLUMNS,
-    };
+    let spec = ProjectionSpec { kind: ProjectionKind::Routed(format), rows: ROWS, columns: COLUMNS };
     // Reference is obtained first from the old public path, never from the
     // prepared implementation or a host reimplementation of quantization.
     let mut reference = Vec::with_capacity(2);
@@ -82,18 +69,12 @@ fn pair(context: &Context<'_>, format: RoutedFormat, block_bytes: usize, zero: b
     assert_eq!(context.allocated_bytes(), initial + PREPARED_BYTES);
     for (matrix, expected) in [&gate, &up].into_iter().zip(&reference) {
         output.copy_from(&[0x5a; OUTPUT_BYTES]).unwrap();
-        context
-            .project_routed_gate_up_prepared(matrix, &prepared, &mut output, format)
-            .unwrap();
+        context.project_routed_gate_up_prepared(matrix, &prepared, &mut output, format).unwrap();
         assert_eq!(context.allocated_bytes(), initial + PREPARED_BYTES);
         let actual = read(&output, OUTPUT_BYTES);
         assert_eq!(actual.len(), OUTPUT_BYTES);
-        for (row, (actual, expected)) in actual
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(expected.as_chunks::<4>().0.iter())
-            .enumerate()
+        for (row, (actual, expected)) in
+            actual.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0.iter()).enumerate()
         {
             let actual = u32::from_le_bytes(*actual);
             let expected = u32::from_le_bytes(*expected);
@@ -136,30 +117,21 @@ fn refusals(context: &Context<'_>, foreign: &Context<'_>, tiny: &Context<'_>) {
         let source = vec![0; bytes];
         let x = upload(context, &source);
         let initial = context.allocated_bytes();
-        assert!(matches!(
-            context.prepare_routed_gate_up_q8(&x),
-            Err(Error::InvalidProjectionShape)
-        ));
+        assert!(matches!(context.prepare_routed_gate_up_q8(&x), Err(Error::InvalidProjectionShape)));
         assert_eq!(context.allocated_bytes(), initial);
         assert_eq!(read(&x, bytes), source);
         x.release().unwrap();
     }
     let input = activation(false);
     let foreign_x = upload(foreign, &input);
-    assert!(matches!(
-        context.prepare_routed_gate_up_q8(&foreign_x),
-        Err(Error::ContextMismatch)
-    ));
+    assert!(matches!(context.prepare_routed_gate_up_q8(&foreign_x), Err(Error::ContextMismatch)));
     assert_eq!(context.allocated_bytes(), 0);
     assert_eq!(foreign.allocated_bytes(), INPUT_BYTES);
     assert_eq!(read(&foreign_x, INPUT_BYTES), input);
     foreign_x.release().unwrap();
     // 10240+2880+4=13124: this context is exactly one byte short.
     let tiny_x = upload(tiny, &input);
-    assert!(matches!(
-        tiny.prepare_routed_gate_up_q8(&tiny_x),
-        Err(Error::BudgetExceeded)
-    ));
+    assert!(matches!(tiny.prepare_routed_gate_up_q8(&tiny_x), Err(Error::BudgetExceeded)));
     assert_eq!(tiny.allocated_bytes(), INPUT_BYTES);
     assert_eq!(read(&tiny_x, INPUT_BYTES), input);
     tiny_x.release().unwrap();
@@ -171,10 +143,7 @@ fn refusals(context: &Context<'_>, foreign: &Context<'_>, tiny: &Context<'_>) {
         malformed[INPUT_BYTES - 4..].copy_from_slice(&bits.to_le_bytes());
         let bad = upload(context, &malformed);
         let initial = context.allocated_bytes();
-        assert!(matches!(
-            context.prepare_routed_gate_up_q8(&bad),
-            Err(Error::InvalidQ8Activation)
-        ));
+        assert!(matches!(context.prepare_routed_gate_up_q8(&bad), Err(Error::InvalidQ8Activation)));
         assert_eq!(context.allocated_bytes(), initial);
         assert_eq!(read(&bad, INPUT_BYTES), malformed);
         bad.release().unwrap();
@@ -192,77 +161,37 @@ fn refusals(context: &Context<'_>, foreign: &Context<'_>, tiny: &Context<'_>) {
     assert_eq!(context.allocated_bytes(), initial + PREPARED_BYTES);
     for bytes in [627196, 627204] {
         let wrong = upload(context, &vec![0; bytes]);
-        refuses_without_output_change(
-            context,
-            &mut out,
-            OUTPUT_BYTES,
-            Error::InvalidProjectionShape,
-            |out| {
-                context.project_routed_gate_up_prepared(
-                    &wrong,
-                    &prepared,
-                    out,
-                    RoutedFormat::IQ3_XXS,
-                )
-            },
-        );
+        refuses_without_output_change(context, &mut out, OUTPUT_BYTES, Error::InvalidProjectionShape, |out| {
+            context.project_routed_gate_up_prepared(&wrong, &prepared, out, RoutedFormat::IQ3_XXS)
+        });
         wrong.release().unwrap();
     }
     for bytes in [2556, 2564] {
         let mut wrong = upload(context, &vec![0; bytes]);
-        refuses_without_output_change(
-            context,
-            &mut wrong,
-            bytes,
-            Error::InvalidProjectionShape,
-            |out| {
-                context.project_routed_gate_up_prepared(&w, &prepared, out, RoutedFormat::IQ3_XXS)
-            },
-        );
+        refuses_without_output_change(context, &mut wrong, bytes, Error::InvalidProjectionShape, |out| {
+            context.project_routed_gate_up_prepared(&w, &prepared, out, RoutedFormat::IQ3_XXS)
+        });
         wrong.release().unwrap();
     }
-    refuses_without_output_change(
-        context,
-        &mut out,
-        OUTPUT_BYTES,
-        Error::ContextMismatch,
-        |out| foreign.project_routed_gate_up_prepared(&w, &prepared, out, RoutedFormat::IQ3_XXS),
-    );
+    refuses_without_output_change(context, &mut out, OUTPUT_BYTES, Error::ContextMismatch, |out| {
+        foreign.project_routed_gate_up_prepared(&w, &prepared, out, RoutedFormat::IQ3_XXS)
+    });
     let foreign_w = upload(foreign, &encoded);
-    refuses_without_output_change(
-        context,
-        &mut out,
-        OUTPUT_BYTES,
-        Error::ContextMismatch,
-        |out| {
-            context.project_routed_gate_up_prepared(
-                &foreign_w,
-                &prepared,
-                out,
-                RoutedFormat::IQ3_XXS,
-            )
-        },
-    );
+    refuses_without_output_change(context, &mut out, OUTPUT_BYTES, Error::ContextMismatch, |out| {
+        context.project_routed_gate_up_prepared(&foreign_w, &prepared, out, RoutedFormat::IQ3_XXS)
+    });
     foreign_w.release().unwrap();
     let mut foreign_out = upload(foreign, &[0xa5; OUTPUT_BYTES]);
     let initial = context.allocated_bytes();
-    refuses_without_output_change(
-        foreign,
-        &mut foreign_out,
-        OUTPUT_BYTES,
-        Error::ContextMismatch,
-        |out| context.project_routed_gate_up_prepared(&w, &prepared, out, RoutedFormat::IQ3_XXS),
-    );
+    refuses_without_output_change(foreign, &mut foreign_out, OUTPUT_BYTES, Error::ContextMismatch, |out| {
+        context.project_routed_gate_up_prepared(&w, &prepared, out, RoutedFormat::IQ3_XXS)
+    });
     assert_eq!(context.allocated_bytes(), initial);
     foreign_out.release().unwrap();
     for format in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0] {
-        refuses_without_output_change(
-            context,
-            &mut out,
-            OUTPUT_BYTES,
-            Error::UnsupportedProjection,
-            |out| context.project_routed_gate_up_prepared(&w, &prepared, out, format),
-        );
+        refuses_without_output_change(context, &mut out, OUTPUT_BYTES, Error::UnsupportedProjection, |out| {
+            context.project_routed_gate_up_prepared(&w, &prepared, out, format)
+        });
     }
     assert_eq!(read(&x, INPUT_BYTES), input);
     assert_eq!(read(&w, encoded.len()), encoded);

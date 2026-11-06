@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -150,9 +149,13 @@ pub fn request_detail(request_id: &str, rounds: u64, tier: Option<TierCounters>)
 /// The share (percent, one decimal) of expert entries served from VRAM / over PCIe / by the CPU in one request: the counters are
 /// the stack's lifetime, so it is the difference to the previous request (or all of them after a reload, when they went back).
 pub fn tier_shares(previous: Option<&TierCounters>, now: &TierCounters) -> (f64, f64, f64) {
-    let base = previous.filter(|p| now.vram_entries >= p.vram_entries && now.pcie_entries >= p.pcie_entries && now.cpu_entries >= p.cpu_entries);
+    let base = previous.filter(|p| {
+        now.vram_entries >= p.vram_entries && now.pcie_entries >= p.pcie_entries && now.cpu_entries >= p.cpu_entries
+    });
     let (v, p, c) = match base {
-        Some(b) => (now.vram_entries - b.vram_entries, now.pcie_entries - b.pcie_entries, now.cpu_entries - b.cpu_entries),
+        Some(b) => {
+            (now.vram_entries - b.vram_entries, now.pcie_entries - b.pcie_entries, now.cpu_entries - b.cpu_entries)
+        }
         None => (now.vram_entries, now.pcie_entries, now.cpu_entries),
     };
     let all = (v + p + c).max(1) as f64;
@@ -179,7 +182,11 @@ pub fn request_line_fields<'a>(r: &RequestLine<'a>) -> Vec<leleka_obs::Field<'a>
         ("dec_tps", rate(r.output_tokens, r.decode_ms).into()),
     ];
     if let Some((vram, pcie, cpu)) = r.shares {
-        fields.extend([("tier_vram_pct", V::Float(vram)), ("tier_pcie_pct", V::Float(pcie)), ("tier_cpu_pct", V::Float(cpu))]);
+        fields.extend([
+            ("tier_vram_pct", V::Float(vram)),
+            ("tier_pcie_pct", V::Float(pcie)),
+            ("tier_cpu_pct", V::Float(cpu)),
+        ]);
     }
     fields
 }

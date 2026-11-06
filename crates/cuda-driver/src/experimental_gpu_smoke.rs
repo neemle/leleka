@@ -20,10 +20,7 @@ use leleka_experimental_ref::{
 struct Rng(u64);
 impl Rng {
     fn next(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.0 >> 32) as u32
     }
     fn unit(&mut self) -> f32 {
@@ -60,10 +57,7 @@ fn download(b: &DeviceBuffer<'_>, len: usize) -> Vec<u8> {
 
 fn open<'c>(ctx: &'c Context<'c>, program: Program, mode: Mode) -> Experimental<'c> {
     Experimental::open(ctx, program, &OptIn::default().with(mode)).unwrap_or_else(|error| {
-        panic!(
-            "{} open failed ({error}); TODO-ROOT: build PTX and freeze the pin",
-            program.name()
-        )
+        panic!("{} open failed ({error}); TODO-ROOT: build PTX and freeze the pin", program.name())
     })
 }
 
@@ -104,55 +98,31 @@ fn experimental_gpu_q4_append_and_gather_match_cpu() {
     {
         let gpu = open(&ctx, Program::KvQ4, Mode::KvQ40);
         let q = QsaShapes::real();
-        let p = Paged {
-            shape: KvShape::real(),
-            pages: 4,
-            table_entries: 4,
-        };
+        let p = Paged { shape: KvShape::real(), pages: 4, table_entries: 4 };
         let table: Vec<i32> = vec![0, 1, 2, 3];
         let mut rng = Rng(0x57a7_0002);
         let n = 2 * 256;
         let mut cpu = PoolSet::new(KvFormat::Q4_0, &q, p.shape.rows(p.pages)).unwrap();
         let mut cells = Vec::new();
-        let (mut k_b, mut v_b) = (
-            zeroed(&ctx, p.shape.q4_bytes(4) as usize),
-            zeroed(&ctx, p.shape.q4_bytes(4) as usize),
-        );
-        let (table_b, ids_b) = (
-            upload(&ctx, &i32_bytes(&table)),
-            upload(&ctx, &i32_bytes(&[0, 3, 5, 7, 9, 12])),
-        );
+        let (mut k_b, mut v_b) =
+            (zeroed(&ctx, p.shape.q4_bytes(4) as usize), zeroed(&ctx, p.shape.q4_bytes(4) as usize));
+        let (table_b, ids_b) = (upload(&ctx, &i32_bytes(&table)), upload(&ctx, &i32_bytes(&[0, 3, 5, 7, 9, 12])));
         for pos in 0..13i32 {
             let kc: Vec<f32> = (0..n).map(|_| rng.unit()).collect();
             let vc: Vec<f32> = (0..n).map(|_| rng.unit()).collect();
             let step = upload(&ctx, &i32_bytes(&[pos, 0, 0, 0]));
             let (kb, vb) = (upload(&ctx, &f32_bytes(&kc)), upload(&ctx, &f32_bytes(&vc)));
-            gpu.q4_append_step(&p, &mut k_b, &mut v_b, &table_b, &step, &kb, &vb)
-                .unwrap();
+            gpu.q4_append_step(&p, &mut k_b, &mut v_b, &table_b, &step, &kb, &vb).unwrap();
             cells.push((pos, kc, vc));
         }
         let got_k = download(&k_b, p.shape.q4_bytes(4) as usize);
         let got_v = download(&v_b, p.shape.q4_bytes(4) as usize);
         // nvcc contracts a*b+c; the Fused model is the expectation, Separate the fallback we report.
         let mut which = "none";
-        for (name, c) in [
-            ("fused", Contraction::Fused),
-            ("separate", Contraction::Separate),
-        ] {
+        for (name, c) in [("fused", Contraction::Fused), ("separate", Contraction::Separate)] {
             let mut m = PoolSet::new(KvFormat::Q4_0, &q, p.shape.rows(p.pages)).unwrap();
             for (pos, kc, vc) in &cells {
-                append_cell(
-                    KvFormat::Q4_0,
-                    &mut m,
-                    None,
-                    &table,
-                    i64::from(*pos),
-                    kc,
-                    vc,
-                    &q,
-                    c,
-                )
-                .unwrap();
+                append_cell(KvFormat::Q4_0, &mut m, None, &table, i64::from(*pos), kc, vc, &q, c).unwrap();
             }
             if m.k_q4 == got_k && m.v_q4 == got_v {
                 which = name;
@@ -160,23 +130,16 @@ fn experimental_gpu_q4_append_and_gather_match_cpu() {
                 break;
             }
         }
-        assert_ne!(
-            which, "none",
-            "device Q4_0 pools differ from both contraction models"
-        );
+        assert_ne!(which, "none", "device Q4_0 pools differ from both contraction models");
         println!("EXPERIMENTAL q4_append cells=13 matches={which}");
         // gather
         let ids = [0, 3, 5, 7, 9, 12];
         let step = upload(&ctx, &i32_bytes(&[0, 13, 0, 6]));
         let scratch = p.shape.gather_scratch_bytes(6) as usize;
         let (mut ks, mut vs) = (zeroed(&ctx, scratch), zeroed(&ctx, scratch));
-        gpu.q4_gather_step(&p, &k_b, &v_b, &table_b, &ids_b, &step, 6, &mut ks, &mut vs)
-            .unwrap();
+        gpu.q4_gather_step(&p, &k_b, &v_b, &table_b, &ids_b, &step, 6, &mut ks, &mut vs).unwrap();
         let want_k = gather_q4(&cpu.k_q4, &table, &ids, &q).unwrap();
-        let got: Vec<u16> = download(&ks, scratch)
-            .chunks(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
-            .collect();
+        let got: Vec<u16> = download(&ks, scratch).chunks(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
         assert_eq!(got, want_k, "gathered fp16 K bits");
         gpu.close().unwrap();
     }
@@ -195,16 +158,11 @@ fn experimental_gpu_keyless_route_matches_cpu() {
         let q0: Vec<f32> = (0..tokens * heads * 256).map(|_| rng.unit()).collect();
         let m: Vec<f32> = (0..heads * 256 * 256).map(|_| rng.unit() * 0.1).collect();
         let (mut q_b, m_b) = (upload(&ctx, &f32_bytes(&q0)), upload(&ctx, &f32_bytes(&m)));
-        gpu.keyless_route_query(&mut q_b, &m_b, tokens as u64, heads as u64)
-            .unwrap();
+        gpu.keyless_route_query(&mut q_b, &m_b, tokens as u64, heads as u64).unwrap();
         let mut want = q0.clone();
         keyless::route_query(&mut want, &m, tokens, heads).unwrap();
         let got = download(&q_b, want.len() * 4);
-        let mismatches = want
-            .iter()
-            .enumerate()
-            .filter(|(i, w)| got[i * 4..i * 4 + 4] != w.to_le_bytes())
-            .count();
+        let mismatches = want.iter().enumerate().filter(|(i, w)| got[i * 4..i * 4 + 4] != w.to_le_bytes()).count();
         assert_eq!(mismatches, 0, "fmaf-ordered routing is bit-exact");
         println!("EXPERIMENTAL keyless_route tokens={tokens} heads={heads} mismatches=0");
         gpu.close().unwrap();
@@ -224,15 +182,11 @@ fn experimental_gpu_stream_resolve_copies_missed_blocks() {
         let (n_blocks, n_slots, n_q, cap) = (4096u64, 1024u64, 2u64, 64u64);
         let runs = stream_runs(&q, StreamFormat::F16);
         let mut rng = Rng(0x57a7_0004);
-        let host_bytes: Vec<Vec<u8>> = runs
-            .iter()
-            .map(|(_, len)| (0..n_blocks * len).map(|_| rng.next() as u8).collect())
-            .collect();
+        let host_bytes: Vec<Vec<u8>> =
+            runs.iter().map(|(_, len)| (0..n_blocks * len).map(|_| rng.next() as u8).collect()).collect();
         let host: Vec<DeviceBuffer<'_>> = host_bytes.iter().map(|b| upload(&ctx, b)).collect();
-        let mut slots: Vec<DeviceBuffer<'_>> = runs
-            .iter()
-            .map(|(_, len)| zeroed(&ctx, (n_slots * len) as usize))
-            .collect();
+        let mut slots: Vec<DeviceBuffer<'_>> =
+            runs.iter().map(|(_, len)| zeroed(&ctx, (n_slots * len) as usize)).collect();
         let mut page_table = upload(&ctx, &i32_bytes(&vec![-1; n_blocks as usize]));
         let mut slot_block = zeroed(&ctx, n_slots as usize * 4);
         let mut slot_stamp = zeroed(&ctx, n_slots as usize * 4);
@@ -258,10 +212,7 @@ fn experimental_gpu_stream_resolve_copies_missed_blocks() {
             ids.extend((0..cap as i32).map(|i| i * 4 + qi * 8));
             steps.extend([cap as i32 * 4, 0, 0, width]);
         }
-        let (ids_b, steps_b) = (
-            upload(&ctx, &i32_bytes(&ids)),
-            upload(&ctx, &i32_bytes(&steps)),
-        );
+        let (ids_b, steps_b) = (upload(&ctx, &i32_bytes(&ids)), upload(&ctx, &i32_bytes(&steps)));
         let host_refs: Vec<&DeviceBuffer<'_>> = host.iter().collect();
         let mut slot_refs: Vec<&mut DeviceBuffer<'_>> = slots.iter_mut().collect();
         gpu.stream_resolve(
@@ -292,16 +243,9 @@ fn experimental_gpu_stream_resolve_copies_missed_blocks() {
             .expect("cpu resolve");
         let _ = report;
         let table = download(&*map.page_table, n_blocks as usize * 4);
-        let table: Vec<i32> = table
-            .chunks(4)
-            .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
-            .collect();
+        let table: Vec<i32> = table.chunks(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
         let resident: Vec<usize> = (0..n_blocks as usize).filter(|b| table[*b] >= 0).collect();
-        assert_eq!(
-            resident.len(),
-            cpu.resident_blocks(),
-            "same set of distinct blocks resident"
-        );
+        assert_eq!(resident.len(), cpu.resident_blocks(), "same set of distinct blocks resident");
         for b in resident {
             let slot = table[b] as usize;
             for (i, (_, len)) in runs.iter().enumerate() {
@@ -314,10 +258,7 @@ fn experimental_gpu_stream_resolve_copies_missed_blocks() {
                 );
             }
         }
-        println!(
-            "EXPERIMENTAL kv_stream resolve+copy resident={}",
-            cpu.resident_blocks()
-        );
+        println!("EXPERIMENTAL kv_stream resolve+copy resident={}", cpu.resident_blocks());
         gpu.close().unwrap();
     }
     ctx.close().unwrap();

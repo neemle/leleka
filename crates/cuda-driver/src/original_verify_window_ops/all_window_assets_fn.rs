@@ -3,12 +3,19 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Every kernel asset a window can launch from (all families), regardless of what is attached.
 pub(in super::super) fn all_window_assets() -> Vec<&'static AssetSpec> {
     let mut all = Vec::new();
     all.extend(proj::mmvq_assets());
-    for family in [gr::assets(), qsa::assets(), qsa::cluster_assets(&qsa::OriginalVerifyQsaPolicy { cluster_topk: true, ..qsa::OriginalVerifyQsaPolicy::mode17() }), moe::assets()] {
+    for family in [
+        gr::assets(),
+        qsa::assets(),
+        qsa::cluster_assets(&qsa::OriginalVerifyQsaPolicy {
+            cluster_topk: true,
+            ..qsa::OriginalVerifyQsaPolicy::mode17()
+        }),
+        moe::assets(),
+    ] {
         for spec in family {
             if !all.iter().any(|a: &&AssetSpec| std::ptr::eq(*a, spec)) {
                 all.push(spec);
@@ -58,7 +65,9 @@ impl OriginalVerifyExpertLayout {
     pub fn role_bytes(&self, layer: usize) -> Result<[usize; 3]> {
         self.role_bytes
             .as_ref()
-            .ok_or(Error::InvalidDriverValue("Original verifier producer unbound: pcie_stage: expert span sizes not attached"))?
+            .ok_or(Error::InvalidDriverValue(
+                "Original verifier producer unbound: pcie_stage: expert span sizes not attached",
+            ))?
             .get(layer)
             .copied()
             .ok_or(Error::InvalidQwenShape)

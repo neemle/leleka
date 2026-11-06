@@ -51,10 +51,7 @@ impl<'ctx> ChunkModules<'ctx> {
         context: &Context<'_>,
     ) -> Result<RefMut<'_, leleka_cuda_driver::q6_layer_preview::Batch<'ctx>>> {
         self.check(context)?;
-        let mut slot = self
-            .q6
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut slot = self.q6.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         if slot.is_none() {
             match leleka_cuda_driver::q6_layer_preview::Batch::new(self.context) {
                 Ok(module) => *slot = Some(module),
@@ -75,15 +72,9 @@ impl<'ctx> ChunkModules<'ctx> {
         RefMut::filter_map(slot, Option::as_mut).map_err(|_| Error::IdentityMismatch)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(super) fn gr(
-        &self,
-        context: &Context<'_>,
-    ) -> Result<RefMut<'_, leleka_cuda_driver::GrBatchModule<'ctx>>> {
+    pub(super) fn gr(&self, context: &Context<'_>) -> Result<RefMut<'_, leleka_cuda_driver::GrBatchModule<'ctx>>> {
         self.check(context)?;
-        let mut slot = self
-            .gr
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut slot = self.gr.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         if slot.is_none() {
             match leleka_cuda_driver::GrBatchModule::new(self.context) {
                 Ok(module) => *slot = Some(module),

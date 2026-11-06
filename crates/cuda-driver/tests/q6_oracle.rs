@@ -23,8 +23,7 @@ pub fn code(block: &[u8], i: usize) -> i8 {
     let half = i / 128;
     let quarter = i % 128 / 32;
     let lane = i % 32;
-    let low =
-        (block[half * 64 + (quarter % 2) * 32 + lane] >> (if quarter < 2 { 0 } else { 4 })) & 15;
+    let low = (block[half * 64 + (quarter % 2) * 32 + lane] >> (if quarter < 2 { 0 } else { 4 })) & 15;
     let high = (block[128 + half * 32 + lane] >> (quarter * 2)) & 3;
     ((low | (high << 4)) as i16 - 32) as i8
 }
@@ -56,22 +55,14 @@ pub fn weights(rows: usize, columns: usize, pattern: usize) -> Vec<u8> {
                 b[192 + g] = scales[(g + row + k) % 8] as u8;
             }
             for i in 0..256 {
-                pack_code(
-                    &mut b,
-                    i,
-                    ((i * 7 + row * 11 + k * 17 + pattern * 5) % 64) as i8 - 32,
-                );
+                pack_code(&mut b, i, ((i * 7 + row * 11 + k * 17 + pattern * 5) % 64) as i8 - 32);
             }
             match pattern {
                 7 | 8 => {
                     b.fill(0);
                     b[208..210].copy_from_slice(
                         &(if pattern == 8 {
-                            if row.is_multiple_of(2) {
-                                0x7c00u16
-                            } else {
-                                0xfc00u16
-                            }
+                            if row.is_multiple_of(2) { 0x7c00u16 } else { 0xfc00u16 }
                         } else {
                             0x3c00u16
                         })

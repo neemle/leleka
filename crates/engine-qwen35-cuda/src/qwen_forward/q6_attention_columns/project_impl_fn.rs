@@ -14,13 +14,11 @@ pub(super) fn project_impl<'source, 'ctx>(
     retain: bool,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-        if role == Role::GdnQkv {
-            crate::qwen_forward::owner_wall_profile::Stage::Gdn
-        } else {
-            crate::qwen_forward::owner_wall_profile::Stage::Qsa
-        },
-    );
+    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(if role == Role::GdnQkv {
+        crate::qwen_forward::owner_wall_profile::Stage::Gdn
+    } else {
+        crate::qwen_forward::owner_wall_profile::Stage::Qsa
+    });
     if retain && role != Role::GdnQkv {
         return Err(Error::IdentityMismatch);
     }
@@ -42,15 +40,10 @@ pub(super) fn project_impl<'source, 'ctx>(
         validate_values(input.mixed(), 2560)?;
         if local > 0 {
             let previous = inputs[local - 1];
-            if previous.identity().position().get().checked_add(1)
-                != Some(input.identity().position().get())
-            {
+            if previous.identity().position().get().checked_add(1) != Some(input.identity().position().get()) {
                 return Err(Error::InvalidPosition);
             }
-            if inputs[..local]
-                .iter()
-                .any(|prior| std::ptr::eq(*prior, *input))
-            {
+            if inputs[..local].iter().any(|prior| std::ptr::eq(*prior, *input)) {
                 return Err(Error::IdentityMismatch);
             }
         }
@@ -84,24 +77,16 @@ pub(super) fn project_impl<'source, 'ctx>(
     // No device output is retained across scalar recurrence's128MiB preflight.
     let elements = tokens.checked_mul(2560).ok_or(Error::Overflow)?;
     let mut columns = Vec::new();
-    columns
-        .try_reserve_exact(elements)
-        .map_err(|_| Error::InputAllocation)?;
+    columns.try_reserve_exact(elements).map_err(|_| Error::InputAllocation)?;
     for input in inputs {
         columns.extend_from_slice(input.mixed());
     }
     if retain {
         let modules = cache.chunk_modules(binding, context)?;
         let output = numeric_retained(context, matrix, &columns, role.rows(), tokens, modules)?;
-        let shared = Rc::new(RetainedColumns {
-            failed: modules.failure_flag().clone(),
-            tokens,
-            buffer: Some(output),
-        });
+        let shared = Rc::new(RetainedColumns { failed: modules.failure_flag().clone(), tokens, buffer: Some(output) });
         let mut result = Vec::new();
-        result
-            .try_reserve_exact(tokens)
-            .map_err(|_| Error::InputAllocation)?;
+        result.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
         for (local, source) in inputs.iter().enumerate() {
             result.push(ProjectionRow {
                 binding: binding.identity(),
@@ -117,27 +102,13 @@ pub(super) fn project_impl<'source, 'ctx>(
         }
         return Ok(result);
     }
-    let outputs = numeric(
-        context,
-        matrix,
-        &columns,
-        role.rows(),
-        tokens,
-        cache.chunk_modules(binding, context)?,
-    )?;
-    validate_values(
-        &outputs,
-        tokens.checked_mul(role.rows()).ok_or(Error::Overflow)?,
-    )?;
+    let outputs = numeric(context, matrix, &columns, role.rows(), tokens, cache.chunk_modules(binding, context)?)?;
+    validate_values(&outputs, tokens.checked_mul(role.rows()).ok_or(Error::Overflow)?)?;
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(tokens)
-        .map_err(|_| Error::InputAllocation)?;
+    result.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
     for (source, values) in inputs.iter().zip(outputs.chunks_exact(role.rows())) {
         let mut owned = Vec::new();
-        owned
-            .try_reserve_exact(role.rows())
-            .map_err(|_| Error::InputAllocation)?;
+        owned.try_reserve_exact(role.rows()).map_err(|_| Error::InputAllocation)?;
         owned.extend_from_slice(values);
         result.push(ProjectionRow {
             binding: binding.identity(),

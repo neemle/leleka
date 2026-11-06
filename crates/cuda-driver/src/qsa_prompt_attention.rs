@@ -1,10 +1,10 @@
 //! Literal Original selected INT8 v2 MMA/exp2 prompt attention, admitted T1..8192.
 //! Completion attests real full scans and a drained actual stream, not row provenance.
 use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
-use crate::qsa_prompt_kv::{QsaKvSnapshot, QsaPromptKv, QsaPromptStage, checked};
 use crate::qsa_prompt_attention_select::{
     DeviceCaps, PoolPresence, PromptAttnKernel, SelectSwitches, Shapes, VARIANT_ENTRIES, select,
 };
+use crate::qsa_prompt_kv::{QsaKvSnapshot, QsaPromptKv, QsaPromptStage, checked};
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 /// Actual whole borrowed producer buffers; never a selection/finite certificate.
 pub struct QsaAttentionInputs<'loan, 'buffers> {
@@ -36,13 +36,13 @@ pub struct QsaPromptAttentionCompletion<'loan, 'ctx> {
 #[path = "qsa_prompt_device_attention.rs"]
 mod device_attention;
 
-#[path="qsa_resident_attention.rs"]
+#[path = "qsa_resident_attention.rs"]
 mod resident_attention;
 
 pub use resident_attention::OriginalQsaResidentAttention;
 
+mod impl_drop_for_qsapromptattention;
 mod impl_qsaattentioninputs;
 mod impl_qsapromptattention;
-mod impl_drop_for_qsapromptattention;
 #[allow(unused_imports)]
 pub(crate) use impl_drop_for_qsapromptattention::guard_grid;

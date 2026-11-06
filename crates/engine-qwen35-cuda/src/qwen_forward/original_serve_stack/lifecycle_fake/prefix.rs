@@ -41,9 +41,7 @@ impl FakeDevice {
         if (first + tokens) as u64 > s.position {
             return Err(Error::IdentityMismatch);
         }
-        Ok(FakeBlock {
-            cells: s.cells[first..first + tokens].to_vec(),
-        })
+        Ok(FakeBlock { cells: s.cells[first..first + tokens].to_vec() })
     }
 }
 
@@ -61,10 +59,7 @@ impl PrefixDevice for FakeDevice {
 
     fn park_state(&mut self) -> Result<FakeState, Error> {
         let s = self.state();
-        Ok(FakeState {
-            position: s.position,
-            digest: s.digest,
-        })
+        Ok(FakeState { position: s.position, digest: s.digest })
     }
 
     fn park_block(&mut self, first: usize, tokens: usize) -> Result<FakeBlock, Error> {
@@ -80,8 +75,7 @@ impl PrefixDevice for FakeDevice {
         for (index, block) in blocks {
             s.cells[index * GRID..index * GRID + block.cells.len()].copy_from_slice(&block.cells);
         }
-        s.log
-            .push(format!("import {} blocks={}", state.position, blocks.len()));
+        s.log.push(format!("import {} blocks={}", state.position, blocks.len()));
         s.position = state.position;
         s.digest = state.digest;
         Ok(())

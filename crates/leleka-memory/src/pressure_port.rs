@@ -57,24 +57,13 @@ pub struct ScriptedPressure {
 impl ScriptedPressure {
     /// A script of ready readings (at least one).
     pub fn new(script: Vec<HostFacts>) -> Self {
-        assert!(
-            !script.is_empty(),
-            "a scripted host needs at least one reading"
-        );
-        Self {
-            script,
-            state: Mutex::new(0),
-        }
+        assert!(!script.is_empty(), "a scripted host needs at least one reading");
+        Self { script, state: Mutex::new(0) }
     }
 
     /// A script of hosts that differ only in `MemAvailable`, in MiB, with 121 GiB in total and no swap.
     pub fn available_mib(readings: &[u64]) -> Self {
-        Self::new(
-            readings
-                .iter()
-                .map(|mib| host_with_available(*mib))
-                .collect(),
-        )
+        Self::new(readings.iter().map(|mib| host_with_available(*mib)).collect())
     }
 
     /// How many times the host was probed.
@@ -90,11 +79,7 @@ fn host_with_available(mib: u64) -> HostFacts {
         mib * 1024
     );
     let status = "VmRSS: 1000 kB\nThreads: 3\n";
-    HostFacts::probe(
-        &FakeProc::default()
-            .with("/proc/meminfo", &meminfo)
-            .with("/proc/self/status", status),
-    )
+    HostFacts::probe(&FakeProc::default().with("/proc/meminfo", &meminfo).with("/proc/self/status", status))
 }
 
 impl ProcSource for ScriptedPressure {
@@ -124,15 +109,7 @@ mod tests {
     fn the_script_plays_in_order_and_repeats_its_last_reading() {
         let host = ScriptedPressure::available_mib(&[8000, 2000]);
         let seen: Vec<_> = (0..4).map(|_| host.facts().effective_available()).collect();
-        assert_eq!(
-            seen,
-            [
-                Some(8000 << 20),
-                Some(2000 << 20),
-                Some(2000 << 20),
-                Some(2000 << 20)
-            ]
-        );
+        assert_eq!(seen, [Some(8000 << 20), Some(2000 << 20), Some(2000 << 20), Some(2000 << 20)]);
         assert_eq!(host.probes(), 4);
     }
 
@@ -145,10 +122,7 @@ mod tests {
 
     #[test]
     fn the_real_adapter_probes_through_its_source() {
-        let fake = FakeProc::default().with(
-            "/proc/meminfo",
-            "MemTotal: 2048 kB\nMemAvailable: 1024 kB\n",
-        );
+        let fake = FakeProc::default().with("/proc/meminfo", "MemTotal: 2048 kB\nMemAvailable: 1024 kB\n");
         let pressure = ProcPressure(fake);
         assert_eq!(pressure.facts().effective_available(), Some(1024 << 10));
         assert_eq!(pressure.facts(), HostFacts::probe(&pressure));

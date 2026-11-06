@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// The argument guard at the top of `leleka_kar_decode_levels_f32`. It runs in
 /// 64-bit arithmetic before any packet byte is read, so a corrupt parameter
 /// block cannot cause an out-of-bounds device read.
@@ -35,8 +34,7 @@ pub fn decode_params_valid(p: &DecodeParams) -> bool {
     words_needed <= u64::from(p.window_words)
         && groups_needed <= u64::from(p.window_groups)
         && u64::from(p.scales_offset) + 2 * u64::from(p.window_groups) <= u64::from(p.packet_bytes)
-        && u64::from(p.planes_offset) + level * u64::from(p.plane_stride_words) * 4
-            <= u64::from(p.packet_bytes)
+        && u64::from(p.planes_offset) + level * u64::from(p.plane_stride_words) * 4 <= u64::from(p.packet_bytes)
 }
 
 /// `gridDim.x` for a decode of `count` elements.
@@ -49,10 +47,7 @@ pub fn decode_grid(count: u32) -> u32 {
 /// word. On `STATUS_BAD_ARGUMENT` no output element is written.
 pub fn kernel_decode(p: &DecodeParams, packet: &[u8], out: &mut [f32]) -> u32 {
     let mut status = 0u32;
-    if !decode_params_valid(p)
-        || packet.len() < p.packet_bytes as usize
-        || out.len() < p.count as usize
-    {
+    if !decode_params_valid(p) || packet.len() < p.packet_bytes as usize || out.len() < p.count as usize {
         return STATUS_BAD_ARGUMENT;
     }
     let level = p.level;
@@ -81,8 +76,8 @@ pub fn kernel_decode(p: &DecodeParams, packet: &[u8], out: &mut [f32]) -> u32 {
             let group_index = (p.head_group + i) / p.group;
             let mut code = 0u32;
             for plane in 0..level {
-                let at = p.planes_offset as usize
-                    + (plane as usize * p.plane_stride_words as usize + word as usize) * 4;
+                let at =
+                    p.planes_offset as usize + (plane as usize * p.plane_stride_words as usize + word as usize) * 4;
                 code = (code << 1) | ((le32(packet, at) >> bit) & 1);
             }
             let scale_bits = le16(packet, p.scales_offset as usize + 2 * group_index as usize);
@@ -102,14 +97,7 @@ pub fn kernel_decode(p: &DecodeParams, packet: &[u8], out: &mut [f32]) -> u32 {
 /// 256 lanes striding the columns with separately rounded multiply/add, then
 /// the fixed 128..1 shared-memory tree. Output is `[token][row]`.
 #[allow(clippy::needless_range_loop)] // lane indices mirror threadIdx.x
-pub fn kernel_multiply(
-    weights: &[f32],
-    input: &[f32],
-    columns: u32,
-    rows: u32,
-    tokens: u32,
-    out: &mut [f32],
-) -> u32 {
+pub fn kernel_multiply(weights: &[f32], input: &[f32], columns: u32, rows: u32, tokens: u32, out: &mut [f32]) -> u32 {
     let (cols, nrows) = (columns as usize, rows as usize);
     if columns == 0
         || rows == 0
@@ -157,8 +145,7 @@ pub fn kernel_multiply(
 /// GPU smoke compares this stage with a tolerance, never as a bit claim.
 pub fn kernel_swiglu(gate: &[f32], up: &[f32], act: &mut [f32]) -> u32 {
     let values = gate.len();
-    if values == 0 || values as u64 > MAX_SWIGLU_VALUES || up.len() != values || act.len() < values
-    {
+    if values == 0 || values as u64 > MAX_SWIGLU_VALUES || up.len() != values || act.len() < values {
         return STATUS_BAD_ARGUMENT;
     }
     let mut status = 0;
@@ -178,10 +165,9 @@ pub fn kernel_swiglu(gate: &[f32], up: &[f32], act: &mut [f32]) -> u32 {
 pub fn stage_packet(plan: &WindowPlan, archive: &[u8]) -> Result<Vec<u8>> {
     let mut packet = vec![0u8; plan.packet_bytes() as usize];
     for range in plan.ranges() {
-        let (Some(source_end), Some(packet_end)) = (
-            range.archive_offset.checked_add(range.len),
-            range.packet_offset.checked_add(range.len),
-        ) else {
+        let (Some(source_end), Some(packet_end)) =
+            (range.archive_offset.checked_add(range.len), range.packet_offset.checked_add(range.len))
+        else {
             return reject("KAR stage range overflows");
         };
         if source_end > archive.len() as u64 || packet_end > packet.len() as u64 {

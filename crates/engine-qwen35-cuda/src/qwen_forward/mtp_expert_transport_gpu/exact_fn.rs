@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn exact(a: &[f32], b: &[f32]) {
     assert_eq!(a.len(), b.len());
     for (i, (a, b)) in a.iter().zip(b).enumerate() {
@@ -22,23 +21,16 @@ pub(super) fn bank_fixture() -> Vec<u8> {
     for expert in IDS {
         let base = expert as usize * BLOB_BYTES;
         let blob = &mut bank[base..base + BLOB_BYTES];
-        for (rows, columns, codes, scales, chunks) in [
-            (1280, 640, 0, 1_228_800, 40),
-            (2560, 160, 819_200, 1_331_200, 10),
-        ] {
+        for (rows, columns, codes, scales, chunks) in
+            [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)]
+        {
             for row in 0..rows {
                 for col in 0..columns {
-                    blob[codes + row * columns + col] =
-                        palette[(expert as usize + row * 3 + col * 5 + col / 8) % 4];
+                    blob[codes + row * columns + col] = palette[(expert as usize + row * 3 + col * 5 + col / 8) % 4];
                 }
                 for chunk in 0..chunks {
                     // Literal half 2^-10, alternating sign with distinct rows.
-                    let half = 0x1400u16
-                        | if (row + chunk + expert as usize).is_multiple_of(2) {
-                            0
-                        } else {
-                            0x8000
-                        };
+                    let half = 0x1400u16 | if (row + chunk + expert as usize).is_multiple_of(2) { 0 } else { 0x8000 };
                     let at = scales + (row * chunks + chunk) * 2;
                     blob[at..at + 2].copy_from_slice(&half.to_le_bytes());
                 }
@@ -76,17 +68,8 @@ pub(super) fn original_project(
 ) -> Box<[f32]> {
     let x = upload(ctx, x).unwrap();
     let mut out = allocate(ctx, rows).unwrap();
-    ctx.project_q8_1(
-        w,
-        &x,
-        &mut out,
-        ProjectionSpec {
-            rows,
-            columns,
-            kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-        },
-    )
-    .unwrap();
+    ctx.project_q8_1(w, &x, &mut out, ProjectionSpec { rows, columns, kind: ProjectionKind::Dense(DenseFormat::Q8_0) })
+        .unwrap();
     let result = download(&out, rows).unwrap();
     release([x, out]).unwrap();
     result
@@ -100,16 +83,14 @@ pub(super) fn original(
     let x = upload(ctx, mixed).unwrap();
     let mut q = ctx.allocate(2720).unwrap();
     let mut scales = allocate(ctx, 80).unwrap();
-    ctx.mtp_quantize_scaled_2560(&x, &mut q, &mut scales)
-        .unwrap();
+    ctx.mtp_quantize_scaled_2560(&x, &mut q, &mut scales).unwrap();
     download(&scales, 80).unwrap();
     let mut routed_gu = Vec::new();
     let mut routed_hidden = Vec::new();
     let mut routed = Vec::new();
     for expert in IDS {
         let mut gu = allocate(ctx, 2 * FF).unwrap();
-        ctx.mtp_s2_gate_up_full(bank, expert, &q, &scales, &mut gu)
-            .unwrap();
+        ctx.mtp_s2_gate_up_full(bank, expert, &q, &scales, &mut gu).unwrap();
         routed_gu.push(download(&gu, 2 * FF).unwrap());
         let mut hidden = allocate(ctx, FF).unwrap();
         ctx.mtp_swiglu_640(&gu, &mut hidden).unwrap();
@@ -117,13 +98,11 @@ pub(super) fn original(
         gu.release().unwrap();
         let mut hq = ctx.allocate(680).unwrap();
         let mut hs = allocate(ctx, 20).unwrap();
-        ctx.mtp_quantize_scaled_640(&hidden, &mut hq, &mut hs)
-            .unwrap();
+        ctx.mtp_quantize_scaled_640(&hidden, &mut hq, &mut hs).unwrap();
         download(&hs, 20).unwrap();
         hidden.release().unwrap();
         let mut down = allocate(ctx, N).unwrap();
-        ctx.mtp_s2_down_full(bank, expert, &hq, &hs, &mut down)
-            .unwrap();
+        ctx.mtp_s2_down_full(bank, expert, &hq, &hs, &mut down).unwrap();
         routed.push(download(&down, N).unwrap());
         release([hq, hs, down]).unwrap();
     }
@@ -139,21 +118,18 @@ pub(super) fn original(
     let down = original_project(ctx, w[2], &hidden_values, N, FF);
     let down_gpu = upload(ctx, &down).unwrap();
     let mut scalar = allocate(ctx, 1).unwrap();
-    ctx.moe_shared_scalar_f32_bf16(&x, w[3], &mut scalar)
-        .unwrap();
+    ctx.moe_shared_scalar_f32_bf16(&x, w[3], &mut scalar).unwrap();
     let scalar_values = download(&scalar, 1).unwrap();
     assert!((0.0..=1.0).contains(&scalar_values[0]));
     let mut scaled = allocate(ctx, N).unwrap();
-    ctx.moe_shared_scale_f32(&down_gpu, &scalar, &mut scaled)
-        .unwrap();
+    ctx.moe_shared_scale_f32(&down_gpu, &scalar, &mut scaled).unwrap();
     let scaled_values = download(&scaled, N).unwrap();
     // This upload baseline precedes every retained candidate, in router order.
     let parts: Vec<f32> = routed.iter().flat_map(|v| v.iter().copied()).collect();
     let parts = upload(ctx, &parts).unwrap();
     let weights = upload(ctx, &ROUTE).unwrap();
     let mut out = allocate(ctx, N).unwrap();
-    ctx.moe_combine_f64(&parts, &weights, &scaled, &mut out)
-        .unwrap();
+    ctx.moe_combine_f64(&parts, &weights, &scaled, &mut out).unwrap();
     let combined = download(&out, N).unwrap();
     release([x, down_gpu, scalar, scaled, parts, weights, out]).unwrap();
     Original {
@@ -180,21 +156,14 @@ pub(super) fn compare_observed(
 ) {
     let (output, observed) = compose_observed(ctx, bank, w, mixed, IDS, ROUTE, failed).unwrap();
     assert_eq!(observed.len(), 38);
-    let parts: Vec<f32> = expected
-        .routed
-        .iter()
-        .flat_map(|v| v.iter().copied())
-        .collect();
+    let parts: Vec<f32> = expected.routed.iter().flat_map(|v| v.iter().copied()).collect();
     let mut words = 0;
     for (i, (role, value)) in observed.iter().enumerate() {
         if i < 30 {
             let slot = i / 3;
             let (expected_role, original) = match i % 3 {
                 0 => (Role::RoutedGu(slot, IDS[slot]), &expected.routed_gu[slot]),
-                1 => (
-                    Role::RoutedHidden(slot, IDS[slot]),
-                    &expected.routed_hidden[slot],
-                ),
+                1 => (Role::RoutedHidden(slot, IDS[slot]), &expected.routed_hidden[slot]),
                 _ => (Role::RoutedDown(slot, IDS[slot]), &expected.routed[slot]),
             };
             assert!(*role == expected_role);
@@ -220,21 +189,12 @@ pub(super) fn compare_observed(
     exact(&output, &expected.combined);
 }
 
-pub(super) fn refusal<T>(
-    result: Result<T>,
-    error: Error,
-    ctx: &Context<'_>,
-    charge: usize,
-    count: &Cell<usize>,
-) {
+pub(super) fn refusal<T>(result: Result<T>, error: Error, ctx: &Context<'_>, charge: usize, count: &Cell<usize>) {
     assert_eq!(result.err(), Some(error));
     assert_eq!(ctx.allocated_bytes(), charge);
     count.set(count.get() + 1);
 }
 
 pub(super) fn unchanged(buffer: &DeviceBuffer<'_>, expected: &[u8]) {
-    assert_eq!(
-        download_bytes(buffer, expected.len()).unwrap().as_ref(),
-        expected
-    );
+    assert_eq!(download_bytes(buffer, expected.len()).unwrap().as_ref(), expected);
 }

@@ -5,12 +5,7 @@ use super::*;
 
 impl KernelArguments {
     pub(crate) fn new(values: Vec<BatchArg>) -> Self {
-        Self {
-            values: values.into_boxed_slice(),
-            null: 0,
-            pointers: Vec::new(),
-            addresses: Vec::new(),
-        }
+        Self { values: values.into_boxed_slice(), null: 0, pointers: Vec::new(), addresses: Vec::new() }
     }
 }
 #[cfg(not(all(
@@ -68,9 +63,20 @@ impl Blas {
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn gemm_gdn(
-        &self, _: bool, _: BufferHandle, _: BufferHandle, _: BufferHandle,
-        _: i32, _: i32, _: i32, _: i32, _: usize, _: &f32,
-    ) -> Result<()> { Err(Error::UnsupportedPlatform) }
+        &self,
+        _: bool,
+        _: BufferHandle,
+        _: BufferHandle,
+        _: BufferHandle,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: usize,
+        _: &f32,
+    ) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
     pub(crate) fn synchronize(&self) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
@@ -87,19 +93,21 @@ impl KernelModule {
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch(
-        &self,
-        _: usize,
-        _: u32,
-        _: u32,
-        _: usize,
-        args: &mut KernelArguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: u32, _: u32, _: usize, args: &mut KernelArguments) -> Result<()> {
         let _ = (&args.values, &args.null, &args.pointers, &args.addresses);
         Err(Error::UnsupportedPlatform)
     }
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn launch_cluster(&self, _: usize, _: [u32; 2], _: u32, _: u32, _: u32, _: usize, _: &mut KernelArguments) -> Result<()> {
+    pub(crate) fn launch_cluster(
+        &self,
+        _: usize,
+        _: [u32; 2],
+        _: u32,
+        _: u32,
+        _: u32,
+        _: usize,
+        _: &mut KernelArguments,
+    ) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn close(self) -> Result<()> {

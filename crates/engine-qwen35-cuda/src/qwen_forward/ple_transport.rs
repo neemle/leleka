@@ -1,7 +1,7 @@
 //! Invocation-local PLE transport. Key and Value use selected native F32-input MMVF.
 use super::{
-    Bf16ProjectionShape, Context, DeviceBuffer, Error, PLE_HC, PLE_HISTORY, PleCandidate, Result,
-    ple_budget, ple_download, ple_driver_error, ple_values,
+    Bf16ProjectionShape, Context, DeviceBuffer, Error, PLE_HC, PLE_HISTORY, PleCandidate, Result, ple_budget,
+    ple_download, ple_driver_error, ple_values,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -46,11 +46,11 @@ mod ple_key_retained_gpu;
 #[path = "ple_transport/impl_role.rs"]
 mod impl_role;
 #[allow(unused_imports)]
+use impl_role::admit;
+#[allow(unused_imports)]
 use impl_role::at;
 #[allow(unused_imports)]
 pub(super) use impl_role::compose;
-#[allow(unused_imports)]
-use impl_role::admit;
 #[path = "ple_transport/compose_inner_fn.rs"]
 mod compose_inner_fn;
 #[allow(unused_imports)]

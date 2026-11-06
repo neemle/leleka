@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MtpOriginalInt8<'ctx> {
     /// Literal Original dense-window INT8 split-K attention. No selected index,
     /// clock resolver, prompt MMA or F16 intermediate pool stands in for the ring.
@@ -30,10 +29,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         self.restore(w, snapshot)?;
         self.copy_from_physical(10, &[0; STATUS_WORDS * 4])?;
         let mut steps = [0u8; 16];
-        for (i, v) in [position, position + 1, (position + 1) / 4, position + 1]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, v) in [position, position + 1, (position + 1) / 4, position + 1].into_iter().enumerate() {
             steps[i * 4..i * 4 + 4].copy_from_slice(&(v as i32).to_le_bytes());
         }
         self.copy_from_physical(14, &steps)?;
@@ -44,21 +40,14 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             return Err(Error::NonFiniteMmqOutput("mtp-query"));
         }
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(4)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
         Self::push(
             &mut commands,
             1,
             2,
             [8, 1, 1],
             [256, 1, 1],
-            vec![
-                Arg::U64(self.address(14)?),
-                Arg::I32(32768),
-                Arg::U64(self.address(13)?),
-                Arg::I64(32768),
-            ],
+            vec![Arg::U64(self.address(14)?), Arg::I32(32768), Arg::U64(self.address(13)?), Arg::I64(32768)],
         )?;
         let pa = self.address(12)?;
         let pm = self.sub(12, CHUNKS * 24 * 256 * 4, CHUNKS * 24 * 4)?;
@@ -109,11 +98,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         if self.flags()?[1] != 0 {
             return Err(Error::NonFiniteMmqOutput("mtp-int8-attention"));
         }
-        Ok(CompletedMtpAttention {
-            owner: self,
-            _snapshot: snapshot,
-            _query: query,
-        })
+        Ok(CompletedMtpAttention { owner: self, _snapshot: snapshot, _query: query })
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -130,8 +115,6 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         if Rc::strong_count(&physical) != 1 {
             return Err(Error::InvalidQwenShape);
         }
-        Rc::get_mut(&mut physical)
-            .ok_or(Error::InvalidQwenShape)?
-            .close_inner()
+        Rc::get_mut(&mut physical).ok_or(Error::InvalidQwenShape)?.close_inner()
     }
 }

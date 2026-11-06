@@ -37,8 +37,8 @@ mod tests;
 #[path = "session_chunk_verify/impl_verifiedtargetprefix.rs"]
 mod impl_verifiedtargetprefix;
 #[allow(unused_imports)]
-use impl_verifiedtargetprefix::verification_extra_charge;
-#[allow(unused_imports)]
 use impl_verifiedtargetprefix::greedy_prefix;
+#[allow(unused_imports)]
+use impl_verifiedtargetprefix::verification_extra_charge;
 #[path = "session_chunk_verify/impl_qwenchunktxn.rs"]
 mod impl_qwenchunktxn;

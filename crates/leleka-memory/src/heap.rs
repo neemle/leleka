@@ -32,7 +32,13 @@ pub struct HeapStats {
 pub fn stats() -> Option<HeapStats> {
     // SAFETY: `mallinfo2` takes no arguments and returns a plain struct by value; it reads the allocator's counters under its locks.
     let m = unsafe { libc::mallinfo2() };
-    Some(HeapStats { arena: m.arena as u64, in_use: m.uordblks as u64, free: m.fordblks as u64, mmapped: m.hblkhd as u64, releasable: m.keepcost as u64 })
+    Some(HeapStats {
+        arena: m.arena as u64,
+        in_use: m.uordblks as u64,
+        free: m.fordblks as u64,
+        mmapped: m.hblkhd as u64,
+        releasable: m.keepcost as u64,
+    })
 }
 
 #[cfg(not(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64")))]

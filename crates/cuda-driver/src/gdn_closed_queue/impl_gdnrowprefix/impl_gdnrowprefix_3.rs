@@ -3,33 +3,21 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
-
     pub(in super::super) fn drain(mut self, fetch: bool) -> Result<Drained> {
         let status = self.queue.status_handle()?;
         let mut statuses = staging(STATUS_BYTES)?;
         let write_fetch = fetch && self.refusal.is_none();
         let mut fetched = staging(if write_fetch { HISTORY_BYTES } else { 0 })?;
         if !self.commands.is_empty() {
-            let zero = self
-                .queue
-                .kernels
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .zero;
+            let zero = self.queue.kernels.as_ref().ok_or(Error::ContextPoisoned)?.zero;
             let mut reset = ffi::MmqResidentArguments::zero(status, SLOTS as u32);
             let context = self.queue.context;
             let guard = context.enter().inspect_err(|_| {
                 self.queue.failed = true;
                 context.poisoned.set(true);
             })?;
-            let mut operation =
-                context
-                    .driver
-                    .api
-                    .launch_mmq_resident(zero, SLOTS as u32, &mut reset);
+            let mut operation = context.driver.api.launch_mmq_resident(zero, SLOTS as u32, &mut reset);
             for command in &mut self.commands {
                 if operation.is_err() {
                     break;
@@ -53,8 +41,7 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
                 // Completion is uncertain: retain every actual argument/staging
                 // owner and every borrowed buffer; Context poison forbids reuse.
                 std::mem::forget((reset, self.commands, self.held, statuses, fetched));
-                return combine(combine(operation, sync), pop)
-                    .map(|()| unreachable!("uncertain GDN row drain"));
+                return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain GDN row drain"));
             }
             combine(combine(operation, sync), pop)?;
         }
@@ -68,24 +55,12 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
         };
         let next_history = if write_fetch && refusal.is_none() {
             let mut values = Vec::new();
-            values
-                .try_reserve_exact(HISTORY_BYTES / 4)
-                .map_err(|_| Error::HostAllocation)?;
-            values.extend(
-                fetched
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|word| f32::from_le_bytes(*word)),
-            );
+            values.try_reserve_exact(HISTORY_BYTES / 4).map_err(|_| Error::HostAllocation)?;
+            values.extend(fetched.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
             Some(values.into_boxed_slice())
         } else {
             None
         };
-        Ok(Drained {
-            refusal,
-            deferred: self.refusal,
-            next_history,
-        })
+        Ok(Drained { refusal, deferred: self.refusal, next_history })
     }
 }

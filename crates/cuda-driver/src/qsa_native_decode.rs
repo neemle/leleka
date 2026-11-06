@@ -30,11 +30,7 @@ impl<'ctx> QsaNativeDecode<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let n = QSA_NATIVE_DECODE_BYTES + 128 * 1024 * 1024;
-        if c.allocated_bytes()
-            .checked_add(n)
-            .is_none_or(|x| x > c.budget)
-            || c.memory_info()?.0 < n
-        {
+        if c.allocated_bytes().checked_add(n).is_none_or(|x| x > c.budget) || c.memory_info()?.0 < n {
             return Err(Error::BudgetExceeded);
         }
         let g = c.enter().map_err(|error| {
@@ -63,14 +59,7 @@ impl<'ctx> QsaNativeDecode<'ctx> {
             }
             Err(e) => return combine(Err(e), pop),
         };
-        let mut o = Self {
-            context: c,
-            output: None,
-            scratch: None,
-            status: None,
-            module: Some(m),
-            failed: false,
-        };
+        let mut o = Self { context: c, output: None, scratch: None, status: None, module: Some(m), failed: false };
         let r = (|| {
             o.output = Some(c.allocate(1_572_864)?);
             o.scratch = Some(c.allocate(52_326_400)?);
@@ -97,32 +86,14 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         if self.is_failed() || self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        checked(
-            self.context,
-            self.output.as_ref().ok_or(Error::ContextPoisoned)?,
-            1_572_864,
-        )?;
-        checked(
-            self.context,
-            self.status.as_ref().ok_or(Error::ContextPoisoned)?,
-            4,
-        )?;
-        checked(
-            self.context,
-            self.scratch.as_ref().ok_or(Error::ContextPoisoned)?,
-            52_326_400,
-        )?;
+        checked(self.context, self.output.as_ref().ok_or(Error::ContextPoisoned)?, 1_572_864)?;
+        checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
+        checked(self.context, self.scratch.as_ref().ok_or(Error::ContextPoisoned)?, 52_326_400)?;
         Ok(())
     }
     fn flags(&self) -> Result<u32> {
-        let b = self
-            .status
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .copy_to_owned(4)?;
-        Ok(u32::from_le_bytes(
-            b.try_into().map_err(|_| Error::InvalidSize)?,
-        ))
+        let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(4)?;
+        Ok(u32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?))
     }
     fn run(
         &mut self,
@@ -136,9 +107,9 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         self.validate()?;
         w.validate_context(self.context)?;
         let g = match self.context.enter() {
-            Ok(guard)=>guard,
-            Err(error)=>{
-                self.failed=true;
+            Ok(guard) => guard,
+            Err(error) => {
+                self.failed = true;
                 w.mark_failed();
                 self.context.poison();
                 self.context.retain_driver();
@@ -192,12 +163,7 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         for b in [q, ids, steps] {
             kv.reject_alias(b)?;
             w.reject_alias(b.handle.ok_or(Error::ContextPoisoned)?, b.bytes)?;
-            for own in self
-                .output
-                .iter()
-                .chain(self.status.iter())
-                .chain(self.scratch.iter())
-            {
+            for own in self.output.iter().chain(self.status.iter()).chain(self.scratch.iter()) {
                 if own.handle.ok_or(Error::ContextPoisoned)?.overlaps(
                     own.bytes,
                     b.handle.ok_or(Error::ContextPoisoned)?,
@@ -221,22 +187,10 @@ impl<'ctx> QsaNativeDecode<'ctx> {
             }
         }
         let end = snapshot.next_position();
-        self.status
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .copy_from(&[0; 4])?;
-        let status = checked(
-            self.context,
-            self.status.as_ref().ok_or(Error::ContextPoisoned)?,
-            4,
-        )?;
-        let out = self
-            .output
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .qwen_address();
+        self.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0; 4])?;
+        let status = checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
+        let out =
+            self.output.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
         // Pre-admission scan and fence are mandatory before selected IDs can address pools.
         let guard = Arguments::new(vec![
             Arg::U64(qh),
@@ -259,12 +213,8 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         let scratch = self.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
         let handle = scratch.handle.ok_or(Error::ContextPoisoned)?;
         let pa = handle.qwen_address();
-        let pm = handle
-            .checked_subspan(scratch.bytes, 811008, 3168)?
-            .qwen_address();
-        let pl = handle
-            .checked_subspan(scratch.bytes, 814176, 3168)?
-            .qwen_address();
+        let pm = handle.checked_subspan(scratch.bytes, 811008, 3168)?.qwen_address();
+        let pl = handle.checked_subspan(scratch.bytes, 814176, 3168)?.qwen_address();
         // Each query owns817600B; internal checked offsets mirror original single scratch layout.
         let args = Arguments::new(vec![
             Arg::U64(qh),
@@ -295,21 +245,12 @@ impl<'ctx> QsaNativeDecode<'ctx> {
             Arg::I64(204400),
         ])?;
         self.run(w, 2, [24, t as u32, 1], 256, 0, merge)?;
-        let scan = Arguments::new(vec![
-            Arg::U64(out),
-            Arg::I32((t * 6144) as i32),
-            Arg::U64(status),
-        ])?;
+        let scan = Arguments::new(vec![Arg::U64(out), Arg::I32((t * 6144) as i32), Arg::U64(status)])?;
         self.run(w, 3, [64, 1, 1], 256, 0, scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }
-        Ok(QsaNativeDecodeCompletion {
-            owner: self,
-            _kv: kv,
-            _snapshot: snapshot,
-            t,
-        })
+        Ok(QsaNativeDecodeCompletion { owner: self, _kv: kv, _snapshot: snapshot, t })
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -356,40 +297,25 @@ impl QsaNativeDecodeCompletion<'_, '_> {
     }
     /// The bank is a real whole64-row allocation; active rows are separately checked.
     /// No fabricated DeviceBuffer or public raw subspan is returned.
-    pub fn with_output<R>(
-        &self,
-        f: impl FnOnce(&DeviceBuffer<'_>, usize) -> Result<R>,
-    ) -> Result<R> {
+    pub fn with_output<R>(&self, f: impl FnOnce(&DeviceBuffer<'_>, usize) -> Result<R>) -> Result<R> {
         self.owner.validate()?;
-        f(
-            self.owner.output.as_ref().ok_or(Error::ContextPoisoned)?,
-            self.t,
-        )
+        f(self.owner.output.as_ref().ok_or(Error::ContextPoisoned)?, self.t)
     }
     pub fn into_values(self) -> Result<Box<[f32]>> {
         self.owner.validate()?;
         let mut all = Vec::new();
-        all.try_reserve_exact(self.t * 6144 * 4)
-            .map_err(|_| Error::HostAllocation)?;
+        all.try_reserve_exact(self.t * 6144 * 4).map_err(|_| Error::HostAllocation)?;
         all.resize(self.t * 6144 * 4, 0);
-        crate::qsa_prompt_kv::read_range(
-            self.owner.output.as_ref().ok_or(Error::ContextPoisoned)?,
-            0,
-            &mut all,
-        )?;
+        crate::qsa_prompt_kv::read_range(self.owner.output.as_ref().ok_or(Error::ContextPoisoned)?, 0, &mut all)?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(self.t * 6144)
-            .map_err(|_| Error::HostAllocation)?;
+        values.try_reserve_exact(self.t * 6144).map_err(|_| Error::HostAllocation)?;
         for b in all[..self.t * 6144 * 4].chunks_exact(4) {
-            values.push(f32::from_le_bytes(
-                b.try_into().map_err(|_| Error::InvalidSize)?,
-            ));
+            values.push(f32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?));
         }
         Ok(values.into_boxed_slice())
     }
 }
 
-#[path="qsa_resident_decode.rs"]
+#[path = "qsa_resident_decode.rs"]
 mod resident_decode;
 pub use resident_decode::OriginalQsaResidentDecodeCompletion;

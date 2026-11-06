@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Drop for SamplerGuard {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::Release);

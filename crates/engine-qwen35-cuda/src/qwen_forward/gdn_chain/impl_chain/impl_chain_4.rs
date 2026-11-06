@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> Chain<'ctx> {
     pub(in super::super::super) fn import_chunk_readout(
         &mut self,
@@ -11,9 +10,7 @@ impl<'ctx> Chain<'ctx> {
         row: &super::super::super::super::session::chunk::GdnChunkRow,
     ) -> Result<Product> {
         self.check()?;
-        self.buffers
-            .try_reserve(1)
-            .map_err(|_| Error::InputAllocation)?;
+        self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         if row.identity() != self.identity {
             return Err(Error::IdentityMismatch);
         }
@@ -57,7 +54,9 @@ impl<'ctx> Chain<'ctx> {
                 } else {
                     self.free(buffer)
                 };
-                if let Some(failure) = failure { error.get_or_insert(failure); }
+                if let Some(failure) = failure {
+                    error.get_or_insert(failure);
+                }
             }
         }
         error.map_or(Ok(()), Err)

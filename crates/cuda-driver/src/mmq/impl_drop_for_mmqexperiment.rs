@@ -38,11 +38,7 @@ impl<'ctx> MmqWeights<'ctx> {
             MmqFormat::Iq4XsGateUp => (RoutedFormat::IQ4_XS, 640, 2560),
             MmqFormat::Iq4NlGateUp => (RoutedFormat::IQ4_NL, 640, 2560),
         };
-        ProjectionSpec {
-            kind: ProjectionKind::Routed(format),
-            rows,
-            columns,
-        }
+        ProjectionSpec { kind: ProjectionKind::Routed(format), rows, columns }
     }
     pub(super) fn native_format(&self) -> RoutedFormat {
         match self.native_spec().kind {
@@ -51,14 +47,9 @@ impl<'ctx> MmqWeights<'ctx> {
         }
     }
     pub fn native_q8_1(&self, input: &DeviceBuffer<'_>, out: &mut DeviceBuffer<'_>) -> Result<()> {
-        self.context
-            .project_q8_1_weight(NativeWeights::Dual(self), input, out, self.native_spec())
+        self.context.project_q8_1_weight(NativeWeights::Dual(self), input, out, self.native_spec())
     }
-    pub fn native_gate_up_prepared(
-        &self,
-        prepared: &RoutedGateUpQ8<'_>,
-        out: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn native_gate_up_prepared(&self, prepared: &RoutedGateUpQ8<'_>, out: &mut DeviceBuffer<'_>) -> Result<()> {
         self.context.project_routed_gate_up_prepared_weight(
             NativeWeights::Dual(self),
             prepared,
@@ -66,11 +57,7 @@ impl<'ctx> MmqWeights<'ctx> {
             self.native_format(),
         )
     }
-    pub fn native_gate_up_columns(
-        &self,
-        prepared: &[&RoutedGateUpQ8<'_>],
-        out: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn native_gate_up_columns(&self, prepared: &[&RoutedGateUpQ8<'_>], out: &mut DeviceBuffer<'_>) -> Result<()> {
         self.context.project_routed_gate_up_columns_weight(
             NativeWeights::Dual(self),
             prepared,
@@ -109,12 +96,7 @@ impl<'ctx> MmqWeights<'ctx> {
         prepared: &[&RoutedGateUpQ8<'_>],
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        workspace.gate_up_weight(
-            NativeWeights::Dual(self),
-            prepared,
-            out,
-            self.native_format(),
-        )
+        workspace.gate_up_weight(NativeWeights::Dual(self), prepared, out, self.native_format())
     }
     pub fn native_down_columns_in(
         &self,
@@ -123,13 +105,7 @@ impl<'ctx> MmqWeights<'ctx> {
         tokens: u32,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        workspace.down_weight(
-            NativeWeights::Dual(self),
-            hidden,
-            out,
-            tokens as usize,
-            self.native_format(),
-        )
+        workspace.down_weight(NativeWeights::Dual(self), hidden, out, tokens as usize, self.native_format())
     }
 
     pub fn close(mut self) -> Result<()> {

@@ -197,7 +197,12 @@ fn an_explicit_cap_never_grows_when_ram_is_freed_but_auto_does() {
     let after = before + 36_600 * MIB;
     let (granted_before, _) = explicit_prefix_budget(cap, Some(before), &p, 0);
     let (granted_after, elastic_after) = explicit_prefix_budget(cap, Some(after), &p, 0);
-    assert_eq!(granted_before, cap - cap % MIB, "inside the cap today: the cap is the budget (auto would give {} MiB)", auto_prefix_budget(Some(before), &p, 0) >> 20);
+    assert_eq!(
+        granted_before,
+        cap - cap % MIB,
+        "inside the cap today: the cap is the budget (auto would give {} MiB)",
+        auto_prefix_budget(Some(before), &p, 0) >> 20
+    );
     assert_eq!(granted_after, cap, "freed RAM does not grow an explicit cap");
     assert!(elastic_after > 40 * GIB);
     // the hazard the cap exists for: auto would hand the freed memory to the cache

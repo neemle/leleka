@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalExpertCache<'ctx> {
     /// Actual startup byte audit against the same retained source. Neither
     /// finite values nor successful allocation substitutes for this readback.
@@ -27,14 +25,11 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         {
             return Err(Error::InvalidSize);
         }
-        let count = spans.iter().try_fold(0usize, |n, s| {
-            n.checked_add(s.bytes().len()).ok_or(Error::InvalidSize)
-        })?;
+        let count = spans.iter().try_fold(0usize, |n, s| n.checked_add(s.bytes().len()).ok_or(Error::InvalidSize))?;
         let (handle, capacity) = self.slot_handle(slot)?;
         let handle = handle.checked_subspan(capacity, 0, count)?;
         let mut got = Vec::new();
-        got.try_reserve_exact(count)
-            .map_err(|_| Error::HostAllocation)?;
+        got.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
         got.resize(count, 0);
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_to(handle, &mut got);
@@ -50,9 +45,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             let source = bank.cache_source(span)?;
             if got[offset..offset + source.len()] != *source {
                 self.states[slot] = State::NeedsRefill;
-                return Err(Error::InvalidDriverValue(
-                    "Original expert cache source byte mismatch",
-                ));
+                return Err(Error::InvalidDriverValue("Original expert cache source byte mismatch"));
             }
             offset += source.len();
         }
@@ -76,8 +69,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         needed: impl FnMut(usize) -> Result<usize>,
     ) -> Result<Option<(usize, usize)>> {
         self.ensure_live()?;
-        self.table
-            .choose_loan(requested, auto, auto_max, context, lend_percent, needed)
+        self.table.choose_loan(requested, auto, auto_max, context, lend_percent, needed)
     }
     /// generate.cpp `part_slots`: the slots from the end of the cache that hold `bytes_needed`.
     pub fn lend_slots(&self, bytes_needed: usize) -> Result<usize> {
@@ -106,10 +98,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
                 *state = State::NeedsRefill;
             }
         }
-        let prefix = OriginalCachePrefix {
-            table: &self.table,
-            states: &self.states[..first],
-        };
+        let prefix = OriginalCachePrefix { table: &self.table, states: &self.states[..first] };
         OriginalPrefillArena::from_cache_tail(
             self.buffer.as_mut().ok_or(Error::ContextPoisoned)?,
             offset,
@@ -121,11 +110,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
     pub fn needs_refill(&self, slot: usize) -> Result<Option<(usize, usize)>> {
         self.ensure_live()?;
         let state = self.states.get(slot).ok_or(Error::InvalidSize)?;
-        Ok(if *state == State::NeedsRefill {
-            self.owners[slot]
-        } else {
-            None
-        })
+        Ok(if *state == State::NeedsRefill { self.owners[slot] } else { None })
     }
     pub(in super::super) fn poison(&mut self) {
         self.failed = true;

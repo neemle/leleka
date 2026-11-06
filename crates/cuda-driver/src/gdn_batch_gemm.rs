@@ -17,10 +17,7 @@ impl<'loan, 'ctx> NativeGdnGemm<'loan, 'ctx> {
         if stream == 0 {
             return Err(Error::InvalidDriverValue("native GDN shared stream"));
         }
-        Ok(Self {
-            workspace,
-            stream: GdnStream::from_raw(stream),
-        })
+        Ok(Self { workspace, stream: GdnStream::from_raw(stream) })
     }
 
     fn enqueue(
@@ -41,8 +38,8 @@ impl<'loan, 'ctx> NativeGdnGemm<'loan, 'ctx> {
             (10240, 2560) | (6144, 2560) | (2560, 6144) | (640, 2560) | (2560, 640)
         );
         if bf16 {
-            let interleaved = (shape.rows, shape.depth, shape.ldy) == (48, 2560, 96)
-                && matches!(shape.y_offset, 0 | 48);
+            let interleaved =
+                (shape.rows, shape.depth, shape.ldy) == (48, 2560, 96) && matches!(shape.y_offset, 0 | 48);
             let moe = matches!((shape.rows, shape.depth), (512, 2560) | (1, 2560))
                 && shape.ldy == shape.rows
                 && shape.y_offset == 0;
@@ -61,8 +58,7 @@ impl<'loan, 'ctx> NativeGdnGemm<'loan, 'ctx> {
             || (!bf16
                 && w.bytes != matrix_bytes
                 && w.bytes != DEQUANT_BYTES
-                && !(matches!((shape.rows, shape.depth), (640, 2560) | (2560, 640))
-                    && w.bytes == 3_276_800))
+                && !(matches!((shape.rows, shape.depth), (640, 2560) | (2560, 640)) && w.bytes == 3_276_800))
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -79,10 +75,7 @@ impl<'loan, 'ctx> NativeGdnGemm<'loan, 'ctx> {
         let xh = x.handle.ok_or(Error::ContextPoisoned)?;
         let wh = w.handle.ok_or(Error::ContextPoisoned)?;
         let yh = y.handle.ok_or(Error::ContextPoisoned)?;
-        if xh.overlaps(x.bytes, wh, w.bytes)
-            || xh.overlaps(x.bytes, yh, y.bytes)
-            || wh.overlaps(w.bytes, yh, y.bytes)
-        {
+        if xh.overlaps(x.bytes, wh, w.bytes) || xh.overlaps(x.bytes, yh, y.bytes) || wh.overlaps(w.bytes, yh, y.bytes) {
             return Err(Error::OutputAliasesInput);
         }
         self.workspace.blas()?.gemm_gdn(
@@ -104,22 +97,10 @@ impl GdnGemm for NativeGdnGemm<'_, '_> {
     fn stream(&self) -> GdnStream {
         self.stream
     }
-    fn f16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    fn f16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
         self.enqueue(false, x, w, y, shape)
     }
-    fn bf16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    fn bf16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
         self.enqueue(true, x, w, y, shape)
     }
 }

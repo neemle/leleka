@@ -39,11 +39,7 @@ impl Api {
         })?;
         ModuleHandle::qwen_success(module as usize)
     }
-    pub(crate) fn mmq_resident_function(
-        &self,
-        module: ModuleHandle,
-        kind: u8,
-    ) -> Result<FunctionHandle> {
+    pub(crate) fn mmq_resident_function(&self, module: ModuleHandle, kind: u8) -> Result<FunctionHandle> {
         let name = match kind {
             0 => c"leleka_mmq_zero",
             1 => c"leleka_mmq_finite",
@@ -52,9 +48,7 @@ impl Api {
         };
         let mut f = std::ptr::null_mut();
         // SAFETY: closed three-entry name map, actual retained helper module.
-        check("cuModuleGetFunction", unsafe {
-            (self.get_function)(&mut f, module.0 as *mut c_void, name.as_ptr())
-        })?;
+        check("cuModuleGetFunction", unsafe { (self.get_function)(&mut f, module.0 as *mut c_void, name.as_ptr()) })?;
         FunctionHandle::qwen_success(f as usize)
     }
     pub(crate) fn launch_mmq_resident(
@@ -130,12 +124,7 @@ impl Api {
             )
         })
     }
-    pub(crate) fn fixup_mmq(
-        &self,
-        function: FunctionHandle,
-        grid: u32,
-        args: &mut MmqFixupArguments,
-    ) -> Result<()> {
+    pub(crate) fn fixup_mmq(&self, function: FunctionHandle, grid: u32, args: &mut MmqFixupArguments) -> Result<()> {
         // SAFETY: closed fixed 13-param ABI, actual same scratch/result after completed mul; args retained through sync.
         check("cuLaunchKernel", unsafe {
             (self.launch_kernel)(
@@ -175,16 +164,8 @@ impl Api {
         })?;
         ModuleHandle::qwen_success(module as usize)
     }
-    pub(crate) fn qsa_selected_function(
-        &self,
-        module: ModuleHandle,
-        gather: bool,
-    ) -> Result<FunctionHandle> {
-        let name = if gather {
-            c"leleka_qsa_selected_gather"
-        } else {
-            c"leleka_qsa_selected_scatter"
-        };
+    pub(crate) fn qsa_selected_function(&self, module: ModuleHandle, gather: bool) -> Result<FunctionHandle> {
+        let name = if gather { c"leleka_qsa_selected_gather" } else { c"leleka_qsa_selected_scatter" };
         let mut function = std::ptr::null_mut();
         // SAFETY: two fixed entry names, live retained module and writable out pointer.
         check("cuModuleGetFunction", unsafe {
@@ -219,10 +200,7 @@ impl Api {
             )
         })
     }
-    pub(crate) fn load_qwen_module(
-        &self,
-        asset: &crate::qwen_ffi::Asset,
-    ) -> Result<ModuleHandle> {
+    pub(crate) fn load_qwen_module(&self, asset: &crate::qwen_ffi::Asset) -> Result<ModuleHandle> {
         asset.validate(asset.operation)?;
         let mut module = std::ptr::null_mut();
         // SAFETY: validated immutable closed-map NUL-terminated PTX and
@@ -241,11 +219,7 @@ impl Api {
         // SAFETY: live private module, fixed operation-to-entry map and
         // writable output. No external symbol resolver is exposed.
         check("cuModuleGetFunction", unsafe {
-            (self.get_function)(
-                &mut function,
-                module.0 as *mut c_void,
-                operation.entry().as_ptr(),
-            )
+            (self.get_function)(&mut function, module.0 as *mut c_void, operation.entry().as_ptr())
         })?;
         FunctionHandle::qwen_success(function as usize)
     }

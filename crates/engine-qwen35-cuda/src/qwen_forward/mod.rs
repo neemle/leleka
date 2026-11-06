@@ -13,17 +13,17 @@ pub(crate) mod moe_route;
 // Original Strata prefill MoE router + shared expert over a whole micro-window of genuine FFN reads.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod moe_prefill_batch;
-mod router_scratch;
 pub(crate) mod moe_weight_cache;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod oracle_capture;
 pub(crate) mod output;
-pub(crate) mod step_sampler;
 pub(crate) mod qsa_attention;
 pub(crate) mod qsa_index;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_prefill_batch;
+mod router_scratch;
 pub(crate) mod session;
+pub(crate) mod step_sampler;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(dead_code)]
@@ -47,15 +47,15 @@ mod shared_expert_workspace;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod owner_wall_profile;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_prompt_index;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-mod qsa_native_resources;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-mod qsa_decode_index;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_decode_attention;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod qsa_decode_index;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod qsa_native_resources;
 
 pub(crate) mod original_sampler;
 // Sampled mode-17 serve glue: called by the serve port once it implements run_window (docs/port-remaining.md item 3).
@@ -68,61 +68,61 @@ pub(crate) mod prefill_profile;
 
 // Literal Original serve draft/verification scheduling; actual device adapters own execution.
 pub(crate) use leleka_engine_core::spec::adaptive as original_spec_adaptive;
+pub(crate) mod original_serve_engine;
 pub(crate) mod original_spec_adaptive_env;
 pub(crate) mod original_spec_controller;
-pub(crate) mod original_serve_engine;
 pub(crate) mod original_spec_draft;
 pub(crate) use leleka_engine_core::spec::policy as original_spec_policy;
 pub(crate) mod original_spec_suffix;
 // Per-round checks over the whole token history, proportional to what was appended since the last round.
 pub(crate) mod token_memo;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_cache_startup;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_file_cache_source;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_pointer_width="64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) mod output_native;
 
 // The selected Original MTP owner joins the exact native output, retained
 // weights and one shared scalar/full/ring layout.  Execution still enters only
 // through the verified-session adapter, never through host-made row metadata.
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_mtp_full_owner;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_mtp_verified_adapter;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod original_serve_native;
 // Teacher forcing for the quality gate (docs/quality-gate.md): nothing installs a sequence outside the smoke.
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod quality_force;
 
 // The routed-expert tier of the Original verifier window (all-CPU pool over the pinned mapped weights).
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-pub(crate) mod original_serve_pool;
-mod prefetch_policy;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_lookahead;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) mod original_serve_pool;
+mod prefetch_policy;
 // The VRAM expert tier of that window (R4 residency, PCIe share, adaptive swaps, prompt-path slot loan).
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-pub(crate) mod original_serve_residency;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-pub(crate) mod original_serve_seed;
-#[cfg(all(test,any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-mod original_serve_residency_gpu;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-pub(crate) mod original_serve_ledger;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_config;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-pub(crate) mod original_serve_verifier;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_host;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) mod original_serve_ledger;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_request;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) mod original_serve_residency;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+mod original_serve_residency_gpu;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) mod original_serve_seed;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod original_serve_stack;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) mod original_serve_verifier;
 // Operator profile of the serve path's host phases (LELEKA_SERVE_PROFILE).
 pub(crate) mod original_serve_profile;

@@ -9,10 +9,7 @@ impl Drop for MmqWorkspace<'_> {
     }
 }
 impl<'ctx> MmqChunkActivation<'_, 'ctx> {
-    pub fn gather_gate_up<'lease>(
-        &'lease mut self,
-        indices: &[u32],
-    ) -> Result<MmqGroupActivation<'lease, 'ctx>> {
+    pub fn gather_gate_up<'lease>(&'lease mut self, indices: &[u32]) -> Result<MmqGroupActivation<'lease, 'ctx>> {
         self.workspace.check()?;
         if indices.is_empty()
             || indices.len() > 64
@@ -29,21 +26,13 @@ impl<'ctx> MmqChunkActivation<'_, 'ctx> {
             for (i, x) in indices.iter().enumerate() {
                 ids[i * 4..i * 4 + 4].copy_from_slice(&x.to_le_bytes());
             }
-            w.buffers[IDS]
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .copy_from(&ids)?;
-            let source = w.handle(
-                CHUNK,
-                MmqFormat::Iq3XxsGateUp.layout(self.tokens)?.packed,
-                16,
-            )?;
+            w.buffers[IDS].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&ids)?;
+            let source = w.handle(CHUNK, MmqFormat::Iq3XxsGateUp.layout(self.tokens)?.packed, 16)?;
             let out = w.handle(GROUP, l.packed, 16)?;
             let ids = w.handle(IDS, 256, 4)?;
-            for (a, an, b, bn) in [
-                (source, w.buffer(CHUNK)?.bytes, out, w.buffer(GROUP)?.bytes),
-                (ids, 256, out, w.buffer(GROUP)?.bytes),
-            ] {
+            for (a, an, b, bn) in
+                [(source, w.buffer(CHUNK)?.bytes, out, w.buffer(GROUP)?.bytes), (ids, 256, out, w.buffer(GROUP)?.bytes)]
+            {
                 if a.overlaps(an, b, bn) {
                     return Err(Error::OutputAliasesInput);
                 }
@@ -53,38 +42,20 @@ impl<'ctx> MmqChunkActivation<'_, 'ctx> {
             commands.push(QueuedCommand::Helper(
                 w.kernel(2)?,
                 (l.payload / 4) as u32,
-                ffi::MmqResidentArguments::gather(
-                    source,
-                    ids,
-                    out,
-                    self.tokens,
-                    t,
-                    l.padded_columns / 128,
-                ),
+                ffi::MmqResidentArguments::gather(source, ids, out, self.tokens, t, l.padded_columns / 128),
             ));
             w.finish_finite(commands, GROUP, l.payload / 144, true)
         })();
         w.fail(r)?;
-        Ok(MmqGroupActivation {
-            workspace: w,
-            tokens: t,
-            original: self.original,
-        })
+        Ok(MmqGroupActivation { workspace: w, tokens: t, original: self.original })
     }
 }
 impl<'lease, 'ctx> MmqGroupActivation<'lease, 'ctx> {
-    pub fn gate_up(
-        self,
-        gate: &MmqWeights<'_>,
-        up: &MmqWeights<'_>,
-    ) -> Result<MmqHidden<'lease, 'ctx>> {
+    pub fn gate_up(self, gate: &MmqWeights<'_>, up: &MmqWeights<'_>) -> Result<MmqHidden<'lease, 'ctx>> {
         let admitted = |format| {
             matches!(format, MmqFormat::Iq3XxsGateUp | MmqFormat::Iq2SGateUp)
                 || (self.original
-                    && matches!(
-                        format,
-                        MmqFormat::Iq3SGateUp | MmqFormat::Iq4XsGateUp | MmqFormat::Iq4NlGateUp
-                    ))
+                    && matches!(format, MmqFormat::Iq3SGateUp | MmqFormat::Iq4XsGateUp | MmqFormat::Iq4NlGateUp))
         };
         if !admitted(gate.format) || !admitted(up.format) {
             return Err(Error::InvalidProjectionShape);
@@ -114,24 +85,13 @@ impl<'lease, 'ctx> MmqGroupActivation<'lease, 'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
             let guard = w.context.enter()?;
-            let k = combine(
-                w.context.fixed_kernel(FixedOperation::GroupedSwiglu),
-                guard.finish(),
-            )?;
+            let k = combine(w.context.fixed_kernel(FixedOperation::GroupedSwiglu), guard.finish())?;
             let mut commands = commands()?;
-            commands.push(QueuedCommand::Swiglu(
-                k.function,
-                t,
-                ffi::ProjectionArguments::new(a, b, c, 640, 640),
-            ));
+            commands.push(QueuedCommand::Swiglu(k.function, t, ffi::ProjectionArguments::new(a, b, c, 640, 640)));
             w.finish_finite(commands, HIDDEN, t as usize * 640, false)
         })();
         w.fail(r)?;
-        Ok(MmqHidden {
-            workspace: w,
-            tokens: t,
-            original: self.original,
-        })
+        Ok(MmqHidden { workspace: w, tokens: t, original: self.original })
     }
 }
 impl<'lease, 'ctx> MmqHidden<'lease, 'ctx> {
@@ -156,44 +116,28 @@ impl<'lease, 'ctx> MmqHidden<'lease, 'ctx> {
             }
         })();
         w.fail(r)?;
-        Ok(FiniteMmqOutput {
-            workspace: w,
-            tokens: t,
-        })
+        Ok(FiniteMmqOutput { workspace: w, tokens: t })
     }
 }
 impl FiniteMmqOutput<'_, '_> {
     pub fn tokens(&self) -> u32 {
         self.tokens
     }
-    pub fn copy_down_column_to_slot(
-        &self,
-        column: u32,
-        destination: &mut DeviceBuffer<'_>,
-        slot: u32,
-    ) -> Result<()> {
+    pub fn copy_down_column_to_slot(&self, column: u32, destination: &mut DeviceBuffer<'_>, slot: u32) -> Result<()> {
         self.copy_down_columns_to_slots(&mut [(column, destination, slot)])
     }
     /// Copy a bounded group of actual finite Down columns into disjoint whole
     /// ten-slot packets. All copies finish before return; the caller publishes
     /// its route/coverage proofs only after this method succeeds.
-    pub fn copy_down_columns_to_slots(
-        &self,
-        copies: &mut [(u32, &mut DeviceBuffer<'_>, u32)],
-    ) -> Result<()> {
+    pub fn copy_down_columns_to_slots(&self, copies: &mut [(u32, &mut DeviceBuffer<'_>, u32)]) -> Result<()> {
         let w = &*self.workspace;
         w.check()?;
-        if copies.is_empty()
-            || copies.len() > 64
-            || copies.windows(2).any(|pair| pair[0].0 >= pair[1].0)
-        {
+        if copies.is_empty() || copies.len() > 64 || copies.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
             return Err(Error::InvalidProjectionShape);
         }
         let source = w.handle(DOWN, self.tokens as usize * 10240, 4)?;
         let mut handles = Vec::new();
-        handles
-            .try_reserve_exact(copies.len())
-            .map_err(|_| Error::HostAllocation)?;
+        handles.try_reserve_exact(copies.len()).map_err(|_| Error::HostAllocation)?;
         // No device operation occurs until every owner/span is admitted.
         for (column, destination, slot) in copies.iter() {
             if *column >= self.tokens || *slot >= 10 || destination.bytes != 102400 {
@@ -205,14 +149,11 @@ impl FiniteMmqOutput<'_, '_> {
             let target = destination.handle.ok_or(Error::ContextPoisoned)?;
             target.validate_projection_extent(102400, 4)?;
             if source.overlaps(w.buffer(DOWN)?.bytes, target, 102400)
-                || handles
-                    .iter()
-                    .any(|(whole, _, _): &DownCopyHandles| whole.overlaps(102400, target, 102400))
+                || handles.iter().any(|(whole, _, _): &DownCopyHandles| whole.overlaps(102400, target, 102400))
             {
                 return Err(Error::OutputAliasesInput);
             }
-            let part =
-                source.checked_subspan(w.buffer(DOWN)?.bytes, *column as usize * 10240, 10240)?;
+            let part = source.checked_subspan(w.buffer(DOWN)?.bytes, *column as usize * 10240, 10240)?;
             handles.push((target, target.moe_down_slot(*slot)?, part));
         }
         let guard = w.context.enter()?;

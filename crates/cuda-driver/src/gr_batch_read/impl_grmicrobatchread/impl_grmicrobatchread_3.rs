@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GrMicrobatchRead<'ctx> {
     /// Original residual write consumes retained real input and injection banks.
     /// Blocks are the only new upload. Completed candidate is retained as the
@@ -22,12 +21,8 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         let staging = encode(blocks)?;
         let mut arguments = Vec::new();
         let mut scans = Vec::new();
-        arguments
-            .try_reserve_exact(self.tokens)
-            .map_err(|_| Error::HostAllocation)?;
-        scans
-            .try_reserve_exact(self.tokens)
-            .map_err(|_| Error::HostAllocation)?;
+        arguments.try_reserve_exact(self.tokens).map_err(|_| Error::HostAllocation)?;
+        scans.try_reserve_exact(self.tokens).map_err(|_| Error::HostAllocation)?;
         let operation = Operation::InjectResidual;
         let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
         asset.validate(operation)?;
@@ -74,11 +69,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
             if commands.is_err() {
                 break;
             }
-            commands = self
-                .context
-                .driver
-                .api
-                .launch_qwen(kernel.function, operation, args);
+            commands = self.context.driver.api.launch_qwen(kernel.function, operation, args);
             if commands.is_ok() {
                 commands = self.context.driver.api.launch_mmq_resident(
                     self.finite.ok_or(Error::ContextPoisoned)?,
@@ -90,11 +81,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
                 completed_scans += 1;
             }
         }
-        let read_status = if initialized {
-            self.context.driver.api.copy_to(status, &mut readback)
-        } else {
-            Ok(())
-        };
+        let read_status = if initialized { self.context.driver.api.copy_to(status, &mut readback) } else { Ok(()) };
         let status_read = initialized && read_status.is_ok();
         let commands = combine(commands, read_status);
         let sync = self.context.driver.api.synchronize();
@@ -106,16 +93,11 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
             self.context.poison();
             self.context.retain_driver();
             std::mem::forget((arguments, scans, staging, zero, readback));
-            return combine(combine(commands, sync), pop)
-                .map(|()| unreachable!("uncertain completion"));
+            return combine(combine(commands, sync), pop).map(|()| unreachable!("uncertain completion"));
         }
         if status_read {
             for row in readback.chunks_exact(32).take(completed_scans) {
-                let flag = u32::from_le_bytes(
-                    row[28..32]
-                        .try_into()
-                        .map_err(|_| Error::InvalidQwenShape)?,
-                );
+                let flag = u32::from_le_bytes(row[28..32].try_into().map_err(|_| Error::InvalidQwenShape)?);
                 if flag & !1 != 0 {
                     self.failed = true;
                     return Err(Error::InvalidDriverValue("GR micro candidate status"));

@@ -25,8 +25,7 @@ impl NativeAttended<'_, '_> {
         context: &Context<'_>,
         proof: &super::super::session::chunk::PreparedLayerRow,
     ) -> Result<()> {
-        self.origin
-            .validate_projection_branch(chunk.original_session()?)?;
+        self.origin.validate_projection_branch(chunk.original_session()?)?;
         chunk.validate_prepared_attention_input(proof, self.source)?;
         cache.retained_context(binding, context)?;
         let (token, pos) = chunk.row_ids(chunk.micro_row_index(local)?)?;
@@ -76,11 +75,7 @@ impl NativeAttended<'_, '_> {
             return Err(Error::IdentityMismatch);
         }
         let output = output.take(&binding.identity(), self.identity, self.context)?;
-        Ok(QsaReady {
-            identity: self.identity,
-            binding: binding.identity(),
-            output,
-        })
+        Ok(QsaReady { identity: self.identity, binding: binding.identity(), output })
     }
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -103,41 +98,33 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         chunk.validate_prompt_qsa_prior(layer, prior)?;
         let snapshot = prior.native_snapshot(kv)?.clone();
         let t = index.rows();
-        let append =
-            index.with_completed_before_causal(binding, cache, chunk, |k, v, _, _, _| {
-                let inputs = leleka_cuda_driver::QsaKvInputs::new(k, v, t)
-                    .map_err(attention_driver_error)?;
-                if t>64 {kv.append_for_prompt(workspace, stage, &snapshot, &inputs)}else{kv.append(workspace, stage, &snapshot, &inputs)}
-                    .map_err(attention_driver_error)
-            })?;
+        let append = index.with_completed_before_causal(binding, cache, chunk, |k, v, _, _, _| {
+            let inputs = leleka_cuda_driver::QsaKvInputs::new(k, v, t).map_err(attention_driver_error)?;
+            if t > 64 {
+                kv.append_for_prompt(workspace, stage, &snapshot, &inputs)
+            } else {
+                kv.append(workspace, stage, &snapshot, &inputs)
+            }
+            .map_err(attention_driver_error)
+        })?;
         if append.rows() != t {
             return Err(Error::IdentityMismatch);
         }
-        let values =
-            index.with_completed_before_causal(binding, cache, chunk, |_, _, q, ids, steps| {
-                let inputs = leleka_cuda_driver::QsaAttentionInputs::new(q, ids, steps, t)
-                    .map_err(attention_driver_error)?;
-                let completed = attention
-                    .attend(workspace, stage, kv, append.final_snapshot(), &inputs)
-                    .map_err(attention_driver_error)?;
-                if completed.rows() != t {
-                    return Err(Error::IdentityMismatch);
-                }
-                completed.into_values().map_err(attention_driver_error)
-            })?;
+        let values = index.with_completed_before_causal(binding, cache, chunk, |_, _, q, ids, steps| {
+            let inputs =
+                leleka_cuda_driver::QsaAttentionInputs::new(q, ids, steps, t).map_err(attention_driver_error)?;
+            let completed = attention
+                .attend(workspace, stage, kv, append.final_snapshot(), &inputs)
+                .map_err(attention_driver_error)?;
+            if completed.rows() != t {
+                return Err(Error::IdentityMismatch);
+            }
+            completed.into_values().map_err(attention_driver_error)
+        })?;
         validate_values(&values, t * Q)?;
         chunk.validate_prompt_qsa_prior(layer, prior)?;
         let provider = cache.qsa(binding, layer.get())?.weights.clone();
-        Ok(Self {
-            index,
-            append,
-            values,
-            binding: binding.identity(),
-            layer,
-            context,
-            origin,
-            provider,
-        })
+        Ok(Self { index, append, values, binding: binding.identity(), layer, context, origin, provider })
     }
     /// This is the genuine causal row callback, never a batch-final relabel.
     pub(in super::super) fn publish_row(
@@ -167,17 +154,10 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        input
-            .identity()
-            .validate(txn.token(), txn.position(), layer)?;
+        input.identity().validate(txn.token(), txn.position(), layer)?;
         let prior = txn.qsa_prior(layer)?;
-        let prefix = self
-            .index
-            .prefix_for_txn(binding, cache, txn, layer, input, &prior)?;
-        let snapshot = self
-            .append
-            .snapshot_after(local)
-            .map_err(attention_driver_error)?;
+        let prefix = self.index.prefix_for_txn(binding, cache, txn, layer, input, &prior)?;
+        let snapshot = self.append.snapshot_after(local).map_err(attention_driver_error)?;
         let pending = super::super::qsa_index::QsaPending::from_prompt_completion(
             &prior,
             input.identity(),
@@ -187,16 +167,9 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         )?;
         let mut values = Vec::new();
         let mut gate = Vec::new();
-        values
-            .try_reserve_exact(Q)
-            .map_err(|_| Error::InputAllocation)?;
-        gate.try_reserve_exact(Q)
-            .map_err(|_| Error::InputAllocation)?;
-        values.extend_from_slice(
-            self.values
-                .get(local * Q..(local + 1) * Q)
-                .ok_or(Error::InvalidPosition)?,
-        );
+        values.try_reserve_exact(Q).map_err(|_| Error::InputAllocation)?;
+        gate.try_reserve_exact(Q).map_err(|_| Error::InputAllocation)?;
+        values.extend_from_slice(self.values.get(local * Q..(local + 1) * Q).ok_or(Error::InvalidPosition)?);
         gate.extend_from_slice(self.index.gate(local)?);
         validate_values(&values, Q)?;
         validate_values(&gate, Q)?;

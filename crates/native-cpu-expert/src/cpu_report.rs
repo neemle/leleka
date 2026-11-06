@@ -40,7 +40,14 @@ fn probe() -> Core {
         let l7 = __cpuid_count(7, 0);
         let avx2 = [12, 27, 28, 29].iter().all(|b| c1 & (1 << b) != 0) && xcr0 & 6 == 6 && l7.ebx & (1 << 5) != 0;
         let os512 = osxsave && xcr0 & 0xe6 == 0xe6;
-        let bits = [l7.ebx & (1 << 16) != 0, l7.ebx & (1 << 30) != 0, l7.ebx & (1 << 31) != 0, l7.ebx & (1 << 17) != 0, l7.ecx & (1 << 1) != 0, l7.ecx & (1 << 11) != 0];
+        let bits = [
+            l7.ebx & (1 << 16) != 0,
+            l7.ebx & (1 << 30) != 0,
+            l7.ebx & (1 << 31) != 0,
+            l7.ebx & (1 << 17) != 0,
+            l7.ecx & (1 << 1) != 0,
+            l7.ecx & (1 << 11) != 0,
+        ];
         Core { brand, avx2, avx512: bits.map(|b| b && os512) }
     }
 }
@@ -104,7 +111,13 @@ pub fn cpu_kernel_report() -> Vec<String> {
             if core.brand.is_empty() { "unknown model" } else { &core.brand },
             if core.avx2 { "yes" } else { "no" },
             avx512,
-            if avx512_complete(core) { "AVX-512" } else if core.avx2 { "AVX2" } else { "none (unsupported)" }
+            if avx512_complete(core) {
+                "AVX-512"
+            } else if core.avx2 {
+                "AVX2"
+            } else {
+                "none (unsupported)"
+            }
         ));
     }
     let dispatch = crate::rust_simd::dispatch();
@@ -122,7 +135,9 @@ pub fn cpu_kernel_report() -> Vec<String> {
         if dispatch.iq4nl { "on" } else { "off" },
         if switches.is_empty() { String::new() } else { format!("; overridden by {}", switches.join(", ")) }
     ));
-    if groups.len() > 1 && groups.iter().any(|(c, _)| avx512_complete(c) != dispatch.avx512 && (dispatch.avx512 || avx512_complete(c))) {
+    if groups.len() > 1
+        && groups.iter().any(|(c, _)| avx512_complete(c) != dispatch.avx512 && (dispatch.avx512 || avx512_complete(c)))
+    {
         lines.push("cpu: WARNING: the logical CPUs differ in AVX-512 support but the kernel family is chosen once per process; a worker pinned to a core without it would fault or be refused".to_owned());
     }
     lines

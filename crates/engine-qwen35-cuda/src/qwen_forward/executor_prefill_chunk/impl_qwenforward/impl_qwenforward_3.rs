@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl QwenForward {
-
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn prepare_prefill_chunk_with_policy_windowed<'session, 'driver>(
         binding: &ModelBinding,
@@ -29,9 +26,7 @@ impl QwenForward {
         let host_remaining = if moe_cache.uses_strata_adaptive_experts() {
             // Independent actual CPU wave and ephemeral staging coexist.
             // Both are inside the unchanged 512MiB request admission.
-            host_remaining
-                .checked_sub((48 + 16) * 1024 * 1024)
-                .ok_or(Error::InputAllocation)?
+            host_remaining.checked_sub((48 + 16) * 1024 * 1024).ok_or(Error::InputAllocation)?
         } else {
             host_remaining
         };
@@ -39,51 +34,24 @@ impl QwenForward {
         if layer_bound.get() != 48 {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        chunk_diagnostic(
-            "dense-cache-validate",
-            None,
-            0,
-            tokens.len(),
-            dense_cache.validate(binding),
-        )?;
+        chunk_diagnostic("dense-cache-validate", None, 0, tokens.len(), dense_cache.validate(binding))?;
         // Immutable weights and eagerly reserved scratch are charged before
         // chunk admission. The existing 128MiB transient reserve is preserved.
-        let context = chunk_diagnostic(
-            "target-context",
-            None,
-            0,
-            tokens.len(),
-            session.mtp_context(),
-        )?;
+        let context = chunk_diagnostic("target-context", None, 0, tokens.len(), session.mtp_context())?;
         // Revalidate the genuine actor Context and retain its cache lifetime,
         // independent of the upcoming mutable session transaction borrow.
         let context = moe_cache.mmq_context(binding, context)?;
-        chunk_diagnostic(
-            "moe-prepare-step",
-            None,
-            0,
-            tokens.len(),
-            moe_cache.prepare_step(binding, context),
-        )?;
-        if !matches!(
-            policy,
-            ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-        ) && dense_cache.gdn_four_borrow(binding, context)?
+        chunk_diagnostic("moe-prepare-step", None, 0, tokens.len(), moe_cache.prepare_step(binding, context))?;
+        if !matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr)
+            && dense_cache.gdn_four_borrow(binding, context)?
         {
             // Retained full QK/H/Gate/Beta are additional to the unchanged
             // typed+physical128MiB reserve, before any row/input/weight loan.
-            moe_cache.reserve_mmq_transient(
-                binding,
-                context,
-                super::super::super::super::gdn::FOUR_BORROW_BYTES,
-            )?;
+            moe_cache.reserve_mmq_transient(binding, context, super::super::super::super::gdn::FOUR_BORROW_BYTES)?;
         }
         // Only the existing explicit experimental windowed256 policy opts in.
-        let recurrence_context = if windowed
-            && matches!(
-                policy,
-                ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-            ) {
+        let recurrence_context = if windowed && matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr)
+        {
             Some(dense_cache.retained_context(binding, context)?)
         } else {
             None
@@ -98,16 +66,12 @@ impl QwenForward {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let micro_gr = matches!(
             policy,
-            ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-                | ChunkMoePolicy::ExperimentalMtpVerification
+            ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr | ChunkMoePolicy::ExperimentalMtpVerification
         );
         #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let micro_gr = false;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let host_remaining = if matches!(
-            policy,
-            ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-        ) {
+        let host_remaining = if matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr) {
             host_remaining
                 .min(512 * 1024 * 1024)
                 .checked_sub(QwenChunkTxn::native_prefill_host_charge(tokens.len())?)
@@ -126,13 +90,7 @@ impl QwenForward {
                 }
                 QwenChunkTxn::begin_mtp_verification(session, binding, tokens, host_remaining)
             } else if windowed {
-                QwenChunkTxn::begin_windowed256(
-                    session,
-                    binding,
-                    tokens,
-                    known_next,
-                    host_remaining,
-                )
+                QwenChunkTxn::begin_windowed256(session, binding, tokens, known_next, host_remaining)
             } else {
                 QwenChunkTxn::begin(session, binding, tokens, known_next, host_remaining)
             },
@@ -144,15 +102,9 @@ impl QwenForward {
         if verification_context.is_some() {
             chunk.enable_device_gdn_verification(binding, dense_cache, host_remaining)?;
         }
-        let verification_lease = if verification_context.is_some() {
-            chunk.device_gdn_lease()?
-        } else {
-            None
-        };
+        let verification_lease = if verification_context.is_some() { chunk.device_gdn_lease()? } else { None };
         let mut previous = Vec::new();
-        previous
-            .try_reserve_exact(chunk.len())
-            .map_err(|_| Error::InputAllocation)?;
+        previous.try_reserve_exact(chunk.len()).map_err(|_| Error::InputAllocation)?;
         previous.resize_with(chunk.len(), || None);
         for index in 0..chunk.len() {
             if cancelled() {
@@ -164,14 +116,10 @@ impl QwenForward {
                 None,
                 index,
                 1,
-                chunk.input(index, |txn| {
-                    match (binding.kar_ple_binding(), kar_cache.as_deref_mut()) {
-                        (None, None) => InputStage::consume(binding, token, pos, txn),
-                        (Some(_), Some(cache)) => {
-                            InputStage::consume_kar(binding, cache, token, pos, txn)
-                        }
-                        _ => Err(Error::IdentityMismatch),
-                    }
+                chunk.input(index, |txn| match (binding.kar_ple_binding(), kar_cache.as_deref_mut()) {
+                    (None, None) => InputStage::consume(binding, token, pos, txn),
+                    (Some(_), Some(cache)) => InputStage::consume_kar(binding, cache, token, pos, txn),
+                    _ => Err(Error::IdentityMismatch),
                 }),
             )?;
         }
@@ -180,19 +128,15 @@ impl QwenForward {
         for descriptor in binding.ordered_layers() {
             let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
             let mut gdn_device = if descriptor.kind() == BoundLayerKind::Gdn {
-                if let (Some(context), Some(lease)) =
-                    (verification_context, verification_lease.as_ref())
-                {
+                if let (Some(context), Some(lease)) = (verification_context, verification_lease.as_ref()) {
                     let start = chunk.begin_gdn_chunk(layer)?;
-                    Some(
-                        super::super::super::super::gdn::chunk_device::GdnChunkDevice::new_verification(
-                            binding,
-                            context,
-                            dense_cache,
-                            start,
-                            lease.clone(),
-                        )?,
-                    )
+                    Some(super::super::super::super::gdn::chunk_device::GdnChunkDevice::new_verification(
+                        binding,
+                        context,
+                        dense_cache,
+                        start,
+                        lease.clone(),
+                    )?)
                 } else if let Some(context) = recurrence_context {
                     // Both actual state owners/status coexist with the eager
                     // prompt bank. No scalar four-input chain is loaned here.
@@ -208,10 +152,7 @@ impl QwenForward {
                     )?;
                     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     if micro_gr
-                        && !matches!(
-                            policy,
-                            ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-                        )
+                        && !matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr)
                         && dense_cache.has_gdn_qk_workspace()
                     {
                         owner.enable_row_queue()?;
@@ -227,54 +168,35 @@ impl QwenForward {
             // bounded window before the next. Kernel geometry remains<=64.
             let stride = if windowed { 64 } else { chunk.len() };
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            let stride = if matches!(boundary, Some(window_numeric::BoundaryPlan::FullMicro2)) {
-                2
-            } else {
-                stride
-            };
+            let stride = if matches!(boundary, Some(window_numeric::BoundaryPlan::FullMicro2)) { 2 } else { stride };
             for first in (0..chunk.len()).step_by(stride) {
-                let window = if windowed {
-                    Some(chunk.open_micro_window(layer)?)
-                } else {
-                    None
-                };
+                let window = if windowed { Some(chunk.open_micro_window(layer)?) } else { None };
                 let count = chunk.micro_len()?;
                 let end = first.checked_add(count).ok_or(Error::Overflow)?;
                 if end > chunk.len() || chunk.micro_row_index(0)? != first {
                     return Err(Error::IdentityMismatch);
                 }
                 let mut attention = Vec::new();
-                attention
-                    .try_reserve_exact(count)
-                    .map_err(|_| Error::InputAllocation)?;
+                attention.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let mut gr_micro_bank = None;
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                let mut ple_micro = if matches!(
-                    policy,
-                    ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-                ) && layer.get() == 1
-                {
-                    let (prior, inputs) = chunk.prepare_ple_micro_inputs(layer, |index, txn| {
-                        if cancelled() {
-                            return Err(Error::Unsupported(Stage::Executor));
-                        }
-                        InputStage::prepare_ple_micro_input(
-                            binding,
-                            previous[index].as_ref().ok_or(Error::IdentityMismatch)?,
-                            txn,
-                        )
-                    })?;
-                    Some(InputStage::apply_ple_micro_cached(
-                        binding,
-                        context,
-                        prior,
-                        inputs,
-                        dense_cache,
-                    )?)
-                } else {
-                    None
-                };
+                let mut ple_micro =
+                    if matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr) && layer.get() == 1 {
+                        let (prior, inputs) = chunk.prepare_ple_micro_inputs(layer, |index, txn| {
+                            if cancelled() {
+                                return Err(Error::Unsupported(Stage::Executor));
+                            }
+                            InputStage::prepare_ple_micro_input(
+                                binding,
+                                previous[index].as_ref().ok_or(Error::IdentityMismatch)?,
+                                txn,
+                            )
+                        })?;
+                        Some(InputStage::apply_ple_micro_cached(binding, context, prior, inputs, dense_cache)?)
+                    } else {
+                        None
+                    };
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if micro_gr {
                     let retained_bytes = count.checked_mul(227888).ok_or(Error::Overflow)?;
@@ -300,10 +222,7 @@ impl QwenForward {
                                     if txn.position().get() != 193 {
                                         return Err(Error::IdentityMismatch);
                                     }
-                                    observed.set(Some((
-                                        index,
-                                        closed_end.ok_or(Error::IdentityMismatch)?,
-                                    )));
+                                    observed.set(Some((index, closed_end.ok_or(Error::IdentityMismatch)?)));
                                     latch.set(true);
                                 }
                                 if cancelled() {
@@ -319,24 +238,12 @@ impl QwenForward {
                                 )
                             },
                             |inputs| {
-                                let completed = if matches!(
-                                    policy,
-                                    ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-                                ) {
-                                    GrStage::read_micro_attention_native(
-                                        binding,
-                                        context,
-                                        inputs,
-                                        dense_cache,
-                                    )?
-                                } else {
-                                    GrStage::read_micro_attention(
-                                        binding,
-                                        context,
-                                        inputs,
-                                        dense_cache,
-                                    )?
-                                };
+                                let completed =
+                                    if matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr) {
+                                        GrStage::read_micro_attention_native(binding, context, inputs, dense_cache)?
+                                    } else {
+                                        GrStage::read_micro_attention(binding, context, inputs, dense_cache)?
+                                    };
                                 let (bank, rows) = completed.into_parts();
                                 gr_micro_bank = Some(bank);
                                 Ok(rows)
@@ -354,10 +261,8 @@ impl QwenForward {
                     for (local, prior) in previous[first..end].iter().enumerate() {
                         let index = chunk.micro_row_index(local)?;
                         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                        if let Some(window_numeric::BoundaryPlan::CancelFirstLayerAt193 {
-                            observed,
-                            cancelled: latch,
-                        }) = &boundary
+                        if let Some(window_numeric::BoundaryPlan::CancelFirstLayerAt193 { observed, cancelled: latch }) =
+                            &boundary
                             && layer.get() == 0
                             && index == 193
                         {
@@ -365,8 +270,7 @@ impl QwenForward {
                             if position.get() != 193 {
                                 return Err(Error::IdentityMismatch);
                             }
-                            let closed_end =
-                                chunk.test_window_journal().last().map(|(_, _, end)| *end);
+                            let closed_end = chunk.test_window_journal().last().map(|(_, _, end)| *end);
                             observed.set(Some((index, closed_end.ok_or(Error::IdentityMismatch)?)));
                             // Set only at the genuine global row. The unchanged
                             // cancellation callback/fence below performs refusal.
@@ -381,25 +285,16 @@ impl QwenForward {
                             index,
                             1,
                             chunk.read_attention_column(index, layer, |txn| {
-                                let read = read_layer_attention(
-                                    binding,
-                                    layer,
-                                    prior.as_ref(),
-                                    txn,
-                                    Some(dense_cache),
-                                )?;
+                                let read =
+                                    read_layer_attention(binding, layer, prior.as_ref(), txn, Some(dense_cache))?;
                                 GrStage::detach_attention(binding, read, txn)
                             }),
                         )?);
                     }
                 }
-                let native_prompt = matches!(
-                    policy,
-                    ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-                );
+                let native_prompt = matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr);
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                let native_decode_qsa =
-                    dense_cache.has_native_qsa() && descriptor.kind() == BoundLayerKind::Qsa;
+                let native_decode_qsa = dense_cache.has_native_qsa() && descriptor.kind() == BoundLayerKind::Qsa;
                 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                 let native_decode_qsa = false;
                 let mut projected = if native_prompt || native_decode_qsa {
@@ -426,9 +321,7 @@ impl QwenForward {
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let mut native_moe = None;
                 let mut ffn_rows = Vec::new();
-                ffn_rows
-                    .try_reserve_exact(count)
-                    .map_err(|_| Error::InputAllocation)?;
+                ffn_rows.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if let Some(bank) = gr_micro_bank {
                     for slot in &mut previous[first..end] {
@@ -508,18 +401,13 @@ impl QwenForward {
                                                 Some(dense_cache),
                                             ),
                                         )?;
-                                        let prepared = MoeExpertStage::prepare_chunk_row(
-                                            binding, layer, ffn, route, txn,
-                                        )?;
+                                        let prepared =
+                                            MoeExpertStage::prepare_chunk_row(binding, layer, ffn, route, txn)?;
                                         Ok((prepared, attention.into_edge()))
                                     },
                                 )
                             } else {
-                                chunk.prepare_attention_ffn(
-                                index,
-                                layer,
-                                &attention[local],
-                                |txn, residual| {
+                                chunk.prepare_attention_ffn(index, layer, &attention[local], |txn, residual| {
                                     let ffn = if matches!(
                                         policy,
                                         ChunkMoePolicy::ExperimentalRetainedGr
@@ -535,9 +423,7 @@ impl QwenForward {
                                                             ForwardPhase::Gdn,
                                                             layer.get(),
                                                             pos,
-                                                            if let Some(projection) =
-                                                                projected[local].first_mut()
-                                                            {
+                                                            if let Some(projection) = projected[local].first_mut() {
                                                                 GdnStage::step_projected(
                                                                     binding,
                                                                     layer,
@@ -558,11 +444,8 @@ impl QwenForward {
                                                                 )
                                                             },
                                                         )?;
-                                                        attention
-                                                            .validate_origin(&binding.identity())?;
-                                                        attention
-                                                            .identity()
-                                                            .validate(token, pos, layer)?;
+                                                        attention.validate_origin(&binding.identity())?;
+                                                        attention.identity().validate(token, pos, layer)?;
                                                         let pending = attention.take_pending()?;
                                                         txn.stage_gdn(&prior, pending)?;
                                                         read_chunk_attention_ffn(
@@ -577,61 +460,74 @@ impl QwenForward {
                                                     }
                                                     BoundLayerKind::Qsa => {
                                                         let attention = {
-                                                            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-                                                            let native = dense_cache.has_native_qsa().then_some(dense_cache).map(|cache|
-                                                                diagnose(ForwardPhase::QsaAttention,layer.get(),pos,
-                                                                    QsaAttentionStage::decode_native(binding,layer,residual.ready(),txn,cache))).transpose()?;
-                                                            #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
+                                                            #[cfg(all(
+                                                                any(target_os = "linux", target_os = "windows"),
+                                                                target_arch = "x86_64"
+                                                            ))]
+                                                            let native = dense_cache
+                                                                .has_native_qsa()
+                                                                .then_some(dense_cache)
+                                                                .map(|cache| {
+                                                                    diagnose(
+                                                                        ForwardPhase::QsaAttention,
+                                                                        layer.get(),
+                                                                        pos,
+                                                                        QsaAttentionStage::decode_native(
+                                                                            binding,
+                                                                            layer,
+                                                                            residual.ready(),
+                                                                            txn,
+                                                                            cache,
+                                                                        ),
+                                                                    )
+                                                                })
+                                                                .transpose()?;
+                                                            #[cfg(not(all(
+                                                                any(target_os = "linux", target_os = "windows"),
+                                                                target_arch = "x86_64"
+                                                            )))]
                                                             let native = None;
-                                                            if let Some(completed)=native { completed } else {
+                                                            if let Some(completed) = native {
+                                                                completed
+                                                            } else {
                                                                 let prior = txn.qsa_prior(layer)?;
-                                                            let mut prepared = diagnose(
-                                                                ForwardPhase::QsaIndex,
-                                                                layer.get(),
-                                                                pos,
-                                                                QsaIndexStage::prepare_projected(
-                                                                    binding,
-                                                                    layer,
-                                                                    residual.ready(),
+                                                                let mut prepared = diagnose(
+                                                                    ForwardPhase::QsaIndex,
+                                                                    layer.get(),
                                                                     pos,
-                                                                    &prior,
-                                                                    txn,
-                                                                    dense_cache,
-                                                                    &mut projected[local],
-                                                                ),
-                                                            )?;
-                                                            prepared.validate_origin(
-                                                                &binding.identity(),
-                                                                layer,
-                                                            )?;
-                                                            prepared
-                                                                .identity()
-                                                                .validate(token, pos, layer)?;
-                                                            let pending = prepared.take_pending()?;
-                                                            txn.stage_qsa(&prior, pending)?;
-                                                            let attention = diagnose(
-                                                                ForwardPhase::QsaAttention,
-                                                                layer.get(),
-                                                                pos,
-                                                                QsaAttentionStage::decode_with_scratch(
-                                                                    binding,
-                                                                    layer,
-                                                                    prepared,
-                                                                    txn,
-                                                                    Some(dense_cache),
-                                                                    dense_cache.qsa_attention_workspace(),
-                                                                ),
-                                                            )?;
+                                                                    QsaIndexStage::prepare_projected(
+                                                                        binding,
+                                                                        layer,
+                                                                        residual.ready(),
+                                                                        pos,
+                                                                        &prior,
+                                                                        txn,
+                                                                        dense_cache,
+                                                                        &mut projected[local],
+                                                                    ),
+                                                                )?;
+                                                                prepared.validate_origin(&binding.identity(), layer)?;
+                                                                prepared.identity().validate(token, pos, layer)?;
+                                                                let pending = prepared.take_pending()?;
+                                                                txn.stage_qsa(&prior, pending)?;
+                                                                let attention = diagnose(
+                                                                    ForwardPhase::QsaAttention,
+                                                                    layer.get(),
+                                                                    pos,
+                                                                    QsaAttentionStage::decode_with_scratch(
+                                                                        binding,
+                                                                        layer,
+                                                                        prepared,
+                                                                        txn,
+                                                                        Some(dense_cache),
+                                                                        dense_cache.qsa_attention_workspace(),
+                                                                    ),
+                                                                )?;
                                                                 attention
                                                             }
                                                         };
-                                                        attention.validate_origin(
-                                                            &binding.identity(),
-                                                            layer,
-                                                        )?;
-                                                        attention
-                                                            .identity()
-                                                            .validate(token, pos, layer)?;
+                                                        attention.validate_origin(&binding.identity(), layer)?;
+                                                        attention.identity().validate(token, pos, layer)?;
                                                         read_chunk_attention_ffn(
                                                             binding,
                                                             residual,
@@ -655,9 +551,7 @@ impl QwenForward {
                                                         ForwardPhase::Gdn,
                                                         layer.get(),
                                                         pos,
-                                                        if let Some(projection) =
-                                                            projected[local].first_mut()
-                                                        {
+                                                        if let Some(projection) = projected[local].first_mut() {
                                                             GdnStage::step_projected(
                                                                 binding,
                                                                 layer,
@@ -678,11 +572,8 @@ impl QwenForward {
                                                             )
                                                         },
                                                     )?;
-                                                    attention
-                                                        .validate_origin(&binding.identity())?;
-                                                    attention
-                                                        .identity()
-                                                        .validate(token, pos, layer)?;
+                                                    attention.validate_origin(&binding.identity())?;
+                                                    attention.identity().validate(token, pos, layer)?;
                                                     let pending = attention.take_pending()?;
                                                     txn.stage_gdn(&prior, pending)?;
                                                     diagnose(
@@ -700,61 +591,74 @@ impl QwenForward {
                                                 }
                                                 BoundLayerKind::Qsa => {
                                                     let attention = {
-                                                        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-                                                        let native = dense_cache.has_native_qsa().then_some(dense_cache).map(|cache|
-                                                            diagnose(ForwardPhase::QsaAttention,layer.get(),pos,
-                                                                QsaAttentionStage::decode_native(binding,layer,residual.ready(),txn,cache))).transpose()?;
-                                                        #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
+                                                        #[cfg(all(
+                                                            any(target_os = "linux", target_os = "windows"),
+                                                            target_arch = "x86_64"
+                                                        ))]
+                                                        let native = dense_cache
+                                                            .has_native_qsa()
+                                                            .then_some(dense_cache)
+                                                            .map(|cache| {
+                                                                diagnose(
+                                                                    ForwardPhase::QsaAttention,
+                                                                    layer.get(),
+                                                                    pos,
+                                                                    QsaAttentionStage::decode_native(
+                                                                        binding,
+                                                                        layer,
+                                                                        residual.ready(),
+                                                                        txn,
+                                                                        cache,
+                                                                    ),
+                                                                )
+                                                            })
+                                                            .transpose()?;
+                                                        #[cfg(not(all(
+                                                            any(target_os = "linux", target_os = "windows"),
+                                                            target_arch = "x86_64"
+                                                        )))]
                                                         let native = None;
-                                                        if let Some(completed)=native { completed } else {
+                                                        if let Some(completed) = native {
+                                                            completed
+                                                        } else {
                                                             let prior = txn.qsa_prior(layer)?;
-                                                        let mut prepared = diagnose(
-                                                            ForwardPhase::QsaIndex,
-                                                            layer.get(),
-                                                            pos,
-                                                            QsaIndexStage::prepare_projected(
-                                                                binding,
-                                                                layer,
-                                                                residual.ready(),
+                                                            let mut prepared = diagnose(
+                                                                ForwardPhase::QsaIndex,
+                                                                layer.get(),
                                                                 pos,
-                                                                &prior,
-                                                                txn,
-                                                                dense_cache,
-                                                                &mut projected[local],
-                                                            ),
-                                                        )?;
-                                                        prepared.validate_origin(
-                                                            &binding.identity(),
-                                                            layer,
-                                                        )?;
-                                                        prepared
-                                                            .identity()
-                                                            .validate(token, pos, layer)?;
-                                                        let pending = prepared.take_pending()?;
-                                                        txn.stage_qsa(&prior, pending)?;
-                                                        let attention = diagnose(
-                                                            ForwardPhase::QsaAttention,
-                                                            layer.get(),
-                                                            pos,
-                                                            QsaAttentionStage::decode_with_scratch(
-                                                                binding,
-                                                                layer,
-                                                                prepared,
-                                                                txn,
-                                                                Some(dense_cache),
-                                                                dense_cache.qsa_attention_workspace(),
-                                                            ),
-                                                        )?;
+                                                                QsaIndexStage::prepare_projected(
+                                                                    binding,
+                                                                    layer,
+                                                                    residual.ready(),
+                                                                    pos,
+                                                                    &prior,
+                                                                    txn,
+                                                                    dense_cache,
+                                                                    &mut projected[local],
+                                                                ),
+                                                            )?;
+                                                            prepared.validate_origin(&binding.identity(), layer)?;
+                                                            prepared.identity().validate(token, pos, layer)?;
+                                                            let pending = prepared.take_pending()?;
+                                                            txn.stage_qsa(&prior, pending)?;
+                                                            let attention = diagnose(
+                                                                ForwardPhase::QsaAttention,
+                                                                layer.get(),
+                                                                pos,
+                                                                QsaAttentionStage::decode_with_scratch(
+                                                                    binding,
+                                                                    layer,
+                                                                    prepared,
+                                                                    txn,
+                                                                    Some(dense_cache),
+                                                                    dense_cache.qsa_attention_workspace(),
+                                                                ),
+                                                            )?;
                                                             attention
                                                         }
                                                     };
-                                                    attention.validate_origin(
-                                                        &binding.identity(),
-                                                        layer,
-                                                    )?;
-                                                    attention
-                                                        .identity()
-                                                        .validate(token, pos, layer)?;
+                                                    attention.validate_origin(&binding.identity(), layer)?;
+                                                    attention.identity().validate(token, pos, layer)?;
                                                     diagnose(
                                                         ForwardPhase::GrAttentionInject,
                                                         layer.get(),
@@ -770,20 +674,13 @@ impl QwenForward {
                                                 }
                                             };
                                             Ok(injected)
-                                        })(
-                                        );
+                                        })();
                                         let injected = residual.finish(injected_result)?;
                                         diagnose(
                                             ForwardPhase::GrFfn,
                                             layer.get(),
                                             pos,
-                                            GrStage::read_ffn(
-                                                binding,
-                                                layer,
-                                                &injected,
-                                                txn,
-                                                Some(dense_cache),
-                                            ),
+                                            GrStage::read_ffn(binding, layer, &injected, txn, Some(dense_cache)),
                                         )?
                                     };
                                     (|| {
@@ -799,12 +696,9 @@ impl QwenForward {
                                                 Some(dense_cache),
                                             ),
                                         )?;
-                                        MoeExpertStage::prepare_chunk_row(
-                                            binding, layer, ffn, route, txn,
-                                        )
+                                        MoeExpertStage::prepare_chunk_row(binding, layer, ffn, route, txn)
                                     })()
-                                },
-                            )
+                                })
                             },
                         )?;
                         ffn_rows.push(prepared);
@@ -817,9 +711,7 @@ impl QwenForward {
                     if layer.get() != 0 {
                         return Err(Error::IdentityMismatch);
                     }
-                    MoeExpertStage::test_layer0_same_rows(
-                        binding, layer, &ffn_rows, &mut chunk, moe_cache,
-                    )?;
+                    MoeExpertStage::test_layer0_same_rows(binding, layer, &ffn_rows, &mut chunk, moe_cache)?;
                     // Actual unpublished chunk drops here, before FFN injection/MTP/head.
                     return Err(Error::Unsupported(Stage::Executor));
                 }
@@ -863,23 +755,19 @@ impl QwenForward {
                             }
                             ChunkMoePolicy::ExperimentalResidentMmq
                             | ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-                            | ChunkMoePolicy::ExperimentalMtpVerification => {
-                                MoeExpertStage::execute_chunk_mmq(
-                                    binding,
-                                    layer,
-                                    &ffn_rows,
-                                    &mut chunk,
-                                    moe_cache,
-                                    &mut cancelled,
-                                )
-                            }
+                            | ChunkMoePolicy::ExperimentalMtpVerification => MoeExpertStage::execute_chunk_mmq(
+                                binding,
+                                layer,
+                                &ffn_rows,
+                                &mut chunk,
+                                moe_cache,
+                                &mut cancelled,
+                            ),
                         }
                     }
                 });
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                let cleanup = native_moe
-                    .take()
-                    .map_or(Ok(()), |products| products.release());
+                let cleanup = native_moe.take().map_or(Ok(()), |products| products.release());
                 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                 let cleanup = Ok(());
                 if cleanup.is_err() {
@@ -891,19 +779,14 @@ impl QwenForward {
                 }
                 let mut batch_rows = Vec::new();
                 let mut proofs = Vec::new();
-                batch_rows
-                    .try_reserve_exact(ffn_rows.len())
-                    .map_err(|_| Error::InputAllocation)?;
-                proofs
-                    .try_reserve_exact(ffn_rows.len())
-                    .map_err(|_| Error::InputAllocation)?;
+                batch_rows.try_reserve_exact(ffn_rows.len()).map_err(|_| Error::InputAllocation)?;
+                proofs.try_reserve_exact(ffn_rows.len()).map_err(|_| Error::InputAllocation)?;
                 for (local, (row, expert)) in ffn_rows.into_iter().zip(experts).enumerate() {
                     let index = chunk.micro_row_index(local)?;
                     if cancelled() {
                         return Err(Error::Unsupported(Stage::Executor));
                     }
-                    let (prepared, proof) =
-                        chunk.prepare_ffn_injection(index, layer, row, binding, expert)?;
+                    let (prepared, proof) = chunk.prepare_ffn_injection(index, layer, row, binding, expert)?;
                     batch_rows.push(prepared);
                     proofs.push(proof);
                 }
@@ -914,16 +797,12 @@ impl QwenForward {
                     Some(layer.get()),
                     first,
                     count,
-                    chunk.batch_outputs(|context| {
-                        GrStage::inject_batch(binding, context, batch_rows, dense_cache)
-                    }),
+                    chunk.batch_outputs(|context| GrStage::inject_batch(binding, context, batch_rows, dense_cache)),
                 )?;
                 if completed.len() != proofs.len() {
                     return Err(Error::IdentityMismatch);
                 }
-                for ((slot, proof), residual) in
-                    previous[first..end].iter_mut().zip(proofs).zip(completed)
-                {
+                for ((slot, proof), residual) in previous[first..end].iter_mut().zip(proofs).zip(completed) {
                     if cancelled() {
                         return Err(Error::Unsupported(Stage::Executor));
                     }
@@ -941,9 +820,7 @@ impl QwenForward {
                 chunk.finish_gdn_chunk(owner, binding, dense_cache)?;
             }
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            if matches!(boundary, Some(window_numeric::BoundaryPlan::FirstLayer))
-                && layer.get() == 0
-            {
+            if matches!(boundary, Some(window_numeric::BoundaryPlan::FirstLayer)) && layer.get() == 0 {
                 chunk.test_observe_first_layer(&previous)?;
                 return Ok(chunk); // Deliberately unfinished: cannot warm or publish.
             }

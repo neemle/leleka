@@ -3,9 +3,7 @@
 //! original projections) FIRST. Synthetic Context and tag identity only: this
 //! is not a Binding, Session, row or model certificate.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::super::{
-    STATE_ELEMENTS, convolve, gates, normalize_qk, out_norm, recur, release, upload,
-};
+use super::super::{STATE_ELEMENTS, convolve, gates, normalize_qk, out_norm, recur, release, upload};
 use super::*;
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId};
 use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
@@ -32,24 +30,10 @@ fn upload_bytes<'ctx>(ctx: &'ctx Context<'ctx>, bytes: &[u8]) -> DeviceBuffer<'c
     b.copy_from(bytes).unwrap();
     b
 }
-fn original_projection(
-    ctx: &Context<'_>,
-    weights: &DeviceBuffer<'_>,
-    input: &[f32],
-    rows: usize,
-) -> Box<[f32]> {
+fn original_projection(ctx: &Context<'_>, weights: &DeviceBuffer<'_>, input: &[f32], rows: usize) -> Box<[f32]> {
     let x = upload(ctx, input).unwrap();
     let mut y = allocate(ctx, rows).unwrap();
-    ctx.bf16_f32(
-        weights,
-        &x,
-        &mut y,
-        Bf16ProjectionShape {
-            rows,
-            columns: input.len(),
-        },
-    )
-    .unwrap();
+    ctx.bf16_f32(weights, &x, &mut y, Bf16ProjectionShape { rows, columns: input.len() }).unwrap();
     let result = download(&y, rows).unwrap();
     release([x, y]).unwrap();
     result
@@ -62,9 +46,7 @@ fn identity(layer: u64, position: u64) -> TokenLayer {
     )
 }
 fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, offset: f32) -> Vec<f32> {
-    (0..count)
-        .map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset)
-        .collect()
+    (0..count).map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset).collect()
 }
 
 struct Weights<'ctx> {
@@ -82,10 +64,7 @@ struct Weights<'ctx> {
 
 impl Weights<'_> {
     fn release(self) {
-        for buffer in [
-            self.qkv, self.alpha, self.beta, self.z, self.out, self.conv, self.dt, self.a,
-            self.gamma,
-        ] {
+        for buffer in [self.qkv, self.alpha, self.beta, self.z, self.out, self.conv, self.dt, self.a, self.gamma] {
             buffer.release().unwrap();
         }
     }
@@ -102,9 +81,7 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
     let dt_host = [-2.; 48];
     let a_host = [1.; 48];
     let gamma_host = [1.; 128];
-    let conv_host: Vec<f32> = (0..4 * CHANNELS)
-        .map(|i| [0.25, 0.5, -0.25, 0.125][i % 4])
-        .collect();
+    let conv_host: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
     let weights = Weights {
         qkv: upload_bytes(&ctx, &matrix(CHANNELS, 2560, 0)),
         alpha: upload_bytes(&ctx, &matrix(48, 2560, 1)),
@@ -125,13 +102,9 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
     let mut refusals = 0usize;
 
     // Clean rows, then refusal rows, all on ONE queue and ONE QK slot.
-    for (salt, bad_conv, bad_state) in [
-        (0usize, false, false),
-        (1, false, false),
-        (2, true, false),
-        (3, false, true),
-        (4, false, false),
-    ] {
+    for (salt, bad_conv, bad_state) in
+        [(0usize, false, false), (1, false, false), (2, true, false), (3, false, true), (4, false, false)]
+    {
         let input = pattern(2560, salt, 17, 1. / 128., 0.0625);
         let history = pattern(HISTORY_ELEMENTS, salt, 13, 1. / 256., 0.0234);
         let state_values = pattern(STATE_ELEMENTS, salt, 19, 1. / 512., 0.0175);
@@ -143,10 +116,7 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
             }
             state
         };
-        let state = upload_bytes(
-            &ctx,
-            &state_host.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
-        );
+        let state = upload_bytes(&ctx, &state_host.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
         let next_state = allocate(&ctx, STATE_ELEMENTS).unwrap();
         // Poisoned convolution weights stay a private buffer for this row.
         let bad = bad_conv.then(|| {
@@ -165,16 +135,9 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
             let conv = convolve(&ctx, &history, &qkv, &weights.conv_host, None).unwrap();
             let qk = normalize_qk(&ctx, &conv.1, 1e-6).unwrap();
             let gate_beta = gates(&ctx, &alpha, &beta_raw, &dt_host, &a_host, None).unwrap();
-            let step = recur(
-                &ctx,
-                &state_values,
-                &qk[..2048],
-                &qk[2048..4096],
-                &conv.1[4096..],
-                &gate_beta.0,
-                &gate_beta.1,
-            )
-            .unwrap();
+            let step =
+                recur(&ctx, &state_values, &qk[..2048], &qk[2048..4096], &conv.1[4096..], &gate_beta.0, &gate_beta.1)
+                    .unwrap();
             let readout = step.1.clone();
             let normalized = out_norm(&ctx, &readout, &z, &gamma_host, 1e-6, None).unwrap();
             let out = original_projection(&ctx, &weights.out, &normalized, 2560);
@@ -183,28 +146,15 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
 
         let mut chain = Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
         chain.set_qk_workspace(scratch.clone()).unwrap();
-        let qkv = chain
-            .project(&weights.qkv, GdnMatrixKind::Bf16, &source, Role::Qkv)
-            .unwrap();
+        let qkv = chain.project(&weights.qkv, GdnMatrixKind::Bf16, &source, Role::Qkv).unwrap();
         let history_product = chain.upload(Role::History, &history).unwrap();
-        let alpha = chain
-            .project_device(&weights.alpha, GdnMatrixKind::Bf16, &source, Role::Alpha)
-            .unwrap();
-        let beta_raw = chain
-            .project_device(&weights.beta, GdnMatrixKind::Bf16, &source, Role::BetaRaw)
-            .unwrap();
-        let z = chain
-            .project_device(&weights.z, GdnMatrixKind::Bf16, &source, Role::Z)
-            .unwrap();
+        let alpha = chain.project_device(&weights.alpha, GdnMatrixKind::Bf16, &source, Role::Alpha).unwrap();
+        let beta_raw = chain.project_device(&weights.beta, GdnMatrixKind::Bf16, &source, Role::BetaRaw).unwrap();
+        let z = chain.project_device(&weights.z, GdnMatrixKind::Bf16, &source, Role::Z).unwrap();
         // The three device-only products refuse a wrong role and a roleless use.
+        assert_eq!(chain.operand_buffer(&alpha, Role::Z).err(), Some(Error::IdentityMismatch));
         assert_eq!(
-            chain.operand_buffer(&alpha, Role::Z).err(),
-            Some(Error::IdentityMismatch)
-        );
-        assert_eq!(
-            chain
-                .project_device(&weights.qkv, GdnMatrixKind::Bf16, &source, Role::Qkv)
-                .err(),
+            chain.project_device(&weights.qkv, GdnMatrixKind::Bf16, &source, Role::Qkv).err(),
             Some(Error::IdentityMismatch)
         );
         let outcome = chain.run_row_queue(
@@ -227,24 +177,16 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
         match (outcome, expected) {
             (Ok(row), Some((history_next, state_next, normalized, out))) => {
                 exact(row.next_history.values(), &history_next);
-                let device_normalized = download(
-                    chain.device_buffer(&row.normalized, Role::Normalized).unwrap(),
-                    VALUES,
-                )
-                .unwrap();
+                let device_normalized =
+                    download(chain.device_buffer(&row.normalized, Role::Normalized).unwrap(), VALUES).unwrap();
                 exact(&device_normalized, &normalized);
                 exact(&download(&next_state, STATE_ELEMENTS).unwrap(), &state_next);
-                let actual_out = chain
-                    .project_out_device(&weights.out, GdnMatrixKind::Bf16, &row.normalized)
-                    .unwrap();
+                let actual_out = chain.project_out_device(&weights.out, GdnMatrixKind::Bf16, &row.normalized).unwrap();
                 exact(actual_out.values(), &out);
                 compared_words += HISTORY_ELEMENTS + VALUES + STATE_ELEMENTS + 2560;
                 // A mandatory drain invalidates every old capability.
                 chain.drain().unwrap();
-                assert_eq!(
-                    chain.device_buffer(&row.normalized, Role::Normalized).err(),
-                    Some(Error::IdentityMismatch)
-                );
+                assert_eq!(chain.device_buffer(&row.normalized, Role::Normalized).err(), Some(Error::IdentityMismatch));
             }
             (Err(error), None) => {
                 // Completed numerical refusal: exactly the scalar chain's
@@ -257,34 +199,19 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
         }
         // A product minted by ANOTHER chain is never accepted by this one.
         if salt == 0 {
-            let mut other =
-                Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
-            let foreign = other
-                .project_device(&weights.alpha, GdnMatrixKind::Bf16, &source, Role::Alpha)
-                .unwrap();
-            assert_eq!(
-                chain.operand_buffer(&foreign, Role::Alpha).err(),
-                Some(Error::IdentityMismatch)
-            );
+            let mut other = Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
+            let foreign = other.project_device(&weights.alpha, GdnMatrixKind::Bf16, &source, Role::Alpha).unwrap();
+            assert_eq!(chain.operand_buffer(&foreign, Role::Alpha).err(), Some(Error::IdentityMismatch));
             other.finish().unwrap();
         }
         // Without the retained QK slot a chain cannot run the queue.
         if salt == 1 {
-            let mut bare =
-                Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
+            let mut bare = Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
             let bare_history = bare.upload(Role::History, &history).unwrap();
-            let bare_qkv = bare
-                .project(&weights.qkv, GdnMatrixKind::Bf16, &source, Role::Qkv)
-                .unwrap();
-            let bare_alpha = bare
-                .project_device(&weights.alpha, GdnMatrixKind::Bf16, &source, Role::Alpha)
-                .unwrap();
-            let bare_beta = bare
-                .project_device(&weights.beta, GdnMatrixKind::Bf16, &source, Role::BetaRaw)
-                .unwrap();
-            let bare_z = bare
-                .project_device(&weights.z, GdnMatrixKind::Bf16, &source, Role::Z)
-                .unwrap();
+            let bare_qkv = bare.project(&weights.qkv, GdnMatrixKind::Bf16, &source, Role::Qkv).unwrap();
+            let bare_alpha = bare.project_device(&weights.alpha, GdnMatrixKind::Bf16, &source, Role::Alpha).unwrap();
+            let bare_beta = bare.project_device(&weights.beta, GdnMatrixKind::Bf16, &source, Role::BetaRaw).unwrap();
+            let bare_z = bare.project_device(&weights.z, GdnMatrixKind::Bf16, &source, Role::Z).unwrap();
             let refused = bare
                 .run_row_queue(
                     &mut queue,
@@ -319,9 +246,7 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
     queue.close().unwrap();
     QkScratch::close(scratch).unwrap();
     let _ = resident_charge;
-    println!(
-        "GDN_ROW_QUEUE_CHAIN compared_words={compared_words} refusals={refusals} allocated_after_rows=resident"
-    );
+    println!("GDN_ROW_QUEUE_CHAIN compared_words={compared_words} refusals={refusals} allocated_after_rows=resident");
     // Fixed weights and the QK workspace slot are released last.
     weights.release();
     ctx.synchronize().unwrap();

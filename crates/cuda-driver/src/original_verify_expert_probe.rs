@@ -138,7 +138,11 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
         layer: usize,
         activation: &[f32],
         ids: &[i32],
-        pool: impl FnOnce(OriginalVerifyCpuRows<'_>, &mut OriginalVerifyCpuSink<'_, 'ctx>, &mut OriginalGpuStream<'ctx>) -> Result<()>,
+        pool: impl FnOnce(
+            OriginalVerifyCpuRows<'_>,
+            &mut OriginalVerifyCpuSink<'_, 'ctx>,
+            &mut OriginalGpuStream<'ctx>,
+        ) -> Result<()>,
     ) -> Result<Vec<f32>> {
         let g = self.bank()?.geometry();
         let (n, k) = (g.n, g.k);
@@ -188,7 +192,12 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
         };
         let physical = self.bank()?.physical.clone();
         let wait = |index: usize| -> Result<Command> {
-            command("verify_wait_flag_ge_kernel", [1, 1, 1], [1, 1, 1], vec![Arg::Address(physical.mapped_address(index, 0, 4)?), Arg::I32(ring as i32)])
+            command(
+                "verify_wait_flag_ge_kernel",
+                [1, 1, 1],
+                [1, 1, 1],
+                vec![Arg::Address(physical.mapped_address(index, 0, 4)?), Arg::I32(ring as i32)],
+            )
         };
         let plan_copy = command(
             "verify_copy_i32_from_mapped_kernel",
@@ -247,7 +256,12 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
             )
         });
         let finished = served.and_then(|()| {
-            let a = physical.mapped[11].try_borrow().map_err(|_| Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)?;
+            let a = physical.mapped[11]
+                .try_borrow()
+                .map_err(|_| Error::InvalidQwenShape)?
+                .as_ref()
+                .ok_or(Error::ContextPoisoned)?
+                .read_u32(0)?;
             if a != ring {
                 self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(0, ring)?;
             }

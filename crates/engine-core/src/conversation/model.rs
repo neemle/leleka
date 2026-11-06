@@ -107,11 +107,7 @@ impl ModelGeometry {
     /// Full-attention layer count; 0 for a non-positive interval (such a
     /// geometry is rejected by the sizing functions before this matters).
     pub fn n_qsa_layers(&self) -> i64 {
-        if self.qsa_interval > 0 {
-            self.n_layers / self.qsa_interval
-        } else {
-            0
-        }
+        if self.qsa_interval > 0 { self.n_layers / self.qsa_interval } else { 0 }
     }
 
     pub fn n_gdn_layers(&self) -> i64 {
@@ -286,13 +282,7 @@ pub enum KvPool {
 }
 
 impl KvPool {
-    pub const ALL: [KvPool; 5] = [
-        KvPool::K,
-        KvPool::V,
-        KvPool::KScale,
-        KvPool::VScale,
-        KvPool::Pooled,
-    ];
+    pub const ALL: [KvPool; 5] = [KvPool::K, KvPool::V, KvPool::KScale, KvPool::VScale, KvPool::Pooled];
 }
 
 /// Per-owned-layer indexer running state.
@@ -314,11 +304,7 @@ pub enum StateRegion {
     Idx { layer: usize, kind: IdxKind },
     /// A K/V payload; `resident` selects the VRAM slots over the
     /// authoritative copy (they differ only for streamed layers).
-    Kv {
-        layer: KvLayer,
-        pool: KvPool,
-        resident: bool,
-    },
+    Kv { layer: KvLayer, pool: KvPool, resident: bool },
 }
 
 /// Conversation errors carry the original's message text.

@@ -46,20 +46,13 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
         return Err("invalid KAR flags, digest algorithm, or element counts".into());
     }
     let expected_bpw = archive_bytes as f64 * 8.0 / total_elements as f64;
-    if !accounted_bpw.is_finite()
-        || ((accounted_bpw - expected_bpw) / expected_bpw).abs() > 2f64.powi(-40)
-    {
+    if !accounted_bpw.is_finite() || ((accounted_bpw - expected_bpw) / expected_bpw).abs() > 2f64.powi(-40) {
         return Err("KAR accounted_bpw does not match archive size".into());
     }
-    let directory_bytes = (tensor_count as u64)
-        .checked_mul(RECORD_BYTES as u64)
-        .ok_or("KAR directory length overflow")?;
-    let directory_end = directory_offset
-        .checked_add(directory_bytes)
-        .ok_or("KAR directory overflow")?;
-    let string_end = string_offset
-        .checked_add(string_bytes)
-        .ok_or("KAR string table overflow")?;
+    let directory_bytes =
+        (tensor_count as u64).checked_mul(RECORD_BYTES as u64).ok_or("KAR directory length overflow")?;
+    let directory_end = directory_offset.checked_add(directory_bytes).ok_or("KAR directory overflow")?;
+    let string_end = string_offset.checked_add(string_bytes).ok_or("KAR string table overflow")?;
     if !directory_offset.is_multiple_of(64)
         || !string_offset.is_multiple_of(64)
         || !payload_offset.is_multiple_of(256)
@@ -80,35 +73,26 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
     }
 
     let mut seen_names = HashSet::new();
-    seen_names
-        .try_reserve(tensor_count as usize)
-        .map_err(|_| "KAR allocation failed")?;
+    seen_names.try_reserve(tensor_count as usize).map_err(|_| "KAR allocation failed")?;
     let mut elements_sum = 0u64;
     let mut bits_sum = 0u64;
     let mut previous_end = payload_offset;
     let mut min_planes = u8::MAX;
     let mut max_planes = 0u8;
     let mut sections = Vec::new();
-    sections
-        .try_reserve_exact(tensor_count as usize)
-        .map_err(|_| "KAR allocation failed")?;
+    sections.try_reserve_exact(tensor_count as usize).map_err(|_| "KAR allocation failed")?;
     let mut sources = Vec::new();
-    sources
-        .try_reserve_exact(tensor_count as usize)
-        .map_err(|_| "KAR allocation failed")?;
+    sources.try_reserve_exact(tensor_count as usize).map_err(|_| "KAR allocation failed")?;
     let (records, remainder) = directory.as_chunks::<RECORD_BYTES>();
     debug_assert!(remainder.is_empty());
     for record in records {
         let name_start = u32_at(record, 0) as usize;
         let name_len = u16_at(record, 4) as usize;
-        let name_end = name_start
-            .checked_add(name_len)
-            .ok_or("KAR name offset overflow")?;
+        let name_end = name_start.checked_add(name_len).ok_or("KAR name offset overflow")?;
         if name_end >= names.len() || names[name_end] != 0 {
             return Err("invalid KAR tensor name bounds".into());
         }
-        let name = std::str::from_utf8(&names[name_start..name_end])
-            .map_err(|_| "KAR tensor name is not UTF-8")?;
+        let name = std::str::from_utf8(&names[name_start..name_end]).map_err(|_| "KAR tensor name is not UTF-8")?;
         if !seen_names.insert(name) {
             return Err("duplicate KAR tensor name".into());
         }
@@ -117,9 +101,7 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
         if !(1..=4).contains(&n_dims) || storage > 1 || record[40] != 0 || record[41] > 2 {
             return Err("unsupported KAR tensor layout".into());
         }
-        let dims = (0..4)
-            .map(|index| u64_at(record, 8 + index * 8))
-            .collect::<Vec<_>>();
+        let dims = (0..4).map(|index| u64_at(record, 8 + index * 8)).collect::<Vec<_>>();
         if dims[n_dims..].iter().any(|dim| *dim != 1) {
             return Err("invalid KAR unused dimension".into());
         }
@@ -131,9 +113,7 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
         if product != n_elements || n_elements == 0 {
             return Err("KAR tensor element count mismatch".into());
         }
-        elements_sum = elements_sum
-            .checked_add(n_elements)
-            .ok_or("KAR model element count overflow")?;
+        elements_sum = elements_sum.checked_add(n_elements).ok_or("KAR model element count overflow")?;
         let mut source_digest = [0u8; 32];
         source_digest.copy_from_slice(&record[128..160]);
         sources.push(KarTensorSource {
@@ -153,21 +133,12 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
         });
         let section_offset = u64_at(record, 112);
         let section_bytes = u64_at(record, 120);
-        let section_end = section_offset
-            .checked_add(section_bytes)
-            .ok_or("KAR tensor section overflow")?;
-        if section_offset != previous_end
-            || !section_offset.is_multiple_of(256)
-            || section_end > archive_bytes
-        {
+        let section_end = section_offset.checked_add(section_bytes).ok_or("KAR tensor section overflow")?;
+        if section_offset != previous_end || !section_offset.is_multiple_of(256) || section_end > archive_bytes {
             return Err("KAR tensor sections are not contiguous or bounded".into());
         }
         previous_end = section_end;
-        sections.push(Section {
-            offset: section_offset,
-            bytes: section_bytes,
-            crc32: u32_at(record, 108),
-        });
+        sections.push(Section { offset: section_offset, bytes: section_bytes, crc32: u32_at(record, 108) });
         if storage == 0 {
             let group = u16_at(record, 46) as u64;
             let planes = record[42];
@@ -183,10 +154,7 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
             {
                 return Err("invalid KAR nested tensor parameters".into());
             }
-            let rounded = n_elements
-                .div_ceil(group)
-                .checked_mul(group)
-                .ok_or("KAR padded count overflow")?;
+            let rounded = n_elements.div_ceil(group).checked_mul(group).ok_or("KAR padded count overflow")?;
             if n_padded != rounded {
                 return Err("KAR padded tensor count mismatch".into());
             }
@@ -196,15 +164,10 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
             let books_bytes = u64_at(record, 88);
             let planes_offset = u64_at(record, 96);
             let stride = u32_at(record, 104) as u64;
-            let expected_scales = (n_padded / group)
-                .checked_mul(2)
-                .ok_or("KAR scale count overflow")?;
+            let expected_scales = (n_padded / group).checked_mul(2).ok_or("KAR scale count overflow")?;
             let expected_books = (1u64 << (planes as u32 + 2)) - 4;
-            let plane_words_bytes = (n_padded / 32)
-                .checked_mul(4)
-                .ok_or("KAR plane size overflow")?;
-            let expected_stride =
-                round_up(plane_words_bytes, 16).ok_or("KAR plane stride overflow")?;
+            let plane_words_bytes = (n_padded / 32).checked_mul(4).ok_or("KAR plane size overflow")?;
+            let expected_stride = round_up(plane_words_bytes, 16).ok_or("KAR plane stride overflow")?;
             let books_start = scales_offset
                 .checked_add(scales_bytes)
                 .and_then(|value| round_up(value, 16))
@@ -219,23 +182,15 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
                 || books_bytes != expected_books
                 || planes_offset != planes_start
                 || stride != expected_stride
-                || planes_offset
-                    .checked_add(planes as u64 * stride)
-                    .is_none_or(|end| end > section_end)
+                || planes_offset.checked_add(planes as u64 * stride).is_none_or(|end| end > section_end)
             {
                 return Err("invalid KAR nested tensor section layout".into());
             }
             let tensor_bits = (planes as u64)
                 .checked_mul(n_padded)
-                .and_then(|bits| {
-                    (n_padded / group)
-                        .checked_mul(16)
-                        .and_then(|scale_bits| bits.checked_add(scale_bits))
-                })
+                .and_then(|bits| (n_padded / group).checked_mul(16).and_then(|scale_bits| bits.checked_add(scale_bits)))
                 .ok_or("KAR tensor bit count overflow")?;
-            bits_sum = bits_sum
-                .checked_add(tensor_bits)
-                .ok_or("KAR coded bit count overflow")?;
+            bits_sum = bits_sum.checked_add(tensor_bits).ok_or("KAR coded bit count overflow")?;
             min_planes = min_planes.min(record[43]);
             max_planes = max_planes.max(record[44]);
         } else {
@@ -247,11 +202,7 @@ pub(super) fn inspect_file(mut file: File) -> Result<Parsed, String> {
                 return Err("invalid KAR raw tensor metadata".into());
             }
             let width = if record[41] == 0 { 4 } else { 2 };
-            if section_bytes
-                < n_elements
-                    .checked_mul(width)
-                    .ok_or("KAR raw tensor size overflow")?
-            {
+            if section_bytes < n_elements.checked_mul(width).ok_or("KAR raw tensor size overflow")? {
                 return Err("KAR raw tensor section is too small".into());
             }
         }

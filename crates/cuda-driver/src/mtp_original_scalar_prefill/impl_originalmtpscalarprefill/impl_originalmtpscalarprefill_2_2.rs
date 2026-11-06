@@ -3,25 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub(in super::super) fn validate(&self) -> Result<()> {
         if self.is_failed()
             || self.modules.iter().any(Option::is_none)
-            || self
-                .stream
-                .as_ref()
-                .is_none_or(OriginalGpuStream::is_failed)
+            || self.stream.as_ref().is_none_or(OriginalGpuStream::is_failed)
         {
             return Err(Error::ContextPoisoned);
         }
         for (b, n) in [
             (&self.scratch, self.layout.bytes),
             (&self.records, self.prompt_cap * 29 * 4),
-            (
-                &self.status,
-                (self.prompt_cap.div_ceil(self.max_t) + 1) * SCALAR_FLAGS * 4,
-            ),
+            (&self.status, (self.prompt_cap.div_ceil(self.max_t) + 1) * SCALAR_FLAGS * 4),
         ] {
             let b = b.as_ref().ok_or(Error::ContextPoisoned)?;
             checked(self.context, b, n)?;
@@ -34,20 +27,14 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         self.context.retain_driver();
     }
     pub(in super::super) fn module(&self, i: usize) -> Result<&Module> {
-        self.modules
-            .get(i)
-            .and_then(Option::as_ref)
-            .map(Rc::as_ref)
-            .ok_or(Error::ContextPoisoned)
+        self.modules.get(i).and_then(Option::as_ref).map(Rc::as_ref).ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn scratch(&self, i: usize, n: usize) -> Result<BufferHandle> {
         let b = self.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
         if n == 0 || n > self.layout.sizes[i] {
             return Err(Error::InvalidSize);
         }
-        b.handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(b.bytes, self.layout.offsets[i], n)
+        b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, self.layout.offsets[i], n)
     }
     pub(in super::super) fn address(&self, i: usize, n: usize) -> Result<u64> {
         Ok(self.scratch(i, n)?.qwen_address())
@@ -85,14 +72,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         args: Vec<Arg>,
     ) -> Result<()> {
         cmds.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-        cmds.push(ScalarCommand::Kernel {
-            asset,
-            index,
-            grid,
-            block,
-            shared,
-            args: Arguments::new(args)?,
-        });
+        cmds.push(ScalarCommand::Kernel { asset, index, grid, block, shared, args: Arguments::new(args)? });
         Ok(())
     }
     pub(in super::super) fn finite(
@@ -110,11 +90,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             [n.div_ceil(256) as u32, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                Arg::U64(data),
-                Arg::I32(n as i32),
-                Arg::U64(self.flag(0, s)?),
-            ],
+            vec![Arg::U64(data), Arg::I32(n as i32), Arg::U64(self.flag(0, s)?)],
         )
     }
     pub(in super::super) fn q8_guard(
@@ -132,11 +108,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             [(rows * 80).div_ceil(256) as u32, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                Arg::U64(q),
-                Arg::I32((rows * 80) as i32),
-                Arg::U64(self.flag(0, s)?),
-            ],
+            vec![Arg::U64(q), Arg::I32((rows * 80) as i32), Arg::U64(self.flag(0, s)?)],
         )
     }
     pub(in super::super) fn quant(cmds: &mut Vec<ScalarCommand>, x: u64, q: u64, rows: usize) -> Result<()> {
@@ -168,13 +140,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             [out as u32, 1, 1],
             [32, 4, 1],
             0,
-            vec![
-                Arg::U64(w),
-                Arg::U64(q),
-                Arg::U64(y),
-                Arg::I32(2560),
-                Arg::I32(out as i32),
-            ],
+            vec![Arg::U64(w), Arg::U64(q), Arg::U64(y), Arg::I32(2560), Arg::I32(out as i32)],
         )
     }
     pub(in super::super) fn external(
@@ -192,10 +158,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         if h.overlaps(n, r, rn) {
             return Err(Error::OutputAliasesInput);
         }
-        for own in [&self.scratch, &self.records, &self.status]
-            .into_iter()
-            .flatten()
-        {
+        for own in [&self.scratch, &self.records, &self.status].into_iter().flatten() {
             if h.overlaps(n, own.handle.ok_or(Error::ContextPoisoned)?, own.bytes) {
                 return Err(Error::OutputAliasesInput);
             }
@@ -209,9 +172,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         if !ring.fully_resident()? {
             let mapped = ring.mapped()?;
             let host = mapped.address(0, MTP_ORIGINAL_PINNED_HOST_BYTES)?;
-            if h.qwen_address() < host + MTP_ORIGINAL_PINNED_HOST_BYTES as u64
-                && host < h.qwen_address() + n as u64
-            {
+            if h.qwen_address() < host + MTP_ORIGINAL_PINNED_HOST_BYTES as u64 && host < h.qwen_address() + n as u64 {
                 return Err(Error::OutputAliasesInput);
             }
         }

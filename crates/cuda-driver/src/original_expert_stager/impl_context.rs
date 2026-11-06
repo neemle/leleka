@@ -14,15 +14,7 @@ impl Context<'_> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        self.open_original_stager(
-            Source {
-                lease: Some(lease),
-                members,
-                file: None,
-            },
-            options,
-            host_allowance,
-        )
+        self.open_original_stager(Source { lease: Some(lease), members, file: None }, options, host_allowance)
     }
     pub fn original_file_expert_stager(
         &self,
@@ -38,14 +30,7 @@ impl Context<'_> {
         }
         let map = abi::ExpertFileMap::open(&lease)?;
         self.open_original_stager(
-            Source {
-                lease: None,
-                members: Vec::new(),
-                file: Some(FileSource {
-                    lease: std::rc::Rc::new(lease),
-                    map,
-                }),
-            },
+            Source { lease: None, members: Vec::new(), file: Some(FileSource { lease: std::rc::Rc::new(lease), map }) },
             options,
             host_allowance,
         )
@@ -75,35 +60,22 @@ impl Context<'_> {
             return Err(Error::BudgetExceeded);
         }
         if host_bytes > host_allowance
-            || available_memory()?
-                < host_bytes
-                    .checked_add(HEADROOM)
-                    .ok_or(Error::BudgetExceeded)?
+            || available_memory()? < host_bytes.checked_add(HEADROOM).ok_or(Error::BudgetExceeded)?
         {
             return Err(Error::BudgetExceeded);
         }
         let api = Arc::new(abi::Api::load()?);
         let mut slots = Vec::new();
-        slots
-            .try_reserve_exact(ring)
-            .map_err(|_| Error::HostAllocation)?;
+        slots.try_reserve_exact(ring).map_err(|_| Error::HostAllocation)?;
         let mut worker_slots = Vec::new();
-        worker_slots
-            .try_reserve_exact(ring)
-            .map_err(|_| Error::HostAllocation)?;
+        worker_slots.try_reserve_exact(ring).map_err(|_| Error::HostAllocation)?;
         let mut raw_jobs = Vec::new();
-        raw_jobs
-            .try_reserve_exact(MAX_JOBS)
-            .map_err(|_| Error::HostAllocation)?;
+        raw_jobs.try_reserve_exact(MAX_JOBS).map_err(|_| Error::HostAllocation)?;
         let mut ready = Vec::new();
-        ready
-            .try_reserve_exact(MAX_JOBS * 2)
-            .map_err(|_| Error::HostAllocation)?;
+        ready.try_reserve_exact(MAX_JOBS * 2).map_err(|_| Error::HostAllocation)?;
         ready.resize_with(MAX_JOBS * 2, || AtomicU8::new(0));
         let mut workers = Vec::new();
-        workers
-            .try_reserve_exact(threads)
-            .map_err(|_| Error::HostAllocation)?;
+        workers.try_reserve_exact(threads).map_err(|_| Error::HostAllocation)?;
         // Reject allocator overcapacity before allocating CUDA resources/publishing jobs.
         if slots.capacity() > ring
             || worker_slots.capacity() > ring
@@ -167,11 +139,7 @@ impl Context<'_> {
             return combine(Err(primary), cleanup);
         }
         let shared = Arc::new(Shared {
-            work: Mutex::new(Work {
-                generation: 0,
-                quit: false,
-                jobs: raw_jobs,
-            }),
+            work: Mutex::new(Work { generation: 0, quit: false, jobs: raw_jobs }),
             cv: Condvar::new(),
             head: AtomicU64::new(0),
             issued: AtomicUsize::new(0),
@@ -202,10 +170,7 @@ impl Context<'_> {
         for _ in 0..threads {
             let api = owner.api.clone();
             let shared = owner.shared.clone();
-            match thread::Builder::new()
-                .stack_size(WORKER_STACK)
-                .spawn(move || worker(api, shared, token))
-            {
+            match thread::Builder::new().stack_size(WORKER_STACK).spawn(move || worker(api, shared, token)) {
                 Ok(thread) => owner.workers.push(thread),
                 Err(_) => return combine(Err(Error::HostAllocation), owner.close_inner()),
             }

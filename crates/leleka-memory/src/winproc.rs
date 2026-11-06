@@ -38,7 +38,8 @@ fn kb(bytes: u64) -> u64 {
 /// `/proc/meminfo`.
 pub fn meminfo_text(m: &SystemMemory) -> String {
     let swap_total = m.total_commit.saturating_sub(m.total_phys);
-    let swap_used = m.total_commit.saturating_sub(m.avail_commit).saturating_sub(m.total_phys.saturating_sub(m.avail_phys));
+    let swap_used =
+        m.total_commit.saturating_sub(m.avail_commit).saturating_sub(m.total_phys.saturating_sub(m.avail_phys));
     let swap_free = swap_total.saturating_sub(swap_used);
     format!(
         "MemTotal:       {} kB\nMemFree:        {} kB\nMemAvailable:   {} kB\nSwapTotal:      {} kB\nSwapFree:       {} kB\n",
@@ -144,7 +145,12 @@ mod win32 {
         if unsafe { GlobalMemoryStatusEx(&mut s) } == 0 {
             return None;
         }
-        Some(SystemMemory { total_phys: s.ullTotalPhys, avail_phys: s.ullAvailPhys, total_commit: s.ullTotalPageFile, avail_commit: s.ullAvailPageFile })
+        Some(SystemMemory {
+            total_phys: s.ullTotalPhys,
+            avail_phys: s.ullAvailPhys,
+            total_commit: s.ullTotalPageFile,
+            avail_commit: s.ullAvailPageFile,
+        })
     }
 
     pub fn process_memory() -> Option<ProcessMemory> {
@@ -155,7 +161,11 @@ mod win32 {
         if unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } == 0 {
             return None;
         }
-        Some(ProcessMemory { working_set: c.WorkingSetSize as u64, peak_working_set: c.PeakWorkingSetSize as u64, private_commit: c.PagefileUsage as u64 })
+        Some(ProcessMemory {
+            working_set: c.WorkingSetSize as u64,
+            peak_working_set: c.PeakWorkingSetSize as u64,
+            private_commit: c.PagefileUsage as u64,
+        })
     }
 
     /// Move every trimmable page of this process (mapped expert-bank pages; page-locked and pinned ones stay) from its working set to the
@@ -200,7 +210,12 @@ mod tests {
 
     #[test]
     fn meminfo_round_trips_through_the_linux_parser() {
-        let text = meminfo_text(&SystemMemory { total_phys: 48 * GIB, avail_phys: 30 * GIB, total_commit: 80 * GIB, avail_commit: 55 * GIB });
+        let text = meminfo_text(&SystemMemory {
+            total_phys: 48 * GIB,
+            avail_phys: 30 * GIB,
+            total_commit: 80 * GIB,
+            avail_commit: 55 * GIB,
+        });
         let info = procfs::parse_meminfo(&text);
         assert_eq!(info.mem_total, Some(48 * GIB));
         assert_eq!(info.mem_available, Some(30 * GIB));
@@ -211,7 +226,11 @@ mod tests {
 
     #[test]
     fn status_and_limits_round_trip() {
-        let status = procfs::parse_status(&status_text(&ProcessMemory { working_set: 10 * GIB, peak_working_set: 12 * GIB, private_commit: 3 * GIB }));
+        let status = procfs::parse_status(&status_text(&ProcessMemory {
+            working_set: 10 * GIB,
+            peak_working_set: 12 * GIB,
+            private_commit: 3 * GIB,
+        }));
         assert_eq!(status.vm_rss, Some(10 * GIB));
         assert_eq!(status.vm_hwm, Some(12 * GIB));
         assert_eq!(status.rss_anon, Some(3 * GIB));
@@ -219,7 +238,11 @@ mod tests {
         assert_eq!(status.vm_lck, None);
         assert_eq!(procfs::parse_memlock_limit(&limits_text()), Some((u64::MAX, u64::MAX)));
         // a commit charge above the working set (pages out) never makes the file part negative
-        let paged = procfs::parse_status(&status_text(&ProcessMemory { working_set: GIB, peak_working_set: GIB, private_commit: 4 * GIB }));
+        let paged = procfs::parse_status(&status_text(&ProcessMemory {
+            working_set: GIB,
+            peak_working_set: GIB,
+            private_commit: 4 * GIB,
+        }));
         assert_eq!((paged.rss_anon, paged.rss_file), (Some(GIB), Some(0)));
     }
 

@@ -39,8 +39,20 @@ struct SessionOwned<'ctx> {
 pub struct OriginalMtpSessionResources<'ctx> {
     inner: Rc<SessionOwned<'ctx>>,
 }
-const SESSION_NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = Some((10519, [133, 183, 239, 124, 165, 148, 61, 189, 113, 7, 16, 107, 48, 41, 213, 2, 123, 70, 68, 20, 141, 112, 5, 164, 125, 239, 127, 169, 1, 163, 215, 10]));
-const SESSION_LEGACY_ASSET_PIN: Option<(usize, [u8; 32])> = Some((12203, [155, 186, 59, 53, 133, 12, 227, 134, 158, 50, 197, 108, 157, 230, 106, 6, 82, 105, 17, 136, 244, 199, 255, 29, 196, 177, 238, 155, 47, 157, 13, 159]));
+const SESSION_NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = Some((
+    10519,
+    [
+        133, 183, 239, 124, 165, 148, 61, 189, 113, 7, 16, 107, 48, 41, 213, 2, 123, 70, 68, 20, 141, 112, 5, 164, 125,
+        239, 127, 169, 1, 163, 215, 10,
+    ],
+));
+const SESSION_LEGACY_ASSET_PIN: Option<(usize, [u8; 32])> = Some((
+    12203,
+    [
+        155, 186, 59, 53, 133, 12, 227, 134, 158, 50, 197, 108, 157, 230, 106, 6, 82, 105, 17, 136, 244, 199, 255, 29,
+        196, 177, 238, 155, 47, 157, 13, 159,
+    ],
+));
 const SESSION_NATIVE_ENTRIES: &[&std::ffi::CStr] = &[c"mtp_session_analytic", c"mtp_session_table"];
 const SESSION_LEGACY_ENTRIES: &[&std::ffi::CStr] = &[c"mtp_session_legacy"];
 /// Only an actual retained owning plan may enqueue; returns no completion bit.
@@ -57,9 +69,9 @@ mod impl_originalmtpsessionplan;
 #[path = "mtp_original_session/impl_originalmtpsessionresources.rs"]
 mod impl_originalmtpsessionresources;
 #[allow(unused_imports)]
-use impl_originalmtpsessionresources::session_native_asset;
-#[allow(unused_imports)]
 use impl_originalmtpsessionresources::session_legacy_asset;
+#[allow(unused_imports)]
+use impl_originalmtpsessionresources::session_native_asset;
 #[path = "mtp_original_session/impl_drop_for_sessionowned.rs"]
 mod impl_drop_for_sessionowned;
 #[allow(unused_imports)]

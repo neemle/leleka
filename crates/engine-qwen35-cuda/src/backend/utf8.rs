@@ -5,17 +5,10 @@ use super::*;
 pub(super) struct Utf8Pending(pub(super) Vec<u8>);
 impl Utf8Pending {
     pub(super) fn push(&mut self, bytes: &[u8]) -> Result<Option<String>, BackendError> {
-        if self
-            .0
-            .len()
-            .checked_add(bytes.len())
-            .is_none_or(|len| len > FRAME_LIMIT)
-        {
+        if self.0.len().checked_add(bytes.len()).is_none_or(|len| len > FRAME_LIMIT) {
             return Err(exhausted("decoded token exceeds output frame limit"));
         }
-        self.0
-            .try_reserve(bytes.len())
-            .map_err(|_| exhausted("token decoding allocation failed"))?;
+        self.0.try_reserve(bytes.len()).map_err(|_| exhausted("token decoding allocation failed"))?;
         self.0.extend_from_slice(bytes);
         let valid = match std::str::from_utf8(&self.0) {
             Ok(_) => self.0.len(),
@@ -25,9 +18,8 @@ impl Utf8Pending {
         if valid == 0 {
             return Ok(None);
         }
-        let text = std::str::from_utf8(&self.0[..valid])
-            .map_err(|_| unavailable("native UTF8 prefix invalid"))?
-            .to_owned();
+        let text =
+            std::str::from_utf8(&self.0[..valid]).map_err(|_| unavailable("native UTF8 prefix invalid"))?.to_owned();
         self.0.drain(..valid);
         Ok(Some(text))
     }
@@ -49,11 +41,7 @@ impl Utf8Pending {
         Ok(())
     }
     pub(super) fn finish(&self) -> Result<(), BackendError> {
-        if self.0.is_empty() {
-            Ok(())
-        } else {
-            Err(unavailable("generation ended with incomplete UTF8"))
-        }
+        if self.0.is_empty() { Ok(()) } else { Err(unavailable("generation ended with incomplete UTF8")) }
     }
 }
 pub(super) fn emit_terminal(
@@ -64,9 +52,7 @@ pub(super) fn emit_terminal(
     let start = clock.now();
     loop {
         match sink.try_emit(GenerationEvent::Terminal(terminal.clone())) {
-            Err(ContractError::GenerationBackpressure)
-                if clock.since(start) < BACKPRESSURE_TIMEOUT =>
-            {
+            Err(ContractError::GenerationBackpressure) if clock.since(start) < BACKPRESSURE_TIMEOUT => {
                 thread::sleep(Duration::from_millis(5))
             }
             result => return result,
@@ -89,9 +75,7 @@ pub(super) fn emit_event(
         }
         match sink.try_emit(event.clone()) {
             Ok(()) => return Ok(()),
-            Err(ContractError::GenerationBackpressure)
-                if clock.since(start) < BACKPRESSURE_TIMEOUT =>
-            {
+            Err(ContractError::GenerationBackpressure) if clock.since(start) < BACKPRESSURE_TIMEOUT => {
                 thread::sleep(Duration::from_millis(5))
             }
             Err(ContractError::GenerationClosed) => return Err(GenerationFailure::Cancelled),

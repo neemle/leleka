@@ -33,9 +33,7 @@ impl Api {
     }
     pub(crate) fn load() -> Result<Self> {
         // SAFETY: fixed NUL-terminated soname and immediate local lookup.
-        let handle = unsafe {
-            libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-        };
+        let handle = unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
         if handle.is_null() {
             return Err(Error::LibraryUnavailable);
         }
@@ -133,47 +131,21 @@ impl Api {
     pub(crate) fn load_fixed_module(&self, operation: FixedOperation) -> Result<ModuleHandle> {
         let bytes = match operation {
             FixedOperation::CommonQuantize => COMMON_QUANTIZER_PTX,
-            FixedOperation::GroupedSwiglu => {
-                concat!(include_str!("../../moe_group_swiglu.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedDownIq4 => {
-                concat!(include_str!("../../moe_group_down_iq4_nl.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedDownQ2 => {
-                concat!(include_str!("../../moe_group_down_q2_0.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedIq3 => {
-                concat!(include_str!("../../moe_group_iq3_xxs.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedIq2 => {
-                concat!(include_str!("../../moe_group_iq2_s.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedIq3S => {
-                concat!(include_str!("../../moe_group_iq3_s.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedIq4Xs => {
-                concat!(include_str!("../../moe_group_iq4_xs.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedIq3SNc4 => {
-                concat!(include_str!("../../moe_group_iq3_s_nc4.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::GroupedIq4XsNc4 => {
-                concat!(include_str!("../../moe_group_iq4_xs_nc4.ptx"), "\0").as_bytes()
-            }
-            FixedOperation::Projection(kind) => {
-                projection_ptx(kind).ok_or(Error::UnsupportedProjection)?
-            }
+            FixedOperation::GroupedSwiglu => concat!(include_str!("../../moe_group_swiglu.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedDownIq4 => concat!(include_str!("../../moe_group_down_iq4_nl.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedDownQ2 => concat!(include_str!("../../moe_group_down_q2_0.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedIq3 => concat!(include_str!("../../moe_group_iq3_xxs.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedIq2 => concat!(include_str!("../../moe_group_iq2_s.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedIq3S => concat!(include_str!("../../moe_group_iq3_s.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedIq4Xs => concat!(include_str!("../../moe_group_iq4_xs.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedIq3SNc4 => concat!(include_str!("../../moe_group_iq3_s_nc4.ptx"), "\0").as_bytes(),
+            FixedOperation::GroupedIq4XsNc4 => concat!(include_str!("../../moe_group_iq4_xs_nc4.ptx"), "\0").as_bytes(),
+            FixedOperation::Projection(kind) => projection_ptx(kind).ok_or(Error::UnsupportedProjection)?,
             FixedOperation::VectorAdd => FIXED_PTX,
-            FixedOperation::GrReadFinite => {
-                concat!(include_str!("../../gr_read_guard.ptx"), "\0").as_bytes()
-            }
+            FixedOperation::GrReadFinite => concat!(include_str!("../../gr_read_guard.ptx"), "\0").as_bytes(),
             FixedOperation::Matvec => MATVEC_PTX,
-            FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => {
-                Q5_K_PTX
-            }
-            FixedOperation::Q6K | FixedOperation::Q6KQuantize | FixedOperation::Q6KProject => {
-                Q6_K_PTX
-            }
+            FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => Q5_K_PTX,
+            FixedOperation::Q6K | FixedOperation::Q6KQuantize | FixedOperation::Q6KProject => Q6_K_PTX,
         };
         if matches!(
             operation,
@@ -205,11 +177,7 @@ impl Api {
         }
         Ok(ModuleHandle(module as usize))
     }
-    pub(crate) fn fixed_function(
-        &self,
-        module: ModuleHandle,
-        operation: FixedOperation,
-    ) -> Result<FunctionHandle> {
+    pub(crate) fn fixed_function(&self, module: ModuleHandle, operation: FixedOperation) -> Result<FunctionHandle> {
         let mut function = std::ptr::null_mut();
         // SAFETY: live private module in current owner context; fixed C
         // entry name; valid writable opaque function output.

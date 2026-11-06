@@ -215,7 +215,14 @@ impl Inventory {
     /// The startup table: one row per class, grouped by space, fixed-width.
     pub fn table(&self) -> String {
         let mut rows = self.entries();
-        rows.sort_by(|a, b| (a.space, a.when, a.component.as_str(), a.class.as_str()).cmp(&(b.space, b.when, b.component.as_str(), b.class.as_str())));
+        rows.sort_by(|a, b| {
+            (a.space, a.when, a.component.as_str(), a.class.as_str()).cmp(&(
+                b.space,
+                b.when,
+                b.component.as_str(),
+                b.class.as_str(),
+            ))
+        });
         let mut out = String::new();
         out.push_str(&format!(
             "{:<15} {:<11} {:<34} {:>11} {:>11} {:>11} {:>5}  {}\n",
@@ -259,7 +266,8 @@ mod tests {
     use super::*;
 
     fn kv() -> Entry {
-        Entry::new("kv", "host_pinned", Space::HostPinned, When::Startup, "12 layers x cells x 1056 B").bytes(3_321_901_056)
+        Entry::new("kv", "host_pinned", Space::HostPinned, When::Startup, "12 layers x cells x 1056 B")
+            .bytes(3_321_901_056)
     }
 
     #[test]
@@ -309,7 +317,10 @@ mod tests {
         inv.set(kv());
         inv.set(Entry::new("vram", "kv_resident", Space::Device, When::Startup, "slots x 4244 B").bytes(1 << 30));
         let t = inv.table();
-        assert!(t.contains("kv.host_pinned") && t.contains("vram.kv_resident") && t.contains("host RAM (accounted)"), "{t}");
+        assert!(
+            t.contains("kv.host_pinned") && t.contains("vram.kv_resident") && t.contains("host RAM (accounted)"),
+            "{t}"
+        );
         let j = inv.to_json();
         assert_eq!(j["device_bytes"], 1u64 << 30);
         assert_eq!(j["entries"].as_array().unwrap().len(), 2);

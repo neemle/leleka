@@ -72,7 +72,10 @@ fn cpu_pool_runs_every_expert_format_pair() {
             match result {
                 Ok(done) => {
                     let finite = done.into_iter().all(|j| j.into_values().iter().all(|v| v.is_finite()));
-                    eprintln!("PREFLIGHT cpu expert {gu:?} x {down:?} rows={rows} ok finite={finite} in {:?}", started.elapsed());
+                    eprintln!(
+                        "PREFLIGHT cpu expert {gu:?} x {down:?} rows={rows} ok finite={finite} in {:?}",
+                        started.elapsed()
+                    );
                 }
                 Err(e) => eprintln!("PREFLIGHT cpu expert {gu:?} x {down:?} ERR: {e:?}"),
             }

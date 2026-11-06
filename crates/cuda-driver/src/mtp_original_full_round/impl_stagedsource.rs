@@ -1,0 +1,240 @@
+//! Moved out of the parent module by STRA-338: impl StagedSource, impl FullOwned, impl crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpDraftProgram, impl OriginalMtpFullForward, fn mapped_i32 ....
+
+#[allow(unused_imports)]
+use super::*;
+
+impl StagedSource<'_> {
+    pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {
+        self.window.validate_context(c)?;
+        self.window.validate_selection(&self.selection)?;
+        if self.rows == 0
+            || self.rows > 8
+            || self.accepted_row >= self.rows
+            || if self.first_repeat {
+                self.window.rows() != 1 || self.accepted_row != 0
+            } else {
+                self.rows != self.window.rows()
+            }
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+}
+impl FullOwned<'_> {
+    pub(super) fn mapped_window_offset(&self) -> usize {
+        let records = self.max_t * 236 + 384 + if self.coupled { 64 + 4096 * 4 } else { 0 };
+        (records + 255) & !255
+    }
+    pub(super) fn validate_staged(&self, j: usize) -> Result<()> {
+        self.validate(self.context)?;
+        let source = self.source.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let source = source.as_ref().ok_or(Error::InvalidQwenShape)?;
+        source.validate(self.context)?;
+        if !source.ready || source.next_j != j {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+}
+impl crate::original_gpu_schedule::resources::Sealed for OriginalMtpDraftProgram<'_> {}
+impl OriginalGraphResources for OriginalMtpDraftProgram<'_> {
+    fn validate_context(&self, c: &Context<'_>) -> Result<()> {
+        self.program.validate_context(c)
+    }
+    fn validate_replay_context(&self, c: &Context<'_>) -> Result<()> {
+        self.program.validate_context(c)?;
+        self.program.tail.validate_staged(self.j)?;
+        if self.j == 0
+            && self
+                .program
+                .tail
+                .source
+                .try_borrow()
+                .map_err(|_| Error::InvalidQwenShape)?
+                .as_ref()
+                .is_none_or(|s| s.rows != self.rows)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+}
+impl<'ctx> OriginalMtpFullForward<'ctx> {
+    pub fn planned_pinned_host_bytes(max_t: usize, coupled: bool) -> Result<usize> {
+        if !(1..=8).contains(&max_t) {
+            return Err(Error::InvalidQwenShape);
+        }
+        let records = max_t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
+        Ok(((records + 255) & !255) + max_t * 40960)
+    }
+    /// Capture is prepared before mapped input writes, as in Original. Only real
+    /// stage_verify_window completion can subsequently authorize replay.
+    pub fn prepare_round(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        rows: usize,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+        if rows == 0
+            || rows > self.inner.max_t
+            || scalar.max_t != self.inner.max_t
+            || policy.coupled_j.is_some_and(|j| j != 0)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        let (catchup, catchup_embed) = self.prefix_commands(scalar, ring, policy, rows, 0)?;
+        let ra = 2 * self.inner.max_t - 1;
+        let (mut prefix, embedding) = self.prefix_commands(scalar, ring, policy, 1, ra)?;
+        // One reset before catch-up; later flags OR into the same full-stage safety
+        // owner until the final actual drain. Never erase an earlier numerical fault.
+        if !matches!(prefix.first(), Some(ScalarCommand::Kernel { asset: 0, index: 11, .. })) {
+            return Err(Error::InvalidQwenShape);
+        }
+        prefix.remove(0);
+        let mut program = self.program(scalar, ring, prefix, policy, embedding, ra)?;
+        let coupled_stage = program.coupled_stage.take();
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        let o = &self.inner;
+        mapped_i32(&mut before, scalar.address(12, rows * 4)?, o.mapped_address(0, rows * 4)?, rows)?;
+        mapped_i32(&mut before, o.address(31)?, o.mapped_address(self.inner.max_t * 4 + 64, rows * 32)?, rows * 8)?;
+        mapped_i32(&mut before, o.address(32)?, o.mapped_address(self.inner.max_t * 36 + 128, rows * 192)?, rows * 48)?;
+        mapped_i32(&mut before, o.address(33)?, o.mapped_address(self.inner.max_t * 228 + 192, 8)?, 2)?;
+        let n4 = rows * 10240 / 4;
+        push(
+            &mut before,
+            10,
+            1,
+            [n4.div_ceil(256).min(64) as u32, 1, 1],
+            [256, 1, 1],
+            0,
+            vec![
+                F::U64(scalar.address(0, rows * 40960)?),
+                F::U64(o.mapped_address(o.mapped_window_offset(), rows * 40960)?),
+                F::I64(n4 as i64),
+            ],
+        )?;
+        // Selection and late full-step records execute AFTER real catch-up kernels.
+        mtp_select(
+            &mut after,
+            scalar.address(0, rows * 40960)?,
+            scalar.address(12, rows * 4)?,
+            o.address(33)?,
+            scalar.address(0, 40960)?,
+            scalar.address(12, 4)?,
+            0,
+            0,
+            0,
+            0,
+        )?;
+        mapped_i32(
+            &mut after,
+            o.address(31)? + (ra * 16) as u64,
+            o.mapped_address(self.inner.max_t * 4 + 64 + ra * 16, 16)?,
+            4,
+        )?;
+        mapped_i32(
+            &mut after,
+            o.address(32)? + (ra * 96) as u64,
+            o.mapped_address(self.inner.max_t * 36 + 128 + ra * 96, 96)?,
+            24,
+        )?;
+        let post = post_select(&program, 0)?;
+        Ok(OriginalMtpDraftProgram {
+            program,
+            rows,
+            j: 0,
+            before,
+            after,
+            post,
+            catchup,
+            catchup_embed,
+            coupled_stage,
+            direct_window: None,
+        })
+    }
+    pub fn prepare_step(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        j: usize,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+        if j == 0
+            || j >= self.inner.max_t - 1
+            || scalar.max_t != self.inner.max_t
+            || policy.coupled_j.is_some_and(|v| v as usize != j)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        let row = self.inner.max_t + j - 1;
+        let (prefix, embedding) = self.prefix_commands(scalar, ring, policy, 1, row)?;
+        let program = self.program(scalar, ring, prefix, policy, embedding, row)?;
+        let o = &self.inner;
+        let mut before = Vec::new();
+        mapped_i32(
+            &mut before,
+            o.address(31)? + (row * 16) as u64,
+            o.mapped_address(self.inner.max_t * 4 + 64 + row * 16, 16)?,
+            4,
+        )?;
+        mapped_i32(
+            &mut before,
+            o.address(32)? + (row * 96) as u64,
+            o.mapped_address(self.inner.max_t * 36 + 128 + row * 96, 96)?,
+            24,
+        )?;
+        let post = post_select(&program, j)?;
+        Ok(OriginalMtpDraftProgram {
+            program,
+            rows: 1,
+            j,
+            before,
+            after: Vec::new(),
+            post,
+            catchup: Vec::new(),
+            catchup_embed: None,
+            coupled_stage: None,
+            direct_window: None,
+        })
+    }
+}
+pub(super) fn mapped_i32(v: &mut Vec<FullCommand>, dst: u64, src: u64, n: usize) -> Result<()> {
+    push(v, 10, 2, [1, 1, 1], [128, 1, 1], 0, vec![F::U64(dst), F::U64(src), F::I32(n as i32)])
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn mtp_select(
+    v: &mut Vec<FullCommand>,
+    r: u64,
+    ids: u64,
+    row: u64,
+    rin: u64,
+    tok: u64,
+    out: u64,
+    j: usize,
+    prob: u64,
+    outp: u64,
+) -> Result<()> {
+    push(
+        v,
+        12,
+        2,
+        [16, 1, 1],
+        [256, 1, 1],
+        0,
+        vec![
+            F::U64(r),
+            F::I64(10240),
+            F::U64(ids),
+            F::U64(row),
+            F::U64(rin),
+            F::U64(tok),
+            F::U64(out),
+            F::I32(j as i32),
+            F::U64(prob),
+            F::U64(outp),
+        ],
+    )
+}

@@ -35,20 +35,14 @@ struct Counts {
 #[test]
 #[ignore = "Root-only changed GDN65-row recurrence/finite/abort component"]
 fn sixty_five_actual_recurrences_finite_and_local_abort_match_same_ptx_reference() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_GDN_CHUNK_COMPONENT").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_GDN_CHUNK_COMPONENT").as_deref(), Ok("yes"));
     run_gdn_chunk_numeric().expect("changed GDN component refused after cleanup attempts");
 }
 
 #[test]
 #[ignore = "Root-only changed GDN batch adoption component"]
 fn batch_adoption_is_consecutive_atomic_and_swaps_the_final_state_once() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_GDN_CHUNK_COMPONENT").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_GDN_CHUNK_COMPONENT").as_deref(), Ok("yes"));
     let driver = Driver::load().unwrap();
     let device = driver.device(0).unwrap();
     let context = device.create_context(BUDGET).unwrap();
@@ -62,7 +56,7 @@ fn batch_adoption_is_consecutive_atomic_and_swaps_the_final_state_once() {
 #[path = "gdn_chunk_numeric_gpu/operands_fn.rs"]
 mod operands_fn;
 #[allow(unused_imports)]
-use operands_fn::operands;
+use operands_fn::component_owner;
 #[allow(unused_imports)]
 use operands_fn::convolution_input;
 #[allow(unused_imports)]
@@ -70,11 +64,11 @@ use operands_fn::convolution_weights;
 #[allow(unused_imports)]
 use operands_fn::difference;
 #[allow(unused_imports)]
-use operands_fn::require;
+use operands_fn::operands;
 #[allow(unused_imports)]
 use operands_fn::reference;
 #[allow(unused_imports)]
-use operands_fn::component_owner;
+use operands_fn::require;
 #[path = "gdn_chunk_numeric_gpu/exercise_fn.rs"]
 mod exercise_fn;
 #[allow(unused_imports)]

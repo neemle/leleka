@@ -1,8 +1,6 @@
 //! Settings of the prompt path and the caches around it: prefill streaming, the weight and K/V footprint switches, the
 //! PLE read-ahead and the cross-session prefix cache.
-use super::parse::{
-    equals, on_unless_zero, one_of, text_is_one_of, trimmed_number, trimmed_text_is_one_of,
-};
+use super::parse::{equals, on_unless_zero, one_of, text_is_one_of, trimmed_number, trimmed_text_is_one_of};
 use super::source::EnvSource;
 
 /// The spellings that turn `LELEKA_PROMPT_EMBED_ALIAS` on.
@@ -45,17 +43,13 @@ impl KvSettings {
     pub(super) fn from_source(env: &impl EnvSource) -> Self {
         Self {
             prefill_stream: on_unless_zero(env, "LELEKA_PREFILL_STREAM"),
-            prefill_stream_min: trimmed_number::<usize>(env, "STRATA_PREFILL_STREAM_MIN")
-                .unwrap_or(4096),
+            prefill_stream_min: trimmed_number::<usize>(env, "STRATA_PREFILL_STREAM_MIN").unwrap_or(4096),
             prefill_moe_span_cache: on_unless_zero(env, "LELEKA_PREFILL_MOE_SPAN_CACHE"),
             prefill_gdn_pool: on_unless_zero(env, "LELEKA_PREFILL_GDN_POOL"),
             prefill_gdn_mirror: on_unless_zero(env, "LELEKA_PREFILL_GDN_MIRROR"),
             prefill_staged_input: on_unless_zero(env, "LELEKA_PREFILL_STAGED_INPUT"),
             dense_slab: !one_of(env, "LELEKA_DENSE_SLAB", &["0", "off"]),
-            prompt_embed_alias: text_is_one_of(
-                env.get("LELEKA_PROMPT_EMBED_ALIAS").as_deref(),
-                &PROMPT_EMBED_ALIAS_ON,
-            ),
+            prompt_embed_alias: text_is_one_of(env.get("LELEKA_PROMPT_EMBED_ALIAS").as_deref(), &PROMPT_EMBED_ALIAS_ON),
             footprint_legacy: trimmed_text_is_one_of(
                 env.get("LELEKA_FOOTPRINT_LEGACY").as_deref(),
                 &FOOTPRINT_LEGACY_ON,

@@ -63,7 +63,13 @@ fn expert_blob(seed: u64) -> Vec<u8> {
 }
 
 /// The native CPU path for the entries `include` selects; every other entry's row is zeros.
-fn cpu_rows(pool: &mut CpuPool, blobs: &dyn Fn(i32) -> Vec<u8>, ids: &[i32], activation: &[f32], include: &[bool]) -> Vec<f32> {
+fn cpu_rows(
+    pool: &mut CpuPool,
+    blobs: &dyn Fn(i32) -> Vec<u8>,
+    ids: &[i32],
+    activation: &[f32],
+    include: &[bool],
+) -> Vec<f32> {
     let mut out = vec![0.0f32; ids.len() * H];
     let mut experts: Vec<i32> = Vec::new();
     for (i, &e) in ids.iter().enumerate() {
@@ -146,21 +152,33 @@ fn the_vram_tier_computes_the_resident_experts_and_leaves_the_misses_bit_identic
 
     // all-CPU reference: no plan, the run loop's empty plan
     let reference = probe
-        .run_group(LAYER, &activation, &ids, |rows: OriginalVerifyCpuRows<'_>, sink: &mut OriginalVerifyCpuSink<'_, '_>, _copy| {
-            let values = cpu_rows(&mut cpu, &blobs, rows.ids, rows.activation, &vec![true; rows.ids.len()]);
-            sink.with_output(|out| {
-                out.copy_from_slice(&values);
-                Ok(())
-            })
-        })
+        .run_group(
+            LAYER,
+            &activation,
+            &ids,
+            |rows: OriginalVerifyCpuRows<'_>, sink: &mut OriginalVerifyCpuSink<'_, '_>, _copy| {
+                let values = cpu_rows(&mut cpu, &blobs, rows.ids, rows.activation, &vec![true; rows.ids.len()]);
+                sink.with_output(|out| {
+                    out.copy_from_slice(&values);
+                    Ok(())
+                })
+            },
+        )
         .expect("all-CPU group");
 
     // the tier's split
     let mut placed = None;
     let tier = probe
         .run_group(LAYER, &activation, &ids, |rows, sink, copy| {
-            let split = split_group(rows.ids, K, sink.plan_capacity(), |e| cache.resident_slot(LAYER, e as usize), 0, sink.staging_capacity())
-                .map_err(|_| leleka_cuda_driver::Error::InvalidQwenShape)?;
+            let split = split_group(
+                rows.ids,
+                K,
+                sink.plan_capacity(),
+                |e| cache.resident_slot(LAYER, e as usize),
+                0,
+                sink.staging_capacity(),
+            )
+            .map_err(|_| leleka_cuda_driver::Error::InvalidQwenShape)?;
             sink.publish_gpu_plan(&split.plan, &cache, None, copy)?;
             let include: Vec<bool> = split.kinds.iter().map(|&k| k < 0).collect();
             let values = cpu_rows(&mut cpu, &blobs, rows.ids, rows.activation, &include);
@@ -183,7 +201,10 @@ fn the_vram_tier_computes_the_resident_experts_and_leaves_the_misses_bit_identic
         let (t, r) = (&tier[i * H..(i + 1) * H], &reference[i * H..(i + 1) * H]);
         assert!(t.iter().all(|x| x.is_finite()), "entry {i} not finite");
         if split.kinds[i] < 0 {
-            assert!(t.iter().zip(r).all(|(a, b)| a.to_bits() == b.to_bits()), "CPU entry {i} differs from the all-CPU run");
+            assert!(
+                t.iter().zip(r).all(|(a, b)| a.to_bits() == b.to_bits()),
+                "CPU entry {i} differs from the all-CPU run"
+            );
         } else {
             let e = rel(t, r);
             assert!(r.iter().any(|x| *x != 0.0) && t.iter().any(|x| *x != 0.0), "entry {i} is zero");
@@ -191,7 +212,9 @@ fn the_vram_tier_computes_the_resident_experts_and_leaves_the_misses_bit_identic
             worst = worst.max(e);
         }
     }
-    eprintln!("expert tier probe: 7 GPU entries, worst GPU-vs-CPU relative L1 {worst:.3e} (gate 3e-2); 23 CPU entries bit-identical");
+    eprintln!(
+        "expert tier probe: 7 GPU entries, worst GPU-vs-CPU relative L1 {worst:.3e} (gate 3e-2); 23 CPU entries bit-identical"
+    );
 
     // integrity: a plan naming the slot of expert 41 for an entry routed to expert 7 is refused before any read
     let refused = probe.run_group(LAYER, &activation, &ids, |_rows, sink, copy| {

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Pure, bounded profile admission before Driver load; no device capability.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) fn validate_ranked_profile(bytes: &[u8]) -> Result<()> {
@@ -12,13 +11,8 @@ pub(crate) fn validate_ranked_profile(bytes: &[u8]) -> Result<()> {
 
 /// Exact production admission predicate; overflow always refuses.
 pub(in super::super) fn room_fits(allocated: usize, budget: usize, main_bytes: usize, extra: usize) -> bool {
-    allocated
-        .checked_add(extra)
-        .and_then(|n| n.checked_add(WORKING_RESERVE))
-        .is_some_and(|n| n <= budget)
-        && main_bytes
-            .checked_add(extra)
-            .is_some_and(|n| n <= MAIN_LIMIT)
+    allocated.checked_add(extra).and_then(|n| n.checked_add(WORKING_RESERVE)).is_some_and(|n| n <= budget)
+        && main_bytes.checked_add(extra).is_some_and(|n| n <= MAIN_LIMIT)
 }
 pub(in super::super) fn oldest_weight(
     entries: impl Iterator<Item = (MoeWeightDescriptor, u64)>,
@@ -46,12 +40,8 @@ pub(super) fn dual_layout(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat,
         22 if matches!(key.role, 0 | 1) && key.rows == 640 && key.columns == 2560 => {
             (MmqFormat::Iq2SGateUp, 524_800, 0)
         }
-        20 if key.role == 2 && key.rows == 2560 && key.columns == 640 => {
-            (MmqFormat::Iq4NlDown, 921_600, 216)
-        }
-        42 if key.role == 2 && key.rows == 2560 && key.columns == 640 => {
-            (MmqFormat::Q2Down, 460_800, 108)
-        }
+        20 if key.role == 2 && key.rows == 2560 && key.columns == 640 => (MmqFormat::Iq4NlDown, 921_600, 216),
+        42 if key.role == 2 && key.rows == 2560 && key.columns == 640 => (MmqFormat::Q2Down, 460_800, 108),
         18 | 22 | 20 | 42 => return Err(Error::InvalidDimension),
         _ => return Ok(None),
     };
@@ -63,7 +53,9 @@ pub(super) fn dual_layout(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat,
 /// Literal Original prompt MMQ formats, from actual bound descriptor geometry.
 /// This adds no fabricated device view and never expands the ordinary policy.
 pub(in crate::qwen_forward) fn original_dual_layout(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat, usize)>> {
-    if key.expert.is_none() { return Ok(None); }
+    if key.expert.is_none() {
+        return Ok(None);
+    }
     if matches!(key.role, 0 | 1) && key.rows == 640 && key.columns == 2560 {
         let (format, raw) = match key.raw_kind {
             21 => (MmqFormat::Iq3SGateUp, 704_000),
@@ -71,17 +63,27 @@ pub(in crate::qwen_forward) fn original_dual_layout(key: MoeWeightDescriptor) ->
             20 => (MmqFormat::Iq4NlGateUp, 921_600),
             _ => return dual_layout(key),
         };
-        if key.bytes != raw { return Err(Error::InvalidDimension); }
+        if key.bytes != raw {
+            return Err(Error::InvalidDimension);
+        }
         return Ok(Some((format, raw)));
     }
     dual_layout(key)
 }
 pub(super) fn original_mmq_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<bool> {
     let [gate, up, down] = *keys;
-    if gate.role != 0 || up.role != 1 || down.role != 2
-        || gate.expert.is_none_or(|e| e >= 512) || gate.expert != up.expert
-        || gate.expert != down.expert || gate.layer != up.layer || gate.layer != down.layer
-        || gate.raw_kind != up.raw_kind { return Err(Error::IdentityMismatch); }
+    if gate.role != 0
+        || up.role != 1
+        || down.role != 2
+        || gate.expert.is_none_or(|e| e >= 512)
+        || gate.expert != up.expert
+        || gate.expert != down.expert
+        || gate.layer != up.layer
+        || gate.layer != down.layer
+        || gate.raw_kind != up.raw_kind
+    {
+        return Err(Error::IdentityMismatch);
+    }
     let layouts = [original_dual_layout(gate)?, original_dual_layout(up)?, original_dual_layout(down)?];
     Ok(layouts.iter().all(Option::is_some))
 }
@@ -111,10 +113,7 @@ pub(super) fn integer_iq3_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<boo
     }
     // Down20/42 remains the existing explicit candidate's operator. This does
     // not attest native equivalence for Down or the whole layer/model.
-    Ok(matches!(
-        dual_layout(down)?,
-        Some((MmqFormat::Iq4NlDown | MmqFormat::Q2Down, _))
-    ))
+    Ok(matches!(dual_layout(down)?, Some((MmqFormat::Iq4NlDown | MmqFormat::Q2Down, _))))
 }
 impl<'ctx> RoutedFiniteOwner<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -124,11 +123,7 @@ impl<'ctx> RoutedFiniteOwner<'ctx> {
             let _ = guard.close();
             return Err(Error::IdentityMismatch);
         }
-        Ok(Self {
-            context,
-            guard: RefCell::new(Some(guard)),
-            failed: Cell::new(false),
-        })
+        Ok(Self { context, guard: RefCell::new(Some(guard)), failed: Cell::new(false) })
     }
     pub(in crate::qwen_forward) fn matches_context(&self, context: &Context<'_>) -> bool {
         std::ptr::eq(self.context, context)
@@ -145,41 +140,24 @@ impl<'ctx> RoutedFiniteOwner<'ctx> {
         if self.is_failed() {
             return Err(Error::CudaExecution);
         }
-        let mut loan = self
-            .guard
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut loan = self.guard.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let result = loan
             .as_mut()
             .ok_or(Error::IdentityMismatch)?
             .check_stage(source, stage, columns)
             .map_err(driver_error)
-            .and_then(|finite| {
-                if finite {
-                    Ok(())
-                } else {
-                    Err(Error::NonFinite)
-                }
-            });
+            .and_then(|finite| if finite { Ok(()) } else { Err(Error::NonFinite) });
         if matches!(result, Err(Error::CudaExecution)) || self.context.is_poisoned() {
             self.failed.set(true);
         }
         result
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
-        let release = self
-            .guard
-            .get_mut()
-            .take()
-            .map_or(Ok(()), |guard| guard.close().map_err(driver_error));
+        let release = self.guard.get_mut().take().map_or(Ok(()), |guard| guard.close().map_err(driver_error));
         if release.is_err() {
             self.failed.set(true);
         }
-        if self.is_failed() {
-            Err(Error::CudaExecution)
-        } else {
-            release
-        }
+        if self.is_failed() { Err(Error::CudaExecution) } else { release }
     }
 }
 impl Drop for RoutedFiniteOwner<'_> {

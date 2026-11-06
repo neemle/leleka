@@ -118,53 +118,53 @@ mod tests;
 
 mod impl_default_for_sform;
 #[allow(unused_imports)]
-use impl_default_for_sform::grid_for;
+use impl_default_for_sform::bits_u8;
 #[allow(unused_imports)]
 use impl_default_for_sform::ceil_div;
 #[allow(unused_imports)]
-use impl_default_for_sform::group_shift_of;
-#[allow(unused_imports)]
 use impl_default_for_sform::check_tpr;
 #[allow(unused_imports)]
-use impl_default_for_sform::bits_u8;
+use impl_default_for_sform::grid_for;
+#[allow(unused_imports)]
+use impl_default_for_sform::group_shift_of;
 #[allow(unused_imports)]
 pub use impl_default_for_sform::plan_s_gemv;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s_gemv_split;
-#[allow(unused_imports)]
-use impl_default_for_sform::q8_form_ok;
+pub use impl_default_for_sform::plan_s_gemv_q8_0_split;
 #[allow(unused_imports)]
 pub use impl_default_for_sform::plan_s_gemv_q8k;
 #[allow(unused_imports)]
 pub use impl_default_for_sform::plan_s_gemv_q8k_split;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s_gemv_q8_0_split;
+pub use impl_default_for_sform::plan_s_gemv_split;
 #[allow(unused_imports)]
 pub use impl_default_for_sform::plan_s2_gemv;
+#[allow(unused_imports)]
+use impl_default_for_sform::q8_form_ok;
 mod plan_s2_gemv_quads_fn;
-#[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::plan_s2_gemv_quads;
-#[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::plan_s2_gemv_q8;
-#[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::plan_s2_gemv_fast;
-#[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::f16_to_f32;
 #[allow(unused_imports)]
 pub use plan_s2_gemv_quads_fn::code_at;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::pack_codes;
-#[allow(unused_imports)]
 pub use plan_s2_gemv_quads_fn::decode;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::q8k_dequant;
-#[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::q8_0_dequant;
-#[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::reference_f64;
+pub use plan_s2_gemv_quads_fn::f16_to_f32;
 #[allow(unused_imports)]
 pub use plan_s2_gemv_quads_fn::naive_f32;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::split_f32;
+pub use plan_s2_gemv_quads_fn::pack_codes;
+#[allow(unused_imports)]
+pub use plan_s2_gemv_quads_fn::plan_s2_gemv_fast;
+#[allow(unused_imports)]
+pub use plan_s2_gemv_quads_fn::plan_s2_gemv_q8;
+#[allow(unused_imports)]
+pub use plan_s2_gemv_quads_fn::plan_s2_gemv_quads;
+#[allow(unused_imports)]
+pub use plan_s2_gemv_quads_fn::q8_0_dequant;
 #[allow(unused_imports)]
 pub use plan_s2_gemv_quads_fn::q8_split_f32;
+#[allow(unused_imports)]
+pub use plan_s2_gemv_quads_fn::q8k_dequant;
+#[allow(unused_imports)]
+pub use plan_s2_gemv_quads_fn::reference_f64;
+#[allow(unused_imports)]
+pub use plan_s2_gemv_quads_fn::split_f32;

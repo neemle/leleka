@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
-
     /// Condition `prompt[resume..n-1]` through the batched Original prefill, one chunk transaction at a time
     /// (the session and the draft ring stand at `resume`; with the conversation cache's `STRATA_CKPT_REREAD`
     /// they stand at 0 and the reread segment comes first). After each published chunk the conversation cache
@@ -25,7 +22,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.seed_report = None;
         if let Some(cache) = self.expert_cache.as_mut() {
             let _p = profile::span("prefill.wait_swaps");
-            cache.wait_swaps().map_err(|e| SpecError::Forward(super::super::super::original_serve_verifier::driver_error(&e)))?;
+            cache
+                .wait_swaps()
+                .map_err(|e| SpecError::Forward(super::super::super::original_serve_verifier::driver_error(&e)))?;
         }
         // LELEKA_ORIGINAL_SERVE_SEED: the MoE stage adds its host-known route counts per (layer, expert)
         let seeding = self.config.expert_tier.seed_swaps > 0 && self.expert_cache.is_some();
@@ -39,10 +38,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         // a failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with the
         // decode phase's host-side assembly
         // (the prompt-routing seed needs the lent slots refilled first, so it turns the deferral off for its requests)
-        let defer = read.is_ok() && !seeding && original_serve_residency::refill_defer_enabled() && self.loan.is_some() && self.expert_cache.is_some();
+        let defer = read.is_ok()
+            && !seeding
+            && original_serve_residency::refill_defer_enabled()
+            && self.loan.is_some()
+            && self.expert_cache.is_some();
         let refilled = match (self.loan, self.expert_cache.as_mut()) {
             (Some(_), Some(cache)) if !defer => {
-                original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false).map(|_| ())
+                original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false)
+                    .map(|_| ())
             }
             _ => Ok(()),
         };
@@ -83,7 +87,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let swaps = original_serve_seed::plan(counts, cache, max, keep);
         let planned = self.config.clock.since(started);
         let mut report = original_serve_seed::summarize(counts, &swaps);
-        original_serve_seed::queue_swaps(self.binding, &self.moe, cache, &mut self.pool, &mut self.residency.spans, &swaps)?;
+        original_serve_seed::queue_swaps(
+            self.binding,
+            &self.moe,
+            cache,
+            &mut self.pool,
+            &mut self.residency.spans,
+            &swaps,
+        )?;
         report.plan_ms = planned.as_secs_f64() * 1e3;
         report.queue_ms = (self.config.clock.since(started) - planned).as_secs_f64() * 1e3;
         self.residency.add_usage(counts, usage);
@@ -128,7 +139,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             let mut best: Vec<f32> = usage[range.clone()].to_vec();
             best.sort_by(|a, b| b.total_cmp(a));
             oracle += best.iter().take(slots[layer]).map(|&u| f64::from(u)).sum::<f64>();
-            by_initial += (0..512).filter(|&e| initial[range.start + e]).map(|e| f64::from(usage[range.start + e])).sum::<f64>();
+            by_initial +=
+                (0..512).filter(|&e| initial[range.start + e]).map(|e| f64::from(usage[range.start + e])).sum::<f64>();
         }
         // Opt-in: `seed_counts` is only recorded under LELEKA_SEED_TRACE, so this returns early (and prints nothing) otherwise.
         eprintln!(
@@ -152,7 +164,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         // sampling parameters configure the actor for the whole request.
         let mtp_setup_span = profile::span("prefill.mtp_setup");
         self.executor.set_mtp_prompt_len(binding, n as i64)?;
-        self.executor.set_mtp_max_drafts(binding, i32::try_from(self.settings.max_drafts()).map_err(|_| Error::Overflow)?)?;
+        self.executor
+            .set_mtp_max_drafts(binding, i32::try_from(self.settings.max_drafts()).map_err(|_| Error::Overflow)?)?;
         self.executor.set_mtp_draft_sampling(binding, &request.params)?;
         drop(mtp_setup_span);
         if n < 2 {
@@ -178,16 +191,40 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             // the prefix cache reads on its grid and has no turn/root cuts: every checkpoint is a pure function of its tokens
             // (a request that resumes between two grid points, from a request-end checkpoint, reads its suffix in as few chunks as the
             // capacity allows: its states are not grid-canonical anyway)
-            (Some(prefix), _) => (PromptOptions { grid: if resume % prefix.block_tokens() == 0 { prefix.block_tokens() } else { 0 }, ..options }, None),
+            (Some(prefix), _) => (
+                PromptOptions {
+                    grid: if resume % prefix.block_tokens() == 0 { prefix.block_tokens() } else { 0 },
+                    ..options
+                },
+                None,
+            ),
             (None, Some(conversation)) => (conversation.config().plan_options(options), conversation.reread_to()),
             (None, None) => (options, None),
         };
         let capacity = self.config.capacity;
-        let plan = PromptPlan::new_in_context(crate::qwen_forward::contract::serving_cells(), &tokens, resume, reread_to, None, options, capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el()); plan_error(e) })?;
+        let plan = PromptPlan::new_in_context(
+            crate::qwen_forward::contract::serving_cells(),
+            &tokens,
+            resume,
+            reread_to,
+            None,
+            options,
+            capacity,
+        )
+        .map_err(|e| {
+            crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el());
+            plan_error(e)
+        })?;
         crate::bringup_trace!("DBG[{:.0}s] prompt plan ok", dbg_el());
         drop(setup_span);
         for action in plan {
-            crate::bringup_trace!("DBG[{:.0}s] prompt action path={:?} first={} count={}", dbg_el(), action.path, action.first, action.count);
+            crate::bringup_trace!(
+                "DBG[{:.0}s] prompt action path={:?} first={} count={}",
+                dbg_el(),
+                action.path,
+                action.first,
+                action.count
+            );
             if action.path == PromptPath::FinalSeed {
                 // the last prompt token is the first verify input of the decode phase
                 break;

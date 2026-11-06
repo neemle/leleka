@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl GrStage {
     pub(in super::super) fn apply<'cache, 'ctx>(
         binding: &ModelBinding,
@@ -22,14 +21,7 @@ impl GrStage {
             return Err(Error::IdentityMismatch);
         }
         let identity = TokenLayer::new(input.token(), input.position(), layer);
-        Self::read(
-            binding,
-            GrRole::Attention(layer.get()),
-            identity,
-            input.streams().values(),
-            txn,
-            cache,
-        )
+        Self::read(binding, GrRole::Attention(layer.get()), identity, input.streams().values(), txn, cache)
     }
 
     pub(in super::super) fn read_ffn<'cache, 'ctx>(
@@ -40,17 +32,8 @@ impl GrStage {
         cache: Option<&'cache DenseWeightCache<'ctx>>,
     ) -> Result<GrRead<'cache, 'ctx>> {
         residual.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        residual
-            .identity
-            .validate(txn.token(), txn.position(), layer)?;
-        Self::read(
-            binding,
-            GrRole::Ffn(layer.get()),
-            residual.identity,
-            residual.streams(),
-            txn,
-            cache,
-        )
+        residual.identity.validate(txn.token(), txn.position(), layer)?;
+        Self::read(binding, GrRole::Ffn(layer.get()), residual.identity, residual.streams(), txn, cache)
     }
 
     pub(in super::super) fn read_attention<'cache, 'ctx>(
@@ -68,13 +51,8 @@ impl GrStage {
         }
         let previous = layer.get().checked_sub(1).ok_or(Error::IdentityMismatch)?;
         residual.validate_origin(&binding.identity(), GrRole::Ffn(previous))?;
-        let previous_layer = LayerId::new(
-            u64::from(previous),
-            Dimension::new(u64::from(binding.layer_count()))?,
-        )?;
-        residual
-            .identity
-            .validate(txn.token(), txn.position(), previous_layer)?;
+        let previous_layer = LayerId::new(u64::from(previous), Dimension::new(u64::from(binding.layer_count()))?)?;
+        residual.identity.validate(txn.token(), txn.position(), previous_layer)?;
         Self::read(
             binding,
             GrRole::Attention(layer.get()),
@@ -98,16 +76,8 @@ impl GrStage {
             return Err(Error::IdentityMismatch);
         }
         ple.validate_origin(&binding.identity())?;
-        ple.identity()
-            .validate(txn.token(), txn.position(), layer)?;
-        Self::read(
-            binding,
-            GrRole::Attention(1),
-            ple.identity(),
-            ple.streams(),
-            txn,
-            cache,
-        )
+        ple.identity().validate(txn.token(), txn.position(), layer)?;
+        Self::read(binding, GrRole::Attention(1), ple.identity(), ple.streams(), txn, cache)
     }
 
     pub(super) fn read<'cache, 'ctx>(
@@ -128,18 +98,12 @@ impl GrStage {
         let weights = if let Some(r) = resident {
             r.weights.clone()
         } else {
-            std::rc::Rc::new(diagnose(
-                GrPhase::Weights,
-                binding.gr_weights(role).map_err(binding_error),
-            )?)
+            std::rc::Rc::new(diagnose(GrPhase::Weights, binding.gr_weights(role).map_err(binding_error))?)
         };
         if !weights.matches(&binding.identity(), role) {
             return Err(Error::IdentityMismatch);
         }
-        let gpu = cache
-            .zip(resident)
-            .map(|(c, r)| c.gr_buffers(r))
-            .transpose()?;
+        let gpu = cache.zip(resident).map(|(c, r)| c.gr_buffers(r)).transpose()?;
         let mut scratch = cache.map(|c| c.gr_scratch(binding, context)).transpose()?;
         let candidate = if let Some(slot) = scratch.as_mut() {
             slot.write(&binding.identity(), context, streams)?;
@@ -155,9 +119,7 @@ impl GrStage {
         };
         let inject = candidate.inject.ok_or(Error::InvalidDimension)?;
         let mut saved = Vec::new();
-        saved
-            .try_reserve_exact(streams.len())
-            .map_err(|_| Error::InputAllocation)?;
+        saved.try_reserve_exact(streams.len()).map_err(|_| Error::InputAllocation)?;
         saved.extend_from_slice(streams);
         Ok(GrRead {
             ready: ResidualReady {
@@ -180,50 +142,45 @@ impl GrStage {
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<Box<[f32]>> {
         txn.validate_binding(&binding.identity())?;
-        let last = binding
-            .layer_count()
-            .checked_sub(1)
-            .ok_or(Error::InvalidDimension)?;
+        let last = binding.layer_count().checked_sub(1).ok_or(Error::InvalidDimension)?;
         residual.validate_origin(&binding.identity(), GrRole::Ffn(last))?;
         validate_layer(residual.identity.layer(), binding.layer_count())?;
-        residual
-            .identity
-            .validate(txn.token(), txn.position(), residual.identity.layer())?;
+        residual.identity.validate(txn.token(), txn.position(), residual.identity.layer())?;
         diagnose(GrPhase::Inputs, validate_streams(residual.streams()))?;
         let context = txn.cuda_context()?;
-        Self::final_mix_values(binding,context,residual.streams(),cache)
+        Self::final_mix_values(binding, context, residual.streams(), cache)
     }
 
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn final_mix_original_prompt(
-        binding:&ModelBinding,completed:&super::super::prompt_device_rows::PromptDeviceFinal,
-        txn:&super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,cache:&DenseWeightCache<'_>,
-    )->Result<Box<[f32]>>{
+        binding: &ModelBinding,
+        completed: &super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+        cache: &DenseWeightCache<'_>,
+    ) -> Result<Box<[f32]>> {
         txn.validate_final(completed)?;
-        let streams=completed.streams()?;
-        diagnose(GrPhase::Inputs,validate_streams(streams))?;
-        Self::final_mix_values(binding,txn.context()?,streams,Some(cache))
+        let streams = completed.streams()?;
+        diagnose(GrPhase::Inputs, validate_streams(streams))?;
+        Self::final_mix_values(binding, txn.context()?, streams, Some(cache))
     }
 
-    pub(super) fn final_mix_values(binding:&ModelBinding,context:&Context<'_>,streams:&[f32],
-        cache:Option<&DenseWeightCache<'_>>)->Result<Box<[f32]>> {
+    pub(super) fn final_mix_values(
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        streams: &[f32],
+        cache: Option<&DenseWeightCache<'_>>,
+    ) -> Result<Box<[f32]>> {
         admit_budget(context, READ_DEVICE_BYTES)?;
         let resident = cache.map(|c| c.gr(binding, GrRole::Final)).transpose()?;
         let weights = if let Some(r) = resident {
             r.weights.clone()
         } else {
-            std::rc::Rc::new(diagnose(
-                GrPhase::Weights,
-                binding.gr_weights(GrRole::Final).map_err(binding_error),
-            )?)
+            std::rc::Rc::new(diagnose(GrPhase::Weights, binding.gr_weights(GrRole::Final).map_err(binding_error))?)
         };
         if !weights.matches(&binding.identity(), GrRole::Final) || weights.inject().is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let gpu = cache
-            .zip(resident)
-            .map(|(c, r)| c.gr_buffers(r))
-            .transpose()?;
+        let gpu = cache.zip(resident).map(|(c, r)| c.gr_buffers(r)).transpose()?;
         let candidate = read_cuda(context, &weights, streams, true, gpu)?;
         if candidate.inject.is_some() {
             return Err(Error::IdentityMismatch);
@@ -248,8 +205,7 @@ impl GrStage {
         {
             return Err(Error::IdentityMismatch);
         }
-        read.identity
-            .validate(txn.token(), txn.position(), read.identity.layer())?;
+        read.identity.validate(txn.token(), txn.position(), read.identity.layer())?;
         if block_identity != read.identity {
             return Err(Error::IdentityMismatch);
         }
@@ -265,21 +221,14 @@ impl GrStage {
             scratch.buffer(context)?;
             let read = &owner.ready;
             let values = inject_cached_cuda(context, scratch, block_out, &read.inject)?;
-            return InjectedResidual::from_candidates(
-                read.identity,
-                read.binding.clone(),
-                read.role,
-                values,
-            );
+            return InjectedResidual::from_candidates(read.identity, read.binding.clone(), read.role, values);
         }
         admit_budget(context, 2 * 40960 + 10240 + 16)?;
         let residual = upload_f32(context, &read.streams)?;
         let output = upload_f32(context, block_out)?;
         let inject = upload_f32(context, &read.inject)?;
         let mut candidate = context.allocate(40960).map_err(driver_error)?;
-        context
-            .gr_inject_residual_f32(&residual, &output, &inject, &mut candidate)
-            .map_err(driver_error)?;
+        context.gr_inject_residual_f32(&residual, &output, &inject, &mut candidate).map_err(driver_error)?;
         let values = download_f32(&candidate, 10240)?;
         for buffer in [candidate, inject, output, residual] {
             buffer.release().map_err(driver_error)?;

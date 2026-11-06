@@ -3,16 +3,12 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(in super::super) fn pack_identity() -> [&'static str; 3] {
     FILE_PINS.map(|(_, _, digest)| digest)
 }
 
 pub(super) fn descriptor(role: MtpRole) -> &'static Descriptor {
-    DESCRIPTORS
-        .iter()
-        .find(|d| d.role == role)
-        .expect("closed MTP role")
+    DESCRIPTORS.iter().find(|d| d.role == role).expect("closed MTP role")
 }
 
 /// RT-directory contract for a directory read by the Original-literal loader
@@ -29,26 +25,16 @@ pub(crate) fn rt_dense_roles() -> Vec<MtpRole> {
         .iter()
         .filter(|d| {
             d.dense.is_some()
-                && !matches!(
-                    d.role,
-                    MtpRole::IndexProjection | MtpRole::IndexKeyNorm | MtpRole::IndexQueryNorm
-                )
+                && !matches!(d.role, MtpRole::IndexProjection | MtpRole::IndexKeyNorm | MtpRole::IndexQueryNorm)
         })
         .map(|d| d.role)
         .collect()
 }
 pub(crate) fn rt_dense_name(role: MtpRole) -> Option<&'static str> {
-    DESCRIPTORS
-        .iter()
-        .find(|d| d.role == role && d.dense.is_some())
-        .map(|d| d.name)
+    DESCRIPTORS.iter().find(|d| d.role == role && d.dense.is_some()).map(|d| d.name)
 }
 pub(crate) fn rt_dense_shape(role: MtpRole) -> Option<(MtpKind, usize, usize)> {
-    DESCRIPTORS
-        .iter()
-        .find(|d| d.role == role)
-        .and_then(|d| d.dense)
-        .map(|d| (d.kind, d.rows, d.columns))
+    DESCRIPTORS.iter().find(|d| d.role == role).and_then(|d| d.dense).map(|d| (d.kind, d.rows, d.columns))
 }
 impl MtpIndex {
     pub(super) fn inspect(bytes: &[u8]) -> InputResult<Self> {
@@ -77,13 +63,8 @@ impl MtpIndex {
             if fields.next().is_some() {
                 return Err(InputBindingError::Metadata);
             }
-            let index = DESCRIPTORS
-                .iter()
-                .position(|d| d.name == name)
-                .ok_or(InputBindingError::Metadata)?;
-            let dense = DESCRIPTORS[index]
-                .dense
-                .ok_or(InputBindingError::Metadata)?;
+            let index = DESCRIPTORS.iter().position(|d| d.name == name).ok_or(InputBindingError::Metadata)?;
+            let dense = DESCRIPTORS[index].dense.ok_or(InputBindingError::Metadata)?;
             let expected_kind = match dense.kind {
                 MtpKind::Q8_0 => "q8_0",
                 MtpKind::Bf16 => "bf16",
@@ -109,10 +90,7 @@ impl MtpIndex {
             seen[index] = true;
         }
         if count != 29
-            || DESCRIPTORS
-                .iter()
-                .enumerate()
-                .any(|(i, d)| d.dense.is_some() != seen[i])
+            || DESCRIPTORS.iter().enumerate().any(|(i, d)| d.dense.is_some() != seen[i])
             || spans.iter().map(|s| s.1).max() != Some(DENSE_BYTES)
         {
             return Err(InputBindingError::Metadata);

@@ -11,16 +11,13 @@ struct Comparison {
 #[test]
 #[ignore = "root-only NC4 GU21/23 source successor, no model or speed proof"]
 fn original_first_gu21_gu23_nc4_full_products_tails_refusals_reset_and_cleanup() {
-    assert!(
-        std::env::var("LELEKA_STRA172_RUN_GROUPED_GU21_GU23_NC4").is_ok_and(|value| value == "yes")
-    );
+    assert!(std::env::var("LELEKA_STRA172_RUN_GROUPED_GU21_GU23_NC4").is_ok_and(|value| value == "yes"));
     let driver = Driver::load().unwrap();
     let device = driver.device(0).unwrap();
     let context = device.create_context(32 * 1024 * 1024).unwrap();
     let mut products = Vec::new();
     let mut refusals = Vec::new();
-    let work =
-        numeric(&context, &mut products).and_then(|()| guards(&context, &device, &mut refusals));
+    let work = numeric(&context, &mut products).and_then(|()| guards(&context, &device, &mut refusals));
     let allocated = context.allocated_bytes();
     let closed = context.close();
     assert_eq!(work, Ok(()));
@@ -50,17 +47,17 @@ fn original_first_gu21_gu23_nc4_full_products_tails_refusals_reset_and_cleanup()
 #[path = "grouped_gu21_gu23_nc4_gpu/upload_fn.rs"]
 mod upload_fn;
 #[allow(unused_imports)]
-use upload_fn::upload;
-#[allow(unused_imports)]
-use upload_fn::read;
+use upload_fn::down_weights;
 #[allow(unused_imports)]
 use upload_fn::gu_weights;
-#[allow(unused_imports)]
-use upload_fn::down_weights;
 #[allow(unused_imports)]
 use upload_fn::input;
 #[allow(unused_imports)]
 use upload_fn::numeric;
+#[allow(unused_imports)]
+use upload_fn::read;
+#[allow(unused_imports)]
+use upload_fn::upload;
 #[path = "grouped_gu21_gu23_nc4_gpu/guards_fn.rs"]
 mod guards_fn;
 #[allow(unused_imports)]

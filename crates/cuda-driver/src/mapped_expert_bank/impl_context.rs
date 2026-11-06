@@ -18,9 +18,7 @@ impl Context<'_> {
             return Err(Error::InvalidSize);
         }
         let mut ranges = Vec::new();
-        ranges
-            .try_reserve_exact(BANKS)
-            .map_err(|_| Error::HostAllocation)?;
+        ranges.try_reserve_exact(BANKS).map_err(|_| Error::HostAllocation)?;
         let mut extra = 0usize;
         for (n, member) in members.iter().enumerate() {
             let role = match n % 3 {
@@ -29,11 +27,7 @@ impl Context<'_> {
                 _ => LayerRole::FfnDownExperts,
             };
             if !member.belongs_to_lease(&lease)
-                || member.role()
-                    != (TensorRole::Layer {
-                        layer: (n / 3) as u8,
-                        role,
-                    })
+                || member.role() != (TensorRole::Layer { layer: (n / 3) as u8, role })
                 || member.bytes().is_empty()
                 || !member.bytes().len().is_multiple_of(512 * 16)
             {
@@ -43,29 +37,21 @@ impl Context<'_> {
             if !start.is_multiple_of(16) {
                 return Err(Error::InvalidSize);
             }
-            let end = start
-                .checked_add(member.bytes().len())
-                .ok_or(Error::InvalidSize)?;
+            let end = start.checked_add(member.bytes().len()).ok_or(Error::InvalidSize)?;
             let rounded_start = start & !(page - 1);
             let rounded_end = end.checked_add(page - 1).ok_or(Error::InvalidSize)? & !(page - 1);
-            if ranges
-                .iter()
-                .any(|&(a, b)| rounded_start < b && a < rounded_end)
-            {
+            if ranges.iter().any(|&(a, b)| rounded_start < b && a < rounded_end) {
                 return Err(Error::OutputAliasesInput);
             }
-            extra = extra
-                .checked_add(rounded_end - rounded_start - member.bytes().len())
-                .ok_or(Error::BudgetExceeded)?;
+            extra =
+                extra.checked_add(rounded_end - rounded_start - member.bytes().len()).ok_or(Error::BudgetExceeded)?;
             ranges.push((rounded_start, rounded_end));
         }
         // Registered exact ptr/len only; rounded pages are accounted and checked
         // for overlap, never exposed as owned bytes or a broader device range.
         let member_capacity = members.capacity();
         let mut banks = Vec::new();
-        banks
-            .try_reserve_exact(BANKS)
-            .map_err(|_| Error::HostAllocation)?;
+        banks.try_reserve_exact(BANKS).map_err(|_| Error::HostAllocation)?;
         let metadata = member_capacity
             .checked_mul(size_of::<ResidentExpertBankMember>())
             .and_then(|n| n.checked_add(banks.capacity() * size_of::<RegisteredBank>()))
@@ -82,11 +68,7 @@ impl Context<'_> {
             return Err(Error::BudgetExceeded);
         }
         for member in members {
-            banks.push(RegisteredBank {
-                member,
-                alias: 0,
-                registered: false,
-            });
+            banks.push(RegisteredBank { member, alias: 0, registered: false });
         }
         let mut owner = MappedExpertBank {
             context: self,
@@ -105,17 +87,9 @@ impl Context<'_> {
                 return Ok(());
             }
             for bank in &mut owner.banks {
-                owner
-                    .api
-                    .as_ref()
-                    .expect("actual loaded ABI")
-                    .register_bank(bank.member.bytes())?;
+                owner.api.as_ref().expect("actual loaded ABI").register_bank(bank.member.bytes())?;
                 bank.registered = true;
-                bank.alias = owner
-                    .api
-                    .as_ref()
-                    .expect("actual loaded ABI")
-                    .bank_alias(bank.member.bytes())?;
+                bank.alias = owner.api.as_ref().expect("actual loaded ABI").bank_alias(bank.member.bytes())?;
             }
             Ok(())
         })();

@@ -81,11 +81,7 @@ mod tests {
         assert_eq!(
             gather_rows(&rows, |_| {
                 calls += 1;
-                if calls == 7 {
-                    Err(InputBindingError::Read)
-                } else {
-                    Ok(vec![0.0; 160].into_boxed_slice())
-                }
+                if calls == 7 { Err(InputBindingError::Read) } else { Ok(vec![0.0; 160].into_boxed_slice()) }
             }),
             Err(InputError::Binding(InputBindingError::Read))
         );
@@ -93,20 +89,14 @@ mod tests {
     }
     #[test]
     fn gather_refuses_bad_shape_and_nonfinite_rows_before_publication() {
-        for (values, expected) in [
-            (vec![0.0; 159], Error::InvalidDimension),
-            (vec![f32::NAN; 160], Error::NonFinite),
-        ] {
+        for (values, expected) in [(vec![0.0; 159], Error::InvalidDimension), (vec![f32::NAN; 160], Error::NonFinite)] {
             assert_eq!(
                 gather_rows(&[0; 16], |_| Ok(values.clone().into_boxed_slice())),
                 Err(InputError::Validation(expected))
             );
         }
         assert_eq!(binding_error(InputBindingError::Read), Error::InputRead);
-        assert_eq!(
-            binding_error(InputBindingError::Allocation),
-            Error::InputAllocation
-        );
+        assert_eq!(binding_error(InputBindingError::Allocation), Error::InputAllocation);
     }
     #[test]
     fn validated_ids_cannot_substitute_another_vocabulary_or_context() {
@@ -117,15 +107,9 @@ mod tests {
         let pos = Position::new(0, context).unwrap();
         assert_eq!(validate_ids(&constants, token, pos), Ok(()));
         let alien_token = TokenId::new(0, Dimension::new(99).unwrap()).unwrap();
-        assert_eq!(
-            validate_ids(&constants, alien_token, pos),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(validate_ids(&constants, alien_token, pos), Err(Error::IdentityMismatch));
         let alien_pos = Position::new(0, Dimension::new(99).unwrap()).unwrap();
-        assert_eq!(
-            validate_ids(&constants, token, alien_pos),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(validate_ids(&constants, token, alien_pos), Err(Error::IdentityMismatch));
     }
     #[test]
     fn broadcast_is_exact_and_has_no_partial_acceptance_for_invalid_embedding() {
@@ -210,28 +194,19 @@ mod ple_tests {
         let prior = PlePrior::zero(binding.clone(), &owner).unwrap();
         let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
         assert_eq!(prior.validate(&binding, &owner, position), Ok(()));
-        assert_eq!(
-            prior.validate(&binding, &PleOwner::new(), position),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(prior.validate(&binding, &PleOwner::new(), position), Err(Error::IdentityMismatch));
         let token = TokenId::new(0, Dimension::new(248320).unwrap()).unwrap();
         let layer = LayerId::new(1, Dimension::new(48).unwrap()).unwrap();
         let identity = TokenLayer::new(token, position, layer);
         let mut bad = ple_zeros(PLE_HISTORY).unwrap();
         bad[7] = f32::NAN;
-        assert!(matches!(
-            PlePending::new(&prior, identity, bad),
-            Err(Error::NonFinite)
-        ));
+        assert!(matches!(PlePending::new(&prior, identity, bad), Err(Error::NonFinite)));
         assert_eq!(prior.next_position(), 0);
         assert!(prior.0.history.iter().all(|v| v.to_bits() == 0));
         let pending = PlePending::test_next(&prior, &identity).unwrap();
         assert_eq!(pending.validate(&prior, identity), Ok(()));
         let alien = PlePrior::zero(binding, &owner).unwrap();
-        assert_eq!(
-            pending.validate(&alien, identity),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(pending.validate(&alien, identity), Err(Error::IdentityMismatch));
         assert_eq!(pending.into_prior().next_position(), 1);
         assert_eq!(prior.next_position(), 0);
     }
@@ -244,41 +219,41 @@ mod ple_tests {
     }
 }
 
-mod impl_residualstreams;
 mod impl_inputstage;
+mod impl_residualstreams;
+#[allow(unused_imports)]
+use impl_inputstage::gather_ple;
 #[allow(unused_imports)]
 use impl_inputstage::trace_ple;
 #[allow(unused_imports)]
 use impl_inputstage::validate_ids;
-#[allow(unused_imports)]
-use impl_inputstage::gather_ple;
 mod gather_rows_fn;
 #[allow(unused_imports)]
-use gather_rows_fn::gather_rows;
-#[allow(unused_imports)]
 pub(super) use gather_rows_fn::binding_error;
+#[allow(unused_imports)]
+use gather_rows_fn::gather_rows;
 mod impl_inputstage_2;
 #[allow(unused_imports)]
 use impl_inputstage_2::ple_cuda_cached;
 mod ple_cuda_fn;
 #[allow(unused_imports)]
+use ple_cuda_fn::ple_budget;
+#[allow(unused_imports)]
 use ple_cuda_fn::ple_cuda;
 #[allow(unused_imports)]
 use ple_cuda_fn::ple_project;
 #[allow(unused_imports)]
-use ple_cuda_fn::ple_budget;
+use ple_cuda_fn::ple_upload;
 #[allow(unused_imports)]
 use ple_cuda_fn::ple_values;
 #[allow(unused_imports)]
 use ple_cuda_fn::ple_zeros;
-#[allow(unused_imports)]
-use ple_cuda_fn::ple_upload;
 mod ple_upload_f32_fn;
-#[allow(unused_imports)]
-use ple_upload_f32_fn::ple_upload_f32;
-#[allow(unused_imports)]
-use ple_upload_f32_fn::ple_upload_u16;
 #[allow(unused_imports)]
 use ple_upload_f32_fn::ple_download;
 #[allow(unused_imports)]
 use ple_upload_f32_fn::ple_driver_error;
+#[allow(unused_imports)]
+use ple_upload_f32_fn::ple_upload_f32;
+#[allow(unused_imports)]
+use ple_upload_f32_fn::ple_upload_u16;

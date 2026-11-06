@@ -19,24 +19,9 @@ impl Report {
         self.logits_words += 512;
         self.ids += 10;
         self.weight_words += 10;
-        self.differences += expected
-            .0
-            .iter()
-            .zip(actual.0)
-            .filter(|(a, b)| a.to_bits() != b.to_bits())
-            .count();
-        self.differences += expected
-            .1
-            .iter()
-            .zip(actual.1)
-            .filter(|(a, b)| **a != *b)
-            .count();
-        self.differences += expected
-            .2
-            .iter()
-            .zip(actual.2)
-            .filter(|(a, b)| a.to_bits() != b.to_bits())
-            .count();
+        self.differences += expected.0.iter().zip(actual.0).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+        self.differences += expected.1.iter().zip(actual.1).filter(|(a, b)| **a != *b).count();
+        self.differences += expected.2.iter().zip(actual.2).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
     }
 }
 
@@ -79,11 +64,7 @@ pub(super) fn finish<T>(operation: Result<T>, cleanup: Result<()>) -> Result<T> 
 
 // Original cached-matrix numerical path, independent per-call transport owners.
 // SAME original bf16_f32, full512 D2H, releases, finite validation before routing.
-pub(super) fn original_project(
-    context: &Context<'_>,
-    matrix: &DeviceBuffer<'_>,
-    values: &[f32],
-) -> Result<[f32; 512]> {
+pub(super) fn original_project(context: &Context<'_>, matrix: &DeviceBuffer<'_>, values: &[f32]) -> Result<[f32; 512]> {
     validate_activation(values)?;
     if matrix.len() != MATRIX_BYTES {
         return Err(Error::InvalidDimension);
@@ -95,29 +76,13 @@ pub(super) fn original_project(
         let [input, output] = &mut buffers;
         let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
         let output = output.as_mut().ok_or(Error::IdentityMismatch)?;
-        input
-            .copy_from(&float_bytes(values))
-            .map_err(map_driver_error)?;
+        input.copy_from(&float_bytes(values)).map_err(map_driver_error)?;
         context
-            .bf16_f32(
-                matrix,
-                input,
-                output,
-                Bf16ProjectionShape {
-                    rows: 512,
-                    columns: 2560,
-                },
-            )
+            .bf16_f32(matrix, input, output, Bf16ProjectionShape { rows: 512, columns: 2560 })
             .map_err(map_driver_error)?;
         let mut bytes = [0u8; 2048];
         output.copy_to(&mut bytes).map_err(map_driver_error)?;
-        Ok(std::array::from_fn(|i| {
-            f32::from_le_bytes(
-                bytes[i * 4..i * 4 + 4]
-                    .try_into()
-                    .expect("whole router word"),
-            )
-        }))
+        Ok(std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("whole router word"))))
     })();
     let cleanup = close_all(&mut buffers);
     let values = finish(operation, cleanup)?;
@@ -137,33 +102,16 @@ pub(super) fn original_route(context: &Context<'_>, values: &[f32; 512]) -> Resu
         let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
         let ids = ids.as_mut().ok_or(Error::IdentityMismatch)?;
         let weights = weights.as_mut().ok_or(Error::IdentityMismatch)?;
-        input
-            .copy_from(
-                &values
-                    .iter()
-                    .flat_map(|v| v.to_ne_bytes())
-                    .collect::<Vec<_>>(),
-            )
-            .map_err(map_driver_error)?;
-        context
-            .qwen_route_top10(input, ids, weights)
-            .map_err(map_driver_error)?;
+        input.copy_from(&values.iter().flat_map(|v| v.to_ne_bytes()).collect::<Vec<_>>()).map_err(map_driver_error)?;
+        context.qwen_route_top10(input, ids, weights).map_err(map_driver_error)?;
         let mut id_bytes = [0u8; 40];
         let mut weight_bytes = [0u8; 40];
         ids.copy_to(&mut id_bytes).map_err(map_driver_error)?;
-        weights
-            .copy_to(&mut weight_bytes)
-            .map_err(map_driver_error)?;
+        weights.copy_to(&mut weight_bytes).map_err(map_driver_error)?;
         Ok((
+            std::array::from_fn(|i| i32::from_ne_bytes(id_bytes[i * 4..i * 4 + 4].try_into().expect("whole ID"))),
             std::array::from_fn(|i| {
-                i32::from_ne_bytes(id_bytes[i * 4..i * 4 + 4].try_into().expect("whole ID"))
-            }),
-            std::array::from_fn(|i| {
-                f32::from_ne_bytes(
-                    weight_bytes[i * 4..i * 4 + 4]
-                        .try_into()
-                        .expect("whole weight"),
-                )
+                f32::from_ne_bytes(weight_bytes[i * 4..i * 4 + 4].try_into().expect("whole weight"))
             }),
         ))
     })();

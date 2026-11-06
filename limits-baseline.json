@@ -16,7 +16,7 @@
    "leleka-context": {
     "fn_lines": 6,
     "complexity": 6,
-    "width": 10
+    "width": 9
    },
    "leleka-cpu-kernels": {
     "fn_lines": 1
@@ -33,8 +33,8 @@
     "width": 6
    },
    "leleka-cuda-driver": {
-    "fn_lines": 657,
-    "width": 2561,
+    "fn_lines": 680,
+    "width": 1093,
     "complexity": 668,
     "nesting": 32
    },
@@ -45,17 +45,17 @@
     "nesting": 7
    },
    "leleka-engine-core": {
-    "fn_lines": 40,
-    "complexity": 32,
-    "width": 57
+    "fn_lines": 44,
+    "complexity": 38,
+    "width": 56
    },
    "leleka-engine-fake": {
     "width": 1
    },
    "leleka-engine-qwen35-cuda": {
-    "fn_lines": 593,
-    "width": 1934,
-    "complexity": 584,
+    "fn_lines": 606,
+    "width": 760,
+    "complexity": 591,
     "nesting": 30
    },
    "leleka-experimental-ref": {
@@ -73,7 +73,7 @@
    "leleka-gateway-text": {
     "width": 64,
     "complexity": 16,
-    "fn_lines": 15,
+    "fn_lines": 14,
     "nesting": 1
    },
    "leleka-gguf": {
@@ -129,21 +129,21 @@
     "complexity": 2
    },
    "leleka-memory": {
-    "width": 164,
-    "fn_lines": 21,
+    "fn_lines": 24,
+    "width": 97,
     "complexity": 11,
     "nesting": 1
    },
    "leleka-model-format": {
-    "fn_lines": 84,
-    "complexity": 62,
-    "width": 100,
+    "fn_lines": 69,
+    "complexity": 63,
+    "width": 69,
     "nesting": 4
    },
    "leleka-native-cpu-expert": {
+    "fn_lines": 97,
     "complexity": 84,
-    "fn_lines": 6,
-    "width": 1106,
+    "width": 601,
     "nesting": 24
    },
    "leleka-native-parity-bench": {
@@ -160,9 +160,9 @@
     "width": 2
    },
    "leleka-obs": {
-    "width": 16,
-    "fn_lines": 4,
+    "fn_lines": 5,
     "complexity": 4,
+    "width": 7,
     "nesting": 1
    },
    "leleka-offline-tools": {
@@ -229,9 +229,9 @@
     "fn_lines": 5
    },
    "leleka-context": {
-    "fn_lines": 12,
+    "fn_lines": 5,
     "complexity": 1,
-    "width": 1
+    "width": 2
    },
    "leleka-cpu-kernels": {
     "fn_lines": 8,
@@ -250,9 +250,9 @@
     "complexity": 1
    },
    "leleka-cuda-driver": {
-    "fn_lines": 134,
+    "fn_lines": 107,
     "complexity": 32,
-    "width": 188,
+    "width": 67,
     "nesting": 6
    },
    "leleka-deploy": {
@@ -260,16 +260,16 @@
     "width": 67
    },
    "leleka-engine-core": {
-    "fn_lines": 35,
-    "width": 46,
-    "complexity": 9,
+    "fn_lines": 11,
+    "width": 15,
+    "complexity": 3,
     "nesting": 1
    },
    "leleka-engine-qwen35-cuda": {
-    "fn_lines": 96,
-    "width": 202,
-    "complexity": 18,
-    "nesting": 5
+    "fn_lines": 75,
+    "width": 76,
+    "complexity": 12,
+    "nesting": 6
    },
    "leleka-experimental-ref": {
     "fn_lines": 14,
@@ -282,9 +282,9 @@
     "fn_lines": 3
    },
    "leleka-gateway-text": {
-    "fn_lines": 13,
+    "fn_lines": 12,
     "nesting": 2,
-    "width": 21
+    "width": 20
    },
    "leleka-gguf": {
     "fn_lines": 5,
@@ -320,22 +320,22 @@
     "width": 2
    },
    "leleka-memory": {
-    "fn_lines": 2,
+    "fn_lines": 5,
     "complexity": 1,
     "nesting": 1,
-    "width": 67
+    "width": 21
    },
    "leleka-model-format": {
-    "fn_lines": 83,
-    "width": 70,
-    "complexity": 14,
+    "fn_lines": 71,
+    "width": 36,
+    "complexity": 13,
     "nesting": 4
    },
    "leleka-native-cpu-expert": {
-    "fn_lines": 26,
+    "fn_lines": 45,
     "complexity": 22,
-    "nesting": 6,
-    "width": 325
+    "width": 146,
+    "nesting": 6
    },
    "leleka-npu-service": {
     "fn_lines": 3,
@@ -344,9 +344,6 @@
    },
    "leleka-npu-worker": {
     "fn_lines": 2
-   },
-   "leleka-obs": {
-    "width": 7
    },
    "leleka-offline-tools": {
     "fn_lines": 3

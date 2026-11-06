@@ -107,11 +107,7 @@ impl From<io::Error> for WeightError {
 #[derive(Clone, Copy, Debug)]
 pub enum Region<'a> {
     Resident(&'a [u8]),
-    Positional {
-        file: &'a File,
-        offset: u64,
-        len: u64,
-    },
+    Positional { file: &'a File, offset: u64, len: u64 },
 }
 
 impl<'a> Region<'a> {
@@ -148,11 +144,7 @@ impl<'a> Region<'a> {
     }
 
     /// Hand the region to `visit` in order: the slice itself when resident, otherwise `scratch`-sized pieces.
-    pub fn for_each_chunk(
-        &self,
-        scratch: &mut [u8],
-        mut visit: impl FnMut(&[u8]),
-    ) -> Result<(), WeightError> {
+    pub fn for_each_chunk(&self, scratch: &mut [u8], mut visit: impl FnMut(&[u8])) -> Result<(), WeightError> {
         if let Self::Resident(bytes) = self {
             visit(bytes);
             return Ok(());

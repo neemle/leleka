@@ -48,11 +48,7 @@ pub(super) fn decode_statuses(bytes: &[u8], checks: usize) -> Result<([u32; SLOT
             return Err(Error::InvalidDriverValue("GDN row numeric witness"));
         }
     }
-    let refusal = decoded
-        .iter()
-        .take(checks)
-        .position(|status| *status != 0)
-        .map(|slot| STAGES[slot]);
+    let refusal = decoded.iter().take(checks).position(|status| *status != 0).map(|slot| STAGES[slot]);
     Ok((decoded, refusal))
 }
 
@@ -95,32 +91,19 @@ impl<'ctx> GdnRowQueue<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         for operation in OPS {
-            qwen_ffi::asset(operation)
-                .ok_or(Error::UnsupportedQwenOperation)?
-                .validate(operation)?;
+            qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?.validate(operation)?;
         }
-        if context
-            .allocated_bytes()
-            .checked_add(STATUS_BYTES)
-            .is_none_or(|n| n > context.budget)
-        {
+        if context.allocated_bytes().checked_add(STATUS_BYTES).is_none_or(|n| n > context.budget) {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            status: None,
-            module: None,
-            kernels: None,
-            failed: false,
-        };
+        let mut owner = Self { context, status: None, module: None, kernels: None, failed: false };
         let result = (|| {
             owner.status = Some(context.allocate(STATUS_BYTES)?);
             let guard = context.enter()?;
             let load = (|| {
                 let mut qwen = [None; 6];
                 for (i, operation) in OPS.into_iter().enumerate() {
-                    let asset =
-                        qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
+                    let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
                     qwen[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
                 }
                 let module = context.driver.api.load_mmq_resident()?;
@@ -172,12 +155,9 @@ impl<'ctx> GdnRowQueue<'ctx> {
     pub fn begin<'lease>(&'lease mut self) -> Result<GdnRowPrefix<'lease, 'ctx>> {
         self.status_handle()?;
         let mut held = Vec::new();
-        held.try_reserve_exact(24)
-            .map_err(|_| Error::HostAllocation)?;
+        held.try_reserve_exact(24).map_err(|_| Error::HostAllocation)?;
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(24)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(24).map_err(|_| Error::HostAllocation)?;
         Ok(GdnRowPrefix {
             queue: self,
             held,

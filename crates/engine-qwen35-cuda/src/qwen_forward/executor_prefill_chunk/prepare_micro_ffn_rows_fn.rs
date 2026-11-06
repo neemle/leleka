@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Causal attention advances once in the real chunk journal. Its completed
 /// blocks are coupled to the retained GR bank, which then performs one whole
 /// FFN read before actual per-row routing. No detached row is reconstructed.
@@ -32,12 +31,8 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
     }
     let mut blocks = Vec::new();
     let mut proofs = Vec::new();
-    blocks
-        .try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
-    proofs
-        .try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
+    blocks.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    proofs.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
     if native_prompt && kind == BoundLayerKind::Gdn {
         let owner = device_gdn.as_deref_mut().ok_or(Error::IdentityMismatch)?;
         if cancelled() {
@@ -47,36 +42,19 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
             layer,
             attention,
             |micro, current| {
-                let mut resources = cache
-                    .gdn_batch_resources(binding, current)?
-                    .ok_or(Error::IdentityMismatch)?;
-                let mut workspace = cache
-                    .native_batch_workspace(binding, current)?
-                    .ok_or(Error::IdentityMismatch)?;
-                let gemm = workspace
-                    .gdn_gemm()
-                    .map_err(super::super::super::gdn::driver_error)?;
+                let mut resources = cache.gdn_batch_resources(binding, current)?.ok_or(Error::IdentityMismatch)?;
+                let mut workspace = cache.native_batch_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
+                let gemm = workspace.gdn_gemm().map_err(super::super::super::gdn::driver_error)?;
                 // Keep both real owners and the exclusive shared stream loan
                 // alive until the whole producer's complete finite drain.
-                GdnStage::step_chunk_batch(
-                    binding,
-                    layer,
-                    micro,
-                    current,
-                    cache,
-                    owner,
-                    &mut resources,
-                    &gemm,
-                )
+                GdnStage::step_chunk_batch(binding, layer, micro, current, cache, owner, &mut resources, &gemm)
             },
             |local, txn, read, result| {
                 if cancelled() {
                     return Err(Error::Unsupported(Stage::Executor));
                 }
                 result.validate_origin(&binding.identity())?;
-                result
-                    .identity()
-                    .validate(txn.token(), txn.position(), layer)?;
+                result.identity().validate(txn.token(), txn.position(), layer)?;
                 let block = GrStage::prepare_micro_attention_block(
                     binding,
                     &bank,
@@ -100,12 +78,8 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
         let inputs = attention.iter().map(|row| row.ready()).collect::<Vec<_>>();
         let current = cache.retained_context(binding, chunk.context()?)?;
         let mut native = {
-            let mut owner = cache
-                .qsa_native_workspace(binding, current)?
-                .ok_or(Error::IdentityMismatch)?;
-            let mut workspace = cache
-                .native_batch_workspace(binding, current)?
-                .ok_or(Error::IdentityMismatch)?;
+            let mut owner = cache.qsa_native_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
+            let mut workspace = cache.native_batch_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
             super::super::super::qsa_prefill_batch::project(
                 binding,
                 cache,
@@ -117,13 +91,10 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
             )?
         };
         let mut attended = Vec::new();
-        attended
-            .try_reserve_exact(count)
-            .map_err(|_| Error::InputAllocation)?;
+        attended.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
         {
             let mut resources = cache.native_qsa(binding, current)?;
-            let slot =
-                super::super::super::qsa_native_resources::NativeQsaResources::layer_slot(layer.get())?;
+            let slot = super::super::super::qsa_native_resources::NativeQsaResources::layer_slot(layer.get())?;
             let super::super::super::qsa_native_resources::NativeQsaResources {
                 index,
                 stage,
@@ -133,9 +104,7 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
             } = &mut *resources;
             let kv = kv.get_mut(slot).ok_or(Error::IdentityMismatch)?;
             let prior = chunk.prompt_native_qsa_prior(layer, kv)?;
-            let mut workspace = cache
-                .native_batch_workspace(binding, current)?
-                .ok_or(Error::IdentityMismatch)?;
+            let mut workspace = cache.native_batch_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
             let index = super::super::super::qsa_prompt_index::prepare(
                 binding,
                 cache,
@@ -165,14 +134,9 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
                         return Err(Error::Unsupported(Stage::Executor));
                     }
                     let index = chunk.micro_row_index(local)?;
-                    let (row, proof) = chunk.prepare_attention_layer_batch(
-                        index,
-                        layer,
-                        source,
-                        |txn, read| {
-                            completed.publish_row(binding, cache, txn, layer, read.ready(), kv)
-                        },
-                    )?;
+                    let (row, proof) = chunk.prepare_attention_layer_batch(index, layer, source, |txn, read| {
+                        completed.publish_row(binding, cache, txn, layer, read.ready(), kv)
+                    })?;
                     attended.push(row);
                     proofs.push(proof);
                 }
@@ -186,12 +150,8 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
             return Err(Error::Unsupported(Stage::Executor));
         }
         let output = {
-            let mut owner = cache
-                .qsa_native_workspace(binding, current)?
-                .ok_or(Error::IdentityMismatch)?;
-            let mut workspace = cache
-                .native_batch_workspace(binding, current)?
-                .ok_or(Error::IdentityMismatch)?;
+            let mut owner = cache.qsa_native_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
+            let mut workspace = cache.native_batch_workspace(binding, current)?.ok_or(Error::IdentityMismatch)?;
             super::super::super::qsa_prefill_batch::project_out(
                 binding,
                 cache,
@@ -207,29 +167,23 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
             return Err(Error::IdentityMismatch);
         }
         for (local, (result, source)) in output.into_iter().zip(attention).enumerate() {
-            blocks.push(chunk.prepare_attention_output_after_causal(
-                &proofs[local],
-                source,
-                |txn, read| {
-                    if cancelled() {
-                        return Err(Error::Unsupported(Stage::Executor));
-                    }
-                    attended[local].validate_for_txn(binding, txn, layer)?;
-                    result.validate_origin(&binding.identity(), layer)?;
-                    result
-                        .identity()
-                        .validate(txn.token(), txn.position(), layer)?;
-                    GrStage::prepare_micro_attention_block(
-                        binding,
-                        &bank,
-                        local,
-                        read,
-                        result.output(),
-                        result.identity(),
-                        txn,
-                    )
-                },
-            )?);
+            blocks.push(chunk.prepare_attention_output_after_causal(&proofs[local], source, |txn, read| {
+                if cancelled() {
+                    return Err(Error::Unsupported(Stage::Executor));
+                }
+                attended[local].validate_for_txn(binding, txn, layer)?;
+                result.validate_origin(&binding.identity(), layer)?;
+                result.identity().validate(txn.token(), txn.position(), layer)?;
+                GrStage::prepare_micro_attention_block(
+                    binding,
+                    &bank,
+                    local,
+                    read,
+                    result.output(),
+                    result.identity(),
+                    txn,
+                )
+            })?);
         }
     } else {
         for (local, source) in attention.iter().enumerate() {
@@ -280,24 +234,9 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
                             layer.get(),
                             position,
                             if let Some(projection) = projected[local].first_mut() {
-                                GdnStage::step_projected(
-                                    binding,
-                                    layer,
-                                    read.ready(),
-                                    &prior,
-                                    txn,
-                                    cache,
-                                    projection,
-                                )
+                                GdnStage::step_projected(binding, layer, read.ready(), &prior, txn, cache, projection)
                             } else {
-                                GdnStage::step(
-                                    binding,
-                                    layer,
-                                    read.ready(),
-                                    &prior,
-                                    txn,
-                                    Some(cache),
-                                )
+                                GdnStage::step(binding, layer, read.ready(), &prior, txn, Some(cache))
                             },
                         )?;
                         result.validate_origin(&binding.identity())?;
@@ -325,13 +264,7 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
                                         ForwardPhase::QsaAttention,
                                         layer.get(),
                                         position,
-                                        QsaAttentionStage::decode_native(
-                                            binding,
-                                            layer,
-                                            read.ready(),
-                                            txn,
-                                            cache,
-                                        ),
+                                        QsaAttentionStage::decode_native(binding, layer, read.ready(), txn, cache),
                                     )
                                 })
                                 .transpose()?;
@@ -397,8 +330,7 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
     if cancelled() {
         return Err(Error::Unsupported(Stage::Executor));
     }
-    let reads = chunk
-        .batch_outputs(|_| GrStage::inject_micro_attention_ffn(binding, bank, blocks, cache))?;
+    let reads = chunk.batch_outputs(|_| GrStage::inject_micro_attention_ffn(binding, bank, blocks, cache))?;
     if reads.len() != proofs.len() {
         return Err(Error::IdentityMismatch);
     }
@@ -414,31 +346,20 @@ pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
                 super::super::super::moe_prefill_batch::MoeBf16Profile::HighOnly,
             )?;
             moe_cache.reserve_mmq_transient(binding, current, transient)?;
-            moe_cache.with_native_shared_weights(
-                binding,
-                current,
-                layer,
-                transient,
-                |context, weights, resources| {
-                    cache.retained_context(binding, context)?;
-                    let mut workspace = cache
-                        .native_batch_workspace(binding, context)?
-                        .ok_or(Error::IdentityMismatch)?;
-                    let gemm = workspace
-                        .gdn_gemm()
-                        .map_err(super::super::super::qsa_index::driver_error)?;
-                    super::super::super::moe_prefill_batch::MoePrefillStage::route_shared_micro(
-                        binding, layer, &inputs, context, router, weights, None, resources, &gemm,
-                    )
-                },
-            )
+            moe_cache.with_native_shared_weights(binding, current, layer, transient, |context, weights, resources| {
+                cache.retained_context(binding, context)?;
+                let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+                let gemm = workspace.gdn_gemm().map_err(super::super::super::qsa_index::driver_error)?;
+                super::super::super::moe_prefill_batch::MoePrefillStage::route_shared_micro(
+                    binding, layer, &inputs, context, router, weights, None, resources, &gemm,
+                )
+            })
         })?)
     } else {
         None
     };
     let mut rows = Vec::new();
-    rows.try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
+    rows.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
     for (local, (proof, read)) in proofs.into_iter().zip(reads).enumerate() {
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));

@@ -20,15 +20,7 @@ fn descriptor(ordinal: usize) -> MoeWeightDescriptor {
         (None, 3) => (30, 1, 2560, 5120),
         _ => unreachable!(),
     };
-    MoeWeightDescriptor {
-        layer: (ordinal / PER_LAYER) as u32,
-        expert,
-        role,
-        raw_kind,
-        rows,
-        columns,
-        bytes,
-    }
+    MoeWeightDescriptor { layer: (ordinal / PER_LAYER) as u32, expert, role, raw_kind, rows, columns, bytes }
 }
 
 fn actual_entries(index: &LruIndex) -> Oracle {
@@ -52,10 +44,7 @@ fn assert_live(index: &LruIndex, oracle: &Oracle) {
 fn compare_old_first(index: &LruIndex, oracle: &Oracle, protected: &[MoeWeightDescriptor]) {
     // Call the unchanged original minimum scan BEFORE observing the new index.
     let original = super::super::oldest_weight(
-        oracle
-            .iter()
-            .filter(|(key, _)| !protected.contains(key))
-            .map(|(key, age)| (*key, *age)),
+        oracle.iter().filter(|(key, _)| !protected.contains(key)).map(|(key, age)| (*key, *age)),
     );
     let (actual, visits) = index.oldest_with_visits(protected).unwrap();
     assert_eq!(actual, original);
@@ -74,13 +63,7 @@ fn update(index: &mut LruIndex, oracle: &mut Oracle, updates: &[(MoeWeightDescri
 }
 
 fn state(index: &LruIndex) -> (Oracle, Vec<usize>, u64, usize, usize) {
-    (
-        actual_entries(index),
-        index.positions.clone(),
-        index.last_age,
-        index.heap.capacity(),
-        index.positions.capacity(),
-    )
+    (actual_entries(index), index.positions.clone(), index.last_age, index.heap.capacity(), index.positions.capacity())
 }
 
 fn refused_prepare(index: &LruIndex, updates: &[(MoeWeightDescriptor, u64)]) {
@@ -98,11 +81,7 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
     assert!(index.validate_coherence());
     compare_old_first(&index, &oracle, &[]);
     let keys = [descriptor(0), descriptor(1), descriptor(2), descriptor(3)];
-    update(
-        &mut index,
-        &mut oracle,
-        &[(keys[0], 1), (keys[1], 2), (keys[2], 3)],
-    );
+    update(&mut index, &mut oracle, &[(keys[0], 1), (keys[1], 2), (keys[2], 3)]);
     update(&mut index, &mut oracle, &[(keys[3], 4)]);
     for protected in [&keys[..0], &keys[..1], &keys[..3], &keys[..4]] {
         compare_old_first(&index, &oracle, protected);
@@ -190,11 +169,7 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
     update(&mut partial, &mut partial_oracle, &[(keys[0], 1)]);
     compare_old_first(&partial, &partial_oracle, &[]);
     refused_prepare(&partial, &[(keys[1], 2), (invalid, 3)]);
-    update(
-        &mut partial,
-        &mut partial_oracle,
-        &[(keys[1], 2), (keys[2], 3)],
-    );
+    update(&mut partial, &mut partial_oracle, &[(keys[1], 2), (keys[2], 3)]);
     refused_prepare(&partial, &[(keys[0], 4), (keys[3], 5)]);
     partial.remove(keys[1]).unwrap();
     partial_oracle.remove(&keys[1]);
@@ -220,17 +195,12 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
             age = age.checked_add(1).unwrap();
             update(&mut churn, &mut churn_oracle, &[(key, age)]);
         }
-        let protected: Vec<_> = (0..turn % 5)
-            .map(|n| descriptor((ordinal + n * 19) % 256))
-            .collect();
+        let protected: Vec<_> = (0..turn % 5).map(|n| descriptor((ordinal + n * 19) % 256)).collect();
         compare_old_first(&churn, &churn_oracle, &protected);
         if turn.is_multiple_of(257) {
             assert!(churn.validate_coherence());
         }
-        assert_eq!(
-            (churn.heap.capacity(), churn.positions.capacity()),
-            capacities
-        );
+        assert_eq!((churn.heap.capacity(), churn.positions.capacity()), capacities);
     }
     assert!(churn.validate_coherence());
 
@@ -259,31 +229,16 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
     assert_live(&full, &full_oracle);
     assert!(full.validate_coherence());
     assert!(full.metadata_bytes().unwrap() <= HOST_LIMIT);
-    for protected in [
-        vec![],
-        vec![descriptor(0)],
-        (0..4).map(descriptor).collect(),
-    ] {
+    for protected in [vec![], vec![descriptor(0)], (0..4).map(descriptor).collect()] {
         compare_old_first(&full, &full_oracle, &protected);
     }
     let end = descriptor(MAX_KEYS - 1);
-    update(
-        &mut full,
-        &mut full_oracle,
-        &[(end, age + 1), (descriptor(0), age + 2)],
-    );
+    update(&mut full, &mut full_oracle, &[(end, age + 1), (descriptor(0), age + 2)]);
     full.remove(end).unwrap();
     full_oracle.remove(&end);
     update(&mut full, &mut full_oracle, &[(end, age + 3)]);
-    compare_old_first(
-        &full,
-        &full_oracle,
-        &[descriptor(1), descriptor(2), descriptor(3), descriptor(4)],
-    );
-    assert_eq!(
-        (full.heap.capacity(), full.positions.capacity()),
-        capacities
-    );
+    compare_old_first(&full, &full_oracle, &[descriptor(1), descriptor(2), descriptor(3), descriptor(4)]);
+    assert_eq!((full.heap.capacity(), full.positions.capacity()), capacities);
     assert!(full.validate_coherence());
 
     // Existing caller age arithmetic cannot wrap into a valid metadata update.

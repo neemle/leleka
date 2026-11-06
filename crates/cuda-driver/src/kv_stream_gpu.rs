@@ -59,15 +59,20 @@ fn int8_kv_append_kernels_match_the_original_host_reference_bit_exactly() {
 
     // 1. prompt path (`leleka_qsa_kv_append`): resident slots, identity stage and identity host copy
     {
-        let m = load(c, include_bytes!("qsa_prompt_kv.ptx"), &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"])
-            .expect("prompt KV asset");
+        let m = load(
+            c,
+            include_bytes!("qsa_prompt_kv.ptx"),
+            &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"],
+        )
+        .expect("prompt KV asset");
         let kb = upload(c, &f32s(&k)).unwrap();
         let vb = upload(c, &f32s(&v)).unwrap();
         let tb = upload(c, &i32s(&table)).unwrap();
         let res: Vec<_> = fill(resident_pages).iter().map(|b| upload(c, b).unwrap()).collect();
         let stage: Vec<_> = fill(identity_pages).iter().map(|b| upload(c, b).unwrap()).collect();
         let host: Vec<_> = fill(identity_pages).iter().map(|b| upload(c, b).unwrap()).collect();
-        let mut args = vec![Arg::U64(addr(&kb)), Arg::U64(addr(&vb)), Arg::I64(pos0 as i64), Arg::U64(addr(&tb)), Arg::I64(4)];
+        let mut args =
+            vec![Arg::U64(addr(&kb)), Arg::U64(addr(&vb)), Arg::I64(pos0 as i64), Arg::U64(addr(&tb)), Arg::I64(4)];
         args.extend(res.iter().chain(&stage).chain(&host).map(|b| Arg::U64(addr(b))));
         launch(c, &m, &mut w, 1, [t as u32, 2, 8], 64, args).expect("prompt append");
         for i in 0..4 {
@@ -123,7 +128,9 @@ fn int8_kv_append_kernels_match_the_original_host_reference_bit_exactly() {
     w.close().unwrap();
     assert_eq!(context.allocated_bytes(), 0);
     context.close().unwrap();
-    eprintln!("kv-int8 append: prompt and window kernels bit-exact vs the Original reference over {compared} bytes ({t} rows, 7 group kinds)");
+    eprintln!(
+        "kv-int8 append: prompt and window kernels bit-exact vs the Original reference over {compared} bytes ({t} rows, 7 group kinds)"
+    );
 }
 
 #[test]
@@ -182,8 +189,12 @@ fn streamed_attention_equals_fully_resident_attention_with_a_20480_cell_window()
     resolver.reset(&mut w, addr(&table)).expect("reset");
     let res_addr: [u64; 4] = std::array::from_fn(|i| addr(&resident[i]));
 
-    let attention = load(c, include_bytes!("mtp_original_full_attention.ptx"), &[c"leleka_qsa_decode_chunk", c"leleka_qsa_decode_merge"])
-        .expect("attention asset");
+    let attention = load(
+        c,
+        include_bytes!("mtp_original_full_attention.ptx"),
+        &[c"leleka_qsa_decode_chunk", c"leleka_qsa_decode_merge"],
+    )
+    .expect("attention asset");
     let chunks = CAP.div_ceil(CHUNK);
     let stride = chunks * HEADS * HD + 2 * chunks * HEADS;
     let mut ids = c.allocate(3 * CAP * 4).unwrap();
@@ -241,20 +252,22 @@ fn streamed_attention_equals_fully_resident_attention_with_a_20480_cell_window()
         let qv: Vec<f32> = (0..3 * HEADS * HD).map(|_| (rng.unit() - 0.5) * 4.0).collect();
         q.copy_from(&f32s(&qv)).unwrap();
 
-        resolver
-            .resolve(&mut w, addr(&table), ids_at, steps_at, n, host, res_addr)
-            .expect("resolve");
+        resolver.resolve(&mut w, addr(&table), ids_at, steps_at, n, host, res_addr).expect("resolve");
         calls += 1;
         // every block the call named is resident and holds the host bytes; nothing overflowed
         let map = table.copy_to_owned(geometry.page_table_bytes()).unwrap();
         let map: Vec<i32> = map.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
-        let pools: Vec<Vec<u8>> = resident.iter().zip(PAGE).map(|(b, len)| b.copy_to_owned(len * slots).unwrap()).collect();
+        let pools: Vec<Vec<u8>> =
+            resident.iter().zip(PAGE).map(|(b, len)| b.copy_to_owned(len * slots).unwrap()).collect();
         for &b in &named {
             let s = map[b];
             assert!(s >= 0 && (s as usize) < slots, "call {call}: block {b} not resident ({s})");
             for i in 0..4 {
                 let (len, s) = (PAGE[i], s as usize);
-                assert!(pools[i][s * len..(s + 1) * len] == image[i][b * len..(b + 1) * len], "call {call}: block {b} run {i}");
+                assert!(
+                    pools[i][s * len..(s + 1) * len] == image[i][b * len..(b + 1) * len],
+                    "call {call}: block {b} run {i}"
+                );
             }
             checked_blocks += 1;
         }
@@ -301,11 +314,13 @@ fn streamed_attention_equals_fully_resident_attention_with_a_20480_cell_window()
 
 mod impl_rng;
 #[allow(unused_imports)]
-use impl_rng::upload;
-#[allow(unused_imports)]
 use impl_rng::addr;
 #[allow(unused_imports)]
+use impl_rng::expected;
+#[allow(unused_imports)]
 use impl_rng::f32s;
+#[allow(unused_imports)]
+use impl_rng::group;
 #[allow(unused_imports)]
 use impl_rng::i32s;
 #[allow(unused_imports)]
@@ -313,8 +328,6 @@ use impl_rng::launch;
 #[allow(unused_imports)]
 use impl_rng::load;
 #[allow(unused_imports)]
-use impl_rng::group;
-#[allow(unused_imports)]
-use impl_rng::expected;
-#[allow(unused_imports)]
 use impl_rng::selection;
+#[allow(unused_imports)]
+use impl_rng::upload;

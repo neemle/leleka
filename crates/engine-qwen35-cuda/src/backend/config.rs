@@ -1,17 +1,13 @@
 //! Pinned model identity, resource limits and the operator-facing configuration types of the CUDA owner.
 use super::*;
 
-pub(super) const SHARD0: &str =
-    "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
-pub(super) const SHARD1: &str =
-    "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113";
+pub(super) const SHARD0: &str = "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
+pub(super) const SHARD1: &str = "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113";
 // SHA256(raw32 shard0 digest || raw32 shard1 digest), independently computed.
-pub(super) const MODEL_DIGEST: &str =
-    "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";
+pub(super) const MODEL_DIGEST: &str = "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";
 // SHA256 of the newline-terminated profile declaration documented below.
 // leleka-native-v1\nmodel=<MODEL_DIGEST without prefix>\nqsa=fp16\nmtp=none\ngreedy=ordered-finite-logits\n
-pub(super) const MODE_DIGEST: &str =
-    "sha256:82b774f9c0daaf4290ae96b079224efea7da49dae74770cb32db3da69e4e3eb5";
+pub(super) const MODE_DIGEST: &str = "sha256:82b774f9c0daaf4290ae96b079224efea7da49dae74770cb32db3da69e4e3eb5";
 pub(super) const KAR_PROFILE: &str = "qwen-iq3-s-l2-v4-ple";
 pub(super) const NATIVE_MTP_PROFILE: &str = "qwen4exp-native-mtp-v1";
 pub(super) const KAR_MTP_PROFILE: &str = "qwen4exp-kar-ple-mtp-v1";
@@ -86,20 +82,12 @@ pub(super) struct PolicyFlags {
 }
 impl PolicyFlags {
     pub(super) fn of(optimized: Option<&OptimizedBackendConfig>) -> Self {
-        use OptimizedOwnerPolicy::{
-            AdaptiveSlots, Original, ResidentOwners, RetainedScratch, StreamedSpill,
-        };
+        use OptimizedOwnerPolicy::{AdaptiveSlots, Original, ResidentOwners, RetainedScratch, StreamedSpill};
         let policy = optimized.map(|options| options.policy);
-        let one_of =
-            |set: &[OptimizedOwnerPolicy]| policy.is_some_and(|policy| set.contains(&policy));
+        let one_of = |set: &[OptimizedOwnerPolicy]| policy.is_some_and(|policy| set.contains(&policy));
         Self {
             queued_owners: policy.is_some_and(|policy| policy != Original),
-            streamed_spill: one_of(&[
-                StreamedSpill,
-                RetainedScratch,
-                ResidentOwners,
-                AdaptiveSlots,
-            ]),
+            streamed_spill: one_of(&[StreamedSpill, RetainedScratch, ResidentOwners, AdaptiveSlots]),
             retained_scratch: one_of(&[RetainedScratch, ResidentOwners, AdaptiveSlots]),
             resident_owners: one_of(&[ResidentOwners, AdaptiveSlots]),
             adaptive_slots: one_of(&[AdaptiveSlots]),
@@ -116,14 +104,15 @@ pub(super) const OPTIMIZED_EXECUTION: &str =
     "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-v1";
 pub(super) const QUEUED_OWNERS_EXECUTION: &str = "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-pinned-profile-queued-input-compact-head-gr-batch-v1";
 pub(super) const ADAPTIVE_SLOTS_EXECUTION: &str = "experimental-iq3-window256-mtp-strata-adapt4-96-shared192-cpu-miss-event-refill-gdn-journal-incremental-prompt-gpu-seed-singleton-original-group16-v6";
-pub(super) const RESIDENT_OWNERS_EXECUTION: &str = "experimental-iq3-window256-mtp-learned-main-shared192-gdn-device-journal-incremental-capture-original-v2";
+pub(super) const RESIDENT_OWNERS_EXECUTION: &str =
+    "experimental-iq3-window256-mtp-learned-main-shared192-gdn-device-journal-incremental-capture-original-v2";
 pub(super) const RETAINED_SCRATCH_EXECUTION: &str =
     "experimental-iq3-window256-mtp-streamed-spill-retained-gdn-qk-qsa-attention-v1";
-pub(super) const STREAMED_SPILL_EXECUTION: &str = "experimental-iq3-window256-mtp-queued-input-compact-head-gr-batch-digest-capture-spill-floor-1gib-v1";
+pub(super) const STREAMED_SPILL_EXECUTION: &str =
+    "experimental-iq3-window256-mtp-queued-input-compact-head-gr-batch-digest-capture-spill-floor-1gib-v1";
 pub(super) const ORIGINAL_SERVE_EXECUTION: &str =
     "experimental-original-mode17-verified-window-batched-prefill-mtp-cpu-expert-tier-v1";
-pub(super) const RANKED_EXPERT_PROFILE_SHA: &str =
-    "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
+pub(super) const RANKED_EXPERT_PROFILE_SHA: &str = "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
 pub(super) const RANKED_EXPERT_PROFILE_BYTES: usize = 196632;
 
 /// Provenance only: this descriptor does not attest a successful load.
@@ -148,8 +137,7 @@ pub(super) enum EvaluationExecution {
 impl EvaluationExecution {
     pub(super) fn prefill_tile_cap(self) -> usize {
         match self {
-            Self::ExperimentalWindowed256RetainedGr
-            | Self::ExperimentalNativeIntegerIq3Windowed256RetainedGr => 256,
+            Self::ExperimentalWindowed256RetainedGr | Self::ExperimentalNativeIntegerIq3Windowed256RetainedGr => 256,
             _ => 64,
         }
     }

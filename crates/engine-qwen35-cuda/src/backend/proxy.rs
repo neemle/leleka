@@ -30,12 +30,7 @@ pub(super) struct Proxy {
 pub(super) type Reply<T> = SyncSender<Result<T, BackendError>>;
 pub(super) enum Command {
     Load(ModelDescriptor, RuntimeConfig, Reply<LoadedModel>),
-    Generate(
-        LoadedModel,
-        GenerationRequest,
-        Arc<AtomicBool>,
-        Reply<GenerationStream>,
-    ),
+    Generate(LoadedModel, GenerationRequest, Arc<AtomicBool>, Reply<GenerationStream>),
     Unload(LoadedModel, Reply<()>),
     /// New inference settings as a JSON document (`serve_tuning.rs`); the reply is the effective settings.
     Reconfigure(String, Reply<String>),
@@ -45,13 +40,7 @@ impl Proxy {
         if self.shared.shutdown.load(Ordering::Acquire) {
             return Err(unavailable("native owner stopped"));
         }
-        if self
-            .shared
-            .active
-            .lock()
-            .map_err(|_| unavailable("native owner state unavailable"))?
-            .is_some()
-        {
+        if self.shared.active.lock().map_err(|_| unavailable("native owner state unavailable"))?.is_some() {
             return Err(exhausted("native generation is active"));
         }
         Ok(())
@@ -62,10 +51,7 @@ impl Proxy {
             mpsc::TrySendError::Disconnected(_) => unavailable("native owner stopped"),
         })
     }
-    pub(super) fn wait<T>(
-        &self,
-        reply: Receiver<Result<T, BackendError>>,
-    ) -> Result<T, BackendError> {
+    pub(super) fn wait<T>(&self, reply: Receiver<Result<T, BackendError>>) -> Result<T, BackendError> {
         self.wait_with_timeout(reply, REPLY_TIMEOUT)
     }
     pub(super) fn wait_with_timeout<T>(
@@ -102,9 +88,7 @@ impl Backend for Proxy {
                 QUEUED_OWNERS_EXECUTION.into()
             } else if self.optimized_execution {
                 OPTIMIZED_EXECUTION.into()
-            } else if self.execution
-                == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
-            {
+            } else if self.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr {
                 INTEGER_WINDOWED_EXECUTION.into()
             } else {
                 "0.1.0-fp16-qsa-explicit-modes".into()
@@ -113,9 +97,7 @@ impl Backend for Proxy {
         }
     }
     fn capabilities(&self) -> BackendCapabilities {
-        let models = if self.shared.ready.load(Ordering::Acquire)
-            && !self.shared.shutdown.load(Ordering::Acquire)
-        {
+        let models = if self.shared.ready.load(Ordering::Acquire) && !self.shared.shutdown.load(Ordering::Acquire) {
             vec![SupportedModelTuple {
                 family: "qwen4exp".into(),
                 architecture: "qwen4exp".into(),
@@ -132,9 +114,7 @@ impl Backend for Proxy {
         }
     }
     fn prefix_cache_summary(&self) -> Option<String> {
-        if !self.shared.ready.load(Ordering::Acquire)
-            || self.shared.shutdown.load(Ordering::Acquire)
-        {
+        if !self.shared.ready.load(Ordering::Acquire) || self.shared.shutdown.load(Ordering::Acquire) {
             return None;
         }
         original_serve::published_prefix_summary()
@@ -151,11 +131,7 @@ impl Backend for Proxy {
         }
         leleka_memory::telemetry::published_telemetry()
     }
-    fn load(
-        &mut self,
-        model: ModelDescriptor,
-        config: RuntimeConfig,
-    ) -> Result<LoadedModel, BackendError> {
+    fn load(&mut self, model: ModelDescriptor, config: RuntimeConfig) -> Result<LoadedModel, BackendError> {
         validate_load(&model, &config)?;
         validate_kar_selection(&config, self.kar_configured)?;
         validate_mtp_selection(&config, self.mtp_configured)?;
@@ -189,14 +165,8 @@ impl Backend for Proxy {
             return Err(invalid("generation request was already accepted"));
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        *self
-            .shared
-            .active
-            .lock()
-            .map_err(|_| unavailable("native owner state unavailable"))? = Some(Active {
-            id: request.request_id.clone(),
-            cancel: Arc::clone(&cancel),
-        });
+        *self.shared.active.lock().map_err(|_| unavailable("native owner state unavailable"))? =
+            Some(Active { id: request.request_id.clone(), cancel: Arc::clone(&cancel) });
         let id = request.request_id.clone();
         let (tx, rx) = mpsc::sync_channel(1);
         if let Err(error) = self.send(Command::Generate(model.clone(), request, cancel, tx)) {
@@ -212,11 +182,7 @@ impl Backend for Proxy {
         result
     }
     fn cancel(&mut self, request_id: &str) -> Result<(), BackendError> {
-        let active = self
-            .shared
-            .active
-            .lock()
-            .map_err(|_| unavailable("native owner state unavailable"))?;
+        let active = self.shared.active.lock().map_err(|_| unavailable("native owner state unavailable"))?;
         match active.as_ref() {
             Some(active) if active.id == request_id => {
                 active.cancel.store(true, Ordering::Release);
@@ -227,9 +193,7 @@ impl Backend for Proxy {
     }
     fn reconfigure(&mut self, settings_json: &str) -> Result<String, BackendError> {
         if !self.original_serve {
-            return Err(unsupported(
-                "only the Original serve path can be reconfigured at run time",
-            ));
+            return Err(unsupported("only the Original serve path can be reconfigured at run time"));
         }
         self.idle()?;
         if !self.shared.ready.load(Ordering::Acquire) {

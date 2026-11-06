@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     /// `fused_gdn_step_norm`: the in-place state update, readout and per-head norm / ssm_norm / sigmoid(z) gate.
     /// `gamma` is the f32 `[128]` ssm_norm weight; `y` receives the f32 `[6144]` normalized readout. Scans `y` then
@@ -73,11 +71,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         }
         Ok(GdnFusedCompletion {
             refusal: drained.refusal,
-            fetched: if drained.refusal.is_none() {
-                drained.fetched
-            } else {
-                None
-            },
+            fetched: if drained.refusal.is_none() { drained.fetched } else { None },
         })
     }
 
@@ -85,11 +79,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         let status = self.batch.status_handle()?;
         let mut statuses = staging(STATUS_BYTES)?;
         let write_fetch = fetch && self.refusal.is_none();
-        let mut fetched_state = staging(if write_fetch {
-            GDN_FUSED_T1_STATE_BYTES
-        } else {
-            0
-        })?;
+        let mut fetched_state = staging(if write_fetch { GDN_FUSED_T1_STATE_BYTES } else { 0 })?;
         let mut fetched_history = staging(if write_fetch { HISTORY_WORDS * F32 } else { 0 })?;
         if self.commands.len() > 1 {
             let context = self.batch.context;
@@ -135,15 +125,8 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
             if sync.is_err() || pop.is_err() {
                 // Completion is uncertain: retain every actual argument/staging owner. The borrowed buffers are kept alive
                 // by the poisoned context (it refuses to enter, so their frees leak instead of racing the device).
-                std::mem::forget((
-                    self.commands,
-                    self.held,
-                    statuses,
-                    fetched_state,
-                    fetched_history,
-                ));
-                return combine(combine(operation, sync), pop)
-                    .map(|()| unreachable!("uncertain fused GDN T1 drain"));
+                std::mem::forget((self.commands, self.held, statuses, fetched_state, fetched_history));
+                return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain fused GDN T1 drain"));
             }
             combine(combine(operation, sync), pop)?;
         }
@@ -163,10 +146,6 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         } else {
             None
         };
-        Ok(Drained {
-            refusal,
-            deferred: self.refusal,
-            fetched,
-        })
+        Ok(Drained { refusal, deferred: self.refusal, fetched })
     }
 }

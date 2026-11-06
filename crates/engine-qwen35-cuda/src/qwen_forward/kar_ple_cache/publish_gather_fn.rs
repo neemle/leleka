@@ -13,9 +13,7 @@ pub(super) fn publish_gather(entries: &mut Residents, misses: &[PlannedMiss], ro
         entries.insert(m.row, m.slot, age_base + 1);
     }
     for (i, row) in rows.iter().enumerate() {
-        entries
-            .touch(row, age_base + i as u64 + 1)
-            .expect("completed batch mapping");
+        entries.touch(row, age_base + i as u64 + 1).expect("completed batch mapping");
     }
 }
 /// `LELEKA_PLE_AHEAD=on|off` (read once) turns the read-ahead of the next chunk's PLE packets on or off. Unset: on for Windows, where the

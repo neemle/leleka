@@ -96,56 +96,22 @@ fn strata_prefill_gdn_program_runs_in_order_refuses_earliest_and_cleans_up() {
             run_case(&context, &mut batch, tokens, Poison::default(), None)?;
         }
         // Earliest stage in program order wins and the owner stays usable.
-        run_case(
-            &context,
-            &mut batch,
-            4,
-            Poison {
-                z: true,
-                ab: true,
-                ..Poison::default()
-            },
-            Some(GdnBatchStage::Z),
-        )?;
-        run_case(
-            &context,
-            &mut batch,
-            4,
-            Poison {
-                ab: true,
-                ..Poison::default()
-            },
-            Some(GdnBatchStage::Ab),
-        )?;
-        run_case(
-            &context,
-            &mut batch,
-            4,
-            Poison {
-                dt: true,
-                ..Poison::default()
-            },
-            Some(GdnBatchStage::Gate),
-        )?;
+        run_case(&context, &mut batch, 4, Poison { z: true, ab: true, ..Poison::default() }, Some(GdnBatchStage::Z))?;
+        run_case(&context, &mut batch, 4, Poison { ab: true, ..Poison::default() }, Some(GdnBatchStage::Ab))?;
+        run_case(&context, &mut batch, 4, Poison { dt: true, ..Poison::default() }, Some(GdnBatchStage::Gate))?;
         // A non-finite prior state is caught by the recurrence kernel's own witness
         // before the final-state scan could see it.
         run_case(
             &context,
             &mut batch,
             4,
-            Poison {
-                state: true,
-                ..Poison::default()
-            },
+            Poison { state: true, ..Poison::default() },
             Some(GdnBatchStage::StateSteps),
         )?;
         run_case(&context, &mut batch, 3, Poison::default(), None)?;
         // Admission refusals leave nothing behind.
-        let idle = HostGemm {
-            poison: Poison::default(),
-            captured: RefCell::new(Captured::default()),
-            calls: Cell::new(0),
-        };
+        let idle =
+            HostGemm { poison: Poison::default(), captured: RefCell::new(Captured::default()), calls: Cell::new(0) };
         if batch.begin(0, &idle).is_ok() || batch.begin(GDN_BATCH_MAX_TOKENS + 1, &idle).is_ok() {
             return mismatch("token bounds not enforced");
         }
@@ -159,40 +125,40 @@ fn strata_prefill_gdn_program_runs_in_order_refuses_earliest_and_cleans_up() {
 #[path = "gdn_native_batch_gpu/bytes_of_fn.rs"]
 mod bytes_of_fn;
 #[allow(unused_imports)]
+use bytes_of_fn::bf_bits;
+#[allow(unused_imports)]
+use bytes_of_fn::bf_value;
+#[allow(unused_imports)]
 use bytes_of_fn::bytes_of;
 #[allow(unused_imports)]
-use bytes_of_fn::words_of;
-#[allow(unused_imports)]
-use bytes_of_fn::halves_of;
+use bytes_of_fn::close;
 #[allow(unused_imports)]
 use bytes_of_fn::f16_bits;
 #[allow(unused_imports)]
 use bytes_of_fn::f16_value;
 #[allow(unused_imports)]
-use bytes_of_fn::bf_bits;
-#[allow(unused_imports)]
-use bytes_of_fn::bf_value;
-#[allow(unused_imports)]
-use bytes_of_fn::sigm;
+use bytes_of_fn::halves_of;
 #[allow(unused_imports)]
 use bytes_of_fn::pattern;
-#[allow(unused_imports)]
-use bytes_of_fn::close;
 #[allow(unused_imports)]
 use bytes_of_fn::q8_0;
 #[allow(unused_imports)]
 use bytes_of_fn::reference;
+#[allow(unused_imports)]
+use bytes_of_fn::sigm;
+#[allow(unused_imports)]
+use bytes_of_fn::words_of;
 #[path = "gdn_native_batch_gpu/impl_hostgemm.rs"]
 mod impl_hostgemm;
 #[allow(unused_imports)]
-use impl_hostgemm::upload;
+use impl_hostgemm::mismatch;
 #[allow(unused_imports)]
 use impl_hostgemm::read;
 #[allow(unused_imports)]
-use impl_hostgemm::mismatch;
+use impl_hostgemm::upload;
 #[path = "gdn_native_batch_gpu/run_case_fn.rs"]
 mod run_case_fn;
 #[allow(unused_imports)]
-use run_case_fn::run_case;
-#[allow(unused_imports)]
 use run_case_fn::check_clean;
+#[allow(unused_imports)]
+use run_case_fn::run_case;

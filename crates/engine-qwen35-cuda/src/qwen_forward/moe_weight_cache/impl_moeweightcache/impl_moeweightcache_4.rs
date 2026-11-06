@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Source-descriptor admission precedes all fills. Requested entries cannot
     /// evict one another; every actual weight remains immutably borrowed until
@@ -25,18 +24,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
         let keys = [
-            binding
-                .moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[0])
-                .map_err(binding_error)?,
-            binding
-                .moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[1])
-                .map_err(binding_error)?,
-            binding
-                .moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[2])
-                .map_err(binding_error)?,
-            binding
-                .moe_shared_scalar_descriptor(weights)
-                .map_err(binding_error)?,
+            binding.moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[0]).map_err(binding_error)?,
+            binding.moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[1]).map_err(binding_error)?,
+            binding.moe_weight_descriptor(weights, MoeExpertSelection::Shared, roles[2]).map_err(binding_error)?,
+            binding.moe_shared_scalar_descriptor(weights).map_err(binding_error)?,
         ];
         super::super::super::shared_expert_workspace::validate_descriptors(&keys)?;
         for (index, key) in keys.iter().enumerate() {
@@ -45,13 +36,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     binding.moe_shared_scalar(weights).map_err(binding_error)
                 } else {
                     Ok(binding
-                        .moe_expert_block(
-                            weights,
-                            MoeExpertSelection::Shared,
-                            roles[index],
-                            0,
-                            key.rows,
-                        )
+                        .moe_expert_block(weights, MoeExpertSelection::Shared, roles[index], 0, key.rows)
                         .map_err(binding_error)?
                         .into_bytes())
                 }
@@ -70,28 +55,23 @@ impl<'ctx> MoeWeightCache<'ctx> {
             }
         };
         let buffers = [raw(0)?, raw(1)?, raw(2)?, raw(3)?];
-        let result = self
-            .target_shared
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .compose(
-                binding,
-                &self.mmq_owner,
-                context,
-                identity,
-                &keys,
-                buffers,
-                activation,
-                packed,
-                route,
-            );
+        let result = self.target_shared.as_mut().ok_or(Error::IdentityMismatch)?.compose(
+            binding,
+            &self.mmq_owner,
+            context,
+            identity,
+            &keys,
+            buffers,
+            activation,
+            packed,
+            route,
+        );
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
         if result.is_ok() {
             #[cfg(test)]
-            self.shared_tail_witness
-                .set(self.shared_tail_witness.get().saturating_add(1));
+            self.shared_tail_witness.set(self.shared_tail_witness.get().saturating_add(1));
         }
         result
     }
@@ -116,35 +96,18 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         // Admit only these actual cache-owned immutable draft weight owners.
         // No second descriptor/source read or hit-counter mutation is needed.
-        if self
-            .bank
-            .as_ref()
-            .is_none_or(|actual| !std::ptr::eq(&**actual, bank))
-        {
+        if self.bank.as_ref().is_none_or(|actual| !std::ptr::eq(&**actual, bank)) {
             return Err(Error::IdentityMismatch);
         }
-        for (role, buffer) in [
-            MtpRole::SharedGate,
-            MtpRole::SharedUp,
-            MtpRole::SharedDown,
-            MtpRole::SharedScalar,
-        ]
-        .into_iter()
-        .zip(shared)
+        for (role, buffer) in
+            [MtpRole::SharedGate, MtpRole::SharedUp, MtpRole::SharedDown, MtpRole::SharedScalar].into_iter().zip(shared)
         {
-            let actual = self
-                .dense
-                .iter()
-                .find(|entry| entry.role == role)
-                .ok_or(Error::IdentityMismatch)?;
+            let actual = self.dense.iter().find(|entry| entry.role == role).ok_or(Error::IdentityMismatch)?;
             if !std::ptr::eq(&*actual.buffer, buffer) {
                 return Err(Error::IdentityMismatch);
             }
         }
-        let mut slot = self
-            .mtp_experts
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut slot = self.mtp_experts.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.compose(
             binding,
             &self.mmq_owner,
@@ -164,10 +127,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         result
     }
     pub(in super::super::super) fn has_mtp_kv_ring(&self) -> Result<bool> {
-        let slot = self
-            .mtp_kv
-            .try_borrow()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let slot = self.mtp_kv.try_borrow().map_err(|_| Error::IdentityMismatch)?;
         Ok(slot.is_some())
     }
     pub(in super::super::super) fn prepare_mtp_kv(
@@ -178,17 +138,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         frame: &super::super::super::mtp::MtpFrame,
     ) -> Result<()> {
         self.validate(binding, context)?;
-        let mut slot = self
-            .mtp_kv
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
-        let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(
-            binding,
-            context,
-            &self.mmq_owner,
-            next,
-            frame,
-        );
+        let mut slot = self.mtp_kv.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+        let result =
+            slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(binding, context, &self.mmq_owner, next, frame);
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
@@ -204,10 +156,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
         self.prepare_mtp_kv(binding, context, next, frame)?;
-        let mut slot = self
-            .mtp_kv
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut slot = self.mtp_kv.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.attend(
             query,
             output,

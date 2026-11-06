@@ -17,12 +17,7 @@ impl Job {
         cancel: Arc<AtomicBool>,
         reply: Reply<GenerationStream>,
     ) -> Self {
-        Self {
-            candidate,
-            request,
-            cancel,
-            reply,
-        }
+        Self { candidate, request, cancel, reply }
     }
 }
 
@@ -56,13 +51,7 @@ impl<'c> Exchange<'c> {
                 sv.env.clock,
             ))
         });
-        Self {
-            measured,
-            resume,
-            session,
-            pending_prefix: None,
-            before,
-        }
+        Self { measured, resume, session, pending_prefix: None, before }
     }
 }
 
@@ -100,8 +89,8 @@ fn admit<'c>(
             return Ok(None);
         }
     };
-    let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
-        .map_err(|_| unavailable("generation queue unavailable"))?;
+    let (sink, stream) =
+        GenerationSink::bounded_channel(QUEUE).map_err(|_| unavailable("generation queue unavailable"))?;
     if job.reply.send(Ok(stream)).is_err() {
         conversations.clear();
         return Ok(None);
@@ -117,11 +106,7 @@ fn prompt_for(sv: &Serving<'_, '_, '_>, job: &Job) -> Result<Vec<u32>, BackendEr
     if !sv.env.shared.ready.load(Ordering::Acquire) {
         return Err(unavailable("native model is not ready"));
     }
-    prepare_prompt(
-        &sv.bound.tokenizer,
-        &job.request,
-        sv.env.config.context_tokens,
-    )
+    prepare_prompt(&sv.bound.tokenizer, &job.request, sv.env.config.context_tokens)
 }
 
 fn start_session<'c>(
@@ -132,8 +117,7 @@ fn start_session<'c>(
     match take_resumable(sv, conversations, prompt) {
         Some(entry) => (entry.session, Some(entry.continuation)),
         None => {
-            let fresh =
-                QwenSession::for_binding_on_shared_device(&sv.bound.binding, Rc::clone(sv.context));
+            let fresh = QwenSession::for_binding_on_shared_device(&sv.bound.binding, Rc::clone(sv.context));
             (fresh, None)
         }
     }
@@ -151,9 +135,7 @@ fn take_resumable<'c>(
 ) -> Option<PrefixSession<'c>> {
     let (loaded, binding, shared) = (sv.loaded, &sv.bound.binding, sv.env.shared);
     conversations
-        .take_for(prompt, |entry| {
-            resumable(entry, loaded, binding, shared, prompt)
-        })
+        .take_for(prompt, |entry| resumable(entry, loaded, binding, shared, prompt))
         .map(|resumed| resumed.session)
 }
 
@@ -168,10 +150,7 @@ fn resumable(
         return false;
     }
     let resume = &entry.continuation;
-    match resume
-        .decoder
-        .validate_resume(binding, &entry.session, &resume.product, &resume.tokens)
-    {
+    match resume.decoder.validate_resume(binding, &entry.session, &resume.product, &resume.tokens) {
         Ok(()) => true,
         Err(crate::qwen_forward::contract::Error::CudaExecution) => {
             // Dropping a poisoned session cannot mint a fresh
@@ -217,12 +196,5 @@ fn publish_prefix<'c>(
 ) {
     let committed = continuation.tokens.clone();
     let loaded = sv.loaded.clone();
-    conversations.publish(
-        &committed,
-        PrefixSession {
-            loaded,
-            session,
-            continuation,
-        },
-    );
+    conversations.publish(&committed, PrefixSession { loaded, session, continuation });
 }

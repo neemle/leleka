@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Context<'_> {
-
     /// Complete one fixed layer GR read using the original five kernels and
     /// original finite mask. Bit i denotes nonfinite values at stage i; the
     /// caller uses the first set bit before publishing a stage result. This
@@ -93,34 +90,24 @@ impl Context<'_> {
         for (i, output) in outputs.iter().enumerate() {
             let handle = output.handle.ok_or(Error::ContextPoisoned)?;
             for input in inputs {
-                if handle.overlaps(
-                    output.bytes,
-                    input.handle.ok_or(Error::ContextPoisoned)?,
-                    input.bytes,
-                ) {
+                if handle.overlaps(output.bytes, input.handle.ok_or(Error::ContextPoisoned)?, input.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
             for prior in &outputs[..i] {
-                if handle.overlaps(
-                    output.bytes,
-                    prior.handle.ok_or(Error::ContextPoisoned)?,
-                    prior.bytes,
-                ) {
+                if handle.overlaps(output.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
         }
-        if self
-            .allocated
-            .get()
-            .checked_add(4)
-            .ok_or(Error::InvalidQwenShape)?
-            > self.budget
-        {
+        if self.allocated.get().checked_add(4).ok_or(Error::InvalidQwenShape)? > self.budget {
             return Err(Error::BudgetExceeded);
         }
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
+        #[cfg(not(all(
+            any(target_os = "linux", target_os = "windows"),
+            target_arch = "x86_64",
+            feature = "cuda-driver"
+        )))]
         {
             return Err(Error::UnsupportedPlatform);
         }
@@ -154,17 +141,10 @@ impl Context<'_> {
                     if commands.is_err() {
                         break;
                     }
-                    commands = self.driver.api.launch_qwen(
-                        kernels[i].function,
-                        assets[i].operation,
-                        argument,
-                    );
+                    commands = self.driver.api.launch_qwen(kernels[i].function, assets[i].operation, argument);
                 }
                 if commands.is_ok() {
-                    commands = self
-                        .driver
-                        .api
-                        .launch_gr_read_guard(kernels[5].function, &mut finite_arguments);
+                    commands = self.driver.api.launch_gr_read_guard(kernels[5].function, &mut finite_arguments);
                 }
                 if commands.is_ok() {
                     commands = self.driver.api.copy_to(status_handle, &mut readback);
@@ -182,12 +162,7 @@ impl Context<'_> {
                     return combine(combine(commands, sync), pop).map(|()| 0);
                 }
                 combine(combine(commands, sync), pop)?;
-                let mask = u32::from_le_bytes(
-                    readback
-                        .as_slice()
-                        .try_into()
-                        .map_err(|_| Error::InvalidQwenShape)?,
-                );
+                let mask = u32::from_le_bytes(readback.as_slice().try_into().map_err(|_| Error::InvalidQwenShape)?);
                 if mask & !31 != 0 {
                     return Err(Error::InvalidDriverValue("GR finite witness"));
                 }
@@ -223,12 +198,7 @@ impl Context<'_> {
         activation: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::InjectProjection,
-            &[weights, activation, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::InjectProjection, &[weights, activation, output], 0.0, false)
     }
     /// Weighted RMS over four streams of2560 F32 elements. Epsilon is finite
     /// and nonnegative (including -0.0), matching the native launch refusal.
@@ -243,11 +213,7 @@ impl Context<'_> {
         self.qwen_call(Operation::Norm, &[residual, gamma, output], epsilon, false)
     }
     /// Fixed source-ordered division byHC=4 followed by SiLU on320 F32 values.
-    pub fn gr_down_silu_hc_f32(
-        &self,
-        down: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn gr_down_silu_hc_f32(&self, down: &DeviceBuffer<'_>, output: &mut DeviceBuffer<'_>) -> Result<()> {
         self.qwen_call(Operation::DownSilu, &[down, output], 0.0, false)
     }
 }

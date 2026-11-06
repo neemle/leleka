@@ -17,11 +17,7 @@ impl MmqOriginalGatherArguments {
         unsafe {
             let s = &mut *owner.0.as_ptr();
             s.addresses[..5].copy_from_slice(&[raw[0].0, raw[1].0, gu.0, raw[2].0, down.0]);
-            s.wide[..3].copy_from_slice(&[
-                (gu_bytes / 16) as i64,
-                (gu_bytes / 16) as i64,
-                (down_bytes / 16) as i64,
-            ]);
+            s.wide[..3].copy_from_slice(&[(gu_bytes / 16) as i64, (gu_bytes / 16) as i64, (down_bytes / 16) as i64]);
             s.parameters[0] = (&raw mut s.addresses[0]).cast();
             s.parameters[1] = (&raw mut s.wide[0]).cast();
             s.parameters[2] = (&raw mut s.addresses[1]).cast();

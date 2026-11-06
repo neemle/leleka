@@ -7,9 +7,8 @@ use crate::ffi::BufferHandle;
 use crate::original_prefill_arena::OriginalPromptSpan as S;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 use crate::{
-    Context, DeviceBuffer, Error, GdnNativeFormat, MappedExpertBank, MmqFormat, MmqWorkspace,
-    NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalPromptRows,
-    PrefillPhase, Result, combine,
+    Context, DeviceBuffer, Error, GdnNativeFormat, MappedExpertBank, MmqFormat, MmqWorkspace, NativeBatchWorkspace,
+    OriginalDeviceBlock, OriginalDeviceGrRead, OriginalPromptRows, PrefillPhase, Result, combine,
 };
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use std::ffi::CStr;
@@ -76,14 +75,14 @@ mod blank_fn;
 #[allow(unused_imports)]
 use blank_fn::blank;
 #[allow(unused_imports)]
-use blank_fn::kernel;
-#[allow(unused_imports)]
-use blank_fn::gemm;
-#[allow(unused_imports)]
-use blank_fn::phase;
-#[allow(unused_imports)]
 use blank_fn::common;
 #[allow(unused_imports)]
 use blank_fn::dequant_index;
-mod impl_originalmoepromptdevice;
+#[allow(unused_imports)]
+use blank_fn::gemm;
+#[allow(unused_imports)]
+use blank_fn::kernel;
+#[allow(unused_imports)]
+use blank_fn::phase;
 mod impl_drop_for_originalmoepromptdevice;
+mod impl_originalmoepromptdevice;

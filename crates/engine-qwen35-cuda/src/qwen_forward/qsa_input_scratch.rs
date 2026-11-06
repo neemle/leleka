@@ -1,7 +1,6 @@
 //! One current-source slot; no recurrent or cross-token cache identity.
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, QsaMatrixRole, Result, admit_budget,
-    driver_error, validate_values,
+    BindingIdentity, Context, DeviceBuffer, Error, QsaMatrixRole, Result, admit_budget, driver_error, validate_values,
 };
 use std::{
     cell::{Cell, RefMut},
@@ -31,14 +30,8 @@ impl<'ctx> QsaInputScratch<'ctx> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        let charged = context
-            .allocated_bytes()
-            .checked_add(INPUT_BYTES)
-            .ok_or(Error::Overflow)?;
-        if charged
-            .checked_add(128 * 1024 * 1024)
-            .is_none_or(|peak| peak > context.budget_bytes())
-        {
+        let charged = context.allocated_bytes().checked_add(INPUT_BYTES).ok_or(Error::Overflow)?;
+        if charged.checked_add(128 * 1024 * 1024).is_none_or(|peak| peak > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let buffer = context.allocate(INPUT_BYTES).map_err(driver_error)?;
@@ -84,11 +77,7 @@ impl<'ctx> QsaInputScratch<'ctx> {
         {
             slot.uploads += 1;
         }
-        Ok(QsaInputLease {
-            slot,
-            source,
-            layer,
-        })
+        Ok(QsaInputLease { slot, source, layer })
     }
     pub(in crate::qwen_forward) fn close(self) -> Result<()> {
         let primary = self.failed.get().then_some(Error::CudaExecution);
@@ -117,21 +106,13 @@ impl<'ctx> QsaInputLease<'_, '_, 'ctx> {
         }
         if !matches!(
             role,
-            QsaMatrixRole::Q
-                | QsaMatrixRole::K
-                | QsaMatrixRole::V
-                | QsaMatrixRole::IndexQ
-                | QsaMatrixRole::IndexK
+            QsaMatrixRole::Q | QsaMatrixRole::K | QsaMatrixRole::V | QsaMatrixRole::IndexQ | QsaMatrixRole::IndexK
         ) {
             return Err(Error::InvalidDimension);
         }
         self.activation(context, 2560)
     }
-    pub(super) fn activation(
-        &self,
-        context: &Context<'_>,
-        columns: usize,
-    ) -> Result<&DeviceBuffer<'ctx>> {
+    pub(super) fn activation(&self, context: &Context<'_>, columns: usize) -> Result<&DeviceBuffer<'ctx>> {
         if self.slot.failed.get() {
             return Err(Error::CudaExecution);
         }

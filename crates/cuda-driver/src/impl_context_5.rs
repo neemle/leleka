@@ -136,30 +136,16 @@ impl Context<'_> {
                 return combine(Err(error), cleanup);
             }
         };
-        let kernels = FixedPairKernels {
-            module,
-            quantize,
-            project,
-        };
+        let kernels = FixedPairKernels { module, quantize, project };
         // Publish only after both closed fixed entries resolve successfully.
         cache.set(Some(kernels));
         Ok(kernels)
     }
     pub(super) fn q5_kernels(&self) -> Result<FixedPairKernels> {
-        self.fixed_pair(
-            &self.q5_k_kernel,
-            FixedOperation::Q5K,
-            FixedOperation::Q5KQuantize,
-            FixedOperation::Q5KProject,
-        )
+        self.fixed_pair(&self.q5_k_kernel, FixedOperation::Q5K, FixedOperation::Q5KQuantize, FixedOperation::Q5KProject)
     }
     pub(super) fn q6_kernels(&self) -> Result<FixedPairKernels> {
-        self.fixed_pair(
-            &self.q6_k_kernel,
-            FixedOperation::Q6K,
-            FixedOperation::Q6KQuantize,
-            FixedOperation::Q6KProject,
-        )
+        self.fixed_pair(&self.q6_k_kernel, FixedOperation::Q6K, FixedOperation::Q6KQuantize, FixedOperation::Q6KProject)
     }
     pub(super) fn unload_pair(&self, cache: &Cell<Option<FixedPairKernels>>) -> Result<()> {
         let Some(kernels) = cache.take() else {
@@ -185,40 +171,21 @@ impl Context<'_> {
         }
         combine(unload, guard.finish())
     }
-    pub(super) fn common_kernels(
-        &self,
-        kind: ProjectionKind,
-    ) -> Result<(ffi::FunctionHandle, ffi::FunctionHandle)> {
+    pub(super) fn common_kernels(&self, kind: ProjectionKind) -> Result<(ffi::FunctionHandle, ffi::FunctionHandle)> {
         let quantizer = self.fixed_kernel(FixedOperation::CommonQuantize)?;
         let slot = &self.projection_kernels[kind.layout().0];
         let kernels = if let Some(kernels) = slot.get() {
             kernels
         } else {
-            let module = self
-                .driver
-                .api
-                .load_fixed_module(FixedOperation::Projection(kind))?;
+            let module = self.driver.api.load_fixed_module(FixedOperation::Projection(kind))?;
             let load = (|| {
                 let (dense, routed) = kind.required_modes();
-                let dense = dense
-                    .map(|k| {
-                        self.driver
-                            .api
-                            .fixed_function(module, FixedOperation::Projection(k))
-                    })
-                    .transpose()?;
+                let dense =
+                    dense.map(|k| self.driver.api.fixed_function(module, FixedOperation::Projection(k))).transpose()?;
                 let routed = routed
-                    .map(|k| {
-                        self.driver
-                            .api
-                            .fixed_function(module, FixedOperation::Projection(k))
-                    })
+                    .map(|k| self.driver.api.fixed_function(module, FixedOperation::Projection(k)))
                     .transpose()?;
-                Ok(ProjectionKernels {
-                    module,
-                    dense,
-                    routed,
-                })
+                Ok(ProjectionKernels { module, dense, routed })
             })();
             match load {
                 Ok(kernels) => {

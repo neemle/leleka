@@ -4,16 +4,6 @@
 use super::*;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 
-const ENABLE: &str = "LELEKA_PREFILL_STAGE_GPU";
-
-struct Rng(u64);
-
-struct Old<'a> {
-    context: &'a Context<'a>,
-    stream: usize,
-    funcs: &'a Functions,
-}
-
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn gdn_stage_kernels_equal_the_originals_bit_for_bit() {
@@ -90,10 +80,20 @@ fn gdn_stage_kernels_equal_the_originals_bit_for_bit() {
             vec![(
                 index,
                 (n * k).div_ceil(256) as u32,
-                vec![A::Address(hd(&weight)), A::I64(row_bytes as i64), A::I64((n * k) as i64), A::I64((k / 32) as i64), A::Address(hd(&out_new))],
+                vec![
+                    A::Address(hd(&weight)),
+                    A::I64(row_bytes as i64),
+                    A::I64((n * k) as i64),
+                    A::I64((k / 32) as i64),
+                    A::Address(hd(&out_new)),
+                ],
             )],
         );
-        assert_eq!(download(&out_old, n * k * 2), download(&out_new, n * k * 2), "{format:?}: dequantized FP16 weights");
+        assert_eq!(
+            download(&out_old, n * k * 2),
+            download(&out_new, n * k * 2),
+            "{format:?}: dequantized FP16 weights"
+        );
         eprintln!("PREFILL-GDN dequant {format:?}: {} FP16 values equal", n * k);
     }
 
@@ -114,18 +114,51 @@ fn gdn_stage_kernels_equal_the_originals_bit_for_bit() {
         let status_new = upload(&context, &[0u8; 64]);
         let word = |b: &DeviceBuffer<'_>, i: usize| hd(b).checked_subspan(64, i * 4, 4).expect("word");
         let scan = |data: &DeviceBuffer<'_>, count: usize, slot: usize| {
-            (Kernel::FiniteF32, linear(count).unwrap().0, [256, 1, 1], vec![ffi::KernelArg::Pointer(hd(data)), ffi::KernelArg::Pointer(word(&status_old, slot)), ffi::KernelArg::U32(count as u32)])
+            (
+                Kernel::FiniteF32,
+                linear(count).unwrap().0,
+                [256, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(data)),
+                    ffi::KernelArg::Pointer(word(&status_old, slot)),
+                    ffi::KernelArg::U32(count as u32),
+                ],
+            )
         };
         old.run(vec![
-            (Kernel::ConvTiled, [80, t.div_ceil(64) as u32, 1], [128, 1, 1], vec![ffi::KernelArg::Pointer(hd(&hist_d)), ffi::KernelArg::Pointer(hd(&qkv_d)), ffi::KernelArg::Pointer(hd(&w_d)), ffi::KernelArg::Pointer(hd(&h_old)), ffi::KernelArg::I64(t as i64)]),
+            (
+                Kernel::ConvTiled,
+                [80, t.div_ceil(64) as u32, 1],
+                [128, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(&hist_d)),
+                    ffi::KernelArg::Pointer(hd(&qkv_d)),
+                    ffi::KernelArg::Pointer(hd(&w_d)),
+                    ffi::KernelArg::Pointer(hd(&h_old)),
+                    ffi::KernelArg::I64(t as i64),
+                ],
+            ),
             scan(&qkv_d, t * 10240, 0),
             scan(&h_old, t * 10240, 1),
         ]);
-        run_stage(&context, stream, &stage, vec![(
-            crate::prefill_stage::GDN_CONV_TILED,
-            40 * t.div_ceil(64) as u32,
-            vec![A::Address(hd(&hist_d)), A::Address(hd(&qkv_d)), A::Address(hd(&w_d)), A::Address(hd(&h_new)), A::I64(t as i64), A::Address(word(&status_new, 0)), A::Address(word(&status_new, 1))],
-        )]);
+        run_stage(
+            &context,
+            stream,
+            &stage,
+            vec![(
+                crate::prefill_stage::GDN_CONV_TILED,
+                40 * t.div_ceil(64) as u32,
+                vec![
+                    A::Address(hd(&hist_d)),
+                    A::Address(hd(&qkv_d)),
+                    A::Address(hd(&w_d)),
+                    A::Address(hd(&h_new)),
+                    A::I64(t as i64),
+                    A::Address(word(&status_new, 0)),
+                    A::Address(word(&status_new, 1)),
+                ],
+            )],
+        );
         assert_eq!(download(&h_old, t * 10240 * 4), download(&h_new, t * 10240 * 4), "case {case}: conv output");
         assert_eq!(words(&status_old, 2), words(&status_new, 2), "case {case}: conv status words (qkv, conv)");
 
@@ -134,14 +167,33 @@ fn gdn_stage_kernels_equal_the_originals_bit_for_bit() {
         let status_l2_old = upload(&context, &[0u8; 64]);
         let status_l2_new = upload(&context, &[0u8; 64]);
         old.run(vec![
-            (Kernel::L2, [32, t as u32, 1], [128, 1, 1], vec![ffi::KernelArg::Pointer(hd(&h_old)), ffi::KernelArg::F32(eps)]),
-            (Kernel::FiniteF32, linear(t * 10240).unwrap().0, [256, 1, 1], vec![ffi::KernelArg::Pointer(hd(&h_old)), ffi::KernelArg::Pointer(hd(&status_l2_old)), ffi::KernelArg::U32((t * 10240) as u32)]),
+            (
+                Kernel::L2,
+                [32, t as u32, 1],
+                [128, 1, 1],
+                vec![ffi::KernelArg::Pointer(hd(&h_old)), ffi::KernelArg::F32(eps)],
+            ),
+            (
+                Kernel::FiniteF32,
+                linear(t * 10240).unwrap().0,
+                [256, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(&h_old)),
+                    ffi::KernelArg::Pointer(hd(&status_l2_old)),
+                    ffi::KernelArg::U32((t * 10240) as u32),
+                ],
+            ),
         ]);
-        run_stage(&context, stream, &stage, vec![(
-            crate::prefill_stage::GDN_L2,
-            (32 * t).div_ceil(2) as u32,
-            vec![A::Address(hd(&h_new)), A::F32(eps), A::I64(t as i64), A::Address(hd(&status_l2_new))],
-        )]);
+        run_stage(
+            &context,
+            stream,
+            &stage,
+            vec![(
+                crate::prefill_stage::GDN_L2,
+                (32 * t).div_ceil(2) as u32,
+                vec![A::Address(hd(&h_new)), A::F32(eps), A::I64(t as i64), A::Address(hd(&status_l2_new))],
+            )],
+        );
         assert_eq!(download(&h_old, t * 10240 * 4), download(&h_new, t * 10240 * 4), "case {case}: L2 output");
         // the original scans the whole row (including the V channels the convolution guard already covers)
         assert_eq!(words(&status_l2_old, 1), words(&status_l2_new, 1), "case {case}: L2 status");
@@ -161,31 +213,127 @@ fn gdn_stage_kernels_equal_the_originals_bit_for_bit() {
         let (so, sn) = (upload(&context, &[0u8; 64]), upload(&context, &[0u8; 64]));
         let wo = |i: usize| word(&so, i);
         old.run(vec![
-            (Kernel::FiniteF32, linear(t * 6144).unwrap().0, [256, 1, 1], vec![ffi::KernelArg::Pointer(hd(&y_old)), ffi::KernelArg::Pointer(wo(1)), ffi::KernelArg::U32((t * 6144) as u32)]),
-            (Kernel::OutNorm, [t as u32, 48, 1], [128, 1, 1], vec![ffi::KernelArg::Pointer(hd(&z_d)), ffi::KernelArg::Pointer(hd(&g_d)), ffi::KernelArg::F32(eps), ffi::KernelArg::Pointer(hd(&y_old)), ffi::KernelArg::Pointer(hd(&yh_old))]),
-            (Kernel::FiniteF32, linear(t * 6144).unwrap().0, [256, 1, 1], vec![ffi::KernelArg::Pointer(hd(&y_old)), ffi::KernelArg::Pointer(wo(2)), ffi::KernelArg::U32((t * 6144) as u32)]),
-            (Kernel::FiniteF16, linear(t * 6144).unwrap().0, [256, 1, 1], vec![ffi::KernelArg::Pointer(hd(&yh_old)), ffi::KernelArg::Pointer(wo(3)), ffi::KernelArg::U32((t * 6144) as u32)]),
-            (Kernel::FiniteF32, linear(t * 6144).unwrap().0, [256, 1, 1], vec![ffi::KernelArg::Pointer(hd(&z_d)), ffi::KernelArg::Pointer(wo(0)), ffi::KernelArg::U32((t * 6144) as u32)]),
+            (
+                Kernel::FiniteF32,
+                linear(t * 6144).unwrap().0,
+                [256, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(&y_old)),
+                    ffi::KernelArg::Pointer(wo(1)),
+                    ffi::KernelArg::U32((t * 6144) as u32),
+                ],
+            ),
+            (
+                Kernel::OutNorm,
+                [t as u32, 48, 1],
+                [128, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(&z_d)),
+                    ffi::KernelArg::Pointer(hd(&g_d)),
+                    ffi::KernelArg::F32(eps),
+                    ffi::KernelArg::Pointer(hd(&y_old)),
+                    ffi::KernelArg::Pointer(hd(&yh_old)),
+                ],
+            ),
+            (
+                Kernel::FiniteF32,
+                linear(t * 6144).unwrap().0,
+                [256, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(&y_old)),
+                    ffi::KernelArg::Pointer(wo(2)),
+                    ffi::KernelArg::U32((t * 6144) as u32),
+                ],
+            ),
+            (
+                Kernel::FiniteF16,
+                linear(t * 6144).unwrap().0,
+                [256, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(&yh_old)),
+                    ffi::KernelArg::Pointer(wo(3)),
+                    ffi::KernelArg::U32((t * 6144) as u32),
+                ],
+            ),
+            (
+                Kernel::FiniteF32,
+                linear(t * 6144).unwrap().0,
+                [256, 1, 1],
+                vec![
+                    ffi::KernelArg::Pointer(hd(&z_d)),
+                    ffi::KernelArg::Pointer(wo(0)),
+                    ffi::KernelArg::U32((t * 6144) as u32),
+                ],
+            ),
         ]);
-        run_stage(&context, stream, &stage, vec![(
-            crate::prefill_stage::GDN_OUT_NORM,
-            (48 * t).div_ceil(2) as u32,
-            vec![A::Address(hd(&z_d)), A::Address(hd(&g_d)), A::F32(eps), A::Address(hd(&y_new)), A::Address(hd(&yh_new)), A::I64(t as i64), A::Address(word(&sn, 0)), A::Address(word(&sn, 1)), A::Address(word(&sn, 2)), A::Address(word(&sn, 3))],
-        )]);
+        run_stage(
+            &context,
+            stream,
+            &stage,
+            vec![(
+                crate::prefill_stage::GDN_OUT_NORM,
+                (48 * t).div_ceil(2) as u32,
+                vec![
+                    A::Address(hd(&z_d)),
+                    A::Address(hd(&g_d)),
+                    A::F32(eps),
+                    A::Address(hd(&y_new)),
+                    A::Address(hd(&yh_new)),
+                    A::I64(t as i64),
+                    A::Address(word(&sn, 0)),
+                    A::Address(word(&sn, 1)),
+                    A::Address(word(&sn, 2)),
+                    A::Address(word(&sn, 3)),
+                ],
+            )],
+        );
         assert_eq!(download(&y_old, t * 6144 * 4), download(&y_new, t * 6144 * 4), "case {case}: y");
         assert_eq!(download(&yh_old, t * 6144 * 2), download(&yh_new, t * 6144 * 2), "case {case}: y16");
         assert_eq!(words(&so, 4), words(&sn, 4), "case {case}: out-norm status words (z, readout, y, y16)");
         // row 2.4: the variant without the dead FP32 store writes the same y16 and status words and leaves y holding the readout
-        let (y_ns, yh_ns, sns) = (upload(&context, &f32_bytes(&oc)), upload(&context, &vec![0u8; t * 6144 * 2]), upload(&context, &[0u8; 64]));
-        run_stage(&context, stream, &stage, vec![(
-            crate::prefill_stage::GDN_OUT_NORM_Y16,
-            (48 * t).div_ceil(2) as u32,
-            vec![A::Address(hd(&z_d)), A::Address(hd(&g_d)), A::F32(eps), A::Address(hd(&y_ns)), A::Address(hd(&yh_ns)), A::I64(t as i64), A::Address(word(&sns, 0)), A::Address(word(&sns, 1)), A::Address(word(&sns, 2)), A::Address(word(&sns, 3))],
-        )]);
-        assert_eq!(download(&yh_old, t * 6144 * 2), download(&yh_ns, t * 6144 * 2), "case {case}: y16 of the no-store variant");
+        let (y_ns, yh_ns, sns) = (
+            upload(&context, &f32_bytes(&oc)),
+            upload(&context, &vec![0u8; t * 6144 * 2]),
+            upload(&context, &[0u8; 64]),
+        );
+        run_stage(
+            &context,
+            stream,
+            &stage,
+            vec![(
+                crate::prefill_stage::GDN_OUT_NORM_Y16,
+                (48 * t).div_ceil(2) as u32,
+                vec![
+                    A::Address(hd(&z_d)),
+                    A::Address(hd(&g_d)),
+                    A::F32(eps),
+                    A::Address(hd(&y_ns)),
+                    A::Address(hd(&yh_ns)),
+                    A::I64(t as i64),
+                    A::Address(word(&sns, 0)),
+                    A::Address(word(&sns, 1)),
+                    A::Address(word(&sns, 2)),
+                    A::Address(word(&sns, 3)),
+                ],
+            )],
+        );
+        assert_eq!(
+            download(&yh_old, t * 6144 * 2),
+            download(&yh_ns, t * 6144 * 2),
+            "case {case}: y16 of the no-store variant"
+        );
         assert_eq!(words(&so, 4), words(&sns, 4), "case {case}: status words of the no-store variant");
-        assert_eq!(download(&y_ns, t * 6144 * 4), f32_bytes(&oc), "case {case}: the no-store variant leaves y untouched");
-        eprintln!("PREFILL-GDN case {case}: conv/L2/out-norm equal; statuses conv {:?} l2 {:?} norm {:?}", words(&status_new, 2), words(&status_l2_new, 1), words(&sn, 4));
+        assert_eq!(
+            download(&y_ns, t * 6144 * 4),
+            f32_bytes(&oc),
+            "case {case}: the no-store variant leaves y untouched"
+        );
+        eprintln!(
+            "PREFILL-GDN case {case}: conv/L2/out-norm equal; statuses conv {:?} l2 {:?} norm {:?}",
+            words(&status_new, 2),
+            words(&status_l2_new, 1),
+            words(&sn, 4)
+        );
     }
 }
 
@@ -223,7 +371,8 @@ fn gdn_recurrence_equals_the_original_bit_for_bit() {
             upload(&context, &f32_bytes(&gate)),
             upload(&context, &f32_bytes(&beta)),
         );
-        let (sout_o, sout_n) = (upload(&context, &vec![0u8; state_len * 4]), upload(&context, &vec![0u8; state_len * 4]));
+        let (sout_o, sout_n) =
+            (upload(&context, &vec![0u8; state_len * 4]), upload(&context, &vec![0u8; state_len * 4]));
         let (oc_o, oc_n) = (upload(&context, &vec![0u8; t * 6144 * 4]), upload(&context, &vec![0u8; t * 6144 * 4]));
         let (wo, wn) = (upload(&context, &[0u8; 16]), upload(&context, &[0u8; 16]));
         old.run(vec![(
@@ -258,7 +407,11 @@ fn gdn_recurrence_equals_the_original_bit_for_bit() {
         let new_ms = started.elapsed().as_secs_f64() * 1e3;
         guard.finish().expect("finish");
         assert_eq!(download(&oc_o, t * 6144 * 4), download(&oc_n, t * 6144 * 4), "case {case} (t={t}): readout");
-        assert_eq!(download(&sout_o, state_len * 4), download(&sout_n, state_len * 4), "case {case} (t={t}): next state");
+        assert_eq!(
+            download(&sout_o, state_len * 4),
+            download(&sout_n, state_len * 4),
+            "case {case} (t={t}): next state"
+        );
         assert_eq!(words(&wo, 1), words(&wn, 1), "case {case}: state witness");
         // timing of both, drained
         let started = std::time::Instant::now();
@@ -278,7 +431,11 @@ fn gdn_recurrence_equals_the_original_bit_for_bit() {
             ],
         )]);
         let old_ms = started.elapsed().as_secs_f64() * 1e3;
-        eprintln!("PREFILL-GDN rec case {case} t={t}: equal (state {} floats, witness {:?}); original {old_ms:.3} ms, new {new_ms:.3} ms", state_len, words(&wn, 1));
+        eprintln!(
+            "PREFILL-GDN rec case {case} t={t}: equal (state {} floats, witness {:?}); original {old_ms:.3} ms, new {new_ms:.3} ms",
+            state_len,
+            words(&wn, 1)
+        );
     }
 }
 
@@ -304,7 +461,23 @@ fn gdn_recurrence_kh_equals_the_original_bit_for_bit() {
     let mut rng = Rng(0x0badc0ffee0ddf00);
     let state_len = 128 * 48 * 128;
     // (token count, variant): 0 clean, 1 an infinite state value, 2 a NaN in the input, 3 products that overflow
-    for (case, (t, variant)) in [(1usize, 0u8), (2, 0), (7, 0), (8, 0), (9, 0), (200, 0), (200, 1), (201, 2), (200, 3), (1500, 0), (2048, 0), (8192, 0)].into_iter().enumerate() {
+    for (case, (t, variant)) in [
+        (1usize, 0u8),
+        (2, 0),
+        (7, 0),
+        (8, 0),
+        (9, 0),
+        (200, 0),
+        (200, 1),
+        (201, 2),
+        (200, 3),
+        (1500, 0),
+        (2048, 0),
+        (8192, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut state: Vec<f32> = (0..state_len).map(|_| rng.f(0.05)).collect();
         let mut h: Vec<f32> = (0..t * 10240).map(|_| rng.f(0.2)).collect();
         let gate: Vec<f32> = (0..t * 48).map(|_| -rng.f(0.6).abs()).collect();
@@ -325,7 +498,8 @@ fn gdn_recurrence_kh_equals_the_original_bit_for_bit() {
             upload(&context, &f32_bytes(&gate)),
             upload(&context, &f32_bytes(&beta)),
         );
-        let (sout_o, sout_k) = (upload(&context, &vec![0u8; state_len * 4]), upload(&context, &vec![0u8; state_len * 4]));
+        let (sout_o, sout_k) =
+            (upload(&context, &vec![0u8; state_len * 4]), upload(&context, &vec![0u8; state_len * 4]));
         let (oc_o, oc_k) = (upload(&context, &vec![0u8; t * 6144 * 4]), upload(&context, &vec![0u8; t * 6144 * 4]));
         let (wo, wk) = (upload(&context, &[0u8; 16]), upload(&context, &[0u8; 16]));
         let old_launch = |sout: &DeviceBuffer<'_>, oc: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>| {
@@ -364,8 +538,16 @@ fn gdn_recurrence_kh_equals_the_original_bit_for_bit() {
         context.driver.api.synchronize().expect("sync");
         guard.finish().expect("finish");
         // compare the bytes as words: a NaN payload is a value too
-        assert_eq!(download(&oc_o, t * 6144 * 4), download(&oc_k, t * 6144 * 4), "case {case} (t={t}, variant {variant}): readout");
-        assert_eq!(download(&sout_o, state_len * 4), download(&sout_k, state_len * 4), "case {case} (t={t}, variant {variant}): next state");
+        assert_eq!(
+            download(&oc_o, t * 6144 * 4),
+            download(&oc_k, t * 6144 * 4),
+            "case {case} (t={t}, variant {variant}): readout"
+        );
+        assert_eq!(
+            download(&sout_o, state_len * 4),
+            download(&sout_k, state_len * 4),
+            "case {case} (t={t}, variant {variant}): next state"
+        );
         assert_eq!(words(&wo, 1), words(&wk, 1), "case {case}: state witness");
         let w = words(&wk, 1)[0];
         if variant == 1 || variant == 2 {
@@ -398,23 +580,36 @@ fn gdn_recurrence_kh_equals_the_original_bit_for_bit() {
             context.driver.api.synchronize().expect("sync");
             let rec_ms = t2.elapsed().as_secs_f64() * 1e3 / reps as f64;
             guard.finish().expect("finish");
-            eprintln!("PREFILL-GDN rec-kh timing t={t}: original gdn_rec_cols_pipe {old_ms:.3} ms, leleka_prefill_gdn_rec {rec_ms:.3} ms, kh {kh_ms:.3} ms per launch (mean of {reps}, warm)");
+            eprintln!(
+                "PREFILL-GDN rec-kh timing t={t}: original gdn_rec_cols_pipe {old_ms:.3} ms, leleka_prefill_gdn_rec {rec_ms:.3} ms, kh {kh_ms:.3} ms per launch (mean of {reps}, warm)"
+            );
         }
-        eprintln!("PREFILL-GDN rec-kh case {case} t={t} variant {variant}: readout, state and witness ({w}) equal the original");
+        eprintln!(
+            "PREFILL-GDN rec-kh case {case} t={t} variant {variant}: readout, state and witness ({w}) equal the original"
+        );
     }
 }
 
 #[path = "prefill_stage_gdn_gpu/impl_rng.rs"]
 mod impl_rng;
 #[allow(unused_imports)]
-use impl_rng::f32_bytes;
+use impl_rng::download;
 #[allow(unused_imports)]
-use impl_rng::upload;
+use impl_rng::f32_bytes;
 #[allow(unused_imports)]
 use impl_rng::hd;
 #[allow(unused_imports)]
-use impl_rng::download;
+use impl_rng::run_stage;
+#[allow(unused_imports)]
+use impl_rng::upload;
 #[allow(unused_imports)]
 use impl_rng::words;
+
+#[path = "prefill_stage_gdn_gpu/enable_types.rs"]
+mod enable_types;
 #[allow(unused_imports)]
-use impl_rng::run_stage;
+use enable_types::ENABLE;
+#[allow(unused_imports)]
+use enable_types::Old;
+#[allow(unused_imports)]
+use enable_types::Rng;

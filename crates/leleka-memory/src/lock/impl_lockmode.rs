@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl LockMode {
     pub fn parse(text: &str) -> Option<Self> {
         match text {
@@ -54,10 +53,12 @@ impl LockOutcome {
 
 /// Find the mapping that starts at `start` in `smaps` text and report its swap.
 pub fn residency_from_smaps(smaps: &str, start: u64, len: u64) -> Option<Residency> {
-    procfs::parse_smaps(smaps)
-        .into_iter()
-        .find(|e| e.start == start && e.end - e.start >= len)
-        .map(|e| Residency { mapping_bytes: e.end - e.start, swapped_bytes: e.swap, rss_bytes: e.rss, locked_bytes: e.locked })
+    procfs::parse_smaps(smaps).into_iter().find(|e| e.start == start && e.end - e.start >= len).map(|e| Residency {
+        mapping_bytes: e.end - e.start,
+        swapped_bytes: e.swap,
+        rss_bytes: e.rss,
+        locked_bytes: e.locked,
+    })
 }
 
 /// Total bytes of a list of spans.
@@ -71,7 +72,9 @@ pub fn check_spans(spans: &[Span], len: u64) -> Result<(), String> {
     for (i, (offset, n)) in spans.iter().enumerate() {
         let end = offset.checked_add(*n).ok_or_else(|| format!("span {i} overflows"))?;
         if !offset.is_multiple_of(PAGE) || *n == 0 || end > len || *offset < previous_end {
-            return Err(format!("span {i} ({offset}+{n}) is unaligned, empty, out of order or outside the mapping of {len} bytes"));
+            return Err(format!(
+                "span {i} ({offset}+{n}) is unaligned, empty, out of order or outside the mapping of {len} bytes"
+            ));
         }
         previous_end = end;
     }

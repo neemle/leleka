@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Governor {
-
     // ---- admission and shedding -------------------------------------------------------------------------------
 
     /// May this request start? Context first (a request that can never fit is a 400, not a retry), then the pressure level,
@@ -41,20 +38,21 @@ impl Governor {
         // the transient of one request (checkpoint / node state / import staging) must not take the host below the hard floor
         let transient = self.policy().reserve / 4;
         if let Some(available) = self.available_now()
-            && available.saturating_sub(transient) < self.policy().hard_floor {
-                c.rejected_pressure.fetch_add(1, Ordering::Relaxed);
-                return Admission::Refuse(Refuse {
-                    status: 503,
-                    code: "memory_pressure",
-                    message: format!(
-                        "{} available is within {} of the hard floor {}; retry shortly",
-                        gib(available),
-                        gib(transient),
-                        gib(self.policy().hard_floor)
-                    ),
-                    retry_after_secs: retry,
-                });
-            }
+            && available.saturating_sub(transient) < self.policy().hard_floor
+        {
+            c.rejected_pressure.fetch_add(1, Ordering::Relaxed);
+            return Admission::Refuse(Refuse {
+                status: 503,
+                code: "memory_pressure",
+                message: format!(
+                    "{} available is within {} of the hard floor {}; retry shortly",
+                    gib(available),
+                    gib(transient),
+                    gib(self.policy().hard_floor)
+                ),
+                retry_after_secs: retry,
+            });
+        }
         c.admitted.fetch_add(1, Ordering::Relaxed);
         Admission::Admit
     }
@@ -81,7 +79,11 @@ impl Governor {
         }
         // A/B inside one engine (bring-up): no trim while the file named by LELEKA_NO_TRIM_FILE exists
         static NO_TRIM_FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
-        if NO_TRIM_FILE.get_or_init(|| std::env::var_os("LELEKA_NO_TRIM_FILE").map(std::path::PathBuf::from)).as_ref().is_some_and(|f| f.exists()) {
+        if NO_TRIM_FILE
+            .get_or_init(|| std::env::var_os("LELEKA_NO_TRIM_FILE").map(std::path::PathBuf::from))
+            .as_ref()
+            .is_some_and(|f| f.exists())
+        {
             return facts;
         }
         let Some(available) = facts.effective_available() else { return facts };

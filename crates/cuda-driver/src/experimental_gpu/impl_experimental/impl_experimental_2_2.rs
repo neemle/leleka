@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'c> Experimental<'c> {
-
     /// `kv_gather_q8_step`: dequantize the selected cells into fp16 scratch (K and V of the same pool).
     #[allow(clippy::too_many_arguments)] // closed ABI operands
     pub fn q8_gather_step(
@@ -49,12 +46,7 @@ impl<'c> Experimental<'c> {
     // --------------------------------------------------------------------------------- KV streaming
 
     /// `kv_stream_reset`: every block non-resident, every slot free, clock state zero.
-    pub fn stream_reset(
-        &self,
-        map: &mut StreamMap<'_, '_>,
-        n_blocks: u64,
-        n_slots: u64,
-    ) -> Result<()> {
+    pub fn stream_reset(&self, map: &mut StreamMap<'_, '_>, n_blocks: u64, n_slots: u64) -> Result<()> {
         self.expect(Program::KvStream)?;
         let launch = map
             .bind(self.call(STREAM_RESET), n_blocks, n_slots, false)?
@@ -117,19 +109,12 @@ impl<'c> Experimental<'c> {
         for i in 0..4 {
             copy = copy.i32(runs.get(i).map_or(0, |r| r.1 as i32));
         }
-        let copy = copy
-            .i32(runs.len() as i32)
-            .finish(experimental::STREAM_COPY_GRID)?;
+        let copy = copy.i32(runs.len() as i32).finish(experimental::STREAM_COPY_GRID)?;
         self.run(vec![resolve, copy])
     }
 
     /// `kv_ring_table`: the ring layout's fixed block -> slot table (`block % n_slots`).
-    pub fn ring_table(
-        &self,
-        table: &mut DeviceBuffer<'_>,
-        n_blocks: u64,
-        n_slots: u64,
-    ) -> Result<()> {
+    pub fn ring_table(&self, table: &mut DeviceBuffer<'_>, n_blocks: u64, n_slots: u64) -> Result<()> {
         self.expect(Program::KvStream)?;
         if n_blocks == 0 || n_slots == 0 {
             return invalid("kv ring: empty table");
@@ -145,20 +130,10 @@ impl<'c> Experimental<'c> {
 
     /// `leleka_kv_copy_u4`: grid-stride copy of `n_u4` 16-byte units (stands in for `cudaMemcpyAsync` in
     /// `kv_ring_restore` / `kv_stage_from_host`; `src` and `dst` must not overlap).
-    pub fn copy_u4(
-        &self,
-        src: &DeviceBuffer<'_>,
-        dst: &mut DeviceBuffer<'_>,
-        n_u4: u64,
-    ) -> Result<()> {
+    pub fn copy_u4(&self, src: &DeviceBuffer<'_>, dst: &mut DeviceBuffer<'_>, n_u4: u64) -> Result<()> {
         self.expect(Program::KvStream)?;
         let grid = experimental::copy_u4_grid(n_u4)?;
-        let launch = self
-            .call(COPY_U4)
-            .ro(src, n_u4 * 16)?
-            .rw(dst, n_u4 * 16)?
-            .i64(i64_of(n_u4)?)
-            .finish(grid)?;
+        let launch = self.call(COPY_U4).ro(src, n_u4 * 16)?.rw(dst, n_u4 * 16)?.i64(i64_of(n_u4)?).finish(grid)?;
         self.run(vec![launch])
     }
 

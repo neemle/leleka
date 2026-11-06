@@ -13,20 +13,12 @@ impl MmqWorkspace<'_> {
             MmqFormat::Q2Down => (RoutedFormat::Q2_0, FixedOperation::GroupedDownQ2),
             _ => return Err(Error::UnsupportedProjection),
         };
-        let spec = ProjectionSpec {
-            kind: ProjectionKind::Routed(format),
-            rows: 2560,
-            columns: 640,
-        };
+        let spec = ProjectionSpec { kind: ProjectionKind::Routed(format), rows: 2560, columns: 640 };
         let shape = projection_shape(spec)?;
         let owner = NativeWeights::Dual(weights);
         owner.validate(spec, shape.weight_bytes)?;
         let weight = owner.buffer()?;
-        let native = self
-            .native_activation
-            .as_ref()
-            .ok_or(Error::UnsupportedProjection)?
-            .buffer()?;
+        let native = self.native_activation.as_ref().ok_or(Error::UnsupportedProjection)?.buffer()?;
         if !std::ptr::eq(self.context, weights.context)
             || !std::ptr::eq(self.context, weight.context)
             || !std::ptr::eq(self.context, native.context)
@@ -41,11 +33,7 @@ impl MmqWorkspace<'_> {
             return Err(Error::InvalidProjectionShape);
         }
         qh.validate_projection_extent(native.bytes, 4)?;
-        let spans = [
-            (wh, weight.bytes),
-            (qh, native.bytes),
-            (oh, self.buffer(DOWN)?.bytes),
-        ];
+        let spans = [(wh, weight.bytes), (qh, native.bytes), (oh, self.buffer(DOWN)?.bytes)];
         for i in 0..spans.len() {
             for j in i + 1..spans.len() {
                 if spans[i].0.overlaps(spans[i].1, spans[j].0, spans[j].1) {

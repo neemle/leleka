@@ -3,16 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalNativeHeadRows<'ctx> {
     pub(in super::super) fn new(head: Rc<HeadOwned<'ctx>>, t: usize) -> Result<Self> {
         if !(1..=8).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
         head.validate(head.context)?;
-        let charge = t
-            .checked_mul(head.n * 4 + head.n / 32 * 36 + head.vocab * 4)
-            .ok_or(Error::InvalidSize)?;
+        let charge = t.checked_mul(head.n * 4 + head.n / 32 * 36 + head.vocab * 4).ok_or(Error::InvalidSize)?;
         admission(head.context, charge)?;
         let mut owner = Self {
             head,
@@ -71,10 +68,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         b.as_ref().ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn output_address(&self) -> Result<u64> {
-        self.mapped
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .address(0, self.t * 4)
+        self.mapped.as_ref().ok_or(Error::ContextPoisoned)?.address(0, self.t * 4)
     }
     pub(in super::super) fn projection(&self) -> Result<Vec<Command>> {
         self.validate_context(self.head.context)?;
@@ -108,10 +102,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         )
     }
     pub(in super::super) fn prepare_commands(&self, commands: &[Command]) -> Result<()> {
-        self.commands
-            .borrow_mut()
-            .try_reserve_exact(commands.len())
-            .map_err(|_| Error::HostAllocation)?;
+        self.commands.borrow_mut().try_reserve_exact(commands.len()).map_err(|_| Error::HostAllocation)?;
         let k = self.head.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
         for c in commands {
             k.module(c.name)?.admit(c)?;
@@ -157,11 +148,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         if let Err(primary) = op {
             return combine(Err(primary), stream.synchronize());
         }
-        Ok(NativeHeadFlight {
-            rows: self,
-            stream,
-            active: true,
-        })
+        Ok(NativeHeadFlight { rows: self, stream, active: true })
     }
     // Called ONLY by the genuine graph bridge after an actual launched graph drain,
     // or by NativeHeadFlight after its same-stream wait. No caller completion flag.
@@ -170,14 +157,8 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         stream: &mut OriginalGpuStream<'ctx>,
         sampling: NativeHeadSampling<'_, 'ctx>,
     ) -> Result<NativeHeadSelection> {
-        let NativeHeadSampling {
-            position: pos0,
-            params,
-            history,
-            history_len,
-            path,
-            enabled: head_sampling,
-        } = sampling;
+        let NativeHeadSampling { position: pos0, params, history, history_len, path, enabled: head_sampling } =
+            sampling;
         self.validate_context(self.head.context)?;
         stream.validate_context(self.head.context)?;
         params.validate()?;
@@ -201,10 +182,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
                 admit_history_prefix(
                     self.head.context,
                     h,
-                    self.t
-                        .checked_mul(history_len)
-                        .and_then(|n| n.checked_mul(4))
-                        .ok_or(Error::InvalidSize)?,
+                    self.t.checked_mul(history_len).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?,
                 )?;
                 disjoint(h, self.buffer(&self.mixed)?)?;
                 disjoint(h, self.buffer(&self.q8)?)?;
@@ -213,13 +191,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
             } else {
                 (None, 0)
             };
-            let mut commands = self.sample_commands(
-                p,
-                history,
-                history_len,
-                path,
-                stream.native_head_stream_key()?,
-            )?;
+            let mut commands = self.sample_commands(p, history, history_len, path, stream.native_head_stream_key()?)?;
             self.prepare_commands(&commands)?;
             let span_sample = crate::host_profile::span("head.sample_sync");
             let operation = stream.with_enqueue(|h| self.submit(h, std::mem::take(&mut commands)));
@@ -229,21 +201,10 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
             self.commands.borrow_mut().clear();
         }
         let _span_ids = crate::host_profile::span("head.read_ids");
-        let ids = self
-            .mapped
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .read_i32(self.t)?;
-        if ids
-            .iter()
-            .any(|&id| id < 0 || id as usize >= self.head.vocab)
-        {
+        let ids = self.mapped.as_ref().ok_or(Error::ContextPoisoned)?.read_i32(self.t)?;
+        if ids.iter().any(|&id| id < 0 || id as usize >= self.head.vocab) {
             return Err(Error::InvalidDriverValue("Original NativeHead sampled id"));
         }
-        Ok(NativeHeadSelection {
-            ids,
-            position: pos0,
-            vocabulary: self.head.vocab,
-        })
+        Ok(NativeHeadSelection { ids, position: pos0, vocabulary: self.head.vocab })
     }
 }

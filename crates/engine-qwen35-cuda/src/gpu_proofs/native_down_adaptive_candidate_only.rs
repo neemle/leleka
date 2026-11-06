@@ -5,18 +5,12 @@ use super::*;
 #[test]
 #[ignore = "ROOT five public requests on one admitted owner; paired Original required"]
 fn pinned_five_public_cases_strata_adaptive_slots() {
-    assert_eq!(
-        env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(), Ok("yes"));
     let baseline = baseline();
     let hardware = metadata();
     let root = path("LELEKA_STRA169_PAIR_OUTPUT");
     assert!(root.is_absolute() && !root.exists());
-    assert_eq!(
-        root.parent().unwrap().canonicalize().unwrap(),
-        root.parent().unwrap()
-    );
+    assert_eq!(root.parent().unwrap().canonicalize().unwrap(), root.parent().unwrap());
     std::fs::create_dir(&root).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -29,22 +23,19 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
     let observed_kar = std::fs::File::open(format!("/proc/self/fd/{fd}")).ok();
     let shard0_started = Instant::now();
     let (shard0, expert_capture) = Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental(
-        &path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0, observed_kar.as_ref(),
-    ).expect("pinned shard0 failed");
+        &path("LELEKA_STRA169_IQ3S_SHARD0"),
+        SHARD0,
+        observed_kar.as_ref(),
+    )
+    .expect("pinned shard0 failed");
     let shard0_digest_capture_ns = shard0_started.elapsed().as_nanos();
     drop(observed_kar);
-    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
-        .expect("pinned shard1 failed");
+    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact failed");
     let m = artifact.tokenizer();
-    let tokenizer = Tokenizer::from_vocabulary(
-        &m.model,
-        &m.pre,
-        m.tokens.clone(),
-        m.merges.clone(),
-        m.token_types.clone(),
-    )
-    .expect("actual pinned tokenizer failed");
+    let tokenizer =
+        Tokenizer::from_vocabulary(&m.model, &m.pre, m.tokens.clone(), m.merges.clone(), m.token_types.clone())
+            .expect("actual pinned tokenizer failed");
     let eos = *m.special_ids.get("tokenizer.ggml.eos_token_id").unwrap();
     let (req, ids, canonical) = request(&tokenizer);
     assert_eq!(ids, baseline.input_ids);
@@ -60,8 +51,8 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
         "FRAME.json",
         &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
-    let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
-        .expect("inherited sealed KAR failed");
+    let inherited =
+        InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited sealed KAR failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -77,13 +68,8 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
     assert!(profile_file.metadata().unwrap().is_file());
     assert_eq!(profile_file.metadata().unwrap().len(), 196_632);
     let mut profile_bytes = Vec::new();
-    profile_bytes
-        .try_reserve_exact(196_632)
-        .expect("bounded profile allocation failed");
-    Read::by_ref(&mut profile_file)
-        .take(196_633)
-        .read_to_end(&mut profile_bytes)
-        .unwrap();
+    profile_bytes.try_reserve_exact(196_632).expect("bounded profile allocation failed");
+    Read::by_ref(&mut profile_file).take(196_633).read_to_end(&mut profile_bytes).unwrap();
     assert_eq!(profile_bytes.len(), 196_632);
     crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&profile_bytes)
         .expect("pure pinned profile admission failed before Driver");
@@ -107,14 +93,12 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
     let output = OutputStage::load_compact(&binding, context.as_ref()).unwrap();
     let mut kar = KarPleCache::new(context.as_ref(), binding.kar_ple_binding().unwrap()).unwrap();
     // Profile admission observes all eager Dense/QSA/router and MTP owners.
-    let dense = DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(&binding, context.as_ref()).unwrap();
+    let dense = DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(&binding, context.as_ref())
+        .unwrap();
     let preload_started = Instant::now();
-    let mut moe = MoeWeightCache::new_native_strata_adaptive_shared_permanent(
-        &binding,
-        context.as_ref(),
-        &profile_bytes,
-    )
-    .unwrap();
+    let mut moe =
+        MoeWeightCache::new_native_strata_adaptive_shared_permanent(&binding, context.as_ref(), &profile_bytes)
+            .unwrap();
     let preload_ns = preload_started.elapsed().as_nanos();
     drop(profile_file);
     drop(profile_bytes);
@@ -130,17 +114,16 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
             tokenizer: &tokenizer,
             context: &context,
             eos,
-            shared: Shared {
-                ready: AtomicBool::new(true),
-                shutdown: AtomicBool::new(false),
-                active: Mutex::new(None),
-            },
+            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
         };
-        crate::qwen_forward::owner_wall_profile::arm()
-            .expect("actual owner wall profile admission failed");
+        crate::qwen_forward::owner_wall_profile::arm().expect("actual owner wall profile admission failed");
         let (case_manifest, case_manifest_sha) = inputs.prepare_five_public_frames();
-        fivecase_runtime::run_on_loaded_with_policy(&mut inputs, &case_manifest, &case_manifest_sha, "strata-adaptive-4-96-native-resident-CPU-miss-event-shared192-gdn-journal-incremental-capture")
-
+        fivecase_runtime::run_on_loaded_with_policy(
+            &mut inputs,
+            &case_manifest,
+            &case_manifest_sha,
+            "strata-adaptive-4-96-native-resident-CPU-miss-event-shared192-gdn-journal-incremental-capture",
+        )
     }));
     let disabled = crate::qwen_forward::oracle_capture::disable(&output);
     let shared_tail_rows = moe.test_shared_tail_witness();
@@ -160,7 +143,8 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
         "physical_layout":"three-whole-raw-Gate-Up-Down-owners-per-slot",
         "native_ephemeral_pcie_share_ported":false,"normal_defaults_changed":false
     }));
-    let role_names = ["routed_gate", "routed_up", "routed_down", "shared_gate", "shared_up", "shared_down", "shared_scalar"];
+    let role_names =
+        ["routed_gate", "routed_up", "routed_down", "shared_gate", "shared_up", "shared_down", "shared_scalar"];
     let shared_json = shared_witness.as_ref().ok().map(|w| json!({
         "descriptors":w.descriptors,"bytes":w.bytes,
         "roles":w.roles.iter().enumerate().map(|(i,c)| json!({"role":role_names[i],
@@ -203,10 +187,15 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
     let owner_wall_profile = crate::qwen_forward::owner_wall_profile::drain();
     let cleanup_artifact = catch_unwind(AssertUnwindSafe(|| {
         let profile_rows = owner_wall_profile.as_ref().ok().map(|samples| {
-            samples.iter().map(|sample| json!({
-                "label":sample.label,"attempted_scope_count":sample.count,
-                "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
-            })).collect::<Vec<_>>()
+            samples
+                .iter()
+                .map(|sample| {
+                    json!({
+                        "label":sample.label,"attempted_scope_count":sample.count,
+                        "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
+                    })
+                })
+                .collect::<Vec<_>>()
         });
         save(
             &root,
@@ -251,15 +240,24 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
     assert_eq!(allocated, 0);
     assert!(matches!(closed, Some(Ok(()))));
     assert!(owner_wall_profile.is_ok(), "actual owner wall profile drain failed");
-    assert!(adaptive_witness.as_ref().is_ok_and(|w| w.initial_slots > 0
-        && w.resident_slots <= w.initial_slots && w.pending_swaps <= 96
-        && w.verified_windows > 0 && w.routed_occurrences > 0
-        && w.resident_occurrences.checked_add(w.cpu_occurrences) == Some(w.routed_occurrences)
-        && w.preload_upload_bytes > 0 && w.raw_slot_bytes <= 24 * 1024 * 1024 * 1024),
-        "actual adaptive slot/cadence/occurrence witness invalid");
-    assert!(shared_witness.as_ref().is_ok_and(|w| w.descriptors == 192
-        && w.roles[3..].iter().all(|role| role.evictions == 0 && role.eviction_bytes == 0)),
-        "actual adaptive shared permanent role witness missing");
+    assert!(
+        adaptive_witness.as_ref().is_ok_and(|w| w.initial_slots > 0
+            && w.resident_slots <= w.initial_slots
+            && w.pending_swaps <= 96
+            && w.verified_windows > 0
+            && w.routed_occurrences > 0
+            && w.resident_occurrences.checked_add(w.cpu_occurrences) == Some(w.routed_occurrences)
+            && w.preload_upload_bytes > 0
+            && w.raw_slot_bytes <= 24 * 1024 * 1024 * 1024),
+        "actual adaptive slot/cadence/occurrence witness invalid"
+    );
+    assert!(
+        shared_witness
+            .as_ref()
+            .is_ok_and(|w| w.descriptors == 192
+                && w.roles[3..].iter().all(|role| role.evictions == 0 && role.eviction_bytes == 0)),
+        "actual adaptive shared permanent role witness missing"
+    );
     // Quality assertions follow every attempted teardown and preserve a primary
     // generation panic/error. There is no Native call or historical timing ratio.
     assert!(resident_queue_completions > 0, "actual completed resident queue+packet handoff did not execute");
@@ -268,15 +266,12 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
     assert!(gr_batch_completions > 0, "actual retained GR batch injection did not complete");
     assert!(compact_head_completions > 0, "actual compact full-vocabulary head did not complete");
     assert!(mtp_input_completions > 0, "actual completed MTP input queue was not executed");
+    assert!(shared_tail_rows > 0, "actual queued target shared tail was not executed");
+    assert!(router_rows.as_ref().is_ok_and(|rows| *rows > 1), "actual router scratch was not reused");
     assert!(
-        shared_tail_rows > 0,
-        "actual queued target shared tail was not executed"
+        retained_scratch_witness.is_ok_and(|(bytes, rows)| bytes == 149504 && rows > 1),
+        "actual retained scratch owner rows absent"
     );
-    assert!(
-        router_rows.as_ref().is_ok_and(|rows| *rows > 1),
-        "actual router scratch was not reused"
-    );
-    assert!(retained_scratch_witness.is_ok_and(|(bytes, rows)| bytes == 149504 && rows > 1), "actual retained scratch owner rows absent");
     candidate.assert_after_teardown();
     let first = &five_json["cases"][0];
     assert_eq!(token_ids(&first["input_token_ids"]), baseline.input_ids);
@@ -284,14 +279,18 @@ fn pinned_five_public_cases_strata_adaptive_slots() {
         && first["text"].as_str() == Some(baseline.text.as_str())
         && first["finish_reason"] == json!("Length")
         && first["usage"] == json!({"input_tokens":202,"output_tokens":32,"reused_input_tokens":0});
-    save(&root, "QUALITY.json", &json!({"case1_retained_native_parity":parity,
+    save(
+        &root,
+        "QUALITY.json",
+        &json!({"case1_retained_native_parity":parity,
         "quality_against_original17":null,"requires_matching_original_five":true,
         "changed_owner_policy":"incremental-capture-strata-adaptive-4-96-CPU-miss-event-shared192-gdn-journal-qk40960-qsa108544",
         "spill_floor_bytes":1073741824u64,"actual_cuda_driver_version":driver_version,
         "model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"hardware":hardware,
         "allocated":allocated,"cleanup_complete":true,"same_request_case1":true,
         "cache_state":"no replayed helper; actual per-case before/after counters; same loaded owners but fresh target/draft each request",
-        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}));
+        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}),
+    );
     assert!(parity, "case1 differs from retained actual Native IDs/text/Length/Usage");
     eprintln!("PUBLIC five cases completed allocated=0 case1_native_parity=true paired_original_pending=true");
 }

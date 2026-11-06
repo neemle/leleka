@@ -102,11 +102,7 @@ impl<'ctx> OriginalGpuEvent<'ctx> {
         if s.inner.capture.get() {
             return Err(Error::InvalidQwenShape);
         }
-        if self
-            .source
-            .as_ref()
-            .is_some_and(|old| !Rc::ptr_eq(old, &s.inner))
-        {
+        if self.source.as_ref().is_some_and(|old| !Rc::ptr_eq(old, &s.inner)) {
             return Err(Error::ContextMismatch);
         }
         let e = self.handle()?;
@@ -126,17 +122,8 @@ impl<'ctx> OriginalGpuEvent<'ctx> {
         let e = self.handle()?;
         let h = s.inner.validate()?;
         let _sequence = s.inner.bump()?;
-        if !self
-            .waiters
-            .iter()
-            .flatten()
-            .any(|x| Rc::ptr_eq(x, &s.inner))
-        {
-            let index = self
-                .waiters
-                .iter()
-                .position(Option::is_none)
-                .ok_or(Error::BudgetExceeded)?;
+        if !self.waiters.iter().flatten().any(|x| Rc::ptr_eq(x, &s.inner)) {
+            let index = self.waiters.iter().position(Option::is_none).ok_or(Error::BudgetExceeded)?;
             self.waiters[index] = Some(s.inner.clone());
         }
         call(self.context, &self.api, |a| a.stream_wait(h, e))
@@ -183,11 +170,7 @@ impl<'ctx> OriginalGpuEvent<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let r = call(self.context, &self.api, |a| {
-            let mut op = if self.recorded {
-                a.event_sync(e)
-            } else {
-                Ok(())
-            };
+            let mut op = if self.recorded { a.event_sync(e) } else { Ok(()) };
             for s in self.waiters.iter().flatten() {
                 op = combine(op, a.stream_sync(s.validate()?));
             }

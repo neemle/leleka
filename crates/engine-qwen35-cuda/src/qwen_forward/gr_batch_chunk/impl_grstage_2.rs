@@ -17,14 +17,9 @@ impl GrStage {
         }
         validate_values(block, 2560)?;
         let mut saved = Vec::new();
-        saved
-            .try_reserve_exact(2560)
-            .map_err(|_| Error::InputAllocation)?;
+        saved.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
         saved.extend_from_slice(block);
-        Ok(GrBatchRow {
-            ready,
-            block: saved.into_boxed_slice(),
-        })
+        Ok(GrBatchRow { ready, block: saved.into_boxed_slice() })
     }
     pub(in crate::qwen_forward) fn prepare_batch_injection(
         binding: &ModelBinding,
@@ -38,12 +33,8 @@ impl GrStage {
         }
         let read = &owner.ready;
         txn.validate_binding(&binding.identity())?;
-        read.validate_origin(
-            &binding.identity(),
-            GrRole::Ffn(read.identity.layer().get()),
-        )?;
-        read.identity
-            .validate(txn.token(), txn.position(), read.identity.layer())?;
+        read.validate_origin(&binding.identity(), GrRole::Ffn(read.identity.layer().get()))?;
+        read.identity.validate(txn.token(), txn.position(), read.identity.layer())?;
         if read.identity != block_identity {
             return Err(Error::IdentityMismatch);
         }
@@ -58,16 +49,11 @@ impl GrStage {
             scratch.buffer(context)?;
         }
         let mut saved = Vec::new();
-        saved
-            .try_reserve_exact(2560)
-            .map_err(|_| Error::InputAllocation)?;
+        saved.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
         saved.extend_from_slice(block);
         // End the exclusive residual scratch lease. The immutable host ready
         // producer retains the exact original bytes for the batch injection.
-        Ok(GrBatchRow {
-            ready: owner.ready,
-            block: saved.into_boxed_slice(),
-        })
+        Ok(GrBatchRow { ready: owner.ready, block: saved.into_boxed_slice() })
     }
     pub(in crate::qwen_forward) fn inject_batch(
         binding: &ModelBinding,
@@ -76,9 +62,8 @@ impl GrStage {
         cache: &DenseWeightCache<'_>,
     ) -> Result<Vec<InjectedResidual>> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Gr,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
         let context = cache.retained_context(binding, context)?;
         let failed = cache.transport_failure_flag(binding, context)?;
         if !(1..=64).contains(&rows.len()) {
@@ -90,20 +75,12 @@ impl GrStage {
         let mut streams = Vec::new();
         let mut blocks = Vec::new();
         let mut injects = Vec::new();
-        streams
-            .try_reserve_exact(rows.len() * 10240)
-            .map_err(|_| Error::InputAllocation)?;
-        blocks
-            .try_reserve_exact(rows.len() * 2560)
-            .map_err(|_| Error::InputAllocation)?;
-        injects
-            .try_reserve_exact(rows.len() * 4)
-            .map_err(|_| Error::InputAllocation)?;
+        streams.try_reserve_exact(rows.len() * 10240).map_err(|_| Error::InputAllocation)?;
+        blocks.try_reserve_exact(rows.len() * 2560).map_err(|_| Error::InputAllocation)?;
+        injects.try_reserve_exact(rows.len() * 4).map_err(|_| Error::InputAllocation)?;
         for (i, row) in rows.iter().enumerate() {
             row.ready.validate_origin(&binding.identity(), role)?;
-            if row.ready.identity.layer() != layer
-                || row.ready.identity.position().get() != first + i as u64
-            {
+            if row.ready.identity.layer() != layer || row.ready.identity.position().get() != first + i as u64 {
                 return Err(Error::IdentityMismatch);
             }
             validate_streams(&row.ready.streams)?;
@@ -124,12 +101,11 @@ impl GrStage {
             let queued = if let Some(shape) = shape
                 && let Some(mut workspace) = cache.gr_batch_workspace(binding, context)?
             {
-                let result = workspace
-                    .inject(context, shape, &streams, &blocks, &injects)
-                    .map_err(|error| match error {
-                        leleka_cuda_driver::Error::InvalidDriverValue(
-                            "GR batch injection finite input",
-                        ) => Error::NonFinite,
+                let result =
+                    workspace.inject(context, shape, &streams, &blocks, &injects).map_err(|error| match error {
+                        leleka_cuda_driver::Error::InvalidDriverValue("GR batch injection finite input") => {
+                            Error::NonFinite
+                        }
                         other => driver_error(other),
                     });
                 if workspace.is_failed() || context.is_poisoned() {
@@ -148,14 +124,10 @@ impl GrStage {
                 }
                 validate_values(&values, rows.len() * 10240)?;
                 let mut completed = Vec::new();
-                completed
-                    .try_reserve_exact(rows.len())
-                    .map_err(|_| Error::InputAllocation)?;
+                completed.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
                 for (row, column) in rows.into_iter().zip(values.as_chunks::<10240>().0) {
                     let mut copied = Vec::new();
-                    copied
-                        .try_reserve_exact(10240)
-                        .map_err(|_| Error::InputAllocation)?;
+                    copied.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
                     copied.extend_from_slice(column);
                     completed.push(InjectedResidual::from_candidates(
                         row.ready.identity,
@@ -199,19 +171,12 @@ impl GrStage {
                     candidate.as_mut().ok_or(Error::CudaExecution)?,
                 )
                 .map_err(driver_error)?;
-            let values = download_f32(
-                candidate.as_ref().ok_or(Error::CudaExecution)?,
-                rows.len() * 10240,
-            )?;
+            let values = download_f32(candidate.as_ref().ok_or(Error::CudaExecution)?, rows.len() * 10240)?;
             let mut completed = Vec::new();
-            completed
-                .try_reserve_exact(rows.len())
-                .map_err(|_| Error::InputAllocation)?;
+            completed.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
             for (row, column) in rows.into_iter().zip(values.as_chunks::<10240>().0) {
                 let mut copied = Vec::new();
-                copied
-                    .try_reserve_exact(10240)
-                    .map_err(|_| Error::InputAllocation)?;
+                copied.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
                 copied.extend_from_slice(column);
                 completed.push(InjectedResidual::from_candidates(
                     row.ready.identity,
@@ -224,10 +189,7 @@ impl GrStage {
         })();
         // Attempt every owned release even after a CUDA or finite refusal.
         let mut cleanup = Ok(());
-        for buffer in [candidate, injection, output, residual]
-            .into_iter()
-            .flatten()
-        {
+        for buffer in [candidate, injection, output, residual].into_iter().flatten() {
             let released = buffer.release().map_err(driver_error);
             if cleanup.is_ok() {
                 cleanup = released;

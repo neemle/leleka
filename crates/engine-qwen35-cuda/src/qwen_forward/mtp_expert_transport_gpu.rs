@@ -7,9 +7,7 @@ use leleka_cuda_driver::Driver;
 const BANK_BYTES: usize = 707_788_800;
 const BLOB_BYTES: usize = 1_382_400;
 const IDS: [u32; K] = [511, 0, 257, 31, 7, 9, 255, 256, 3, 4];
-const ROUTE: [f32; K] = [
-    0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.0625, 0.0625, 0.0625, 0.0625,
-];
+const ROUTE: [f32; K] = [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.0625, 0.0625, 0.0625, 0.0625];
 struct Original {
     routed_gu: Vec<Box<[f32]>>,
     routed_hidden: Vec<Box<[f32]>>,
@@ -33,25 +31,14 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
     let refusals = Cell::new(0);
     let mut bank_bytes = bank_fixture();
     let mut bank = bytes(&ctx, &bank_bytes);
-    let shared_bytes = [
-        matrix(FF, N, 0x0c00, 0),
-        matrix(FF, N, 0x0c00, 1),
-        matrix(N, FF, 0x1c00, 2),
-        scalar_matrix(),
-    ];
+    let shared_bytes = [matrix(FF, N, 0x0c00, 0), matrix(FF, N, 0x0c00, 1), matrix(N, FF, 0x1c00, 2), scalar_matrix()];
     let shared_buffers = shared_bytes.each_ref().map(|b| bytes(&ctx, b));
     let w = shared_buffers.each_ref();
     let charge = ctx.allocated_bytes();
     assert_eq!(charge, 713_016_320);
     for zero in [false, true] {
         let mixed: Vec<f32> = (0..N)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0. } else { 0. }
-                } else {
-                    ((i % 17) as f32 - 8.) / 2048.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ((i % 17) as f32 - 8.) / 2048. })
             .collect();
         let expected = original(&ctx, &bank, w, &mixed);
         assert_eq!(ctx.allocated_bytes(), charge);
@@ -60,9 +47,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
         compare_observed(&ctx, &bank, w, &mixed, &expected, failed.clone());
         assert_eq!(ctx.allocated_bytes(), charge);
         assert!(!failed.get());
-        println!(
-            "MTP_EXPERT_RETAINED PAIR zero={zero} observed_words=80001 returned_words=2560 unique_words=54401"
-        );
+        println!("MTP_EXPERT_RETAINED PAIR zero={zero} observed_words=80001 returned_words=2560 unique_words=54401");
     }
     let mixed = vec![0.125 / 64.; N];
     refusal(
@@ -74,13 +59,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
     );
     let mut bad_mixed = mixed.clone();
     bad_mixed[N - 1] = f32::NAN;
-    refusal(
-        compose(&ctx, &bank, w, &bad_mixed, IDS, ROUTE, failed.clone()),
-        Error::NonFinite,
-        &ctx,
-        charge,
-        &refusals,
-    );
+    refusal(compose(&ctx, &bank, w, &bad_mixed, IDS, ROUTE, failed.clone()), Error::NonFinite, &ctx, charge, &refusals);
     for (slot, id) in [(K - 1, 512), (K - 1, IDS[0])] {
         let mut bad = IDS;
         bad[slot] = id;
@@ -95,13 +74,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
     for value in [f32::NAN, -0.01, 1.01] {
         let mut bad = ROUTE;
         bad[K - 1] = value;
-        refusal(
-            compose(&ctx, &bank, w, &mixed, IDS, bad, failed.clone()),
-            Error::NonFinite,
-            &ctx,
-            charge,
-            &refusals,
-        );
+        refusal(compose(&ctx, &bank, w, &mixed, IDS, bad, failed.clone()), Error::NonFinite, &ctx, charge, &refusals);
     }
     let malformed = bytes(&ctx, &[0; 4]);
     let with_bad = ctx.allocated_bytes();
@@ -128,13 +101,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
     let old = [bank_bytes[last], bank_bytes[last + 1]];
     bank_bytes[last..last + 2].copy_from_slice(&0x7e00u16.to_le_bytes());
     bank.copy_from(&bank_bytes).unwrap();
-    refusal(
-        compose(&ctx, &bank, w, &mixed, IDS, ROUTE, failed.clone()),
-        Error::NonFinite,
-        &ctx,
-        charge,
-        &refusals,
-    );
+    refusal(compose(&ctx, &bank, w, &mixed, IDS, ROUTE, failed.clone()), Error::NonFinite, &ctx, charge, &refusals);
     bank_bytes[last..last + 2].copy_from_slice(&old);
     bank.copy_from(&bank_bytes).unwrap();
     let mut bad_down = shared_bytes[2].clone();
@@ -172,15 +139,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
     assert_eq!(ctx.allocated_bytes(), charge);
     let foreign = device.create_context(144 * 1024 * 1024).unwrap();
     refusal(
-        compose(
-            &foreign,
-            &bank,
-            w,
-            &mixed,
-            IDS,
-            ROUTE,
-            Rc::new(Cell::new(false)),
-        ),
+        compose(&foreign, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(false))),
         Error::IdentityMismatch,
         &foreign,
         0,
@@ -189,15 +148,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
     foreign.close().unwrap();
     let low = device.create_context(DEVICE_PEAK - 1).unwrap();
     refusal(
-        compose(
-            &low,
-            &bank,
-            w,
-            &mixed,
-            IDS,
-            ROUTE,
-            Rc::new(Cell::new(false)),
-        ),
+        compose(&low, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(false))),
         Error::InputAllocation,
         &low,
         0,
@@ -209,13 +160,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
         unchanged(buffer, expected);
     }
     failed.set(true); // Explicit shared policy, not physical CUDA fault injection.
-    refusal(
-        compose(&ctx, &bank, w, &mixed, IDS, ROUTE, failed.clone()),
-        Error::CudaExecution,
-        &ctx,
-        charge,
-        &refusals,
-    );
+    refusal(compose(&ctx, &bank, w, &mixed, IDS, ROUTE, failed.clone()), Error::CudaExecution, &ctx, charge, &refusals);
     for buffer in shared_buffers {
         buffer.release().unwrap();
     }
@@ -234,23 +179,23 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
 #[path = "mtp_expert_transport_gpu/exact_fn.rs"]
 mod exact_fn;
 #[allow(unused_imports)]
-use exact_fn::exact;
+use exact_fn::bank_fixture;
 #[allow(unused_imports)]
 use exact_fn::bytes;
 #[allow(unused_imports)]
-use exact_fn::bank_fixture;
+use exact_fn::compare_observed;
+#[allow(unused_imports)]
+use exact_fn::exact;
 #[allow(unused_imports)]
 use exact_fn::matrix;
 #[allow(unused_imports)]
-use exact_fn::scalar_matrix;
+use exact_fn::original;
 #[allow(unused_imports)]
 use exact_fn::original_project;
 #[allow(unused_imports)]
-use exact_fn::original;
-#[allow(unused_imports)]
-use exact_fn::compare_observed;
-#[allow(unused_imports)]
 use exact_fn::refusal;
+#[allow(unused_imports)]
+use exact_fn::scalar_matrix;
 #[allow(unused_imports)]
 use exact_fn::unchanged;
 #[path = "mtp_expert_transport_gpu/private_owner_guards_fn.rs"]

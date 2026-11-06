@@ -1,8 +1,5 @@
 //! Finite GR weight access from the retained verified artifact.
-use super::{
-    BindingIdentity, GlobalRole, InputBindingError, InputResult, LayerRole, ModelBinding,
-    TensorRole,
-};
+use super::{BindingIdentity, GlobalRole, InputBindingError, InputResult, LayerRole, ModelBinding, TensorRole};
 
 const WIDTH: usize = 4 * 2560;
 const HIDDEN: usize = 320;
@@ -47,23 +44,11 @@ impl GrWeights {
 impl ModelBinding {
     pub(crate) fn gr_weights(&self, role: GrRole) -> InputResult<GrWeights> {
         let roles = role_set(role, self.layer_count())?;
-        let mut artifact = self
-            .artifact
-            .try_borrow_mut()
-            .map_err(|_| InputBindingError::Busy)?;
+        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| InputBindingError::Busy)?;
         // Admit the whole set before allocation or the first row read.
         for (tensor_role, columns, rows, norm) in roles.iter().flatten().copied() {
-            let tensor = artifact
-                .tensor(tensor_role)
-                .map_err(|_| InputBindingError::Geometry)?;
-            validate_descriptor(
-                tensor.kind(),
-                tensor.dimensions(),
-                tensor.byte_length(),
-                columns,
-                rows,
-                norm,
-            )?;
+            let tensor = artifact.tensor(tensor_role).map_err(|_| InputBindingError::Geometry)?;
+            validate_descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), columns, rows, norm)?;
         }
         let metadata_epsilon = artifact.topology().rms_epsilon();
         if !metadata_epsilon.is_finite() || metadata_epsilon < 0.0 {
@@ -72,8 +57,7 @@ impl ModelBinding {
         let norm_role = roles[0].ok_or(InputBindingError::Geometry)?.0;
         let norm_bytes = read_row(&mut artifact, norm_role, 0, WIDTH * 4)?;
         let mut norm = Vec::new();
-        norm.try_reserve_exact(WIDTH)
-            .map_err(|_| InputBindingError::Allocation)?;
+        norm.try_reserve_exact(WIDTH).map_err(|_| InputBindingError::Allocation)?;
         for chunk in norm_bytes.as_chunks::<4>().0 {
             let value = f32::from_bits(u32::from_le_bytes(*chunk));
             if !value.is_finite() {
@@ -85,10 +69,7 @@ impl ModelBinding {
         let down = read_bf16(&mut artifact, roles[1].ok_or(InputBindingError::Geometry)?)?;
         let up = read_bf16(&mut artifact, roles[2].ok_or(InputBindingError::Geometry)?)?;
         let inject = if roles[3].is_some() {
-            Some(read_bf16(
-                &mut artifact,
-                roles[3].ok_or(InputBindingError::Geometry)?,
-            )?)
+            Some(read_bf16(&mut artifact, roles[3].ok_or(InputBindingError::Geometry)?)?)
         } else {
             None
         };
@@ -108,44 +89,27 @@ impl ModelBinding {
 impl ModelBinding {
     pub(crate) fn gr_source_bytes(&self, role: GrRole) -> InputResult<[usize; 4]> {
         let roles = role_set(role, self.layer_count())?;
-        let artifact = self
-            .artifact
-            .try_borrow()
-            .map_err(|_| InputBindingError::Busy)?;
+        let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
         let mut bytes = [0; 4];
         for (i, role) in roles.into_iter().enumerate() {
             if let Some((role, _, _, _)) = role {
-                bytes[i] = usize::try_from(
-                    artifact
-                        .tensor(role)
-                        .map_err(|_| InputBindingError::Geometry)?
-                        .byte_length(),
-                )
-                .map_err(|_| InputBindingError::Geometry)?;
+                bytes[i] =
+                    usize::try_from(artifact.tensor(role).map_err(|_| InputBindingError::Geometry)?.byte_length())
+                        .map_err(|_| InputBindingError::Geometry)?;
             }
         }
         Ok(bytes)
     }
     pub(crate) fn validate_dense_sources(&self) -> InputResult<()> {
-        let mut artifact = self
-            .artifact
-            .try_borrow_mut()
-            .map_err(|_| InputBindingError::Busy)?;
+        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| InputBindingError::Busy)?;
         // Descriptors remain immutable inside this binding. Check each retained
         // source once rather than stat the same shard for every matrix.
         let mut checked = [false; 2];
         let mut validate = |role| -> InputResult<()> {
-            let shard = usize::from(
-                artifact
-                    .tensor(role)
-                    .map_err(|_| InputBindingError::Geometry)?
-                    .shard(),
-            );
+            let shard = usize::from(artifact.tensor(role).map_err(|_| InputBindingError::Geometry)?.shard());
             let done = checked.get_mut(shard).ok_or(InputBindingError::Geometry)?;
             if !*done {
-                artifact
-                    .validate_tensor_source(role)
-                    .map_err(|_| InputBindingError::Read)?;
+                artifact.validate_tensor_source(role).map_err(|_| InputBindingError::Read)?;
                 *done = true;
             }
             Ok(())
@@ -191,11 +155,7 @@ impl ModelBinding {
                 validate(TensorRole::Layer { layer: l, role })?;
             }
         }
-        for role in [
-            GlobalRole::OutputHcNorm,
-            GlobalRole::OutputHcDown,
-            GlobalRole::OutputHcUp,
-        ] {
+        for role in [GlobalRole::OutputHcNorm, GlobalRole::OutputHcDown, GlobalRole::OutputHcUp] {
             validate(TensorRole::Global(role))?;
         }
         Ok(())
@@ -218,37 +178,15 @@ fn role_set(role: GrRole, layer_count: u32) -> InputResult<[Option<RoleDescripto
             let attention = matches!(role, GrRole::Attention(_));
             let layer = u8::try_from(layer).map_err(|_| InputBindingError::Range)?;
             let variants = if attention {
-                [
-                    LayerRole::HcAttnNorm,
-                    LayerRole::HcAttnDown,
-                    LayerRole::HcAttnUp,
-                    LayerRole::HcAttnInject,
-                ]
+                [LayerRole::HcAttnNorm, LayerRole::HcAttnDown, LayerRole::HcAttnUp, LayerRole::HcAttnInject]
             } else {
-                [
-                    LayerRole::HcFfnNorm,
-                    LayerRole::HcFfnDown,
-                    LayerRole::HcFfnUp,
-                    LayerRole::HcFfnInject,
-                ]
+                [LayerRole::HcFfnNorm, LayerRole::HcFfnDown, LayerRole::HcFfnUp, LayerRole::HcFfnInject]
             };
             (
-                TensorRole::Layer {
-                    layer,
-                    role: variants[0],
-                },
-                TensorRole::Layer {
-                    layer,
-                    role: variants[1],
-                },
-                TensorRole::Layer {
-                    layer,
-                    role: variants[2],
-                },
-                Some(TensorRole::Layer {
-                    layer,
-                    role: variants[3],
-                }),
+                TensorRole::Layer { layer, role: variants[0] },
+                TensorRole::Layer { layer, role: variants[1] },
+                TensorRole::Layer { layer, role: variants[2] },
+                Some(TensorRole::Layer { layer, role: variants[3] }),
             )
         }
     };
@@ -271,11 +209,7 @@ fn validate_descriptor(
     if (norm && kind != 0) || (!norm && ![0, 30].contains(&kind)) {
         return Err(InputBindingError::UnsupportedKind);
     }
-    let expected_shape = if norm {
-        vec![columns as u64]
-    } else {
-        vec![columns as u64, rows as u64]
-    };
+    let expected_shape = if norm { vec![columns as u64] } else { vec![columns as u64, rows as u64] };
     let expected_bytes = columns
         .checked_mul(rows)
         .and_then(|n| n.checked_mul(if kind == 30 { 2 } else { 4 }))
@@ -294,40 +228,20 @@ fn exact_bf16(bits: u32) -> InputResult<u16> {
     }
     Ok((bits >> 16) as u16)
 }
-fn read_bf16(
-    artifact: &mut super::Qwen4ExpArtifact,
-    descriptor: RoleDescriptor,
-) -> InputResult<Box<[u16]>> {
+fn read_bf16(artifact: &mut super::Qwen4ExpArtifact, descriptor: RoleDescriptor) -> InputResult<Box<[u16]>> {
     let (role, columns, rows, _) = descriptor;
-    let kind = artifact
-        .tensor(role)
-        .map_err(|_| InputBindingError::Geometry)?
-        .kind();
-    let row_bytes = columns
-        .checked_mul(if kind == 30 { 2 } else { 4 })
-        .ok_or(InputBindingError::Geometry)?;
+    let kind = artifact.tensor(role).map_err(|_| InputBindingError::Geometry)?.kind();
+    let row_bytes = columns.checked_mul(if kind == 30 { 2 } else { 4 }).ok_or(InputBindingError::Geometry)?;
     let mut values = Vec::new();
     values
-        .try_reserve_exact(
-            columns
-                .checked_mul(rows)
-                .ok_or(InputBindingError::Geometry)?,
-        )
+        .try_reserve_exact(columns.checked_mul(rows).ok_or(InputBindingError::Geometry)?)
         .map_err(|_| InputBindingError::Allocation)?;
-    let limit = row_bytes
-        .checked_mul(rows)
-        .ok_or(InputBindingError::Geometry)?;
+    let limit = row_bytes.checked_mul(rows).ok_or(InputBindingError::Geometry)?;
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(limit)
-        .map_err(|_| InputBindingError::Allocation)?;
+    bytes.try_reserve_exact(limit).map_err(|_| InputBindingError::Allocation)?;
     artifact
         .stream_rows(role, 0, rows as u64, |chunk| {
-            if bytes
-                .len()
-                .checked_add(chunk.len())
-                .is_none_or(|n| n > limit)
-            {
+            if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
             bytes.extend_from_slice(chunk);
@@ -355,23 +269,12 @@ fn read_bf16(
     Ok(values.into_boxed_slice())
 }
 
-fn read_row(
-    artifact: &mut super::Qwen4ExpArtifact,
-    role: TensorRole,
-    row: u64,
-    limit: usize,
-) -> InputResult<Vec<u8>> {
+fn read_row(artifact: &mut super::Qwen4ExpArtifact, role: TensorRole, row: u64, limit: usize) -> InputResult<Vec<u8>> {
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(limit)
-        .map_err(|_| InputBindingError::Allocation)?;
+    bytes.try_reserve_exact(limit).map_err(|_| InputBindingError::Allocation)?;
     artifact
         .stream_row(role, row, |chunk| {
-            if bytes
-                .len()
-                .checked_add(chunk.len())
-                .is_none_or(|end| end > limit)
-            {
+            if bytes.len().checked_add(chunk.len()).is_none_or(|end| end > limit) {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
             bytes.extend_from_slice(chunk);

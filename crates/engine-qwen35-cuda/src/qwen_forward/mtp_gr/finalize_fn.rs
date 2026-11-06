@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(in super::super) fn finalize(
     binding: &ModelBinding,
     block: &MtpBlock,
@@ -12,9 +11,8 @@ pub(in super::super) fn finalize(
     cache: &MoeWeightCache<'_>,
 ) -> Result<MtpDraftFinal> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-        crate::qwen_forward::owner_wall_profile::Stage::Gr,
-    );
+    let _owner_wall_scope =
+        crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
     let failed = Rc::new(Cell::new(false));
     let result = (|| {
         let frame = input.frame().clone();
@@ -52,11 +50,7 @@ pub(in super::super) fn finalize(
             context,
             matrices,
             &gamma,
-            mtp_final_transport::Inputs {
-                streams: input.streams(),
-                block: block.output(),
-                inject: input.inject(),
-            },
+            mtp_final_transport::Inputs { streams: input.streams(), block: block.output(), inject: input.inject() },
             Rc::clone(&failed),
         )?;
         frame.validate(binding, session)?;
@@ -111,9 +105,7 @@ pub(super) fn finalize_legacy(
     let (_, _, _, w) = cache.mtp_matrix(binding, context, MtpRole::FinalNorm)?;
     let mut xn = allocate(context, STREAMS)?;
     let normalized = (|| {
-        context
-            .gr_norm_f32(&r, w, 1e-6, &mut xn)
-            .map_err(driver_error)?;
+        context.gr_norm_f32(&r, w, 1e-6, &mut xn).map_err(driver_error)?;
         download(&xn, STREAMS)
     })();
     let cleanup = release([r, xn]);
@@ -124,10 +116,7 @@ pub(super) fn finalize_legacy(
     let gates = project(context, binding, MtpRole::FinalUp, &activated, cache)?;
     let result = final_gate(context, &normalized, &gates)?;
     input.frame().validate(binding, session)?;
-    Ok(MtpDraftFinal {
-        mixed: MtpFinalMixed::from_native_mixer(input.frame().clone(), result)?,
-        streams,
-    })
+    Ok(MtpDraftFinal { mixed: MtpFinalMixed::from_native_mixer(input.frame().clone(), result)?, streams })
 }
 
 pub(super) fn inject_residual(
@@ -141,9 +130,7 @@ pub(super) fn inject_residual(
     let i = upload(context, inject)?;
     let mut out = allocate(context, STREAMS)?;
     let result = (|| {
-        context
-            .gr_inject_residual_f32(&r, &b, &i, &mut out)
-            .map_err(driver_error)?;
+        context.gr_inject_residual_f32(&r, &b, &i, &mut out).map_err(driver_error)?;
         download(&out, STREAMS)
     })();
     let cleanup = release([r, b, i, out]);
@@ -153,9 +140,7 @@ pub(super) fn down_silu(context: &Context<'_>, down: &[f32]) -> Result<Box<[f32]
     let x = upload(context, down)?;
     let mut y = allocate(context, H)?;
     let result = (|| {
-        context
-            .gr_down_silu_hc_f32(&x, &mut y)
-            .map_err(driver_error)?;
+        context.gr_down_silu_hc_f32(&x, &mut y).map_err(driver_error)?;
         download(&y, H)
     })();
     let cleanup = release([x, y]);
@@ -167,9 +152,7 @@ pub(super) fn final_gate(context: &Context<'_>, normalized: &[f32], gates: &[f32
     let mut products = allocate(context, STREAMS)?;
     let mut out = allocate(context, N)?;
     let result = (|| {
-        context
-            .gr_gate_mean_final_unfused_f32(&x, &g, &mut products, &mut out)
-            .map_err(driver_error)?;
+        context.gr_gate_mean_final_unfused_f32(&x, &g, &mut products, &mut out).map_err(driver_error)?;
         let _ = download(&products, STREAMS)?;
         download(&out, N)
     })();

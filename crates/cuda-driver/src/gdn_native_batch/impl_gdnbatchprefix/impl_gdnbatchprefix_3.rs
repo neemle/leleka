@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     /// `gdn_rec_cols_pipe`: the whole-chunk recurrence. `state_in` is the
     /// immutable prior state `[128][48][128]`, `state_out` the separate final
@@ -50,11 +48,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     }
     /// `gdn_out_norm`: in place on `y` (f32) plus the half image `y16`
     /// (`hf(v)`), gated by `z`; then the Y and Y16 scans.
-    pub fn out_norm(
-        &mut self,
-        gamma: &'lease DeviceBuffer<'lease>,
-        y16: &'lease DeviceBuffer<'lease>,
-    ) -> Result<()> {
+    pub fn out_norm(&mut self, gamma: &'lease DeviceBuffer<'lease>, y16: &'lease DeviceBuffer<'lease>) -> Result<()> {
         let result = (|| {
             self.ready(Step::OutNorm)?;
             let t = self.tokens;
@@ -92,16 +86,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Out)?;
             let bytes = self.tokens * N * F32;
-            self.project_native(
-                format,
-                (Role::OutW, weights),
-                scratch,
-                Role::Y16,
-                (Role::Bo, bo),
-                N,
-                ZV,
-                bytes,
-            )?;
+            self.project_native(format, (Role::OutW, weights), scratch, Role::Y16, (Role::Bo, bo), N, ZV, bytes)?;
             self.scan(GdnBatchStage::Bo, Role::Bo)?;
             self.step = self.step.next();
             Ok(())
@@ -125,11 +110,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         }
         Ok(GdnBatchCompletion {
             refusal: drained.refusal,
-            next_history: if drained.refusal.is_none() {
-                drained.next_history
-            } else {
-                None
-            },
+            next_history: if drained.refusal.is_none() { drained.next_history } else { None },
         })
     }
 
@@ -176,8 +157,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
                 // Completion is uncertain: retain every actual argument/staging
                 // owner and every borrowed buffer; Context poison forbids reuse.
                 std::mem::forget((self.commands, self.held, statuses, fetched));
-                return combine(combine(operation, sync), pop)
-                    .map(|()| unreachable!("uncertain GDN batch drain"));
+                return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain GDN batch drain"));
             }
             combine(combine(operation, sync), pop)?;
         }
@@ -191,24 +171,12 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         };
         let next_history = if write_fetch && refusal.is_none() {
             let mut values = Vec::new();
-            values
-                .try_reserve_exact(HISTORY_WORDS)
-                .map_err(|_| Error::HostAllocation)?;
-            values.extend(
-                fetched
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|word| f32::from_le_bytes(*word)),
-            );
+            values.try_reserve_exact(HISTORY_WORDS).map_err(|_| Error::HostAllocation)?;
+            values.extend(fetched.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
             Some(values.into_boxed_slice())
         } else {
             None
         };
-        Ok(Drained {
-            refusal,
-            deferred: self.refusal,
-            next_history,
-        })
+        Ok(Drained { refusal, deferred: self.refusal, next_history })
     }
 }

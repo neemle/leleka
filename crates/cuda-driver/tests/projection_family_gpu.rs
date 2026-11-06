@@ -1,11 +1,6 @@
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use leleka_cuda_driver::{
-    Context, DenseFormat as D, DeviceBuffer, Driver, Error, ProjectionKind as K, ProjectionSpec,
-    RoutedFormat as R,
+    Context, DenseFormat as D, DeviceBuffer, Driver, Error, ProjectionKind as K, ProjectionSpec, RoutedFormat as R,
 };
 use std::{fs, path::PathBuf, process::Command};
 const MODES: [K; 10] = [
@@ -20,18 +15,8 @@ const MODES: [K; 10] = [
     K::Routed(R::IQ4_XS),
     K::Routed(R::Q2_0),
 ];
-const BLOCK: [(usize, usize); 10] = [
-    (32, 34),
-    (256, 144),
-    (256, 98),
-    (256, 110),
-    (256, 82),
-    (32, 18),
-    (32, 18),
-    (256, 136),
-    (256, 136),
-    (64, 18),
-];
+const BLOCK: [(usize, usize); 10] =
+    [(32, 34), (256, 144), (256, 98), (256, 110), (256, 82), (32, 18), (32, 18), (256, 136), (256, 136), (64, 18)];
 fn upload<'a>(c: &'a Context<'_>, bytes: &[u8]) -> DeviceBuffer<'a> {
     let mut b = c.allocate(bytes.len()).unwrap();
     b.copy_from(bytes).unwrap();
@@ -115,42 +100,22 @@ fn case(c: &Context<'_>, paths: &OraclePaths, mode: usize, m: usize, n: usize, p
         .unwrap();
     fs::write(root.join(format!("{stem}.stdout")), &out.stdout).unwrap();
     fs::write(root.join(format!("{stem}.stderr")), &out.stderr).unwrap();
-    assert!(
-        out.status.success(),
-        "native {stem}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "native {stem}: {}", String::from_utf8_lossy(&out.stderr));
     let reference = fs::read(&result).unwrap();
     let qb = n / 32 * 36;
     assert_eq!(reference.len(), 20 + 2 * qb + 4 * m);
-    for (i, h) in [0x31464f51, mode as u32, m as u32, n as u32, 0]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, h) in [0x31464f51, mode as u32, m as u32, n as u32, 0].into_iter().enumerate() {
         assert_eq!(&reference[i * 4..i * 4 + 4], &h.to_le_bytes());
     }
-    assert_eq!(
-        &reference[20..20 + qb],
-        &reference[20 + qb..20 + 2 * qb],
-        "independent native/candidate Q8 bytes"
-    );
+    assert_eq!(&reference[20..20 + qb], &reference[20 + qb..20 + 2 * qb], "independent native/candidate Q8 bytes");
     let weights = upload(c, &w);
     let activation = upload(c, &x);
     let mut output = upload(c, &vec![99; 4 * m]);
     let before = c.allocated_bytes();
     let mut y = vec![0; 4 * m];
     for _ in 0..2 {
-        c.project_q8_1(
-            &weights,
-            &activation,
-            &mut output,
-            ProjectionSpec {
-                kind: MODES[mode],
-                rows: m,
-                columns: n,
-            },
-        )
-        .unwrap();
+        c.project_q8_1(&weights, &activation, &mut output, ProjectionSpec { kind: MODES[mode], rows: m, columns: n })
+            .unwrap();
         assert_eq!(c.allocated_bytes(), before);
         output.copy_to(&mut y).unwrap();
         exact_result(&y, &reference[20 + 2 * qb..]);
@@ -195,11 +160,7 @@ fn numeric_refusals(c: &Context<'_>, mode: usize) {
                 &weights,
                 &activation,
                 &mut output,
-                ProjectionSpec {
-                    kind: MODES[mode],
-                    rows: 1,
-                    columns: 256
-                }
+                ProjectionSpec { kind: MODES[mode], rows: 1, columns: 256 }
             ),
             Err(Error::InvalidQ8Activation)
         );
@@ -239,18 +200,10 @@ fn installed_driver_public_family_parity() {
         assert!(i < 10);
     }
     let d = Driver::load().unwrap();
-    let c = d
-        .device(0)
-        .unwrap()
-        .create_context(128 * 1024 * 1024)
-        .unwrap();
+    let c = d.device(0).unwrap().create_context(128 * 1024 * 1024).unwrap();
     for mode in selected {
         let block = BLOCK[mode].0;
-        let widths = if mode == 2 {
-            vec![256, 512, 768, 1024, 1280, 2560]
-        } else {
-            vec![block, 256, 512]
-        };
+        let widths = if mode == 2 { vec![256, 512, 768, 1024, 1280, 2560] } else { vec![block, 256, 512] };
         for m in [1, 3, 4, 5] {
             for &n in &widths {
                 for p in [0, 1] {

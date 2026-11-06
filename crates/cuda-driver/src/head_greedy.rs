@@ -53,20 +53,11 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(HEAD_GREEDY_WORKSPACE_BYTES)
-            .is_none_or(|bytes| bytes > context.budget)
+        if context.allocated_bytes().checked_add(HEAD_GREEDY_WORKSPACE_BYTES).is_none_or(|bytes| bytes > context.budget)
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            buffers: [None, None],
-            module: None,
-            functions: None,
-            failed: false,
-        };
+        let mut owner = Self { context, buffers: [None, None], module: None, functions: None, failed: false };
         let operation = (|| {
             owner.buffers[0] = Some(context.allocate(GROUP_BYTES)?);
             owner.buffers[1] = Some(context.allocate(RESULT_BYTES)?);
@@ -92,11 +83,7 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         Ok(owner)
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.buffers
-            .iter()
-            .flatten()
-            .map(|buffer| buffer.bytes)
-            .sum()
+        self.buffers.iter().flatten().map(|buffer| buffer.bytes).sum()
     }
     /// `None` means a completed whole-vocabulary NaN/Inf refusal. No partial
     /// winner escapes. Every group and result is overwritten, including flags.
@@ -118,9 +105,7 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         source_handle.validate_projection_extent(SOURCE_BYTES, 4)?;
         let groups = self.buffers[0].as_ref().ok_or(Error::ContextPoisoned)?;
         let result = self.buffers[1].as_ref().ok_or(Error::ContextPoisoned)?;
-        if !std::ptr::eq(self.context, groups.context)
-            || !std::ptr::eq(self.context, result.context)
-        {
+        if !std::ptr::eq(self.context, groups.context) || !std::ptr::eq(self.context, result.context) {
             return Err(Error::ContextMismatch);
         }
         if groups.bytes != GROUP_BYTES || result.bytes != RESULT_BYTES {
@@ -140,22 +125,12 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         let mut first = ffi::HeadGreedyArguments::new(source_handle, group_handle);
         let mut second = ffi::HeadGreedyArguments::new(group_handle, result_handle);
         let mut staging = Vec::new();
-        staging
-            .try_reserve_exact(RESULT_BYTES)
-            .map_err(|_| Error::HostAllocation)?;
+        staging.try_reserve_exact(RESULT_BYTES).map_err(|_| Error::HostAllocation)?;
         staging.resize(RESULT_BYTES, 0);
         let guard = self.context.enter()?;
-        let mut operation =
-            self.context
-                .driver
-                .api
-                .launch_head_greedy(functions[0], false, &mut first);
+        let mut operation = self.context.driver.api.launch_head_greedy(functions[0], false, &mut first);
         if operation.is_ok() {
-            operation = self
-                .context
-                .driver
-                .api
-                .launch_head_greedy(functions[1], true, &mut second);
+            operation = self.context.driver.api.launch_head_greedy(functions[1], true, &mut second);
         }
         if operation.is_ok() {
             operation = self.context.driver.api.copy_to(result_handle, &mut staging);
@@ -180,13 +155,8 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
                 let packed = u64::from_le_bytes(staging[..8].try_into().expect("fixed result"));
                 let index = !(packed as u32);
                 let key = (packed >> 32) as u32;
-                let bits = if key & 0x8000_0000 != 0 {
-                    key ^ 0x8000_0000
-                } else {
-                    !key
-                };
-                if index >= WORDS as u32 || bits & 0x7f80_0000 == 0x7f80_0000 || bits == 0x8000_0000
-                {
+                let bits = if key & 0x8000_0000 != 0 { key ^ 0x8000_0000 } else { !key };
+                if index >= WORDS as u32 || bits & 0x7f80_0000 == 0x7f80_0000 || bits == 0x8000_0000 {
                     self.failed = true;
                     return Err(Error::InvalidDriverValue("fixed head greedy witness"));
                 }
@@ -219,13 +189,10 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
             }
             result = combine(result, release);
         }
-        let module = self
-            .module
-            .take()
-            .map_or(Ok(()), |module| match self.context.enter() {
-                Ok(guard) => combine(self.context.driver.api.unload(module), guard.finish()),
-                Err(error) => Err(error),
-            });
+        let module = self.module.take().map_or(Ok(()), |module| match self.context.enter() {
+            Ok(guard) => combine(self.context.driver.api.unload(module), guard.finish()),
+            Err(error) => Err(error),
+        });
         if module.is_err() {
             self.context.poisoned.set(true);
             std::mem::forget(Rc::clone(&self.context.driver.api));
@@ -244,6 +211,6 @@ impl Drop for HeadGreedyWorkspace<'_> {
 mod gpu;
 
 const ASSET_SHA: [u8; 32] = [
-    0x78, 0x9f, 0xb7, 0xfc, 0xd5, 0x56, 0x4d, 0xea, 0xac, 0x9e, 0xbd, 0x24, 0x79, 0x7d, 0x3a, 0x15,
-    0xcd, 0xbb, 0x7c, 0x45, 0xf3, 0x97, 0xa7, 0x72, 0x05, 0x7a, 0x6c, 0x5e, 0xd3, 0xf5, 0x2e, 0xb1,
+    0x78, 0x9f, 0xb7, 0xfc, 0xd5, 0x56, 0x4d, 0xea, 0xac, 0x9e, 0xbd, 0x24, 0x79, 0x7d, 0x3a, 0x15, 0xcd, 0xbb, 0x7c,
+    0x45, 0xf3, 0x97, 0xa7, 0x72, 0x05, 0x7a, 0x6c, 0x5e, 0xd3, 0xf5, 0x2e, 0xb1,
 ];

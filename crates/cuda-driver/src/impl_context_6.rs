@@ -101,10 +101,7 @@ impl Context<'_> {
                     ),
                 ),
                 combine(
-                    combine(
-                        self.unload_kernel(FixedOperation::VectorAdd),
-                        self.unload_kernel(FixedOperation::Matvec),
-                    ),
+                    combine(self.unload_kernel(FixedOperation::VectorAdd), self.unload_kernel(FixedOperation::Matvec)),
                     combine(self.unload_q5_kernels(), self.unload_q6_kernels()),
                 ),
             ),
@@ -143,11 +140,7 @@ impl CurrentGuard<'_, '_> {
         }
         self.active = false;
         let result = self.context.driver.api.pop().and_then(|popped| {
-            if Some(popped) == self.context.handle {
-                Ok(())
-            } else {
-                Err(Error::UnexpectedContext)
-            }
+            if Some(popped) == self.context.handle { Ok(()) } else { Err(Error::UnexpectedContext) }
         });
         if result.is_err() {
             self.context.poisoned.set(true);

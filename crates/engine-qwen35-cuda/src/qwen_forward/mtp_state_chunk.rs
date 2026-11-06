@@ -50,28 +50,16 @@ mod tests {
     #[test]
     fn exact_transaction_row_bounds_preserve_native64_and_admit_outer256() {
         assert_eq!(checked_chunk_end(170000, 64, 64), Ok(170064));
-        assert_eq!(
-            checked_chunk_end(170000, 65, 64),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(checked_chunk_end(170000, 65, 64), Err(Error::IdentityMismatch));
         for rows in [64, 65, 256] {
-            assert_eq!(
-                checked_chunk_end(190000, rows, 256),
-                Ok(190000 + rows as u64)
-            );
+            assert_eq!(checked_chunk_end(190000, rows, 256), Ok(190000 + rows as u64));
         }
-        assert_eq!(
-            checked_chunk_end(190000, 257, 256),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(checked_chunk_end(190000, 257, 256), Err(Error::IdentityMismatch));
         assert_eq!(checked_chunk_end(0, 0, 64), Err(Error::IdentityMismatch));
         assert_eq!(checked_chunk_end(0, 65, 65), Err(Error::IdentityMismatch));
         assert_eq!(checked_chunk_end(u64::MAX, 1, 64), Err(Error::Overflow));
         assert_eq!(checked_chunk_end(262080, 64, 64), Ok(262144));
-        assert_eq!(
-            checked_chunk_end(262081, 64, 64),
-            Err(Error::InvalidPosition)
-        );
+        assert_eq!(checked_chunk_end(262081, 64, 64), Err(Error::InvalidPosition));
     }
 
     #[test]
@@ -123,25 +111,16 @@ mod tests {
             let pending = stage
                 .candidate
                 .kv
-                .append(
-                    &frame,
-                    vec![0; 1024].into_boxed_slice(),
-                    vec![0; 1024].into_boxed_slice(),
-                )
+                .append(&frame, vec![0; 1024].into_boxed_slice(), vec![0; 1024].into_boxed_slice())
                 .unwrap();
             let mut invalid = vec![0.0; 10240];
             invalid[10239] = f32::NAN;
             assert_eq!(
-                stage
-                    .candidate
-                    .commit(&frame, pending.clone(), invalid.into_boxed_slice()),
+                stage.candidate.commit(&frame, pending.clone(), invalid.into_boxed_slice()),
                 Err(Error::NonFinite)
             );
             assert_eq!(stage.candidate.next_position, 0);
-            stage
-                .candidate
-                .commit(&frame, pending, vec![0.0; 10240].into_boxed_slice())
-                .unwrap();
+            stage.candidate.commit(&frame, pending, vec![0.0; 10240].into_boxed_slice()).unwrap();
             assert_eq!(stage.candidate.next_position, 1);
             assert_eq!(stage.original.next_position, 0);
             assert!(stage.original.residual.is_none());

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// The q pre-scale the kernels apply before the hi/lo FP16 split (exact, power of two): returns `(qe, qup,
 /// qdown)` where `qm < 2^qe`, `qup = 2^(14-qe)`, `qdown = scale_log2 * 2^(qe-14)`; an all-zero q gives `qe = 0`.
 pub fn q_prescale(qm: f32, scale_log2: f32) -> (i32, f32, f32) {

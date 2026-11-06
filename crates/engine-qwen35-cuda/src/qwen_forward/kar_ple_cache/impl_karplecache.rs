@@ -5,51 +5,30 @@ use super::*;
 
 impl<'ctx> KarPleCache<'ctx> {
     pub(crate) fn new(context: &'ctx Context<'ctx>, binding: &KarPleBinding) -> Result<Self> {
-        let book_bytes = binding
-            .books()
-            .len()
-            .checked_mul(8)
-            .ok_or(Error::Overflow)?;
+        let book_bytes = binding.books().len().checked_mul(8).ok_or(Error::Overflow)?;
         let needed = CACHE_BYTES
             .checked_add(book_bytes)
             .and_then(|n| n.checked_add(64 + OUTPUT_BYTES + scratch_bytes()))
             .ok_or(Error::Overflow)?;
-        if context
-            .allocated_bytes()
-            .checked_add(needed)
-            .is_none_or(|n| n > context.budget_bytes())
-        {
+        if context.allocated_bytes().checked_add(needed).is_none_or(|n| n > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let mut data = Vec::new();
-        data.try_reserve_exact(book_bytes)
-            .map_err(|_| Error::InputAllocation)?;
+        data.try_reserve_exact(book_bytes).map_err(|_| Error::InputAllocation)?;
         for book in binding.books() {
             for value in book {
                 data.extend_from_slice(&value.to_le_bytes());
             }
         }
-        let cache = context
-            .allocate(CACHE_BYTES)
-            .map_err(|_| Error::CudaExecution)?;
-        let mut books = context
-            .allocate(book_bytes)
-            .map_err(|_| Error::CudaExecution)?;
+        let cache = context.allocate(CACHE_BYTES).map_err(|_| Error::CudaExecution)?;
+        let mut books = context.allocate(book_bytes).map_err(|_| Error::CudaExecution)?;
         books.copy_from(&data).map_err(|_| Error::CudaExecution)?;
         let slots = context.allocate(64).map_err(|_| Error::CudaExecution)?;
-        let output = context
-            .allocate(OUTPUT_BYTES)
-            .map_err(|_| Error::CudaExecution)?;
+        let output = context.allocate(OUTPUT_BYTES).map_err(|_| Error::CudaExecution)?;
         let mut scratch = Vec::new();
-        scratch
-            .try_reserve_exact(MAX_MISSES)
-            .map_err(|_| Error::InputAllocation)?;
+        scratch.try_reserve_exact(MAX_MISSES).map_err(|_| Error::InputAllocation)?;
         for misses in 1..=MAX_MISSES {
-            scratch.push(
-                context
-                    .allocate(misses * UPDATE_RECORD_BYTES)
-                    .map_err(|_| Error::CudaExecution)?,
-            );
+            scratch.push(context.allocate(misses * UPDATE_RECORD_BYTES).map_err(|_| Error::CudaExecution)?);
         }
         Ok(Self {
             ahead: Ahead::default(),
@@ -103,20 +82,14 @@ impl<'ctx> KarPleCache<'ctx> {
             return Err(Error::InvalidDimension);
         }
         let stamp = self.age.checked_add(1).ok_or(Error::Overflow)?;
-        let Lookup {
-            mut slots,
-            miss_rows,
-            pending,
-        } = lookup_rows(&mut self.entries, rows, stamp)?;
+        let Lookup { mut slots, miss_rows, pending } = lookup_rows(&mut self.entries, rows, stamp)?;
         let packets = if miss_rows.is_empty() {
             Vec::new()
         } else {
             self.ahead.collect();
             // the rows the read-ahead already holds come from it; the others are read now, as before
             let mut packets = Vec::<Option<KarRowPacket>>::new();
-            packets
-                .try_reserve_exact(miss_rows.len())
-                .map_err(|_| Error::InputAllocation)?;
+            packets.try_reserve_exact(miss_rows.len()).map_err(|_| Error::InputAllocation)?;
             let mut rest_at = Vec::<usize>::new();
             let mut rest_rows = Vec::<u64>::new();
             let mut from_ahead = Vec::<(usize, u64)>::new();
@@ -134,9 +107,7 @@ impl<'ctx> KarPleCache<'ctx> {
                 }
             }
             if !rest_rows.is_empty() {
-                let read = binding
-                    .read_rows_batch(&rest_rows)
-                    .map_err(super::super::input::binding_error)?;
+                let read = binding.read_rows_batch(&rest_rows).map_err(super::super::input::binding_error)?;
                 if read.len() != rest_rows.len() {
                     return Err(Error::InvalidDimension);
                 }
@@ -147,9 +118,7 @@ impl<'ctx> KarPleCache<'ctx> {
             // LELEKA_PLE_AHEAD_VERIFY=1: every packet taken from the read-ahead is compared with a direct read of its row
             if !from_ahead.is_empty() && crate::settings::process().kv.ple_ahead_verify {
                 let rows: Vec<u64> = from_ahead.iter().map(|(_, row)| *row).collect();
-                let direct = binding
-                    .read_rows_batch(&rows)
-                    .map_err(super::super::input::binding_error)?;
+                let direct = binding.read_rows_batch(&rows).map_err(super::super::input::binding_error)?;
                 for ((at, row), direct) in from_ahead.iter().zip(&direct) {
                     let held = packets[*at].as_ref().ok_or(Error::InvalidDimension)?;
                     if held.payload() != direct.payload() || held.partition() != direct.partition() {
@@ -157,40 +126,30 @@ impl<'ctx> KarPleCache<'ctx> {
                         return Err(Error::IdentityMismatch);
                     }
                 }
-                eprintln!("leleka-ple-ahead: {} of {} missed rows came from the read-ahead, all equal to a direct read", from_ahead.len(), miss_rows.len());
+                eprintln!(
+                    "leleka-ple-ahead: {} of {} missed rows came from the read-ahead, all equal to a direct read",
+                    from_ahead.len(),
+                    miss_rows.len()
+                );
             }
-            packets
-                .into_iter()
-                .collect::<Option<Vec<_>>>()
-                .ok_or(Error::InvalidDimension)?
+            packets.into_iter().collect::<Option<Vec<_>>>().ok_or(Error::InvalidDimension)?
         };
         let misses = miss_rows.len();
-        let (miss_slot, victims, next_slot) =
-            assign_slots(&self.entries, self.next_slot, SLOTS, stamp, misses)?;
+        let (miss_slot, victims, next_slot) = assign_slots(&self.entries, self.next_slot, SLOTS, stamp, misses)?;
         for (at, miss) in pending {
             slots[at as usize] = miss_slot[miss as usize];
         }
         let mut updates = Vec::new();
-        updates
-            .try_reserve_exact(misses * 56)
-            .map_err(|_| Error::InputAllocation)?;
+        updates.try_reserve_exact(misses * 56).map_err(|_| Error::InputAllocation)?;
         let mut inserts = Vec::new();
-        inserts
-            .try_reserve_exact(misses)
-            .map_err(|_| Error::InputAllocation)?;
+        inserts.try_reserve_exact(misses).map_err(|_| Error::InputAllocation)?;
         for (i, packet) in packets.iter().enumerate() {
             updates.extend_from_slice(&miss_slot[i].to_le_bytes());
             updates.extend_from_slice(packet.payload());
             updates.extend_from_slice(&packet.partition().to_le_bytes());
             inserts.push((miss_rows[i], miss_slot[i], victims[i]));
         }
-        Ok(KarPleStaged {
-            updates,
-            slots,
-            inserts,
-            next_slot,
-            stamp,
-        })
+        Ok(KarPleStaged { updates, slots, inserts, next_slot, stamp })
     }
     /// Start reading, on a thread of its own, the packets of the PLE `rows` (the sixteen rows of each token of the
     /// chunk after the one being computed) that neither the device cache nor an earlier read-ahead holds. Call it
@@ -246,11 +205,7 @@ impl<'ctx> KarPleCache<'ctx> {
         self.next_slot = staged.next_slot;
         self.age = staged.stamp;
     }
-    pub(in super::super) fn gather(
-        &mut self,
-        binding: &KarPleBinding,
-        rows: &[u64; 16],
-    ) -> Result<Box<[f32]>> {
+    pub(in super::super) fn gather(&mut self, binding: &KarPleBinding, rows: &[u64; 16]) -> Result<Box<[f32]>> {
         if self.failed {
             return Err(Error::CudaExecution);
         }
@@ -267,23 +222,14 @@ impl<'ctx> KarPleCache<'ctx> {
         }
         let packets = if rows.iter().any(|r| !self.entries.contains_key(r)) {
             let _p = super::super::original_serve_profile::span("ple.read_rows");
-            Some(
-                binding
-                    .read_rows(rows)
-                    .map_err(super::super::input::binding_error)?,
-            )
+            Some(binding.read_rows(rows).map_err(super::super::input::binding_error)?)
         } else {
             None
         };
-        let GatherPlan {
-            misses: planned,
-            selected,
-            next_slot,
-        } = plan_gather(&self.entries, self.next_slot, SLOTS, rows)?;
+        let GatherPlan { misses: planned, selected, next_slot } =
+            plan_gather(&self.entries, self.next_slot, SLOTS, rows)?;
         let mut misses = Vec::<Miss>::new();
-        misses
-            .try_reserve_exact(planned.len())
-            .map_err(|_| Error::InputAllocation)?;
+        misses.try_reserve_exact(planned.len()).map_err(|_| Error::InputAllocation)?;
         for p in &planned {
             let packet = &packets.as_ref().expect("missing rows require packets")[p.at];
             misses.push(Miss {
@@ -295,13 +241,9 @@ impl<'ctx> KarPleCache<'ctx> {
             });
         }
         let growth = misses.iter().filter(|m| m.victim.is_none()).count();
-        self.entries
-            .try_reserve(growth)
-            .map_err(|_| Error::InputAllocation)?;
+        self.entries.try_reserve(growth).map_err(|_| Error::InputAllocation)?;
         let mut updates = Vec::new();
-        updates
-            .try_reserve_exact(misses.len() * 56)
-            .map_err(|_| Error::InputAllocation)?;
+        updates.try_reserve_exact(misses.len() * 56).map_err(|_| Error::InputAllocation)?;
         for m in &misses {
             updates.extend_from_slice(&m.slot.to_le_bytes());
             updates.extend_from_slice(&m.payload);
@@ -312,14 +254,10 @@ impl<'ctx> KarPleCache<'ctx> {
             slot_bytes[i * 4..i * 4 + 4].copy_from_slice(&slot.to_le_bytes());
         }
         let mut output = Vec::new();
-        output
-            .try_reserve_exact(OUTPUT_BYTES)
-            .map_err(|_| Error::InputAllocation)?;
+        output.try_reserve_exact(OUTPUT_BYTES).map_err(|_| Error::InputAllocation)?;
         output.resize(OUTPUT_BYTES, 0);
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(2560)
-            .map_err(|_| Error::InputAllocation)?;
+        values.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
         // From the first mutating operation onward, any failure permanently invalidates
         // this cache, including a partial scatter; no stale success mapping is reusable.
         let _device_span = super::super::original_serve_profile::span("ple.device");
@@ -330,22 +268,16 @@ impl<'ctx> KarPleCache<'ctx> {
                     .get_mut(misses.len() - 1)
                     .filter(|b| b.len() == updates.len())
                     .ok_or(Error::CudaExecution)?;
-                device
-                    .copy_from(&updates)
-                    .map_err(|_| Error::CudaExecution)?;
+                device.copy_from(&updates).map_err(|_| Error::CudaExecution)?;
                 self.context
                     .kar_ple_scatter(&mut self.cache, device, misses.len() as u32)
                     .map_err(|_| Error::CudaExecution)?;
             }
-            self.slots
-                .copy_from(&slot_bytes)
-                .map_err(|_| Error::CudaExecution)?;
+            self.slots.copy_from(&slot_bytes).map_err(|_| Error::CudaExecution)?;
             self.context
                 .kar_ple_decode(&self.cache, &self.slots, &self.books, &mut self.output)
                 .map_err(|_| Error::CudaExecution)?;
-            self.output
-                .copy_to(&mut output)
-                .map_err(|_| Error::CudaExecution)?;
+            self.output.copy_to(&mut output).map_err(|_| Error::CudaExecution)?;
             for word in output.as_chunks::<4>().0 {
                 let v = f32::from_le_bytes(*word);
                 if !v.is_finite() {

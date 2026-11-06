@@ -15,17 +15,12 @@ impl Qwen4ExpArtifact {
         let layer = u8::try_from(layer).map_err(|_| BindingError::Range("layer"))?;
         let gate = self
             .roles
-            .get(&TensorRole::Layer {
-                layer,
-                role: LayerRole::FfnGateExperts,
-            })
+            .get(&TensorRole::Layer { layer, role: LayerRole::FfnGateExperts })
             .ok_or(BindingError::Role("not_present"))?;
         if gate.shard != 0 {
             return Err(BindingError::Geometry("routed_moe_source_shard"));
         }
-        let source = self.shards[0]
-            .begin_source_fence(gate.tensor_number)
-            .map_err(BindingError::Io)?;
+        let source = self.shards[0].begin_source_fence(gate.tensor_number).map_err(BindingError::Io)?;
         Ok(RoutedMoeSourceScope {
             source,
             roles: &self.roles,

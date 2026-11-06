@@ -21,8 +21,8 @@
 //! against a synthetic engine in the differential test vs the C++ original.
 
 use super::cache::{
-    CheckpointKey, ConversationCache, ConversationCheckpoint, ConversationImageKey,
-    ConversationKvReuse, SavedConversation,
+    CheckpointKey, ConversationCache, ConversationCheckpoint, ConversationImageKey, ConversationKvReuse,
+    SavedConversation,
 };
 use super::memory::memory_admit;
 use super::model::{ConvError, ConvResult};
@@ -33,11 +33,8 @@ use crate::prompt::{PromptAction, PromptPath};
 /// Everything the policy needs from the device side.
 pub trait SessionEngine {
     fn snapshot_bytes(&mut self, view: &ConversationView<'_>) -> ConvResult<usize>;
-    fn snapshot_capture_bytes(
-        &mut self,
-        reuse: &ConversationKvReuse,
-        view: &ConversationView<'_>,
-    ) -> ConvResult<usize>;
+    fn snapshot_capture_bytes(&mut self, reuse: &ConversationKvReuse, view: &ConversationView<'_>)
+    -> ConvResult<usize>;
     /// Capture the live session. `reuse` is consumed, including on failure.
     fn snapshot_save(
         &mut self,
@@ -119,7 +116,7 @@ mod impl_default_for_conversationoptions;
 #[allow(unused_imports)]
 pub use impl_default_for_conversationoptions::images_below;
 #[allow(unused_imports)]
-pub use impl_default_for_conversationoptions::starts_with;
-#[allow(unused_imports)]
 use impl_default_for_conversationoptions::is_allocation;
+#[allow(unused_imports)]
+pub use impl_default_for_conversationoptions::starts_with;
 mod impl_conversationmanager;

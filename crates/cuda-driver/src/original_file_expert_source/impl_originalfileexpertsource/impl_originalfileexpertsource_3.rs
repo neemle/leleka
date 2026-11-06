@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn plan(
         &self,
@@ -38,9 +37,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
                 let i = l * EXPERTS + e;
                 if omit[i] == 0 {
                     offsets[i] = bytes;
-                    bytes = bytes
-                        .checked_add(self.layer_bytes[l])
-                        .ok_or(Error::InvalidSize)?;
+                    bytes = bytes.checked_add(self.layer_bytes[l]).ok_or(Error::InvalidSize)?;
                 }
             }
         }
@@ -59,35 +56,21 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             .stage
             .iter()
             .enumerate()
-            .filter(|(_, s)| {
-                !s.busy
-                    && (s.epoch.wrapping_add(3) <= self.epoch || s.used.wrapping_add(256) <= seq)
-            })
+            .filter(|(_, s)| !s.busy && (s.epoch.wrapping_add(3) <= self.epoch || s.used.wrapping_add(256) <= seq))
             .min_by_key(|(_, s)| s.used)
             .map(|(i, _)| i);
-        self.stage_of
-            .try_reserve(1)
-            .map_err(|_| Error::HostAllocation)?;
+        self.stage_of.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         let v = if let Some(v) = victim {
             self.stage_of.remove(&self.stage[v].key);
             v
         } else {
             self.admit_extra(self.maximum + size_of::<Stage>())?;
-            self.stage
-                .try_reserve(1)
-                .map_err(|_| Error::HostAllocation)?;
+            self.stage.try_reserve(1).map_err(|_| Error::HostAllocation)?;
             let mut data = Vec::new();
-            data.try_reserve_exact(self.maximum)
-                .map_err(|_| Error::HostAllocation)?;
+            data.try_reserve_exact(self.maximum).map_err(|_| Error::HostAllocation)?;
             data.resize(self.maximum, 0);
             let v = self.stage.len();
-            self.stage.push(Stage {
-                data: data.into_boxed_slice(),
-                key: NONE,
-                epoch: 0,
-                used: 0,
-                busy: false,
-            });
+            self.stage.push(Stage { data: data.into_boxed_slice(), key: NONE, epoch: 0, used: 0, busy: false });
             v
         };
         self.metadata_bytes()?;
@@ -108,19 +91,13 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             let owned = parts.map(|p| (p.as_ptr() as usize, p.len()));
             let stage = &mut self.stage[v];
             abi::copy_parts_to(owned, &mut stage.data)?;
-            self.lease
-                .validate_current()
-                .map_err(|_| Error::InvalidSize)
+            self.lease.validate_current().map_err(|_| Error::InvalidSize)
         })();
         let mut c = self.counts.get();
         c.file_us = c.file_us.wrapping_add(t.elapsed().as_micros() as u64);
         if operation.is_ok() {
-            c.file_read_bytes = c
-                .file_read_bytes
-                .wrapping_add(self.layer_bytes[k / EXPERTS] as u64);
-            c.file_blob_bytes = c
-                .file_blob_bytes
-                .wrapping_add(self.layer_bytes[k / EXPERTS] as u64);
+            c.file_read_bytes = c.file_read_bytes.wrapping_add(self.layer_bytes[k / EXPERTS] as u64);
+            c.file_blob_bytes = c.file_blob_bytes.wrapping_add(self.layer_bytes[k / EXPERTS] as u64);
         }
         self.counts.set(c);
         self.stage[v].busy = false;
@@ -153,13 +130,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             let a = self.arena.as_ref().ok_or(Error::InvalidSize)?;
             (a.part(off, n)?, a.alias(off, n)?)
         } else if let Some(q) = self.overrides.get(k).copied().filter(|q| *q != NONE) {
-            (
-                self.exchange
-                    .as_ref()
-                    .ok_or(Error::InvalidSize)?
-                    .part(q * self.maximum, n)?,
-                None,
-            )
+            (self.exchange.as_ref().ok_or(Error::InvalidSize)?.part(q * self.maximum, n)?, None)
         } else {
             let v = *self.stage_of.get(&k).ok_or(Error::InvalidSize)?;
             let s = &self.stage[v];
@@ -176,13 +147,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         }
         c.reads = c.reads.wrapping_add(1);
         self.counts.set(c);
-        Ok(OriginalFileSourceBlob {
-            source: self,
-            layer: l,
-            expert: e,
-            bytes,
-            alias,
-        })
+        Ok(OriginalFileSourceBlob { source: self, layer: l, expert: e, bytes, alias })
     }
     pub fn copy_blob(&self, l: usize, e: usize, out: &mut [u8]) -> Result<()> {
         self.live()?;
@@ -193,21 +158,11 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         }
         let off = self.offsets.get(k).copied().unwrap_or(NONE);
         if off != NONE {
-            out.copy_from_slice(
-                self.arena
-                    .as_ref()
-                    .ok_or(Error::InvalidSize)?
-                    .part(off, n)?,
-            );
+            out.copy_from_slice(self.arena.as_ref().ok_or(Error::InvalidSize)?.part(off, n)?);
             return Ok(());
         }
         if let Some(q) = self.overrides.get(k).copied().filter(|q| *q != NONE) {
-            out.copy_from_slice(
-                self.exchange
-                    .as_ref()
-                    .ok_or(Error::InvalidSize)?
-                    .part(q * self.maximum, n)?,
-            );
+            out.copy_from_slice(self.exchange.as_ref().ok_or(Error::InvalidSize)?.part(q * self.maximum, n)?);
             return Ok(());
         }
         let t = Instant::now();
@@ -219,9 +174,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         }
         self.counts.set(c);
         result?;
-        self.lease
-            .validate_current()
-            .map_err(|_| Error::InvalidSize)
+        self.lease.validate_current().map_err(|_| Error::InvalidSize)
     }
     pub fn warm(&mut self, l: usize, experts: &[i64]) -> Result<()> {
         self.live()?;

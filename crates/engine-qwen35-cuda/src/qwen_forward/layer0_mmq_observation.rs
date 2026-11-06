@@ -46,12 +46,7 @@ impl Scope {
                 reserve(&mut arm.shared, ROWS * N)?;
                 reserve(&mut arm.final_values, ROWS * N)?;
             }
-            *state = Some(Capture {
-                report,
-                arm: None,
-                row: None,
-                complete: false,
-            });
+            *state = Some(Capture { report, arm: None, row: None, complete: false });
             Ok(Self)
         })
     }
@@ -62,10 +57,7 @@ impl Scope {
             if !capture.complete || capture.arm.is_some() || capture.row.is_some() {
                 return Err(Error::IdentityMismatch);
             }
-            state
-                .take()
-                .map(|c| c.report)
-                .ok_or(Error::IdentityMismatch)
+            state.take().map(|c| c.report).ok_or(Error::IdentityMismatch)
         })
     }
 }
@@ -77,17 +69,11 @@ impl Drop for Scope {
     }
 }
 fn reserve(values: &mut Vec<u32>, len: usize) -> Result<()> {
-    values
-        .try_reserve_exact(len)
-        .map_err(|_| Error::InputAllocation)
+    values.try_reserve_exact(len).map_err(|_| Error::InputAllocation)
 }
 fn with_capture<T>(f: impl FnOnce(&mut Capture) -> Result<T>) -> Result<T> {
     ACTIVE.with(|cell| {
-        f(cell
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?)
+        f(cell.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.as_mut().ok_or(Error::IdentityMismatch)?)
     })
 }
 pub(crate) fn enabled() -> bool {
@@ -113,12 +99,7 @@ pub(crate) fn input(index: usize, values: &[f32], ids: &[u32], weights: &[f32]) 
         Ok(())
     })
 }
-pub(crate) fn validate_input(
-    index: usize,
-    values: &[f32],
-    ids: &[u32],
-    weights: &[f32],
-) -> Result<()> {
+pub(crate) fn validate_input(index: usize, values: &[f32], ids: &[u32], weights: &[f32]) -> Result<()> {
     with_capture(|c| {
         if index >= ROWS
             || values.len() != N
@@ -128,17 +109,12 @@ pub(crate) fn validate_input(
         {
             return Err(Error::IdentityMismatch);
         }
-        if !values
-            .iter()
-            .map(|v| v.to_bits())
-            .eq(c.report.input[index * N..(index + 1) * N].iter().copied())
+        if !values.iter().map(|v| v.to_bits()).eq(c.report.input[index * N..(index + 1) * N].iter().copied())
             || ids != &c.report.ids[index * SLOTS..(index + 1) * SLOTS]
             || !weights
                 .iter()
                 .map(|v| v.to_bits())
-                .eq(c.report.weights[index * SLOTS..(index + 1) * SLOTS]
-                    .iter()
-                    .copied())
+                .eq(c.report.weights[index * SLOTS..(index + 1) * SLOTS].iter().copied())
         {
             return Err(Error::IdentityMismatch);
         }
@@ -178,10 +154,7 @@ pub(crate) fn row(position: u64) -> Result<()> {
     with_capture(|c| {
         let i = usize::try_from(position).map_err(|_| Error::InvalidPosition)?;
         let a = c.arm.ok_or(Error::IdentityMismatch)?;
-        if i >= ROWS
-            || c.report.arms[a].packed.len() != i * SLOTS * N
-            || c.report.arms[a].shared.len() != i * N
-        {
+        if i >= ROWS || c.report.arms[a].packed.len() != i * SLOTS * N || c.report.arms[a].shared.len() != i * N {
             return Err(Error::IdentityMismatch);
         }
         c.row = Some(i);
@@ -231,9 +204,7 @@ pub(crate) fn complete(witness: [u64; 3]) -> Result<()> {
             || c.report.ids.len() != ROWS * SLOTS
             || c.report.weights.len() != ROWS * SLOTS
             || c.report.arms.iter().any(|a| {
-                a.packed.len() != ROWS * SLOTS * N
-                    || a.shared.len() != ROWS * N
-                    || a.final_values.len() != ROWS * N
+                a.packed.len() != ROWS * SLOTS * N || a.shared.len() != ROWS * N || a.final_values.len() != ROWS * N
             })
         {
             return Err(Error::IdentityMismatch);
@@ -246,14 +217,7 @@ pub(crate) fn complete(witness: [u64; 3]) -> Result<()> {
         Ok(())
     })
 }
-fn comparison(
-    role: &str,
-    row: usize,
-    slot: Option<usize>,
-    expert: Option<u32>,
-    a: &[u32],
-    b: &[u32],
-) -> String {
+fn comparison(role: &str, row: usize, slot: Option<usize>, expert: Option<u32>, a: &[u32], b: &[u32]) -> String {
     assert_eq!(a.len(), b.len());
     let first = a.iter().zip(b).position(|(a, b)| a != b);
     let count = a.iter().zip(b).filter(|(a, b)| a != b).count();
@@ -262,10 +226,7 @@ fn comparison(
         .zip(b)
         .map(|(a, b)| (f64::from(f32::from_bits(*a)) - f64::from(f32::from_bits(*b))).abs())
         .fold(0.0, f64::max);
-    format!(
-        "{role}\t{row}\t{slot:?}\t{expert:?}\t{}\t{count}\t{first:?}\t{max}\n",
-        a.len()
-    )
+    format!("{role}\t{row}\t{slot:?}\t{expert:?}\t{}\t{count}\t{first:?}\t{max}\n", a.len())
 }
 impl Report {
     pub(crate) fn write_after_cleanup(&self, root: &Path) -> std::io::Result<()> {
@@ -295,10 +256,7 @@ impl Report {
             use sha2::Digest;
             use std::fmt::Write as _;
             total += words.len();
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(root.join(name))?;
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(root.join(name))?;
             let mut digest = sha2::Sha256::new();
             for word in words {
                 let b = word.to_le_bytes();
@@ -313,8 +271,7 @@ impl Report {
             manifest.push_str(&format!("{name}\t{}\t{hex}\n", words.len()));
         }
         assert_eq!(total, RAW_WORDS);
-        let mut comparisons =
-            String::from("role\trow\tslot\texpert\twords\tdifferent\tfirst_word\tmax_abs\n");
+        let mut comparisons = String::from("role\trow\tslot\texpert\twords\tdifferent\tfirst_word\tmax_abs\n");
         for row in 0..ROWS {
             for slot in 0..SLOTS {
                 let lo = (row * SLOTS + slot) * N;
@@ -356,10 +313,7 @@ impl Report {
                 ),
             ),
         ] {
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(root.join(name))?;
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(root.join(name))?;
             f.write_all(text.as_bytes())?;
             f.sync_all()?;
         }

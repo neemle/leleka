@@ -14,24 +14,17 @@ impl Collection {
                 return Err(Error::IdentityMismatch);
             }
             let mut rows = Vec::new();
-            rows.try_reserve_exact(count)
-                .map_err(|_| Error::InputAllocation)?;
+            rows.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
             *slot = Some(Collector { rows, count });
             Ok(Self)
         })
     }
     pub(super) fn finish(self) -> Result<Vec<RowObservation>> {
         COLLECTOR.with(|slot| {
-            let collected = slot
-                .try_borrow_mut()
-                .map_err(|_| Error::IdentityMismatch)?
-                .take()
-                .ok_or(Error::IdentityMismatch)?;
+            let collected =
+                slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take().ok_or(Error::IdentityMismatch)?;
             if collected.rows.len() != collected.count
-                || collected
-                    .rows
-                    .iter()
-                    .any(|r| r.head.is_none() || r.state.is_none() || r.residual.len() != 10240)
+                || collected.rows.iter().any(|r| r.head.is_none() || r.state.is_none() || r.residual.len() != 10240)
             {
                 return Err(Error::IdentityMismatch);
             }
@@ -95,9 +88,7 @@ pub(in crate::qwen_forward) fn collect_head(
             return Err(Error::IdentityMismatch);
         }
         let mut logits = Vec::new();
-        logits
-            .try_reserve_exact(VOCAB)
-            .map_err(|_| Error::InputAllocation)?;
+        logits.try_reserve_exact(VOCAB).map_err(|_| Error::InputAllocation)?;
         for word in words {
             if logits.len() == VOCAB || !f32::from_bits(word).is_finite() {
                 return Err(Error::NonFinite);
@@ -141,8 +132,7 @@ pub(in crate::qwen_forward) fn collect_row(
             return Err(Error::IdentityMismatch);
         }
         let mut bits = Vec::new();
-        bits.try_reserve_exact(10240)
-            .map_err(|_| Error::InputAllocation)?;
+        bits.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
         bits.extend(residual.iter().map(|v| v.to_bits()));
         row.head = Some(head);
         row.residual = bits.into_boxed_slice();
@@ -156,15 +146,9 @@ pub(super) fn observe(
     output: &OutputStage<'_, '_>,
     source: &TargetStepProduct,
 ) -> Expected {
-    let (token, position, streams, _) = source
-        .mtp_source(binding, session)
-        .expect("actual scalar source refused");
-    let state = session
-        .test_reset_replay_snapshot(binding)
-        .expect("actual complete scalar state refused");
-    let logits = output
-        .test_reset_replay_take_logits()
-        .expect("full scalar head absent");
+    let (token, position, streams, _) = source.mtp_source(binding, session).expect("actual scalar source refused");
+    let state = session.test_reset_replay_snapshot(binding).expect("actual complete scalar state refused");
+    let logits = output.test_reset_replay_take_logits().expect("full scalar head absent");
     assert_eq!(logits.len(), VOCAB);
     assert!(logits.iter().all(|v| f32::from_bits(*v).is_finite()));
     assert_eq!(streams.len(), 10240);
@@ -185,10 +169,7 @@ pub(super) fn row_matches(actual: &RowObservation, expected: &Expected) -> bool 
         && actual.head == Some(expected.head)
         && actual.logits == expected.logits
         && actual.residual == expected.residual
-        && actual
-            .state
-            .as_ref()
-            .is_some_and(|s| s.numeric_eq(&expected.state))
+        && actual.state.as_ref().is_some_and(|s| s.numeric_eq(&expected.state))
 }
 pub(super) fn different_token(excluded: &[TokenId]) -> TokenId {
     (0..4)
@@ -197,9 +178,7 @@ pub(super) fn different_token(excluded: &[TokenId]) -> TokenId {
         .expect("closed nonEOS mismatch unavailable")
 }
 pub(super) fn path(name: &str) -> PathBuf {
-    env::var_os(name)
-        .map(PathBuf::from)
-        .expect("missing Root-owned fixture path")
+    env::var_os(name).map(PathBuf::from).expect("missing Root-owned fixture path")
 }
 impl Report {
     pub(super) fn check(&mut self, ok: bool) {

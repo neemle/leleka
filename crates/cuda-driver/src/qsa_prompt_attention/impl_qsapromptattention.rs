@@ -5,30 +5,24 @@ use super::*;
 
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
-        Self::new_capacity(c,64)
+        Self::new_capacity(c, 64)
     }
-    pub(super) fn new_capacity(c:&'ctx Context<'ctx>,capacity:usize)->Result<Self> {
-        if !(1..=8192).contains(&capacity) {return Err(Error::InvalidQwenShape);}
+    pub(super) fn new_capacity(c: &'ctx Context<'ctx>, capacity: usize) -> Result<Self> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidQwenShape);
+        }
         if c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let output_bytes=capacity.checked_mul(6144*4).ok_or(Error::BudgetExceeded)?;
-        let n = output_bytes.checked_add(4+128*1024*1024).ok_or(Error::BudgetExceeded)?;
-        if c.allocated_bytes()
-            .checked_add(n)
-            .is_none_or(|x| x > c.budget)
-            || c.memory_info()?.0 < n
-        {
+        let output_bytes = capacity.checked_mul(6144 * 4).ok_or(Error::BudgetExceeded)?;
+        let n = output_bytes.checked_add(4 + 128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
+        if c.allocated_bytes().checked_add(n).is_none_or(|x| x > c.budget) || c.memory_info()?.0 < n {
             return Err(Error::BudgetExceeded);
         }
         let g = c.enter()?;
         let load = Module::load(
             include_bytes!("../qsa_prompt_attention.ptx"),
-            &[
-                c"leleka_qsa_prompt_guard",
-                c"leleka_qsa_prompt_attn",
-                c"leleka_qsa_prompt_output_guard",
-            ],
+            &[c"leleka_qsa_prompt_guard", c"leleka_qsa_prompt_attn", c"leleka_qsa_prompt_output_guard"],
         );
         let pop = g.finish();
         let m = match load {
@@ -43,7 +37,8 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             Err(e) => return combine(Err(e), pop),
         };
         let mut o = Self {
-            capacity, context: c,
+            capacity,
+            context: c,
             output: None,
             status: None,
             module: Some(m),
@@ -64,11 +59,17 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         }
         Ok(o)
     }
-    pub fn prompt_device_bytes(capacity:usize)->Result<usize> {if !(1..=8192).contains(&capacity){return Err(Error::InvalidQwenShape);}Ok(capacity*6144*4+4)}
-    pub fn capacity(&self)->usize {self.capacity}
+    pub fn prompt_device_bytes(capacity: usize) -> Result<usize> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(capacity * 6144 * 4 + 4)
+    }
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
     pub fn allocated_bytes(&self) -> usize {
-        self.output.as_ref().map_or(0, DeviceBuffer::len)
-            + self.status.as_ref().map_or(0, DeviceBuffer::len)
+        self.output.as_ref().map_or(0, DeviceBuffer::len) + self.status.as_ref().map_or(0, DeviceBuffer::len)
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned()
@@ -77,27 +78,13 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         if self.is_failed() || self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        checked(
-            self.context,
-            self.output.as_ref().ok_or(Error::ContextPoisoned)?,
-            self.capacity * 6144 * 4,
-        )?;
-        checked(
-            self.context,
-            self.status.as_ref().ok_or(Error::ContextPoisoned)?,
-            4,
-        )?;
+        checked(self.context, self.output.as_ref().ok_or(Error::ContextPoisoned)?, self.capacity * 6144 * 4)?;
+        checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
         Ok(())
     }
     pub(super) fn flags(&self) -> Result<u32> {
-        let b = self
-            .status
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .copy_to_owned(4)?;
-        Ok(u32::from_le_bytes(
-            b.try_into().map_err(|_| Error::InvalidSize)?,
-        ))
+        let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(4)?;
+        Ok(u32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?))
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run_in(
@@ -117,14 +104,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         let op = dependency.and_then(|()| {
             (if variants { self.variants.as_ref() } else { self.module.as_ref() })
                 .ok_or(Error::ContextPoisoned)?
-                .launch(
-                index,
-                grid,
-                block,
-                shared,
-                w.blas()?.stream(),
-                &mut a,
-            )
+                .launch(index, grid, block, shared, w.blas()?.stream(), &mut a)
         });
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
@@ -185,10 +165,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             return Ok(());
         }
         let g = self.context.enter()?;
-        let load = Module::load(
-            include_bytes!("../qsa_prompt_attention_variants.ptx"),
-            &VARIANT_ENTRIES,
-        );
+        let load = Module::load(include_bytes!("../qsa_prompt_attention_variants.ptx"), &VARIANT_ENTRIES);
         let pop = g.finish();
         match load {
             Ok(m) => {
@@ -261,22 +238,10 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             }
         }
         let (pools, table, end) = stage.completed_addresses(kv, snapshot)?;
-        self.status
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .copy_from(&[0; 4])?;
-        let status = checked(
-            self.context,
-            self.status.as_ref().ok_or(Error::ContextPoisoned)?,
-            4,
-        )?;
-        let out = self
-            .output
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .qwen_address();
+        self.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0; 4])?;
+        let status = checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
+        let out =
+            self.output.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
         // Pre-admission scan and fence are mandatory before selected IDs can address pools.
         let guard = Arguments::new(vec![
             Arg::U64(qh),
@@ -311,21 +276,12 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             Arg::I32(2051),
         ])?;
         self.run_in(variants, w, attn_ix, [t as u32, 2, 1], 128, shared, args)?;
-        let scan = Arguments::new(vec![
-            Arg::U64(out),
-            Arg::I32((t * 6144) as i32),
-            Arg::U64(status),
-        ])?;
+        let scan = Arguments::new(vec![Arg::U64(out), Arg::I32((t * 6144) as i32), Arg::U64(status)])?;
         self.run_in(variants, w, scan_ix, [guard_grid(t), 1, 1], 256, 0, scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }
-        Ok(QsaPromptAttentionCompletion {
-            owner: self,
-            _stage: stage,
-            _snapshot: snapshot,
-            t,
-        })
+        Ok(QsaPromptAttentionCompletion { owner: self, _stage: stage, _snapshot: snapshot, t })
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()

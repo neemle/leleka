@@ -1,13 +1,9 @@
 //! Changed complete-matrix transport versus the previously admitted 64-row calls.
 //! This is geometry/transport proof, not full-model quality or throughput.
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use leleka_cuda_driver::{
-    Bf16ProjectionShape, Context, DenseFormat as D, DeviceBuffer, Driver, ProjectionKind as K,
-    ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape, RoutedFormat as R,
+    Bf16ProjectionShape, Context, DenseFormat as D, DeviceBuffer, Driver, ProjectionKind as K, ProjectionSpec,
+    Q5KProjectionShape, Q6KProjectionShape, RoutedFormat as R,
 };
 
 #[derive(Clone, Copy)]
@@ -32,16 +28,7 @@ fn project(
     columns: usize,
 ) {
     match format {
-        Format::Common(kind, _, _) => c.project_q8_1(
-            w,
-            x,
-            y,
-            ProjectionSpec {
-                rows,
-                columns,
-                kind,
-            },
-        ),
+        Format::Common(kind, _, _) => c.project_q8_1(w, x, y, ProjectionSpec { rows, columns, kind }),
         Format::Q5 => c.q5_k_q8_1(w, x, y, Q5KProjectionShape { rows, columns }),
         Format::Q6 => c.q6_k_q8_1(w, x, y, Q6KProjectionShape { rows, columns }),
         Format::Bf16 => c.bf16_f32(w, x, y, Bf16ProjectionShape { rows, columns }),
@@ -79,11 +66,8 @@ fn compare(c: &Context<'_>, format: Format, name: &str, rows: usize, columns: us
     }
     let activation: Vec<u8> = (0..columns)
         .flat_map(|i| {
-            let value = if zero {
-                if i.is_multiple_of(2) { -0.0f32 } else { 0.0 }
-            } else {
-                ((i % 31) as f32 - 15.) / 8.
-            };
+            let value =
+                if zero { if i.is_multiple_of(2) { -0.0f32 } else { 0.0 } } else { ((i % 31) as f32 - 15.) / 8. };
             value.to_le_bytes()
         })
         .collect();
@@ -105,13 +89,7 @@ fn compare(c: &Context<'_>, format: Format, name: &str, rows: usize, columns: us
         tile_output.release().unwrap();
         tile.release().unwrap();
     }
-    for (i, (a, b)) in actual
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(legacy.as_chunks::<4>().0.iter())
-        .enumerate()
-    {
+    for (i, (a, b)) in actual.as_chunks::<4>().0.iter().zip(legacy.as_chunks::<4>().0.iter()).enumerate() {
         let a = u32::from_le_bytes(*a);
         let b = u32::from_le_bytes(*b);
         assert!(f32::from_bits(a).is_finite(), "{name} row{i} nonfinite");
@@ -127,9 +105,7 @@ fn compare(c: &Context<'_>, format: Format, name: &str, rows: usize, columns: us
     whole.release().unwrap();
     x.release().unwrap();
     assert_eq!(c.allocated_bytes(), 0);
-    println!(
-        "FULL_MATRIX PASS {name} rows={rows} columns={columns} zero={zero} exact_words={rows}"
-    );
+    println!("FULL_MATRIX PASS {name} rows={rows} columns={columns} zero={zero} exact_words={rows}");
 }
 
 #[test]
@@ -139,76 +115,21 @@ fn complete_selected_matrices_match_legacy_64_row_bits() {
     let device = driver.device(0).unwrap();
     let context = device.create_context(128 * 1024 * 1024).unwrap();
     let cases = [
-        (
-            "routed-gu-iq3xxs",
-            Format::Common(K::Routed(R::IQ3_XXS), 256, 98),
-            640,
-            2560,
-        ),
-        (
-            "routed-gu-iq3s",
-            Format::Common(K::Routed(R::IQ3_S), 256, 110),
-            640,
-            2560,
-        ),
-        (
-            "routed-gu-iq2s",
-            Format::Common(K::Routed(R::IQ2_S), 256, 82),
-            640,
-            2560,
-        ),
-        (
-            "routed-gu-iq4xs",
-            Format::Common(K::Routed(R::IQ4_XS), 256, 136),
-            640,
-            2560,
-        ),
-        (
-            "routed-down-iq4nl",
-            Format::Common(K::Routed(R::IQ4_NL), 32, 18),
-            2560,
-            640,
-        ),
-        (
-            "routed-down-q2",
-            Format::Common(K::Routed(R::Q2_0), 64, 18),
-            2560,
-            640,
-        ),
-        (
-            "shared-gu-q4k",
-            Format::Common(K::Dense(D::Q4_K), 256, 144),
-            640,
-            2560,
-        ),
+        ("routed-gu-iq3xxs", Format::Common(K::Routed(R::IQ3_XXS), 256, 98), 640, 2560),
+        ("routed-gu-iq3s", Format::Common(K::Routed(R::IQ3_S), 256, 110), 640, 2560),
+        ("routed-gu-iq2s", Format::Common(K::Routed(R::IQ2_S), 256, 82), 640, 2560),
+        ("routed-gu-iq4xs", Format::Common(K::Routed(R::IQ4_XS), 256, 136), 640, 2560),
+        ("routed-down-iq4nl", Format::Common(K::Routed(R::IQ4_NL), 32, 18), 2560, 640),
+        ("routed-down-q2", Format::Common(K::Routed(R::Q2_0), 64, 18), 2560, 640),
+        ("shared-gu-q4k", Format::Common(K::Dense(D::Q4_K), 256, 144), 640, 2560),
         ("shared-gu-q5k", Format::Q5, 640, 2560),
         ("shared-gu-q6k", Format::Q6, 640, 2560),
-        (
-            "shared-gu-iq4xs",
-            Format::Common(K::Dense(D::IQ4_XS), 256, 136),
-            640,
-            2560,
-        ),
-        (
-            "shared-down-iq4nl",
-            Format::Common(K::Dense(D::IQ4_NL), 32, 18),
-            2560,
-            640,
-        ),
-        (
-            "shared-down-q8",
-            Format::Common(K::Dense(D::Q8_0), 32, 34),
-            2560,
-            640,
-        ),
+        ("shared-gu-iq4xs", Format::Common(K::Dense(D::IQ4_XS), 256, 136), 640, 2560),
+        ("shared-down-iq4nl", Format::Common(K::Dense(D::IQ4_NL), 32, 18), 2560, 640),
+        ("shared-down-q8", Format::Common(K::Dense(D::Q8_0), 32, 34), 2560, 640),
         ("dense-q6-qsa-q", Format::Q6, 12288, 2560),
         ("dense-q5-gdn-qkv", Format::Q5, 10240, 2560),
-        (
-            "dense-q4-qsa-out",
-            Format::Common(K::Dense(D::Q4_K), 256, 144),
-            2560,
-            6144,
-        ),
+        ("dense-q4-qsa-out", Format::Common(K::Dense(D::Q4_K), 256, 144), 2560, 6144),
         ("dense-bf16-gdn-z", Format::Bf16, 6144, 2560),
     ];
     for (name, format, rows, columns) in cases {

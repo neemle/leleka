@@ -13,11 +13,7 @@ impl MtpWindowSpec {
         {
             return Err(Error::InvalidToken);
         }
-        Ok(Self {
-            depth,
-            remaining,
-            eos,
-        })
+        Ok(Self { depth, remaining, eos })
     }
 }
 impl From<Error> for MtpWindowError {

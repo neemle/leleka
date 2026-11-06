@@ -3,14 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'driver> QwenStepTxn<'_, 'driver> {
-
     pub(in super::super::super) fn qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
         let index = self.qsa_slot(layer)?;
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-        if self.session.resident_qsa_states[index].is_some(){return Err(Error::Unsupported(Stage::QsaIndex));}
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if self.session.resident_qsa_states[index].is_some() {
+            return Err(Error::Unsupported(Stage::QsaIndex));
+        }
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
         if self.qsa_priors[index].is_none() {
@@ -24,23 +23,19 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
             prior.validate(&self.binding, &self.session.qsa_owner, layer, self.position)?;
             self.qsa_priors[index] = Some(prior);
         }
-        Ok(self.qsa_priors[index]
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .clone())
+        Ok(self.qsa_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone())
     }
 
     pub(in super::super::super) fn validate_qsa_prior(&self, prior: &QsaIndexPrior, layer: LayerId) -> Result<()> {
         let index = self.qsa_slot(layer)?;
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-        if self.session.resident_qsa_states[index].is_some(){return Err(Error::Unsupported(Stage::QsaIndex));}
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if self.session.resident_qsa_states[index].is_some() {
+            return Err(Error::Unsupported(Stage::QsaIndex));
+        }
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
         prior.validate(&self.binding, &self.session.qsa_owner, layer, self.position)?;
-        if !self.qsa_priors[index]
-            .as_ref()
-            .is_some_and(|current| current.same_state(prior))
-        {
+        if !self.qsa_priors[index].as_ref().is_some_and(|current| current.same_state(prior)) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -64,10 +59,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         let identity = residual.identity();
         residual.validate_origin(&self.binding, GrRole::Ffn(identity.layer().get()))?;
         self.validate_layer_completion(identity)?;
-        self.completed_layers = self
-            .completed_layers
-            .checked_add(1)
-            .ok_or(Error::Overflow)?;
+        self.completed_layers = self.completed_layers.checked_add(1).ok_or(Error::Overflow)?;
         Ok(())
     }
 
@@ -76,10 +68,8 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         if self.forward_output.is_some() || identity.layer().get() != self.completed_layers {
             return Err(Error::IdentityMismatch);
         }
-        let layer = LayerId::new(
-            u64::from(self.completed_layers),
-            Dimension::new(u64::from(self.session.layer_count))?,
-        )?;
+        let layer =
+            LayerId::new(u64::from(self.completed_layers), Dimension::new(u64::from(self.session.layer_count))?)?;
         if layer != identity.layer() {
             return Err(Error::IdentityMismatch);
         }
@@ -115,9 +105,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         residual.validate_origin(&self.binding, GrRole::Ffn(self.session.layer_count - 1))?;
         let identity = residual.identity();
         self.validate_input(identity.token(), identity.position())?;
-        if identity.layer().get() != self.session.layer_count - 1
-            || residual.streams().len() != 10240
-        {
+        if identity.layer().get() != self.session.layer_count - 1 || residual.streams().len() != 10240 {
             return Err(Error::IdentityMismatch);
         }
         if residual.streams().iter().any(|value| !value.is_finite()) {
@@ -141,10 +129,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         let next_position = self.position.get().checked_add(1).ok_or(Error::Overflow)?;
         let token = i32::try_from(self.token.get()).map_err(|_| Error::InvalidToken)?;
         let next_ple = if self.session.ple_required {
-            let next = self
-                .ple_pending
-                .ok_or(Error::Unsupported(Stage::Input))?
-                .into_prior();
+            let next = self.ple_pending.ok_or(Error::Unsupported(Stage::Input))?.into_prior();
             if next.next_position() != next_position {
                 return Err(Error::IdentityMismatch);
             }
@@ -170,9 +155,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         let mut next_qsa = self.session.qsa_states.clone();
         for (index, pending) in self.qsa_pending.into_iter().enumerate() {
             if self.session.qsa_layers[index] {
-                let next = pending
-                    .ok_or(Error::Unsupported(Stage::QsaIndex))?
-                    .into_prior();
+                let next = pending.ok_or(Error::Unsupported(Stage::QsaIndex))?.into_prior();
                 if next.layer().get() as usize != index || next.next_position() != next_position {
                     return Err(Error::IdentityMismatch);
                 }

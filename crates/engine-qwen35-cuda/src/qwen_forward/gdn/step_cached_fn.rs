@@ -22,12 +22,7 @@ pub(super) fn step_cached<'ctx>(
     let aux = cache.gdn_aux(resident)?;
     let mut mirror = cache.gdn_mirror(binding, layer.get(), context)?;
     let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-    let mut chain = chain::Chain::new(
-        context,
-        binding.identity(),
-        input.identity(),
-        failed.clone(),
-    )?;
+    let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
     chain.validate(context, &binding.identity(), input.identity())?;
     if cache.has_gdn_qk_workspace() {
         chain.set_qk_workspace(cache.gdn_qk_workspace(binding, context, input.identity())?)?;
@@ -138,17 +133,8 @@ pub(super) fn step_cached<'ctx>(
             return Err(primary);
         }
     };
-    let pending = mirror.publish(
-        mirror_next.take().ok_or(Error::IdentityMismatch)?,
-        input.identity(),
-        history,
-    )?;
-    Ok(GdnReady {
-        identity: input.identity(),
-        binding: binding.identity(),
-        output,
-        pending: Some(pending),
-    })
+    let pending = mirror.publish(mirror_next.take().ok_or(Error::IdentityMismatch)?, input.identity(), history)?;
+    Ok(GdnReady { identity: input.identity(), binding: binding.identity(), output, pending: Some(pending) })
 }
 
 #[allow(clippy::too_many_arguments)] // Explicit closed provider and current input-lease checks.
@@ -171,13 +157,7 @@ pub(super) fn project_chain_input<'ctx>(
     };
     let (columns, rows) = weights.shape(role);
     validate_values(activation, columns)?;
-    let activation = source.buffer(
-        &binding.identity(),
-        context,
-        weights.layer(),
-        role,
-        activation,
-    )?;
+    let activation = source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
     let resident = cache.gdn(binding, weights.layer())?;
     if !std::ptr::eq(resident.weights.as_ref(), weights) {
         return Err(Error::IdentityMismatch);
@@ -188,10 +168,7 @@ pub(super) fn project_chain_input<'ctx>(
     Ok(product)
 }
 pub(super) fn preflight_budget(budget: usize, allocated: usize) -> Result<()> {
-    if allocated
-        .checked_add(DEVICE_PEAK)
-        .is_none_or(|peak| peak > budget)
-    {
+    if allocated.checked_add(DEVICE_PEAK).is_none_or(|peak| peak > budget) {
         return Err(Error::InputAllocation);
     }
     Ok(())

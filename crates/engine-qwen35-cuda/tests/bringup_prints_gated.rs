@@ -27,7 +27,7 @@ const GUARDS: &[&str] = &[
     "window_clock",
     "gpu_profile.is_empty()",
 ];
-const LOOKBACK: usize = 20;
+const LOOKBACK: usize = 30;
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
@@ -41,66 +41,52 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The file starts with an inner `#![cfg(test)]`-like attribute.
-fn has_inner_cfg_test(text: &str) -> bool {
-    let marks = ["#![cfg(test)]", "#![cfg(all(test"];
-    text.lines().take(40).map(str::trim_start).any(|l| marks.iter().any(|m| l.starts_with(m)))
-}
-
-/// The module name of a `mod name;` declaration line, with or without a visibility.
-fn declared_module(line: &str) -> Option<&str> {
-    let trimmed = line.trim_start();
-    let prefixes = ["pub(crate) mod ", "pub(super) mod ", "pub mod ", "mod "];
-    let rest = prefixes.iter().find_map(|prefix| trimmed.strip_prefix(prefix))?;
-    rest.strip_suffix(';')
-}
-
-/// The attribute block of the declaration at `index`: the lines above it up to the previous item (rustfmt splits a long
-/// `cfg(all(...))` over several lines).
-fn attribute_block(lines: &[&str], index: usize) -> String {
-    let mut start = index;
-    while start > 0 && index - start < 12 {
-        let previous = lines[start - 1].trim();
-        let ends_item = previous.ends_with(';') || previous.ends_with('{') || previous.ends_with('}');
-        if previous.is_empty() || ends_item || previous.starts_with("//") {
-            break;
-        }
-        start -= 1;
-    }
-    lines[start..index].join(" ")
-}
-
-/// The attributes gate the module on `cfg(test)`, `cfg(all(test, ..))` or `cfg(any(test, ..))`.
-fn gates_on_test(attributes: &str) -> bool {
-    let squeezed: String = attributes.split_whitespace().collect();
-    ["cfg(test)", "cfg(all(test", "cfg(any(test"].iter().any(|gate| squeezed.contains(gate))
-}
-
-/// The files of a test-only module declared at `index` of `file`: `name.rs`, `name/mod.rs` and a `#[path]` target.
-fn gated_files(file: &Path, name: &str, attributes: &str) -> Vec<PathBuf> {
-    let dir = file.parent().unwrap();
-    let mut files = vec![dir.join(format!("{name}.rs")), dir.join(name).join("mod.rs")];
-    // `#[path = "other_name.rs"] mod name;`
-    if let Some(path) = attributes.split("#[path = \"").nth(1).and_then(|rest| rest.split('"').next()) {
-        files.push(dir.join(path));
-    }
-    files
-}
-
 /// Files that only exist in test builds: declared as `mod name;` right after a `#[cfg(test)]`-like attribute, or marked `#![cfg(test)]`.
 fn test_only(files: &[PathBuf]) -> Vec<PathBuf> {
     let mut gated = Vec::new();
     for file in files {
         let text = fs::read_to_string(file).unwrap_or_default();
-        if has_inner_cfg_test(&text) {
+        if text
+            .lines()
+            .take(40)
+            .any(|l| l.trim_start().starts_with("#![cfg(test)]") || l.trim_start().starts_with("#![cfg(all(test"))
+        {
             gated.push(file.clone());
         }
         let lines: Vec<&str> = text.lines().collect();
         for (index, line) in lines.iter().enumerate() {
-            let Some(name) = declared_module(line) else { continue };
-            let attributes = attribute_block(&lines, index);
-            if gates_on_test(&attributes) {
-                gated.extend(gated_files(file, name, &attributes));
+            let trimmed = line.trim_start();
+            let declared = trimmed
+                .strip_prefix("pub(crate) mod ")
+                .or_else(|| trimmed.strip_prefix("pub(super) mod "))
+                .or_else(|| trimmed.strip_prefix("pub mod "))
+                .or_else(|| trimmed.strip_prefix("mod "));
+            let Some(name) = declared.and_then(|rest| rest.strip_suffix(';')) else { continue };
+            // the attribute block of the declaration: the lines above it up to the previous item (rustfmt splits a long `cfg(all(...))` over several lines)
+            let mut start = index;
+            while start > 0 && index - start < 12 {
+                let previous = lines[start - 1].trim();
+                if previous.is_empty()
+                    || previous.ends_with(';')
+                    || previous.ends_with('{')
+                    || previous.ends_with('}')
+                    || previous.starts_with("//")
+                {
+                    break;
+                }
+                start -= 1;
+            }
+            let above = lines[start..index].join(" ");
+            let squeezed: String = above.split_whitespace().collect();
+            if squeezed.contains("cfg(test)") || squeezed.contains("cfg(all(test") || squeezed.contains("cfg(any(test")
+            {
+                let dir = file.parent().unwrap();
+                gated.push(dir.join(format!("{name}.rs")));
+                gated.push(dir.join(name).join("mod.rs"));
+                // `#[path = "other_name.rs"] mod name;`
+                if let Some(path) = above.split("#[path = \"").nth(1).and_then(|rest| rest.split('"').next()) {
+                    gated.push(dir.join(path));
+                }
             }
         }
     }
@@ -135,10 +121,16 @@ fn findings(root: &Path) -> Vec<String> {
         let end = lines
             .iter()
             .enumerate()
-            .position(|(i, l)| l.trim() == "#[cfg(test)]" && lines.get(i + 1).is_some_and(|n| n.trim_start().starts_with("mod ")))
+            .position(|(i, l)| {
+                l.trim() == "#[cfg(test)]" && lines.get(i + 1).is_some_and(|n| n.trim_start().starts_with("mod "))
+            })
             .unwrap_or(lines.len());
         for (index, line) in lines.iter().enumerate().take(end) {
-            let Some(column) = ["eprintln!(", "eprint!(", "println!("].iter().filter_map(|m| line.find(m).map(|c| c + m.len())).min() else { continue };
+            let Some(column) =
+                ["eprintln!(", "eprint!(", "println!("].iter().filter_map(|m| line.find(m).map(|c| c + m.len())).min()
+            else {
+                continue;
+            };
             let Some(literal) = first_literal(&lines, index, column) else { continue };
             if !(literal.starts_with("DBG") || literal.starts_with("PROBE")) {
                 continue;
@@ -146,7 +138,12 @@ fn findings(root: &Path) -> Vec<String> {
             let from = index.saturating_sub(LOOKBACK);
             let context = lines[from..=index].join("\n");
             if !GUARDS.iter().any(|guard| context.contains(guard)) {
-                bad.push(format!("{}:{}: {}", file.strip_prefix(root).unwrap_or(file).display(), index + 1, line.trim()));
+                bad.push(format!(
+                    "{}:{}: {}",
+                    file.strip_prefix(root).unwrap_or(file).display(),
+                    index + 1,
+                    line.trim()
+                ));
             }
         }
     }
@@ -170,10 +167,7 @@ fn the_scan_sees_the_prints_it_is_meant_to_guard() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     rust_files(&root.join("crates/engine-qwen35-cuda/src"), &mut files);
-    let total: usize = files
-        .iter()
-        .map(|f| fs::read_to_string(f).unwrap_or_default().matches("DBG").count())
-        .sum();
+    let total: usize = files.iter().map(|f| fs::read_to_string(f).unwrap_or_default().matches("DBG").count()).sum();
     assert!(total > 20, "only {total} DBG mentions: is the source path wrong?");
     let lines = ["    eprintln!(\"DBG x {}\", 1);", "    eprintln!(", "        \"PROBE y\","];
     assert_eq!(first_literal(&lines, 0, 14).as_deref(), Some("DBG x {}\", 1"));

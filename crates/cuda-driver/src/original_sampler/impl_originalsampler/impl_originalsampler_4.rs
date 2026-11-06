@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalSampler<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
         if self.module.is_none()

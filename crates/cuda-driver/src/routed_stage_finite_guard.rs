@@ -22,9 +22,7 @@ impl RoutedFiniteStage {
             Self::Gate | Self::Up | Self::Hidden => 640usize,
             Self::Down => 2560usize,
         };
-        let words = width
-            .checked_mul(columns)
-            .ok_or(Error::InvalidProjectionShape)?;
+        let words = width.checked_mul(columns).ok_or(Error::InvalidProjectionShape)?;
         u32::try_from(words).map_err(|_| Error::InvalidProjectionShape)
     }
 }
@@ -53,20 +51,10 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(STATUS_BYTES)
-            .is_none_or(|n| n > context.budget)
-        {
+        if context.allocated_bytes().checked_add(STATUS_BYTES).is_none_or(|n| n > context.budget) {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            status: None,
-            module: None,
-            functions: None,
-            failed: false,
-        };
+        let mut owner = Self { context, status: None, module: None, functions: None, failed: false };
         let result = (|| {
             owner.status = Some(context.allocate(STATUS_BYTES)?);
             let guard = context.enter()?;
@@ -110,17 +98,13 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let words = stage.words(columns)?;
-        let bytes = (words as usize)
-            .checked_mul(4)
-            .ok_or(Error::InvalidProjectionShape)?;
+        let bytes = (words as usize).checked_mul(4).ok_or(Error::InvalidProjectionShape)?;
         let functions = self.functions.ok_or(Error::ContextPoisoned)?;
         if self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
         let status_buffer = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
-        if !std::ptr::eq(self.context, source_buffer.context)
-            || !std::ptr::eq(self.context, status_buffer.context)
-        {
+        if !std::ptr::eq(self.context, source_buffer.context) || !std::ptr::eq(self.context, status_buffer.context) {
             return Err(Error::ContextMismatch);
         }
         if source_buffer.bytes != bytes || status_buffer.bytes != STATUS_BYTES {
@@ -137,22 +121,12 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
         let mut reset = ffi::MmqResidentArguments::zero(status, 1);
         let mut scan = ffi::MmqResidentArguments::finite(source, status, 0, words, 0);
         let mut staging = Vec::new();
-        staging
-            .try_reserve_exact(STATUS_BYTES)
-            .map_err(|_| Error::HostAllocation)?;
+        staging.try_reserve_exact(STATUS_BYTES).map_err(|_| Error::HostAllocation)?;
         staging.resize(STATUS_BYTES, 0);
         let guard = self.context.enter()?;
-        let mut operation =
-            self.context
-                .driver
-                .api
-                .launch_mmq_resident(functions[0], 1, &mut reset);
+        let mut operation = self.context.driver.api.launch_mmq_resident(functions[0], 1, &mut reset);
         if operation.is_ok() {
-            operation =
-                self.context
-                    .driver
-                    .api
-                    .launch_mmq_resident(functions[1], words, &mut scan);
+            operation = self.context.driver.api.launch_mmq_resident(functions[1], words, &mut scan);
         }
         if operation.is_ok() {
             operation = self.context.driver.api.copy_to(status, &mut staging);
@@ -198,13 +172,10 @@ impl<'ctx> RoutedStageFiniteGuard<'ctx> {
         if status_result.is_err() {
             self.context.poisoned.set(true);
         }
-        let module_result =
-            self.module
-                .take()
-                .map_or(Ok(()), |module| match self.context.enter() {
-                    Ok(guard) => combine(self.context.driver.api.unload(module), guard.finish()),
-                    Err(error) => Err(error),
-                });
+        let module_result = self.module.take().map_or(Ok(()), |module| match self.context.enter() {
+            Ok(guard) => combine(self.context.driver.api.unload(module), guard.finish()),
+            Err(error) => Err(error),
+        });
         if module_result.is_err() {
             self.context.poisoned.set(true);
             // Keep the driver ABI loaded while an uncertain module can exist.

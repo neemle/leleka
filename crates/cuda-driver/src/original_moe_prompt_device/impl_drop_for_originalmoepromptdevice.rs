@@ -19,17 +19,11 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         &self.counts
     }
     pub fn metadata_bytes(&self) -> Result<usize> {
-        [
-            self.order.capacity(),
-            self.counts.capacity(),
-            self.source_rows.capacity(),
-            self.slot_map.capacity(),
-        ]
-        .into_iter()
-        .try_fold(std::mem::size_of::<Self>(), |n, c| {
-            n.checked_add(c.checked_mul(4).ok_or(Error::BudgetExceeded)?)
-                .ok_or(Error::BudgetExceeded)
-        })
+        [self.order.capacity(), self.counts.capacity(), self.source_rows.capacity(), self.slot_map.capacity()]
+            .into_iter()
+            .try_fold(std::mem::size_of::<Self>(), |n, c| {
+                n.checked_add(c.checked_mul(4).ok_or(Error::BudgetExceeded)?).ok_or(Error::BudgetExceeded)
+            })
     }
     /// Same moved read is retained through both copy/compute drains and the
     /// caller's one final shared/combine finish.
@@ -54,11 +48,8 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
             }
         }
         self.upload_slot_table()?;
-        let mut program = workspace.prepare_original_expert_layer_device(
-            &self.read,
-            &self.counts,
-            &self.source_rows,
-        )?;
+        let mut program =
+            workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
         program.execute_original_copy_ring(&self.read, layer, schedule, bank, formats, sources)?;
         program.finish()?;
         self.completed_experts = self.order.len();
@@ -83,20 +74,12 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
                 return Err(Error::InvalidQwenShape);
             }
         }
-        let mut program = workspace.prepare_original_expert_layer_device(
-            &self.read,
-            &self.counts,
-            &self.source_rows,
-        )?;
+        let mut program =
+            workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
         for group in (0..self.order.len()).step_by(16) {
             let end = (group + 16).min(self.order.len());
             for index in group..end {
-                if !program.stage_expert_from_prompt_cache(
-                    &self.read,
-                    layer,
-                    self.order[index] as usize,
-                    formats,
-                )? {
+                if !program.stage_expert_from_prompt_cache(&self.read, layer, self.order[index] as usize, formats)? {
                     program.stage_expert_retained(formats, bank, &sources[index])?;
                 }
             }
@@ -188,19 +171,9 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         if self.completed_experts != 0 {
             return Err(Error::InvalidQwenShape);
         }
-        let mut program = workspace.prepare_original_expert_layer_device(
-            &self.read,
-            &self.counts,
-            &self.source_rows,
-        )?;
-        program.execute_original_stream_all(
-            &self.read,
-            forward,
-            layer,
-            &self.order,
-            formats,
-            host_allowance,
-        )?;
+        let mut program =
+            workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
+        program.execute_original_stream_all(&self.read, forward, layer, &self.order, formats, host_allowance)?;
         program.finish()?;
         self.completed_experts = self.order.len();
         Ok(())

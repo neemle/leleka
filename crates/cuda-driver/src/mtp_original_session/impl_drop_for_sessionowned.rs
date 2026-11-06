@@ -49,18 +49,16 @@ impl OriginalMtpSessionRopePlan<'_> {
             OriginalMtpRopeForm::NativeTable => 1,
             OriginalMtpRopeForm::LegacyTable => 2,
         };
-        let grid = if index == 2 {
-            [self.heads.div_ceil(128) as u32, 1, 1]
-        } else {
-            [1, self.heads as u32, 1]
-        };
+        let grid = if index == 2 { [self.heads.div_ceil(128) as u32, 1, 1] } else { [1, self.heads as u32, 1] };
         let entry = if index == 2 { 0 } else { index };
-        let op = self
-            .session
-            .module
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .launch(entry, grid, [128, 1, 1], 0, stream, &mut self.args);
+        let op = self.session.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+            entry,
+            grid,
+            [128, 1, 1],
+            0,
+            stream,
+            &mut self.args,
+        );
         if op.is_err() {
             self.session.failed.set(true);
             self.session.context.poison();
@@ -72,8 +70,5 @@ impl OriginalMtpSessionRopePlan<'_> {
 
 /// Sealed-state of the two compiled MTP session assets (probe only).
 pub(crate) fn session_assets_sealed() -> [(&'static str, bool); 2] {
-    [
-        ("mtp_session.native", session_native_asset().is_some()),
-        ("mtp_session.legacy", session_legacy_asset().is_some()),
-    ]
+    [("mtp_session.native", session_native_asset().is_some()), ("mtp_session.legacy", session_legacy_asset().is_some())]
 }

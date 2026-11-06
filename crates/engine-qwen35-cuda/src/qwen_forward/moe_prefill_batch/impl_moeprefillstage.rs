@@ -3,14 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl MoePrefillStage {
     /// Exact per-window device owners; the genuine caller preflights cache
     /// headroom before acquiring immutable shared weights.
-    pub(in crate::qwen_forward) fn transient_bytes(
-        tokens: usize,
-        profile: MoeBf16Profile,
-    ) -> Result<usize> {
+    pub(in crate::qwen_forward) fn transient_bytes(tokens: usize, profile: MoeBf16Profile) -> Result<usize> {
         if !(1..=64).contains(&tokens) {
             return Err(Error::InvalidDimension);
         }
@@ -38,33 +34,23 @@ impl MoePrefillStage {
         if tokens == 0 || tokens > MOE_BATCH_MAX_TOKENS {
             return Err(Error::IdentityMismatch);
         }
-        let expected = LayerId::new(
-            u64::from(layer.get()),
-            Dimension::new(u64::from(binding.layer_count()))?,
-        )?;
+        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if expected != layer {
             return Err(Error::IdentityMismatch);
         }
-        if binding.expert_count() != EXPERTS as u32
-            || binding.expert_used_count() != SELECTED as u32
-        {
+        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
             return Err(Error::InvalidDimension);
         }
         // The layer's router weights must be this binding's own (as in `route_from_ffn`).
-        let route_weights = binding
-            .moe_route_weights(layer.get())
-            .map_err(|_| Error::IdentityMismatch)?;
+        let route_weights = binding.moe_route_weights(layer.get()).map_err(|_| Error::IdentityMismatch)?;
         if !route_weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
         // Genuine reads only: origin, layer, and strictly consecutive positions.
         let mut host = Vec::new();
-        host.try_reserve_exact(tokens * MIXED)
-            .map_err(|_| Error::InputAllocation)?;
+        host.try_reserve_exact(tokens * MIXED).map_err(|_| Error::InputAllocation)?;
         let mut identities: Vec<TokenLayer> = Vec::new();
-        identities
-            .try_reserve_exact(tokens)
-            .map_err(|_| Error::InputAllocation)?;
+        identities.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
         for read in reads {
             read.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
             let identity = read.identity();
@@ -106,8 +92,7 @@ impl MoePrefillStage {
         let profile = resources.profile;
         let with_combine = combine.is_some();
         if let Some(input) = &combine
-            && (input.slot.len() != tokens * SELECTED
-                || input.dm.len() != tokens * SELECTED * MIXED * 4)
+            && (input.slot.len() != tokens * SELECTED || input.dm.len() != tokens * SELECTED * MIXED * 4)
         {
             return Err(Error::InvalidDimension);
         }
@@ -116,21 +101,13 @@ impl MoePrefillStage {
         let mut buffers = Buffers::new(current, tokens, profile, with_combine)?;
 
         let operation = (|| -> Result<MoeRouteBatch> {
-            buffers
-                .mixed
-                .copy_from(&mixed_bytes)
-                .map_err(driver_error)?;
+            buffers.mixed.copy_from(&mixed_bytes).map_err(driver_error)?;
             let MoePrefillResources { batch, scratch, .. } = &mut *resources;
             let batch = batch.as_mut().ok_or(Error::IdentityMismatch)?;
             let scratch = scratch.as_ref().ok_or(Error::IdentityMismatch)?;
             let mut prefix = batch.begin(tokens, gemm).map_err(driver_error)?;
             let program = (|| -> std::result::Result<(), leleka_cuda_driver::Error> {
-                prefix.pack_mixed(
-                    &buffers.mixed,
-                    &buffers.mixed_h,
-                    &buffers.mixed_bf,
-                    buffers.mixed_bf_lo.as_ref(),
-                )?;
+                prefix.pack_mixed(&buffers.mixed, &buffers.mixed_h, &buffers.mixed_bf, buffers.mixed_bf_lo.as_ref())?;
                 prefix.route(router, &buffers.logits, &buffers.ids, &buffers.weights)?;
                 prefix.shared_gate(gate_format, weights.buffers[0], scratch, &buffers.sgate)?;
                 prefix.shared_up(up_format, weights.buffers[1], scratch, &buffers.sup)?;
@@ -156,16 +133,14 @@ impl MoePrefillStage {
             }
         };
         let mut rows = Vec::new();
-        rows.try_reserve_exact(tokens)
-            .map_err(|_| Error::InputAllocation)?;
+        rows.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
         let assembled = (|| -> Result<()> {
             if route.ids.len() != tokens * SELECTED || route.weights.len() != tokens * SELECTED {
                 return Err(Error::InvalidDimension);
             }
             for (index, identity) in identities.into_iter().enumerate() {
                 let ids: [i32; SELECTED] = std::array::from_fn(|k| route.ids[index * SELECTED + k]);
-                let row_weights: [f32; SELECTED] =
-                    std::array::from_fn(|k| route.weights[index * SELECTED + k]);
+                let row_weights: [f32; SELECTED] = std::array::from_fn(|k| route.weights[index * SELECTED + k]);
                 validate_route_row(&ids, &row_weights)?;
                 rows.push(RouteRow {
                     binding: binding.identity(),
@@ -183,13 +158,7 @@ impl MoePrefillStage {
             return Err(primary);
         }
         let ((shared, sg, bo, route_weights), internal) = buffers.into_outputs(!with_combine);
-        let products = MoeMicroProducts {
-            rows,
-            shared: Some(shared),
-            sg: Some(sg),
-            bo,
-            route_weights,
-        };
+        let products = MoeMicroProducts { rows, shared: Some(shared), sg: Some(sg), bo, route_weights };
         if let Err(error) = internal {
             drop(products);
             return Err(error);
@@ -222,16 +191,11 @@ impl MoePrefillStage {
         if tokens == 0 || tokens > MOE_BATCH_MAX_TOKENS {
             return Err(Error::IdentityMismatch);
         }
-        let checked = LayerId::new(
-            u64::from(layer.get()),
-            Dimension::new(u64::from(binding.layer_count()))?,
-        )?;
+        let checked = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if checked != layer {
             return Err(Error::IdentityMismatch);
         }
-        if binding.expert_count() != EXPERTS as u32
-            || binding.expert_used_count() != SELECTED as u32
-        {
+        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
             return Err(Error::InvalidDimension);
         }
         // The window's own origin: actual binding, FFN role of this layer, exactly the caller's rows.
@@ -239,9 +203,7 @@ impl MoePrefillStage {
         if products.bo.is_some() || products.route_weights.is_none() {
             return Err(Error::IdentityMismatch);
         }
-        if combine.slot.len() != tokens * SELECTED
-            || combine.dm.len() != tokens * SELECTED * MIXED * 4
-        {
+        if combine.slot.len() != tokens * SELECTED || combine.dm.len() != tokens * SELECTED * MIXED * 4 {
             return Err(Error::InvalidDimension);
         }
         let bytes = tokens * MIXED * 4;
@@ -249,10 +211,7 @@ impl MoePrefillStage {
         let bo = current.allocate(bytes).map_err(driver_error)?;
         let operation = (|| -> Result<()> {
             let batch = resources.batch.as_mut().ok_or(Error::IdentityMismatch)?;
-            let route_weights = products
-                .route_weights
-                .as_ref()
-                .ok_or(Error::IdentityMismatch)?;
+            let route_weights = products.route_weights.as_ref().ok_or(Error::IdentityMismatch)?;
             let shared = products.shared.as_ref().ok_or(Error::IdentityMismatch)?;
             let sg = products.sg.as_ref().ok_or(Error::IdentityMismatch)?;
             let mut prefix = batch.begin_combine(tokens, gemm).map_err(driver_error)?;

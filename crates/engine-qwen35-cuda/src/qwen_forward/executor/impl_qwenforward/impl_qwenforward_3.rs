@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl QwenForward {
-
     pub(crate) fn reset(session: &mut QwenSession<'_>) -> Result<()> {
         session.reset()
     }

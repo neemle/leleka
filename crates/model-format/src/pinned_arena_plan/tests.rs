@@ -28,15 +28,38 @@ fn header_layout_and_admission() {
     let p = "/dev/shm/x";
     assert_eq!(plan_shared_file(p, 1 << 20, 0, None).unwrap_err(), "shared arena requires a nonzero pack hash");
     assert_eq!(plan_shared_file(p, u64::MAX, 1, None).unwrap_err(), "shared arena size overflows its header");
-    assert_eq!(plan_shared_file(p, 1 << 20, 0xfeed, None), Ok(SharedFileAction::Create { file_bytes: size, header: h }));
-    assert_eq!(plan_shared_file(p, 1 << 20, 0xfeed, Some((0, &[]))), Ok(SharedFileAction::Create { file_bytes: size, header: h }));
-    assert_eq!(plan_shared_file(p, 1 << 20, 0xfeed, Some((size, &e))), Ok(SharedFileAction::Reuse { file_bytes: size }));
-    assert_eq!(plan_shared_file(p, 1 << 20, 0xfeed, Some((size + 1, &e))).unwrap_err(), format!("shared arena {p} is {} B, expected {size} B including its header", size + 1));
-    assert_eq!(plan_shared_file(p, 1 << 20, 0xbeef, Some((size, &e))).unwrap_err(), format!("shared arena {p} was written for pack hash 000000000000feed, expected 000000000000beef"));
+    assert_eq!(
+        plan_shared_file(p, 1 << 20, 0xfeed, None),
+        Ok(SharedFileAction::Create { file_bytes: size, header: h })
+    );
+    assert_eq!(
+        plan_shared_file(p, 1 << 20, 0xfeed, Some((0, &[]))),
+        Ok(SharedFileAction::Create { file_bytes: size, header: h })
+    );
+    assert_eq!(
+        plan_shared_file(p, 1 << 20, 0xfeed, Some((size, &e))),
+        Ok(SharedFileAction::Reuse { file_bytes: size })
+    );
+    assert_eq!(
+        plan_shared_file(p, 1 << 20, 0xfeed, Some((size + 1, &e))).unwrap_err(),
+        format!("shared arena {p} is {} B, expected {size} B including its header", size + 1)
+    );
+    assert_eq!(
+        plan_shared_file(p, 1 << 20, 0xbeef, Some((size, &e))).unwrap_err(),
+        format!("shared arena {p} was written for pack hash 000000000000feed, expected 000000000000beef")
+    );
     let mut bad = e;
     bad[3] ^= 1;
-    assert_eq!(plan_shared_file(p, 1 << 20, 0xfeed, Some((size, &bad))).unwrap_err(), format!("shared arena {p} has an incompatible or missing header"));
-    assert!(plan_shared_file(p, 1 << 21, 0xfeed, Some((SHARED_ARENA_HEADER_BYTES + (1 << 21), &e))).unwrap_err().contains("incompatible"), "arena_bytes mismatch");
+    assert_eq!(
+        plan_shared_file(p, 1 << 20, 0xfeed, Some((size, &bad))).unwrap_err(),
+        format!("shared arena {p} has an incompatible or missing header")
+    );
+    assert!(
+        plan_shared_file(p, 1 << 21, 0xfeed, Some((SHARED_ARENA_HEADER_BYTES + (1 << 21), &e)))
+            .unwrap_err()
+            .contains("incompatible"),
+        "arena_bytes mismatch"
+    );
     assert!(plan_shared_file(p, 1 << 20, 0xfeed, Some((size, &e[..10]))).unwrap_err().contains("incompatible"));
     assert_eq!(shared_mapping_note("/dev/shm/a"), "MAP_SHARED file /dev/shm/a (pack hash checked)");
 }
@@ -116,7 +139,12 @@ fn parallel_load_matches_a_serial_read_and_reports_the_layer_checksums() {
     let path = temp("experts");
     // 5 layers of different sizes at uneven offsets, a gap between layers, random-ish bytes
     let mut x = 0x1234_5678_9abc_def0u64;
-    let file: Vec<u8> = (0..100_000).map(|_| { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (x >> 56) as u8 }).collect();
+    let file: Vec<u8> = (0..100_000)
+        .map(|_| {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (x >> 56) as u8
+        })
+        .collect();
     std::fs::write(&path, &file).unwrap();
     let off = [0u64, 7_001, 30_000, 31_000, 90_000];
     let len = [7_000u64, 22_999, 1_000, 40_000, 9_999];
@@ -130,7 +158,11 @@ fn parallel_load_matches_a_serial_read_and_reports_the_layer_checksums() {
             for l in 0..5 {
                 let r = off[l] as usize..(off[l] + len[l]) as usize;
                 assert_eq!(&dst[r.clone()], &file[r.clone()], "layer {l}");
-                assert_eq!(stats.layer_checksums[l], fnv1a64(&file[r], FNV_SEED), "layer {l} checksum (chunking must not change it)");
+                assert_eq!(
+                    stats.layer_checksums[l],
+                    fnv1a64(&file[r], FNV_SEED),
+                    "layer {l} checksum (chunking must not change it)"
+                );
             }
             assert!(dst[7_000..7_001].iter().all(|b| *b == 0xee), "bytes between layers stay untouched");
         }

@@ -2,9 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use leleka_model_format::weight_source::{
-    BackingKind, FileWeightSource, Verification, WeightIdentity,
-};
+use leleka_model_format::weight_source::{BackingKind, FileWeightSource, Verification, WeightIdentity};
 
 #[cfg(test)]
 mod weight_source_tests;
@@ -18,12 +16,7 @@ impl InheritedKarArchive {
             .map_err(|_| "inherited KAR provenance is not a regular file")?;
         verify_open_provenance(&provenance, PROVENANCE_DIGEST)
             .map_err(|_| "inherited KAR provenance verification failed")?;
-        Ok(Self {
-            archive,
-            provenance,
-            file_backed: false,
-            sparse: None,
-        })
+        Ok(Self { archive, provenance, file_backed: false, sparse: None })
     }
 
     /// `open` for a memfd that holds only the extents the serve path reads (`memfd_extents: ple_only`; **experimental**, off by
@@ -70,32 +63,20 @@ impl InheritedKarArchive {
     pub fn open_read_only_file(archive: &Path, provenance: PathBuf) -> Result<Self, &'static str> {
         let archive = open_read_only_archive(archive, PINNED_ARCHIVE_BYTES)
             .map_err(|_| "KAR archive file is not the pinned read-only archive")?;
-        let provenance = private_copy::open_regular(&provenance, None)
-            .map_err(|_| "KAR provenance is not a regular file")?;
-        verify_open_provenance(&provenance, PROVENANCE_DIGEST)
-            .map_err(|_| "KAR provenance verification failed")?;
-        Ok(Self {
-            archive,
-            provenance,
-            file_backed: true,
-            sparse: None,
-        })
+        let provenance =
+            private_copy::open_regular(&provenance, None).map_err(|_| "KAR provenance is not a regular file")?;
+        verify_open_provenance(&provenance, PROVENANCE_DIGEST).map_err(|_| "KAR provenance verification failed")?;
+        Ok(Self { archive, provenance, file_backed: true, sparse: None })
     }
 
     #[cfg(target_os = "windows")]
     pub fn open_read_only_file(archive: &Path, provenance: PathBuf) -> Result<Self, &'static str> {
         let archive = win_archive::open_read_only_archive(archive, PINNED_ARCHIVE_BYTES)
             .map_err(|_| "KAR archive file is not the pinned read-only archive")?;
-        let provenance = win_archive::open_regular(&provenance)
-            .map_err(|_| "KAR provenance is not a regular file")?;
+        let provenance = win_archive::open_regular(&provenance).map_err(|_| "KAR provenance is not a regular file")?;
         win_archive::verify_open_provenance(&provenance, PROVENANCE_DIGEST)
             .map_err(|_| "KAR provenance verification failed")?;
-        Ok(Self {
-            archive,
-            provenance,
-            file_backed: true,
-            sparse: None,
-        })
+        Ok(Self { archive, provenance, file_backed: true, sparse: None })
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -108,21 +89,10 @@ impl InheritedKarArchive {
     /// so the identity says `Unverified`; the digest is the pinned one, or the pinned digest of the extents when the
     /// memfd is sparse.
     pub(crate) fn weight_source(&self) -> FileWeightSource<&File> {
-        let sha256 = self
-            .sparse
-            .as_ref()
-            .map_or(ARCHIVE_DIGEST, |sparse| sparse.extents_sha256);
-        let backing = if self.file_backed {
-            BackingKind::File
-        } else {
-            BackingKind::SealedMemfd
-        };
-        let identity = WeightIdentity {
-            sha256,
-            bytes: PINNED_ARCHIVE_BYTES,
-            verification: Verification::Unverified,
-            backing,
-        };
+        let sha256 = self.sparse.as_ref().map_or(ARCHIVE_DIGEST, |sparse| sparse.extents_sha256);
+        let backing = if self.file_backed { BackingKind::File } else { BackingKind::SealedMemfd };
+        let identity =
+            WeightIdentity { sha256, bytes: PINNED_ARCHIVE_BYTES, verification: Verification::Unverified, backing };
         FileWeightSource::new(&self.archive, identity)
     }
 
@@ -164,10 +134,7 @@ pub(super) fn open_sealed_archive_fd(fd: u32, expected_bytes: u64) -> InputResul
         | rustix::fs::SealFlags::GROW
         | rustix::fs::SealFlags::SHRINK
         | rustix::fs::SealFlags::SEAL;
-    if !rustix::fs::fcntl_get_seals(&file)
-        .map_err(|_| InputBindingError::Read)?
-        .contains(required)
-    {
+    if !rustix::fs::fcntl_get_seals(&file).map_err(|_| InputBindingError::Read)?.contains(required) {
         return Err(InputBindingError::Metadata);
     }
     Ok(file)
@@ -236,18 +203,13 @@ pub(super) fn verify_open_provenance(file: &File, expected_digest: [u8; 32]) -> 
     let mut buffer = [0u8; 64 * 1024];
     let mut offset = 0u64;
     while offset < length {
-        let count = usize::try_from((length - offset).min(buffer.len() as u64))
-            .map_err(|_| InputBindingError::Range)?;
-        file.read_exact_at(&mut buffer[..count], offset)
-            .map_err(private_copy::provenance_error)?;
+        let count =
+            usize::try_from((length - offset).min(buffer.len() as u64)).map_err(|_| InputBindingError::Range)?;
+        file.read_exact_at(&mut buffer[..count], offset).map_err(private_copy::provenance_error)?;
         digest.update(&buffer[..count]);
         offset += count as u64;
     }
-    if file
-        .metadata()
-        .map_err(private_copy::provenance_error)?
-        .len()
-        != length
+    if file.metadata().map_err(private_copy::provenance_error)?.len() != length
         || digest.finalize().as_slice() != expected_digest
     {
         return Err(InputBindingError::Metadata);

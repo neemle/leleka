@@ -9,9 +9,17 @@ pub(super) fn skip_expert_dma() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
 }
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 pub(crate) fn prefetch_point() {}
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 impl ChunkStream {
     pub(super) fn entry(&self, _: u8, _: u32) -> Option<usize> {
         None
@@ -107,10 +115,7 @@ impl Context<'_> {
             status_pool: None,
         };
         let result = (|| {
-            owner
-                .events
-                .try_reserve_exact(slots)
-                .map_err(|_| Error::HostAllocation)?;
+            owner.events.try_reserve_exact(slots).map_err(|_| Error::HostAllocation)?;
             if owner.metadata_bytes()? > 16 * 1024 * 1024 {
                 return Err(Error::BudgetExceeded);
             }
@@ -118,20 +123,14 @@ impl Context<'_> {
             owner.copy = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
             owner.compute = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
             for _ in 0..slots {
-                owner.events.push(Events {
-                    copied: None,
-                    used: None,
-                });
+                owner.events.push(Events { copied: None, used: None });
                 let e = owner.events.last_mut().ok_or(Error::ContextPoisoned)?;
                 e.copied = Some(self.original_gpu_event(OriginalEventKind::Completion)?);
                 e.used = Some(self.original_gpu_event(OriginalEventKind::Completion)?);
             }
             // Opaque driver stream/event residency is not called zero bytes;
             // physical headroom is queried after creation before profile fills.
-            if self
-                .allocated_bytes()
-                .checked_add(128 * 1024 * 1024)
-                .is_none_or(|n| n > self.budget)
+            if self.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|n| n > self.budget)
                 || self.memory_info()?.0 < 128 * 1024 * 1024
             {
                 return Err(Error::BudgetExceeded);

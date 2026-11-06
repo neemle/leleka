@@ -6,19 +6,8 @@ type Create = unsafe extern "C" fn(*mut Handle, u32) -> i32;
 type Call = unsafe extern "C" fn(Handle) -> i32;
 type Load = unsafe extern "C" fn(*mut Handle, *const c_void) -> i32;
 type Function = unsafe extern "C" fn(*mut Handle, Handle, *const i8) -> i32;
-type Launch = unsafe extern "C" fn(
-    Handle,
-    u32,
-    u32,
-    u32,
-    u32,
-    u32,
-    u32,
-    u32,
-    Handle,
-    *mut *mut c_void,
-    *mut *mut c_void,
-) -> i32;
+type Launch =
+    unsafe extern "C" fn(Handle, u32, u32, u32, u32, u32, u32, u32, Handle, *mut *mut c_void, *mut *mut c_void) -> i32;
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct Layout {
@@ -57,23 +46,10 @@ pub(crate) struct Command {
     pointers: Vec<*mut c_void>,
 }
 impl Command {
-    pub(crate) fn new(
-        name: &'static str,
-        grid: [u32; 3],
-        block: [u32; 3],
-        args: Vec<Arg>,
-    ) -> Result<Self> {
+    pub(crate) fn new(name: &'static str, grid: [u32; 3], block: [u32; 3], args: Vec<Arg>) -> Result<Self> {
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(args.len())
-            .map_err(|_| Error::HostAllocation)?;
-        Ok(Self {
-            name,
-            grid,
-            block,
-            args: args.into_boxed_slice(),
-            pointers,
-        })
+        pointers.try_reserve_exact(args.len()).map_err(|_| Error::HostAllocation)?;
+        Ok(Self { name, grid, block, args: args.into_boxed_slice(), pointers })
     }
 }
 struct Library(Handle);
@@ -97,32 +73,17 @@ pub(crate) struct Api {
     launch: Launch,
 }
 fn check(op: &'static str, code: i32) -> Result<()> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: op,
-            code,
-        })
-    }
+    if code == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code }) }
 }
 impl Api {
     pub(crate) fn load() -> Result<Self> {
-        let l = Library(unsafe {
-            libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-        });
+        let l = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
         if l.0.is_null() {
             return Err(Error::LibraryUnavailable);
         }
         fn symbol(l: &Library, n: &'static CStr) -> Result<Handle> {
             let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
-            if p.is_null() {
-                Err(Error::MissingSymbol(
-                    n.to_str().unwrap_or("native parity ABI"),
-                ))
-            } else {
-                Ok(p)
-            }
+            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("native parity ABI"))) } else { Ok(p) }
         }
         macro_rules! sym {
             ($n:literal,$ty:ty) => {
@@ -143,36 +104,20 @@ impl Api {
     pub(crate) fn create(&self) -> Result<usize> {
         let mut s = std::ptr::null_mut();
         check("cuStreamCreate", unsafe { (self.create)(&mut s, 0) })?;
-        if s.is_null() {
-            Err(Error::InvalidDriverValue("cuStreamCreate"))
-        } else {
-            Ok(s as usize)
-        }
+        if s.is_null() { Err(Error::InvalidDriverValue("cuStreamCreate")) } else { Ok(s as usize) }
     }
     pub(crate) fn module(&self, ptx: &[u8]) -> Result<usize> {
         if ptx.last() != Some(&0) {
             return Err(Error::InvalidDriverValue("native parity PTX NUL"));
         }
         let mut m = std::ptr::null_mut();
-        check("cuModuleLoadData", unsafe {
-            (self.load)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-        })?;
-        if m.is_null() {
-            Err(Error::InvalidDriverValue("cuModuleLoadData"))
-        } else {
-            Ok(m as usize)
-        }
+        check("cuModuleLoadData", unsafe { (self.load)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
+        if m.is_null() { Err(Error::InvalidDriverValue("cuModuleLoadData")) } else { Ok(m as usize) }
     }
     pub(crate) fn function(&self, module: usize, name: &CStr) -> Result<usize> {
         let mut f = std::ptr::null_mut();
-        check("cuModuleGetFunction", unsafe {
-            (self.function)(&mut f, module as Handle, name.as_ptr())
-        })?;
-        if f.is_null() {
-            Err(Error::InvalidDriverValue("cuModuleGetFunction"))
-        } else {
-            Ok(f as usize)
-        }
+        check("cuModuleGetFunction", unsafe { (self.function)(&mut f, module as Handle, name.as_ptr()) })?;
+        if f.is_null() { Err(Error::InvalidDriverValue("cuModuleGetFunction")) } else { Ok(f as usize) }
     }
     pub(crate) fn launch(&self, function: usize, stream: usize, c: &mut Command) -> Result<()> {
         c.pointers.clear();

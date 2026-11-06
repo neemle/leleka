@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl QwenForward {
-
     /// Explicit private composition using the owned IntegerIQ3 cache. Each
     /// outer256 layer uses <=64-row windows and existing retained GR transport;
     /// unsupported GU selects native whole-layer execution before any MMQ launch.

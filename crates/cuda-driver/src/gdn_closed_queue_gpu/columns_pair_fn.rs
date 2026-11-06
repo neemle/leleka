@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Retained-row QKV must match the original sequence over the same row bit for
 /// bit; non-finite words in OTHER rows must not matter, in the used row they
 /// must refuse at the first stage.
@@ -43,9 +42,8 @@ pub(super) fn columns_pair(
             }
             return Ok(());
         }
-        let history = completion
-            .into_next_history()
-            .map_err(|_| Error::InvalidDriverValue("unexpected GDN column refusal"))?;
+        let history =
+            completion.into_next_history().map_err(|_| Error::InvalidDriverValue("unexpected GDN column refusal"))?;
         let found = actual.products()?;
         compare(&expected, &found, report);
         if bytes(&history) != found[0] {
@@ -54,10 +52,7 @@ pub(super) fn columns_pair(
         report.rows += 1;
         Ok(())
     })();
-    combine(
-        combine(combine(operation, old.release()), actual.release()),
-        columns.release(),
-    )
+    combine(combine(combine(operation, old.release()), actual.release()), columns.release())
 }
 
 pub(super) fn compare(old: &[Vec<u8>], actual: &[Vec<u8>], report: &mut Report) {
@@ -87,9 +82,8 @@ pub(super) fn clean_pair(
         if completion.numerical_refusal().is_some() {
             return Err(Error::InvalidDriverValue("unexpected GDN row refusal"));
         }
-        let history = completion
-            .into_next_history()
-            .map_err(|_| Error::InvalidDriverValue("missing GDN next history"))?;
+        let history =
+            completion.into_next_history().map_err(|_| Error::InvalidDriverValue("missing GDN next history"))?;
         let found = actual.products()?;
         compare(&expected, &found, report);
         // The fetched canonical history is exactly the next-history owner.
@@ -113,9 +107,7 @@ pub(super) fn refusal_case(
     let operation = (|| {
         let completion = queued(queue, &row)?;
         report.guards += 1;
-        if completion.numerical_refusal() != Some(expected)
-            || completion.into_next_history().err() != Some(expected)
-        {
+        if completion.numerical_refusal() != Some(expected) || completion.into_next_history().err() != Some(expected) {
             report.differences += 1;
         } else {
             report.refusals += 1;

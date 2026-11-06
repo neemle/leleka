@@ -28,13 +28,8 @@ impl<'ctx> Context<'ctx> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let required = 368640usize
-            .checked_add(RESERVE)
-            .ok_or(Error::BudgetExceeded)?;
-        if self
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|x| x > self.budget_bytes())
+        let required = 368640usize.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        if self.allocated_bytes().checked_add(required).is_none_or(|x| x > self.budget_bytes())
             || self.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -45,11 +40,7 @@ impl<'ctx> Context<'ctx> {
             let _ = buffer.release();
             return Err(e);
         }
-        Ok(OriginalPleHistory {
-            context: self,
-            buffer: Some(buffer),
-            failed: false,
-        })
+        Ok(OriginalPleHistory { context: self, buffer: Some(buffer), failed: false })
     }
 }
 impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
@@ -104,11 +95,7 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
         self.lease.drain()?;
         let context = self.lease.context();
         let (handle, span_bytes) = self.lease.common_span(S::R)?;
-        let row = handle.checked_subspan(
-            span_bytes,
-            index.checked_mul(40960).ok_or(Error::InvalidSize)?,
-            40960,
-        )?;
+        let row = handle.checked_subspan(span_bytes, index.checked_mul(40960).ok_or(Error::InvalidSize)?, 40960)?;
         let mut raw = bytes(40960)?;
         let guard = match context.enter() {
             Ok(guard) => guard,
@@ -127,20 +114,12 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
         if drain.is_err() || restore.is_err() {
             std::mem::forget(raw);
             context.retain_driver();
-            return combine(combine(operation, drain), restore)
-                .map(|()| unreachable!("failed final row drain"));
+            return combine(combine(operation, drain), restore).map(|()| unreachable!("failed final row drain"));
         }
         combine(combine(operation, drain), restore)?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(10240)
-            .map_err(|_| Error::HostAllocation)?;
-        values.extend(
-            raw.as_chunks::<4>()
-                .0
-                .iter()
-                .map(|word| f32::from_le_bytes(*word)),
-        );
+        values.try_reserve_exact(10240).map_err(|_| Error::HostAllocation)?;
+        values.extend(raw.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
         if values.iter().any(|value| !value.is_finite()) {
             return Err(Error::NonFiniteMmqOutput("Original final prompt row"));
         }
@@ -156,11 +135,7 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
         self.lease.drain()?;
         let context = self.lease.context();
         let (handle, span_bytes) = self.lease.common_span(S::R)?;
-        let row = handle.checked_subspan(
-            span_bytes,
-            index.checked_mul(40960).ok_or(Error::InvalidSize)?,
-            40960,
-        )?;
+        let row = handle.checked_subspan(span_bytes, index.checked_mul(40960).ok_or(Error::InvalidSize)?, 40960)?;
         let mut raw = bytes(40960)?;
         let guard = match context.enter() {
             Ok(guard) => guard,
@@ -179,20 +154,12 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
         if drain.is_err() || restore.is_err() {
             std::mem::forget(raw);
             context.retain_driver();
-            return combine(combine(operation, drain), restore)
-                .map(|()| unreachable!("failed final row drain"));
+            return combine(combine(operation, drain), restore).map(|()| unreachable!("failed final row drain"));
         }
         combine(combine(operation, drain), restore)?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(10240)
-            .map_err(|_| Error::HostAllocation)?;
-        values.extend(
-            raw.as_chunks::<4>()
-                .0
-                .iter()
-                .map(|word| f32::from_le_bytes(*word)),
-        );
+        values.try_reserve_exact(10240).map_err(|_| Error::HostAllocation)?;
+        values.extend(raw.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
         if values.iter().any(|value| !value.is_finite()) {
             return Err(Error::NonFiniteMmqOutput("Original final prompt row"));
         }

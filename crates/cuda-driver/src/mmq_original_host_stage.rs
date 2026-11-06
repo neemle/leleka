@@ -81,14 +81,14 @@ mod tests;
 #[path = "mmq_original_host_stage/verify_enabled_fn.rs"]
 mod verify_enabled_fn;
 #[allow(unused_imports)]
-use verify_enabled_fn::verify_enabled;
-#[allow(unused_imports)]
-pub(super) use verify_enabled_fn::layer_priority;
-#[allow(unused_imports)]
 use verify_enabled_fn::apply_priority;
 #[allow(unused_imports)]
 use verify_enabled_fn::block_bytes;
 #[allow(unused_imports)]
+pub(super) use verify_enabled_fn::layer_priority;
+#[allow(unused_imports)]
 pub(super) use verify_enabled_fn::scales_finite;
+#[allow(unused_imports)]
+use verify_enabled_fn::verify_enabled;
 #[path = "mmq_original_host_stage/impl_hoststage.rs"]
 mod impl_hoststage;

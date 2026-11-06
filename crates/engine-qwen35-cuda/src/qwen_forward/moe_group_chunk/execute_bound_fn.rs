@@ -10,8 +10,9 @@ pub(super) fn execute_bound<'ctx>(
     cache: &mut MoeWeightCache<'ctx>,
     cancelled: &mut impl FnMut() -> bool,
     actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-    native:Option<prompt_finish::NativePromptFinish<'_, 'ctx, '_>>,
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
+        prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
+    >,
 ) -> Result<Vec<ExpertReady>> {
     // The same binding/pointer validation returns the stable actor Context.
     // This keeps a finite-guard loan independent of the immutable matrix loan.
@@ -44,11 +45,7 @@ pub(super) fn execute_bound<'ctx>(
         .checked_mul(K * N * 4 + 10240 + 2884 + 3 * FF * 4 + N * 4 + 720)
         .and_then(|v| v.checked_add(DEVICE_PEAK))
         .ok_or(Error::Overflow)?;
-    if context
-        .allocated_bytes()
-        .checked_add(extra)
-        .is_none_or(|v| v > context.budget_bytes())
-    {
+    if context.allocated_bytes().checked_add(extra).is_none_or(|v| v > context.budget_bytes()) {
         return Err(Error::Unsupported(Stage::MoeExpert));
     }
     let kind = rows[0]
@@ -61,13 +58,7 @@ pub(super) fn execute_bound<'ctx>(
     let grouped = grouped || cache.uses_strata_adaptive_experts();
     for row in rows {
         for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up] {
-            if row
-                .row()
-                .weights
-                .kind(MoeExpertSelection::Routed { slot: 0 }, role)
-                .map_err(binding_error)?
-                != kind
-            {
+            if row.row().weights.kind(MoeExpertSelection::Routed { slot: 0 }, role).map_err(binding_error)? != kind {
                 return Err(Error::IdentityMismatch);
             }
         }
@@ -84,17 +75,16 @@ pub(super) fn execute_bound<'ctx>(
     let failed = Rc::new(Cell::new(false));
     let scope = DownScope::new(context, Rc::clone(&failed));
     let scope = if use_direct_packets(cache) {
-        scope.with_routed_finite(cache.routed_finite_owner(binding, context)?)?
+        scope
+            .with_routed_finite(cache.routed_finite_owner(binding, context)?)?
             .with_routed_workspace(cache.routed_workspace_owner(binding, context)?)?
-    } else { scope };
+    } else {
+        scope
+    };
     let mut activations = Vec::new();
-    activations
-        .try_reserve_exact(rows.len())
-        .map_err(|_| Error::InputAllocation)?;
+    activations.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
     let mut prepared = Vec::new();
-    prepared
-        .try_reserve_exact(rows.len())
-        .map_err(|_| Error::InputAllocation)?;
+    prepared.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
     let upload_result = (|| {
         for row in rows {
             if cancelled() {
@@ -111,11 +101,8 @@ pub(super) fn execute_bound<'ctx>(
                 admission = Err(Error::Unsupported(Stage::Executor));
                 break;
             }
-            let next = activation.buffer().and_then(|buffer| {
-                context
-                    .prepare_routed_gate_up_q8(buffer)
-                    .map_err(driver_error)
-            });
+            let next =
+                activation.buffer().and_then(|buffer| context.prepare_routed_gate_up_q8(buffer).map_err(driver_error));
             match next {
                 Ok(owner) => prepared.push(owner),
                 Err(error) => {
@@ -127,12 +114,12 @@ pub(super) fn execute_bound<'ctx>(
     }
     let result = admission.and_then(|()| {
         if !grouped {
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-            if native.is_some() {return Err(Error::IdentityMismatch);}
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            if native.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
             let mut outputs = Vec::new();
-            outputs
-                .try_reserve_exact(rows.len())
-                .map_err(|_| Error::InputAllocation)?;
+            outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
             for (i, row) in rows.iter().enumerate() {
                 if cancelled() {
                     return Err(Error::Unsupported(Stage::Executor));
@@ -147,61 +134,57 @@ pub(super) fn execute_bound<'ctx>(
                     cache,
                     Some(&prepared[i]),
                 )?;
-                outputs.push(ExpertReady::from_completed(
-                    binding.identity(),
-                    row.route.identity(),
-                    values,
-                )?);
+                outputs.push(ExpertReady::from_completed(binding.identity(), row.route.identity(), values)?);
             }
             return Ok(outputs);
         }
         let mut ids = Vec::new();
-        ids.try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        ids.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         for row in rows {
             ids.push(std::array::from_fn(|i| row.row().route.experts()[i].get()));
         }
         let groups = grouped_pairs(&ids)?;
         let mut origins = Vec::new();
-        origins
-            .try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        origins.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         for row in rows {
-            origins.push(Rc::new(DownOrigin {
-                binding: binding.identity(),
-                identity: row.row().route.identity(),
-            }));
+            origins.push(Rc::new(DownOrigin { binding: binding.identity(), identity: row.row().route.identity() }));
         }
         if use_direct_packets(cache) {
-            return execute_direct_packets(context, binding, rows, &groups, cache,
-                &prepared, &activations, &scope, &origins, cancelled,
+            return execute_direct_packets(
+                context,
+                binding,
+                rows,
+                &groups,
+                cache,
+                &prepared,
+                &activations,
+                &scope,
+                &origins,
+                cancelled,
                 actual.ok_or(Error::IdentityMismatch)?,
-                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] native);
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+                native,
+            );
         }
         let mut down = Vec::new();
-        down.try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        down.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         down.resize_with(rows.len(), || std::array::from_fn::<_, K, _>(|_| None));
         let operation = (|| {
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if cache.uses_strata_adaptive_experts() {
-                adaptive::project_adaptive_groups(context, binding, rows, &groups, cache, &prepared,
-                    &scope, &origins, &mut down, cancelled, actual)?;
+                adaptive::project_adaptive_groups(
+                    context, binding, rows, &groups, cache, &prepared, &scope, &origins, &mut down, cancelled, actual,
+                )?;
             }
             let adaptive_done = uses_adaptive(cache);
             for pairs in groups.iter().filter(|group| !group.is_empty() && !adaptive_done) {
                 if cancelled() {
                     return Err(Error::Unsupported(Stage::Executor));
                 }
-                project_group(
-                    context, binding, rows, pairs, cache, &prepared, &scope, &origins, &mut down,
-                    cancelled,
-                )?;
+                project_group(context, binding, rows, pairs, cache, &prepared, &scope, &origins, &mut down, cancelled)?;
             }
             let mut outputs = Vec::new();
-            outputs
-                .try_reserve_exact(rows.len())
-                .map_err(|_| Error::InputAllocation)?;
+            outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
             // Sorting compute by expert never changes the original slot 0..9
             // order of the exact f64 combine kernel.
             for (i, row) in rows.iter().enumerate() {
@@ -225,25 +208,12 @@ pub(super) fn execute_bound<'ctx>(
                     }
                     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     packed.with_completed(&scope, |packet| direct_gpu::observe_packet(packet))?;
-                    finish_shared(
-                        context,
-                        binding,
-                        row,
-                        activations[i].buffer()?,
-                        cache,
-                        &scope,
-                        &origins[i],
-                        &packed,
-                    )
+                    finish_shared(context, binding, row, activations[i].buffer()?, cache, &scope, &origins[i], &packed)
                 })();
                 let close = packed.close();
                 let values = output?;
                 close?;
-                outputs.push(ExpertReady::from_completed(
-                    binding.identity(),
-                    row.route.identity(),
-                    values,
-                )?);
+                outputs.push(ExpertReady::from_completed(binding.identity(), row.route.identity(), values)?);
             }
             Ok(outputs)
         })();

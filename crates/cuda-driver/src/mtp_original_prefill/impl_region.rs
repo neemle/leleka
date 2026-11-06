@@ -47,12 +47,7 @@ impl Region {
             return Ok(None);
         }
         base.validate_projection_extent(bytes, 256)?;
-        Ok(Some(Self {
-            base,
-            bytes,
-            b,
-            roles,
-        }))
+        Ok(Some(Self { base, bytes, b, roles }))
     }
     pub(super) fn handle(&self, i: usize, len: usize) -> Result<BufferHandle> {
         let (offset, extent) = self.roles.get(i).copied().ok_or(Error::InvalidSize)?;

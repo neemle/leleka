@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, capacity: usize) -> Result<Self> {
         if !(1..=8192).contains(&capacity) {
@@ -15,23 +14,13 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(wanted)
-            .is_none_or(|n| n > context.budget_bytes())
+        if context.allocated_bytes().checked_add(wanted).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < wanted
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            capacity,
-            status: None,
-            scratch: None,
-            moe: None,
-            dequant: None,
-            failed: false,
-        };
+        let mut owner =
+            Self { context, capacity, status: None, scratch: None, moe: None, dequant: None, failed: false };
         let operation = (|| {
             owner.status = Some(context.allocate(STATUS)?);
             owner.scratch = Some(context.allocate(SCRATCH)?);
@@ -49,8 +38,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         Ok(owner)
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.status.as_ref().map_or(0, DeviceBuffer::len)
-            + self.scratch.as_ref().map_or(0, DeviceBuffer::len)
+        self.status.as_ref().map_or(0, DeviceBuffer::len) + self.scratch.as_ref().map_or(0, DeviceBuffer::len)
     }
     pub(in super::super) fn handle(&self, buffer: &Option<DeviceBuffer<'ctx>>, amount: usize) -> Result<BufferHandle> {
         if self.failed || self.context.is_poisoned() {
@@ -60,9 +48,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         if b.bytes < amount || !std::ptr::eq(b.context, self.context) {
             return Err(Error::InvalidQwenShape);
         }
-        b.handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(b.bytes, 0, amount)
+        b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, 0, amount)
     }
     pub(in super::super) fn weight(
         &self,
@@ -72,10 +58,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         amount: usize,
     ) -> Result<BufferHandle> {
         if buffer.bytes != amount {
-            return Err(Error::ShapeMismatch {
-                expected: amount,
-                actual: buffer.bytes,
-            });
+            return Err(Error::ShapeMismatch { expected: amount, actual: buffer.bytes });
         }
         if !std::ptr::eq(buffer.context, self.context) {
             return Err(Error::ContextMismatch);
@@ -90,10 +73,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         // Every MoE scratch role can alias another phase; actual source weights
         // are separate whole owners and must overlap none of this phase's spans.
-        for name in [
-            "logits", "w", "ids", "slot_dev", "src_dev", "GU", "Dm", "sgate", "sup", "sh_h",
-            "shared", "sg",
-        ] {
+        for name in ["logits", "w", "ids", "slot_dev", "src_dev", "GU", "Dm", "sgate", "sup", "sh_h", "shared", "sg"] {
             let (a, n) = rows.span(PrefillPhase::Moe, name)?;
             if h.overlaps(amount, a, n) {
                 return Err(Error::OutputAliasesInput);
@@ -115,9 +95,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         half: bool,
         slot: usize,
     ) -> Result<()> {
-        let status = self
-            .handle(&self.status, STATUS)?
-            .checked_subspan(STATUS, slot * 4, 4)?;
+        let status = self.handle(&self.status, STATUS)?.checked_subspan(STATUS, slot * 4, 4)?;
         kernel(
             commands,
             false,
@@ -151,31 +129,11 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
                 break;
             }
             operation = match command {
-                Command::Kernel {
-                    dequant,
-                    index,
-                    grid,
-                    args,
-                } => {
+                Command::Kernel { dequant, index, grid, args } => {
                     let module = if *dequant { &self.dequant } else { &self.moe };
-                    module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                        *index,
-                        *grid,
-                        256,
-                        blas.stream(),
-                        args,
-                    )
+                    module.as_ref().ok_or(Error::ContextPoisoned)?.launch(*index, *grid, 256, blas.stream(), args)
                 }
-                Command::Gemm {
-                    bf16,
-                    input,
-                    weight,
-                    output,
-                    t,
-                    n,
-                    k,
-                    beta,
-                } => {
+                Command::Gemm { bf16, input, weight, output, t, n, k, beta } => {
                     if *bf16 {
                         blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, &1.0, beta)
                     } else {
@@ -209,12 +167,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
             }
         }
         for (slot, label) in labels.iter().enumerate() {
-            if u32::from_le_bytes(
-                got[slot * 4..slot * 4 + 4]
-                    .try_into()
-                    .map_err(|_| Error::InvalidSize)?,
-            ) != 0
-            {
+            if u32::from_le_bytes(got[slot * 4..slot * 4 + 4].try_into().map_err(|_| Error::InvalidSize)?) != 0 {
                 return Err(Error::NonFiniteMmqOutput(label));
             }
         }

@@ -16,11 +16,7 @@ fn old_greedy(bytes: &[u8]) -> Option<(u32, f32)> {
     }
     best
 }
-fn original_first(
-    source: &mut DeviceBuffer<'_>,
-    workspace: &mut HeadGreedyWorkspace<'_>,
-    values: &[u32],
-) -> usize {
+fn original_first(source: &mut DeviceBuffer<'_>, workspace: &mut HeadGreedyWorkspace<'_>, values: &[u32]) -> usize {
     let bytes: Vec<u8> = values.iter().flat_map(|word| word.to_le_bytes()).collect();
     source.copy_from(&bytes).unwrap();
     let mut original = vec![0; SOURCE_BYTES];
@@ -34,11 +30,7 @@ fn original_first(
         (Some((index, value)), Some(actual)) => {
             assert_eq!(actual.vocabulary_index(), index);
             let key = actual.ordered_key();
-            let bits = if key & 0x8000_0000 != 0 {
-                key ^ 0x8000_0000
-            } else {
-                !key
-            };
+            let bits = if key & 0x8000_0000 != 0 { key ^ 0x8000_0000 } else { !key };
             assert_eq!(f32::from_bits(bits), value);
             if value == 0.0 {
                 assert_eq!(bits, 0);
@@ -61,27 +53,16 @@ fn original_first_complete_greedy_ties_finite_reset_guards_and_cleanup() {
     let device = driver.device(0).unwrap();
     let context = device.create_context(4 * 1024 * 1024).unwrap();
     let foreign = device.create_context(2 * 1024 * 1024).unwrap();
-    let small = device
-        .create_context(HEAD_GREEDY_WORKSPACE_BYTES - 1)
-        .unwrap();
-    assert!(matches!(
-        small.head_greedy_workspace(),
-        Err(Error::BudgetExceeded)
-    ));
+    let small = device.create_context(HEAD_GREEDY_WORKSPACE_BYTES - 1).unwrap();
+    assert!(matches!(small.head_greedy_workspace(), Err(Error::BudgetExceeded)));
     assert_eq!(small.allocated_bytes(), 0);
     let mut workspace = context.head_greedy_workspace().unwrap();
     assert_eq!(workspace.allocated_bytes(), 11_652);
     let mut source = context.allocate(SOURCE_BYTES).unwrap();
     let other = foreign.allocate(SOURCE_BYTES).unwrap();
     let short = context.allocate(SOURCE_BYTES - 4).unwrap();
-    assert!(matches!(
-        workspace.select(&other),
-        Err(Error::ContextMismatch)
-    ));
-    assert!(matches!(
-        workspace.select(&short),
-        Err(Error::InvalidQwenShape)
-    ));
+    assert!(matches!(workspace.select(&other), Err(Error::ContextMismatch)));
+    assert!(matches!(workspace.select(&short), Err(Error::InvalidQwenShape)));
     let mut products = 0usize;
     let mut words = 0usize;
     for case in 0..6 {

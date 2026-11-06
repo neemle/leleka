@@ -19,17 +19,8 @@ pub(super) fn gu_operation(format: RoutedFormat, t: usize) -> Result<FixedOperat
         _ => return Err(Error::UnsupportedProjection),
     })
 }
-pub(super) fn scan(
-    f: ffi::FunctionHandle,
-    input: ffi::BufferHandle,
-    status: ffi::BufferHandle,
-    words: u32,
-) -> Command {
-    Command::Finite(
-        f,
-        words,
-        ffi::MmqResidentArguments::finite(input, status, 0, words, 0),
-    )
+pub(super) fn scan(f: ffi::FunctionHandle, input: ffi::BufferHandle, status: ffi::BufferHandle, words: u32) -> Command {
+    Command::Finite(f, words, ffi::MmqResidentArguments::finite(input, status, 0, words, 0))
 }
 impl Command {
     pub(super) fn launch(&mut self, context: &Context<'_>) -> Result<()> {

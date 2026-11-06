@@ -37,9 +37,7 @@ impl<'ctx> Transport<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        self.buffers
-            .try_reserve(1)
-            .map_err(|_| Error::InputAllocation)?;
+        self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         let result = self.context.allocate(bytes).map_err(ple_driver_error);
         self.note(&result);
         let index = self.buffers.len();
@@ -62,11 +60,8 @@ impl<'ctx> Transport<'ctx> {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         let index = self.allocate(bytes.len())?;
-        let result = self.buffers[index]
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .copy_from(&bytes)
-            .map_err(ple_driver_error);
+        let result =
+            self.buffers[index].as_mut().ok_or(Error::IdentityMismatch)?.copy_from(&bytes).map_err(ple_driver_error);
         self.note(&result);
         result?;
         Ok(index)
@@ -81,12 +76,7 @@ impl<'ctx> Transport<'ctx> {
         let values = result?;
         #[cfg(test)]
         self.observe(role, &values)?;
-        Ok(Finite {
-            index,
-            values,
-            role,
-            invocation: Rc::clone(&self.invocation),
-        })
+        Ok(Finite { index, values, role, invocation: Rc::clone(&self.invocation) })
     }
     pub(super) fn produce(
         &mut self,
@@ -113,23 +103,16 @@ impl<'ctx> Transport<'ctx> {
     #[cfg(test)]
     pub(super) fn observe(&mut self, role: Role, values: &[f32]) -> Result<()> {
         if let Some(observations) = &mut self.observations {
-            observations
-                .try_reserve(1)
-                .map_err(|_| Error::InputAllocation)?;
+            observations.try_reserve(1).map_err(|_| Error::InputAllocation)?;
             let mut copy = Vec::new();
-            copy.try_reserve_exact(values.len())
-                .map_err(|_| Error::InputAllocation)?;
+            copy.try_reserve_exact(values.len()).map_err(|_| Error::InputAllocation)?;
             copy.extend_from_slice(values);
             observations.push((role, copy.into_boxed_slice()));
         }
         Ok(())
     }
     pub(super) fn release(&mut self, index: usize) -> Result<()> {
-        let buffer = self
-            .buffers
-            .get_mut(index)
-            .ok_or(Error::IdentityMismatch)?
-            .take();
+        let buffer = self.buffers.get_mut(index).ok_or(Error::IdentityMismatch)?.take();
         let result = buffer.map_or(Ok(()), |buffer| buffer.release().map_err(ple_driver_error));
         if result.is_err() {
             self.failed.set(true);
@@ -158,14 +141,8 @@ impl Drop for Transport<'_> {
         let _ = self.close();
     }
 }
-pub(super) fn at<'a, 'ctx>(
-    buffers: &'a [Option<DeviceBuffer<'ctx>>],
-    index: usize,
-) -> Result<&'a DeviceBuffer<'ctx>> {
-    buffers
-        .get(index)
-        .and_then(Option::as_ref)
-        .ok_or(Error::IdentityMismatch)
+pub(super) fn at<'a, 'ctx>(buffers: &'a [Option<DeviceBuffer<'ctx>>], index: usize) -> Result<&'a DeviceBuffer<'ctx>> {
+    buffers.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -181,15 +158,7 @@ pub(in super::super) fn compose(
 ) -> Result<PleCandidate> {
     admit(key_matrix, value_matrix, &aux, embedding, streams, history)?;
     let mut transport = Transport::new(context, failed)?;
-    let result = compose_inner(
-        &mut transport,
-        key_matrix,
-        value_matrix,
-        aux,
-        embedding,
-        streams,
-        history,
-    );
+    let result = compose_inner(&mut transport, key_matrix, value_matrix, aux, embedding, streams, history);
     transport.finish(result)
 }
 pub(super) fn admit(

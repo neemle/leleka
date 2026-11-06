@@ -27,13 +27,7 @@ impl<'ctx> MtpKvResident<'ctx> {
         if ring.allocated_bytes() != RING_BYTES {
             return Err(Error::IdentityMismatch);
         }
-        Ok(Self {
-            binding,
-            context,
-            owner,
-            ring,
-            prior: None,
-        })
+        Ok(Self { binding, context, owner, ring, prior: None })
     }
     pub(super) fn prepare(
         &mut self,
@@ -51,29 +45,16 @@ impl<'ctx> MtpKvResident<'ctx> {
         }
         next.ring_validate(frame)?;
         let position = u32::try_from(frame.position().get()).map_err(|_| Error::Overflow)?;
-        if self
-            .prior
-            .as_ref()
-            .map(|old| next.ring_same(old, frame))
-            .transpose()?
-            .unwrap_or(false)
-        {
+        if self.prior.as_ref().map(|old| next.ring_same(old, frame)).transpose()?.unwrap_or(false) {
             return Ok(());
         }
-        let append = self
-            .prior
-            .as_ref()
-            .map(|old| next.ring_append(old, frame))
-            .transpose()?
-            .unwrap_or(false);
+        let append = self.prior.as_ref().map(|old| next.ring_append(old, frame)).transpose()?.unwrap_or(false);
         let result = if append {
             let (key, value) = next.ring_last(frame)?;
             self.ring.append(position, key, value).map_err(driver_error)
         } else {
             let (keys, values) = next.window(frame)?;
-            self.ring
-                .reload(position, &keys, &values)
-                .map_err(driver_error)
+            self.ring.reload(position, &keys, &values).map_err(driver_error)
         };
         // Do not advertise a partial transport or retain a stale proof after it.
         self.prior = None;
@@ -87,10 +68,7 @@ impl<'ctx> MtpKvResident<'ctx> {
         output: &mut DeviceBuffer<'_>,
         position: u32,
     ) -> Result<()> {
-        let result = self
-            .ring
-            .attend(query, output, position)
-            .map_err(driver_error);
+        let result = self.ring.attend(query, output, position).map_err(driver_error);
         if result.is_err() {
             self.prior = None;
         }

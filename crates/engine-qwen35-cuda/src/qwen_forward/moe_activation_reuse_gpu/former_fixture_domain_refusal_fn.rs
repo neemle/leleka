@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn former_fixture_domain_refusal(context: &Context<'_>) {
     // One new diagnostic of the actual prior failure, in the same scheduled
     // run: original scale1/input/8 chain, preserving the raw driver error.
@@ -11,61 +10,30 @@ pub(super) fn former_fixture_domain_refusal(context: &Context<'_>) {
     let x = upload_f32(context, &input).unwrap();
     let gate_matrix = upload_bytes(context, &encoded(MoeMatrixKind::Iq3Xxs, FF, N, 0)).unwrap();
     let up_matrix = upload_bytes(context, &encoded(MoeMatrixKind::Iq3Xxs, FF, N, 1)).unwrap();
-    let down_matrix =
-        upload_bytes(context, &encoded(MoeMatrixKind::RoutedIq4Nl, N, FF, 2)).unwrap();
+    let down_matrix = upload_bytes(context, &encoded(MoeMatrixKind::RoutedIq4Nl, N, FF, 2)).unwrap();
     let gate = project_retained_gate_up(context, |output| {
-        launch_projection(
-            context,
-            MoeMatrixKind::Iq3Xxs,
-            &gate_matrix,
-            &x,
-            output,
-            FF,
-            N,
-        )
+        launch_projection(context, MoeMatrixKind::Iq3Xxs, &gate_matrix, &x, output, FF, N)
     })
     .unwrap();
     let up = project_retained_gate_up(context, |output| {
-        launch_projection(
-            context,
-            MoeMatrixKind::Iq3Xxs,
-            &up_matrix,
-            &x,
-            output,
-            FF,
-            N,
-        )
+        launch_projection(context, MoeMatrixKind::Iq3Xxs, &up_matrix, &x, output, FF, N)
     })
     .unwrap();
     let mut hidden = context.allocate(FF * 4).unwrap();
     context.moe_swiglu_f32(&gate, &up, &mut hidden).unwrap();
     let values = download_f32(&hidden, FF).unwrap();
-    let maximum = values
-        .iter()
-        .map(|value| value.abs())
-        .fold(0.0f32, f32::max);
+    let maximum = values.iter().map(|value| value.abs()).fold(0.0f32, f32::max);
     let maximum_sum = values
         .as_chunks::<32>()
         .0
         .iter()
-        .map(|warp| {
-            warp.iter()
-                .map(|value| f64::from(*value))
-                .sum::<f64>()
-                .abs()
-        })
+        .map(|warp| warp.iter().map(|value| f64::from(*value)).sum::<f64>().abs())
         .fold(0.0f64, f64::max);
     let mut output = context.allocate(N * 4).unwrap();
     let sentinel = vec![0xa5; N * 4];
     output.copy_from(&sentinel).unwrap();
     let charged = context.allocated_bytes();
-    let result = down_projection(
-        context,
-        MoeMatrixKind::RoutedIq4Nl,
-        &down_matrix,
-        &hidden,
-        &mut output,
-    );
+    let result = down_projection(context, MoeMatrixKind::RoutedIq4Nl, &down_matrix, &hidden, &mut output);
     println!(
         "MOE_RETAINED original_domain raw_down_error={result:?} hidden_abs_max={maximum} warp_sum_abs_max={maximum_sum}"
     );
@@ -103,15 +71,10 @@ pub(super) fn saturation_and_refusals(context: &Context<'_>) {
             up_values[FF - 1] = f32::from_bits(bits);
         }
         let called = Cell::new(false);
-        let result = finish_cached_mlp(
-            context,
-            raw(context, &gate_values),
-            raw(context, &up_values),
-            |_| {
-                called.set(true);
-                panic!("nonfinite hidden must not enter Down");
-            },
-        );
+        let result = finish_cached_mlp(context, raw(context, &gate_values), raw(context, &up_values), |_| {
+            called.set(true);
+            panic!("nonfinite hidden must not enter Down");
+        });
         assert_eq!(result.err(), Some(Error::NonFinite));
         assert!(!called.get());
         assert_eq!(context.allocated_bytes(), 0);
@@ -125,16 +88,8 @@ pub(super) fn saturation_and_refusals(context: &Context<'_>) {
     let x = upload_f32(context, &[0.25; N]).unwrap();
     let initial = context.allocated_bytes();
     assert_eq!(
-        project_retained_gate_up(context, |out| launch_projection(
-            context,
-            MoeMatrixKind::Q6K,
-            &w,
-            &x,
-            out,
-            FF,
-            N
-        ))
-        .err(),
+        project_retained_gate_up(context, |out| launch_projection(context, MoeMatrixKind::Q6K, &w, &x, out, FF, N))
+            .err(),
         Some(Error::NonFinite)
     );
     assert_eq!(context.allocated_bytes(), initial);
@@ -146,23 +101,10 @@ pub(super) fn saturation_and_refusals(context: &Context<'_>) {
     let sentinel = vec![0xa5; N * 4 - 4];
     wrong.copy_from(&sentinel).unwrap();
     let initial = context.allocated_bytes();
-    let result = finish_cached_mlp(
-        context,
-        raw(context, &[0.25; FF]),
-        raw(context, &[0.5; FF]),
-        |hidden| {
-            launch_projection(
-                context,
-                MoeMatrixKind::RoutedIq4Nl,
-                &w,
-                hidden,
-                &mut wrong,
-                N,
-                FF,
-            )?;
-            panic!("wrong Down output must refuse");
-        },
-    );
+    let result = finish_cached_mlp(context, raw(context, &[0.25; FF]), raw(context, &[0.5; FF]), |hidden| {
+        launch_projection(context, MoeMatrixKind::RoutedIq4Nl, &w, hidden, &mut wrong, N, FF)?;
+        panic!("wrong Down output must refuse");
+    });
     assert_eq!(result.err(), Some(Error::InvalidDimension));
     assert_eq!(context.allocated_bytes(), initial);
     let mut unchanged = vec![0; sentinel.len()];

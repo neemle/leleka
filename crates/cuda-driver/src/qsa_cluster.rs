@@ -31,12 +31,12 @@ pub fn requested(default_on: bool) -> bool {
 /// Frozen by `scripts/gpu-bringup/reseal_own.py` after `compile_assets.py` (extra-seal-plan.json, group qsa-cluster).
 pub(crate) const PIN: PtxPin = PtxPin {
     source_sha256: [
-        147, 254, 188, 163, 187, 132, 34, 2, 87, 206, 153, 133, 97, 24, 148, 223, 219, 213, 206,
-        202, 11, 223, 165, 148, 222, 70, 39, 17, 38, 243, 17, 103,
+        147, 254, 188, 163, 187, 132, 34, 2, 87, 206, 153, 133, 97, 24, 148, 223, 219, 213, 206, 202, 11, 223, 165,
+        148, 222, 70, 39, 17, 38, 243, 17, 103,
     ],
     ptx_sha256: [
-        60, 132, 16, 98, 99, 168, 233, 124, 37, 148, 140, 163, 88, 27, 187, 220, 19, 80, 17, 95,
-        215, 11, 103, 205, 137, 16, 98, 13, 232, 205, 25, 25,
+        60, 132, 16, 98, 99, 168, 233, 124, 37, 148, 140, 163, 88, 27, 187, 220, 19, 80, 17, 95, 215, 11, 103, 205,
+        137, 16, 98, 13, 232, 205, 25, 25,
     ],
 };
 pub(crate) fn admit() -> Result<(), KarDecodeError> {
@@ -47,10 +47,16 @@ pub(crate) fn admit() -> Result<(), KarDecodeError> {
 mod tests {
     #[test]
     fn the_asset_is_the_sealed_one_and_the_dynamic_shared_memory_holds_one_eighth_of_the_keys() {
-        assert!(super::admit().is_ok(), "qsa_cluster.ptx does not match its pin (reseal with scripts/gpu-bringup/reseal_own.py)");
+        assert!(
+            super::admit().is_ok(),
+            "qsa_cluster.ptx does not match its pin (reseal with scripts/gpu-bringup/reseal_own.py)"
+        );
         let text = std::str::from_utf8(&super::PTX[..super::PTX.len() - 1]).expect("PTX is text");
         assert!(text.contains(".visible .entry leleka_qsa_topk_cluster("));
-        assert!(text.contains("barrier.cluster.arrive") && text.contains("mapa.u64"), "the kernel must use cluster barriers and distributed shared memory");
+        assert!(
+            text.contains("barrier.cluster.arrive") && text.contains("mapa.u64"),
+            "the kernel must use cluster barriers and distributed shared memory"
+        );
         // 65,538 blocks of a 262,144-cell context: 8,193 keys of 4 bytes per CTA
         assert_eq!(super::dynamic_smem(65_538), 8_193 * 4);
         assert_eq!(super::dynamic_smem(8), 4);

@@ -191,7 +191,9 @@ impl<D: ResumeDevice> SessionEngine for Engine<'_, D> {
             Some(index) => {
                 let saved = &self.saved[index];
                 if saved.ids.len() != resume {
-                    return Err(ConvError("restoring the draft ring: the restored checkpoint is not the resume point".into()));
+                    return Err(ConvError(
+                        "restoring the draft ring: the restored checkpoint is not the resume point".into(),
+                    ));
                 }
                 self.device.restore_draft(&saved.point, resume).map_err(|e| conv("restoring the draft ring", e))
             }
@@ -268,7 +270,11 @@ impl<P> ServeConversation<P> {
 impl<P> ServeConversation<P> {
     /// generate.cpp at the head of a request: decide where `prompt` starts reading and put the owners there.
     /// An error leaves the owners in an unknown place; the caller drops the cache and resets.
-    pub(super) fn begin<D: ResumeDevice<Point = P>>(&mut self, device: &mut D, prompt: &[i32]) -> ConvResult<RequestStart> {
+    pub(super) fn begin<D: ResumeDevice<Point = P>>(
+        &mut self,
+        device: &mut D,
+        prompt: &[i32],
+    ) -> ConvResult<RequestStart> {
         self.start = None;
         self.live = None;
         let mut engine = Engine { device, saved: &mut self.saved, restored: None };

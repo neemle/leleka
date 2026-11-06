@@ -14,14 +14,27 @@ fn the_5090_server_default_limit_cannot_lock_the_55gb_archive_and_says_how_to() 
     let LockDecision::Insufficient { need, soft, hard, advice } = d else { panic!("{d:?}") };
     assert!(need > 55 * G && soft == 8 << 20 && hard == 8 << 20);
     let text = advice.join("\n");
-    assert!(text.contains("LimitMEMLOCK=infinity") && text.contains("CAP_IPC_LOCK") && text.contains("MADV_POPULATE_READ"), "{text}");
+    assert!(
+        text.contains("LimitMEMLOCK=infinity") && text.contains("CAP_IPC_LOCK") && text.contains("MADV_POPULATE_READ"),
+        "{text}"
+    );
 }
 
 #[test]
 fn unlimited_limits_or_the_capability_allow_the_lock() {
-    assert_eq!(plan_lock(LockMode::Try, 55 * G, Some((u64::MAX, u64::MAX)), &status(Some(0), 0)), LockDecision::Attempt { raise_soft_to: None });
-    assert_eq!(plan_lock(LockMode::Try, 55 * G, Some((8 << 20, 8 << 20)), &status(Some(CAP_IPC_LOCK_BIT), 0)), LockDecision::Attempt { raise_soft_to: None });
-    assert_eq!(plan_lock(LockMode::Try, 55 * G, None, &status(None, 0)), LockDecision::Attempt { raise_soft_to: None }, "unknown limits: try and see");
+    assert_eq!(
+        plan_lock(LockMode::Try, 55 * G, Some((u64::MAX, u64::MAX)), &status(Some(0), 0)),
+        LockDecision::Attempt { raise_soft_to: None }
+    );
+    assert_eq!(
+        plan_lock(LockMode::Try, 55 * G, Some((8 << 20, 8 << 20)), &status(Some(CAP_IPC_LOCK_BIT), 0)),
+        LockDecision::Attempt { raise_soft_to: None }
+    );
+    assert_eq!(
+        plan_lock(LockMode::Try, 55 * G, None, &status(None, 0)),
+        LockDecision::Attempt { raise_soft_to: None },
+        "unknown limits: try and see"
+    );
 }
 
 #[test]

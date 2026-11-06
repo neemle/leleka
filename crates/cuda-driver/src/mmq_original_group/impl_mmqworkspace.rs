@@ -41,11 +41,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
     }
     pub fn original_expert_capacity(&self) -> Result<u32> {
         self.check()?;
-        Ok(self
-            .original_group
-            .as_ref()
-            .ok_or(Error::UnsupportedProjection)?
-            .capacity)
+        Ok(self.original_group.as_ref().ok_or(Error::UnsupportedProjection)?.capacity)
     }
     pub fn prepare_original_expert_layer<'lease>(
         &'lease mut self,
@@ -55,10 +51,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         sorted_source_rows: &[u32],
     ) -> Result<OriginalMmqLayer<'lease, 'ctx>> {
         self.check()?;
-        let bank = self
-            .original_group
-            .as_ref()
-            .ok_or(Error::UnsupportedProjection)?;
+        let bank = self.original_group.as_ref().ok_or(Error::UnsupportedProjection)?;
         if bank.arena_only
             || tokens == 0
             || tokens > bank.capacity
@@ -72,13 +65,8 @@ impl<'ctx> MmqWorkspace<'ctx> {
         if values.iter().any(|v| !v.is_finite()) {
             return Err(Error::InvalidQ8Activation);
         }
-        let total = counts.iter().try_fold(0u32, |a, b| {
-            a.checked_add(*b).ok_or(Error::InvalidProjectionShape)
-        })?;
-        if total
-            != tokens
-                .checked_mul(10)
-                .ok_or(Error::InvalidProjectionShape)?
+        let total = counts.iter().try_fold(0u32, |a, b| a.checked_add(*b).ok_or(Error::InvalidProjectionShape))?;
+        if total != tokens.checked_mul(10).ok_or(Error::InvalidProjectionShape)?
             || sorted_source_rows.len() != total as usize
             || sorted_source_rows.iter().any(|r| *r >= tokens)
         {
@@ -87,8 +75,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         // Every actual source row appears exactly10 times; each expert's columns are
         // strictly increasing. This is transport geometry, not a route certificate.
         let mut uses = Vec::new();
-        uses.try_reserve_exact(tokens as usize)
-            .map_err(|_| Error::HostAllocation)?;
+        uses.try_reserve_exact(tokens as usize).map_err(|_| Error::HostAllocation)?;
         uses.resize(tokens as usize, 0u8);
         let mut at = 0;
         for count in counts {
@@ -97,9 +84,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
                 return Err(Error::InvalidProjectionShape);
             }
             for r in rows {
-                uses[*r as usize] = uses[*r as usize]
-                    .checked_add(1)
-                    .ok_or(Error::InvalidProjectionShape)?;
+                uses[*r as usize] = uses[*r as usize].checked_add(1).ok_or(Error::InvalidProjectionShape)?;
             }
             at += *count as usize;
         }
@@ -107,23 +92,13 @@ impl<'ctx> MmqWorkspace<'ctx> {
             return Err(Error::InvalidProjectionShape);
         }
         let mut owned_counts = Vec::new();
-        owned_counts
-            .try_reserve_exact(counts.len())
-            .map_err(|_| Error::HostAllocation)?;
+        owned_counts.try_reserve_exact(counts.len()).map_err(|_| Error::HostAllocation)?;
         owned_counts.extend_from_slice(counts);
         let mut bounds = Vec::new();
-        bounds
-            .try_reserve_exact(counts.len() + 1)
-            .map_err(|_| Error::HostAllocation)?;
+        bounds.try_reserve_exact(counts.len() + 1).map_err(|_| Error::HostAllocation)?;
         bounds.push(0u32);
         for n in counts {
-            bounds.push(
-                bounds
-                    .last()
-                    .copied()
-                    .ok_or(Error::InvalidProjectionShape)?
-                    + n,
-            );
+            bounds.push(bounds.last().copied().ok_or(Error::InvalidProjectionShape)? + n);
         }
         let mut bound_bytes = bytes((counts.len() + 1 + counts.len().div_ceil(16) * 17) * 4)?;
         for (i, n) in bounds.iter().enumerate() {
@@ -146,20 +121,9 @@ impl<'ctx> MmqWorkspace<'ctx> {
             row_ids[i * 4..i * 4 + 4].copy_from_slice(&r.to_le_bytes());
             identity[i * 4..i * 4 + 4].copy_from_slice(&(i as u32).to_le_bytes());
         }
-        let bank = self
-            .original_group
-            .as_mut()
-            .ok_or(Error::UnsupportedProjection)?;
-        for (index, src) in [
-            (X, &input),
-            (ROW_IDS, &row_ids),
-            (IDENTITY, &identity),
-            (BOUNDS, &bound_bytes),
-        ] {
-            bank.buffers[index]
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .copy_from_range(0, src)?;
+        let bank = self.original_group.as_mut().ok_or(Error::UnsupportedProjection)?;
+        for (index, src) in [(X, &input), (ROW_IDS, &row_ids), (IDENTITY, &identity), (BOUNDS, &bound_bytes)] {
+            bank.buffers[index].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, src)?;
         }
         // Actual indexed non-scatter quantization once for T*10 expert-order columns.
         let mut layer = OriginalMmqLayer {
@@ -189,10 +153,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         }
         let tokens = u32::try_from(read.rows()).map_err(|_| Error::InvalidProjectionShape)?;
         self.check()?;
-        let bank = self
-            .original_group
-            .as_ref()
-            .ok_or(Error::UnsupportedProjection)?;
+        let bank = self.original_group.as_ref().ok_or(Error::UnsupportedProjection)?;
         if !bank.arena_only
             || tokens == 0
             || tokens > bank.capacity
@@ -202,13 +163,8 @@ impl<'ctx> MmqWorkspace<'ctx> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let total = counts.iter().try_fold(0u32, |a, b| {
-            a.checked_add(*b).ok_or(Error::InvalidProjectionShape)
-        })?;
-        if total
-            != tokens
-                .checked_mul(10)
-                .ok_or(Error::InvalidProjectionShape)?
+        let total = counts.iter().try_fold(0u32, |a, b| a.checked_add(*b).ok_or(Error::InvalidProjectionShape))?;
+        if total != tokens.checked_mul(10).ok_or(Error::InvalidProjectionShape)?
             || sorted_source_rows.len() != total as usize
             || sorted_source_rows.iter().any(|r| *r >= tokens)
         {
@@ -217,8 +173,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         // Every actual source row appears exactly10 times; each expert's columns are
         // strictly increasing. This is transport geometry, not a route certificate.
         let mut uses = Vec::new();
-        uses.try_reserve_exact(tokens as usize)
-            .map_err(|_| Error::HostAllocation)?;
+        uses.try_reserve_exact(tokens as usize).map_err(|_| Error::HostAllocation)?;
         uses.resize(tokens as usize, 0u8);
         let mut at = 0;
         for count in counts {
@@ -227,9 +182,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
                 return Err(Error::InvalidProjectionShape);
             }
             for r in rows {
-                uses[*r as usize] = uses[*r as usize]
-                    .checked_add(1)
-                    .ok_or(Error::InvalidProjectionShape)?;
+                uses[*r as usize] = uses[*r as usize].checked_add(1).ok_or(Error::InvalidProjectionShape)?;
             }
             at += *count as usize;
         }
@@ -237,23 +190,13 @@ impl<'ctx> MmqWorkspace<'ctx> {
             return Err(Error::InvalidProjectionShape);
         }
         let mut owned_counts = Vec::new();
-        owned_counts
-            .try_reserve_exact(counts.len())
-            .map_err(|_| Error::HostAllocation)?;
+        owned_counts.try_reserve_exact(counts.len()).map_err(|_| Error::HostAllocation)?;
         owned_counts.extend_from_slice(counts);
         let mut bounds = Vec::new();
-        bounds
-            .try_reserve_exact(counts.len() + 1)
-            .map_err(|_| Error::HostAllocation)?;
+        bounds.try_reserve_exact(counts.len() + 1).map_err(|_| Error::HostAllocation)?;
         bounds.push(0u32);
         for n in counts {
-            bounds.push(
-                bounds
-                    .last()
-                    .copied()
-                    .ok_or(Error::InvalidProjectionShape)?
-                    + n,
-            );
+            bounds.push(bounds.last().copied().ok_or(Error::InvalidProjectionShape)? + n);
         }
         let mut bound_bytes = bytes((counts.len() + 1 + counts.len().div_ceil(16) * 17) * 4)?;
         for (i, n) in bounds.iter().enumerate() {
@@ -275,14 +218,8 @@ impl<'ctx> MmqWorkspace<'ctx> {
         // Every genuine destination span is admitted before the first metadata
         // upload. Source vectors remain alive through the one successful drain.
         let mut destinations = Vec::new();
-        destinations
-            .try_reserve_exact(3)
-            .map_err(|_| Error::HostAllocation)?;
-        for (index, src) in [
-            (ROW_IDS, &row_ids),
-            (IDENTITY, &identity),
-            (BOUNDS, &bound_bytes),
-        ] {
+        destinations.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
+        for (index, src) in [(ROW_IDS, &row_ids), (IDENTITY, &identity), (BOUNDS, &bound_bytes)] {
             let (h, n) = GroupArena::span(read, index)?;
             let h = h.checked_subspan(n, 0, src.len())?;
             h.validate_projection_extent(src.len(), 4)?;
@@ -318,13 +255,8 @@ impl<'ctx> MmqWorkspace<'ctx> {
             formats: None,
             completed: false,
         };
-        let (input, extent) = read
-            .lease()
-            .common_span(crate::original_prefill_arena::OriginalPromptSpan::Mixed)?;
-        let amount = read
-            .rows()
-            .checked_mul(10240)
-            .ok_or(Error::InvalidProjectionShape)?;
+        let (input, extent) = read.lease().common_span(crate::original_prefill_arena::OriginalPromptSpan::Mixed)?;
+        let amount = read.rows().checked_mul(10240).ok_or(Error::InvalidProjectionShape)?;
         let input = input.checked_subspan(extent, 0, amount)?;
         layer.quantize_device_mixed(input)?;
         Ok(layer)

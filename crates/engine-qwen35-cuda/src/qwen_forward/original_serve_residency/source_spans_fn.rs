@@ -84,7 +84,12 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             TOP_K,
             sink.plan_capacity(),
             |e| cache.resident_slot(layer, e as usize),
-            self.state.pcie_lag.as_ref().map(PcieLag::pcie_num).or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num)).unwrap_or(self.pcie_num),
+            self.state
+                .pcie_lag
+                .as_ref()
+                .map(PcieLag::pcie_num)
+                .or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num))
+                .unwrap_or(self.pcie_num),
             sink.staging_capacity(),
             self.tail_rank,
             |e| locked.is_empty() || locked.get(layer * EXPERTS + e as usize).copied().unwrap_or(false),
@@ -92,12 +97,29 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         if let Some(auto) = self.state.pcie_auto.as_mut() {
             auto.add_misses(split.kinds.iter().filter(|&&k| k == -1 || k == 1).count());
         }
-        super::super::original_serve_pool::window_trace::lap(super::super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
+        super::super::original_serve_pool::window_trace::lap(
+            super::super::original_serve_pool::window_trace::GPU_SPLIT,
+            &mut clock,
+        );
         drop(profile_split);
         let profile_spans = super::super::original_serve_profile::span("pool.spans");
-        let spans = source_spans(&mut *self.cpu, &self.bank, self.moe, self.binding, &mut self.state.spans, layer, &split.pcie_experts)?;
-        super::super::original_serve_pool::window_trace::lap(super::super::original_serve_pool::window_trace::PCIE_SPANS, &mut clock);
-        super::super::original_serve_pool::window_trace::add(super::super::original_serve_pool::window_trace::PCIE_EXPERTS, split.pcie_experts.len() as f64);
+        let spans = source_spans(
+            &mut *self.cpu,
+            &self.bank,
+            self.moe,
+            self.binding,
+            &mut self.state.spans,
+            layer,
+            &split.pcie_experts,
+        )?;
+        super::super::original_serve_pool::window_trace::lap(
+            super::super::original_serve_pool::window_trace::PCIE_SPANS,
+            &mut clock,
+        );
+        super::super::original_serve_pool::window_trace::add(
+            super::super::original_serve_pool::window_trace::PCIE_EXPERTS,
+            split.pcie_experts.len() as f64,
+        );
         drop(profile_spans);
         let profile_publish = super::super::original_serve_profile::span("pool.publish_plan");
         let pcie = (self.pcie_num > 0).then_some(OriginalVerifyPcieSource { bank: &self.bank, spans: &spans });
@@ -121,7 +143,10 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             let next = layer + 1;
             self.cpu.set_next_resident(|e| cache.resident_slot(next, e).is_some());
         }
-        super::super::original_serve_pool::window_trace::lap(super::super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
+        super::super::original_serve_pool::window_trace::lap(
+            super::super::original_serve_pool::window_trace::GPU_SPLIT,
+            &mut clock,
+        );
         let _p = super::super::original_serve_profile::span("pool.cpu");
         let ran = self.cpu.run_entries(rows, sink, Some(&include));
         if ran.is_ok() && !split.pcie_experts.is_empty() {

@@ -11,9 +11,7 @@ const KEY: &[u8] = b"MemAvailable:";
 
 fn fields(line: &[u8]) -> Vec<&[u8]> {
     // The C++ stream extraction splits on the C-locale isspace set.
-    line.split(|b| matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
-        .filter(|field| !field.is_empty())
-        .collect()
+    line.split(|b| matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).filter(|field| !field.is_empty()).collect()
 }
 
 fn parse_kb(value: &[u8]) -> Option<u64> {

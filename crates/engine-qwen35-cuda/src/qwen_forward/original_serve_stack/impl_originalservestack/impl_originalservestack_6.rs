@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
-
     /// One batched chunk of `count` rows from the session's position: the forward transaction and its publication.
     /// With a loan the chunk's buffers are the expert cache's last slots, lent for this chunk only (the lent
     /// slots stay misses until `prefill_phase` refills them); otherwise the stack's own buffers.
@@ -17,8 +14,21 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let Self {
-            binding, moe, arena, layout, expert_cache, loan, loan_tiers, executor, draft, session, kar, dense, embedding,
-            scalar_policy, ..
+            binding,
+            moe,
+            arena,
+            layout,
+            expert_cache,
+            loan,
+            loan_tiers,
+            executor,
+            draft,
+            session,
+            kar,
+            dense,
+            embedding,
+            scalar_policy,
+            ..
         } = self;
         let mut chunk = PromptChunk {
             binding: *binding,
@@ -36,7 +46,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         super::super::super::prefill_profile::begin_chunk();
         let ran = match (*loan, expert_cache.as_mut(), arena.as_mut()) {
             (Some(slots), Some(cache), _) => match {
-                let _span = super::super::super::prefill_profile::span(super::super::super::prefill_profile::Stage::Lend, None);
+                let _span =
+                    super::super::super::prefill_profile::span(super::super::super::prefill_profile::Stage::Lend, None);
                 // the smallest rung of the ladder that holds the chunk
                 let (slots, options) = tier_for(loan_tiers, count).map_or((slots, *layout), |t| (t.slots, t.layout));
                 cache.lend_prefill_tail(slots, options)
@@ -60,10 +71,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let _span = profile::span("prefix.after_prefill");
         match prefix.after_prefill(self, prompt) {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
-                operator_text(&format!("prefix tail admit (prompt end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
+                operator_text(&format!(
+                    "prefix tail admit (prompt end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}",
+                    bytes >> 20
+                ));
             }
-            Ok(other) => operator_text(&format!("prefix tail (prompt end) not taken: {other:?}: {}", prefix.take_note().unwrap_or_default())),
-            Err(error) => operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the prefill; skipped")),
+            Ok(other) => operator_text(&format!(
+                "prefix tail (prompt end) not taken: {other:?}: {}",
+                prefix.take_note().unwrap_or_default()
+            )),
+            Err(error) => {
+                operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the prefill; skipped"))
+            }
         }
         self.prefix = Some(prefix);
     }
@@ -75,10 +94,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let _span = profile::span("prefix.after_decode");
         match prefix.after_decode(self, consumed) {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
-                operator_text(&format!("prefix tail admit (decode end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
+                operator_text(&format!(
+                    "prefix tail admit (decode end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}",
+                    bytes >> 20
+                ));
             }
-            Ok(other) => operator_text(&format!("prefix tail (decode end) not taken: {other:?}: {}", prefix.take_note().unwrap_or_default())),
-            Err(error) => operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the decode; skipped")),
+            Ok(other) => operator_text(&format!(
+                "prefix tail (decode end) not taken: {other:?}: {}",
+                prefix.take_note().unwrap_or_default()
+            )),
+            Err(error) => {
+                operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the decode; skipped"))
+            }
         }
         self.prefix = Some(prefix);
     }
@@ -91,12 +118,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         match prefix.after_chunk(self, prompt, end) {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
                 if crate::settings::process().diagnostics.prefix_trace {
-                    operator_text(&format!("prefix admit: tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
+                    operator_text(&format!(
+                        "prefix admit: tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}",
+                        bytes >> 20
+                    ));
                 }
             }
             Ok(other) => {
                 if crate::settings::process().diagnostics.prefix_trace && !matches!(other, ChunkOutcome::Nothing) {
-                    operator_text(&format!("prefix admit (grid point {end}) not taken: {other:?}: {}", prefix.take_note().unwrap_or_default()));
+                    operator_text(&format!(
+                        "prefix admit (grid point {end}) not taken: {other:?}: {}",
+                        prefix.take_note().unwrap_or_default()
+                    ));
                 }
             }
             Err(error) => {
@@ -123,7 +156,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// The conversation cache's bookkeeping after a published chunk. A checkpoint that cannot be saved costs
     /// the cache, never the request: the cache is dropped and the request goes on.
-    pub(in super::super) fn after_prompt_action(&mut self, prompt: &[i32], action: &crate::backend::original_prompt::PromptAction) {
+    pub(in super::super) fn after_prompt_action(
+        &mut self,
+        prompt: &[i32],
+        action: &crate::backend::original_prompt::PromptAction,
+    ) {
         let Some(mut conversation) = self.conversation.take() else { return };
         let _span = profile::span("conv.after_action");
         if let Err(error) = conversation.after_action(self, prompt, action) {

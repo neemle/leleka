@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
@@ -23,9 +22,7 @@ pub(super) fn read(buffer: &DeviceBuffer<'_>) -> Result<Vec<u8>> {
     Ok(out)
 }
 pub(super) fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, offset: f32) -> Vec<f32> {
-    (0..count)
-        .map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset)
-        .collect()
+    (0..count).map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset).collect()
 }
 impl<'a> Row<'a> {
     pub(super) fn new(context: &'a Context<'_>, salt: usize, poison: Poison) -> Result<Self> {
@@ -34,9 +31,7 @@ impl<'a> Row<'a> {
         if poison.alpha {
             alpha[47] = nan;
         }
-        let mut weights = (0..4 * CHANNELS)
-            .map(|i| [0.25, 0.5, -0.25, 0.125][(i + salt) % 4])
-            .collect::<Vec<f32>>();
+        let mut weights = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][(i + salt) % 4]).collect::<Vec<f32>>();
         if poison.conv_weights {
             weights[4 * CHANNELS - 1] = nan;
         }
@@ -119,14 +114,7 @@ impl<'a> Row<'a> {
 
 /// Independent original sequence: every launch separately completed.
 pub(super) fn scalar(context: &Context<'_>, row: &mut Row<'_>) -> Result<()> {
-    context.gdn_conv_silu_f32(
-        &row.history,
-        &row.qkv,
-        &row.weights,
-        &mut row.next_history,
-        &mut row.raw,
-        &mut row.h,
-    )?;
+    context.gdn_conv_silu_f32(&row.history, &row.qkv, &row.weights, &mut row.next_history, &mut row.raw, &mut row.h)?;
     context.gdn_qk_l2_f32(&row.h, &mut row.qk, EPSILON)?;
     context.gdn_beta_sigmoid_f32(&row.beta_raw, &mut row.sigmoid)?;
     context.gdn_gate_softplus_f32(&row.alpha, &row.dt, &row.a, &mut row.gate)?;
@@ -139,39 +127,18 @@ pub(super) fn scalar(context: &Context<'_>, row: &mut Row<'_>) -> Result<()> {
         &mut row.next_state,
         &mut row.readout,
     )?;
-    context.gdn_out_norm_f32(
-        &row.readout,
-        &row.z,
-        &row.gamma,
-        &mut row.normalized,
-        EPSILON,
-    )
+    context.gdn_out_norm_f32(&row.readout, &row.z, &row.gamma, &mut row.normalized, EPSILON)
 }
 
 pub(super) fn queued<'q>(queue: &'q mut GdnRowQueue<'_>, row: &'q Row<'_>) -> Result<GdnRowCompletion> {
     let mut prefix = queue.begin()?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    prefix.conv_silu(
-        &row.history,
-        &row.qkv,
-        &row.weights,
-        &row.next_history,
-        &row.raw,
-        &row.h,
-    )?;
+    prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
     prefix.qk_l2(&row.h, &row.qk, EPSILON)?;
     prefix.beta_sigmoid(&row.beta_raw, &row.sigmoid)?;
     prefix.gate_softplus(&row.alpha, &row.dt, &row.a, &row.gate)?;
-    prefix.recurrence(
-        &row.state,
-        &row.qk,
-        &row.h,
-        &row.gate,
-        &row.sigmoid,
-        &row.next_state,
-        &row.readout,
-    )?;
+    prefix.recurrence(&row.state, &row.qk, &row.h, &row.gate, &row.sigmoid, &row.next_state, &row.readout)?;
     prefix.scan_z(&row.z)?;
     prefix.out_norm(&row.readout, &row.z, &row.gamma, &row.normalized, EPSILON)?;
     prefix.fetch_next_history(&row.next_history)?;
@@ -190,27 +157,11 @@ pub(super) fn queued_columns<'q>(
     prefix.scan_qkv_columns(columns, index)?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    prefix.conv_silu_columns(
-        &row.history,
-        columns,
-        index,
-        &row.weights,
-        &row.next_history,
-        &row.raw,
-        &row.h,
-    )?;
+    prefix.conv_silu_columns(&row.history, columns, index, &row.weights, &row.next_history, &row.raw, &row.h)?;
     prefix.qk_l2(&row.h, &row.qk, EPSILON)?;
     prefix.beta_sigmoid(&row.beta_raw, &row.sigmoid)?;
     prefix.gate_softplus(&row.alpha, &row.dt, &row.a, &row.gate)?;
-    prefix.recurrence(
-        &row.state,
-        &row.qk,
-        &row.h,
-        &row.gate,
-        &row.sigmoid,
-        &row.next_state,
-        &row.readout,
-    )?;
+    prefix.recurrence(&row.state, &row.qk, &row.h, &row.gate, &row.sigmoid, &row.next_state, &row.readout)?;
     prefix.scan_z(&row.z)?;
     prefix.out_norm(&row.readout, &row.z, &row.gamma, &row.normalized, EPSILON)?;
     prefix.fetch_next_history(&row.next_history)?;
@@ -221,11 +172,7 @@ pub(super) fn queued_columns<'q>(
 pub(super) fn column_image(salt: usize, tokens: usize, used: usize) -> Vec<f32> {
     let mut image = Vec::with_capacity(tokens * CHANNELS);
     for row in 0..tokens {
-        let source = if row == used {
-            salt + 1
-        } else {
-            salt + 40 + row
-        };
+        let source = if row == used { salt + 1 } else { salt + 40 + row };
         image.extend(pattern(CHANNELS, source, 29, 1.0 / 64.0, 0.21));
     }
     image

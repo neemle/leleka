@@ -18,10 +18,7 @@ impl Context<'_> {
         if !(1..=64).contains(&sources.len()) {
             return Err(Error::InvalidQwenShape);
         }
-        let bytes = sources
-            .len()
-            .checked_mul(PACKET_BYTES)
-            .ok_or(Error::InvalidQwenShape)?;
+        let bytes = sources.len().checked_mul(PACKET_BYTES).ok_or(Error::InvalidQwenShape)?;
         if !std::ptr::eq(self, destination.context) {
             return Err(Error::ContextMismatch);
         }
@@ -51,10 +48,7 @@ impl Context<'_> {
             }
             let packet = target.checked_subspan(bytes, row * PACKET_BYTES, PACKET_BYTES)?;
             for slot in 0..10 {
-                copies[row * 10 + slot] = Some((
-                    packet.moe_down_slot(slot as u32)?,
-                    from.moe_down_slot(slot as u32)?,
-                ));
+                copies[row * 10 + slot] = Some((packet.moe_down_slot(slot as u32)?, from.moe_down_slot(slot as u32)?));
             }
         }
         let guard = match self.enter() {
@@ -98,9 +92,7 @@ impl Context<'_> {
         if !(1..=64).contains(&total) || row >= total {
             return Err(Error::InvalidQwenShape);
         }
-        let bytes = total
-            .checked_mul(PACKET_BYTES)
-            .ok_or(Error::InvalidQwenShape)?;
+        let bytes = total.checked_mul(PACKET_BYTES).ok_or(Error::InvalidQwenShape)?;
         if source.bytes != PACKET_BYTES || destination.bytes != bytes {
             return Err(Error::InvalidQwenShape);
         }
@@ -111,18 +103,13 @@ impl Context<'_> {
         if source_handle.overlaps(PACKET_BYTES, destination_handle, bytes) {
             return Err(Error::OutputAliasesInput);
         }
-        let offset = row
-            .checked_mul(PACKET_BYTES)
-            .ok_or(Error::InvalidQwenShape)?;
+        let offset = row.checked_mul(PACKET_BYTES).ok_or(Error::InvalidQwenShape)?;
         let packet = destination_handle.checked_subspan(bytes, offset, PACKET_BYTES)?;
         // The ten private interior handles are fully admitted before any command.
         // No public subview/DeviceBuffer is fabricated and no host allocation occurs.
         let mut copies = [None; 10];
         for (slot, pair) in copies.iter_mut().enumerate() {
-            *pair = Some((
-                packet.moe_down_slot(slot as u32)?,
-                source_handle.moe_down_slot(slot as u32)?,
-            ));
+            *pair = Some((packet.moe_down_slot(slot as u32)?, source_handle.moe_down_slot(slot as u32)?));
         }
         let guard = match self.enter() {
             Ok(guard) => guard,

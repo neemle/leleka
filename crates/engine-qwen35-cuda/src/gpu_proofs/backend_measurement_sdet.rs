@@ -83,9 +83,7 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
     bounds.push(unverified_drafts);
     for record in bounds {
         assert_eq!(
-            record
-                .finish(counts([0; 8]), counts([0; 8]), true, false, true, None)
-                .err(),
+            record.finish(counts([0; 8]), counts([0; 8]), true, false, true, None).err(),
             Some(MeasurementFailure::Bounds)
         );
     }
@@ -94,9 +92,7 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
     // usage; failures never become a successful measurement by default.
     for usage in [None, Some((2, 1, 0)), Some((3, 2, 0)), Some((3, 1, 1))] {
         assert_eq!(
-            finished_one()
-                .finish(counts([0; 8]), counts([0; 8]), true, false, true, usage)
-                .err(),
+            finished_one().finish(counts([0; 8]), counts([0; 8]), true, false, true, usage).err(),
             Some(MeasurementFailure::Incomplete)
         );
     }
@@ -108,16 +104,7 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
     twice_prefilled.prefilled();
     for record in [missing, no_decode, twice_prefilled] {
         assert_eq!(
-            record
-                .finish(
-                    counts([0; 8]),
-                    counts([0; 8]),
-                    false,
-                    false,
-                    false,
-                    Some((3, 1, 0)),
-                )
-                .err(),
+            record.finish(counts([0; 8]), counts([0; 8]), false, false, false, Some((3, 1, 0)),).err(),
             Some(MeasurementFailure::Incomplete)
         );
     }
@@ -125,29 +112,13 @@ fn measurement_framed_eos_bounds_usage_rewind_and_callback_isolation() {
         let mut rewound = [10; 8];
         rewound[field] = 9;
         assert_eq!(
-            finished_one()
-                .finish(
-                    counts([10; 8]),
-                    counts(rewound),
-                    true,
-                    false,
-                    true,
-                    Some((3, 1, 0)),
-                )
-                .err(),
+            finished_one().finish(counts([10; 8]), counts(rewound), true, false, true, Some((3, 1, 0)),).err(),
             Some(MeasurementFailure::CounterRewind)
         );
     }
 
     let unpublished = finished_one()
-        .finish(
-            counts([0; 8]),
-            counts([0; 8]),
-            false,
-            false,
-            false,
-            Some((3, 1, 0)),
-        )
+        .finish(counts([0; 8]), counts([0; 8]), false, false, false, Some((3, 1, 0)))
         .expect("flags describe outcome, never invent completion");
     assert!(!unpublished.completed && !unpublished.stopped && !unpublished.terminal_published);
 

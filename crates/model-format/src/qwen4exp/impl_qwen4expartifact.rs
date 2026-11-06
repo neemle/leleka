@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Qwen4ExpArtifact {
     pub fn bind(shard0: VerifiedGgufFile, shard1: VerifiedGgufFile) -> Result<Self, BindingError> {
         let owners = [shard0, shard1];
@@ -32,25 +31,15 @@ impl Qwen4ExpArtifact {
         if snapshots[0].architecture.as_deref() != Some("qwen4exp") {
             return Err(BindingError::Metadata("general.architecture"));
         }
-        if snapshots[1]
-            .architecture
-            .as_deref()
-            .is_some_and(|value| value != "qwen4exp")
-        {
+        if snapshots[1].architecture.as_deref().is_some_and(|value| value != "qwen4exp") {
             return Err(BindingError::Metadata("general.architecture"));
         }
         topology(&snapshots[0])?;
         snapshots[0].tokenizer = owners[0].tokenizer_snapshot().map_err(BindingError::Io)?;
         let [metadata0, metadata1] = snapshots;
         let views = [
-            LogicalShardView {
-                index: owners[0].index(),
-                metadata: metadata0,
-            },
-            LogicalShardView {
-                index: owners[1].index(),
-                metadata: metadata1,
-            },
+            LogicalShardView { index: owners[0].index(), metadata: metadata0 },
+            LogicalShardView { index: owners[1].index(), metadata: metadata1 },
         ];
         let validated = validate_logical_views(views)?;
         Ok(Self {
@@ -70,17 +59,12 @@ impl Qwen4ExpArtifact {
     }
 
     pub fn tensor(&self, role: TensorRole) -> Result<&ResolvedTensor, BindingError> {
-        self.roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))
+        self.roles.get(&role).ok_or(BindingError::Role("not_present"))
     }
 
     /// Recheck the retained verified source without rereading immutable weights.
     pub fn validate_tensor_source(&mut self, role: TensorRole) -> Result<(), BindingError> {
-        let tensor = self
-            .roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))?;
+        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         self.shards[tensor.shard as usize]
             .stream_tensor(tensor.tensor_number, 0, 0, |_| Ok(()))
             .map_err(BindingError::Io)
@@ -90,35 +74,18 @@ impl Qwen4ExpArtifact {
     /// batched reads that must return exactly the bytes `stream_row` would.
     /// Row 0 and the last row pass the single-row planner's admission.
     pub fn row_table_source(&self, role: TensorRole) -> Result<RowTableSource, BindingError> {
-        let tensor = self
-            .roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))?;
+        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         if tensor.dimensions.len() != 2 {
             return Err(BindingError::Role("rank_mismatch"));
         }
         let n_rows = tensor.dimensions[1];
         let (first, row_bytes) = plan_row(tensor, 0, None)?;
-        let (last, _) = plan_row(
-            tensor,
-            n_rows
-                .checked_sub(1)
-                .ok_or(BindingError::Range("row_index"))?,
-            None,
-        )?;
+        let (last, _) = plan_row(tensor, n_rows.checked_sub(1).ok_or(BindingError::Range("row_index"))?, None)?;
         if first != 0 || last != (n_rows - 1) * row_bytes {
             return Err(BindingError::Geometry("row_stride"));
         }
-        let file = self.shards[tensor.shard as usize]
-            .duplicate_descriptor()
-            .map_err(BindingError::Io)?;
-        Ok(RowTableSource {
-            file,
-            table_offset: tensor.absolute_start,
-            n_rows,
-            row_bytes,
-            file_size: tensor.file_size,
-        })
+        let file = self.shards[tensor.shard as usize].duplicate_descriptor().map_err(BindingError::Io)?;
+        Ok(RowTableSource { file, table_offset: tensor.absolute_start, n_rows, row_bytes, file_size: tensor.file_size })
     }
 
     pub fn stream_row(
@@ -127,28 +94,18 @@ impl Qwen4ExpArtifact {
         row: u64,
         mut consume: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), BindingError> {
-        let tensor = self
-            .roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))?;
+        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         let range = plan_row(tensor, row, None)?;
         self.shards[tensor.shard as usize]
-            .stream_tensor(tensor.tensor_number, range.0, range.1, |chunk| {
-                consume(chunk)
-            })
+            .stream_tensor(tensor.tensor_number, range.0, range.1, |chunk| consume(chunk))
             .map_err(BindingError::Io)
     }
 
     /// Whole native token table from the same retained verified GGUF owner.
     /// This closed global source does not widen the expert/row planners.
-    pub fn stream_token_embedding(
-        &mut self,
-        consume: impl FnMut(&[u8]) -> io::Result<()>,
-    ) -> Result<(), BindingError> {
-        let tensor = self
-            .roles
-            .get(&TensorRole::Global(GlobalRole::TokenEmbedding))
-            .ok_or(BindingError::Role("not_present"))?;
+    pub fn stream_token_embedding(&mut self, consume: impl FnMut(&[u8]) -> io::Result<()>) -> Result<(), BindingError> {
+        let tensor =
+            self.roles.get(&TensorRole::Global(GlobalRole::TokenEmbedding)).ok_or(BindingError::Role("not_present"))?;
         if tensor.shard != 0 || tensor.dimensions != [2560, 248320] || tensor.byte_length == 0 {
             return Err(BindingError::Range("token_embedding_extent"));
         }
@@ -164,15 +121,10 @@ impl Qwen4ExpArtifact {
         row: u64,
         mut consume: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), BindingError> {
-        let tensor = self
-            .roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))?;
+        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         let range = plan_row(tensor, row, Some(expert))?;
         self.shards[tensor.shard as usize]
-            .stream_tensor(tensor.tensor_number, range.0, range.1, |chunk| {
-                consume(chunk)
-            })
+            .stream_tensor(tensor.tensor_number, range.0, range.1, |chunk| consume(chunk))
             .map_err(BindingError::Io)
     }
 
@@ -186,10 +138,7 @@ impl Qwen4ExpArtifact {
         count: u64,
         bytes: Box<[u8]>,
     ) -> Result<Box<[u8]>, BindingError> {
-        let tensor = self
-            .roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))?;
+        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         let range = plan_stream_rows(tensor, role, first, count, Some(expert))?;
         if range.1 != bytes.len() as u64 {
             return Err(BindingError::Range("owned_expert_extent"));
@@ -219,10 +168,7 @@ impl Qwen4ExpArtifact {
         count: u64,
         consume: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), BindingError> {
-        let tensor = self
-            .roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))?;
+        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         let range = plan_stream_rows(tensor, role, first, count, None)?;
         self.shards[tensor.shard as usize]
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
@@ -241,10 +187,7 @@ impl Qwen4ExpArtifact {
         count: u64,
         consume: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), BindingError> {
-        let tensor = self
-            .roles
-            .get(&role)
-            .ok_or(BindingError::Role("not_present"))?;
+        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
         let range = plan_stream_rows(tensor, role, first, count, Some(expert))?;
         self.shards[tensor.shard as usize]
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)

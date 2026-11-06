@@ -31,13 +31,11 @@ fn validate_row(
     let global = txn.micro_row_index(index)?;
     txn.validate_ffn_row(global, layer, row)?;
     let (token, position) = txn.row_ids(global)?;
-    if !origin.binding.matches(&binding.identity()) || origin.identity != row.row().route.identity()
-    {
+    if !origin.binding.matches(&binding.identity()) || origin.identity != row.row().route.identity() {
         return Err(Error::IdentityMismatch);
     }
     origin.identity.validate(token, position, layer)?;
-    row.row()
-        .validate(&binding.identity(), token, position, layer)
+    row.row().validate(&binding.identity(), token, position, layer)
 }
 impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
     pub(super) fn new(
@@ -48,10 +46,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         context: &'ctx Context<'ctx>,
         scope: &'source DownScope<'ctx>,
     ) -> Result<Self> {
-        if rows.len() != txn.micro_len()?
-            || !(1..=64).contains(&rows.len())
-            || !std::ptr::eq(context, txn.context()?)
-        {
+        if rows.len() != txn.micro_len()? || !(1..=64).contains(&rows.len()) || !std::ptr::eq(context, txn.context()?) {
             return Err(Error::IdentityMismatch);
         }
         // Before allocating any private destinations, validate every actual
@@ -60,35 +55,17 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
             let global = txn.micro_row_index(index)?;
             txn.validate_ffn_row(global, layer, row)?;
             let (token, position) = txn.row_ids(global)?;
-            row.row()
-                .validate(&binding.identity(), token, position, layer)?;
+            row.row().validate(&binding.identity(), token, position, layer)?;
         }
         let mut origins = Vec::new();
-        origins
-            .try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        origins.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         let mut packets = Vec::new();
-        packets
-            .try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        packets.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         for row in rows {
-            origins.push(Rc::new(DownOrigin {
-                binding: binding.identity(),
-                identity: row.row().route.identity(),
-            }));
+            origins.push(Rc::new(DownOrigin { binding: binding.identity(), identity: row.row().route.identity() }));
             packets.push(ResidentPackedDown::new(scope)?);
         }
-        Ok(Self {
-            owner: Rc::new(()),
-            txn,
-            binding,
-            layer,
-            rows,
-            context,
-            scope,
-            origins,
-            packets,
-        })
+        Ok(Self { owner: Rc::new(()), txn, binding, layer, rows, context, scope, origins, packets })
     }
     pub(super) fn group(&self, expert: u32, pairs: &[Pair]) -> Result<GroupOrigin> {
         if expert >= 512 || !(1..=self.rows.len()).contains(&pairs.len()) {
@@ -96,13 +73,9 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         }
         let mut previous = None;
         let mut actual = Vec::new();
-        actual
-            .try_reserve_exact(pairs.len())
-            .map_err(|_| Error::InputAllocation)?;
+        actual.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
         let mut origins = Vec::new();
-        origins
-            .try_reserve_exact(pairs.len())
-            .map_err(|_| Error::InputAllocation)?;
+        origins.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
         for pair in pairs {
             let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
             let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
@@ -117,12 +90,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
             actual.push(*pair);
             origins.push(Rc::clone(origin));
         }
-        Ok(GroupOrigin {
-            owner: Rc::clone(&self.owner),
-            expert,
-            pairs: actual,
-            origins,
-        })
+        Ok(GroupOrigin { owner: Rc::clone(&self.owner), expert, pairs: actual, origins })
     }
     fn validate_group(&self, group: &GroupOrigin) -> Result<()> {
         if !Rc::ptr_eq(&self.owner, &group.owner)
@@ -161,9 +129,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         // Genuine group row order is strictly ascending, so producer column
         // index remains its real inverse route mapping without raw buffer views.
         let mut selected = Vec::new();
-        selected
-            .try_reserve_exact(group.pairs.len())
-            .map_err(|_| Error::InputAllocation)?;
+        selected.try_reserve_exact(group.pairs.len()).map_err(|_| Error::InputAllocation)?;
         let mut pairs = group.pairs.iter().peekable();
         for (row, packet) in self.packets.iter_mut().enumerate() {
             if pairs.peek().is_some_and(|pair| pair.row == row) {
@@ -197,20 +163,32 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
             Ok(())
         })
     }
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn finish_native_micro(
-        &self,cache:&mut MoeWeightCache<'ctx>,
-        finish:&mut super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-        cancelled:&mut impl FnMut()->bool,
-    )->Result<Vec<ExpertReady>>{
-        let mut packets=Vec::new();
-        packets.try_reserve_exact(self.rows.len()).map_err(|_|Error::InputAllocation)?;
-        for(index,packet)in self.packets.iter().enumerate(){
-            validate_row(self.txn,self.binding,self.layer,index,&self.rows[index],&self.origins[index])?;
-            packet.complete(self.scope)?;packets.push(packet);
+        &self,
+        cache: &mut MoeWeightCache<'ctx>,
+        finish: &mut super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<Vec<ExpertReady>> {
+        let mut packets = Vec::new();
+        packets.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
+        for (index, packet) in self.packets.iter().enumerate() {
+            validate_row(self.txn, self.binding, self.layer, index, &self.rows[index], &self.origins[index])?;
+            packet.complete(self.scope)?;
+            packets.push(packet);
         }
-        super::prompt_finish::finish(self.context,self.binding,self.layer,self.rows,
-            self.txn,self.scope,&packets,cache,finish,cancelled)
+        super::prompt_finish::finish(
+            self.context,
+            self.binding,
+            self.layer,
+            self.rows,
+            self.txn,
+            self.scope,
+            &packets,
+            cache,
+            finish,
+            cancelled,
+        )
     }
     pub(super) fn finish_row(
         &self,

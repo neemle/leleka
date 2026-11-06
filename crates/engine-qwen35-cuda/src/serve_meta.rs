@@ -25,7 +25,8 @@ pub(crate) const MODEL_DIGEST_MAPPING: &str = "pinned-constant:sha256(shard0.raw
 
 /// A value as one token: blanks, `=` and control characters become `_`; empty becomes `-`.
 fn token(value: &str) -> String {
-    let cleaned: String = value.chars().map(|c| if c.is_whitespace() || c == '=' || c.is_control() { '_' } else { c }).collect();
+    let cleaned: String =
+        value.chars().map(|c| if c.is_whitespace() || c == '=' || c.is_control() { '_' } else { c }).collect();
     if cleaned.is_empty() { "-".to_owned() } else { cleaned }
 }
 
@@ -101,7 +102,10 @@ impl ModelFile {
         Self {
             name,
             bytes: meta.as_ref().map(|m| m.len()),
-            mtime_unix_s: meta.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()),
+            mtime_unix_s: meta
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs()),
         }
     }
 }
@@ -189,7 +193,12 @@ pub(crate) struct CacheFacts {
 }
 
 /// The `build`, `model` and `config` lines (without the `leleka-serve ` prefix), in this order.
-pub(crate) fn startup_lines(build: &BuildInfo, profile: &ProfileInfo, model: &ModelInfo, config: &ConfigFacts) -> Vec<String> {
+pub(crate) fn startup_lines(
+    build: &BuildInfo,
+    profile: &ProfileInfo,
+    model: &ModelInfo,
+    config: &ConfigFacts,
+) -> Vec<String> {
     let mut lines = Vec::with_capacity(3);
     lines.push(line(
         "build",
@@ -204,11 +213,19 @@ pub(crate) fn startup_lines(build: &BuildInfo, profile: &ProfileInfo, model: &Mo
             ("values_sha256", config.values_sha256()),
         ],
     ));
-    let mut model_fields = vec![("digest", model.digest.clone()), ("mapping", MODEL_DIGEST_MAPPING.to_owned()), ("verify", "recorded-no-rehash".to_owned()), ("files", model.files.len().to_string())];
+    let mut model_fields = vec![
+        ("digest", model.digest.clone()),
+        ("mapping", MODEL_DIGEST_MAPPING.to_owned()),
+        ("verify", "recorded-no-rehash".to_owned()),
+        ("files", model.files.len().to_string()),
+    ];
     let mut file_keys: Vec<(String, String)> = Vec::new();
     for (index, file) in model.files.iter().enumerate() {
         let number = |v: Option<u64>| v.map_or_else(|| "-".to_owned(), |n| n.to_string());
-        file_keys.push((format!("file{index}"), format!("{}:{}:{}", token(&file.name).replace(':', "_"), number(file.bytes), number(file.mtime_unix_s))));
+        file_keys.push((
+            format!("file{index}"),
+            format!("{}:{}:{}", token(&file.name).replace(':', "_"), number(file.bytes), number(file.mtime_unix_s)),
+        ));
     }
     let owned: Vec<(&str, String)> = file_keys.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     model_fields.extend(owned);

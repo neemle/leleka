@@ -21,16 +21,9 @@ impl Api {
     }
     pub(crate) fn mmq_capabilities(&self) -> Result<u32> {
         let library = &self._library;
-        let get = symbol!(
-            library,
-            c"cuCtxGetDevice",
-            unsafe extern "C" fn(*mut c_int) -> CuResult
-        );
-        let attr = symbol!(
-            library,
-            c"cuDeviceGetAttribute",
-            unsafe extern "C" fn(*mut c_int, c_int, CuDevice) -> CuResult
-        );
+        let get = symbol!(library, c"cuCtxGetDevice", unsafe extern "C" fn(*mut c_int) -> CuResult);
+        let attr =
+            symbol!(library, c"cuDeviceGetAttribute", unsafe extern "C" fn(*mut c_int, c_int, CuDevice) -> CuResult);
         let mut device = 0;
         // SAFETY: fixed optional Driver ABI, owner context current, valid output.
         check("cuCtxGetDevice", unsafe { get(&mut device) })?;
@@ -39,10 +32,7 @@ impl Api {
             // SAFETY: fixed capability selectors and live device returned above.
             check("cuDeviceGetAttribute", unsafe { attr(slot, key, device) })?;
         }
-        if !crate::arch_ptx::mmq_cc_ok(values[0], values[1])
-            || values[2] < 52480
-            || !(1..=4096).contains(&values[3])
-        {
+        if !crate::arch_ptx::mmq_cc_ok(values[0], values[1]) || values[2] < 52480 || !(1..=4096).contains(&values[3]) {
             return Err(Error::InvalidDriverValue("MMQ SM120 capabilities"));
         }
         Ok(crate::arch_ptx::forced_sms(values[3] as u32))
@@ -103,40 +93,22 @@ impl Api {
             return Err(Error::InvalidProjectionShape);
         }
         let library = &self._library;
-        let set = symbol!(
-            library,
-            c"cuFuncSetAttribute",
-            unsafe extern "C" fn(*mut c_void, c_int, c_int) -> CuResult
-        );
+        let set = symbol!(library, c"cuFuncSetAttribute", unsafe extern "C" fn(*mut c_void, c_int, c_int) -> CuResult);
         // SAFETY: fixed attribute8, admitted shared bytes and live owned function.
-        check("cuFuncSetAttribute", unsafe {
-            set(function.0 as *mut c_void, 8, bytes as c_int)
-        })
+        check("cuFuncSetAttribute", unsafe { set(function.0 as *mut c_void, 8, bytes as c_int) })
     }
     pub(crate) fn load_iq3_native_integer(&self) -> Result<ModuleHandle> {
         let ptx = crate::mmq::resident::native_integer::asset()?;
         let mut m = std::ptr::null_mut();
         // SAFETY: ROOT-sealed fixed NUL PTX, actual owning current Context.
-        check("cuModuleLoadData", unsafe {
-            (self.load_module)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-        })?;
+        check("cuModuleLoadData", unsafe { (self.load_module)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
         ModuleHandle::qwen_success(m as usize)
     }
-    pub(crate) fn iq3_native_integer_function(
-        &self,
-        m: ModuleHandle,
-        reduce: bool,
-    ) -> Result<FunctionHandle> {
-        let name = if reduce {
-            c"leleka_iq3_native_order_reduce"
-        } else {
-            c"leleka_iq3_native_integer_dot"
-        };
+    pub(crate) fn iq3_native_integer_function(&self, m: ModuleHandle, reduce: bool) -> Result<FunctionHandle> {
+        let name = if reduce { c"leleka_iq3_native_order_reduce" } else { c"leleka_iq3_native_integer_dot" };
         let mut f = std::ptr::null_mut();
         // SAFETY: closed fixed two-entry map in actual owned module.
-        check("cuModuleGetFunction", unsafe {
-            (self.get_function)(&mut f, m.0 as *mut c_void, name.as_ptr())
-        })?;
+        check("cuModuleGetFunction", unsafe { (self.get_function)(&mut f, m.0 as *mut c_void, name.as_ptr()) })?;
         FunctionHandle::qwen_success(f as usize)
     }
     pub(crate) fn launch_iq3_native_integer(
@@ -149,11 +121,7 @@ impl Api {
         if !(1..=64).contains(&tokens) {
             return Err(Error::InvalidProjectionShape);
         }
-        let (x, y, z, by) = if reduce {
-            (160, tokens, 1, 4)
-        } else {
-            (40, tokens.div_ceil(8), 80, 1)
-        };
+        let (x, y, z, by) = if reduce { (160, tokens, 1, 4) } else { (40, tokens.div_ceil(8), 80, 1) };
         // SAFETY: fixed complete M640/K2560/T1..64 grid, exact privately boxed ABI;
         // queue retains every owner through one same-default-stream synchronize/pop.
         check("cuLaunchKernel", unsafe {
@@ -176,23 +144,14 @@ impl Api {
         let ptx = crate::mmq::resident::native_activation::asset()?;
         let mut m = std::ptr::null_mut();
         // SAFETY: pinned immutable NUL PTX in current owned Context.
-        check("cuModuleLoadData", unsafe {
-            (self.load_module)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-        })?;
+        check("cuModuleLoadData", unsafe { (self.load_module)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
         ModuleHandle::qwen_success(m as usize)
     }
-    pub(crate) fn native_resident_d4_function(
-        &self,
-        m: ModuleHandle,
-    ) -> Result<FunctionHandle> {
+    pub(crate) fn native_resident_d4_function(&self, m: ModuleHandle) -> Result<FunctionHandle> {
         let mut f = std::ptr::null_mut();
         // SAFETY: fixed entry in actual owned module.
         check("cuModuleGetFunction", unsafe {
-            (self.get_function)(
-                &mut f,
-                m.0 as *mut c_void,
-                c"leleka_native_resident_d4".as_ptr(),
-            )
+            (self.get_function)(&mut f, m.0 as *mut c_void, c"leleka_native_resident_d4".as_ptr())
         })?;
         FunctionHandle::qwen_success(f as usize)
     }
@@ -205,16 +164,8 @@ impl Api {
         })?;
         ModuleHandle::qwen_success(module as usize)
     }
-    pub(crate) fn head_greedy_function(
-        &self,
-        module: ModuleHandle,
-        last: bool,
-    ) -> Result<FunctionHandle> {
-        let name = if last {
-            c"leleka_head_final"
-        } else {
-            c"leleka_head_groups"
-        };
+    pub(crate) fn head_greedy_function(&self, module: ModuleHandle, last: bool) -> Result<FunctionHandle> {
+        let name = if last { c"leleka_head_final" } else { c"leleka_head_groups" };
         let mut function = std::ptr::null_mut();
         // SAFETY: closed two-entry map, actual retained module.
         check("cuModuleGetFunction", unsafe {

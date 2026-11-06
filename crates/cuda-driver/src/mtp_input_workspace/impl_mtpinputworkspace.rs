@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl MtpInputWorkspace<'_> {
     pub(super) fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
@@ -53,9 +52,7 @@ impl Drop for MtpInputWorkspace<'_> {
 }
 pub(super) fn staging(bytes: usize) -> Result<Vec<u8>> {
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(bytes)
-        .map_err(|_| Error::HostAllocation)?;
+    result.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
     result.resize(bytes, 0);
     Ok(result)
 }

@@ -22,10 +22,7 @@ pub(super) fn original(
             match $operation {
                 Ok(()) => (),
                 Err(Error::InvalidQ8Activation) => {
-                    return Ok(Oracle {
-                        products,
-                        refusal: Some((SharedTailRefusal::InvalidQ8Activation, $stage)),
-                    })
+                    return Ok(Oracle { products, refusal: Some((SharedTailRefusal::InvalidQ8Activation, $stage)) })
                 }
                 Err(error) => return Err(error),
             }
@@ -35,23 +32,14 @@ pub(super) fn original(
         ($index:expr, $stage:expr) => {
             let bytes = read(&outputs[$index])?;
             if !finite(&bytes) {
-                return Ok(Oracle {
-                    products,
-                    refusal: Some((SharedTailRefusal::NonFinite, $stage)),
-                });
+                return Ok(Oracle { products, refusal: Some((SharedTailRefusal::NonFinite, $stage)) });
             }
             products.push(bytes);
         };
     }
-    projection!(
-        original_projection(context, &inputs[1], &inputs[0], &mut outputs[0], gu),
-        "gate-quant"
-    );
+    projection!(original_projection(context, &inputs[1], &inputs[0], &mut outputs[0], gu), "gate-quant");
     product!(0, "gate");
-    projection!(
-        original_projection(context, &inputs[2], &inputs[0], &mut outputs[1], gu),
-        "up-quant"
-    );
+    projection!(original_projection(context, &inputs[2], &inputs[0], &mut outputs[1], gu), "up-quant");
     product!(1, "up");
     {
         let (prefix, suffix) = outputs.split_at_mut(2);
@@ -82,10 +70,7 @@ pub(super) fn original(
     product!(4, "scalar");
     let scalar = f32::from_le_bytes(products[4].as_chunks::<4>().0[0]);
     if !(0.0..=1.0).contains(&scalar) {
-        return Ok(Oracle {
-            products,
-            refusal: Some((SharedTailRefusal::InvalidScalar, "scalar")),
-        });
+        return Ok(Oracle { products, refusal: Some((SharedTailRefusal::InvalidScalar, "scalar")) });
     }
     {
         let (prefix, suffix) = outputs.split_at_mut(5);
@@ -94,10 +79,7 @@ pub(super) fn original(
     product!(5, "scaled");
     for (buffer, stage) in [(&inputs[5], "routed-parts"), (&route, "route-weights")] {
         if !finite(&read(buffer)?) {
-            return Ok(Oracle {
-                products,
-                refusal: Some((SharedTailRefusal::NonFinite, stage)),
-            });
+            return Ok(Oracle { products, refusal: Some((SharedTailRefusal::NonFinite, stage)) });
         }
     }
     {
@@ -105,10 +87,7 @@ pub(super) fn original(
         context.moe_combine_f64(&inputs[5], &route, &prefix[5], &mut suffix[0])?;
     }
     product!(6, "combined");
-    Ok(Oracle {
-        products,
-        refusal: None,
-    })
+    Ok(Oracle { products, refusal: None })
 }
 pub(super) fn compare(
     workspace: &mut SharedExpertWorkspace<'_>,
@@ -120,34 +99,23 @@ pub(super) fn compare(
     report: &mut Report,
 ) -> Result<()> {
     let previous = workspace.generation;
-    let completion =
-        workspace.compose(&inputs[0], weights(inputs, gu, down), &inputs[5], routes)?;
-    let refusal = completion
-        .numerical_refusal()
-        .zip(completion.refusal_stage());
+    let completion = workspace.compose(&inputs[0], weights(inputs, gu, down), &inputs[5], routes)?;
+    let refusal = completion.numerical_refusal().zip(completion.refusal_stage());
     report.witness_errors += usize::from(refusal != oracle.refusal);
     report.witness_errors += usize::from(completion.generation != previous + 1);
     if oracle.refusal.is_none() {
         report.witness_errors += usize::from(completion.statuses != [0; 12]);
-        report.witness_errors += usize::from(
-            !completion.scalar.is_finite() || !(0.0..=1.0).contains(&completion.scalar),
-        );
+        report.witness_errors +=
+            usize::from(!completion.scalar.is_finite() || !(0.0..=1.0).contains(&completion.scalar));
         for (index, expected) in oracle.products.iter().enumerate() {
             let actual = read(completion.workspace.buffer(index)?)?;
             report.words += expected.len() / 4;
-            report.differences += expected
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .zip(actual.as_chunks::<4>().0)
-                .filter(|(a, b)| a != b)
-                .count();
+            report.differences +=
+                expected.as_chunks::<4>().0.iter().zip(actual.as_chunks::<4>().0).filter(|(a, b)| a != b).count();
         }
-        let final_values = completion
-            .into_final_values()
-            .map_err(|_| Error::InvalidDriverValue("unexpected shared-tail refusal"))?;
-        report.witness_errors +=
-            usize::from(f32_bytes(final_values.iter().copied()) != oracle.products[6]);
+        let final_values =
+            completion.into_final_values().map_err(|_| Error::InvalidDriverValue("unexpected shared-tail refusal"))?;
+        report.witness_errors += usize::from(f32_bytes(final_values.iter().copied()) != oracle.products[6]);
     } else {
         report.witness_errors += usize::from(completion.into_final_values().is_ok());
     }

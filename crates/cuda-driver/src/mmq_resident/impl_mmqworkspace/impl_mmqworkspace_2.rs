@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MmqWorkspace<'ctx> {
     pub(in super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -21,30 +20,17 @@ impl<'ctx> MmqWorkspace<'ctx> {
             }
         }
         let experiment = context.mmq_experiment()?;
-        let scratch = (experiment.sms as usize)
-            .checked_mul(64 * 128 * 4)
-            .ok_or(Error::BudgetExceeded)?;
-        let sizes = [
-            655360, 193536, 193536, 163840, 163840, 163840, 82944, 655360, scratch, 256, 4,
-        ];
+        let scratch = (experiment.sms as usize).checked_mul(64 * 128 * 4).ok_or(Error::BudgetExceeded)?;
+        let sizes = [655360, 193536, 193536, 163840, 163840, 163840, 82944, 655360, scratch, 256, 4];
         let charge = sizes.iter().try_fold(
             if native_policy {
-                native_activation::CHARGE
-                    + if integer_policy {
-                        native_integer::CHARGE
-                    } else {
-                        0
-                    }
+                native_activation::CHARGE + if integer_policy { native_integer::CHARGE } else { 0 }
             } else {
                 0
             },
             |a, b| a.checked_add(*b).ok_or(Error::BudgetExceeded),
         )?;
-        if context
-            .allocated_bytes()
-            .checked_add(charge)
-            .is_none_or(|n| n > context.budget)
-        {
+        if context.allocated_bytes().checked_add(charge).is_none_or(|n| n > context.budget) {
             return combine(Err(Error::BudgetExceeded), experiment.close());
         }
         let mut owner = Self {
@@ -89,23 +75,10 @@ impl<'ctx> MmqWorkspace<'ctx> {
         Ok(owner)
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.buffers
-            .iter()
-            .flatten()
-            .map(|b| b.bytes)
-            .sum::<usize>()
-            + self
-                .original_group
-                .as_ref()
-                .map_or(0, |b| b.allocated_bytes())
-            + self
-                .native_activation
-                .as_ref()
-                .map_or(0, |_| native_activation::CHARGE)
-            + self
-                .native_integer
-                .as_ref()
-                .map_or(0, |_| native_integer::CHARGE)
+        self.buffers.iter().flatten().map(|b| b.bytes).sum::<usize>()
+            + self.original_group.as_ref().map_or(0, |b| b.allocated_bytes())
+            + self.native_activation.as_ref().map_or(0, |_| native_activation::CHARGE)
+            + self.native_integer.as_ref().map_or(0, |_| native_integer::CHARGE)
     }
     pub(in super::super) fn check(&self) -> Result<()> {
         if self.failed
@@ -119,11 +92,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         }
         if let Some(integer) = &self.native_integer {
             integer.check()?;
-            let native = self
-                .native_activation
-                .as_ref()
-                .ok_or(Error::UnsupportedProjection)?
-                .buffer()?;
+            let native = self.native_activation.as_ref().ok_or(Error::UnsupportedProjection)?.buffer()?;
             if integer.overlaps(native.handle.ok_or(Error::ContextPoisoned)?, native.bytes)? {
                 return Err(Error::OutputAliasesInput);
             }
@@ -151,9 +120,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
     }
     pub(in super::super) fn kernel(&self, kind: usize) -> Result<ffi::FunctionHandle> {
         self.check()?;
-        self.functions
-            .ok_or(Error::ContextPoisoned)
-            .map(|f| f[kind])
+        self.functions.ok_or(Error::ContextPoisoned).map(|f| f[kind])
     }
     pub(in super::super) fn fail<T>(&mut self, r: Result<T>) -> Result<T> {
         if r.is_err() {

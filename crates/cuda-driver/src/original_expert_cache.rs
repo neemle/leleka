@@ -17,10 +17,7 @@ enum State {
     NeedsRefill,
 }
 enum RetainedFill<'ctx> {
-    Mapped {
-        bank: Rc<MappedExpertBank<'ctx>>,
-        spans: [ResidentExpertBankSpan; 3],
-    },
+    Mapped { bank: Rc<MappedExpertBank<'ctx>>, spans: [ResidentExpertBankSpan; 3] },
     File(crate::OriginalFileExpertBlob<'ctx>),
 }
 /// Immutable residency of the unlent prefix, borrowed alongside the actual
@@ -56,6 +53,6 @@ pub struct OriginalExpertCache<'ctx> {
     swaps: u64,
 }
 
+mod impl_drop_for_originalexpertcache;
 mod impl_originalcacheprefix;
 mod impl_originalexpertcache;
-mod impl_drop_for_originalexpertcache;

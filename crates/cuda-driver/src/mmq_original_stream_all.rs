@@ -25,10 +25,10 @@ struct Producer<'producer, 'layer, 'ctx> {
     layer_id: u8,
 }
 
-#[path = "mmq_original_stream_all/impl_transport.rs"]
-mod impl_transport;
 #[path = "mmq_original_stream_all/impl_originalstreamallgroupproducer_for_producer.rs"]
 mod impl_originalstreamallgroupproducer_for_producer;
+#[path = "mmq_original_stream_all/impl_transport.rs"]
+mod impl_transport;
 #[allow(unused_imports)]
 use impl_originalstreamallgroupproducer_for_producer::rows_group_span;
 #[path = "mmq_original_stream_all/impl_originalmmqlayer.rs"]

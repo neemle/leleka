@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> Chain<'ctx> {
     pub(in super::super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -18,9 +17,7 @@ impl<'ctx> Chain<'ctx> {
             return Err(Error::InvalidLayer);
         }
         let mut buffers = Vec::new();
-        buffers
-            .try_reserve_exact(32)
-            .map_err(|_| Error::InputAllocation)?;
+        buffers.try_reserve_exact(32).map_err(|_| Error::InputAllocation)?;
         Ok(Self {
             context,
             binding,
@@ -43,33 +40,43 @@ impl<'ctx> Chain<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        if !std::ptr::eq(self.context, context)
-            || !self.binding.matches(binding)
-            || self.identity != identity
-        {
+        if !std::ptr::eq(self.context, context) || !self.binding.matches(binding) || self.identity != identity {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
     }
-    pub(in super::super::super) fn set_verification_pool(&mut self, pool: super::super::super::verification::PoolRow<'ctx>) -> Result<()> {
+    pub(in super::super::super) fn set_verification_pool(
+        &mut self,
+        pool: super::super::super::verification::PoolRow<'ctx>,
+    ) -> Result<()> {
         self.check()?;
-        if !self.buffers.is_empty() || self.qk_workspace.is_some() || self.verification_pool.is_some() { return Err(Error::IdentityMismatch); }
+        if !self.buffers.is_empty() || self.qk_workspace.is_some() || self.verification_pool.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
         self.fixed_slots.try_reserve_exact(5).map_err(|_| Error::InputAllocation)?;
         self.verification_pool = Some(RefCell::new(pool));
         Ok(())
     }
     pub(in super::super) fn return_fixed(&self, role: Role, buffer: DeviceBuffer<'ctx>) -> Option<Error> {
-        let result = self.verification_pool.as_ref().ok_or(Error::IdentityMismatch).and_then(|pool| {
-            pool.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.put(role, buffer)
-        });
-        if result.is_err() { self.failed.set(true); }
+        let result = self
+            .verification_pool
+            .as_ref()
+            .ok_or(Error::IdentityMismatch)
+            .and_then(|pool| pool.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.put(role, buffer));
+        if result.is_err() {
+            self.failed.set(true);
+        }
         result.err()
     }
     pub(in super::super::super) fn set_qk_workspace(&mut self, owner: Rc<QkScratch<'ctx>>) -> Result<()> {
         self.check()?;
-        if self.qk_workspace.is_some() || !self.buffers.is_empty()
-            || self.identity.layer().get() >= 48 || self.identity.layer().get() % 4 == 3
-        { return Err(Error::IdentityMismatch); }
+        if self.qk_workspace.is_some()
+            || !self.buffers.is_empty()
+            || self.identity.layer().get() >= 48
+            || self.identity.layer().get() % 4 == 3
+        {
+            return Err(Error::IdentityMismatch);
+        }
         owner.validate(self.context, &self.binding, &self.failed)?;
         self.qk_workspace = Some(owner);
         Ok(())
@@ -78,11 +85,7 @@ impl<'ctx> Chain<'ctx> {
         self.epoch.clone()
     }
     pub(in super::super) fn check(&self) -> Result<()> {
-        if self.failed.get() {
-            Err(Error::CudaExecution)
-        } else {
-            Ok(())
-        }
+        if self.failed.get() { Err(Error::CudaExecution) } else { Ok(()) }
     }
     pub(in super::super::super) fn buffer(&self, product: &Product, role: Role) -> Result<&DeviceBuffer<'ctx>> {
         self.check()?;
@@ -93,23 +96,25 @@ impl<'ctx> Chain<'ctx> {
         if let Some(returning) = &self.qk_return
             && returning.slot == product.slot
         {
-            if role != Role::Qk || returning.row != self.identity
-                || !Rc::ptr_eq(&returning.epoch, &self.epoch)
-            { return Err(Error::IdentityMismatch); }
+            if role != Role::Qk || returning.row != self.identity || !Rc::ptr_eq(&returning.epoch, &self.epoch) {
+                return Err(Error::IdentityMismatch);
+            }
             returning.owner.validate(self.context, &self.binding, &self.failed)?;
         }
-        let buffer = self
-            .buffers
-            .get(product.slot)
-            .and_then(Option::as_ref)
-            .ok_or(Error::IdentityMismatch)?;
+        let buffer = self.buffers.get(product.slot).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if buffer.len() != role.count() * 4 {
             return Err(Error::InvalidDimension);
         }
         Ok(buffer)
     }
     // Shared slot validation of pending operands and completed products.
-    pub(in super::super) fn device_slot(&self, slot: usize, product_role: Role, epoch: &Rc<()>, role: Role) -> Result<&DeviceBuffer<'ctx>> {
+    pub(in super::super) fn device_slot(
+        &self,
+        slot: usize,
+        product_role: Role,
+        epoch: &Rc<()>,
+        role: Role,
+    ) -> Result<&DeviceBuffer<'ctx>> {
         self.check()?;
         if product_role != role || !Rc::ptr_eq(&self.epoch, epoch) {
             return Err(Error::IdentityMismatch);
@@ -117,22 +122,22 @@ impl<'ctx> Chain<'ctx> {
         if let Some(returning) = &self.qk_return
             && returning.slot == slot
         {
-            if role != Role::Qk || returning.row != self.identity
-                || !Rc::ptr_eq(&returning.epoch, &self.epoch)
-            { return Err(Error::IdentityMismatch); }
+            if role != Role::Qk || returning.row != self.identity || !Rc::ptr_eq(&returning.epoch, &self.epoch) {
+                return Err(Error::IdentityMismatch);
+            }
             returning.owner.validate(self.context, &self.binding, &self.failed)?;
         }
-        let buffer = self
-            .buffers
-            .get(slot)
-            .and_then(Option::as_ref)
-            .ok_or(Error::IdentityMismatch)?;
+        let buffer = self.buffers.get(slot).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if buffer.len() != role.count() * 4 {
             return Err(Error::InvalidDimension);
         }
         Ok(buffer)
     }
-    pub(in super::super::super) fn device_buffer(&self, product: &DeviceProduct, role: Role) -> Result<&DeviceBuffer<'ctx>> {
+    pub(in super::super::super) fn device_buffer(
+        &self,
+        product: &DeviceProduct,
+        role: Role,
+    ) -> Result<&DeviceBuffer<'ctx>> {
         self.device_slot(product.slot, product.role, &product.epoch, role)
     }
     // Pending operands are admissible only as inputs/outputs of the queued prefix.
@@ -153,7 +158,9 @@ impl<'ctx> Chain<'ctx> {
     // scalar path unchanged.
     pub(in super::super) fn reserve_device(&mut self, role: Role) -> Result<DeviceOperand> {
         self.check()?;
-        if self.verification_pool.is_some() { return Err(Error::IdentityMismatch); }
+        if self.verification_pool.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
         self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         let buffer = allocate(self.context, role.count())?;
         Ok(self.track_device(role, buffer))
@@ -170,9 +177,8 @@ impl<'ctx> Chain<'ctx> {
         self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         let buffer = owner.take(self.context, &self.binding, &self.failed)?;
         let product = self.track_device(Role::Qk, buffer);
-        self.qk_return = Some(QkReturn {
-            owner, slot: product.slot, row: self.identity, epoch: Rc::clone(&self.epoch),
-        });
+        self.qk_return =
+            Some(QkReturn { owner, slot: product.slot, row: self.identity, epoch: Rc::clone(&self.epoch) });
         Ok(product)
     }
     // Same projection call as `project`, but the output stays on device; its
@@ -189,13 +195,8 @@ impl<'ctx> Chain<'ctx> {
         }
         let product = self.reserve_device(role)?;
         let operation = {
-            let output = self
-                .buffers
-                .get_mut(product.slot)
-                .and_then(Option::as_mut)
-                .ok_or(Error::IdentityMismatch)?;
-            dispatch_projection(self.context, matrix, source, output, kind, 2560, role.count())
-                .map_err(driver_error)
+            let output = self.buffers.get_mut(product.slot).and_then(Option::as_mut).ok_or(Error::IdentityMismatch)?;
+            dispatch_projection(self.context, matrix, source, output, kind, 2560, role.count()).map_err(driver_error)
         };
         if let Err(primary) = operation {
             self.note(primary);

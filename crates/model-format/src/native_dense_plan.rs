@@ -96,8 +96,16 @@ pub fn eligible(row: &TensorRow, include_ple_key: bool) -> bool {
         return include_ple_key && matches!(row.kind, 42 | 18 | 23 | 8);
     }
     const SUFFIXES: [&str; 10] = [
-        ".attn_qkv.weight", ".attn_gate.weight", ".ssm_out.weight", ".attn_q.weight", ".attn_k.weight", ".attn_v.weight",
-        ".attn_output.weight", ".ffn_gate_shexp.weight", ".ffn_up_shexp.weight", ".ffn_down_shexp.weight",
+        ".attn_qkv.weight",
+        ".attn_gate.weight",
+        ".ssm_out.weight",
+        ".attn_q.weight",
+        ".attn_k.weight",
+        ".attn_v.weight",
+        ".attn_output.weight",
+        ".ffn_gate_shexp.weight",
+        ".ffn_up_shexp.weight",
+        ".ffn_down_shexp.weight",
     ];
     SUFFIXES.iter().any(|s| name.ends_with(s))
 }
@@ -199,7 +207,9 @@ pub fn plan_load(
             || number.is_some_and(|n| n >= split_count)
             || tensors != Some(split_tensors)
         {
-            return fail("native dense: additional shard must match the architecture-validated first shard's split metadata");
+            return fail(
+                "native dense: additional shard must match the architecture-validated first shard's split metadata",
+            );
         }
         if let Some(n) = number
             && !split_numbers.insert(n)
@@ -216,7 +226,8 @@ pub fn plan_load(
         let payload = shard.file_size.saturating_sub(shard.data_start);
         for tensor in &shard.tensors {
             let geometry = block_geometry(tensor.kind);
-            let ok_geometry = geometry.is_some_and(|(elems, _)| !tensor.shape.is_empty() && tensor.shape[0] % elems == 0);
+            let ok_geometry =
+                geometry.is_some_and(|(elems, _)| !tensor.shape.is_empty() && tensor.shape[0] % elems == 0);
             let (block_elements, block_bytes) = match geometry {
                 Some(g) if ok_geometry => g,
                 _ => return fail(format!("native dense: invalid block geometry {}", tensor.name)),
@@ -273,7 +284,8 @@ pub fn plan_load(
             {
                 return fail(format!("native dense: incompatible matrix {}", tensor.name));
             }
-            let bytes = native_mmvq_weight_bytes(tensor.kind, reference.ne0, reference.ne1).map_err(|e| format!("native dense: {e}"))?;
+            let bytes = native_mmvq_weight_bytes(tensor.kind, reference.ne0, reference.ne1)
+                .map_err(|e| format!("native dense: {e}"))?;
             max_in = max_in.max(reference.ne0);
             total += bytes;
             items.push(DenseItem {

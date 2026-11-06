@@ -56,11 +56,7 @@ impl<'ctx> Resolver<'ctx> {
         let g = c.enter()?;
         let load = Module::load(
             include_bytes!("qsa_prompt_resolver.ptx"),
-            &[
-                c"leleka_qsa_stream_reset",
-                c"leleka_qsa_resolve",
-                c"leleka_qsa_miss_copy",
-            ],
+            &[c"leleka_qsa_stream_reset", c"leleka_qsa_resolve", c"leleka_qsa_miss_copy"],
         );
         let pop = g.finish();
         let module = match load {
@@ -96,11 +92,7 @@ impl<'ctx> Resolver<'ctx> {
         Ok(o)
     }
     pub(crate) fn bytes(&self) -> usize {
-        self.slots
-            .iter()
-            .flatten()
-            .map(DeviceBuffer::len)
-            .sum::<usize>()
+        self.slots.iter().flatten().map(DeviceBuffer::len).sum::<usize>()
             + self.ctl.as_ref().map_or(0, DeviceBuffer::len)
     }
     pub(crate) fn validate(&self) -> Result<()> {
@@ -108,17 +100,9 @@ impl<'ctx> Resolver<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         for b in &self.slots {
-            checked(
-                self.context,
-                b.as_ref().ok_or(Error::ContextPoisoned)?,
-                self.n_slots * 4,
-            )?;
+            checked(self.context, b.as_ref().ok_or(Error::ContextPoisoned)?, self.n_slots * 4)?;
         }
-        checked(
-            self.context,
-            self.ctl.as_ref().ok_or(Error::ContextPoisoned)?,
-            CTL_BYTES,
-        )?;
+        checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?;
         Ok(())
     }
     /// The seven resolver device addresses in the order `leleka_qsa_resolve` takes them
@@ -126,7 +110,8 @@ impl<'ctx> Resolver<'ctx> {
     /// captured verifier window; the miss copy kernel takes entries 4..7.
     pub(crate) fn window_addresses(&self, table: u64) -> Result<[u64; 7]> {
         self.validate()?;
-        let slot = |i: usize| checked(self.context, self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?, self.n_slots * 4);
+        let slot =
+            |i: usize| checked(self.context, self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?, self.n_slots * 4);
         let ctl = checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?;
         Ok([table, slot(0)?, slot(1)?, slot(2)?, ctl, slot(3)?, slot(4)?])
     }
@@ -142,11 +127,7 @@ impl<'ctx> Resolver<'ctx> {
                 self.n_slots * 4,
             )?));
         }
-        v.push(Arg::U64(checked(
-            self.context,
-            self.ctl.as_ref().ok_or(Error::ContextPoisoned)?,
-            CTL_BYTES,
-        )?));
+        v.push(Arg::U64(checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?));
         for i in 3..5 {
             v.push(Arg::U64(checked(
                 self.context,
@@ -168,14 +149,7 @@ impl<'ctx> Resolver<'ctx> {
         w.validate_context(self.context)?;
         let g = self.context.enter()?;
         let op = self.context.driver.api.synchronize().and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                i,
-                grid,
-                block,
-                0,
-                w.blas()?.stream(),
-                &mut a,
-            )
+            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(i, grid, block, 0, w.blas()?.stream(), &mut a)
         });
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
@@ -225,13 +199,8 @@ impl<'ctx> Resolver<'ctx> {
         a.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
         a.extend([Arg::U64(ids), Arg::U64(steps), Arg::I32(t as i32), Arg::I64(self.n_slots as i64)]);
         let mut copy = Vec::new();
-        copy.try_reserve_exact(11)
-            .map_err(|_| Error::HostAllocation)?;
-        copy.push(Arg::U64(checked(
-            self.context,
-            self.ctl.as_ref().ok_or(Error::ContextPoisoned)?,
-            CTL_BYTES,
-        )?));
+        copy.try_reserve_exact(11).map_err(|_| Error::HostAllocation)?;
+        copy.push(Arg::U64(checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?));
         for i in 3..5 {
             copy.push(Arg::U64(checked(
                 self.context,
@@ -306,10 +275,13 @@ impl Drop for Resolver<'_> {
     }
 }
 
-impl Resolver<'_>{
-    pub(crate) fn reject_original_span(&self,h:crate::ffi::BufferHandle,n:usize)->Result<()>{
-        for b in self.slots.iter().flatten().chain(self.ctl.iter()){
-            if h.overlaps(n,b.handle.ok_or(Error::ContextPoisoned)?,b.len()){return Err(Error::OutputAliasesInput)}
-        }Ok(())
+impl Resolver<'_> {
+    pub(crate) fn reject_original_span(&self, h: crate::ffi::BufferHandle, n: usize) -> Result<()> {
+        for b in self.slots.iter().flatten().chain(self.ctl.iter()) {
+            if h.overlaps(n, b.handle.ok_or(Error::ContextPoisoned)?, b.len()) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(())
     }
 }

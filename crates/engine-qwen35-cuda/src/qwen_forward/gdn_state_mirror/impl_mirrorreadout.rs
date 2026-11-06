@@ -24,24 +24,15 @@ impl<'ctx> MirrorReadout<'ctx> {
             || !Rc::ptr_eq(&self.failed, failed)
             || !self.source.same_state(prior)
             || self.identity != Some(identity)
-            || self
-                .scope
-                .as_ref()
-                .is_none_or(|key| !Rc::ptr_eq(key, scope))
+            || self.scope.as_ref().is_none_or(|key| !Rc::ptr_eq(key, scope))
         {
             return Err(Error::IdentityMismatch);
         }
         if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
             return Err(Error::InvalidDimension);
         }
-        validate_values(
-            self.values.as_deref().ok_or(Error::IdentityMismatch)?,
-            VALUES,
-        )?;
-        Ok((
-            self.buffer.take().ok_or(Error::IdentityMismatch)?,
-            self.values.take().ok_or(Error::IdentityMismatch)?,
-        ))
+        validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, VALUES)?;
+        Ok((self.buffer.take().ok_or(Error::IdentityMismatch)?, self.values.take().ok_or(Error::IdentityMismatch)?))
     }
     pub(super) fn into_host(mut self) -> Result<Box<[f32]>> {
         if let Some(buffer) = self.buffer.take() {

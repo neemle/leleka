@@ -11,13 +11,8 @@ impl PreparedMoeRow {
         position: super::super::super::contract::Position,
         layer: LayerId,
     ) -> Result<()> {
-        self.read
-            .ready()
-            .validate_origin(binding, GrRole::Ffn(layer.get()))?;
-        self.read
-            .ready()
-            .identity()
-            .validate(token, position, layer)?;
+        self.read.ready().validate_origin(binding, GrRole::Ffn(layer.get()))?;
+        self.read.ready().identity().validate(token, position, layer)?;
         self.route.validate_binding(binding)?;
         self.route.validate_for(token, position, layer)?;
         if !self.weights.matches(binding, layer.get()) {
@@ -39,14 +34,8 @@ impl MoeExpertStage {
     ) -> Result<PreparedMoeRow> {
         let read = GrStage::detach_ffn(binding, read, txn)?;
         let ids = std::array::from_fn(|i| route.experts()[i].get());
-        let weights = binding
-            .moe_expert_weights(layer.get(), ids)
-            .map_err(binding_error)?;
-        let row = PreparedMoeRow {
-            read,
-            route,
-            weights,
-        };
+        let weights = binding.moe_expert_weights(layer.get(), ids).map_err(binding_error)?;
+        let row = PreparedMoeRow { read, route, weights };
         row.validate(&binding.identity(), txn.token(), txn.position(), layer)?;
         Ok(row)
     }
@@ -62,9 +51,7 @@ impl MoeExpertStage {
     ) -> Result<PreparedMoeRow> {
         GrStage::validate_detached_ffn(binding, layer, &read, txn)?;
         let ids = std::array::from_fn(|i| route.experts()[i].get());
-        let weights = binding
-            .moe_expert_weights(layer.get(), ids)
-            .map_err(binding_error)?;
+        let weights = binding.moe_expert_weights(layer.get(), ids).map_err(binding_error)?;
         let row = PreparedMoeRow { read, route, weights };
         row.validate(&binding.identity(), txn.token(), txn.position(), layer)?;
         Ok(row)
@@ -78,9 +65,8 @@ impl MoeExpertStage {
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Moe,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Moe);
         if rows.len() != chunk.micro_len()? || !(1..=64).contains(&rows.len()) {
             return Err(Error::InvalidDimension);
         }
@@ -89,29 +75,58 @@ impl MoeExpertStage {
         }
         if use_direct_packets(cache) {
             return chunk.batch_outputs_ffn(layer, rows, |actual, context| {
-                execute_bound(context, binding, rows, cache, cancelled, Some(actual),
-                    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] None)
+                execute_bound(
+                    context,
+                    binding,
+                    rows,
+                    cache,
+                    cancelled,
+                    Some(actual),
+                    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+                    None,
+                )
             });
         }
-        chunk.batch_outputs(|context| execute_bound(context, binding, rows, cache, cancelled, None,
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] None))
+        chunk.batch_outputs(|context| {
+            execute_bound(
+                context,
+                binding,
+                rows,
+                cache,
+                cancelled,
+                None,
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+                None,
+            )
+        })
     }
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn execute_chunk_native_prompt<'ctx>(
-        binding:&ModelBinding, layer:LayerId, rows:&[ChunkFfnRow],
-        chunk:&mut QwenChunkTxn<'_, 'ctx>, cache:&mut MoeWeightCache<'ctx>,
-        cancelled:&mut impl FnMut()->bool,
-        products:&mut super::super::super::moe_prefill_batch::MoeMicroProducts<'ctx>,
-        dense:&super::super::super::dense_weight_cache::DenseWeightCache<'_>,
-    )->Result<Vec<ExpertReady>> {
-        if rows.len()!=chunk.micro_len()? || !(1..=64).contains(&rows.len())
-            || !use_direct_packets(cache) {return Err(Error::IdentityMismatch);}
-        for(index,row)in rows.iter().enumerate(){
-            chunk.validate_ffn_row(chunk.micro_row_index(index)?,layer,row)?;
+        binding: &ModelBinding,
+        layer: LayerId,
+        rows: &[ChunkFfnRow],
+        chunk: &mut QwenChunkTxn<'_, 'ctx>,
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+        products: &mut super::super::super::moe_prefill_batch::MoeMicroProducts<'ctx>,
+        dense: &super::super::super::dense_weight_cache::DenseWeightCache<'_>,
+    ) -> Result<Vec<ExpertReady>> {
+        if rows.len() != chunk.micro_len()? || !(1..=64).contains(&rows.len()) || !use_direct_packets(cache) {
+            return Err(Error::IdentityMismatch);
         }
-        chunk.batch_outputs_ffn(layer,rows,|actual,context|{
-            execute_bound(context,binding,rows,cache,cancelled,Some(actual),
-                Some(prompt_finish::NativePromptFinish{products,dense}))
+        for (index, row) in rows.iter().enumerate() {
+            chunk.validate_ffn_row(chunk.micro_row_index(index)?, layer, row)?;
+        }
+        chunk.batch_outputs_ffn(layer, rows, |actual, context| {
+            execute_bound(
+                context,
+                binding,
+                rows,
+                cache,
+                cancelled,
+                Some(actual),
+                Some(prompt_finish::NativePromptFinish { products, dense }),
+            )
         })
     }
 }
@@ -122,9 +137,7 @@ pub(super) fn grouped_pairs(ids: &[[u32; K]]) -> Result<Vec<Vec<Pair>>> {
         return Err(Error::InvalidDimension);
     }
     let mut groups = Vec::new();
-    groups
-        .try_reserve_exact(512)
-        .map_err(|_| Error::InputAllocation)?;
+    groups.try_reserve_exact(512).map_err(|_| Error::InputAllocation)?;
     groups.resize_with(512, Vec::new);
     for (row, values) in ids.iter().enumerate() {
         let mut seen = [false; 512];
@@ -134,9 +147,7 @@ pub(super) fn grouped_pairs(ids: &[[u32; K]]) -> Result<Vec<Vec<Pair>>> {
                 return Err(Error::InvalidExpert);
             }
             seen[expert] = true;
-            groups[expert]
-                .try_reserve(1)
-                .map_err(|_| Error::InputAllocation)?;
+            groups[expert].try_reserve(1).map_err(|_| Error::InputAllocation)?;
             groups[expert].push(Pair { row, slot });
         }
     }

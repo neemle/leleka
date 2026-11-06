@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // Batch adoption of the Strata-prefill step. Pure ownership/identity: no kernel
 // runs here, the final state is a recognisable pattern written into `next`.
 pub(super) fn batch_adoption(context: &Context<'_>) -> Result<()> {
@@ -32,12 +31,7 @@ pub(super) fn batch_adoption(context: &Context<'_>) -> Result<()> {
     for value in &pattern {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    owner
-        .next
-        .as_mut()
-        .ok_or(Error::IdentityMismatch)?
-        .copy_from(&bytes)
-        .map_err(driver_error)?;
+    owner.next.as_mut().ok_or(Error::IdentityMismatch)?.copy_from(&bytes).map_err(driver_error)?;
     let mut history = vec![0.25f32; HISTORY_ELEMENTS];
     history[7] = -0.5;
     let wrong = owner.finish_batch(first[1..4].to_vec(), history.clone().into_boxed_slice());

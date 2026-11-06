@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // Production always uses `STREAM_BUFFER_BYTES`. Tests may shrink the span
 // stream buffer on their own thread to exercise multi-chunk behaviour with
 // small fixtures (see `with_test_stream_buffer`).

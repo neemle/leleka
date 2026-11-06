@@ -17,22 +17,14 @@ impl Context<'_> {
     ) -> Result<()> {
         let (shape, handles) = self.matvec_admission([matrix, vector, output], rows, columns)?;
         let [matrix_handle, vector_handle, output_handle] = handles;
-        let mut arguments = ffi::MatvecArguments::new(
-            matrix_handle,
-            vector_handle,
-            output_handle,
-            shape.rows,
-            shape.columns,
-        );
+        let mut arguments =
+            ffi::MatvecArguments::new(matrix_handle, vector_handle, output_handle, shape.rows, shape.columns);
         let guard = self.enter()?;
         let kernel = match self.fixed_kernel(FixedOperation::Matvec) {
             Ok(kernel) => kernel,
             Err(error) => return combine(Err(error), guard.finish()),
         };
-        let launch = self
-            .driver
-            .api
-            .launch_matvec(kernel.function, shape.grid, &mut arguments);
+        let launch = self.driver.api.launch_matvec(kernel.function, shape.grid, &mut arguments);
         self.complete_launch(launch, arguments, guard)
     }
 
@@ -45,16 +37,11 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         shape: Q5KProjectionShape,
     ) -> Result<()> {
-        let (shape, handles, temporary_bytes) =
-            self.q5_k_admission(weights, activation, output, shape)?;
+        let (shape, handles, temporary_bytes) = self.q5_k_admission(weights, activation, output, shape)?;
 
         // Account the complete worst-case scratch/status requirement before
         // the first context push, module load, or allocation.
-        let total = self
-            .allocated
-            .get()
-            .checked_add(temporary_bytes)
-            .ok_or(Error::BudgetExceeded)?;
+        let total = self.allocated.get().checked_add(temporary_bytes).ok_or(Error::BudgetExceeded)?;
         if total > self.budget {
             return Err(Error::BudgetExceeded);
         }
@@ -89,11 +76,7 @@ impl Context<'_> {
                 shape.columns,
             );
             let quant_guard = self.enter()?;
-            let quantize = self.driver.api.launch_q8_quantize(
-                kernels.quantize,
-                shape.quant_grid,
-                &mut quant_arguments,
-            );
+            let quantize = self.driver.api.launch_q8_quantize(kernels.quantize, shape.quant_grid, &mut quant_arguments);
             self.complete_launch(quantize, quant_arguments, quant_guard)?;
 
             let mut native_status = [0u8; 4];
@@ -110,11 +93,8 @@ impl Context<'_> {
                 shape.columns,
             );
             let project_guard = self.enter()?;
-            let project = self.driver.api.launch_q5_projection(
-                kernels.project,
-                shape.projection_grid,
-                &mut project_arguments,
-            );
+            let project =
+                self.driver.api.launch_q5_projection(kernels.project, shape.projection_grid, &mut project_arguments);
             self.complete_launch(project, project_arguments, project_guard)
         })();
 
@@ -130,15 +110,10 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         dimensions: Q6KProjectionShape,
     ) -> Result<()> {
-        let (shape, handles, temporary_bytes) =
-            self.q6_k_admission(weights, activation, output, dimensions)?;
+        let (shape, handles, temporary_bytes) = self.q6_k_admission(weights, activation, output, dimensions)?;
 
         // Charge the complete scratch/status requirement before native mutation.
-        let total = self
-            .allocated
-            .get()
-            .checked_add(temporary_bytes)
-            .ok_or(Error::BudgetExceeded)?;
+        let total = self.allocated.get().checked_add(temporary_bytes).ok_or(Error::BudgetExceeded)?;
         if total > self.budget {
             return Err(Error::BudgetExceeded);
         }
@@ -173,11 +148,7 @@ impl Context<'_> {
                 shape.columns,
             );
             let quant_guard = self.enter()?;
-            let quantize = self.driver.api.launch_q8_quantize(
-                kernels.quantize,
-                shape.quant_grid,
-                &mut quant_arguments,
-            );
+            let quantize = self.driver.api.launch_q8_quantize(kernels.quantize, shape.quant_grid, &mut quant_arguments);
             self.complete_launch(quantize, quant_arguments, quant_guard)?;
 
             let mut native_status = [0u8; 4];
@@ -194,11 +165,8 @@ impl Context<'_> {
                 shape.columns,
             );
             let project_guard = self.enter()?;
-            let project = self.driver.api.launch_q6_projection(
-                kernels.project,
-                shape.projection_grid,
-                &mut project_arguments,
-            );
+            let project =
+                self.driver.api.launch_q6_projection(kernels.project, shape.projection_grid, &mut project_arguments);
             self.complete_launch(project, project_arguments, project_guard)
         })();
 

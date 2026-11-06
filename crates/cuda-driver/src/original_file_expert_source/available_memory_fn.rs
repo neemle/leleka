@@ -12,9 +12,7 @@ pub(super) fn available_memory() -> Result<usize> {
     fn text(p: &Path) -> Result<String> {
         let f = std::fs::File::open(p).map_err(|_| Error::BudgetExceeded)?;
         let mut s = String::new();
-        f.take(65537)
-            .read_to_string(&mut s)
-            .map_err(|_| Error::BudgetExceeded)?;
+        f.take(65537).read_to_string(&mut s).map_err(|_| Error::BudgetExceeded)?;
         if s.len() > 65536 {
             return Err(Error::BudgetExceeded);
         }
@@ -23,10 +21,7 @@ pub(super) fn available_memory() -> Result<usize> {
     fn value(p: &Path) -> Result<u64> {
         let s = text(p)?;
         let mut f = s.split_ascii_whitespace();
-        let n = f
-            .next()
-            .and_then(|n| n.parse::<u64>().ok())
-            .ok_or(Error::BudgetExceeded)?;
+        let n = f.next().and_then(|n| n.parse::<u64>().ok()).ok_or(Error::BudgetExceeded)?;
         if f.next().is_some() {
             return Err(Error::BudgetExceeded);
         }
@@ -37,10 +32,7 @@ pub(super) fn available_memory() -> Result<usize> {
     for l in info.lines() {
         let mut f = l.split_ascii_whitespace();
         if f.next() == Some("MemAvailable:") {
-            let n = f
-                .next()
-                .and_then(|n| n.parse::<u64>().ok())
-                .ok_or(Error::BudgetExceeded)?;
+            let n = f.next().and_then(|n| n.parse::<u64>().ok()).ok_or(Error::BudgetExceeded)?;
             if f.next() != Some("kB") {
                 return Err(Error::BudgetExceeded);
             }
@@ -89,10 +81,7 @@ pub(super) fn available_memory() -> Result<usize> {
                         for l in stat.lines() {
                             let mut f = l.split_ascii_whitespace();
                             let k = f.next().ok_or(Error::BudgetExceeded)?;
-                            let n = f
-                                .next()
-                                .and_then(|n| n.parse::<u64>().ok())
-                                .ok_or(Error::BudgetExceeded)?;
+                            let n = f.next().and_then(|n| n.parse::<u64>().ok()).ok_or(Error::BudgetExceeded)?;
                             if f.next().is_some() {
                                 return Err(Error::BudgetExceeded);
                             }
@@ -118,10 +107,7 @@ pub(super) fn available_memory() -> Result<usize> {
                     }
                 }
                 _ => {
-                    if path != root
-                        || path.join("memory.max").exists()
-                        || !path.join("cgroup.controllers").exists()
-                    {
+                    if path != root || path.join("memory.max").exists() || !path.join("cgroup.controllers").exists() {
                         return Err(Error::BudgetExceeded);
                     }
                 }
@@ -140,11 +126,7 @@ pub(super) fn available_memory() -> Result<usize> {
     usize::try_from(bytes).map_err(|_| Error::BudgetExceeded)
 }
 impl<'ctx> OriginalFileExpertSource<'ctx> {
-    pub(crate) fn stream_source(
-        &self,
-        l: usize,
-        e: usize,
-    ) -> Result<OriginalFileStreamSource<'_, 'ctx>> {
+    pub(crate) fn stream_source(&self, l: usize, e: usize) -> Result<OriginalFileStreamSource<'_, 'ctx>> {
         self.live()?;
         key(l, e)?;
         if self.transient(l, e) {
@@ -185,12 +167,7 @@ impl OriginalFileStreamSource<'_, '_> {
                 out.copy_from_slice(b.bytes);
                 Ok(())
             }
-            Self::Transient {
-                source,
-                layer,
-                expert,
-                ..
-            } => source.copy_blob(*layer, *expert, out),
+            Self::Transient { source, layer, expert, .. } => source.copy_blob(*layer, *expert, out),
         }
     }
     pub(crate) fn raw_parts(&self) -> Option<[&[u8]; 3]> {

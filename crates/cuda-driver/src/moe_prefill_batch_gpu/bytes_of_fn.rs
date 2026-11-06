@@ -3,26 +3,15 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // ---------------------------------------------------------------- host numerics helpers
 pub(super) fn bytes_of(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 pub(super) fn words_of(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|w| f32::from_le_bytes(*w))
-        .collect()
+    bytes.as_chunks::<4>().0.iter().map(|w| f32::from_le_bytes(*w)).collect()
 }
 pub(super) fn halves_of(bytes: &[u8]) -> Vec<u16> {
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|w| u16::from_le_bytes(*w))
-        .collect()
+    bytes.as_chunks::<2>().0.iter().map(|w| u16::from_le_bytes(*w)).collect()
 }
 pub(super) fn f16_bits(f: f32) -> u16 {
     let x = f.to_bits();
@@ -82,9 +71,7 @@ pub(super) fn sigm(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
 pub(super) fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, offset: f32) -> Vec<f32> {
-    (0..count)
-        .map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset)
-        .collect()
+    (0..count).map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset).collect()
 }
 pub(super) fn close(a: f32, b: f32, tolerance: f32) -> bool {
     (a - b).abs() <= tolerance * (1.0 + b.abs())
@@ -124,23 +111,12 @@ impl HostGemm {
         let mut yb = vec![0u8; y.len()];
         y.copy_to(&mut yb)?;
         let value = |bits: u16| {
-            if bf16 {
-                bf_value(bits)
-            } else {
-                f16_value(bits)
-            }
+            if bf16 { bf_value(bits) } else { f16_value(bits) }
         };
         let xh = halves_of(&xb);
         let wh = halves_of(&wb);
         let mut out = words_of(&yb);
-        let GemmShape {
-            tokens,
-            rows,
-            depth,
-            ldy,
-            y_offset,
-            beta,
-        } = shape;
+        let GemmShape { tokens, rows, depth, ldy, y_offset, beta } = shape;
         if xh.len() < tokens * depth || wh.len() < rows * depth || out.len() < tokens * ldy {
             return Err(Error::InvalidQwenShape);
         }
@@ -148,8 +124,7 @@ impl HostGemm {
             for n in 0..rows {
                 let mut acc = 0f32;
                 for k in 0..4 {
-                    acc += value(xh[t * depth + (7 * n + k) % depth])
-                        * value(wh[n * depth + (3 * k + n) % depth]);
+                    acc += value(xh[t * depth + (7 * n + k) % depth]) * value(wh[n * depth + (3 * k + n) % depth]);
                 }
                 // A tiny per-column ramp keeps every router logit distinct (no ties in the top-10 reference).
                 let at = t * ldy + y_offset + n;
@@ -162,10 +137,7 @@ impl HostGemm {
         if self.poison.sg && rows == 1 {
             out[tokens - 1] = f32::from_bits(0x7fc0_0001);
         }
-        y.context
-            .driver
-            .api
-            .copy_from(y.handle.ok_or(Error::ContextPoisoned)?, &bytes_of(&out))?;
+        y.context.driver.api.copy_from(y.handle.ok_or(Error::ContextPoisoned)?, &bytes_of(&out))?;
         let mut captured = self.captured.borrow_mut();
         if !bf16 {
             captured.scratch.push((rows, wh[..rows * depth].to_vec()));
@@ -180,22 +152,10 @@ impl GdnGemm for HostGemm {
         // The host stand-in copies synchronously on the default stream.
         GdnStream::default_stream()
     }
-    fn f16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    fn f16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
         self.run(false, x, w, y, shape)
     }
-    fn bf16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    fn bf16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
         self.run(true, x, w, y, shape)
     }
 }

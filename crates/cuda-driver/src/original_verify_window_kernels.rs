@@ -165,7 +165,8 @@ impl Launch {
         self
     }
     pub(crate) fn command(&self) -> Result<Command> {
-        Command::new(self.entry, self.grid, self.block, self.shared, self.args.iter().map(A::abi).collect()).map(|c| c.with_cluster(self.cluster))
+        Command::new(self.entry, self.grid, self.block, self.shared, self.args.iter().map(A::abi).collect())
+            .map(|c| c.with_cluster(self.cluster))
     }
     /// Short text used by unit tests and by diagnostics: `asset:entry <<<g,b,s>>>`.
     pub(crate) fn label(&self) -> String {
@@ -235,13 +236,8 @@ pub(crate) fn test_geometry() -> super::OriginalVerifyGeometry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    static SPEC: AssetSpec = AssetSpec {
-        name: "demo",
-        ptx: b"// demo\n\0",
-        sha: [0; 32],
-        entries: &["a", "b"],
-        unsealed: "demo unsealed",
-    };
+    static SPEC: AssetSpec =
+        AssetSpec { name: "demo", ptx: b"// demo\n\0", sha: [0; 32], entries: &["a", "b"], unsealed: "demo unsealed" };
 
     #[test]
     fn launch_refuses_foreign_entries_and_empty_geometry() {
@@ -255,9 +251,16 @@ mod tests {
     fn a_pin_mismatch_fails_closed_with_the_asset_name() {
         // all-zero digest cannot match any PTX
         assert_eq!(SPEC.sealed().unwrap_err(), Error::InvalidDriverValue("demo unsealed"));
-        static MARK: AssetSpec = AssetSpec { name: "m", ptx: b"UNSEALED placeholder\n\0", sha: [0; 32], entries: &[], unsealed: "m unsealed" };
+        static MARK: AssetSpec = AssetSpec {
+            name: "m",
+            ptx: b"UNSEALED placeholder\n\0",
+            sha: [0; 32],
+            entries: &[],
+            unsealed: "m unsealed",
+        };
         assert_eq!(MARK.sealed().unwrap_err(), Error::InvalidDriverValue("m unsealed"));
-        static NONUL: AssetSpec = AssetSpec { name: "n", ptx: b"abc", sha: [0; 32], entries: &[], unsealed: "n unsealed" };
+        static NONUL: AssetSpec =
+            AssetSpec { name: "n", ptx: b"abc", sha: [0; 32], entries: &[], unsealed: "n unsealed" };
         assert_eq!(NONUL.sealed().unwrap_err(), Error::InvalidDriverValue("n unsealed"));
     }
 

@@ -33,10 +33,8 @@ use crate::original_sampler::SamplerParams;
 pub(crate) const HISTORY_CAPACITY: usize = 4096;
 pub(crate) const MAX_DRAFT_ROWS: usize = 8;
 pub(crate) const MAX_COUPLED_VOCABULARY: usize = 262_144;
-pub(crate) const SETUP_ALLOCATION_ERROR: &str =
-    "mtp: the coupled draft sampler's buffers do not fit";
-pub(crate) const SETUP_TOKEN_MAP_ERROR: &str =
-    "mtp: the coupled draft sampler's token map does not fit";
+pub(crate) const SETUP_ALLOCATION_ERROR: &str = "mtp: the coupled draft sampler's buffers do not fit";
+pub(crate) const SETUP_TOKEN_MAP_ERROR: &str = "mtp: the coupled draft sampler's token map does not fit";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoupledError {
@@ -50,7 +48,9 @@ type PolicyResult<T> = std::result::Result<T, CoupledError>;
 /// Preference only: original's once-read STRATA_SPEC_COUPLED value is enabled
 /// for any nonempty C-string other than exactly "0". The explicit CLI setter
 /// overrides that preference. Neither path certifies loaded device resources.
-pub(crate) struct CoupledPreference { enabled: bool }
+pub(crate) struct CoupledPreference {
+    enabled: bool,
+}
 impl CoupledPreference {
     pub fn from_observed_env(value: Option<&[u8]>) -> Self {
         let enabled = value.is_some_and(|bytes| {
@@ -60,8 +60,12 @@ impl CoupledPreference {
         });
         Self { enabled }
     }
-    pub fn set(&mut self, enabled: bool) { self.enabled = enabled; }
-    pub fn enabled(&self) -> bool { self.enabled }
+    pub fn set(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,21 +77,26 @@ pub(crate) enum SetupDisposition {
 }
 /// Eligibility only; selected subset width is used when a real subset exists.
 /// This does not allocate or duplicate loader resource accounting.
-pub(crate) fn setup_disposition(preference: &CoupledPreference,
-    vocabulary: usize, subset: Option<usize>) -> SetupDisposition {
-    if !preference.enabled() { return SetupDisposition::Disabled; }
+pub(crate) fn setup_disposition(
+    preference: &CoupledPreference,
+    vocabulary: usize,
+    subset: Option<usize>,
+) -> SetupDisposition {
+    if !preference.enabled() {
+        return SetupDisposition::Disabled;
+    }
     let width = subset.unwrap_or(vocabulary);
     if width == 0 || width > MAX_COUPLED_VOCABULARY {
         SetupDisposition::ArgmaxFallback
-    } else { SetupDisposition::NeedsActualDeviceSetup }
+    } else {
+        SetupDisposition::NeedsActualDeviceSetup
+    }
 }
 
 /// Literal valid-domain arithmetic; checked signed overflow is a Rust boundary
 /// refusal, not a new wraparound position. No window/source authority is minted.
 pub(crate) fn draft_cell(position: i64, accepted: i32, step: i32) -> PolicyResult<i64> {
-    position.checked_add(i64::from(accepted))
-        .and_then(|v| v.checked_add(i64::from(step)))
-        .ok_or(CoupledError::Overflow)
+    position.checked_add(i64::from(accepted)).and_then(|v| v.checked_add(i64::from(step))).ok_or(CoupledError::Overflow)
 }
 /// Counter is cell+1, NOT the staged params.counter. This includes first-draft
 /// cell p-1. The CUDA kernel reads actual step_rec[0] on every graph replay.
@@ -103,8 +112,7 @@ pub(crate) fn params_at_cell(params: &SamplerParams, cell: i64) -> PolicyResult<
     Ok(copy)
 }
 pub(crate) fn history_length(penalty_last_n: i32) -> usize {
-    if penalty_last_n <= 0 { 0 }
-    else { (penalty_last_n as usize).min(HISTORY_CAPACITY) }
+    if penalty_last_n <= 0 { 0 } else { (penalty_last_n as usize).min(HISTORY_CAPACITY) }
 }
 pub(crate) fn history_start(step: usize, history_len: usize) -> PolicyResult<usize> {
     if step >= MAX_DRAFT_ROWS || history_len > HISTORY_CAPACITY {
@@ -118,8 +126,12 @@ pub(crate) fn history_start(step: usize, history_len: usize) -> PolicyResult<usi
 /// verbatim, including invalid/-1 IDs: sampler penalties ignore them later.
 /// The most recent ID is LAST; unused slots are -1 at the front.
 pub(crate) fn history_base(tail: &[i32], next: i32, output: &mut [i32]) -> PolicyResult<()> {
-    if output.len() > HISTORY_CAPACITY { return Err(CoupledError::InvalidGeometry); }
-    if output.is_empty() { return Ok(()); }
+    if output.len() > HISTORY_CAPACITY {
+        return Err(CoupledError::InvalidGeometry);
+    }
+    if output.is_empty() {
+        return Ok(());
+    }
     let available = tail.len().checked_add(1).ok_or(CoupledError::Overflow)?;
     let take = output.len().min(available);
     let prefix = output.len() - take;
@@ -143,7 +155,10 @@ pub(crate) fn subset_inverse(vocabulary: usize, subset_ids: &[i32]) -> PolicyRes
     inverse.try_reserve_exact(vocabulary).map_err(|_| CoupledError::HostAllocation)?;
     inverse.resize(vocabulary, -1);
     for (index, id) in subset_ids.iter().copied().enumerate() {
-        if id >= 0 && let Some(slot) = inverse.get_mut(id as usize) && *slot < 0 {
+        if id >= 0
+            && let Some(slot) = inverse.get_mut(id as usize)
+            && *slot < 0
+        {
             *slot = index as i32;
         }
     }
@@ -157,13 +172,8 @@ impl CoupledSetupReceipt {
     /// `layout_coupled`: the retained full-forward layout was built with
     /// coupled resources. `synchronized`: the `cudaDeviceSynchronize` that ends
     /// `setup_coupled` completed. Anything else yields no receipt.
-    pub(crate) fn after_setup(
-        disposition: SetupDisposition,
-        layout_coupled: bool,
-        synchronized: bool,
-    ) -> Option<Self> {
-        (disposition == SetupDisposition::NeedsActualDeviceSetup && layout_coupled && synchronized)
-            .then_some(Self(()))
+    pub(crate) fn after_setup(disposition: SetupDisposition, layout_coupled: bool, synchronized: bool) -> Option<Self> {
+        (disposition == SetupDisposition::NeedsActualDeviceSetup && layout_coupled && synchronized).then_some(Self(()))
     }
 }
 
@@ -179,10 +189,14 @@ pub(crate) struct CoupledDraftHost {
 }
 impl CoupledDraftHost {
     pub fn unselected() -> Self {
-        Self { coupled_ok: false, active: false, params: None,
+        Self {
+            coupled_ok: false,
+            active: false,
+            params: None,
             // Plain host storage. Actual mapped owner is zeroed by mapped()
             // then set to -1 by successful original setup; no such setup here.
-            history: [0; HISTORY_CAPACITY] }
+            history: [0; HISTORY_CAPACITY],
+        }
     }
     /// `coupled_ok_ = true`, reachable only with the setup receipt.
     pub fn arm(&mut self, _receipt: CoupledSetupReceipt) {
@@ -193,21 +207,29 @@ impl CoupledDraftHost {
     }
     pub fn set_draft_sampling(&mut self, params: &SamplerParams) {
         self.active = self.coupled_ok && !params.greedy && params.temperature > 0.0;
-        if !self.active { return; }
+        if !self.active {
+            return;
+        }
         self.params = Some(*params);
         self.history.fill(-1);
     }
     pub fn set_draft_history(&mut self, tail: &[i32], next: i32) -> PolicyResult<()> {
-        if !self.active { return Ok(()); }
+        if !self.active {
+            return Ok(());
+        }
         let params = self.params.as_ref().ok_or(CoupledError::MissingDeviceOwner)?;
         let h = history_length(params.penalty_last_n);
         history_base(tail, next, &mut self.history[HISTORY_CAPACITY - h..])
     }
-    pub fn is_active(&self) -> bool { self.active }
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
     /// No public mutable storage: when actually integrated, host updates must
     /// occur only after the previous real captured round has synchronized.
     pub fn staged_host_values(&self) -> Option<(&SamplerParams, &[i32; HISTORY_CAPACITY])> {
-        if !self.active { return None; }
+        if !self.active {
+            return None;
+        }
         self.params.as_ref().map(|params| (params, &self.history))
     }
     pub fn close(&mut self) {
@@ -218,7 +240,9 @@ impl CoupledDraftHost {
     }
 }
 impl Drop for CoupledDraftHost {
-    fn drop(&mut self) { self.close(); }
+    fn drop(&mut self) {
+        self.close();
+    }
 }
 
 #[cfg(test)]
@@ -234,8 +258,7 @@ mod tests {
     }
     fn armed() -> CoupledDraftHost {
         let mut host = CoupledDraftHost::unselected();
-        let receipt = CoupledSetupReceipt::after_setup(
-            SetupDisposition::NeedsActualDeviceSetup, true, true).unwrap();
+        let receipt = CoupledSetupReceipt::after_setup(SetupDisposition::NeedsActualDeviceSetup, true, true).unwrap();
         host.arm(receipt);
         host
     }
@@ -243,9 +266,14 @@ mod tests {
     #[test]
     fn preference_follows_the_environment_presence_rule() {
         for (value, enabled) in [
-            (None, false), (Some(&b""[..]), false), (Some(&b"0"[..]), false),
-            (Some(&b"1"[..]), true), (Some(&b"00"[..]), true), (Some(&b"off"[..]), true),
-            (Some(&b"0\0junk"[..]), false), (Some(&b"\0"[..]), false),
+            (None, false),
+            (Some(&b""[..]), false),
+            (Some(&b"0"[..]), false),
+            (Some(&b"1"[..]), true),
+            (Some(&b"00"[..]), true),
+            (Some(&b"off"[..]), true),
+            (Some(&b"0\0junk"[..]), false),
+            (Some(&b"\0"[..]), false),
         ] {
             assert_eq!(CoupledPreference::from_observed_env(value).enabled(), enabled, "{value:?}");
         }
@@ -278,10 +306,7 @@ mod tests {
             (ArgmaxFallback, true, true, false),
             (Disabled, true, true, false),
         ] {
-            assert_eq!(
-                CoupledSetupReceipt::after_setup(disposition, coupled_layout, synchronized).is_some(),
-                minted
-            );
+            assert_eq!(CoupledSetupReceipt::after_setup(disposition, coupled_layout, synchronized).is_some(), minted);
         }
         let host = CoupledDraftHost::unselected();
         assert!(!host.is_ready());

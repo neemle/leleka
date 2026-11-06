@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl OriginalMtpFullForward<'_> {
     pub(in super::super) fn final_gr(
         &self,
@@ -13,11 +12,7 @@ impl OriginalMtpFullForward<'_> {
     ) -> Result<()> {
         let a = |i| self.inner.address(i);
         let w = &self.inner.weights.roles;
-        let wa = |i: usize| {
-            w[i].handle
-                .ok_or(Error::ContextPoisoned)
-                .map(|h| h.qwen_address())
-        };
+        let wa = |i: usize| w[i].handle.ok_or(Error::ContextPoisoned).map(|h| h.qwen_address());
         let xn = p.scalar.address(7, p.scalar.max_t * 40960)?;
         let lo = p.scalar.address(8, p.scalar.max_t * 1280)?;
         if policy.native_final_gr {
@@ -28,24 +23,10 @@ impl OriginalMtpFullForward<'_> {
                 [4, 1, 1],
                 [1024, 1, 1],
                 0,
-                vec![
-                    F::U64(p.r),
-                    F::U64(wa(12)?),
-                    F::U64(xn),
-                    F::I32(2560),
-                    F::F32(1e-6),
-                ],
+                vec![F::U64(p.r), F::U64(wa(12)?), F::U64(xn), F::I32(2560), F::F32(1e-6)],
             )?;
             self.mmvf(v, xn, wa(13)?, lo, 10240, 320)?;
-            push(
-                v,
-                8,
-                0,
-                [2, 1, 1],
-                [256, 1, 1],
-                0,
-                vec![F::U64(lo), F::I32(320), F::F32(0.25)],
-            )?;
+            push(v, 8, 0, [2, 1, 1], [256, 1, 1], 0, vec![F::U64(lo), F::I32(320), F::F32(0.25)])?;
             self.mmvf(v, lo, wa(14)?, a(25)?, 320, 10240)?;
             push(
                 v,
@@ -54,14 +35,7 @@ impl OriginalMtpFullForward<'_> {
                 [10, 1, 1],
                 [256, 1, 1],
                 0,
-                vec![
-                    F::U64(xn),
-                    F::U64(a(25)?),
-                    F::U64(a(24)?),
-                    F::I32(2560),
-                    F::I32(4),
-                    F::F32(0.25),
-                ],
+                vec![F::U64(xn), F::U64(a(25)?), F::U64(a(24)?), F::I32(2560), F::I32(4), F::F32(0.25)],
             )?;
         } else {
             let fp = policy.fp32_final_gr;
@@ -72,14 +46,7 @@ impl OriginalMtpFullForward<'_> {
                 [4, 1, 1],
                 [256, 1, 1],
                 0,
-                vec![
-                    F::U64(p.r),
-                    F::U64(wa(12)?),
-                    F::F32(1e-6),
-                    F::I32(2560),
-                    F::U64(xn),
-                    F::U64(a(25)?),
-                ],
+                vec![F::U64(p.r), F::U64(wa(12)?), F::F32(1e-6), F::I32(2560), F::U64(xn), F::U64(a(25)?)],
             )?;
             push(
                 v,
@@ -113,15 +80,7 @@ impl OriginalMtpFullForward<'_> {
                     F::U64(a(25)?),
                 ],
             )?;
-            push(
-                v,
-                9,
-                7,
-                [10, 1, 1],
-                [256, 1, 1],
-                0,
-                vec![F::U64(a(25)?), F::I32(2560), F::I32(4), F::U64(a(24)?)],
-            )?;
+            push(v, 9, 7, [10, 1, 1], [256, 1, 1], 0, vec![F::U64(a(25)?), F::I32(2560), F::I32(4), F::U64(a(24)?)])?;
         }
         Ok(())
     }

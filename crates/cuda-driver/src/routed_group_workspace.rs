@@ -13,7 +13,12 @@ pub struct RoutedGroupWorkspace<'ctx> {
     failed: bool,
 }
 
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
 #[path = "routed_group_workspace_gpu.rs"]
 mod gpu;
 

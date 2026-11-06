@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl State {
     pub(super) fn record_latency(&mut self, us: f64) {
         self.stats.read_us_sum += us;
@@ -162,21 +161,10 @@ impl Shared {
                         st.keep.rng ^= st.keep.rng >> 7;
                         st.keep.rng ^= st.keep.rng << 17;
                         let first = self.cfg.table_offset / PAGE as u64;
-                        let end = (self.cfg.table_offset
-                            + self.cfg.n_rows * self.cfg.row_bytes as u64)
-                            / PAGE as u64;
-                        let page = first
-                            + if end > first {
-                                st.keep.rng % (end - first)
-                            } else {
-                                0
-                            };
+                        let end = (self.cfg.table_offset + self.cfg.n_rows * self.cfg.row_bytes as u64) / PAGE as u64;
+                        let page = first + if end > first { st.keep.rng % (end - first) } else { 0 };
                         st.queue.push_back(Job {
-                            read: PlannedRead {
-                                offset: page * PAGE as u64,
-                                length: PAGE,
-                                uses: Vec::new(),
-                            },
+                            read: PlannedRead { offset: page * PAGE as u64, length: PAGE, uses: Vec::new() },
                             ticket: 0,
                             keepalive: true,
                         });
@@ -184,19 +172,11 @@ impl Shared {
                     }
                     // Re-evaluate after the period (or when woken).
                     let wait = st.keep.period.max(Duration::from_millis(1));
-                    st = self
-                        .keep_cv
-                        .wait_timeout(st, wait)
-                        .unwrap_or_else(|p| p.into_inner())
-                        .0;
+                    st = self.keep_cv.wait_timeout(st, wait).unwrap_or_else(|p| p.into_inner()).0;
                 }
                 Some(due) => {
                     let wait = (due - now).max(Duration::from_millis(1));
-                    st = self
-                        .keep_cv
-                        .wait_timeout(st, wait)
-                        .unwrap_or_else(|p| p.into_inner())
-                        .0;
+                    st = self.keep_cv.wait_timeout(st, wait).unwrap_or_else(|p| p.into_inner()).0;
                 }
             }
         }

@@ -6,12 +6,11 @@ use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole,
-    InputBindingError, ModelBinding,
+    BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, InputBindingError, ModelBinding,
 };
 use leleka_cuda_driver::{
-    Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind,
-    ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape,
+    Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind, ProjectionSpec,
+    Q5KProjectionShape, Q6KProjectionShape,
 };
 #[path = "gdn_state.rs"]
 mod state;
@@ -27,16 +26,16 @@ pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
 mod chain;
 pub(in crate::qwen_forward) use chain::QkScratch;
 // Original default fused T1 step (STRA-169): runtime entry of the closed `GdnFusedT1` driver program.
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-#[path = "gdn_fused_t1_step.rs"]
-mod fused_t1_step;
+#[path = "gdn_chunk_device.rs"]
+pub(in crate::qwen_forward) mod chunk_device;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_chunk_fused.rs"]
 mod chunk_fused;
-#[path = "gdn_chunk_device.rs"]
-pub(in crate::qwen_forward) mod chunk_device;
 #[path = "gdn_chunk_producer.rs"]
 mod chunk_producer;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "gdn_fused_t1_step.rs"]
+mod fused_t1_step;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_prefill_batch.rs"]
 pub(in crate::qwen_forward) mod prefill_batch;
@@ -83,27 +82,12 @@ mod tests {
     #[test]
     fn budget_and_typed_failures_refuse_before_weights() {
         assert_eq!(preflight_budget(DEVICE_PEAK, 0), Ok(()));
-        assert_eq!(
-            preflight_budget(DEVICE_PEAK, 1),
-            Err(Error::InputAllocation)
-        );
-        assert_eq!(
-            preflight_budget(usize::MAX, usize::MAX),
-            Err(Error::InputAllocation)
-        );
+        assert_eq!(preflight_budget(DEVICE_PEAK, 1), Err(Error::InputAllocation));
+        assert_eq!(preflight_budget(usize::MAX, usize::MAX), Err(Error::InputAllocation));
         assert_eq!(binding_error(InputBindingError::Read), Error::InputRead);
-        assert_eq!(
-            binding_error(InputBindingError::Allocation),
-            Error::InputAllocation
-        );
-        assert_eq!(
-            driver_error(DriverError::UnsupportedQwenOperation),
-            Error::Unsupported(Stage::Gdn)
-        );
-        assert_eq!(
-            driver_error(DriverError::ContextPoisoned),
-            Error::CudaExecution
-        );
+        assert_eq!(binding_error(InputBindingError::Allocation), Error::InputAllocation);
+        assert_eq!(driver_error(DriverError::UnsupportedQwenOperation), Error::Unsupported(Stage::Gdn));
+        assert_eq!(driver_error(DriverError::ContextPoisoned), Error::CudaExecution);
     }
     #[test]
     fn branch_free_finite_check_equals_is_finite() {
@@ -142,12 +126,7 @@ mod tests {
     #[test]
     fn original_state_layout_and_modulo_mapping_distinguish_rivals() {
         // Literal source addresses from native_gdn.cu, independent of PTX.
-        for (r, h, c, index) in [
-            (0, 0, 0, 0),
-            (0, 1, 0, 128),
-            (1, 0, 0, 6144),
-            (127, 47, 127, 786431),
-        ] {
+        for (r, h, c, index) in [(0, 0, 0, 0), (0, 1, 0, 128), (1, 0, 0, 6144), (127, 47, 127, 786431)] {
             assert_eq!(state_index(r, h, c), Ok(index));
         }
         for (h, k) in [(0, 0), (15, 15), (16, 0), (31, 15), (32, 0), (47, 15)] {
@@ -181,10 +160,7 @@ mod tests {
                 ),
                 Err(Error::NonFinite)
             ));
-            assert_eq!(
-                prior.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                prior_bits
-            );
+            assert_eq!(prior.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), prior_bits);
         }
         assert!(matches!(
             validate_candidates(
@@ -203,14 +179,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ready.0, identity());
-        assert!(
-            ready
-                .1
-                .iter()
-                .chain(ready.2.iter())
-                .chain(ready.3.iter())
-                .all(|v| v.to_bits() == 0x80000000)
-        );
+        assert!(ready.1.iter().chain(ready.2.iter()).chain(ready.3.iter()).all(|v| v.to_bits() == 0x80000000));
     }
     #[test]
     fn finite_input_overflow_must_not_hide_behind_sigmoid_zero() {
@@ -219,10 +188,7 @@ mod tests {
         assert!(exponential.is_infinite());
         assert_eq!(1.0 / (1.0 + exponential), 0.0);
         assert_eq!(validate_values(&[exponential], 1), Err(Error::NonFinite));
-        assert_eq!(
-            validate_values(&[f32::NEG_INFINITY], 1),
-            Err(Error::NonFinite)
-        );
+        assert_eq!(validate_values(&[f32::NEG_INFINITY], 1), Err(Error::NonFinite));
     }
 }
 
@@ -242,58 +208,58 @@ mod impl_gdnready;
 mod impl_gdnstage;
 mod step_cached_fn;
 #[allow(unused_imports)]
-use step_cached_fn::step_cached;
+use step_cached_fn::preflight_budget;
 #[allow(unused_imports)]
 use step_cached_fn::project_chain_input;
 #[allow(unused_imports)]
-use step_cached_fn::preflight_budget;
+use step_cached_fn::step_cached;
 mod project_fn;
-#[allow(unused_imports)]
-use project_fn::project;
-#[allow(unused_imports)]
-use project_fn::dispatch_projection;
-#[allow(unused_imports)]
-use project_fn::project_retained;
 #[allow(unused_imports)]
 use project_fn::convolve;
 #[allow(unused_imports)]
+use project_fn::dispatch_projection;
+#[allow(unused_imports)]
 use project_fn::normalize_qk;
+#[allow(unused_imports)]
+use project_fn::project;
+#[allow(unused_imports)]
+use project_fn::project_retained;
 mod gates_fn;
-#[allow(unused_imports)]
-use gates_fn::gates;
-#[allow(unused_imports)]
-use gates_fn::recur;
-#[allow(unused_imports)]
-use gates_fn::out_norm;
-#[allow(unused_imports)]
-use gates_fn::allocate;
-#[allow(unused_imports)]
-use gates_fn::upload;
-#[allow(unused_imports)]
-pub(super) use gates_fn::pool_enabled;
-#[allow(unused_imports)]
-pub(crate) use gates_fn::set_pool_override;
-#[allow(unused_imports)]
-use gates_fn::download_unchecked;
-#[allow(unused_imports)]
-use gates_fn::download;
-#[allow(unused_imports)]
-use gates_fn::release;
-#[allow(unused_imports)]
-use gates_fn::zeros;
-#[allow(unused_imports)]
-use gates_fn::validate_values;
 #[allow(unused_imports)]
 use gates_fn::all_finite;
 #[allow(unused_imports)]
+use gates_fn::allocate;
+#[allow(unused_imports)]
 use gates_fn::binding_error;
+#[allow(unused_imports)]
+use gates_fn::download;
+#[allow(unused_imports)]
+use gates_fn::download_unchecked;
+#[allow(unused_imports)]
+use gates_fn::gates;
+#[allow(unused_imports)]
+use gates_fn::out_norm;
+#[allow(unused_imports)]
+pub(super) use gates_fn::pool_enabled;
+#[allow(unused_imports)]
+use gates_fn::recur;
+#[allow(unused_imports)]
+use gates_fn::release;
+#[allow(unused_imports)]
+pub(crate) use gates_fn::set_pool_override;
+#[allow(unused_imports)]
+use gates_fn::upload;
+#[allow(unused_imports)]
+use gates_fn::validate_values;
+#[allow(unused_imports)]
+use gates_fn::zeros;
 mod driver_error_fn;
 #[allow(unused_imports)]
 pub(super) use driver_error_fn::driver_error;
+#[allow(unused_imports)]
+use driver_error_fn::key_head;
+#[allow(unused_imports)]
+use driver_error_fn::state_index;
 #[cfg(test)]
 #[allow(unused_imports)]
 use driver_error_fn::validate_candidates;
-#[allow(unused_imports)]
-use driver_error_fn::state_index;
-#[allow(unused_imports)]
-use driver_error_fn::key_head;

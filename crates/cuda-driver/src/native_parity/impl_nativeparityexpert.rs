@@ -7,11 +7,7 @@ impl<'ctx> NativeParityExpert<'ctx> {
     pub(super) fn diagnostics(&self) -> BenchResult<()> {
         let mut d = self.diagnostic.borrow_mut();
         if !d.is_empty() {
-            return if d.len() == 3 {
-                Ok(())
-            } else {
-                Err("partial diagnostic owners".into())
-            };
+            return if d.len() == 3 { Ok(()) } else { Err("partial diagnostic owners".into()) };
         }
         d.try_reserve_exact(3).map_err(|_| "diagnostic directory")?;
         for n in [H * FF * 4, H * FF * 2, FF * 4] {
@@ -19,9 +15,7 @@ impl<'ctx> NativeParityExpert<'ctx> {
         }
         {
             let mut reverse = Vec::new();
-            reverse
-                .try_reserve_exact(FF)
-                .map_err(|_| "reverse token allocation")?;
+            reverse.try_reserve_exact(FF).map_err(|_| "reverse token allocation")?;
             for r in 0..FF {
                 reverse.push((FF - 1 - r) as i32);
             }
@@ -51,9 +45,7 @@ impl Drop for NativeParityExpert<'_> {
 impl<'ctx> Temporary<'ctx> {
     pub(super) fn new(state: Rc<State<'ctx>>) -> BenchResult<Self> {
         let mut buffers = Vec::new();
-        buffers
-            .try_reserve_exact(4)
-            .map_err(|_| "temporary owner directory")?;
+        buffers.try_reserve_exact(4).map_err(|_| "temporary owner directory")?;
         Ok(Self { state, buffers })
     }
     pub(super) fn release(mut self) -> BenchResult<()> {
@@ -76,19 +68,13 @@ pub(super) fn read(state: &State<'_>, b: &DeviceBuffer<'_>, bytes: usize) -> Ben
     let whole = message(b.handle.ok_or(Error::ContextPoisoned))?;
     let handle = message(whole.checked_subspan(b.len(), 0, bytes))?;
     let mut output = Vec::new();
-    output
-        .try_reserve_exact(bytes)
-        .map_err(|_| "readback allocation")?;
+    output.try_reserve_exact(bytes).map_err(|_| "readback allocation")?;
     output.resize(bytes, 0);
     let guard = message(b.context.enter())?;
     let copy = message(b.context.driver.api.copy_to(handle, &mut output));
     // The same blocking DtoH copy as cudaMemcpy in the Original benchmark.
     // On a failed copy, drain before host/destination owners can be reclaimed.
-    let sync = if copy.is_err() {
-        message(b.context.driver.api.synchronize())
-    } else {
-        Ok(())
-    };
+    let sync = if copy.is_err() { message(b.context.driver.api.synchronize()) } else { Ok(()) };
     let pop = message(guard.finish());
     if copy.is_err() {
         state.failed.set(true);

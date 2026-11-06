@@ -8,9 +8,7 @@ pub struct WeightRange<'a, S: ?Sized>(pub &'a S);
 
 impl<S: WeightSource + ?Sized> RangeSource for WeightRange<'_, S> {
     fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> Result<(), KarError> {
-        let end = offset
-            .checked_add(out.len() as u64)
-            .ok_or(KarError::Range("weight read range overflows"))?;
+        let end = offset.checked_add(out.len() as u64).ok_or(KarError::Range("weight read range overflows"))?;
         let region = self.0.region(offset..end).map_err(refusal)?;
         if self.0.live_len().map_err(refusal)? != self.0.len() {
             return Err(KarError::Integrity("weight source length changed"));

@@ -5,9 +5,7 @@ use super::*;
 
 pub(super) fn staging(bytes: usize) -> Result<Vec<u8>> {
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(bytes)
-        .map_err(|_| Error::HostAllocation)?;
+    result.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
     result.resize(bytes, 0);
     Ok(result)
 }

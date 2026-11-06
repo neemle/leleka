@@ -2,40 +2,24 @@
 use super::*;
 use crate::{OriginalMtpForwardProgram, OriginalMtpStepOutput};
 impl<'ctx> OriginalGpuGraph<'ctx, OriginalMtpForwardProgram<'ctx>> {
-    pub fn mtp_stage_coupled(
-        &mut self,
-        params: crate::SamplerParams,
-        history: &[i32; 4096],
-    ) -> Result<()> {
+    pub fn mtp_stage_coupled(&mut self, params: crate::SamplerParams, history: &[i32; 4096]) -> Result<()> {
         self.validate()?;
         if self.launched {
             return Err(Error::InvalidQwenShape);
         }
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .stage_coupled_after_actual_retirement(params, history)
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.stage_coupled_after_actual_retirement(params, history)
     }
-    pub fn mtp_output_after_launch(
-        &mut self,
-        stream: &mut OriginalGpuStream<'ctx>,
-    ) -> Result<OriginalMtpStepOutput> {
+    pub fn mtp_output_after_launch(&mut self, stream: &mut OriginalGpuStream<'ctx>) -> Result<OriginalMtpStepOutput> {
         self.validate()?;
         stream.validate_context(self.context)?;
-        if !self.launched
-            || !self
-                .last
-                .as_ref()
-                .is_some_and(|s| Rc::ptr_eq(s, &stream.inner))
-        {
+        if !self.launched || !self.last.as_ref().is_some_and(|s| Rc::ptr_eq(s, &stream.inner)) {
             return Err(Error::InvalidQwenShape);
         }
         let done = stream.synchronize_with_receipt()?;
         if !Rc::ptr_eq(&done.stream, &stream.inner) || done.sequence < self.last_sequence {
             return Err(Error::ContextMismatch);
         }
-        self.resources_after_stream_drain(&done)?
-            .output_after_actual_drain()
+        self.resources_after_stream_drain(&done)?.output_after_actual_drain()
     }
 }
 
@@ -56,88 +40,52 @@ impl<'ctx> OriginalGpuGraph<'ctx, OriginalMtpDraftProgram<'ctx>> {
             return Err(Error::InvalidQwenShape);
         }
         let h = stream.inner.validate()?;
-        self.resources
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .stage_round(window, selection, a, h)?;
-        if !self
-            .resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .uses_direct_verifier_window()
-        {
+        self.resources.as_mut().ok_or(Error::ContextPoisoned)?.stage_round(window, selection, a, h)?;
+        if !self.resources.as_ref().ok_or(Error::ContextPoisoned)?.uses_direct_verifier_window() {
             let done = stream.synchronize_with_receipt()?;
             if !Rc::ptr_eq(&done.stream, &stream.inner) {
                 return Err(Error::ContextMismatch);
             }
         }
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .stage_completed()
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.stage_completed()
     }
     pub(crate) fn mtp_stage_first_after_capture(&mut self) -> Result<()> {
         self.validate()?;
         if self.launched {
             return Err(Error::InvalidQwenShape);
         }
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .stage_first_after_capture()
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.stage_first_after_capture()
     }
     pub(crate) fn mtp_stage_chain(&mut self) -> Result<()> {
         self.validate()?;
         if self.launched {
             return Err(Error::InvalidQwenShape);
         }
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .stage_chain()
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.stage_chain()
     }
-    pub(crate) fn mtp_stage_sampling(
-        &mut self,
-        params: crate::SamplerParams,
-        history: &[i32; 4096],
-    ) -> Result<()> {
+    pub(crate) fn mtp_stage_sampling(&mut self, params: crate::SamplerParams, history: &[i32; 4096]) -> Result<()> {
         self.validate()?;
         if self.launched {
             return Err(Error::InvalidQwenShape);
         }
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .stage_sampling(params, history)
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.stage_sampling(params, history)
     }
-    pub(crate) fn mtp_finish_step(
-        &mut self,
-        stream: &mut OriginalGpuStream<'ctx>,
-    ) -> Result<OriginalMtpStepOutput> {
+    pub(crate) fn mtp_finish_step(&mut self, stream: &mut OriginalGpuStream<'ctx>) -> Result<OriginalMtpStepOutput> {
         self.validate()?;
         stream.validate_context(self.context)?;
-        if !self.launched
-            || !self
-                .last
-                .as_ref()
-                .is_some_and(|s| Rc::ptr_eq(s, &stream.inner))
-        {
+        if !self.launched || !self.last.as_ref().is_some_and(|s| Rc::ptr_eq(s, &stream.inner)) {
             return Err(Error::InvalidQwenShape);
         }
         let done = stream.synchronize_with_receipt()?;
         if !Rc::ptr_eq(&done.stream, &stream.inner) || done.sequence < self.last_sequence {
             return Err(Error::ContextMismatch);
         }
-        self.resources_after_stream_drain(&done)?
-            .finish_after_drain()
+        self.resources_after_stream_drain(&done)?.finish_after_drain()
     }
 }
 impl OriginalGpuGraph<'_, OriginalMtpDraftProgram<'_>> {
     pub(crate) fn mtp_resource_metadata(&self) -> Result<usize> {
         self.validate()?;
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .metadata_bytes()
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.metadata_bytes()
     }
 }

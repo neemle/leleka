@@ -20,14 +20,8 @@ fn logits(values: Vec<FiniteF32>) -> FiniteLogits {
 fn output_weights_refuse_cross_binding_before_invalid_extent() {
     let owner = BindingIdentity::test_identity();
     let weights = OutputWeights::test_empty(owner.clone());
-    assert_eq!(
-        validate_weight_owner(&weights, &owner),
-        Err(Error::InvalidDimension)
-    );
-    assert_eq!(
-        validate_weight_owner(&weights, &BindingIdentity::test_identity()),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(validate_weight_owner(&weights, &owner), Err(Error::InvalidDimension));
+    assert_eq!(validate_weight_owner(&weights, &BindingIdentity::test_identity()), Err(Error::IdentityMismatch));
     assert!(weights.bytes().is_empty());
     assert!(weights.matches(&owner));
 }
@@ -44,10 +38,7 @@ fn greedy_ties_choose_the_lowest_vocabulary_id() {
 fn greedy_selects_a_strictly_greater_late_logit() {
     let mut values = finite_values(0.0);
     values[VOCABULARY - 1] = FiniteF32::new(1.0).expect("finite max");
-    assert_eq!(
-        greedy(logits(values)).map(TokenId::get),
-        Ok((VOCABULARY - 1) as u32)
-    );
+    assert_eq!(greedy(logits(values)).map(TokenId::get), Ok((VOCABULARY - 1) as u32));
 }
 
 #[test]
@@ -63,28 +54,18 @@ fn greedy_refuses_an_incomplete_vector() {
 #[test]
 fn decoding_requires_the_full_finite_vocabulary_before_publication() {
     let mut bytes = vec![0; LOGIT_BYTES];
-    assert_eq!(
-        decode_logits(&bytes).map(|values| values.len()),
-        Ok(VOCABULARY)
-    );
+    assert_eq!(decode_logits(&bytes).map(|values| values.len()), Ok(VOCABULARY));
 
     bytes.truncate(LOGIT_BYTES - 1);
     assert_eq!(decode_logits(&bytes), Err(Error::InvalidDimension));
 
     bytes.resize(LOGIT_BYTES, 0);
-    bytes[(VOCABULARY - 1) * 4..VOCABULARY * 4]
-        .copy_from_slice(&f32::INFINITY.to_bits().to_le_bytes());
+    bytes[(VOCABULARY - 1) * 4..VOCABULARY * 4].copy_from_slice(&f32::INFINITY.to_bits().to_le_bytes());
     assert_eq!(decode_logits(&bytes), Err(Error::NonFinite));
 }
 
 #[test]
 fn cleanup_failure_takes_precedence_over_a_host_validation_error() {
-    assert_eq!(
-        combine::<()>(Err(Error::NonFinite), Err(Error::CudaExecution)),
-        Err(Error::CudaExecution)
-    );
-    assert_eq!(
-        combine::<()>(Err(Error::NonFinite), Ok(())),
-        Err(Error::NonFinite)
-    );
+    assert_eq!(combine::<()>(Err(Error::NonFinite), Err(Error::CudaExecution)), Err(Error::CudaExecution));
+    assert_eq!(combine::<()>(Err(Error::NonFinite), Ok(())), Err(Error::NonFinite));
 }

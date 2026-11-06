@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super) fn add(&mut self, bytes: &[u8], source_bytes: usize) -> Result<usize> {
         if self
@@ -15,9 +14,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         {
             return Err(Error::InputAllocation);
         }
-        self.buffers
-            .try_reserve(1)
-            .map_err(|_| Error::InputAllocation)?;
+        self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         let mut b = self.slabs.as_mut().ok_or(Error::IdentityMismatch)?.allocate(bytes.len()).map_err(driver_error)?;
         if let Err(error) = b.copy_from(bytes) {
             let primary = driver_error(error);
@@ -28,14 +25,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.buffers.push(b);
         let mut c = self.counters.get();
         c.matrices = c.matrices.checked_add(1).ok_or(Error::Overflow)?;
-        c.read_bytes = c
-            .read_bytes
-            .checked_add(source_bytes as u64)
-            .ok_or(Error::Overflow)?;
-        c.upload_bytes = c
-            .upload_bytes
-            .checked_add(bytes.len() as u64)
-            .ok_or(Error::Overflow)?;
+        c.read_bytes = c.read_bytes.checked_add(source_bytes as u64).ok_or(Error::Overflow)?;
+        c.upload_bytes = c.upload_bytes.checked_add(bytes.len() as u64).ok_or(Error::Overflow)?;
         self.counters.set(c);
         Ok(index)
     }
@@ -72,42 +63,30 @@ impl<'ctx> DenseWeightCache<'ctx> {
             Some(self.add_f32(weights.norm())?),
             Some(self.add_bf16(weights.down(), source_bytes[1])?),
             Some(self.add_bf16(weights.up(), source_bytes[2])?),
-            weights
-                .inject()
-                .map(|v| self.add_bf16(v, source_bytes[3]))
-                .transpose()?,
+            weights.inject().map(|v| self.add_bf16(v, source_bytes[3])).transpose()?,
         ];
-        self.gr.push(GrResident {
-            owner: self.owner.clone(),
-            weights,
-            buffers,
-        });
+        self.gr.push(GrResident { owner: self.owner.clone(), weights, buffers });
         Ok(())
     }
     pub(in super::super) fn add_ple(&mut self, binding: &ModelBinding) -> Result<()> {
         let weights = Rc::new(binding.ple_weights().map_err(binding_error)?);
         // Key retains one complete immutable matrix with the same total byte
         // charge as its former 160 tiles; per-row projection math is unchanged.
-        let key_matrix = binding
-            .ple_matrix_full(&weights, PleMatrixRole::Key)
-            .map_err(binding_error)?;
+        let key_matrix = binding.ple_matrix_full(&weights, PleMatrixRole::Key).map_err(binding_error)?;
         if key_matrix.rows() != 10240 || key_matrix.bytes().len() != 52_428_800 {
             return Err(Error::InvalidDimension);
         }
         let key = self.add(key_matrix.bytes(), key_matrix.bytes().len())?;
         drop(key_matrix);
         // Value retains one whole immutable matrix; forty CTAs keep the original row arithmetic.
-        let value_matrix = binding
-            .ple_matrix_full(&weights, PleMatrixRole::Value)
-            .map_err(binding_error)?;
+        let value_matrix = binding.ple_matrix_full(&weights, PleMatrixRole::Value).map_err(binding_error)?;
         if value_matrix.rows() != 2560 || value_matrix.bytes().len() != 2560 * 2560 * 2 {
             return Err(Error::InvalidDimension);
         }
         let value = self.add(value_matrix.bytes(), value_matrix.bytes().len())?;
         drop(value_matrix);
         let mut conv = Vec::new();
-        conv.try_reserve_exact(weights.conv().len() * 2)
-            .map_err(|_| Error::InputAllocation)?;
+        conv.try_reserve_exact(weights.conv().len() * 2).map_err(|_| Error::InputAllocation)?;
         for v in weights.conv() {
             if !leleka_quant_core::f16_bits_to_f32(*v).is_finite() {
                 return Err(Error::NonFinite);
@@ -120,13 +99,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             self.add_f32(weights.norm_conv())?,
             self.add(&conv, conv.len())?,
         ];
-        self.ple = Some(PleResident {
-            owner: self.owner.clone(),
-            weights,
-            key,
-            value,
-            aux,
-        });
+        self.ple = Some(PleResident { owner: self.owner.clone(), weights, key, value, aux });
         Ok(())
     }
     pub(in super::super::super) fn validate(&self, binding: &ModelBinding) -> Result<()> {
@@ -192,11 +165,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<RefMut<'_, GrScratch<'ctx>>> {
         self.retained_context(binding, context)?;
-        self.gr_scratch
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)
+        self.gr_scratch.as_ref().ok_or(Error::IdentityMismatch)?.try_borrow_mut().map_err(|_| Error::IdentityMismatch)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn gr_batch_workspace(
@@ -208,9 +177,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Ok(None);
         };
         self.retained_context(binding, context)?;
-        slot.try_borrow_mut()
-            .map(Some)
-            .map_err(|_| Error::IdentityMismatch)
+        slot.try_borrow_mut().map(Some).map_err(|_| Error::IdentityMismatch)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn ple_queue(
@@ -219,10 +186,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Option<RefMut<'_, leleka_cuda_driver::PleClosedQueue<'ctx>>>> {
         self.retained_context(binding, context)?;
-        self.ple_queue
-            .as_ref()
-            .map(|queue| queue.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
-            .transpose()
+        self.ple_queue.as_ref().map(|queue| queue.try_borrow_mut().map_err(|_| Error::IdentityMismatch)).transpose()
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn native_batch_workspace(
@@ -243,9 +207,6 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Option<RefMut<'_, leleka_cuda_driver::PleBatchQueue<'ctx>>>> {
         self.retained_context(binding, context)?;
-        self.ple_batch_queue
-            .as_ref()
-            .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
-            .transpose()
+        self.ple_batch_queue.as_ref().map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch)).transpose()
     }
 }

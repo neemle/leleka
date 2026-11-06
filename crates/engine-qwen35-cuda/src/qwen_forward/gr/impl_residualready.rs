@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl ResidualReady {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super) fn oracle_inject(&self) -> &[f32; 4] {
@@ -32,17 +31,11 @@ impl InjectedResidual {
         role: GrRole,
         streams: Box<[f32]>,
     ) -> Result<Self> {
-        if !matches!(role, GrRole::Attention(layer) | GrRole::Ffn(layer) if layer == identity.layer().get())
-        {
+        if !matches!(role, GrRole::Attention(layer) | GrRole::Ffn(layer) if layer == identity.layer().get()) {
             return Err(Error::IdentityMismatch);
         }
         validate_streams(&streams)?;
-        Ok(Self {
-            identity,
-            binding,
-            role,
-            streams,
-        })
+        Ok(Self { identity, binding, role, streams })
     }
     pub(in super::super) fn validate_origin(&self, binding: &BindingIdentity, role: GrRole) -> Result<()> {
         if !self.binding.matches(binding) || self.role != role {

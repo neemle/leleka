@@ -39,10 +39,9 @@ pub enum GeometryError {
 impl fmt::Display for GeometryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Cells(n) => write!(
-                f,
-                "context of {n} cells must be a positive multiple of {PAGE_CELLS} and at most {MAX_CELLS}"
-            ),
+            Self::Cells(n) => {
+                write!(f, "context of {n} cells must be a positive multiple of {PAGE_CELLS} and at most {MAX_CELLS}")
+            }
             Self::Resident(n) => write!(
                 f,
                 "a resident KV window of {n} cells is not servable: it must give at least {RESOLVE_BLOCK} pages and at                  most {MAX_CELLS} cells (0 keeps the whole context resident)"
@@ -71,9 +70,7 @@ pub struct QsaGeometry {
 
 impl QsaGeometry {
     /// The frozen default (`262144` cells).
-    pub const TRAINED: Self = Self {
-        cells: TRAINED_CELLS,
-    };
+    pub const TRAINED: Self = Self { cells: TRAINED_CELLS };
 
     pub fn new(cells: usize) -> R<Self> {
         if cells == 0 || !cells.is_multiple_of(PAGE_CELLS) || cells > MAX_CELLS {
@@ -126,21 +123,12 @@ impl QsaGeometry {
     /// Device staging pool: four runs, identity table and a 4 byte status word (`277_086_212`).
     pub fn stage_bytes(self) -> R<usize> {
         let r = self.stage_runs()?;
-        add(
-            add(
-                add(add(r[0], r[1])?, add(r[2], r[3])?)?,
-                self.page_table_bytes(),
-            )?,
-            4,
-        )
+        add(add(add(add(r[0], r[1])?, add(r[2], r[3])?)?, self.page_table_bytes())?, 4)
     }
     /// Device bytes of one layer's resident pool: the fixed 8192-page resident runs, the page table and
     /// `map_bytes` of resolver state. `34_865_152 + map_bytes` at the trained size.
     pub fn resident_bytes(self, map_bytes: usize) -> R<usize> {
-        add(
-            add(RESIDENT_RUNS_BYTES, self.page_table_bytes())?,
-            map_bytes,
-        )
+        add(add(RESIDENT_RUNS_BYTES, self.page_table_bytes())?, map_bytes)
     }
     /// Resident pages (VRAM slots) of one streamed QSA layer for `--kv-resident resident_cells`
     /// (`layer.cpp::kv_plan`, `mode == 1`): `ceil(max(resident_cells, 20480) / 4)`. `0` keeps every page of
@@ -154,9 +142,7 @@ impl QsaGeometry {
         let pages = if resident_cells == 0 {
             self.pages()
         } else {
-            resident_cells
-                .max(KV_RESIDENT_MIN_CELLS)
-                .div_ceil(PAGE_CELLS)
+            resident_cells.max(KV_RESIDENT_MIN_CELLS).div_ceil(PAGE_CELLS)
         };
         if pages < RESOLVE_BLOCK {
             return Err(GeometryError::Resident(resident_cells));
@@ -167,13 +153,7 @@ impl QsaGeometry {
     /// context page table and `map_bytes` of resolver state.
     pub fn resident_bytes_with(self, slots: usize, map_bytes: usize) -> R<usize> {
         let runs = resident_runs(slots)?;
-        add(
-            add(
-                add(add(runs[0], runs[1])?, add(runs[2], runs[3])?)?,
-                self.page_table_bytes(),
-            )?,
-            map_bytes,
-        )
+        add(add(add(add(runs[0], runs[1])?, add(runs[2], runs[3])?)?, self.page_table_bytes())?, map_bytes)
     }
     /// Canonical host metadata bound of one layer (`NativeQsaResources::CANONICAL_METADATA`).
     pub fn canonical_metadata_bytes(self) -> R<usize> {
@@ -220,8 +200,7 @@ impl QsaGeometry {
     /// [`KvStreamFootprint`] of this context with `--kv-resident resident_cells`.
     pub fn kv_stream_footprint(self, resident_cells: usize) -> R<KvStreamFootprint> {
         let resident_pages = self.resident_pages_for(resident_cells)?;
-        let layer_vram_bytes =
-            self.resident_bytes_with(resident_pages, stream_map_bytes(resident_pages)?)?;
+        let layer_vram_bytes = self.resident_bytes_with(resident_pages, stream_map_bytes(resident_pages)?)?;
         Ok(KvStreamFootprint {
             cells: self.cells,
             resident_cells,

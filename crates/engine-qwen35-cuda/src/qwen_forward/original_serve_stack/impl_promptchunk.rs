@@ -24,7 +24,9 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
             self.scalar_policy,
             || cancel(),
         );
-        if let Err(e) = &pending { crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el()); }
+        if let Err(e) = &pending {
+            crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el());
+        }
         let pending = match pending {
             Ok(pending) => pending,
             Err(error) if cancel() => {
@@ -50,7 +52,12 @@ pub(super) fn vram_note(context: &Context<'_>, label: &str) {
             // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must cover
             static LOWEST_FREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
             let lowest = LOWEST_FREE.fetch_min(free, std::sync::atomic::Ordering::Relaxed).min(free);
-            eprintln!("DBG vram {label}: free {} MiB of {} MiB (lowest note so far {} MiB)", free >> 20, total >> 20, lowest >> 20);
+            eprintln!(
+                "DBG vram {label}: free {} MiB of {} MiB (lowest note so far {} MiB)",
+                free >> 20,
+                total >> 20,
+                lowest >> 20
+            );
         }
     }
 }
@@ -169,7 +176,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     Some(start.resume)
                 }
                 Ok(None) => {
-                    operator_text(&format!("prefix request: n={n} hit=no resume=0 match_us={:.0}", prefix.last_match_us()));
+                    operator_text(&format!(
+                        "prefix request: n={n} hit=no resume=0 match_us={:.0}",
+                        prefix.last_match_us()
+                    ));
                     None
                 }
                 Err(error) => {

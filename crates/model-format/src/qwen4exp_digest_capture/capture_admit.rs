@@ -3,19 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-pub(super) fn capture_admit(
-    capacity: usize,
-    future: usize,
-    available: usize,
-) -> Result<(), ResidentExpertSourceError> {
-    let headroom =
-        usize::try_from(FUTURE_HEADROOM).map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
+pub(super) fn capture_admit(capacity: usize, future: usize, available: usize) -> Result<(), ResidentExpertSourceError> {
+    let headroom = usize::try_from(FUTURE_HEADROOM).map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
     if capacity as u64 > SOURCE_CAP
-        || capacity
-            .checked_add(future)
-            .and_then(|n| n.checked_add(headroom))
-            .is_none_or(|n| n > available)
+        || capacity.checked_add(future).and_then(|n| n.checked_add(headroom)).is_none_or(|n| n > available)
     {
         return Err(ResidentExpertSourceError::MemoryAdmission);
     }
@@ -26,11 +17,7 @@ pub(super) fn provisional_descriptor(
     index: &TensorIndex,
     role: TensorRole,
 ) -> Result<BankDescriptor, ResidentExpertSourceError> {
-    let TensorRole::Layer {
-        layer,
-        role: layer_role,
-    } = role
-    else {
+    let TensorRole::Layer { layer, role: layer_role } = role else {
         return Err(ResidentExpertSourceError::Geometry);
     };
     let suffix = match layer_role {
@@ -46,11 +33,8 @@ pub(super) fn provisional_descriptor(
         .enumerate()
         .find(|(_, tensor)| tensor.name == name)
         .ok_or(ResidentExpertSourceError::Geometry)?;
-    let absolute_start = index
-        .summary
-        .data_start
-        .checked_add(tensor.offset)
-        .ok_or(ResidentExpertSourceError::Geometry)?;
+    let absolute_start =
+        index.summary.data_start.checked_add(tensor.offset).ok_or(ResidentExpertSourceError::Geometry)?;
     let resolved = ResolvedTensor {
         shard: 0,
         tensor_number,
@@ -62,10 +46,7 @@ pub(super) fn provisional_descriptor(
         file_size: index.summary.file_size,
     };
     let descriptor = checked_descriptor(role, &resolved)?;
-    if absolute_start
-        .checked_add(descriptor.bytes as u64)
-        .is_none_or(|n| n > descriptor.file_size)
-    {
+    if absolute_start.checked_add(descriptor.bytes as u64).is_none_or(|n| n > descriptor.file_size) {
         return Err(ResidentExpertSourceError::Geometry);
     }
     Ok(descriptor)

@@ -30,15 +30,10 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         for operation in OPERATIONS {
-            qwen_ffi::asset(operation)
-                .ok_or(Error::UnsupportedQwenOperation)?
-                .validate(operation)?;
+            qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?.validate(operation)?;
         }
         let required = TOTAL.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -57,12 +52,10 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
             }
             let guard = context.enter()?;
             let load = (|| {
-                let (quant, project) =
-                    context.common_kernels(ProjectionKind::Dense(DenseFormat::Q8_0))?;
+                let (quant, project) = context.common_kernels(ProjectionKind::Dense(DenseFormat::Q8_0))?;
                 let mut qwen = [None; 3];
                 for (i, operation) in OPERATIONS.into_iter().enumerate() {
-                    let asset =
-                        qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
+                    let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
                     qwen[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
                 }
                 let module = context.driver.api.load_mmq_resident()?;
@@ -132,11 +125,7 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
         self.buffers.iter().flatten().map(|b| b.bytes).sum()
     }
     /// Owned host staging only. Acquire the first genuine weight at its original seam.
-    pub fn begin<'lease>(
-        &'lease mut self,
-        embedding: &[f32],
-        streams: &[f32],
-    ) -> Result<MtpInputPrefix<'lease, 'ctx>> {
+    pub fn begin<'lease>(&'lease mut self, embedding: &[f32], streams: &[f32]) -> Result<MtpInputPrefix<'lease, 'ctx>> {
         self.handles()?;
         if embedding.len() != 2560 || streams.len() != 10240 {
             return Err(Error::InvalidQwenShape);
@@ -144,9 +133,7 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
         if embedding.iter().chain(streams).any(|x| !x.is_finite()) {
             return Err(Error::InvalidDriverValue("MTP input finite source"));
         }
-        self.generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let mut e = staging(10240)?;
         let mut r = staging(40960)?;
         for (v, out) in embedding.iter().zip(e.as_chunks_mut::<4>().0) {
@@ -156,13 +143,9 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
             out.copy_from_slice(&v.to_le_bytes());
         }
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(24)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(24).map_err(|_| Error::HostAllocation)?;
         let mut weights = Vec::new();
-        weights
-            .try_reserve_exact(7)
-            .map_err(|_| Error::HostAllocation)?;
+        weights.try_reserve_exact(7).map_err(|_| Error::HostAllocation)?;
         Ok(MtpInputPrefix {
             workspace: self,
             weights,

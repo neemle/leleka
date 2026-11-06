@@ -65,10 +65,9 @@ fn hybrid_selects_int8_and_whole_q4_is_refused_for_the_retained_owner() {
     let hybrid = OriginalMtpKvStartup { int8: false, hybrid: true, int8_rotated: true, ..kv() };
     let plan = OriginalMtpLoadPlan::new(OriginalMtpCapture { kv: hybrid, ..capture() }, 1).unwrap();
     assert_eq!(plan.kv().format, KvFormat::Int8 { rotated: true });
-    for refused in [
-        OriginalMtpKvStartup { q4: true, ..kv() },
-        OriginalMtpKvStartup { int8: false, hybrid: false, ..kv() },
-    ] {
+    for refused in
+        [OriginalMtpKvStartup { q4: true, ..kv() }, OriginalMtpKvStartup { int8: false, hybrid: false, ..kv() }]
+    {
         assert_eq!(
             OriginalMtpLoadPlan::new(OriginalMtpCapture { kv: refused, ..capture() }, 1).unwrap_err(),
             LoaderError::ClosedProfile("draft K/V format")
@@ -134,10 +133,7 @@ fn bind_reserve_is_the_literal_upper_estimate() {
         assert_eq!(plan.bind_reserve(Some(ignored), 1440).unwrap(), logits);
     }
     let coupled = OriginalMtpLoadPlan::new(OriginalMtpCapture { coupled_requested: true, ..capture() }, 1).unwrap();
-    assert_eq!(
-        coupled.bind_reserve(None, 1440).unwrap(),
-        logits + 248_320 * 4 + (4096 + 4) * 4 + 64 * 64 * 8 + 4096
-    );
+    assert_eq!(coupled.bind_reserve(None, 1440).unwrap(), logits + 248_320 * 4 + (4096 + 4) * 4 + 64 * 64 * 8 + 4096);
 }
 
 #[test]
@@ -180,10 +176,7 @@ fn coupled_setup_plan_follows_setup_coupled() {
         other => panic!("{other:?}"),
     }
     // 65 lists or a zero-width subset: successful argmax fallback, not coupled-ready
-    assert!(matches!(
-        coupled_plan(true, 4, 262_145, None).unwrap(),
-        CoupledPlan::ArgmaxVocabularyTooWide
-    ));
+    assert!(matches!(coupled_plan(true, 4, 262_145, None).unwrap(), CoupledPlan::ArgmaxVocabularyTooWide));
     assert!(matches!(coupled_plan(true, 4, 10, Some(0)).unwrap(), CoupledPlan::ArgmaxVocabularyTooWide));
     assert!(matches!(coupled_plan(true, 4, 262_144, None).unwrap(), CoupledPlan::Allocate { .. }));
     assert_eq!(coupled_plan(true, 0, 10, None).unwrap_err(), LoaderError::Geometry);
@@ -224,11 +217,7 @@ fn staging_and_kv_geometry_validation() {
 /// The pure constants above restate the closed owners. This compile-checked
 /// test (runs on Linux/CI, not on the macOS harness) pins them to the
 /// session geometry and ring window the retained code actually uses.
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[test]
 fn closed_profile_constants_match_the_retained_owners() {
     let g = crate::original_session_state::OriginalSessionGeometry::original();

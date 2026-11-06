@@ -6,11 +6,7 @@ use crate::{DenseFormat, ProjectionKind, ProjectionSpec, projection_ranges, proj
 const SIZES: [usize; 9] = [10240, 40960, 10240, 10240, 40960, 40960, 40960, 2880, 52];
 const TOTAL: usize = 197_492;
 const RESERVE: usize = 128 * 1024 * 1024;
-const OPERATIONS: [Operation; 3] = [
-    Operation::MtpEmbeddingNorm,
-    Operation::MtpHiddenNorm,
-    Operation::MtpBroadcast,
-];
+const OPERATIONS: [Operation; 3] = [Operation::MtpEmbeddingNorm, Operation::MtpHiddenNorm, Operation::MtpBroadcast];
 const STAGES: [&str; 13] = [
     "embedding-norm",
     "embedding-quant",
@@ -88,12 +84,7 @@ enum Command {
     Qwen(ffi::FunctionHandle, Operation, Box<Arguments>),
 }
 
-#[cfg(all(
-    test,
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "mtp_input_workspace_gpu.rs"]
 mod gpu;
 

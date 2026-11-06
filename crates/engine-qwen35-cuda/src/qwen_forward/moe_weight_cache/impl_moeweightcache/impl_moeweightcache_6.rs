@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
-
     // Only the explicit integer candidate uses the closed three-weight fill.
     // Every requested owner stays resident while missing roles are admitted.
     pub(in super::super) fn with_integer_mmq_triplet<T>(
@@ -19,15 +17,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.validate(binding, self.context)?;
         let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
         let keys = [
-            binding
-                .moe_weight_descriptor(weights, selection, roles[0])
-                .map_err(binding_error)?,
-            binding
-                .moe_weight_descriptor(weights, selection, roles[1])
-                .map_err(binding_error)?,
-            binding
-                .moe_weight_descriptor(weights, selection, roles[2])
-                .map_err(binding_error)?,
+            binding.moe_weight_descriptor(weights, selection, roles[0]).map_err(binding_error)?,
+            binding.moe_weight_descriptor(weights, selection, roles[1]).map_err(binding_error)?,
+            binding.moe_weight_descriptor(weights, selection, roles[2]).map_err(binding_error)?,
         ];
         let layouts = [
             self.weight_layout(keys[0])?.ok_or(Error::InvalidDimension)?,
@@ -52,10 +44,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !(if original_prompt { original_mmq_triplet(&keys)? } else { integer_iq3_triplet(&keys)? }) {
             return Err(Error::InvalidDimension);
         }
-        if keys
-            .iter()
-            .any(|key| self.is_pinned(*key) && !self.main.contains_key(key))
-        {
+        if keys.iter().any(|key| self.is_pinned(*key) && !self.main.contains_key(key)) {
             return Err(Error::IdentityMismatch);
         }
         if missing == 0 || missing == 3 {
@@ -69,19 +58,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
             self.reserve_main(missing)?;
         }
         if missing == 3 {
-            let update = self.prepare_lru_updates(&[
-                (keys[0], self.age + 1),
-                (keys[1], self.age + 2),
-                (keys[2], next_age),
-            ])?;
+            let update =
+                self.prepare_lru_updates(&[(keys[0], self.age + 1), (keys[1], self.age + 2), (keys[2], next_age)])?;
             // Read actual bound spans before any upload. The driver owns its
             // padded staging until all attempted copies have completed.
             let mut raw: [Box<[u8]>; 3] = std::array::from_fn(|_| Box::default());
             let mut read_bytes = 0usize;
             for (index, (role, key)) in roles.into_iter().zip(&keys).enumerate() {
-                let block = binding
-                    .moe_expert_block(weights, selection, role, 0, key.rows)
-                    .map_err(binding_error)?;
+                let block = binding.moe_expert_block(weights, selection, role, 0, key.rows).map_err(binding_error)?;
                 if block.bytes().len() != key.bytes {
                     return Err(Error::InvalidDimension);
                 }
@@ -104,11 +88,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     return Err(driver_error(error));
                 }
             };
-            if owners
-                .iter()
-                .zip(&charges)
-                .any(|(owner, &charge)| owner.allocated_bytes() != charge)
-            {
+            if owners.iter().zip(&charges).any(|(owner, &charge)| owner.allocated_bytes() != charge) {
                 for owner in owners.into_iter().rev() {
                     if owner.close().is_err() {
                         self.failed.set(true);
@@ -149,20 +129,16 @@ impl<'ctx> MoeWeightCache<'ctx> {
             // later physical-room query protects all requested roles again.
             for (role, key) in roles.into_iter().zip(&keys) {
                 let _ = self.main_entry_protected(*key, &keys, || {
-                    let block = binding
-                        .moe_expert_block(weights, selection, role, 0, key.rows)
-                        .map_err(binding_error)?;
+                    let block =
+                        binding.moe_expert_block(weights, selection, role, 0, key.rows).map_err(binding_error)?;
                     Ok(block.into_bytes())
                 })?;
             }
         } else {
             // A complete resident hit allocates/uploads nothing, so it needs
             // no physical-memory query or new admission reservation.
-            let update = self.prepare_lru_updates(&[
-                (keys[0], self.age + 1),
-                (keys[1], self.age + 2),
-                (keys[2], next_age),
-            ])?;
+            let update =
+                self.prepare_lru_updates(&[(keys[0], self.age + 1), (keys[1], self.age + 2), (keys[2], next_age)])?;
             self.commit_lru_updates(update, 3)?;
             for (index, key) in keys.iter().enumerate() {
                 let entry = self.main.get_mut(key).ok_or(Error::IdentityMismatch)?;
@@ -186,11 +162,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             });
         }
         self.validate(binding, self.context)?;
-        execute(
-            self.mmq_owner(&keys[0])?,
-            self.mmq_owner(&keys[1])?,
-            self.mmq_owner(&keys[2])?,
-        )
+        execute(self.mmq_owner(&keys[0])?, self.mmq_owner(&keys[1])?, self.mmq_owner(&keys[2])?)
     }
 
     #[cfg(test)]
@@ -201,16 +173,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn room_protected(&mut self, extra: usize, protected: &[MoeWeightDescriptor]) -> Result<()> {
         loop {
             let (free, _) = self.context.memory_info().map_err(driver_error)?;
-            let physical_room = extra
-                .checked_add(WORKING_RESERVE)
-                .is_some_and(|n| n <= free);
+            let physical_room = extra.checked_add(WORKING_RESERVE).is_some_and(|n| n <= free);
             if physical_room
-                && room_fits(
-                    self.context.allocated_bytes(),
-                    self.context.budget_bytes(),
-                    self.main_bytes,
-                    extra,
-                )
+                && room_fits(self.context.allocated_bytes(), self.context.budget_bytes(), self.main_bytes, extra)
             {
                 return Ok(());
             }
@@ -221,14 +186,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 self.failed.set(true);
                 return Err(Error::CudaExecution);
             }
-            self.main_bytes = self
-                .main_bytes
-                .checked_sub(entry.charged_bytes)
-                .ok_or(Error::Overflow)?;
-            self.counters.eviction_bytes = self
-                .counters
-                .eviction_bytes
-                .saturating_add(entry.charged_bytes as u64);
+            self.main_bytes = self.main_bytes.checked_sub(entry.charged_bytes).ok_or(Error::Overflow)?;
+            self.counters.eviction_bytes = self.counters.eviction_bytes.saturating_add(entry.charged_bytes as u64);
             self.note_permanent_eviction(key, entry.charged_bytes);
         }
     }

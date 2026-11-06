@@ -17,20 +17,13 @@ pub(crate) struct OriginalExpertSlots {
 
 fn vec_of<T: Clone>(count: usize, value: T) -> Result<Vec<T>> {
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(count)
-        .map_err(|_| Error::HostAllocation)?;
+    result.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
     result.resize(count, value);
     Ok(result)
 }
 
 impl OriginalExpertSlots {
-    pub(crate) fn uniform(
-        slots: usize,
-        layers: usize,
-        experts: usize,
-        blob: usize,
-    ) -> Result<Self> {
+    pub(crate) fn uniform(slots: usize, layers: usize, experts: usize, blob: usize) -> Result<Self> {
         if slots == 0 || layers == 0 || experts == 0 || blob == 0 || slots > i32::MAX as usize {
             return Err(Error::InvalidSize);
         }
@@ -64,20 +57,11 @@ impl OriginalExpertSlots {
         for size in sizes {
             let aligned = size.checked_add(255).ok_or(Error::InvalidSize)? & !255;
             offsets.push(
-                offsets
-                    .last()
-                    .copied()
-                    .ok_or(Error::InvalidSize)?
-                    .checked_add(aligned)
-                    .ok_or(Error::InvalidSize)?,
+                offsets.last().copied().ok_or(Error::InvalidSize)?.checked_add(aligned).ok_or(Error::InvalidSize)?,
             );
         }
-        let mut table = Self::uniform(
-            sizes.len(),
-            layers,
-            experts,
-            sizes.iter().copied().max().ok_or(Error::InvalidSize)?,
-        )?;
+        let mut table =
+            Self::uniform(sizes.len(), layers, experts, sizes.iter().copied().max().ok_or(Error::InvalidSize)?)?;
         table.offsets = Some(offsets);
         Ok(table)
     }
@@ -88,19 +72,13 @@ impl OriginalExpertSlots {
         }
     }
     pub(crate) fn bytes(&self) -> usize {
-        self.offsets
-            .as_ref()
-            .map_or(self.slots * self.blob, |v| *v.last().unwrap())
+        self.offsets.as_ref().map_or(self.slots * self.blob, |v| *v.last().unwrap())
     }
     pub(crate) fn slots(&self) -> usize {
         self.slots
     }
     pub(crate) fn resident(&self) -> usize {
-        if self.per_layer {
-            self.admitted
-        } else {
-            self.next_free
-        }
+        if self.per_layer { self.admitted } else { self.next_free }
     }
     pub(crate) fn set_per_layer_admission(&mut self, on: bool) {
         self.per_layer = on;
@@ -113,14 +91,7 @@ impl OriginalExpertSlots {
             return (0, 0);
         }
         let q = self.slots / self.n_layers;
-        (
-            layer * q,
-            if layer == self.n_layers - 1 {
-                self.slots
-            } else {
-                (layer + 1) * q
-            },
-        )
+        (layer * q, if layer == self.n_layers - 1 { self.slots } else { (layer + 1) * q })
     }
     pub(crate) fn slot_of(&self, layer: usize, expert: usize) -> i32 {
         if layer >= self.n_layers || expert >= self.n_expert {
@@ -197,10 +168,7 @@ impl OriginalExpertSlots {
             }
             Ok(k)
         } else {
-            Ok(bytes_needed
-                .checked_add(self.blob - 1)
-                .ok_or(Error::InvalidSize)?
-                / self.blob)
+            Ok(bytes_needed.checked_add(self.blob - 1).ok_or(Error::InvalidSize)? / self.blob)
         }
     }
     /// Includes the exact128-slot floor and85/90-percent rule from plan_lend.
@@ -218,9 +186,7 @@ impl OriginalExpertSlots {
             let keep = k.checked_add(128).ok_or(Error::InvalidSize)? <= self.slots;
             let ratio = !percent
                 || k.checked_mul(100).ok_or(Error::InvalidSize)?
-                    <= lend_percent
-                        .checked_mul(self.slots)
-                        .ok_or(Error::InvalidSize)?;
+                    <= lend_percent.checked_mul(self.slots).ok_or(Error::InvalidSize)?;
             Ok(keep && ratio)
         };
         if auto {

@@ -1,8 +1,4 @@
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use leleka_cuda_driver::{Driver, Error, Q5KProjectionShape};
 use std::{fs, path::PathBuf, process::Command};
 #[derive(Debug)]
@@ -73,10 +69,7 @@ const CASES: &[&str] = &[
 #[test]
 #[ignore = "isolated CPU ELF protocol fixture only, no GPU arithmetic claim"]
 fn isolated_q5_protocol_matrix() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(), Ok("1"));
     let root = PathBuf::from(std::env::var("LELEKA_CUDA_Q5_MOCK_ROOT").unwrap());
     assert!(root.is_absolute());
     for case in CASES {
@@ -123,10 +116,7 @@ fn isolated_q5_protocol_matrix() {
 #[test]
 #[ignore = "only invoked by isolated_q5_protocol_matrix"]
 fn q5_fixture_child() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(), Ok("1"));
     let case = std::env::var("LELEKA_Q5_CASE").unwrap();
     assert!(CASES.contains(&case.as_str()));
     let (m, n) = match case.as_str() {
@@ -140,9 +130,7 @@ fn q5_fixture_child() {
     let resident = wb + xb + ob;
     let driver = Driver::load().unwrap();
     let device = driver.device(0).unwrap();
-    let ctx = device
-        .create_context(if case == "budget" { resident } else { 16384 })
-        .unwrap();
+    let ctx = device.create_context(if case == "budget" { resident } else { 16384 }).unwrap();
     let mut w = ctx.allocate(wb).unwrap();
     w.copy_from(&vec![0; wb]).unwrap();
     let mut x = ctx.allocate(xb).unwrap();
@@ -161,51 +149,20 @@ fn q5_fixture_child() {
     let sentinel = vec![0xa5; ob];
     y.copy_from(&sentinel).unwrap();
     let before = trace().len();
-    let shape = Q5KProjectionShape {
-        rows: m,
-        columns: n,
-    };
+    let shape = Q5KProjectionShape { rows: m, columns: n };
     if case == "bounds" {
         for shape in [
-            Q5KProjectionShape {
-                rows: 0,
-                columns: 256,
-            },
-            Q5KProjectionShape {
-                rows: 1,
-                columns: 0,
-            },
-            Q5KProjectionShape {
-                rows: 1,
-                columns: 255,
-            },
-            Q5KProjectionShape {
-                rows: 1,
-                columns: 257,
-            },
-            Q5KProjectionShape {
-                rows: usize::MAX,
-                columns: 256,
-            },
-            Q5KProjectionShape {
-                rows: 1,
-                columns: usize::MAX,
-            },
-            Q5KProjectionShape {
-                rows: i32::MAX as usize + 1,
-                columns: 256,
-            },
+            Q5KProjectionShape { rows: 0, columns: 256 },
+            Q5KProjectionShape { rows: 1, columns: 0 },
+            Q5KProjectionShape { rows: 1, columns: 255 },
+            Q5KProjectionShape { rows: 1, columns: 257 },
+            Q5KProjectionShape { rows: usize::MAX, columns: 256 },
+            Q5KProjectionShape { rows: 1, columns: usize::MAX },
+            Q5KProjectionShape { rows: i32::MAX as usize + 1, columns: 256 },
         ] {
-            assert_eq!(
-                ctx.q5_k_q8_1(&w, &x, &mut y, shape),
-                Err(Error::InvalidQ5KProjectionShape)
-            );
+            assert_eq!(ctx.q5_k_q8_1(&w, &x, &mut y, shape), Err(Error::InvalidQ5KProjectionShape));
         }
-        assert_eq!(
-            trace().len(),
-            before,
-            "structural admission before native mutation"
-        );
+        assert_eq!(trace().len(), before, "structural admission before native mutation");
     } else if case == "sizes" {
         for which in 0..3 {
             let mut short = ctx
@@ -231,10 +188,7 @@ fn q5_fixture_child() {
         let other = device.create_context(2048).unwrap();
         let otherx = other.allocate(xb).unwrap();
         let mark = trace().len();
-        assert_eq!(
-            ctx.q5_k_q8_1(&w, &otherx, &mut y, shape),
-            Err(Error::ContextMismatch)
-        );
+        assert_eq!(ctx.q5_k_q8_1(&w, &otherx, &mut y, shape), Err(Error::ContextMismatch));
         assert_eq!(trace().len(), mark);
         otherx.release().unwrap();
         other.close().unwrap();
@@ -276,10 +230,7 @@ fn q5_fixture_child() {
             }
             "quant_sync" | "projection_sync" | "quant_restore" | "projection_restore" => {
                 assert!(driver_codes(&result.unwrap_err()).contains(&700));
-                assert!(
-                    ctx.allocated_bytes() > resident,
-                    "uncertain scratch stays charged"
-                );
+                assert!(ctx.allocated_bytes() > resident, "uncertain scratch stays charged");
                 let mark = trace().len();
                 assert_eq!(ctx.synchronize(), Err(Error::ContextPoisoned));
                 assert_eq!(trace().len(), mark);
@@ -292,13 +243,7 @@ fn q5_fixture_child() {
             }
         }
     }
-    let poisoned = [
-        "quant_sync",
-        "projection_sync",
-        "quant_restore",
-        "projection_restore",
-    ]
-    .contains(&case.as_str());
+    let poisoned = ["quant_sync", "projection_sync", "quant_restore", "projection_restore"].contains(&case.as_str());
     if !poisoned {
         if [
             "bounds",
@@ -338,10 +283,7 @@ fn q5_fixture_child() {
         close.unwrap();
     }
     let rows = trace();
-    assert_eq!(
-        count(&rows, "destroy"),
-        if case == "context" { 2 } else { 1 }
-    );
+    assert_eq!(count(&rows, "destroy"), if case == "context" { 2 } else { 1 });
     assert_eq!(count(&rows, "unsafe_q5_pending_free"), 0);
     assert_eq!(count(&rows, "unsafe_pending_unload"), 0);
     if !poisoned {

@@ -22,19 +22,11 @@ impl LruIndex {
             return Err(Error::InputAllocation);
         }
         let mut heap = Vec::new();
-        heap.try_reserve_exact(limit)
-            .map_err(|_| Error::InputAllocation)?;
+        heap.try_reserve_exact(limit).map_err(|_| Error::InputAllocation)?;
         let mut positions = Vec::new();
-        positions
-            .try_reserve_exact(MAX_KEYS)
-            .map_err(|_| Error::InputAllocation)?;
+        positions.try_reserve_exact(MAX_KEYS).map_err(|_| Error::InputAllocation)?;
         positions.resize(MAX_KEYS, ABSENT);
-        let index = Self {
-            heap,
-            positions,
-            limit,
-            last_age: 0,
-        };
+        let index = Self { heap, positions, limit, last_age: 0 };
         if index.metadata_bytes()? > HOST_LIMIT {
             return Err(Error::InputAllocation);
         }
@@ -45,13 +37,7 @@ impl LruIndex {
         self.heap
             .capacity()
             .checked_mul(std::mem::size_of::<Node>())
-            .and_then(|n| {
-                n.checked_add(
-                    self.positions
-                        .capacity()
-                        .checked_mul(std::mem::size_of::<usize>())?,
-                )
-            })
+            .and_then(|n| n.checked_add(self.positions.capacity().checked_mul(std::mem::size_of::<usize>())?))
             .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
             .ok_or(Error::Overflow)
     }
@@ -69,13 +55,9 @@ impl LruIndex {
         Ok(Some(index))
     }
     pub(in super::super) fn entry_age(&self, key: MoeWeightDescriptor) -> Result<Option<u64>> {
-        self.position(key)
-            .map(|position| position.map(|p| self.heap[p].age))
+        self.position(key).map(|position| position.map(|p| self.heap[p].age))
     }
-    pub(in super::super) fn prepare_updates(
-        &self,
-        updates: &[(MoeWeightDescriptor, u64)],
-    ) -> Result<PreparedUpdates> {
+    pub(in super::super) fn prepare_updates(&self, updates: &[(MoeWeightDescriptor, u64)]) -> Result<PreparedUpdates> {
         if updates.is_empty() || updates.len() > 3 {
             return Err(Error::InvalidDimension);
         }
@@ -98,13 +80,7 @@ impl LruIndex {
             }
             nodes[index] = Some(Node { key, age: next_age });
         }
-        if self
-            .heap
-            .len()
-            .checked_add(additional)
-            .ok_or(Error::Overflow)?
-            > self.limit
-        {
+        if self.heap.len().checked_add(additional).ok_or(Error::Overflow)? > self.limit {
             return Err(Error::InputAllocation);
         }
         Ok(PreparedUpdates {
@@ -173,11 +149,8 @@ impl LruIndex {
                 break;
             }
             let right = left + 1;
-            let child = if right < self.heap.len() && self.heap[right].age < self.heap[left].age {
-                right
-            } else {
-                left
-            };
+            let child =
+                if right < self.heap.len() && self.heap[right].age < self.heap[left].age { right } else { left };
             if self.heap[position].age <= self.heap[child].age {
                 break;
             }
@@ -200,16 +173,10 @@ impl LruIndex {
         }
         Ok(())
     }
-    pub(in super::super) fn oldest(
-        &self,
-        protected: &[MoeWeightDescriptor],
-    ) -> Result<Option<MoeWeightDescriptor>> {
+    pub(in super::super) fn oldest(&self, protected: &[MoeWeightDescriptor]) -> Result<Option<MoeWeightDescriptor>> {
         self.search(protected).map(|(key, _)| key)
     }
-    pub(super) fn search(
-        &self,
-        protected: &[MoeWeightDescriptor],
-    ) -> Result<(Option<MoeWeightDescriptor>, usize)> {
+    pub(super) fn search(&self, protected: &[MoeWeightDescriptor]) -> Result<(Option<MoeWeightDescriptor>, usize)> {
         if protected.len() > MAX_PROTECTED {
             return Err(Error::InvalidDimension);
         }
@@ -267,11 +234,7 @@ impl LruIndex {
         for (key_slot, &position) in self.positions.iter().enumerate() {
             if position != ABSENT {
                 occupied += 1;
-                if self
-                    .heap
-                    .get(position)
-                    .is_none_or(|node| slot(node.key).ok() != Some(key_slot))
-                {
+                if self.heap.get(position).is_none_or(|node| slot(node.key).ok() != Some(key_slot)) {
                     return false;
                 }
             }

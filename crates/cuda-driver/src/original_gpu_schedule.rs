@@ -144,19 +144,11 @@ pub struct OriginalGraphRegistry<'ctx, R: OriginalGraphResources> {
     captures: u64,
 }
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "original_gpu_head_bridge.rs"]
 mod native_head_bridge;
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "original_gpu_verify_bridge.rs"]
 mod verifier_bridge;
 
@@ -218,28 +210,28 @@ mod oom_tests {
 
 mod transport_fn;
 #[allow(unused_imports)]
-use transport_fn::transport;
-#[allow(unused_imports)]
-use transport_fn::poison;
-#[allow(unused_imports)]
-use transport_fn::healthy;
-#[allow(unused_imports)]
-pub(crate) use transport_fn::is_graph_out_of_memory;
-#[allow(unused_imports)]
-use transport_fn::poisons;
-#[allow(unused_imports)]
 use transport_fn::call;
 #[allow(unused_imports)]
 use transport_fn::call_unless;
 #[allow(unused_imports)]
+use transport_fn::healthy;
+#[allow(unused_imports)]
 use transport_fn::injected_window_oom;
+#[allow(unused_imports)]
+pub(crate) use transport_fn::is_graph_out_of_memory;
+#[allow(unused_imports)]
+use transport_fn::poison;
+#[allow(unused_imports)]
+use transport_fn::poisons;
+#[allow(unused_imports)]
+use transport_fn::transport;
 mod impl_originalgpustream;
 mod set_side_streams_wanted_fn;
 #[allow(unused_imports)]
-pub(crate) use set_side_streams_wanted_fn::set_side_streams_wanted;
+use set_side_streams_wanted_fn::drop_side;
 #[allow(unused_imports)]
 use set_side_streams_wanted_fn::make_side;
 #[allow(unused_imports)]
-use set_side_streams_wanted_fn::drop_side;
+pub(crate) use set_side_streams_wanted_fn::set_side_streams_wanted;
 mod impl_originalgpugraph;
 mod impl_originalgraphkey;

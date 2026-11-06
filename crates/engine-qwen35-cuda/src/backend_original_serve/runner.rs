@@ -1,0 +1,119 @@
+//! Moved out of the parent file by STRA-338 (same module path as before).
+
+use super::super::{
+    ActiveGuard, BackendError, Command, ErrorCode, FinishReason, GENERATION_TIMEOUT, GenerationEvent,
+    GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, QUEUE, Reply, Shared,
+    Tokenizer, Usage, Utf8Pending, clock_seed, emit_event, emit_terminal, exhausted, invalid, load_failure,
+    prepare_prompt, request_sampler, unavailable,
+};
+use super::{OriginalServeOptions, PREFIX_SUMMARY, PrefixTail, context_fits};
+
+type GpuProbe = Box<dyn Fn() -> Option<leleka_memory::telemetry::GpuSample> + Send + Sync>;
+use crate::qwen_forward::{
+    contract::Error as ForwardError,
+    original_serve_engine::ServeStop,
+    original_serve_request::{Admission, ServeDevice, ServeError, ServeRequest},
+    original_serve_stack::{OriginalServeStack, StackConfig},
+    original_serve_verifier::ServeFailure,
+};
+use leleka_backend_api::GenerationRequest;
+use std::{
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver},
+    },
+    thread,
+    time::Duration,
+};
+use {
+    crate::idle_sweep::IdleSweep,
+    leleka_obs::time::{Clock, SystemClock},
+};
+
+/// Everything the Original owner loop needs from `serve_load` once the context exists.
+pub(in super::super) struct Run<'a, 'd> {
+    pub(in super::super) context_tokens: u32,
+    pub(in super::super) rx: &'a Receiver<Command>,
+    pub(in super::super) shared: &'a Shared,
+    pub(in super::super) binding: ModelBinding,
+    pub(in super::super) context: Rc<leleka_cuda_driver::Context<'d>>,
+    pub(in super::super) tokenizer: Tokenizer,
+    pub(in super::super) eos: u32,
+    pub(in super::super) loaded: LoadedModel,
+    pub(in super::super) reply: &'a Reply<LoadedModel>,
+    pub(in super::super) options: &'a OriginalServeOptions,
+    /// The model files, for the start-up report only (size and mtime are read; the content never is).
+    pub(in super::super) model_files: Vec<PathBuf>,
+    pub(in super::super) clock: SystemClock,
+    pub(in super::super) gpu_ordinal: u32, // for the telemetry sampler (NVML indexes the same physical order)
+}
+
+/// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells), rings and pools.
+const RECONFIGURE_HEADROOM_BYTES: u64 = 4 << 30;
+
+/// Number of checkpoint heads a pool summary carries.
+const PREFIX_SUMMARY_HEADS: usize = 512;
+
+/// The expert tier's counters after the previous request, to turn the stack-lifetime figures into a request's share.
+static PREVIOUS_TIER: std::sync::Mutex<Option<leleka_memory::telemetry::TierCounters>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn a_captured_request_is_json_with_the_ids_and_one_line_per_request_in_the_id_files() {
+        let dir = std::env::temp_dir().join(format!("leleka-capture-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let request = GenerationRequest {
+            request_id: "r".into(),
+            prompt: String::new(),
+            max_output_tokens: 64,
+            temperature_milli: 0,
+            sampling: Default::default(),
+        };
+        capture_request(&dir, &[1, 2, 3], &[7, 8], &request, 2, 1);
+        capture_request(&dir, &[1, 2, 3, 7, 8, 9], &[5], &request, 1, 4);
+        let names: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let first = names.iter().filter(|n| n.starts_with("req-")).min().cloned().unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(&first)).unwrap()).unwrap();
+        assert_eq!(doc["prompt_ids"], serde_json::json!([1, 2, 3]));
+        assert_eq!(doc["generated_ids"], serde_json::json!([7, 8]));
+        assert_eq!(doc["max_new"], 64);
+        assert!(doc["top_k"].is_null());
+        let prompts = std::fs::read_to_string(dir.join("prompts.ids")).unwrap();
+        assert_eq!(prompts.lines().count(), 2);
+        assert!(prompts.lines().any(|l| l == "1,2,3,7,8,9"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[path = "runner/gpu_probe_fn.rs"]
+mod gpu_probe_fn;
+#[allow(unused_imports)]
+use gpu_probe_fn::admission_error;
+#[allow(unused_imports)]
+use gpu_probe_fn::capture_request;
+#[allow(unused_imports)]
+use gpu_probe_fn::gpu_probe;
+#[allow(unused_imports)]
+use gpu_probe_fn::log_request_end;
+#[allow(unused_imports)]
+use gpu_probe_fn::meta_facts;
+#[allow(unused_imports)]
+use gpu_probe_fn::open_error;
+#[allow(unused_imports)]
+use gpu_probe_fn::publish_prefix_summary;
+#[allow(unused_imports)]
+use gpu_probe_fn::stack_config;
+#[path = "runner/generate_fn.rs"]
+mod generate_fn;
+#[allow(unused_imports)]
+pub(in super::super) use generate_fn::generate;
+#[path = "runner/run_fn.rs"]
+mod run_fn;
+#[allow(unused_imports)]
+pub(in super::super) use run_fn::run;

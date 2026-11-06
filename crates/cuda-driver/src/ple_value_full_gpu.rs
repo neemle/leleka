@@ -26,24 +26,14 @@ fn tile_bytes(tile: usize) -> Vec<u8> {
 fn embedding(zero: bool) -> Vec<u8> {
     (0usize..2560)
         .flat_map(|i| {
-            let x = if zero {
-                if i.is_multiple_of(2) { -0.0f32 } else { 0. }
-            } else {
-                ((i % 17) as f32 - 8.) / 64.
-            };
+            let x = if zero { if i.is_multiple_of(2) { -0.0f32 } else { 0. } } else { ((i % 17) as f32 - 8.) / 64. };
             x.to_le_bytes()
         })
         .collect()
 }
 fn exact(actual: &[u8], expected: &[u8]) {
     assert_eq!(actual.len(), expected.len());
-    for (i, (a, b)) in actual
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(expected.as_chunks::<4>().0)
-        .enumerate()
-    {
+    for (i, (a, b)) in actual.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0).enumerate() {
         assert!(f32::from_le_bytes(*a).is_finite() && f32::from_le_bytes(*b).is_finite());
         assert_eq!(a, b, "word {i}");
     }
@@ -55,13 +45,7 @@ fn original(ctx: &Context<'_>, input: &DeviceBuffer<'_>) -> Vec<u8> {
         let matrix = upload(ctx, &tile_bytes(tile));
         ctx.ple_value_bf16_f32(input, &matrix, &mut out).unwrap();
         let bytes = read(&out);
-        assert!(
-            bytes
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|word| f32::from_le_bytes(*word).is_finite())
-        );
+        assert!(bytes.as_chunks::<4>().0.iter().all(|word| f32::from_le_bytes(*word).is_finite()));
         values.extend_from_slice(&bytes);
         matrix.release().unwrap();
     }
@@ -90,8 +74,7 @@ fn whole_value_matches_original_40_tiles_and_refuses_closed_shapes() {
         let expected = original(&ctx, &input); // Qualified old40 kernels FIRST.
         assert_eq!(ctx.allocated_bytes(), charged);
         out.copy_from(&sentinel).unwrap();
-        ctx.ple_value_full_bf16_f32(&input, &weights, &mut out)
-            .unwrap();
+        ctx.ple_value_full_bf16_f32(&input, &weights, &mut out).unwrap();
         exact(&read(&out), &expected);
         assert_eq!(read(&input), bytes);
         assert_eq!(read(&weights), packed);
@@ -107,18 +90,11 @@ fn whole_value_matches_original_40_tiles_and_refuses_closed_shapes() {
     let saved: [u8; 2] = packed[last..].try_into().unwrap();
     packed[last..].copy_from_slice(&0x7fc1u16.to_le_bytes());
     weights.copy_from(&packed).unwrap();
-    ctx.ple_value_full_bf16_f32(&input, &weights, &mut out)
-        .unwrap();
+    ctx.ple_value_full_bf16_f32(&input, &weights, &mut out).unwrap();
     let malformed = read(&out);
     exact(&malformed[..OUTPUT - 4], &ordinary[..OUTPUT - 4]);
     assert!(f32::from_le_bytes(malformed[OUTPUT - 4..].try_into().unwrap()).is_nan());
-    assert!(
-        malformed
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|word| !f32::from_le_bytes(*word).is_finite())
-    );
+    assert!(malformed.as_chunks::<4>().0.iter().any(|word| !f32::from_le_bytes(*word).is_finite()));
     assert_eq!(ctx.allocated_bytes(), charged);
     packed[last..].copy_from_slice(&saved);
     weights.copy_from(&packed).unwrap();
@@ -144,14 +120,8 @@ fn whole_value_matches_original_40_tiles_and_refuses_closed_shapes() {
     let mut foreign_out = upload(&foreign, &sentinel);
     let foreign_input = upload(&foreign, &embedding(false));
     out.copy_from(&sentinel).unwrap();
-    assert_eq!(
-        ctx.ple_value_full_bf16_f32(&foreign_input, &weights, &mut out),
-        Err(Error::ContextMismatch)
-    );
-    assert_eq!(
-        ctx.ple_value_full_bf16_f32(&input, &weights, &mut foreign_out),
-        Err(Error::ContextMismatch)
-    );
+    assert_eq!(ctx.ple_value_full_bf16_f32(&foreign_input, &weights, &mut out), Err(Error::ContextMismatch));
+    assert_eq!(ctx.ple_value_full_bf16_f32(&input, &weights, &mut foreign_out), Err(Error::ContextMismatch));
     assert_eq!(read(&out), sentinel);
     assert_eq!(read(&foreign_out), sentinel);
     assert_eq!(ctx.allocated_bytes(), charged);
@@ -163,10 +133,7 @@ fn whole_value_matches_original_40_tiles_and_refuses_closed_shapes() {
     // The actual allocator enforces precharge; no fake kernel budget mutation.
     let tiny = device.create_context(WEIGHTS + EMBEDDING - 1).unwrap();
     let only_weight = tiny.allocate(WEIGHTS).unwrap();
-    assert!(matches!(
-        tiny.allocate(EMBEDDING),
-        Err(Error::BudgetExceeded)
-    ));
+    assert!(matches!(tiny.allocate(EMBEDDING), Err(Error::BudgetExceeded)));
     assert_eq!(tiny.allocated_bytes(), WEIGHTS);
     only_weight.release().unwrap();
     assert_eq!(tiny.allocated_bytes(), 0);

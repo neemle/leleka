@@ -103,20 +103,10 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         }
         let mut block_bytes = 0;
         for (h, b) in &self.blocks {
-            assert_eq!(
-                refs.get(h).copied().unwrap_or(0),
-                b.refs,
-                "refcount of a block"
-            );
-            assert!(
-                b.refs > 0 || self.orphans.contains(h),
-                "an unreferenced block is kept"
-            );
+            assert_eq!(refs.get(h).copied().unwrap_or(0), b.refs, "refcount of a block");
+            assert!(b.refs > 0 || self.orphans.contains(h), "an unreferenced block is kept");
             block_bytes += b.bytes;
         }
-        assert_eq!(
-            (node_bytes, block_bytes),
-            (self.node_bytes, self.block_bytes)
-        );
+        assert_eq!((node_bytes, block_bytes), (self.node_bytes, self.block_bytes));
     }
 }

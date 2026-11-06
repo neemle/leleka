@@ -2,9 +2,7 @@
 //! only when its witness shows the state a fresh load must have; otherwise it is closed and refused.
 use super::*;
 use crate::qwen_forward::contract::Error as ForwardError;
-use crate::qwen_forward::moe_weight_cache::{
-    AdaptiveWitness, LearnedMainWitness, SharedPermanentWitness,
-};
+use crate::qwen_forward::moe_weight_cache::{AdaptiveWitness, LearnedMainWitness, SharedPermanentWitness};
 use leleka_cuda_driver::Context;
 
 type Cache<'c> = Result<MoeWeightCache<'c>, ForwardError>;
@@ -15,14 +13,8 @@ fn close_refused<'c>(cache: MoeWeightCache<'c>, error: ForwardError) -> Cache<'c
     Err(error)
 }
 
-pub(super) fn adaptive_moe<'c>(
-    binding: &ModelBinding,
-    context: &'c Context<'_>,
-    bytes: &[u8],
-) -> Cache<'c> {
-    let cache = MoeWeightCache::new_native_strata_adaptive_shared_permanent_mapped(
-        binding, context, bytes,
-    )?;
+pub(super) fn adaptive_moe<'c>(binding: &ModelBinding, context: &'c Context<'_>, bytes: &[u8]) -> Cache<'c> {
+    let cache = MoeWeightCache::new_native_strata_adaptive_shared_permanent_mapped(binding, context, bytes)?;
     match cache.strata_adaptive_witness(binding) {
         Ok(witness) if adaptive_fresh(&witness) => Ok(cache),
         Ok(_) => close_refused(cache, ForwardError::IdentityMismatch),
@@ -48,11 +40,7 @@ fn adaptive_idle(w: &AdaptiveWitness) -> bool {
         && w.completed_swap_upload_bytes == 0
 }
 
-pub(super) fn learned_main_moe<'c>(
-    binding: &ModelBinding,
-    context: &'c Context<'_>,
-    bytes: &[u8],
-) -> Cache<'c> {
+pub(super) fn learned_main_moe<'c>(binding: &ModelBinding, context: &'c Context<'_>, bytes: &[u8]) -> Cache<'c> {
     let cache = MoeWeightCache::
         new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent_learned_main_lru(
             binding, context, bytes,
@@ -67,16 +55,12 @@ pub(super) fn learned_main_moe<'c>(
     }
 }
 
-fn learned_main_check(
-    cache: &MoeWeightCache<'_>,
-    w: &LearnedMainWitness,
-) -> Result<(), ForwardError> {
+fn learned_main_check(cache: &MoeWeightCache<'_>, w: &LearnedMainWitness) -> Result<(), ForwardError> {
     let s = cache.shared_permanent_witness()?;
     if learned_shared_mismatch(w, &s) || learned_main_mismatch(w) {
         return Err(ForwardError::IdentityMismatch);
     }
-    let demand =
-        u64::try_from(w.routed_matrices + w.shared_matrices).map_err(|_| ForwardError::Overflow)?;
+    let demand = u64::try_from(w.routed_matrices + w.shared_matrices).map_err(|_| ForwardError::Overflow)?;
     if w.age < demand || learned_traffic_mismatch(&s) {
         return Err(ForwardError::IdentityMismatch);
     }
@@ -95,31 +79,20 @@ fn learned_main_mismatch(w: &LearnedMainWitness) -> bool {
         || w.routed_bytes.checked_add(w.shared_bytes) != Some(w.main_bytes)
         || w.main_bytes > (24usize << 30)
         || w.metadata_bytes > (16usize << 20)
-        || w.routed_matrices
-            .checked_add(w.shared_matrices)
-            .is_none_or(|n| n > w.main_slot_limit)
+        || w.routed_matrices.checked_add(w.shared_matrices).is_none_or(|n| n > w.main_slot_limit)
         || w.historical_prefix == 0
         || w.historical_routed_preload_bytes != w.routed_bytes
 }
 
 fn learned_traffic_mismatch(s: &SharedPermanentWitness) -> bool {
-    s.roles != s.preload_roles
-        || s.request_roles != [Default::default(); 7]
-        || !s.successful_bytes_reconcile
+    s.roles != s.preload_roles || s.request_roles != [Default::default(); 7] || !s.successful_bytes_reconcile
 }
 
 /// Hits, fills, source-read, upload and eviction bytes summed over the seven roles.
 fn role_totals(s: &SharedPermanentWitness) -> Result<[u64; 5], ForwardError> {
     s.roles.iter().try_fold([0u64; 5], |mut totals, c| {
-        for (i, value) in [
-            c.hits,
-            c.fills,
-            c.source_read_bytes,
-            c.upload_bytes,
-            c.eviction_bytes,
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, value) in
+            [c.hits, c.fills, c.source_read_bytes, c.upload_bytes, c.eviction_bytes].into_iter().enumerate()
         {
             totals[i] = totals[i].checked_add(value).ok_or(ForwardError::Overflow)?;
         }

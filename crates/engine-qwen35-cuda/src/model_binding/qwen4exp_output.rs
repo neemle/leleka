@@ -5,9 +5,7 @@
 //! already-verified role into one bounded packed owner for the fixed Q6 path.
 #![allow(dead_code)]
 
-use super::{
-    BindingIdentity, GlobalRole, InputBindingError, InputResult, ModelBinding, TensorRole,
-};
+use super::{BindingIdentity, GlobalRole, InputBindingError, InputResult, ModelBinding, TensorRole};
 use std::io;
 
 pub(crate) type OutputBindingError = InputBindingError;
@@ -71,13 +69,7 @@ impl OutputWeights {
 
     #[cfg(test)]
     pub(crate) fn test_empty(binding: BindingIdentity) -> Self {
-        Self {
-            binding,
-            kind: 14,
-            rows: OUTPUT_ROWS,
-            columns: OUTPUT_COLUMNS,
-            bytes: Box::new([]),
-        }
+        Self { binding, kind: 14, rows: OUTPUT_ROWS, columns: OUTPUT_COLUMNS, bytes: Box::new([]) }
     }
 }
 
@@ -86,14 +78,10 @@ impl ModelBinding {
     /// The artifact owner performs the pinned source-identity admission; this
     /// check binds the output role/range and never infers from filenames.
     pub(crate) fn output_weights(&self) -> InputResult<OutputWeights> {
-        let mut artifact = self
-            .artifact
-            .try_borrow_mut()
-            .map_err(|_| InputBindingError::Busy)?;
+        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| InputBindingError::Busy)?;
         {
-            let descriptor = artifact
-                .tensor(TensorRole::Global(GlobalRole::Output))
-                .map_err(|_| InputBindingError::Geometry)?;
+            let descriptor =
+                artifact.tensor(TensorRole::Global(GlobalRole::Output)).map_err(|_| InputBindingError::Geometry)?;
             validate_descriptor(
                 descriptor.kind(),
                 descriptor.shard(),
@@ -103,44 +91,31 @@ impl ModelBinding {
             )?;
         }
 
-        let row_blocks = OUTPUT_COLUMNS
-            .checked_div(256)
-            .filter(|&blocks| blocks != 0)
-            .ok_or(InputBindingError::Geometry)?;
-        let row_bytes = row_blocks
-            .checked_mul(210)
-            .ok_or(InputBindingError::Geometry)?;
+        let row_blocks =
+            OUTPUT_COLUMNS.checked_div(256).filter(|&blocks| blocks != 0).ok_or(InputBindingError::Geometry)?;
+        let row_bytes = row_blocks.checked_mul(210).ok_or(InputBindingError::Geometry)?;
         if row_bytes != OUTPUT_ROW_BYTES
-            || row_bytes
-                .checked_mul(OUTPUT_ROWS)
-                .filter(|&total| total == OUTPUT_WEIGHT_BYTES)
-                .is_none()
+            || row_bytes.checked_mul(OUTPUT_ROWS).filter(|&total| total == OUTPUT_WEIGHT_BYTES).is_none()
         {
             return Err(InputBindingError::Geometry);
         }
 
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(OUTPUT_WEIGHT_BYTES)
-            .map_err(|_| InputBindingError::Allocation)?;
+        bytes.try_reserve_exact(OUTPUT_WEIGHT_BYTES).map_err(|_| InputBindingError::Allocation)?;
         for row in 0..OUTPUT_ROWS {
             let row_start = bytes.len();
             artifact
-                .stream_row(
-                    TensorRole::Global(GlobalRole::Output),
-                    row as u64,
-                    |chunk| {
-                        let next = bytes
-                            .len()
-                            .checked_add(chunk.len())
-                            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
-                        if next > OUTPUT_WEIGHT_BYTES || next - row_start > row_bytes {
-                            return Err(io::Error::from(io::ErrorKind::InvalidData));
-                        }
-                        bytes.extend_from_slice(chunk);
-                        Ok(())
-                    },
-                )
+                .stream_row(TensorRole::Global(GlobalRole::Output), row as u64, |chunk| {
+                    let next = bytes
+                        .len()
+                        .checked_add(chunk.len())
+                        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+                    if next > OUTPUT_WEIGHT_BYTES || next - row_start > row_bytes {
+                        return Err(io::Error::from(io::ErrorKind::InvalidData));
+                    }
+                    bytes.extend_from_slice(chunk);
+                    Ok(())
+                })
                 .map_err(|_| InputBindingError::Read)?;
             if bytes.len() - row_start != row_bytes {
                 return Err(InputBindingError::Read);
@@ -168,19 +143,13 @@ mod tests {
     fn fixed_output_descriptor_refusals_preserve_kind_precedence() {
         // Literal pinned inventory expectations; no tensor bytes or CUDA owner.
         let dimensions = [2560, 248320];
-        assert_eq!(
-            validate_descriptor(14, 0, &dimensions, 11_024_384, 521_472_000),
-            Ok(())
-        );
+        assert_eq!(validate_descriptor(14, 0, &dimensions, 11_024_384, 521_472_000), Ok(()));
         for kind in [0, 12, 13, 24] {
             assert_eq!(
                 validate_descriptor(kind, 0, &dimensions, 11_024_384, 521_472_000),
                 Err(InputBindingError::UnsupportedKind)
             );
-            assert_eq!(
-                validate_descriptor(kind, 1, &[], u64::MAX, u64::MAX),
-                Err(InputBindingError::UnsupportedKind)
-            );
+            assert_eq!(validate_descriptor(kind, 1, &[], u64::MAX, u64::MAX), Err(InputBindingError::UnsupportedKind));
         }
         for (shard, dimensions, start, length) in [
             (1, &[2560, 248320][..], 11_024_384, 521_472_000),
@@ -194,10 +163,7 @@ mod tests {
             (0, &[2560, 248320][..], u64::MAX, 521_472_000),
             (0, &[2560, 248320][..], 11_024_384, u64::MAX),
         ] {
-            assert_eq!(
-                validate_descriptor(14, shard, dimensions, start, length),
-                Err(InputBindingError::Geometry)
-            );
+            assert_eq!(validate_descriptor(14, shard, dimensions, start, length), Err(InputBindingError::Geometry));
         }
     }
 }

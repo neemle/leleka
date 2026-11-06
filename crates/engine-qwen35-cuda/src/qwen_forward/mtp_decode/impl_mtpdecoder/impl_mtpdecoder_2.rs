@@ -3,23 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl MtpDecoder {
     pub(crate) fn new(binding: &ModelBinding) -> Result<Self> {
-        Ok(Self {
-            draft: MtpSession::new(binding)?,
-            kv_prefill: None,
-            kv_prefill_host_charge: 0,
-        })
+        Ok(Self { draft: MtpSession::new(binding)?, kv_prefill: None, kv_prefill_host_charge: 0 })
     }
 
     /// Fresh explicit outer256 policy, using the entire actual framed prompt.
     /// The original Native constructor and retained continuations stay unchanged.
-    pub(crate) fn new_kv_prefill(
-        binding: &ModelBinding,
-        target: &QwenSession<'_>,
-        prompt: &[u32],
-    ) -> Result<Self> {
+    pub(crate) fn new_kv_prefill(binding: &ModelBinding, target: &QwenSession<'_>, prompt: &[u32]) -> Result<Self> {
         let mut decoder = Self::new(binding)?;
         if prompt.len() == 1 {
             return Ok(decoder);
@@ -37,21 +28,14 @@ impl MtpDecoder {
         for &token in prompt {
             tokens.push(TokenId::new(u64::from(token), vocabulary)?);
         }
-        decoder.kv_prefill = Some(mtp::MtpKvPrefill::new(
-            binding,
-            target,
-            &decoder.draft,
-            &tokens,
-        )?);
+        decoder.kv_prefill = Some(mtp::MtpKvPrefill::new(binding, target, &decoder.draft, &tokens)?);
         decoder.kv_prefill_host_charge = host_charge;
         Ok(decoder)
     }
 
     /// Persistent baseline remains charged while any warming owner is live.
     pub(crate) fn prefill_host_remaining(&self, available: usize) -> Result<usize> {
-        available
-            .checked_sub(self.kv_prefill_host_charge)
-            .ok_or(Error::InputAllocation)
+        available.checked_sub(self.kv_prefill_host_charge).ok_or(Error::InputAllocation)
     }
 
     /// Require the actual final target head and the jointly published real
@@ -90,9 +74,7 @@ impl MtpDecoder {
         {
             return Err(Error::IdentityMismatch);
         }
-        let frame = self
-            .draft
-            .frame(binding, position, source.predicted(target)?, origin)?;
+        let frame = self.draft.frame(binding, position, source.predicted(target)?, origin)?;
         frame.validate(binding, target)?;
         self.draft.prior(&frame)?;
         Ok(())
@@ -108,9 +90,7 @@ impl MtpDecoder {
     ) -> Result<mtp::PrefixDraftSnapshot> {
         self.validate_resume(binding, target, source, committed)?;
         let (_, position, _, origin) = source.mtp_source(binding, target)?;
-        let frame = self
-            .draft
-            .frame(binding, position, source.predicted(target)?, origin)?;
+        let frame = self.draft.frame(binding, position, source.predicted(target)?, origin)?;
         frame.validate(binding, target)?;
         self.draft.test_prefix_snapshot(binding, &frame)
     }
@@ -129,8 +109,7 @@ impl MtpDecoder {
     ) -> Result<()> {
         let prior = self.draft.checkpoint()?;
         let result = (|| {
-            let input =
-                MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
+            let input = MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
             mtp::step(binding, target, &mut self.draft, input, output, cache)?;
             Ok(())
         })();
@@ -154,8 +133,7 @@ impl MtpDecoder {
     ) -> Result<()> {
         let prior = self.draft.checkpoint()?;
         let result = (|| {
-            let input =
-                MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
+            let input = MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
             mtp::warm_step(binding, target, &mut self.draft, input, cache)
         })();
         if let Err(error) = result {
@@ -176,8 +154,7 @@ impl MtpDecoder {
     ) -> Result<()> {
         let prior = self.draft.checkpoint()?;
         let result = (|| {
-            let input =
-                MtpInput::from_prefill(binding, target, &self.draft, source, known_next, cache)?;
+            let input = MtpInput::from_prefill(binding, target, &self.draft, source, known_next, cache)?;
             mtp::warm_step(binding, target, &mut self.draft, input, cache)
         })();
         if let Err(error) = result {
@@ -202,29 +179,9 @@ impl MtpDecoder {
         cancelled: impl FnMut() -> bool,
     ) -> std::result::Result<MtpVerifiedWindow, MtpWindowError> {
         if cache.requires_iq3_mmq_admission() {
-            self.window_batched(
-                binding,
-                source,
-                target,
-                output,
-                kar_cache,
-                cache,
-                dense_cache,
-                spec,
-                cancelled,
-            )
+            self.window_batched(binding, source, target, output, kar_cache, cache, dense_cache, spec, cancelled)
         } else {
-            self.window_scalar(
-                binding,
-                source,
-                target,
-                output,
-                kar_cache,
-                cache,
-                dense_cache,
-                spec,
-                cancelled,
-            )
+            self.window_scalar(binding, source, target, output, kar_cache, cache, dense_cache, spec, cancelled)
         }
     }
 }

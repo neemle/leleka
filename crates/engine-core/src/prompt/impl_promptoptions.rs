@@ -90,8 +90,7 @@ impl<'a> PromptPlan<'a> {
             || resume >= prompt.len()
             || prompt.iter().any(|id| *id >= 248320)
             || ![8192, 16384, 32768].contains(&options.auto_max)
-            || ![256, 512, 1024, 2048, 3072, 4096, 6144, 8192, 16384, 32768]
-                .contains(&admitted_capacity)
+            || ![256, 512, 1024, 2048, 3072, 4096, 6144, 8192, 16384, 32768].contains(&admitted_capacity)
             || admitted_capacity > options.auto_max
             || !(1..=4).contains(&options.verify_width)
             || embedding_rows.is_some_and(|rows| rows.len() != prompt.len())
@@ -103,9 +102,7 @@ impl<'a> PromptPlan<'a> {
         let last = prompt.len() - 1;
         let read_from = if reread_to.is_some() { 0 } else { resume };
         let turn = if options.prompt_cache {
-            options.turn_token.and_then(|id| {
-                (resume + 1..prompt.len()).rev().find(|index| prompt[*index] == id)
-            })
+            options.turn_token.and_then(|id| (resume + 1..prompt.len()).rev().find(|index| prompt[*index] == id))
         } else {
             None
         };
@@ -113,36 +110,47 @@ impl<'a> PromptPlan<'a> {
             options.turn_token.and_then(|id| {
                 // FIRST boundary only; a later boundary cannot substitute for
                 // an undersized original system root.
-                (1..turn.unwrap_or(0)).find(|index| prompt[*index] == id)
-                    .filter(|index| *index >= options.root_min)
+                (1..turn.unwrap_or(0)).find(|index| prompt[*index] == id).filter(|index| *index >= options.root_min)
             })
         } else {
             None
         };
         Ok(Self {
-            prompt, embedding_rows, options, admitted_capacity,
+            prompt,
+            embedding_rows,
+            options,
+            admitted_capacity,
             boundaries: [reread_to.unwrap_or(0), root.unwrap_or(0), turn.unwrap_or(0), last],
-            turn, root, segment: 0, position: read_from, end: read_from,
-            path: None, seed_done: false,
+            turn,
+            root,
+            segment: 0,
+            position: read_from,
+            end: read_from,
+            path: None,
+            seed_done: false,
         })
     }
-    pub fn prompt(&self) -> &'a [u32] { self.prompt }
+    pub fn prompt(&self) -> &'a [u32] {
+        self.prompt
+    }
     pub(super) fn next_segment(&mut self) {
         while self.segment < self.boundaries.len() {
             let end = self.boundaries[self.segment];
             self.segment += 1;
-            if end <= self.position { continue; }
+            if end <= self.position {
+                continue;
+            }
             let len = end - self.position;
-            let has_picture = self.embedding_rows.is_some_and(|rows| {
-                rows[self.position..end].iter().any(|present| *present)
-            });
+            let has_picture =
+                self.embedding_rows.is_some_and(|rows| rows[self.position..end].iter().any(|present| *present));
             let windows = !self.options.force_batched && len <= self.options.short_read && !has_picture;
             self.end = end;
-            self.path = Some(if windows { PromptPath::Verify } else {
+            self.path = Some(if windows {
+                PromptPath::Verify
+            } else {
                 // Input bounds make request_capacity overflow impossible here.
                 PromptPath::Batched {
-                    capacity: request_capacity(len, self.admitted_capacity)
-                        .expect("bounded admitted prompt capacity"),
+                    capacity: request_capacity(len, self.admitted_capacity).expect("bounded admitted prompt capacity"),
                 }
             });
             return;
@@ -153,7 +161,9 @@ impl<'a> PromptPlan<'a> {
 impl Iterator for PromptPlan<'_> {
     type Item = PromptAction;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.position == self.end { self.next_segment(); }
+        if self.position == self.end {
+            self.next_segment();
+        }
         if let Some(path) = self.path {
             let width = match path {
                 PromptPath::Batched { capacity } => capacity,
@@ -167,16 +177,22 @@ impl Iterator for PromptPlan<'_> {
             let first = self.position;
             self.position += count;
             return Some(PromptAction {
-                first, count, path,
+                first,
+                count,
+                path,
                 checkpoint_after: self.position == self.end
                     && (Some(self.end) == self.turn || Some(self.end) == self.root),
             });
         }
-        if self.seed_done { return None; }
+        if self.seed_done {
+            return None;
+        }
         self.seed_done = true;
         Some(PromptAction {
-            first: self.prompt.len() - 1, count: 1,
-            path: PromptPath::FinalSeed, checkpoint_after: false,
+            first: self.prompt.len() - 1,
+            count: 1,
+            path: PromptPath::FinalSeed,
+            checkpoint_after: false,
         })
     }
 }

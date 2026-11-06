@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn main_entry(
         &mut self,
@@ -51,20 +50,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     }
                     return Err(Error::IdentityMismatch);
                 }
-                self.counters.read_bytes =
-                    self.counters.read_bytes.saturating_add(bytes.len() as u64);
-                self.counters.upload_bytes = self
-                    .counters
-                    .upload_bytes
-                    .saturating_add(charged_bytes as u64);
+                self.counters.read_bytes = self.counters.read_bytes.saturating_add(bytes.len() as u64);
+                self.counters.upload_bytes = self.counters.upload_bytes.saturating_add(charged_bytes as u64);
                 EncodedWeight::Dual(format, owner)
             } else {
                 EncodedWeight::Raw(self.upload(&bytes)?)
             };
-            let main_bytes = self
-                .main_bytes
-                .checked_add(charged_bytes)
-                .ok_or(Error::Overflow)?;
+            let main_bytes = self.main_bytes.checked_add(charged_bytes).ok_or(Error::Overflow)?;
             if let Err(primary) = self.commit_lru_updates(update, 1) {
                 if weight.close().is_err() {
                     self.failed.set(true);
@@ -72,14 +64,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 return Err(primary);
             }
             self.main_bytes = main_bytes;
-            self.main.insert(
-                key,
-                Entry {
-                    weight,
-                    charged_bytes,
-                    age: self.age,
-                },
-            );
+            self.main.insert(key, Entry { weight, charged_bytes, age: self.age });
         }
         self.note_permanent_lookup(key, hit);
         let entry = self.main.get_mut(&key).ok_or(Error::IdentityMismatch)?;
@@ -133,19 +118,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     rows: key.rows,
                     columns: key.columns,
                 };
-                let owner =
-                    match self
-                        .context
-                        .mmq_weights_owned_gate_up(shape, format, bytes.into_vec())
-                    {
-                        Ok(owner) => owner,
-                        Err(error) => {
-                            if self.context.is_poisoned() {
-                                self.failed.set(true);
-                            }
-                            return Err(driver_error(error));
+                let owner = match self.context.mmq_weights_owned_gate_up(shape, format, bytes.into_vec()) {
+                    Ok(owner) => owner,
+                    Err(error) => {
+                        if self.context.is_poisoned() {
+                            self.failed.set(true);
                         }
-                    };
+                        return Err(driver_error(error));
+                    }
+                };
                 if owner.allocated_bytes() != expected {
                     let cleanup = owner.close();
                     if cleanup.is_err() {
@@ -153,20 +134,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     }
                     return Err(Error::IdentityMismatch);
                 }
-                self.counters.read_bytes =
-                    self.counters.read_bytes.saturating_add(raw_bytes as u64);
-                self.counters.upload_bytes = self
-                    .counters
-                    .upload_bytes
-                    .saturating_add(charged_bytes as u64);
+                self.counters.read_bytes = self.counters.read_bytes.saturating_add(raw_bytes as u64);
+                self.counters.upload_bytes = self.counters.upload_bytes.saturating_add(charged_bytes as u64);
                 EncodedWeight::Dual(format, owner)
             } else {
                 EncodedWeight::Raw(self.upload(&bytes)?)
             };
-            let main_bytes = self
-                .main_bytes
-                .checked_add(charged_bytes)
-                .ok_or(Error::Overflow)?;
+            let main_bytes = self.main_bytes.checked_add(charged_bytes).ok_or(Error::Overflow)?;
             if let Err(primary) = self.commit_lru_updates(update, 1) {
                 if weight.close().is_err() {
                     self.failed.set(true);
@@ -174,14 +148,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 return Err(primary);
             }
             self.main_bytes = main_bytes;
-            self.main.insert(
-                key,
-                Entry {
-                    weight,
-                    charged_bytes,
-                    age: self.age,
-                },
-            );
+            self.main.insert(key, Entry { weight, charged_bytes, age: self.age });
         }
         self.note_permanent_lookup(key, hit);
         let entry = self.main.get_mut(&key).ok_or(Error::IdentityMismatch)?;
@@ -218,39 +185,24 @@ impl<'ctx> MoeWeightCache<'ctx> {
             let matrix = adaptive
                 .matrix(binding, key)?
                 .ok_or(Error::Unsupported(super::super::super::contract::Stage::MoeExpert))?;
-            let health = RoutedSourceHealth {
-                binding: &self.binding,
-                context: self.context,
-                failed: &self.failed,
-            };
+            let health = RoutedSourceHealth { binding: &self.binding, context: self.context, failed: &self.failed };
             return consume(matrix, &health, source);
         }
         // The temporary returned view ends here. No cache fill/eviction occurs
         // while the consumer below holds actual cache fields immutably.
-        let read = || {
-            Ok(source
-                .block(member, role)
-                .map_err(binding_error)?
-                .into_bytes())
+        let read = || Ok(source.block(member, role).map_err(binding_error)?.into_bytes());
+        let _ = if key.expert.is_some() && matches!(key.role, 0 | 1) && matches!(key.raw_kind, 18 | 22) {
+            self.main_entry_owned_gate_up(key, read)?
+        } else {
+            self.main_entry(key, read)?
         };
-        let _ =
-            if key.expert.is_some() && matches!(key.role, 0 | 1) && matches!(key.raw_kind, 18 | 22)
-            {
-                self.main_entry_owned_gate_up(key, read)?
-            } else {
-                self.main_entry(key, read)?
-            };
         self.validate(binding, self.context)?;
         let entry = self.main.get(&key).ok_or(Error::IdentityMismatch)?;
         let matrix = match &entry.weight {
             EncodedWeight::Raw(buffer) => CachedMoeMatrix::Raw(buffer),
             EncodedWeight::Dual(format, owner) => CachedMoeMatrix::Dual(*format, owner),
         };
-        let health = RoutedSourceHealth {
-            binding: &self.binding,
-            context: self.context,
-            failed: &self.failed,
-        };
+        let health = RoutedSourceHealth { binding: &self.binding, context: self.context, failed: &self.failed };
         consume(matrix, &health, source)
     }
 }

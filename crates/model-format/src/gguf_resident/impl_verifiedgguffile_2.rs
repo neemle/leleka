@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl VerifiedGgufFile {
     pub(crate) fn capture_source_identity(&mut self) -> Result<u64> {
         self.check_size()?;
@@ -32,12 +31,7 @@ impl VerifiedGgufFile {
             return Err("GGUF resident source identity mismatch".into());
         }
         self.stream_tensor(tensor_number, 0, 0, |_| Ok(()))?;
-        Ok(ResidentTensor {
-            source,
-            tensor_number,
-            bytes: ResidentStorage::Owned(bytes),
-            charged_bytes,
-        })
+        Ok(ResidentTensor { source, tensor_number, bytes: ResidentStorage::Owned(bytes), charged_bytes })
     }
 }
 
@@ -67,11 +61,7 @@ impl VerifiedGgufFile {
         if self.resident_source_id != Some(resident.source) {
             return Err("resident tensor source identity mismatch".into());
         }
-        let tensor = self
-            .index
-            .tensors
-            .get(resident.tensor_number)
-            .ok_or("GGUF tensor index is out of bounds")?;
+        let tensor = self.index.tensors.get(resident.tensor_number).ok_or("GGUF tensor index is out of bounds")?;
         if tensor.bytes == 0
             || resident.bytes.len() as u64 != tensor.bytes
             || resident.charged_bytes < resident.bytes.len()

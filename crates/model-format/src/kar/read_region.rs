@@ -3,17 +3,12 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn read_region(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>, String> {
-    file.seek(SeekFrom::Start(offset))
-        .map_err(|error| error.to_string())?;
+    file.seek(SeekFrom::Start(offset)).map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(length)
-        .map_err(|_| "KAR allocation failed")?;
+    bytes.try_reserve_exact(length).map_err(|_| "KAR allocation failed")?;
     bytes.resize(length, 0);
-    file.read_exact(&mut bytes)
-        .map_err(|error| error.to_string())?;
+    file.read_exact(&mut bytes).map_err(|error| error.to_string())?;
     Ok(bytes)
 }
 
@@ -165,9 +160,7 @@ pub(super) fn verify_integrity_stream(
         if n == 0 {
             break;
         }
-        let end = total
-            .checked_add(n as u64)
-            .ok_or(KarError::Range("KAR hash length overflow"))?;
+        let end = total.checked_add(n as u64).ok_or(KarError::Range("KAR hash length overflow"))?;
         digest.update(&buffer[..n]); // Metadata and padding belong to the SHA too.
         while let Some(section) = sections.get(index) {
             if section.offset >= end {
@@ -176,10 +169,7 @@ pub(super) fn verify_integrity_stream(
             let section_end = section.offset + section.bytes; // Checked above.
             let start = total.max(section.offset);
             let stop = end.min(section_end);
-            crc = crc32_step(
-                crc,
-                &buffer[(start - total) as usize..(stop - total) as usize],
-            );
+            crc = crc32_step(crc, &buffer[(start - total) as usize..(stop - total) as usize]);
             if stop != section_end {
                 break;
             }

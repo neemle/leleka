@@ -121,7 +121,7 @@ mod tests;
 
 mod impl_conversationcheckpoint;
 #[allow(unused_imports)]
-pub use impl_conversationcheckpoint::prefix_len;
-#[allow(unused_imports)]
 pub use impl_conversationcheckpoint::conversation_prefix;
+#[allow(unused_imports)]
+pub use impl_conversationcheckpoint::prefix_len;
 mod impl_conversationcache;

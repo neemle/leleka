@@ -1,0 +1,206 @@
+//! Moved out of the parent module by STRA-338: impl OriginalVerifyBank (2), impl OriginalVerifyRow, impl OriginalVerifyWindow, impl kernels_ArenaMap_for, impl resources_Sealed_for, impl OriginalGraphResources_for_OriginalVerifyGdnJournal.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl<'ctx> OriginalVerifyBank<'ctx> {
+    /// The window's GPU stage stamps, read only after the genuine post-window fences.
+    pub(crate) fn read_profile(&self) -> Result<Vec<u64>> {
+        let b = self.physical.prof.as_ref().ok_or(Error::InvalidQwenShape)?;
+        self.validate_context(self.physical.context)?;
+        let words = profile::profile_stamp_words(48);
+        let mut bytes = zero(words * 8)?;
+        let guard = self.physical.context.enter()?;
+        let copy = self.physical.context.driver.api.copy_to(handle(b)?, &mut bytes);
+        let sync = self.physical.context.driver.api.synchronize();
+        let pop = guard.finish();
+        if copy.as_ref().err().is_some_and(transport) || sync.is_err() || pop.is_err() {
+            self.physical.failed.set(true);
+            poison(self.physical.context);
+            std::mem::forget(bytes);
+            return combine(combine(copy, sync), pop).map(|()| unreachable!());
+        }
+        combine(combine(copy, sync), pop)?;
+        Ok(bytes.as_chunks::<8>().0.iter().map(|b| u64::from_le_bytes(*b)).collect())
+    }
+    pub fn doorbell_sequence(&self) -> Result<u32> {
+        self.physical.mapped[9]
+            .try_borrow()
+            .map_err(|_| Error::InvalidQwenShape)?
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .read_u32(0)
+    }
+    pub(crate) fn publish_empty_plan(&mut self, group: usize, ring: u32) -> Result<()> {
+        if group > 1 || ring == 0 || ring > 96 {
+            return Err(Error::InvalidQwenShape);
+        }
+        let m = &self.physical.mapped;
+        let mut slot = m[14].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        let p = slot.as_mut().ok_or(Error::ContextPoisoned)?;
+        let base = group * self.physical.layout.plan_i32 * 4;
+        for o in [0, 4, 8, 16, (self.physical.layout.plan_i32 - self.geometry().max_t * self.geometry().k - 2) * 4] {
+            p.write(base + o, &0i32.to_le_bytes())?
+        }
+        m[11]
+            .try_borrow_mut()
+            .map_err(|_| Error::InvalidQwenShape)?
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .publish_u32(0, ring)?;
+        m[12]
+            .try_borrow_mut()
+            .map_err(|_| Error::InvalidQwenShape)?
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .raise_u32(0, ring)
+    }
+    pub(crate) fn retain_pcie_source(&mut self, bank: Rc<crate::MappedExpertBank<'ctx>>) -> Result<()> {
+        if !self.pcie_sources.iter().any(|b| Rc::ptr_eq(b, &bank)) {
+            self.pcie_sources.try_reserve(1).map_err(|_| Error::HostAllocation)?;
+            self.pcie_sources.push(bank)
+        }
+        Ok(())
+    }
+    /// Only after the copy stream drained (the window's own fence).
+    pub(crate) fn release_pcie_sources(&mut self) {
+        self.pcie_sources.clear()
+    }
+    pub fn close(self) -> Result<()> {
+        let Self { physical, pcie_sources, .. } = self;
+        let closed = match Rc::try_unwrap(physical) {
+            Ok(mut owner) => owner.close(),
+            Err(_) => Err(Error::InvalidQwenShape),
+        };
+        drop(pcie_sources);
+        closed
+    }
+    /// Fixed real layer operands and borrowed source weights remain alive inside
+    /// the graph aggregate. No host-made readiness or arbitrary handles enter.
+    pub fn gdn_journal<'a>(
+        &self,
+        canonical: &mut OriginalVerifyCanonicalGdn<'ctx>,
+        weights: [OriginalVerifyGdnWeights<'a, 'ctx>; 36],
+        ple: Option<&'a DeviceBuffer<'ctx>>,
+    ) -> Result<OriginalVerifyGdnJournal<'a, 'ctx>> {
+        self.validate_context(self.physical.context)?;
+        canonical.validate_context(self.physical.context)?;
+        let owned = canonical.inner.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
+        let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+        if handle(owned)?.overlaps(owned.len(), handle(arena)?, arena.len()) {
+            return Err(Error::OutputAliasesInput);
+        }
+        for w in &weights {
+            for (b, n) in [
+                (w.conv, 10240 * 4 * 4),
+                (w.alpha, 48 * 2560 * 2),
+                (w.beta, 48 * 2560 * 2),
+                (w.dt, 48 * 4),
+                (w.a, 48 * 4),
+                (w.norm, 128 * 4),
+            ] {
+                admit(self.physical.context, b, n)?;
+                if handle(b)?.overlaps(n, handle(owned)?, owned.len())
+                    || handle(b)?.overlaps(n, handle(arena)?, arena.len())
+                {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+        }
+        if let Some(history) = ple {
+            admit(self.physical.context, history, 9 * 10240 * 4)?;
+            if handle(history)?.overlaps(history.len(), handle(arena)?, arena.len())
+                || handle(history)?.overlaps(history.len(), handle(owned)?, owned.len())
+            {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(OriginalVerifyGdnJournal {
+            physical: self.physical.clone(),
+            canonical: canonical.inner.clone(),
+            weights,
+            ple,
+            commands: RefCell::new(Vec::new()),
+        })
+    }
+}
+impl<'ctx> OriginalVerifyRow<'ctx> {
+    pub fn position(&self) -> usize {
+        self.position
+    }
+    pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
+        self.physical.validate(c)?;
+        if self.physical.generation.get() != self.generation {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    pub(crate) fn residual(&self) -> Result<crate::ffi::BufferHandle> {
+        self.validate_context(self.physical.context)?;
+        let bytes = self.physical.layout.geometry.hc * self.physical.layout.geometry.n * 4;
+        let s = self.physical.layout.span("R")?;
+        let b = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+        handle(b)?.checked_subspan(b.len(), s.offset + self.row * bytes, bytes)
+    }
+}
+impl<'ctx> OriginalVerifyWindow<'ctx> {
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+    pub fn first_position(&self) -> usize {
+        self.position
+    }
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+    pub fn sampled_ids(&self) -> Result<&[i32]> {
+        self.validate_context(self.physical.context)?;
+        Ok(&self.sampled_ids[..self.rows])
+    }
+    /// Exact outputs of this completed graph, not merely matching dimensions.
+    pub fn validate_selection(&self, s: &crate::NativeHeadSelection) -> Result<()> {
+        self.validate_context(self.physical.context)?;
+        if s.position() != self.position as u64
+            || s.vocabulary() != self.physical.layout.geometry.vocabulary
+            || s.ids() != &self.sampled_ids[..self.rows]
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
+        self.physical.validate(c)?;
+        if self.physical.generation.get() != self.generation {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    pub(crate) fn residuals(&self) -> Result<crate::ffi::BufferHandle> {
+        self.alias("R", self.rows * self.physical.layout.geometry.hc * self.physical.layout.geometry.n * 4)
+    }
+    pub(crate) fn tokens(&self) -> Result<crate::ffi::BufferHandle> {
+        self.alias("tok", self.rows * 4)
+    }
+    pub(in super::super) fn alias(&self, name: &str, bytes: usize) -> Result<crate::ffi::BufferHandle> {
+        self.validate_context(self.physical.context)?;
+        let span = self.physical.layout.span(name)?;
+        if bytes > span.bytes {
+            return Err(Error::InvalidSize);
+        }
+        let b = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+        handle(b)?.checked_subspan(b.len(), span.offset, bytes)
+    }
+}
+/// The journal resolves arena spans for the pure window plans.
+impl kernels::ArenaMap for OriginalVerifyGdnJournal<'_, '_> {
+    fn span(&self, name: &str, offset: usize, bytes: usize) -> Result<u64> {
+        self.physical.span(name, offset, bytes)
+    }
+}
+impl resources::Sealed for OriginalVerifyGdnJournal<'_, '_> {}
+impl OriginalGraphResources for OriginalVerifyGdnJournal<'_, '_> {
+    fn validate_context(&self, c: &Context<'_>) -> Result<()> {
+        self.physical.validate(c)?;
+        self.canonical.validate_context(c)
+    }
+}

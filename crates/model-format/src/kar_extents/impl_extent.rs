@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Extent {
     pub fn new(offset: u64, len: u64) -> Self {
         Self { offset, len }
@@ -22,9 +21,7 @@ pub fn extents_bytes(extents: &[Extent]) -> u64 {
 /// `archive_bytes`. A range beyond the archive is an error; empty ranges are dropped.
 pub fn normalize_extents(raw: &[Extent], archive_bytes: u64) -> Result<Vec<Extent>, KarError> {
     let mut ranges = Vec::new();
-    ranges
-        .try_reserve_exact(raw.len())
-        .map_err(|_| KarError::Allocation)?;
+    ranges.try_reserve_exact(raw.len()).map_err(|_| KarError::Allocation)?;
     for e in raw.iter().filter(|e| e.len > 0) {
         let end = e
             .offset
@@ -32,9 +29,7 @@ pub fn normalize_extents(raw: &[Extent], archive_bytes: u64) -> Result<Vec<Exten
             .filter(|end| *end <= archive_bytes)
             .ok_or(KarError::Range("KAR extent outside the archive"))?;
         let start = e.offset / EXTENT_ALIGN * EXTENT_ALIGN;
-        let end = round_up(end, EXTENT_ALIGN)
-            .ok_or(KarError::Range("KAR extent overflow"))?
-            .min(archive_bytes);
+        let end = round_up(end, EXTENT_ALIGN).ok_or(KarError::Range("KAR extent overflow"))?.min(archive_bytes);
         ranges.push((start, end));
     }
     ranges.sort_unstable();
@@ -65,10 +60,7 @@ pub fn extents_cover(extents: &[Extent], offset: u64, len: u64) -> bool {
 /// Bytes of `extents` that fall inside `[offset, offset + len)`.
 pub fn extents_overlap(extents: &[Extent], offset: u64, len: u64) -> u64 {
     let end = offset.saturating_add(len);
-    extents
-        .iter()
-        .map(|e| e.end().min(end).saturating_sub(e.offset.max(offset)))
-        .sum()
+    extents.iter().map(|e| e.end().min(end).saturating_sub(e.offset.max(offset))).sum()
 }
 
 /// The pinned hash of a sparse copy: SHA-256 over the domain tag, the number of extents, `(offset, len)` of each, and
@@ -87,9 +79,7 @@ pub fn digest_extents_with(
         hash.update(e.len.to_le_bytes());
     }
     let mut buffer = Vec::new();
-    buffer
-        .try_reserve_exact(HASH_CHUNK)
-        .map_err(|_| KarError::Allocation)?;
+    buffer.try_reserve_exact(HASH_CHUNK).map_err(|_| KarError::Allocation)?;
     buffer.resize(HASH_CHUNK, 0);
     for e in extents {
         let mut done = 0u64;
@@ -117,12 +107,8 @@ impl VerifiedPart {
     /// The bytes `read_rows_chunk` reads for this partition: the scales, and the first [`PLE_PLANES`] planes.
     pub(in super::super) fn reads(&self) -> Result<[Extent; 3], KarError> {
         let rows = self.row_count;
-        let plane_bytes = rows
-            .checked_mul(PLE_ROW_PLANE_BYTES)
-            .ok_or(KarError::Range("KAR PLE plane overflow"))?;
-        let scale_bytes = rows
-            .checked_mul(PLE_ROW_SCALE_BYTES)
-            .ok_or(KarError::Range("KAR PLE scale overflow"))?;
+        let plane_bytes = rows.checked_mul(PLE_ROW_PLANE_BYTES).ok_or(KarError::Range("KAR PLE plane overflow"))?;
+        let scale_bytes = rows.checked_mul(PLE_ROW_SCALE_BYTES).ok_or(KarError::Range("KAR PLE scale overflow"))?;
         let plane = |k: u64| -> Result<Extent, KarError> {
             let at = k
                 .checked_mul(self.stride)
@@ -177,7 +163,10 @@ pub(super) fn merge_exact(mut raw: Vec<Extent>) -> Vec<Extent> {
 
 /// The `VerifiedPart` a PLE partition record yields (the same fields `VerifiedKarPleArtifact::verify` derives from the
 /// raw directory bytes), plus the position of its first book.
-pub(in super::super) fn part_from_record(record: &KarNestedRecord, row_base: u64) -> Result<(VerifiedPart, u64), KarError> {
+pub(in super::super) fn part_from_record(
+    record: &KarNestedRecord,
+    row_base: u64,
+) -> Result<(VerifiedPart, u64), KarError> {
     if record.dimensions.len() != 2
         || record.dimensions[0] != 160
         || record.group != 32
@@ -195,9 +184,6 @@ pub(in super::super) fn part_from_record(record: &KarNestedRecord, row_base: u64
         planes: record.planes_offset,
         stride: u64::from(record.plane_stride_bytes),
     };
-    let book = record
-        .books_offset
-        .checked_add(4)
-        .ok_or(KarError::Range("KAR PLE book overflow"))?;
+    let book = record.books_offset.checked_add(4).ok_or(KarError::Range("KAR PLE book overflow"))?;
     Ok((part, book))
 }

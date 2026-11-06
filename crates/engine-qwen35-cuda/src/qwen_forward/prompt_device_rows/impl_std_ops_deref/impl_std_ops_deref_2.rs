@@ -1,0 +1,185 @@
+//! Moved out of the parent module by STRA-338: impl std_ops_Deref, impl PromptDeviceSource, impl PromptDeviceFinal, impl Sources.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl std::ops::Deref for SourceInput<'_> {
+    type Target = InputReady;
+    fn deref(&self) -> &InputReady {
+        match self {
+            Self::Borrowed(input) => input,
+            Self::Owned(input) => input.as_ref(),
+        }
+    }
+}
+impl<'source, 'ctx> PromptDeviceSource<'source, 'ctx> {
+    pub(in super::super::super) fn from_current(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        input: &'source InputReady,
+        txn: &QwenStepTxn<'_, '_>,
+    ) -> Result<Self> {
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_binding(input.binding_identity())?;
+        txn.validate_input(input.token(), input.position())?;
+        if !std::ptr::eq(context, txn.cuda_context()?) || !std::ptr::eq(txn.input()?.as_ref(), input) {
+            return Err(Error::IdentityMismatch);
+        }
+        if input.streams().values().len() != 10240 || input.ple_embedding().len() != 2560 {
+            return Err(Error::InvalidDimension);
+        }
+        if input.streams().values().iter().chain(input.ple_embedding()).any(|x| !x.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        Ok(Self { binding: binding.identity(), context, input: SourceInput::Borrowed(input), original: None })
+    }
+    pub(in crate::qwen_forward) fn from_original(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        txn: &OriginalPromptTxn<'_, '_>,
+        index: usize,
+    ) -> Result<PromptDeviceSource<'static, 'ctx>> {
+        let input = txn.input(index)?;
+        let key = txn.source_key(index, &input, context)?;
+        // A deferred input (the batched KAR prompt path) keeps its values on the device; the driver checks them there.
+        if !input.is_deferred() {
+            if input.streams().values().len() != 10240 || input.ple_embedding().len() != 2560 {
+                return Err(Error::InvalidDimension);
+            }
+            if input.streams().values().iter().chain(input.ple_embedding()).any(|x| !x.is_finite()) {
+                return Err(Error::NonFinite);
+            }
+        }
+        key.validate_initial(&binding.identity(), &input)?;
+        Ok(PromptDeviceSource {
+            binding: binding.identity(),
+            context,
+            input: SourceInput::Owned(input),
+            original: Some(key),
+        })
+    }
+}
+impl PromptDeviceFinal {
+    pub(in crate::qwen_forward) fn validate(
+        &self,
+        phase: &OriginalPromptPhase,
+        binding: &BindingIdentity,
+    ) -> Result<()> {
+        if !self.binding.matches(binding) || !self.phase.same(phase) {
+            return Err(Error::IdentityMismatch);
+        }
+        if let FinalProduct::Host(streams) = &self.product {
+            if streams.len() != 10240 {
+                return Err(Error::IdentityMismatch);
+            }
+            if streams.iter().any(|value| !value.is_finite()) {
+                return Err(Error::NonFinite);
+            }
+        }
+        Ok(())
+    }
+    pub(in crate::qwen_forward) fn token(&self) -> TokenId {
+        self.token
+    }
+    pub(in crate::qwen_forward) fn position(&self) -> Position {
+        self.position
+    }
+    pub(in crate::qwen_forward) fn streams(&self) -> Result<&[f32]> {
+        match &self.product {
+            FinalProduct::Host(streams) => Ok(streams),
+            FinalProduct::DeviceConditioning { .. } => Err(Error::IdentityMismatch),
+        }
+    }
+    pub(in crate::qwen_forward) fn validate_conditioning(&self, next: TokenId) -> Result<()> {
+        match &self.product {
+            FinalProduct::DeviceConditioning { known_next } if *known_next == next => Ok(()),
+            _ => Err(Error::IdentityMismatch),
+        }
+    }
+}
+impl Sources<'_, '_> {
+    pub(in super::super) fn original_phase(&self) -> Result<Option<Rc<OriginalPromptPhase>>> {
+        let first =
+            self.rows.first().ok_or(Error::IdentityMismatch)?.original.as_ref().map(OriginalPromptRowKey::phase);
+        for row in &self.rows {
+            match (&first, &row.original) {
+                (Some(first), Some(row)) if first.same(&row.phase()) => {}
+                (None, None) => {}
+                _ => return Err(Error::IdentityMismatch),
+            }
+        }
+        Ok(first)
+    }
+    /// Every row's chronological key against the current phase. The whole-set checks (binding, Context, dense
+    /// cache, consecutive positions) do not depend on the row, so they run once for the set, not once per row:
+    /// the per-row form was quadratic in the chunk and re-checked the dense sources for every row.
+    pub(in super::super) fn original_all(
+        &mut self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        read: bool,
+    ) -> Result<()> {
+        if self.validated != 0 {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.rows.is_empty() {
+            return Ok(());
+        }
+        self.validate(binding, cache)?;
+        for index in 0..self.rows.len() {
+            self.original_row(index, read)?;
+            self.validated += 1;
+        }
+        Ok(())
+    }
+    pub(in super::super) fn original_row(&self, index: usize, read: bool) -> Result<TokenLayer> {
+        let row = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
+        let key = row.original.as_ref().ok_or(Error::IdentityMismatch)?;
+        if key.ordinal() != index {
+            return Err(Error::IdentityMismatch);
+        }
+        key.validate(&self.binding, &row.input, self.role, read)
+    }
+    pub(in super::super) fn validate(&self, binding: &ModelBinding, cache: &DenseWeightCache<'_>) -> Result<()> {
+        if !self.binding.matches(&binding.identity())
+            || !std::ptr::eq(self.context, cache.retained_context(binding, self.context)?)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        cache.validate(binding)?;
+        for (row, s) in self.rows.iter().enumerate() {
+            if !s.binding.matches(&self.binding)
+                || !std::ptr::eq(s.context, self.context)
+                || s.input.position().get()
+                    != self.rows[0].input.position().get().checked_add(row as u64).ok_or(Error::Overflow)?
+            {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(())
+    }
+    pub(in super::super) fn current(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        txn: &QwenStepTxn<'_, '_>,
+        index: usize,
+        role: GrRole,
+    ) -> Result<TokenLayer> {
+        self.validate(binding, cache)?;
+        if self.role != role || !std::ptr::eq(self.context, txn.cuda_context()?) {
+            return Err(Error::IdentityMismatch);
+        }
+        txn.validate_binding(&self.binding)?;
+        let s = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
+        txn.validate_input(s.input.token(), s.input.position())?;
+        let layer = match role {
+            GrRole::Attention(l) | GrRole::Ffn(l) => l,
+            GrRole::Final => return Err(Error::IdentityMismatch),
+        };
+        let layer = LayerId::new(u64::from(layer), Dimension::new(u64::from(binding.layer_count()))?)?;
+        let identity = TokenLayer::new(s.input.token(), s.input.position(), layer);
+        identity.validate(txn.token(), txn.position(), layer)?;
+        Ok(identity)
+    }
+}

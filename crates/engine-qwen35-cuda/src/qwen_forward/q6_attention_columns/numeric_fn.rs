@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn numeric<'ctx>(
     context: &'ctx Context<'ctx>,
     matrix: &DeviceBuffer<'_>,
@@ -26,11 +25,7 @@ pub(super) fn numeric<'ctx>(
             );
             return Err(Error::CudaExecution);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(128 * 1024 * 1024)
-            .is_none_or(|value| value > context.budget_bytes())
-        {
+        if context.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|value| value > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let batch = modules.q6(context)?;
@@ -47,12 +42,7 @@ pub(super) fn numeric<'ctx>(
             }
             y = Some(
                 context
-                    .allocate(
-                        tokens
-                            .checked_mul(rows)
-                            .and_then(|n| n.checked_mul(4))
-                            .ok_or(Error::Overflow)?,
-                    )
+                    .allocate(tokens.checked_mul(rows).and_then(|n| n.checked_mul(4)).ok_or(Error::Overflow)?)
                     .map_err(driver_error)?,
             );
             let engine = &*batch;
@@ -61,34 +51,20 @@ pub(super) fn numeric<'ctx>(
                 driver_stage = "q6-quantize";
             }
             q = Some(
-                engine
-                    .prepare(
-                        x.as_ref().ok_or(Error::IdentityMismatch)?,
-                        rows,
-                        2560,
-                        tokens,
-                    )
-                    .map_err(driver_error)?,
+                engine.prepare(x.as_ref().ok_or(Error::IdentityMismatch)?, rows, 2560, tokens).map_err(driver_error)?,
             );
             #[cfg(test)]
             {
                 driver_stage = "q6-project";
             }
             engine
-                .project(
-                    matrix,
-                    q.as_ref().ok_or(Error::IdentityMismatch)?,
-                    y.as_mut().ok_or(Error::IdentityMismatch)?,
-                )
+                .project(matrix, q.as_ref().ok_or(Error::IdentityMismatch)?, y.as_mut().ok_or(Error::IdentityMismatch)?)
                 .map_err(driver_error)?;
             #[cfg(test)]
             {
                 driver_stage = "q6-output-download";
             }
-            download(
-                y.as_ref().ok_or(Error::IdentityMismatch)?,
-                tokens.checked_mul(rows).ok_or(Error::Overflow)?,
-            )
+            download(y.as_ref().ok_or(Error::IdentityMismatch)?, tokens.checked_mul(rows).ok_or(Error::Overflow)?)
         })();
         #[cfg(test)]
         if let Err(error) = &operation {
@@ -107,9 +83,7 @@ pub(super) fn numeric<'ctx>(
         for buffer in [y.take(), x.take()].into_iter().flatten() {
             if let Err(error) = buffer.release() {
                 #[cfg(test)]
-                eprintln!(
-                    "PUBLIC CUDA stage=q6-buffer-release rows={rows} columns={tokens} error={error:?}"
-                );
+                eprintln!("PUBLIC CUDA stage=q6-buffer-release rows={rows} columns={tokens} error={error:?}");
                 failed.set(true);
                 if cleanup.is_ok() {
                     cleanup = Err(driver_error(error));
@@ -120,9 +94,7 @@ pub(super) fn numeric<'ctx>(
             && let Err(error) = prepared.close()
         {
             #[cfg(test)]
-            eprintln!(
-                "PUBLIC CUDA stage=q6-prepared-close rows={rows} columns={tokens} error={error:?}"
-            );
+            eprintln!("PUBLIC CUDA stage=q6-prepared-close rows={rows} columns={tokens} error={error:?}");
             failed.set(true);
             if cleanup.is_ok() {
                 cleanup = Err(driver_error(error));
@@ -156,11 +128,7 @@ pub(super) fn numeric_retained<'ctx>(
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(128 * 1024 * 1024)
-            .is_none_or(|value| value > context.budget_bytes())
-        {
+        if context.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|value| value > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let batch = modules.q6(context)?;
@@ -171,31 +139,15 @@ pub(super) fn numeric_retained<'ctx>(
             x = Some(super::super::qsa_index::upload(context, columns)?);
             y = Some(
                 context
-                    .allocate(
-                        tokens
-                            .checked_mul(rows)
-                            .and_then(|n| n.checked_mul(4))
-                            .ok_or(Error::Overflow)?,
-                    )
+                    .allocate(tokens.checked_mul(rows).and_then(|n| n.checked_mul(4)).ok_or(Error::Overflow)?)
                     .map_err(driver_error)?,
             );
             let engine = &*batch;
             q = Some(
-                engine
-                    .prepare(
-                        x.as_ref().ok_or(Error::IdentityMismatch)?,
-                        rows,
-                        2560,
-                        tokens,
-                    )
-                    .map_err(driver_error)?,
+                engine.prepare(x.as_ref().ok_or(Error::IdentityMismatch)?, rows, 2560, tokens).map_err(driver_error)?,
             );
             engine
-                .project(
-                    matrix,
-                    q.as_ref().ok_or(Error::IdentityMismatch)?,
-                    y.as_mut().ok_or(Error::IdentityMismatch)?,
-                )
+                .project(matrix, q.as_ref().ok_or(Error::IdentityMismatch)?, y.as_mut().ok_or(Error::IdentityMismatch)?)
                 .map_err(driver_error)
         })();
         if matches!(operation, Err(Error::CudaExecution)) {

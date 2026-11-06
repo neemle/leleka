@@ -145,16 +145,7 @@ fn packed_layout_independent_hand_oracle() {
     assert_eq!(half(0x0001).to_bits(), 0x33800000);
     assert_eq!(half(0x8000).to_bits(), 0x80000000);
     let mut scales = [0u8; 12];
-    let pairs = [
-        (0, 63),
-        (1, 32),
-        (15, 16),
-        (16, 15),
-        (31, 1),
-        (32, 0),
-        (48, 48),
-        (63, 63),
-    ];
+    let pairs = [(0, 63), (1, 32), (15, 16), (16, 15), (31, 1), (32, 0), (48, 48), (63, 63)];
     for (g, (s, m)) in pairs.into_iter().enumerate() {
         pack_scale_min(&mut scales, g, s, m);
     }

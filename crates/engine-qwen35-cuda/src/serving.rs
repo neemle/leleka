@@ -24,7 +24,10 @@ pub enum ServingError {
     /// `context_policy::resolve_context` refused (rope rules, size ceiling or the memory planner).
     Policy(PolicyError),
     /// The process already serves a different context geometry; it is fixed once per process.
-    ProcessGeometry { configured: usize, requested: usize },
+    ProcessGeometry {
+        configured: usize,
+        requested: usize,
+    },
     Driver(DriverError),
 }
 
@@ -34,10 +37,9 @@ impl std::fmt::Display for ServingError {
             Self::Slots(n) => write!(f, "the native runtime serves one slot, not {n}"),
             Self::KvFormat(k) => write!(f, "KV format {k} is not wired in the native runtime"),
             Self::Policy(e) => write!(f, "{e}"),
-            Self::ProcessGeometry { configured, requested } => write!(
-                f,
-                "the process already serves a {configured}-cell context and cannot serve {requested}"
-            ),
+            Self::ProcessGeometry { configured, requested } => {
+                write!(f, "the process already serves a {configured}-cell context and cannot serve {requested}")
+            }
             Self::Driver(e) => write!(f, "serving context rejected by the driver: {e:?}"),
         }
     }

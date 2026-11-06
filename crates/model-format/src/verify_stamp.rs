@@ -235,7 +235,11 @@ mod tests {
         assert!(!stamps.trusts("gguf", &digest, &after));
         // restoring the old mtime does not restore the old ctime
         let handle = fs::OpenOptions::new().write(true).open(&file).unwrap();
-        handle.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_nanos(u64::try_from(before.mtime_ns).unwrap())).unwrap();
+        handle
+            .set_modified(
+                std::time::UNIX_EPOCH + std::time::Duration::from_nanos(u64::try_from(before.mtime_ns).unwrap()),
+            )
+            .unwrap();
         let restored = identity(&file);
         assert_eq!(restored.mtime_ns, before.mtime_ns);
         assert!(!stamps.trusts("gguf", &digest, &restored), "ctime must still differ");

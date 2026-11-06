@@ -10,11 +10,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         if self.is_failed() {
             return Err(Error::ContextPoisoned);
         }
-        if self
-            .metadata_bytes()?
-            .checked_add(bytes)
-            .is_none_or(|n| n > 16 << 20)
-        {
+        if self.metadata_bytes()?.checked_add(bytes).is_none_or(|n| n > 16 << 20) {
             return Err(Error::BudgetExceeded);
         }
         self.host_metadata_outside = bytes;
@@ -41,7 +37,11 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     ) -> Result<()> {
         self.begin_stream_inner(read, bank, first, bytes_per_second)
     }
-    #[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+    #[cfg(not(all(
+        feature = "cuda-driver",
+        any(target_os = "linux", target_os = "windows"),
+        target_pointer_width = "64"
+    )))]
     pub(super) fn begin_stream_inner(
         &mut self,
         _: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
@@ -61,7 +61,10 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     ) -> Result<()> {
         use crate::ffi::original_stager::Api as StagerApi;
         self.validate_context(self.context)?;
-        if self.stream.is_some() || bank.pageable() || !bank.cache_context_matches(self.context) || first >= 48
+        if self.stream.is_some()
+            || bank.pageable()
+            || !bank.cache_context_matches(self.context)
+            || first >= 48
             || !read.context_matches(self.context)
         {
             return Err(Error::InvalidProjectionShape);
@@ -75,9 +78,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         }
         let aligned_copy = crate::mapped_expert_bank::aligned_copy_enabled();
         let mut entries = Vec::new();
-        entries
-            .try_reserve_exact((48 - usize::from(first)) * 512)
-            .map_err(|_| Error::HostAllocation)?;
+        entries.try_reserve_exact((48 - usize::from(first)) * 512).map_err(|_| Error::HostAllocation)?;
         for layer in first..48 {
             for expert in 0..512u32 {
                 if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
@@ -100,8 +101,12 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                     }
                     if off <= slot_bytes {
                         entry = Some(StreamEntry {
-                            layer, expert, pieces: [(sup[0].0, sup[0].1), (sup[1].0, sup[1].1), (sup[2].0, sup[2].1)],
-                            exact, dest, at,
+                            layer,
+                            expert,
+                            pieces: [(sup[0].0, sup[0].1), (sup[1].0, sup[1].1), (sup[2].0, sup[2].1)],
+                            exact,
+                            dest,
+                            at,
                         });
                     }
                 }
@@ -128,7 +133,11 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
             events.try_reserve_exact(per_slot * ring).map_err(|_| Error::HostAllocation)?;
             for i in 0..per_slot * ring {
                 // with the statistics on, `copied` (first block) and `start` (third block) carry timestamps
-                events.push(if stats && (i < ring || i >= 2 * ring) { api.event_create_timing()? } else { api.event_create()? });
+                events.push(if stats && (i < ring || i >= 2 * ring) {
+                    api.event_create_timing()?
+                } else {
+                    api.event_create()?
+                });
             }
             Ok(())
         })();
@@ -143,7 +152,8 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         }
         let (copied, used) = (events[..ring].to_vec(), events[ring..2 * ring].to_vec());
         let starts = events[2 * ring..].to_vec();
-        let topup = std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48);
+        let topup =
+            std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48);
         let _ = bytes_per_second;
         let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
         // the copies must follow everything the compute path queued so far on its own streams
@@ -200,7 +210,11 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         self.stream_bank.take();
         result
     }
-    #[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+    #[cfg(not(all(
+        feature = "cuda-driver",
+        any(target_os = "linux", target_os = "windows"),
+        target_pointer_width = "64"
+    )))]
     pub(super) fn destroy_stream_events(&self, _: &[usize]) -> Result<()> {
         Ok(())
     }
@@ -230,14 +244,8 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         if self.failed || self.closed || c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        self.copy
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate_context(c)?;
-        self.compute
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate_context(c)
+        self.copy.as_ref().ok_or(Error::ContextPoisoned)?.validate_context(c)?;
+        self.compute.as_ref().ok_or(Error::ContextPoisoned)?.validate_context(c)
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.closed || self.context.is_poisoned()
@@ -251,14 +259,8 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         }
         let ended = self.end_prompt_stream();
         self.closed = true;
-        let copy = self
-            .copy
-            .as_ref()
-            .map_or(Ok(()), OriginalGpuStream::synchronize);
-        let compute = self
-            .compute
-            .as_ref()
-            .map_or(Ok(()), OriginalGpuStream::synchronize);
+        let copy = self.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
+        let compute = self.compute.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
         let mut result = combine(ended, combine(copy, compute));
         if let Some(mut host) = self.host.take() {
             if result.is_ok() {

@@ -13,11 +13,7 @@ impl FullOwned<'_> {
         }
         self.weights.validate_context(c)?;
         if let Some(l) = &self.original_layout {
-            checked(
-                c,
-                self.scratch.as_ref().ok_or(Error::ContextPoisoned)?,
-                l.bytes,
-            )?;
+            checked(c, self.scratch.as_ref().ok_or(Error::ContextPoisoned)?, l.bytes)?;
             for (b, n) in self.extras.iter().zip(physical_layout::Layout::extra_sizes(
                 self.weights.vocab,
                 self.max_t,
@@ -28,12 +24,7 @@ impl FullOwned<'_> {
                 }
             }
         }
-        if self
-            .mapped
-            .try_borrow()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .is_none()
-        {
+        if self.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_none() {
             return Err(Error::ContextPoisoned);
         }
         Ok(())
@@ -55,28 +46,16 @@ impl FullOwned<'_> {
                 _ => return Err(Error::UnsupportedQwenOperation),
             };
             let b = self.extras[slot].as_ref().ok_or(Error::ContextPoisoned)?;
-            return b
-                .handle
-                .ok_or(Error::ContextPoisoned)?
-                .checked_subspan(b.bytes, 0, n);
+            return b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, 0, n);
         }
-        b.handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(b.bytes, self.layout.offsets[i], n)
+        b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, self.layout.offsets[i], n)
     }
     pub(super) fn address(&self, i: usize) -> Result<u64> {
         Ok(self.handle(i)?.qwen_address())
     }
     pub(super) fn combined(&self) -> Result<u64> {
         match &self.original_layout {
-            Some(l) => Ok(l
-                .span(
-                    self.scratch.as_ref().ok_or(Error::ContextPoisoned)?,
-                    32,
-                    0,
-                    10240,
-                )?
-                .qwen_address()),
+            Some(l) => Ok(l.span(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?, 32, 0, 10240)?.qwen_address()),
             None => self.address(24),
         }
     }
@@ -108,9 +87,7 @@ impl FullOwned<'_> {
                 .scratch
                 .as_ref()
                 .zip(scalar.scratch.as_ref())
-                .is_some_and(|(a, b)| {
-                    std::ptr::eq(Rc::as_ptr(a).cast::<()>(), Rc::as_ptr(b).cast::<()>())
-                })
+                .is_some_and(|(a, b)| std::ptr::eq(Rc::as_ptr(a).cast::<()>(), Rc::as_ptr(b).cast::<()>()))
     }
     pub(super) fn logits(&self) -> Result<u64> {
         if self.original_layout.is_some() {
@@ -138,11 +115,7 @@ impl FullOwned<'_> {
     }
     pub(super) fn close(&mut self) -> Result<()> {
         self.failed.set(true);
-        let mut op = if self.context.is_poisoned() {
-            Err(Error::ContextPoisoned)
-        } else {
-            self.context.synchronize()
-        };
+        let mut op = if self.context.is_poisoned() { Err(Error::ContextPoisoned) } else { self.context.synchronize() };
         if op.is_err() {
             self.context.poison();
             self.context.retain_driver();
@@ -153,12 +126,9 @@ impl FullOwned<'_> {
                 Err(Error::ContextPoisoned)
             } else {
                 match self.context.enter() {
-                    Ok(g) => combine(
-                        Rc::try_unwrap(m)
-                            .map_err(|_| Error::InvalidQwenShape)
-                            .and_then(FM::close),
-                        g.finish(),
-                    ),
+                    Ok(g) => {
+                        combine(Rc::try_unwrap(m).map_err(|_| Error::InvalidQwenShape).and_then(FM::close), g.finish())
+                    }
                     Err(e) => {
                         self.context.poison();
                         std::mem::forget(m);

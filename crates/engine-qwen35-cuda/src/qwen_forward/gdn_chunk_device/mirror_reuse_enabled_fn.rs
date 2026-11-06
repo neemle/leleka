@@ -3,12 +3,15 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn mirror_reuse_enabled() -> bool {
     crate::settings::process().kv.prefill_gdn_mirror
 }
 impl ChunkEdge {
-    pub(in crate::qwen_forward) fn into_parts(self) -> (GdnChunkRow, Option<Rc<super::super::verification::VerifiedRow>>) { (self.row, self.verified) }
+    pub(in crate::qwen_forward) fn into_parts(
+        self,
+    ) -> (GdnChunkRow, Option<Rc<super::super::verification::VerifiedRow>>) {
+        (self.row, self.verified)
+    }
     pub(in crate::qwen_forward) fn into_row(self) -> GdnChunkRow {
         self.row
     }
@@ -17,8 +20,7 @@ impl ChunkEdge {
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn micro_rows(micro: &GdnChunkMicro) -> Result<Vec<GdnChunkRow>> {
     let mut rows = Vec::new();
-    rows.try_reserve_exact(micro.len())
-        .map_err(|_| Error::InputAllocation)?;
+    rows.try_reserve_exact(micro.len()).map_err(|_| Error::InputAllocation)?;
     for local in 0..micro.len() {
         rows.push(micro.row(local)?.clone());
     }
@@ -45,23 +47,24 @@ impl<'ctx> ChunkReadout<'ctx> {
         if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
             return Err(Error::InvalidDimension);
         }
-        validate_values(
-            self.values.as_deref().ok_or(Error::IdentityMismatch)?,
-            VALUES,
-        )?;
-        Ok((
-            self.buffer.take().ok_or(Error::IdentityMismatch)?,
-            self.values.take().ok_or(Error::IdentityMismatch)?,
-        ))
+        validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, VALUES)?;
+        Ok((self.buffer.take().ok_or(Error::IdentityMismatch)?, self.values.take().ok_or(Error::IdentityMismatch)?))
     }
 }
 impl Drop for ChunkReadout<'_> {
     fn drop(&mut self) {
         if let Some(buffer) = self.buffer.take() {
             let cleanup = if let Some(owner) = &self.verification {
-                owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch).and_then(|mut owner| owner.put_readout(buffer))
-            } else { buffer.release().map_err(driver_error) };
-            if cleanup.is_err() { self.failed.set(true); }
+                owner
+                    .try_borrow_mut()
+                    .map_err(|_| Error::IdentityMismatch)
+                    .and_then(|mut owner| owner.put_readout(buffer))
+            } else {
+                buffer.release().map_err(driver_error)
+            };
+            if cleanup.is_err() {
+                self.failed.set(true);
+            }
         }
     }
 }

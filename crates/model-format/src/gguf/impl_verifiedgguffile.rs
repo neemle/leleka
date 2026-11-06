@@ -6,7 +6,6 @@ use super::*;
 /// `VerifiedGgufFile` as a `WeightSource` (private fields: the impl must live below `gguf`).
 mod port;
 
-
 impl VerifiedGgufFile {
     /// Verify `sha256:<64 hex digits>` and strictly index the same opened file.
     /// The opened file's contents must remain stable until this handle is dropped.
@@ -27,11 +26,7 @@ impl VerifiedGgufFile {
         let stamps = crate::verify_stamp::global();
         // A stamp skips the hash only for this very file in this very state, keyed by the pinned digest.
         let trusted = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("gguf", &expected, id));
-        let actual: [u8; 32] = if trusted {
-            expected
-        } else {
-            sha256_pipelined(&file, size)?
-        };
+        let actual: [u8; 32] = if trusted { expected } else { sha256_pipelined(&file, size)? };
         if actual != expected {
             return Err("GGUF artifact SHA256 mismatch".into());
         }
@@ -49,12 +44,7 @@ impl VerifiedGgufFile {
         if file.metadata()?.len() != size {
             return Err("GGUF source size changed during indexing".into());
         }
-        Ok(Self {
-            file,
-            index,
-            artifact_sha256: actual,
-            resident_source_id: None,
-        })
+        Ok(Self { file, index, artifact_sha256: actual, resident_source_id: None })
     }
 
     pub fn index(&self) -> &TensorIndex {
@@ -80,12 +70,8 @@ impl VerifiedGgufFile {
     #[cfg(test)]
     pub(crate) fn metadata_snapshot(&mut self) -> Result<MetadataSnapshot> {
         self.check_size()?;
-        let snapshot = read_metadata_snapshot(
-            &mut self.file,
-            self.index.summary.file_size,
-            Some(QWEN4EXP_BINDING_KEYS),
-            true,
-        )?;
+        let snapshot =
+            read_metadata_snapshot(&mut self.file, self.index.summary.file_size, Some(QWEN4EXP_BINDING_KEYS), true)?;
         self.check_size()?;
         Ok(snapshot)
     }
@@ -104,20 +90,15 @@ impl VerifiedGgufFile {
     /// binder can preserve profile-before-tokenizer error precedence.
     pub(crate) fn profile_snapshot(&mut self) -> Result<MetadataSnapshot> {
         self.check_size()?;
-        let snapshot = read_metadata_snapshot(
-            &mut self.file,
-            self.index.summary.file_size,
-            Some(QWEN4EXP_BINDING_KEYS),
-            false,
-        )?;
+        let snapshot =
+            read_metadata_snapshot(&mut self.file, self.index.summary.file_size, Some(QWEN4EXP_BINDING_KEYS), false)?;
         self.check_size()?;
         Ok(snapshot)
     }
 
     pub(crate) fn tokenizer_snapshot(&mut self) -> Result<Option<TokenizerMetadata>> {
         self.check_size()?;
-        let snapshot =
-            read_metadata_snapshot(&mut self.file, self.index.summary.file_size, None, true)?;
+        let snapshot = read_metadata_snapshot(&mut self.file, self.index.summary.file_size, None, true)?;
         self.check_size()?;
         Ok(snapshot.tokenizer)
     }
@@ -132,16 +113,8 @@ impl VerifiedGgufFile {
         bytes: u64,
         consume: impl FnMut(&[u8]) -> std::io::Result<()>,
     ) -> Result<()> {
-        let tensor = self
-            .index
-            .tensors
-            .get(tensor_number)
-            .ok_or("GGUF tensor index is out of bounds")?;
-        if tensor.bytes == 0
-            || offset
-                .checked_add(bytes)
-                .is_none_or(|end| end > tensor.bytes)
-        {
+        let tensor = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
+        if tensor.bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > tensor.bytes) {
             return Err("GGUF tensor byte range is out of bounds".into());
         }
         let absolute = self
@@ -151,10 +124,7 @@ impl VerifiedGgufFile {
             .checked_add(tensor.offset)
             .and_then(|start| start.checked_add(offset))
             .ok_or("GGUF tensor offset overflow")?;
-        if absolute
-            .checked_add(bytes)
-            .is_none_or(|end| end > self.index.summary.file_size)
-        {
+        if absolute.checked_add(bytes).is_none_or(|end| end > self.index.summary.file_size) {
             return Err("GGUF tensor exceeds indexed file".into());
         }
         self.check_size()?;
@@ -180,23 +150,10 @@ impl VerifiedGgufFile {
     }
     /// `read_tensor_owned` into caller-owned storage (the huge-page bank buffers of `huge_pages`): the same
     /// FD, indexed bounds and pre/post size observations; every byte of `bytes` is written on success.
-    pub(crate) fn read_tensor_into(
-        &mut self,
-        tensor_number: usize,
-        offset: u64,
-        bytes: &mut [u8],
-    ) -> Result<()> {
+    pub(crate) fn read_tensor_into(&mut self, tensor_number: usize, offset: u64, bytes: &mut [u8]) -> Result<()> {
         let length = u64::try_from(bytes.len())?;
-        let tensor = self
-            .index
-            .tensors
-            .get(tensor_number)
-            .ok_or("GGUF tensor index is out of bounds")?;
-        if tensor.bytes == 0
-            || offset
-                .checked_add(length)
-                .is_none_or(|end| end > tensor.bytes)
-        {
+        let tensor = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
+        if tensor.bytes == 0 || offset.checked_add(length).is_none_or(|end| end > tensor.bytes) {
             return Err("GGUF tensor byte range is out of bounds".into());
         }
         let absolute = self
@@ -206,10 +163,7 @@ impl VerifiedGgufFile {
             .checked_add(tensor.offset)
             .and_then(|start| start.checked_add(offset))
             .ok_or("GGUF tensor offset overflow")?;
-        if absolute
-            .checked_add(length)
-            .is_none_or(|end| end > self.index.summary.file_size)
-        {
+        if absolute.checked_add(length).is_none_or(|end| end > self.index.summary.file_size) {
             return Err("GGUF tensor exceeds indexed file".into());
         }
         self.check_size()?;
@@ -223,12 +177,7 @@ impl VerifiedGgufFile {
 
     /// Hash the complete indexed tensor without allocating its full payload.
     pub fn tensor_sha256(&mut self, tensor_number: usize) -> Result<[u8; 32]> {
-        let bytes = self
-            .index
-            .tensors
-            .get(tensor_number)
-            .ok_or("GGUF tensor index is out of bounds")?
-            .bytes;
+        let bytes = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?.bytes;
         let mut digest = Sha256::new();
         self.stream_tensor(tensor_number, 0, bytes, |chunk| {
             digest.update(chunk);

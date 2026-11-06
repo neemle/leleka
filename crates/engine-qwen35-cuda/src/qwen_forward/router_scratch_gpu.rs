@@ -30,12 +30,8 @@ fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
     let driver = Driver::load().expect("actual CUDA driver");
     let device = driver.device(0).expect("actual CUDA device");
     let context = device.create_context(BUDGET).expect("main numeric context");
-    let foreign_context = device
-        .create_context(16 * 1024 * 1024)
-        .expect("foreign numeric context");
-    let small_context = device
-        .create_context(RESERVE + ROUTER_BYTES - 1)
-        .expect("budget refusal context");
+    let foreign_context = device.create_context(16 * 1024 * 1024).expect("foreign numeric context");
+    let small_context = device.create_context(RESERVE + ROUTER_BYTES - 1).expect("budget refusal context");
     let mut report = Report::default();
     let small_before = small_context.allocated_bytes();
     let small = RouterBuffers::new(&small_context, Rc::new(Cell::new(false)));
@@ -45,9 +41,7 @@ fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
     let small_sync = small_context.synchronize();
     let small_allocated = small_context.allocated_bytes();
     let small_close = small_context.close();
-    let operation = catch_unwind(AssertUnwindSafe(|| {
-        numeric(&context, &foreign_context, &mut report)
-    }));
+    let operation = catch_unwind(AssertUnwindSafe(|| numeric(&context, &foreign_context, &mut report)));
     let main_sync = context.synchronize();
     let foreign_sync = foreign_context.synchronize();
     let main_allocated = context.allocated_bytes();
@@ -67,10 +61,7 @@ fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
             && main_close.is_ok()
             && foreign_close.is_ok()
     );
-    assert_eq!(
-        (small_allocated, main_allocated, foreign_allocated),
-        (0, 0, 0)
-    );
+    assert_eq!((small_allocated, main_allocated, foreign_allocated), (0, 0, 0));
     println!(
         "ROUTER_SCRATCH_COMPLETE cases={} logits_words={} ids={} weights={} differences={} guards={} failed_guards={} resets={} ties={} allocated=0 component_only=true",
         report.cases,
@@ -93,32 +84,32 @@ fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
 #[path = "router_scratch_gpu/impl_report.rs"]
 mod impl_report;
 #[allow(unused_imports)]
-use impl_report::valid_product;
+use impl_report::activation;
 #[allow(unused_imports)]
-use impl_report::float_bytes;
+use impl_report::candidate;
 #[allow(unused_imports)]
 use impl_report::close_all;
 #[allow(unused_imports)]
 use impl_report::finish;
 #[allow(unused_imports)]
+use impl_report::float_bytes;
+#[allow(unused_imports)]
+use impl_report::healthy;
+#[allow(unused_imports)]
+use impl_report::matrix_bytes;
+#[allow(unused_imports)]
+use impl_report::original;
+#[allow(unused_imports)]
 use impl_report::original_project;
 #[allow(unused_imports)]
 use impl_report::original_route;
 #[allow(unused_imports)]
-use impl_report::original;
-#[allow(unused_imports)]
-use impl_report::candidate;
-#[allow(unused_imports)]
 use impl_report::snapshot;
 #[allow(unused_imports)]
-use impl_report::matrix_bytes;
-#[allow(unused_imports)]
-use impl_report::activation;
-#[allow(unused_imports)]
-use impl_report::healthy;
+use impl_report::valid_product;
 #[path = "router_scratch_gpu/valid_reset_fn.rs"]
 mod valid_reset_fn;
 #[allow(unused_imports)]
-use valid_reset_fn::valid_reset;
-#[allow(unused_imports)]
 use valid_reset_fn::numeric;
+#[allow(unused_imports)]
+use valid_reset_fn::valid_reset;

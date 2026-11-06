@@ -57,21 +57,15 @@ pub(super) fn cached_mlp_down<'ctx>(
         }
     };
     let result = (|| {
-        let swiglu = context
-            .moe_swiglu_f32(gate.buffer()?, up.buffer()?, hidden.buffer_mut()?)
-            .map_err(driver_error);
+        let swiglu = context.moe_swiglu_f32(gate.buffer()?, up.buffer()?, hidden.buffer_mut()?).map_err(driver_error);
         scope.record(&swiglu);
         swiglu?;
         let readback = download_f32(hidden.buffer()?, FF);
         scope.record(&readback);
         readback?;
         cache.validate(binding, context)?;
-        let (columns, rows) = weights
-            .shape(selection, MoeMatrixRole::Down)
-            .map_err(binding_error)?;
-        let kind = weights
-            .kind(selection, MoeMatrixRole::Down)
-            .map_err(binding_error)?;
+        let (columns, rows) = weights.shape(selection, MoeMatrixRole::Down).map_err(binding_error)?;
+        let kind = weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
         if columns != FF || rows != N {
             return Err(Error::InvalidDimension);
         }
@@ -81,15 +75,7 @@ pub(super) fn cached_mlp_down<'ctx>(
             MoeExpertSelection::Shared => DownSelection::Shared,
         };
         scope.project(numeric_selection, |output| {
-            launch_cached_projection(
-                context,
-                kind,
-                matrix,
-                hidden.buffer()?,
-                output,
-                rows,
-                columns,
-            )
+            launch_cached_projection(context, kind, matrix, hidden.buffer()?, output, rows, columns)
         })
     })();
     scope.record(&result);
@@ -100,11 +86,7 @@ pub(super) fn cached_mlp_down<'ctx>(
     gate_close?;
     up_close?;
     hidden_close?;
-    Ok(ActualDown {
-        origin: Rc::clone(origin),
-        selection,
-        output,
-    })
+    Ok(ActualDown { origin: Rc::clone(origin), selection, output })
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cached_gate_up_scoped<'ctx>(
@@ -140,15 +122,7 @@ pub(super) fn cached_gate_up_scoped<'ctx>(
             };
             launch_cached_prepared(context, matrix, prepared, output.buffer_mut()?, format)?;
         } else {
-            launch_cached_projection(
-                context,
-                kind,
-                matrix,
-                activation,
-                output.buffer_mut()?,
-                rows,
-                columns,
-            )?;
+            launch_cached_projection(context, kind, matrix, activation, output.buffer_mut()?, rows, columns)?;
         }
         download_f32(output.buffer()?, FF).map(|_| ())
     })();

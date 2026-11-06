@@ -42,7 +42,8 @@ fn every_window_asset_is_sealed_and_a_corrupted_pin_is_reported_by_name() {
     }
     // Fail-closed reporting is alive: a one-byte-corrupted copy, a wrong digest and a zero pin of a sealed asset
     // are each reported by module key (once), and the untouched specs stay out of the list.
-    let corrupted = moe::EXPERTS.derived(crate::sealed_ptx::test_support::one_byte_corrupted(moe::EXPERTS.ptx), moe::EXPERTS.sha);
+    let corrupted =
+        moe::EXPERTS.derived(crate::sealed_ptx::test_support::one_byte_corrupted(moe::EXPERTS.ptx), moe::EXPERTS.sha);
     let wrong_digest = qsa::GATE.derived(qsa::GATE.ptx, [7; 32]);
     let zero_pin = gr::assets()[0].derived(gr::assets()[0].ptx, [0; 32]);
     assert_eq!(

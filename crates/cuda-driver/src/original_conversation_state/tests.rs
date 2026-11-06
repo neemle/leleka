@@ -22,8 +22,7 @@ fn policy() -> OriginalSessionKvPolicy {
 // whole = [117669888, 368640, 1536, 512, 4]).
 #[test]
 fn running_state_regions_match_the_original_conversation_sizes() {
-    let layout =
-        OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
+    let layout = OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
     let facts = layout.conversation_facts();
     assert_eq!((facts.qsa_alloc, facts.gdn_alloc), (12, 36));
     assert_eq!(facts.gdn_state_bytes, 117_669_888);
@@ -40,13 +39,14 @@ fn running_state_regions_match_the_original_conversation_sizes() {
 
 #[test]
 fn kv_regions_follow_the_state_format_and_streaming_mode() {
-    let layout =
-        OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
+    let layout = OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
     let kv = |pool, resident| {
         layout.conversation_span(OriginalRegion::Kv { layer: OriginalKvLayer::Owned(0), pool, resident })
     };
     // INT8, resident: K/V codes and both scale pools are arena spans.
-    for pool in [OriginalKvPool::K, OriginalKvPool::V, OriginalKvPool::KScale, OriginalKvPool::VScale, OriginalKvPool::Pooled] {
+    for pool in
+        [OriginalKvPool::K, OriginalKvPool::V, OriginalKvPool::KScale, OriginalKvPool::VScale, OriginalKvPool::Pooled]
+    {
         assert!(kv(pool, false).unwrap().is_some(), "{pool:?}");
     }
     // The drafter's K/V is never in the session arena.

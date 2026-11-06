@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalMtpActor<'ctx> {
     /// End of `MtpDrafter::load` + `bind`: take ownership of the assembled
     /// drafter and verify, against the owners themselves, every fact the plan
@@ -47,8 +45,7 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         ring: &MtpOriginalInt8<'ctx>,
         weights: &OriginalMtpRetainedFullWeights<'ctx>,
         evidence: OriginalMtpLoadEvidence,
-    ) -> std::result::Result<(KvPlan, SetupDisposition, CoupledDraftHost), OriginalMtpLoadFailure>
-    {
+    ) -> std::result::Result<(KvPlan, SetupDisposition, CoupledDraftHost), OriginalMtpLoadFailure> {
         let capture = *plan.capture();
         drafter.validate_context(context).map_err(inconsistent)?;
         ring.validate_context(context).map_err(inconsistent)?;
@@ -58,9 +55,7 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         }
         // `cudaGetDevice` at load: capture, context and ledger must agree.
         if context.device_ordinal() != capture.device || evidence.device != capture.device {
-            return Err(mismatch(
-                "the drafter's device differs from the captured one",
-            ));
+            return Err(mismatch("the drafter's device differs from the captured one"));
         }
         if weights.id_vocabulary() as u64 != capture.vocabulary {
             return Err(mismatch("the draft vocabulary differs from output.weight"));
@@ -81,31 +76,23 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let mut preference = CoupledPreference::from_observed_env(None);
         preference.set(capture.coupled_requested);
         let disposition = setup_disposition(&preference, capture.vocabulary as usize, subset);
-        let planned = plan
-            .coupled(subset.map(|n| n as u64))
-            .map_err(|e| OriginalMtpLoadFailure::new(e.message(), None))?;
+        let planned =
+            plan.coupled(subset.map(|n| n as u64)).map_err(|e| OriginalMtpLoadFailure::new(e.message(), None))?;
         let expected = match planned {
             CoupledPlan::Off => SetupDisposition::Disabled,
             CoupledPlan::ArgmaxVocabularyTooWide => SetupDisposition::ArgmaxFallback,
             CoupledPlan::Allocate { .. } => SetupDisposition::NeedsActualDeviceSetup,
         };
         let layout_coupled = drafter.loaded_coupled().map_err(inconsistent)?;
-        if disposition != expected
-            || layout_coupled != (disposition == SetupDisposition::NeedsActualDeviceSetup)
-        {
-            return Err(mismatch(
-                "the coupled resources do not match the setup plan",
-            ));
+        if disposition != expected || layout_coupled != (disposition == SetupDisposition::NeedsActualDeviceSetup) {
+            return Err(mismatch("the coupled resources do not match the setup plan"));
         }
         let mut host = CoupledDraftHost::unselected();
         if disposition == SetupDisposition::NeedsActualDeviceSetup {
             // setup_coupled ends with cudaDeviceSynchronize before coupled_ok.
-            context.synchronize().map_err(|e| {
-                OriginalMtpLoadFailure::new(
-                    "mtp: coupled setup: device synchronize failed",
-                    Some(e),
-                )
-            })?;
+            context
+                .synchronize()
+                .map_err(|e| OriginalMtpLoadFailure::new("mtp: coupled setup: device synchronize failed", Some(e)))?;
             let receipt = CoupledSetupReceipt::after_setup(disposition, layout_coupled, true)
                 .ok_or_else(|| mismatch("the coupled setup receipt was not issued"))?;
             host.arm(receipt);
@@ -152,15 +139,10 @@ impl<'ctx> OriginalMtpActor<'ctx> {
             return Err(Error::ContextMismatch);
         }
         self.weights.validate_context(c)?;
-        self.drafter
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate_context(c)
+        self.drafter.as_ref().ok_or(Error::ContextPoisoned)?.validate_context(c)
     }
     pub fn is_failed(&self) -> bool {
-        self.drafter
-            .as_ref()
-            .is_none_or(OriginalMtpDrafter::is_failed)
+        self.drafter.as_ref().is_none_or(OriginalMtpDrafter::is_failed)
     }
     /// stderr line of `load`, for the operator log.
     pub fn load_report(&self) -> String {
@@ -176,12 +158,8 @@ impl<'ctx> OriginalMtpActor<'ctx> {
             line.push_str(&format!("; draft head over {n} tokens"));
         }
         match self.disposition {
-            SetupDisposition::NeedsActualDeviceSetup => {
-                line.push_str("; coupled draft sampling on")
-            }
-            SetupDisposition::ArgmaxFallback => {
-                line.push_str("; coupled sampler too wide, argmax drafts")
-            }
+            SetupDisposition::NeedsActualDeviceSetup => line.push_str("; coupled draft sampling on"),
+            SetupDisposition::ArgmaxFallback => line.push_str("; coupled sampler too wide, argmax drafts"),
             SetupDisposition::Disabled => {}
         }
         line
@@ -189,10 +167,7 @@ impl<'ctx> OriginalMtpActor<'ctx> {
 
     /// `idle()`: synchronize the capture stream (`cs_`) and nothing else.
     pub fn idle(&mut self) -> Result<()> {
-        self.drafter
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .idle_public()
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.idle_public()
     }
 
     /// Scalar draft K/V prefill on the actor's own scalar owner (short prompts; see `OriginalMtpDrafter::record_scalar_prefill`).
@@ -211,32 +186,30 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         cancelled: impl FnMut() -> bool,
     ) -> Result<crate::DraftKvOutcome> {
         self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.record_scalar_prefill(
-            residual, workspace, ring, prior, tokens, cell0, first_needed, retained, policy, cancelled,
+            residual,
+            workspace,
+            ring,
+            prior,
+            tokens,
+            cell0,
+            first_needed,
+            retained,
+            policy,
+            cancelled,
         )
     }
 
     /// Release everything the drafter bound to the verifier bank of the request that just ended (see
     /// `OriginalMtpDrafter::release_verifier_bindings`). Call it before the verifier is closed.
     pub fn release_verifier_bindings(&mut self) -> Result<()> {
-        self.drafter
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .release_verifier_bindings()
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.release_verifier_bindings()
     }
 
     /// `kv_restore(upto)`: refill the draft ring's window for a sequence that
     /// continues at `upto` from the host pages `prior` authenticates. A no-op
     /// when the ring is fully resident, exactly as in Original.
-    pub fn kv_restore(
-        &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        upto: i64,
-    ) -> Result<()> {
-        self.drafter
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .resume_public_kv(ring, prior, upto)
+    pub fn kv_restore(&mut self, ring: &mut MtpOriginalInt8<'ctx>, prior: &MtpInt8Snapshot, upto: i64) -> Result<()> {
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.resume_public_kv(ring, prior, upto)
     }
 
     /// `coupled()`.
@@ -250,8 +223,6 @@ impl<'ctx> OriginalMtpActor<'ctx> {
     /// `set_draft_history`: `tail` is what the session holds after the commit,
     /// `next` the window's pick at the last accepted row.
     pub fn set_draft_history(&mut self, tail: &[i32], next: i32) -> Result<()> {
-        self.coupled
-            .set_draft_history(tail, next)
-            .map_err(|_| Error::InvalidQwenShape)
+        self.coupled.set_draft_history(tail, next).map_err(|_| Error::InvalidQwenShape)
     }
 }

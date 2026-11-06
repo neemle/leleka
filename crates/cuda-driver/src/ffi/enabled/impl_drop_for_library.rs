@@ -14,9 +14,5 @@ impl Drop for Library {
     }
 }
 pub(super) fn check(operation: &'static str, code: CuResult) -> Result<()> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver { operation, code })
-    }
+    if code == 0 { Ok(()) } else { Err(Error::Driver { operation, code }) }
 }

@@ -31,16 +31,10 @@ fn half_kv(width: usize, zero: bool) -> (Vec<u8>, Vec<u8>) {
     // Original dense qsa_decode_attn.cu layout: ((cell*2+head)*256+dimension).
     const KEY: [u16; 6] = [0x0000, 0x3400, 0xb800, 0x3a00, 0xbc00, 0x3800];
     const VALUE: [u16; 6] = [0x3c00, 0xbc00, 0x4000, 0xb800, 0x3400, 0x4200];
-    let keys = (0..width * 512)
-        .flat_map(|i| KEY[(i * 7 + i / 256) % 6].to_le_bytes())
-        .collect();
+    let keys = (0..width * 512).flat_map(|i| KEY[(i * 7 + i / 256) % 6].to_le_bytes()).collect();
     let values = (0..width * 512)
         .flat_map(|i| {
-            let word = if zero {
-                if i % 2 == 0 { 0x8000u16 } else { 0 }
-            } else {
-                VALUE[(i * 11 + i / 512) % 6]
-            };
+            let word = if zero { if i % 2 == 0 { 0x8000u16 } else { 0 } } else { VALUE[(i * 11 + i / 512) % 6] };
             word.to_le_bytes()
         })
         .collect();
@@ -61,9 +55,7 @@ fn original_transfer_chain(
     let k = upload_bytes(context, keys).unwrap();
     let v = upload_bytes(context, values).unwrap();
     let mut y = allocate(context, Q).unwrap();
-    context
-        .mtp_dense_attend_f16(&q, &k, &v, &mut y, position)
-        .unwrap();
+    context.mtp_dense_attend_f16(&q, &k, &v, &mut y, position).unwrap();
     let attended = download(&y, Q).unwrap();
     release([q, k, v, y]).unwrap();
     let a = upload(context, &attended).unwrap();
@@ -79,11 +71,7 @@ fn original_transfer_chain(
             matrix,
             &a,
             &mut y,
-            ProjectionSpec {
-                rows: 2560,
-                columns: Q,
-                kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-            },
+            ProjectionSpec { rows: 2560, columns: Q, kind: ProjectionKind::Dense(DenseFormat::Q8_0) },
         )
         .unwrap();
     let out = download(&y, 2560).unwrap();
@@ -104,63 +92,31 @@ fn retained_mtp_attention_gate_out_matches_legacy_transfers_and_cleans_refusals(
         let shape = geometry(u64::from(position)).unwrap();
         let width = shape.width;
         let query: Vec<f32> = (0..Q)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0. } else { 0. }
-                } else {
-                    (i % 17) as f32 / 64. - 8. / 64.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { (i % 17) as f32 / 64. - 8. / 64. })
             .collect();
         let gate: Vec<f32> = (0..Q)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0. } else { 0. }
-                } else {
-                    (i % 13) as f32 / 8. - 6. / 8.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { (i % 13) as f32 / 8. - 6. / 8. })
             .collect();
         let query_bits: Vec<u32> = query.iter().map(|v| v.to_bits()).collect();
         let gate_bits: Vec<u32> = gate.iter().map(|v| v.to_bits()).collect();
         let (keys, values) = half_kv(width, zero);
-        let legacy =
-            original_transfer_chain(&context, &query, &keys, &values, &gate, position, &matrix);
+        let legacy = original_transfer_chain(&context, &query, &keys, &values, &gate, position, &matrix);
         let charged = context.allocated_bytes();
-        let attended =
-            attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
+        let attended = attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
         exact(attended.values(), &legacy.0);
         assert_eq!(context.allocated_bytes(), charged + Q * 4);
         let gated = gate_retained(&context, attended, &gate).unwrap();
         exact(gated.values(), &legacy.1);
         assert_eq!(context.allocated_bytes(), charged + Q * 4);
         let mut actual_bytes = vec![0; Q * 4];
-        gated
-            .buffer(&context)
-            .unwrap()
-            .copy_to(&mut actual_bytes)
-            .unwrap();
-        assert_eq!(
-            actual_bytes,
-            legacy
-                .1
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>()
-        );
-        let actual =
-            super::super::mtp::project_attention_out_numeric(&context, &matrix, &gated).unwrap();
+        gated.buffer(&context).unwrap().copy_to(&mut actual_bytes).unwrap();
+        assert_eq!(actual_bytes, legacy.1.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+        let actual = super::super::mtp::project_attention_out_numeric(&context, &matrix, &gated).unwrap();
         exact(&actual, &legacy.2);
         gated.close().unwrap();
         assert_eq!(context.allocated_bytes(), charged);
-        assert_eq!(
-            query.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            query_bits
-        );
-        assert_eq!(
-            gate.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            gate_bits
-        );
+        assert_eq!(query.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), query_bits);
+        assert_eq!(gate.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), gate_bits);
         println!("MTP_RETAINED PAIR width={width} zero={zero} exact_words=14848");
     }
     let mut unchanged = vec![0; weights.len()];
@@ -174,15 +130,7 @@ fn retained_mtp_attention_gate_out_matches_legacy_transfers_and_cleans_refusals(
     let (keys, values) = half_kv(1, false);
     let shape = geometry(0).unwrap();
     assert_eq!(
-        attend_retained(
-            &context,
-            &query[..Q - 1],
-            &keys,
-            &values,
-            &shape,
-            failed.clone()
-        )
-        .err(),
+        attend_retained(&context, &query[..Q - 1], &keys, &values, &shape, failed.clone()).err(),
         Some(Error::InvalidDimension)
     );
     let mut bad_query = query.clone();
@@ -192,15 +140,7 @@ fn retained_mtp_attention_gate_out_matches_legacy_transfers_and_cleans_refusals(
         Some(Error::NonFinite)
     );
     assert_eq!(
-        attend_retained(
-            &context,
-            &query,
-            &keys[..1022],
-            &values,
-            &shape,
-            failed.clone()
-        )
-        .err(),
+        attend_retained(&context, &query, &keys[..1022], &values, &shape, failed.clone()).err(),
         Some(Error::InvalidDimension)
     );
     let mut bad_keys = keys.clone();
@@ -234,12 +174,10 @@ fn retained_mtp_attention_gate_out_matches_legacy_transfers_and_cleans_refusals(
 
     // Successful abandoned owners exercise the new Drop fallback. This is
     // ownership/abort evidence only, not an additional numeric oracle pair.
-    let attended =
-        attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
+    let attended = attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
     attended.close().unwrap();
     assert_eq!(context.allocated_bytes(), 0);
-    let attended =
-        attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
+    let attended = attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
     let abandoned = gate_retained(&context, attended, &gate).unwrap();
     assert_eq!(context.allocated_bytes(), Q * 4);
     drop(abandoned);
@@ -250,30 +188,17 @@ fn retained_mtp_attention_gate_out_matches_legacy_transfers_and_cleans_refusals(
     let mut bad_gate = gate.clone();
     bad_gate[Q - 1] = f32::NAN;
     for malformed in [&bad_gate[..], &gate[..Q - 1]] {
-        let expected = if malformed.len() == Q {
-            Error::NonFinite
-        } else {
-            Error::InvalidDimension
-        };
-        let attended =
-            attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
-        assert_eq!(
-            gate_retained(&context, attended, malformed).err(),
-            Some(expected)
-        );
+        let expected = if malformed.len() == Q { Error::NonFinite } else { Error::InvalidDimension };
+        let attended = attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
+        assert_eq!(gate_retained(&context, attended, malformed).err(), Some(expected));
         assert_eq!(context.allocated_bytes(), 0);
     }
-    let attended =
-        attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
-    assert_eq!(
-        gate_retained(&foreign, attended, &gate).err(),
-        Some(Error::IdentityMismatch)
-    );
+    let attended = attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
+    assert_eq!(gate_retained(&foreign, attended, &gate).err(), Some(Error::IdentityMismatch));
     assert_eq!(context.allocated_bytes(), 0);
     assert_eq!(foreign.allocated_bytes(), 0);
 
-    let attended =
-        attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
+    let attended = attend_retained(&context, &query, &keys, &values, &shape, failed.clone()).unwrap();
     let gated = gate_retained(&context, attended, &gate).unwrap();
     assert_eq!(gated.buffer(&foreign).err(), Some(Error::IdentityMismatch));
     let malformed = upload_bytes(&context, &[0; 2]).unwrap();

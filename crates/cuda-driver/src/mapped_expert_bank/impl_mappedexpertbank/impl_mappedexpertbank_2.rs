@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MappedExpertBank<'ctx> {
     pub(crate) fn cache_context_matches(&self, context: &Context<'_>) -> bool {
         !self.closed && std::ptr::eq(self.context, context)
@@ -28,14 +27,8 @@ impl<'ctx> MappedExpertBank<'ctx> {
                 _ => return Err(Error::InvalidSize),
             };
         let bank = self.banks.get(n).ok_or(Error::InvalidSize)?;
-        let end = span
-            .offset()
-            .checked_add(span.bytes().len())
-            .ok_or(Error::InvalidSize)?;
-        bank.member
-            .bytes()
-            .get(span.offset()..end)
-            .ok_or(Error::InvalidSize)
+        let end = span.offset().checked_add(span.bytes().len()).ok_or(Error::InvalidSize)?;
+        bank.member.bytes().get(span.offset()..end).ok_or(Error::InvalidSize)
     }
     /// The 4 KiB-aligned superset of `cache_source(span)` inside the same registered tensor and the offset of the span in it
     /// (claude/ledger): the DMA engine reads host memory ~15 % faster from page-aligned runs (the expert pieces start at
@@ -68,10 +61,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         Ok((&member[a - base..b - base], start - a))
     }
-    pub(crate) fn retained_span_handle(
-        &self,
-        span: &ResidentExpertBankSpan,
-    ) -> Result<crate::ffi::BufferHandle> {
+    pub(crate) fn retained_span_handle(&self, span: &ResidentExpertBankSpan) -> Result<crate::ffi::BufferHandle> {
         crate::ffi::BufferHandle::registered_bank_alias(self.alias(span)?, span.bytes().len())
     }
     pub fn page_overhead_bytes(&self) -> usize {
@@ -81,9 +71,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
         self.lease.source_bytes()
     }
     pub fn metadata_bytes(&self) -> usize {
-        size_of::<Self>()
-            + 2 * size_of::<usize>()
-            + self.banks.capacity() * size_of::<RegisteredBank>()
+        size_of::<Self>() + 2 * size_of::<usize>() + self.banks.capacity() * size_of::<RegisteredBank>()
     }
     /// The gate/up/down host ranges (address, length) of `expert` of `layer`: the members hold 512 equal
     /// per-expert extents in id order (the same extents `cache_source` returns for that expert's spans).

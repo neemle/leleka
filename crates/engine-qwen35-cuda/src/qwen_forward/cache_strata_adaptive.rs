@@ -45,9 +45,10 @@ pub(super) struct AdaptivePolicy {
 mod tests;
 
 use super::{CachedMoeMatrix, WORKING_RESERVE, binding_error, driver_error};
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MoeExpertWeights,
-    MoeExpertSelection, MoeMatrixRole};
-use leleka_cuda_driver::{Context, DeviceBuffer, PendingOwnedCopy, CompletedOwnedCopy, OwnedCopyPoll};
+use crate::model_binding::qwen4exp_input::{
+    BindingIdentity, ModelBinding, MoeExpertSelection, MoeExpertWeights, MoeMatrixRole,
+};
+use leleka_cuda_driver::{CompletedOwnedCopy, Context, DeviceBuffer, OwnedCopyPoll, PendingOwnedCopy};
 
 struct Transfer<'ctx> {
     swap: Swap,
@@ -89,11 +90,11 @@ pub(crate) struct AdaptiveWitness {
 #[path = "cache_strata_adaptive/reserve_fn.rs"]
 mod reserve_fn;
 #[allow(unused_imports)]
-use reserve_fn::reserve;
+use reserve_fn::blob_bytes;
 #[allow(unused_imports)]
 use reserve_fn::cell;
 #[allow(unused_imports)]
-use reserve_fn::blob_bytes;
+use reserve_fn::reserve;
 #[path = "cache_strata_adaptive/impl_adaptivecache.rs"]
 mod impl_adaptivecache;
 #[path = "cache_strata_adaptive/transfer_metadata_bound_fn.rs"]

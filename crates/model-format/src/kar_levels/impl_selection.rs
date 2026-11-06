@@ -3,13 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Selection<'_> {
     pub(super) fn window_error(&self, reason: KernelModelError) -> KarLevelsError {
-        KarLevelsError::Window {
-            tensor: self.record.name.clone(),
-            reason,
-        }
+        KarLevelsError::Window { tensor: self.record.name.clone(), reason }
     }
 
     /// Bytes the whole level-`level` prefix of this record occupies when kept
@@ -17,37 +13,34 @@ impl Selection<'_> {
     pub fn resident_prefix_bytes(&self) -> Result<u64> {
         let r = self.record;
         if !(r.planes_min..=r.planes_max).contains(&self.level) {
-            return Err(self.window_error(KernelModelError::Rejected(
-                "KAR level is outside the record's certified dial",
-            )));
+            return Err(
+                self.window_error(KernelModelError::Rejected("KAR level is outside the record's certified dial"))
+            );
         }
         r.planes_offset
             .checked_sub(r.section_offset)
-            .and_then(|prefix| {
-                prefix.checked_add(u64::from(self.level) * u64::from(r.plane_stride_bytes))
-            })
+            .and_then(|prefix| prefix.checked_add(u64::from(self.level) * u64::from(r.plane_stride_bytes)))
             .filter(|bytes| *bytes <= r.section_bytes)
             .ok_or(KarLevelsError::Overlay("invalid KAR resident prefix size"))
     }
 
     /// Bounded flat element window `[start, start + count)`.
     pub fn window(&self, start: u64, count: u64) -> Result<GpuWindow> {
-        let plan = model::plan_window(self.record, self.level, start, count)
-            .map_err(|reason| self.window_error(reason))?;
+        let plan =
+            model::plan_window(self.record, self.level, start, count).map_err(|reason| self.window_error(reason))?;
         Ok(GpuWindow::new(self.slot, plan))
     }
 
     /// `rows` complete rows from `first_row`, ready for the F32 multiply.
     pub fn rows(&self, first_row: u64, rows: u64, tokens: u32) -> Result<GpuRows> {
-        let plan = model::plan_rows(self.record, self.level, first_row, rows)
-            .map_err(|reason| self.window_error(reason))?;
+        let plan =
+            model::plan_rows(self.record, self.level, first_row, rows).map_err(|reason| self.window_error(reason))?;
         GpuRows::new(self.slot, plan, tokens)
     }
 
     /// One expert matrix of a `[cols, rows, experts]` record.
     pub fn expert(&self, expert: u64, tokens: u32) -> Result<GpuRows> {
-        let (first, rows) =
-            model::expert_rows(self.record, expert).map_err(|reason| self.window_error(reason))?;
+        let (first, rows) = model::expert_rows(self.record, expert).map_err(|reason| self.window_error(reason))?;
         self.rows(first, rows, tokens)
     }
 }
@@ -92,11 +85,7 @@ impl GpuRows {
         }
         Ok(Self {
             window: GpuWindow::new(slot, plan.window),
-            shape: RowShape {
-                columns: plan.columns,
-                rows: plan.rows,
-                tokens,
-            },
+            shape: RowShape { columns: plan.columns, rows: plan.rows, tokens },
         })
     }
     /// packet + decoded F32 weights + input + output + status, each aligned.
@@ -112,10 +101,7 @@ impl GpuRows {
 }
 impl ScratchBytes {
     pub fn of(buffers: &[u64]) -> Self {
-        Self {
-            raw: buffers.iter().sum(),
-            aligned: buffers.iter().map(|b| align(*b)).sum(),
-        }
+        Self { raw: buffers.iter().sum(), aligned: buffers.iter().map(|b| align(*b)).sum() }
     }
 }
 impl ScratchBudget {
@@ -128,10 +114,7 @@ impl ScratchBudget {
     pub fn reserve(&mut self, scratch: ScratchBytes) -> Result<()> {
         let available = self.remaining();
         if scratch.aligned > available {
-            return Err(KarLevelsError::Budget {
-                needed: scratch.aligned,
-                available,
-            });
+            return Err(KarLevelsError::Budget { needed: scratch.aligned, available });
         }
         self.reserved += scratch.aligned;
         Ok(())
@@ -154,21 +137,11 @@ impl KarLevelSelector {
     /// Every layer x gate/up/down bank exists with exactly `[hidden, ff,
     /// experts]` (down: `[ff, hidden, experts]`) and the first and last expert
     /// are plannable at the selected level. Called at load, never lazily.
-    pub fn validate_expert_map(
-        &self,
-        layers: u32,
-        experts: u32,
-        hidden: u64,
-        ff: u64,
-    ) -> Result<()> {
+    pub fn validate_expert_map(&self, layers: u32, experts: u32, hidden: u64, ff: u64) -> Result<()> {
         for layer in 0..layers {
             for role in 0..3 {
                 let selection = self.resolve(&expert_tensor_name(layer, role))?;
-                let want = if role == 2 {
-                    [ff, hidden, u64::from(experts)]
-                } else {
-                    [hidden, ff, u64::from(experts)]
-                };
+                let want = if role == 2 { [ff, hidden, u64::from(experts)] } else { [hidden, ff, u64::from(experts)] };
                 if selection.record.dimensions != want {
                     return Err(KarLevelsError::Layout("KAR expert tensor shape differs"));
                 }
@@ -182,10 +155,8 @@ impl KarLevelSelector {
 
     /// Plan the three matrices of one routed expert at their policy levels.
     pub fn plan_expert(&self, layer: u32, expert: u32) -> Result<[GpuRows; 3]> {
-        let plan = |role| -> Result<GpuRows> {
-            self.resolve(&expert_tensor_name(layer, role))?
-                .expert(u64::from(expert), 1)
-        };
+        let plan =
+            |role| -> Result<GpuRows> { self.resolve(&expert_tensor_name(layer, role))?.expert(u64::from(expert), 1) };
         Ok([plan(0)?, plan(1)?, plan(2)?])
     }
 }
@@ -210,18 +181,13 @@ impl RangeSource for [u8] {
 pub fn stage_window<S: RangeSource + ?Sized>(source: &S, plan: &WindowPlan) -> Result<Vec<u8>> {
     let len = plan.packet_bytes() as usize;
     let mut packet = Vec::new();
-    packet
-        .try_reserve_exact(len)
-        .map_err(|_| KarLevelsError::HostAllocation)?;
+    packet.try_reserve_exact(len).map_err(|_| KarLevelsError::HostAllocation)?;
     packet.resize(len, 0);
     for range in plan.ranges() {
         let (at, size) = (range.packet_offset as usize, range.len as usize);
-        let slot = packet.get_mut(at..at + size).ok_or(KarLevelsError::Layout(
-            "KAR packet range escapes its packet",
-        ))?;
-        source
-            .read_exact_at(range.archive_offset, slot)
-            .map_err(|_| KarLevelsError::Read)?;
+        let slot =
+            packet.get_mut(at..at + size).ok_or(KarLevelsError::Layout("KAR packet range escapes its packet"))?;
+        source.read_exact_at(range.archive_offset, slot).map_err(|_| KarLevelsError::Read)?;
     }
     Ok(packet)
 }

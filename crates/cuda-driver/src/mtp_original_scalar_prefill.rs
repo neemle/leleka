@@ -5,10 +5,7 @@ use super::*;
 #[allow(unsafe_code)]
 #[path = "mtp_original_scalar_ffi.rs"]
 mod scalar_abi;
-use crate::{
-    OriginalGpuStream, OriginalGraphKey, OriginalGraphRegistry, OriginalGraphResources,
-    OriginalStreamKind,
-};
+use crate::{OriginalGpuStream, OriginalGraphKey, OriginalGraphRegistry, OriginalGraphResources, OriginalStreamKind};
 use scalar_abi::{Arg, Arguments, Module};
 #[path = "mtp_original_scalar_weights.rs"]
 mod retained_weights;
@@ -74,26 +71,15 @@ struct Scratch {
 
 #[path = "mtp_original_full_forward.rs"]
 mod full_forward;
-pub use full_forward::{
-    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter,
-    OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
-    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpStepOutput,
-};
 pub(crate) use full_forward::session_assets_sealed;
+pub use full_forward::{
+    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpForwardProgram,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix,
+    OriginalMtpStepOutput,
+};
 enum ScalarCommand {
-    Kernel {
-        asset: usize,
-        index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        args: Arguments,
-    },
-    Copy {
-        dst: u64,
-        src: u64,
-        bytes: usize,
-    },
+    Kernel { asset: usize, index: usize, grid: [u32; 3], block: [u32; 3], shared: u32, args: Arguments },
+    Copy { dst: u64, src: u64, bytes: usize },
 }
 /// Real affine scalar producer. Cached Original capture must retain this owner
 /// AND genuine model-lifetime whole weights (see the explicit graph handoff).
@@ -130,7 +116,7 @@ mod short_prompt_gpu;
 
 #[path = "mtp_original_scalar_prefill/impl_crate_original_gpu_schedule_resources.rs"]
 mod impl_crate_original_gpu_schedule_resources;
-#[path = "mtp_original_scalar_prefill/impl_originalmtpscalarprefill.rs"]
-mod impl_originalmtpscalarprefill;
 #[path = "mtp_original_scalar_prefill/impl_drop_for_originalmtpscalarprefill.rs"]
 mod impl_drop_for_originalmtpscalarprefill;
+#[path = "mtp_original_scalar_prefill/impl_originalmtpscalarprefill.rs"]
+mod impl_originalmtpscalarprefill;

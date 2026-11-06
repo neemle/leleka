@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in super::super::super) fn record_verification_prior(
         &mut self,
@@ -23,9 +21,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         // Only the consumed producer prior is cloned; no numeric constructor,
         // stale initial state or advanced metadata is used for a prefix.
         if self.session.gdn_layers[slot] {
-            let prior = self.next_gdn[slot]
-                .as_ref()
-                .ok_or(Error::Unsupported(Stage::Gdn))?;
+            let prior = self.next_gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?;
             prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
             let state = self
                 .verification
@@ -39,9 +35,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             }
             state.gdn[slot] = Some(prior.clone());
         } else if self.session.qsa_layers[slot] {
-            let prior = self.next_qsa[slot]
-                .as_ref()
-                .ok_or(Error::Unsupported(Stage::QsaIndex))?;
+            let prior = self.next_qsa[slot].as_ref().ok_or(Error::Unsupported(Stage::QsaIndex))?;
             prior.validate(&self.session.binding, &self.session.qsa_owner, layer, end)?;
             let state = self
                 .verification
@@ -77,35 +71,45 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             .get(index)
             .ok_or(Error::IdentityMismatch)?;
         if self.session.ple_required {
-            state
-                .ple
-                .as_ref()
-                .ok_or(Error::Unsupported(Stage::Input))?
-                .validate(&self.session.binding, &self.session.ple_owner, end)?;
+            state.ple.as_ref().ok_or(Error::Unsupported(Stage::Input))?.validate(
+                &self.session.binding,
+                &self.session.ple_owner,
+                end,
+            )?;
         } else if state.ple.is_some() {
             return Err(Error::IdentityMismatch);
         }
         for slot in 0..STATE_CAPACITY {
             let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
             if self.session.gdn_layers[slot] {
-                if let Some(lease)=self.verification.as_ref().and_then(|j|j.device_lease.as_ref()) {
-                    state.device_gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?
-                        .validate(lease,layer,index,TokenLayer::new(row.token,row.position,layer))?;
-                    if let Some(prior)=&state.gdn[slot] {prior.validate(&self.session.binding,&self.session.gdn_owner,layer,end)?;}
+                if let Some(lease) = self.verification.as_ref().and_then(|j| j.device_lease.as_ref()) {
+                    state.device_gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(
+                        lease,
+                        layer,
+                        index,
+                        TokenLayer::new(row.token, row.position, layer),
+                    )?;
+                    if let Some(prior) = &state.gdn[slot] {
+                        prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
+                    }
                 } else {
-                state.gdn[slot]
-                    .as_ref()
-                    .ok_or(Error::Unsupported(Stage::Gdn))?
-                    .validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
+                    state.gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?.validate(
+                        &self.session.binding,
+                        &self.session.gdn_owner,
+                        layer,
+                        end,
+                    )?;
                 }
             } else if state.gdn[slot].is_some() || state.device_gdn[slot].is_some() {
                 return Err(Error::IdentityMismatch);
             }
             if self.session.qsa_layers[slot] {
-                state.qsa[slot]
-                    .as_ref()
-                    .ok_or(Error::Unsupported(Stage::QsaIndex))?
-                    .validate(&self.session.binding, &self.session.qsa_owner, layer, end)?;
+                state.qsa[slot].as_ref().ok_or(Error::Unsupported(Stage::QsaIndex))?.validate(
+                    &self.session.binding,
+                    &self.session.qsa_owner,
+                    layer,
+                    end,
+                )?;
             } else if state.qsa[slot].is_some() {
                 return Err(Error::IdentityMismatch);
             }
@@ -116,10 +120,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn finish_mtp_verification(
         &mut self,
         residuals: &[Option<InjectedResidual>],
-        mut execute_head: impl FnMut(
-            &mut QwenStepTxn<'_, 'driver>,
-            &InjectedResidual,
-        ) -> Result<TokenId>,
+        mut execute_head: impl FnMut(&mut QwenStepTxn<'_, 'driver>, &InjectedResidual) -> Result<TokenId>,
     ) -> Result<()> {
         let result = self.finish_mtp_verification_inner(residuals, &mut execute_head);
         if let Err(error) = &result {
@@ -131,18 +132,12 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in super::super) fn finish_mtp_verification_inner(
         &mut self,
         residuals: &[Option<InjectedResidual>],
-        execute_head: &mut impl FnMut(
-            &mut QwenStepTxn<'_, 'driver>,
-            &InjectedResidual,
-        ) -> Result<TokenId>,
+        execute_head: &mut impl FnMut(&mut QwenStepTxn<'_, 'driver>, &InjectedResidual) -> Result<TokenId>,
     ) -> Result<()> {
         self.check()?;
         if self.finished
             || self.known_next.is_some()
-            || self
-                .verification
-                .as_ref()
-                .is_none_or(|j| j.states.len() != self.rows.len())
+            || self.verification.as_ref().is_none_or(|j| j.states.len() != self.rows.len())
             || self.next_layer != 48
             || self.next_row != 0
             || self.active_micro.is_some()
@@ -154,18 +149,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         for (index, residual) in residuals.iter().enumerate() {
             let row = &self.rows[index];
-            let residual = residual
-                .as_ref()
-                .ok_or(Error::Unsupported(Stage::Executor))?;
+            let residual = residual.as_ref().ok_or(Error::Unsupported(Stage::Executor))?;
             residual.validate_origin(&self.session.binding, GrRole::Ffn(47))?;
-            residual.identity().validate(
-                row.token,
-                row.position,
-                LayerId::new(47, Dimension::new(48)?)?,
-            )?;
-            if residual.streams().len() != 10240
-                || residual.streams().iter().any(|v| !v.is_finite())
-            {
+            residual.identity().validate(row.token, row.position, LayerId::new(47, Dimension::new(48)?)?)?;
+            if residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite()) {
                 return Err(Error::NonFinite);
             }
             let state = self.validate_verification_state(index)?;
@@ -215,9 +202,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 )?;
             }
             let mut streams = Vec::new();
-            streams
-                .try_reserve_exact(10240)
-                .map_err(|_| Error::InputAllocation)?;
+            streams.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
             streams.extend_from_slice(residual.streams());
             self.witnesses.push(ChunkRowResidual {
                 binding: self.session.binding.clone(),
@@ -228,17 +213,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 known_next: self.rows.get(index + 1).map(|r| r.token),
                 streams: Rc::new(streams.into_boxed_slice()),
             });
-            self.verification
-                .as_mut()
-                .ok_or(Error::IdentityMismatch)?
-                .states[index]
-                .head = Some(head);
+            self.verification.as_mut().ok_or(Error::IdentityMismatch)?.states[index].head = Some(head);
         }
-        self.output = self
-            .verification
-            .as_ref()
-            .and_then(|j| j.states.last())
-            .and_then(|s| s.head);
+        self.output = self.verification.as_ref().and_then(|j| j.states.last()).and_then(|s| s.head);
         self.finished = true;
         self.validate_publish()?;
         Ok(())

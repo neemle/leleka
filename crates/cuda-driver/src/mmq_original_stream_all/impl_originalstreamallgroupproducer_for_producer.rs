@@ -59,10 +59,7 @@ impl<'ctx> OriginalStreamAllGroupProducer<'ctx> for Producer<'_, '_, 'ctx> {
         }
         let gu = self.formats[0].layout(1)?.raw_weight;
         let down = self.formats[2].layout(1)?.raw_weight;
-        let amount = gu
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(down))
-            .ok_or(Error::InvalidSize)?;
+        let amount = gu.checked_mul(2).and_then(|n| n.checked_add(down)).ok_or(Error::InvalidSize)?;
         let (blob, extent) = member.checked_blob()?;
         if extent < amount {
             return Err(Error::InvalidSize);
@@ -87,11 +84,7 @@ impl<'ctx> OriginalStreamAllGroupProducer<'ctx> for Producer<'_, '_, 'ctx> {
         }
         let f = p.bank()?.gather.ok_or(Error::ContextPoisoned)?;
         self.transport.enqueue(
-            Command::Gather(
-                f,
-                (amount / 16) as u32,
-                ffi::MmqOriginalGatherArguments::new(raw, wh, dh, gu, down),
-            ),
+            Command::Gather(f, (amount / 16) as u32, ffi::MmqOriginalGatherArguments::new(raw, wh, dh, gu, down)),
             stream,
         )?;
         p.formats = Some(self.formats);

@@ -32,12 +32,7 @@ impl ChunkReady {
         output: Box<[f32]>,
         edge: chunk_device::ChunkEdge,
     ) -> Self {
-        Self {
-            identity,
-            binding,
-            output,
-            edge,
-        }
+        Self { identity, binding, output, edge }
     }
 }
 impl GdnStage {
@@ -53,21 +48,14 @@ impl GdnStage {
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
     ) -> Result<ChunkReady> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Gdn,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
         txn.validate_binding(&binding.identity())?;
-        let expected = LayerId::new(
-            u64::from(layer.get()),
-            Dimension::new(u64::from(binding.layer_count()))?,
-        )?;
+        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if expected != layer || input.identity().layer() != layer {
             return Err(Error::IdentityMismatch);
         }
-        let descriptor = binding
-            .ordered_layers()
-            .get(layer.get() as usize)
-            .ok_or(Error::InvalidLayer)?;
+        let descriptor = binding.ordered_layers().get(layer.get() as usize).ok_or(Error::InvalidLayer)?;
         if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
             return Err(Error::InvalidLayer);
         }
@@ -82,13 +70,9 @@ impl GdnStage {
         // Explicit opt-in only: the closed one-drain queue never replaces the
         // scalar chain for verification rows or without the retained QK slot.
         if owner.row_queue_enabled() && cache.has_gdn_qk_workspace() {
-            return step_chain_queued(
-                binding, layer, input, owner, row, context, cache, txn, projection,
-            );
+            return step_chain_queued(binding, layer, input, owner, row, context, cache, txn, projection);
         }
-        step_chain(
-            binding, layer, input, owner, row, context, cache, txn, projection,
-        )
+        step_chain(binding, layer, input, owner, row, context, cache, txn, projection)
     }
 }
 // Device-only projection: the same pre-checks and library call as
@@ -140,14 +124,9 @@ fn step_chain<'ctx>(
     let aux = cache.gdn_aux(resident)?;
     owner.validate_row(&row, &binding.identity(), context)?;
     let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-    let mut chain = chain::Chain::new(
-        context,
-        binding.identity(),
-        input.identity(),
-        failed.clone(),
-    )?;
+    let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
     chain.validate(context, &binding.identity(), input.identity())?;
-    if let Some(pool)=owner.verification_pool(&row)? {
+    if let Some(pool) = owner.verification_pool(&row)? {
         chain.set_verification_pool(pool)?;
     } else if cache.has_gdn_qk_workspace() {
         chain.set_qk_workspace(cache.gdn_qk_workspace(binding, context, input.identity())?)?;
@@ -235,12 +214,7 @@ fn step_chain<'ctx>(
         }
     };
     let edge = owner.finish_row(row, history)?;
-    Ok(ChunkReady {
-        identity: input.identity(),
-        binding: binding.identity(),
-        output,
-        edge,
-    })
+    Ok(ChunkReady { identity: input.identity(), binding: binding.identity(), output, edge })
 }
 
 // Same row contract as `step_chain`; the twelve intermediate host readbacks and
@@ -268,12 +242,7 @@ fn step_chain_queued<'ctx>(
     let aux = cache.gdn_aux(resident)?;
     owner.validate_row(&row, &binding.identity(), context)?;
     let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-    let mut chain = chain::Chain::new(
-        context,
-        binding.identity(),
-        input.identity(),
-        failed.clone(),
-    )?;
+    let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
     chain.validate(context, &binding.identity(), input.identity())?;
     chain.set_qk_workspace(cache.gdn_qk_workspace(binding, context, input.identity())?)?;
     let mut queue = owner.take_row_queue()?;
@@ -293,9 +262,7 @@ fn step_chain_queued<'ctx>(
                 input,
                 super::super::q6_attention_columns::Role::GdnQkv,
             )?),
-            Some(projection) => {
-                Qkv::Host(chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?)
-            }
+            Some(projection) => Qkv::Host(chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?),
             None => Qkv::Host(project_chain_input(
                 &mut chain,
                 context,
@@ -309,16 +276,34 @@ fn step_chain_queued<'ctx>(
         };
         let history = chain.upload(Role::History, owner.history()?)?;
         let alpha = project_device_input(
-            &mut chain, context, binding, &weights, GdnMatrixRole::Alpha,
-            &input_lease, input.mixed(), cache,
+            &mut chain,
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Alpha,
+            &input_lease,
+            input.mixed(),
+            cache,
         )?;
         let beta_raw = project_device_input(
-            &mut chain, context, binding, &weights, GdnMatrixRole::Beta,
-            &input_lease, input.mixed(), cache,
+            &mut chain,
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Beta,
+            &input_lease,
+            input.mixed(),
+            cache,
         )?;
         let z = project_device_input(
-            &mut chain, context, binding, &weights, GdnMatrixRole::Z,
-            &input_lease, input.mixed(), cache,
+            &mut chain,
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Z,
+            &input_lease,
+            input.mixed(),
+            cache,
         )?;
         let queued = {
             let (state, next_state) = owner.queue_operands(&row)?;
@@ -369,10 +354,5 @@ fn step_chain_queued<'ctx>(
         }
     };
     let edge = owner.finish_row(row, history)?;
-    Ok(ChunkReady {
-        identity: input.identity(),
-        binding: binding.identity(),
-        output,
-        edge,
-    })
+    Ok(ChunkReady { identity: input.identity(), binding: binding.identity(), output, edge })
 }

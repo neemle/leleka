@@ -58,11 +58,7 @@ impl OriginalServePort for FakeDevice {
         self.log(format!("run t={}", inputs.len()));
         self.begin_round()?;
         let outputs = inputs.iter().map(|&x| model(x)).collect();
-        Ok(Window {
-            inputs: inputs.to_vec(),
-            outputs,
-            position,
-        })
+        Ok(Window { inputs: inputs.to_vec(), outputs, position })
     }
 
     fn validate_window(&self, window: &Window, position: i64, inputs: &[i32]) -> Result<()> {
@@ -77,11 +73,7 @@ impl OriginalServePort for FakeDevice {
     fn commit_window(&mut self, window: &mut Window, keep: usize) -> Result<()> {
         self.log(format!("commit keep={keep}"));
         let (inputs, outputs) = (window.inputs.clone(), window.outputs.clone());
-        self.state().pending = Some(super::Pending {
-            keep,
-            inputs,
-            outputs,
-        });
+        self.state().pending = Some(super::Pending { keep, inputs, outputs });
         Ok(())
     }
 
@@ -92,8 +84,7 @@ impl OriginalServePort for FakeDevice {
         };
         self.log("wait-commit");
         let mut s = self.state();
-        s.committed
-            .extend_from_slice(&pending.inputs[1..pending.keep]);
+        s.committed.extend_from_slice(&pending.inputs[1..pending.keep]);
         s.committed.push(pending.outputs[pending.keep - 1]);
         s.sampler_cell += pending.keep as i64;
         Ok(())
@@ -133,12 +124,7 @@ impl OriginalServePort for FakeDevice {
     ) -> Result<DraftCompletion> {
         self.log(format!("draft a={accepted_row}"));
         let (ids, probabilities) = self.draft_chain(outputs[accepted_row], max_drafts, min_p);
-        Ok(DraftCompletion {
-            ids,
-            probabilities,
-            first_cell: position + accepted_row as i64,
-            accepted_row,
-        })
+        Ok(DraftCompletion { ids, probabilities, first_cell: position + accepted_row as i64, accepted_row })
     }
 
     fn drain_draft(&mut self) -> Result<()> {
@@ -157,12 +143,7 @@ impl OriginalServePort for FakeDevice {
     ) -> Result<DraftCompletion> {
         self.log("draft-first");
         let (ids, probabilities) = self.draft_chain(token, max_drafts, min_p);
-        Ok(DraftCompletion {
-            ids,
-            probabilities,
-            first_cell: cell,
-            accepted_row: 0,
-        })
+        Ok(DraftCompletion { ids, probabilities, first_cell: cell, accepted_row: 0 })
     }
 
     fn drain_first(&mut self) -> Result<()> {

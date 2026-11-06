@@ -51,10 +51,12 @@ def path_targets():
 
 
 def process(path, target, dry_run, loaded, allow_root=False):
-    if is_root(path) and not (allow_root and path.name == "lib.rs"):
+    if is_root(path) and not (allow_root and path.name in ("lib.rs", "main.rs") or "examples" in path.parts and path.name == "main.rs"):
         return "skipped", "crate root, bin or example"
     directory = child_dir(path)
-    explicit = directory.name if path.name in loaded else None
+    # a file loaded through `#[path]`, or an integration test crate root (tests/foo.rs): `mod x;` would look beside it
+    integration_root = path.parent.name == "tests" and path.parent.parent.joinpath("Cargo.toml").exists()
+    explicit = directory.name if path.name in loaded or integration_root else None
     reserved = {p.stem for p in directory.glob("*.rs")} if directory.is_dir() else set()
     result = plan_split(read(path), target, explicit, reserved | {"tests", path.stem})
     if result is None:

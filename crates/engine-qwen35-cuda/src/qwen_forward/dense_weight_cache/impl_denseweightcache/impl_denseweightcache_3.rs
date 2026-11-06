@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super) fn new_with_selected(
         binding: &ModelBinding,
@@ -62,10 +61,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             ple: None,
             counters: Cell::new(DenseCacheCounters::default()),
         };
-        result.modules = Some(super::super::super::chunk_modules::ChunkModules::new(
-            context,
-            result.mirror_failed.clone(),
-        ));
+        result.modules =
+            Some(super::super::super::chunk_modules::ChunkModules::new(context, result.mirror_failed.clone()));
         let loaded = (|| -> Result<()> {
             // Optional fixed byte workspace is eagerly charged before lazy MoE growth.
             if selected {
@@ -91,31 +88,12 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 context,
                 result.mirror_failed.clone(),
             )?));
-            result.gr_scratch = Some(RefCell::new(GrScratch::new(
-                binding,
-                context,
-                result.mirror_failed.clone(),
-            )?));
-            result
-                .gdn
-                .try_reserve_exact(n)
-                .map_err(|_| Error::InputAllocation)?;
-            result
-                .gdn_mirrors
-                .try_reserve_exact(n)
-                .map_err(|_| Error::InputAllocation)?;
-            result
-                .qsa
-                .try_reserve_exact(n)
-                .map_err(|_| Error::InputAllocation)?;
-            result
-                .gr
-                .try_reserve_exact(n * 2 + 1)
-                .map_err(|_| Error::InputAllocation)?;
-            result
-                .router
-                .try_reserve_exact(n)
-                .map_err(|_| Error::InputAllocation)?;
+            result.gr_scratch = Some(RefCell::new(GrScratch::new(binding, context, result.mirror_failed.clone())?));
+            result.gdn.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
+            result.gdn_mirrors.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
+            result.qsa.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
+            result.gr.try_reserve_exact(n * 2 + 1).map_err(|_| Error::InputAllocation)?;
+            result.router.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
             for layer in binding.ordered_layers() {
                 let id = layer.index();
                 let gdn = if layer.kind() == BoundLayerKind::Gdn {
@@ -135,10 +113,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
                             .gdn_matrix_block(&weights, role, 0, weights.shape(role).1)
                             .map_err(binding_error)?;
                         matrices[i] = (
-                            result.add(
-                                block.bytes(),
-                                weights.source_bytes(role).map_err(binding_error)?,
-                            )?,
+                            result.add(block.bytes(), weights.source_bytes(role).map_err(binding_error)?)?,
                             block.kind(),
                         );
                     }
@@ -148,12 +123,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
                         result.add_f32(weights.a())?,
                         result.add_f32(weights.norm())?,
                     ];
-                    Some(GdnResident {
-                        owner: result.owner.clone(),
-                        weights,
-                        matrices,
-                        aux,
-                    })
+                    Some(GdnResident { owner: result.owner.clone(), weights, matrices, aux })
                 } else {
                     None
                 };
@@ -175,10 +145,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
                             .qsa_matrix_block(&weights, role, 0, weights.shape(role).1)
                             .map_err(binding_error)?;
                         matrices[i] = (
-                            result.add(
-                                block.bytes(),
-                                weights.source_bytes(role).map_err(binding_error)?,
-                            )?,
+                            result.add(block.bytes(), weights.source_bytes(role).map_err(binding_error)?)?,
                             block.kind(),
                         );
                     }
@@ -188,25 +155,13 @@ impl<'ctx> DenseWeightCache<'ctx> {
                         result.add_f32(weights.index_q_norm())?,
                         result.add_f32(weights.index_k_norm())?,
                     ];
-                    Some(QsaResident {
-                        owner: result.owner.clone(),
-                        weights,
-                        matrices,
-                        norms,
-                    })
+                    Some(QsaResident { owner: result.owner.clone(), weights, matrices, norms })
                 } else {
                     None
                 };
                 let mirror = gdn
                     .as_ref()
-                    .map(|_| {
-                        GdnStateMirror::new(
-                            result.binding.clone(),
-                            id,
-                            context,
-                            result.mirror_failed.clone(),
-                        )
-                    })
+                    .map(|_| GdnStateMirror::new(result.binding.clone(), id, context, result.mirror_failed.clone()))
                     .transpose()?
                     .map(RefCell::new);
                 result.gdn.push(gdn);
@@ -216,19 +171,13 @@ impl<'ctx> DenseWeightCache<'ctx> {
                     result.add_gr(binding, role)?;
                 }
                 let weights = binding.moe_route_weights(id).map_err(binding_error)?;
-                let block = binding
-                    .moe_route_matrix_block(&weights, 0, 512)
-                    .map_err(binding_error)?;
+                let block = binding.moe_route_matrix_block(&weights, 0, 512).map_err(binding_error)?;
                 let index = result.add(block.bytes(), block.bytes().len())?;
                 result.router.push(index);
             }
             result.add_gr(binding, GrRole::Final)?;
             result.add_ple(binding)?;
-            let mirror_count = result
-                .gdn_mirrors
-                .iter()
-                .filter(|entry| entry.is_some())
-                .count();
+            let mirror_count = result.gdn_mirrors.iter().filter(|entry| entry.is_some()).count();
             if mirror_count.checked_mul(786432 * 4) != Some(ALL_MIRROR_BYTES) {
                 return Err(Error::InvalidDimension);
             }

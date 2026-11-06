@@ -1,8 +1,5 @@
 //! A file or a sealed memfd read by position: the bytes stay in the file, a caller's buffer receives a range.
-use super::{
-    BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded,
-    sha256_of,
-};
+use super::{BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded, sha256_of};
 use std::{borrow::Borrow, fs::File, io, ops::Range};
 
 #[cfg(unix)]
@@ -45,12 +42,7 @@ impl<F: Borrow<File>> FileWeightSource<F> {
     /// The file with its current length and no claim about its content.
     pub fn unverified(file: F, backing: BackingKind) -> Result<Self, WeightError> {
         let bytes = file.borrow().metadata()?.len();
-        let identity = WeightIdentity {
-            sha256: [0; 32],
-            bytes,
-            verification: Verification::Unverified,
-            backing,
-        };
+        let identity = WeightIdentity { sha256: [0; 32], bytes, verification: Verification::Unverified, backing };
         Ok(Self::new(file, identity))
     }
 
@@ -70,11 +62,7 @@ impl<F: Borrow<File>> WeightSource for FileWeightSource<F> {
 
     fn region(&self, range: Range<u64>) -> Result<Region<'_>, WeightError> {
         bounded(&range, self.identity.bytes)?;
-        Ok(Region::Positional {
-            file: self.file.borrow(),
-            offset: range.start,
-            len: range.end - range.start,
-        })
+        Ok(Region::Positional { file: self.file.borrow(), offset: range.start, len: range.end - range.start })
     }
 
     fn live_len(&self) -> Result<u64, WeightError> {

@@ -35,11 +35,17 @@ pub trait ParityGpu {
 /// Literal native_expert_supported geometry from iq_kernels.cu; this is kernel
 /// dispatch metadata, never evidence that a device operation completed.
 pub fn expert_supported(gu: Kind, down: Kind, h: usize, ff: usize) -> bool {
-    let g = gu.original_id(); let d = down.original_id();
-    let gu_ok = matches!(g,16|17|18|21|22|23|29|42|12|13|8);
-    let down_ok = matches!(d,20|23|42|7|8);
-    let is_iq = |t| matches!(t,16|17|18|20|21|22|23|29|42|11|12|13|7|8);
-    gu_ok && down_ok && is_iq(g) && is_iq(d) && h % gu.block().0 == 0
-        && ff % down.block().0 == 0 && h % 256 == 0
+    let g = gu.original_id();
+    let d = down.original_id();
+    let gu_ok = matches!(g, 16 | 17 | 18 | 21 | 22 | 23 | 29 | 42 | 12 | 13 | 8);
+    let down_ok = matches!(d, 20 | 23 | 42 | 7 | 8);
+    let is_iq = |t| matches!(t, 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42 | 11 | 12 | 13 | 7 | 8);
+    gu_ok
+        && down_ok
+        && is_iq(g)
+        && is_iq(d)
+        && h % gu.block().0 == 0
+        && ff % down.block().0 == 0
+        && h % 256 == 0
         && ff.checked_mul(h).is_some_and(|n| n % 256 == 0)
 }

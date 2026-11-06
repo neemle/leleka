@@ -2,8 +2,8 @@
 //! context. Everything here is configuration, never a certificate: each value names the line of the
 //! Original it mirrors, so a hardware run can diff them against the CLI it is compared with.
 use super::contract::{Error, Result};
-use crate::settings::EnvSource;
 use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
+use crate::settings::EnvSource;
 use leleka_cuda_driver::{
     DraftKvPolicy, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpScalarPolicy, OriginalVerifyExpertLayout,
     OriginalVerifyGeometry, OriginalVerifyRope, PrefillKvStage, PrefillLayoutOptions, SamplerParams, SamplerPath,
@@ -44,7 +44,11 @@ pub(in crate::qwen_forward) struct ExpertBlobSizes {
     max_blob: usize,
 }
 impl ExpertBlobSizes {
-    pub(in crate::qwen_forward) fn from_layer_bytes(gate: [usize; 48], up: [usize; 48], down: [usize; 48]) -> Result<Self> {
+    pub(in crate::qwen_forward) fn from_layer_bytes(
+        gate: [usize; 48],
+        up: [usize; 48],
+        down: [usize; 48],
+    ) -> Result<Self> {
         let mut blob = [0usize; 48];
         let roles = std::array::from_fn(|layer| [gate[layer], up[layer], down[layer]]);
         let (mut gate_up_max, mut down_max) = (0usize, 0usize);
@@ -104,14 +108,17 @@ impl ExpertBlobSizes {
     }
     /// Every layer's gate/up/down lengths are whole 16-byte words summing to its blob (the copy kernel's precondition).
     pub(in crate::qwen_forward) fn spans_tile_blobs(&self) -> bool {
-        (0..48).all(|l| self.roles[l].iter().all(|b| b % 16 == 0) && self.roles[l].iter().sum::<usize>() == self.blob[l])
+        (0..48)
+            .all(|l| self.roles[l].iter().all(|b| b % 16 == 0) && self.roles[l].iter().sum::<usize>() == self.blob[l])
     }
 }
 
 /// The routed experts' ggml types per layer (`expert_layout().fmt[l]`), from the binding's own expert
 /// descriptors (expert 0 of each layer; every expert of a layer has the same shape and type). Gate and up
 /// share one type, as the verifier's grouped expert kernels require.
-pub(in crate::qwen_forward) fn expert_formats(binding: &ModelBinding) -> Result<leleka_cuda_driver::OriginalVerifyExpertFormats> {
+pub(in crate::qwen_forward) fn expert_formats(
+    binding: &ModelBinding,
+) -> Result<leleka_cuda_driver::OriginalVerifyExpertFormats> {
     if binding.layer_count() != 48 {
         return Err(Error::InvalidDimension);
     }
@@ -130,7 +137,8 @@ pub(in crate::qwen_forward) fn expert_formats(binding: &ModelBinding) -> Result<
         }
         formats[layer as usize] = (gate, down);
     }
-    leleka_cuda_driver::OriginalVerifyExpertFormats::new(formats, 2560, 640).map_err(|_| Error::Unsupported(super::contract::Stage::Executor))
+    leleka_cuda_driver::OriginalVerifyExpertFormats::new(formats, 2560, 640)
+        .map_err(|_| Error::Unsupported(super::contract::Stage::Executor))
 }
 
 /// The RoPE constants of the draft K/V append and the verifier's QSA indexer append: the analytic form
@@ -152,7 +160,10 @@ impl RopeConstants {
         let serving = leleka_cuda_driver::serving_context();
         Self::from_parts(serving.rope.freq_base, serving.rope_args)
     }
-    pub(in crate::qwen_forward) fn from_parts(freq_base: f64, args: leleka_context::rope_scaling::RopeKernelArgs) -> Self {
+    pub(in crate::qwen_forward) fn from_parts(
+        freq_base: f64,
+        args: leleka_context::rope_scaling::RopeKernelArgs,
+    ) -> Self {
         Self {
             theta_scale: (freq_base as f32).powf(-2.0f32 / N_ROT),
             freq_scale: args.freq_scale,
@@ -263,7 +274,11 @@ pub(in crate::qwen_forward) fn greedy_params(seed: u64) -> SamplerParams {
 
 /// Verifier bank geometry (`Verifier::init`): the model-fixed shape constants of `OriginalVerifyLayout`,
 /// the window width, the serving cell count and the staging blob bound of the expert layout.
-pub(in crate::qwen_forward) fn verify_geometry(max_t: usize, max_cells: usize, blobs: &ExpertBlobSizes) -> Result<OriginalVerifyGeometry> {
+pub(in crate::qwen_forward) fn verify_geometry(
+    max_t: usize,
+    max_cells: usize,
+    blobs: &ExpertBlobSizes,
+) -> Result<OriginalVerifyGeometry> {
     let geometry = OriginalVerifyGeometry {
         max_t,
         n: 2560,

@@ -82,20 +82,8 @@ pub struct OriginalMtpEmbedding<'a, 'ctx> {
     kind: EmbeddingKind,
 }
 enum EmbeddingKind {
-    Native {
-        kind: i32,
-        row_bytes: usize,
-        vocab: usize,
-    },
-    Compressed {
-        bits: i32,
-        bias: i32,
-        group: usize,
-        vocab: usize,
-        codes: usize,
-        scales: usize,
-        offsets: bool,
-    },
+    Native { kind: i32, row_bytes: usize, vocab: usize },
+    Compressed { bits: i32, bias: i32, group: usize, vocab: usize, codes: usize, scales: usize, offsets: bool },
 }
 /// Explicit Original optional policy. It cannot assert finite tensors, source
 /// provenance, or readiness. Unsupported options produce fallback, never success.
@@ -116,29 +104,9 @@ pub struct DraftKvPolicy {
     pub multimodal_positions: bool,
 }
 enum Cmd {
-    Kernel {
-        asset: usize,
-        index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        args: Args,
-    },
-    Copy {
-        dst: u64,
-        src: u64,
-        bytes: usize,
-    },
-    Gemm {
-        x: BufferHandle,
-        w: BufferHandle,
-        y: BufferHandle,
-        rows: i32,
-        n: i32,
-        k: i32,
-        alpha: f32,
-        beta: f32,
-    },
+    Kernel { asset: usize, index: usize, grid: [u32; 3], block: [u32; 3], shared: u32, args: Args },
+    Copy { dst: u64, src: u64, bytes: usize },
+    Gemm { x: BufferHandle, w: BufferHandle, y: BufferHandle, rows: i32, n: i32, k: i32, alpha: f32, beta: f32 },
 }
 struct Region {
     base: BufferHandle,
@@ -158,25 +126,25 @@ pub struct OriginalMtpPrefill<'ctx> {
 
 #[path = "mtp_original_scalar_prefill.rs"]
 mod scalar;
-pub use scalar::{
-    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter,
-    OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant,
-    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,
-    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput,
-};
 pub(crate) use scalar::session_assets_sealed;
+pub use scalar::{
+    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpForwardProgram,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpRetainedFullWeights,
+    OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
+    OriginalMtpStepOutput,
+};
 
 #[path = "mtp_original_prefill/impl_completeddraftkv.rs"]
 mod impl_completeddraftkv;
 #[allow(unused_imports)]
-use impl_completeddraftkv::fastdiv;
-#[allow(unused_imports)]
 use impl_completeddraftkv::aligned;
 #[allow(unused_imports)]
+use impl_completeddraftkv::fastdiv;
+#[allow(unused_imports)]
 use impl_completeddraftkv::q8_bytes;
-#[path = "mtp_original_prefill/impl_region.rs"]
-mod impl_region;
-#[path = "mtp_original_prefill/impl_originalmtpprefill.rs"]
-mod impl_originalmtpprefill;
 #[path = "mtp_original_prefill/impl_drop_for_originalmtpprefill.rs"]
 mod impl_drop_for_originalmtpprefill;
+#[path = "mtp_original_prefill/impl_originalmtpprefill.rs"]
+mod impl_originalmtpprefill;
+#[path = "mtp_original_prefill/impl_region.rs"]
+mod impl_region;

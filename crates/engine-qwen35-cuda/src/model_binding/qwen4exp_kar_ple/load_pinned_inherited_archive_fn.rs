@@ -3,11 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[cfg(target_os = "linux")]
-pub(crate) fn load_pinned_inherited_archive(
-    source: &InheritedKarArchive,
-) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
     use std::os::fd::AsRawFd;
     let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
     let reader = if source.file_backed {
@@ -15,13 +12,12 @@ pub(crate) fn load_pinned_inherited_archive(
             .map_err(|e| input_failure(LoadPhase::Source, e))?
     } else {
         let fd = u32::try_from(source.archive.as_raw_fd()).map_err(|_| InputBindingError::Range)?;
-        open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
-            .map_err(|e| input_failure(LoadPhase::Source, e))?
+        open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES).map_err(|e| input_failure(LoadPhase::Source, e))?
     };
     verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
         .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
-    let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
-        .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
+    let inspection =
+        leleka_model_format::kar::KarInspection::inspect(reader).map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
     // Only an independently owned, detached, fully sealed inode reaches this boundary.
     let Some(sparse) = source.sparse.as_ref() else {
         let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
@@ -31,8 +27,9 @@ pub(crate) fn load_pinned_inherited_archive(
     };
     // A sparse memfd: the digest of its extents, not the archive's SHA-256. The extents the governor locks must be exactly the
     // ones the verifier hashed and the row reader reads.
-    let artifact = VerifiedKarPleArtifact::verify_sparse(inspection.into_owner_controlled(), profile, &sparse.extents_sha256)
-        .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
+    let artifact =
+        VerifiedKarPleArtifact::verify_sparse(inspection.into_owner_controlled(), profile, &sparse.extents_sha256)
+            .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
     if artifact.serve_extents() != sparse.extents.as_slice() {
         return Err(input_failure(LoadPhase::Verify, InputBindingError::Metadata));
     }
@@ -59,9 +56,7 @@ pub(super) fn log_startup_read(source: &InheritedKarArchive, artifact: &Verified
 
 /// Windows: only the file-backed form exists (`open_read_only_file`); the archive is shared read-only while open.
 #[cfg(target_os = "windows")]
-pub(crate) fn load_pinned_inherited_archive(
-    source: &InheritedKarArchive,
-) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
     let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
     if !source.file_backed {
         return Err(input_failure(LoadPhase::Source, InputBindingError::UnsupportedKind));
@@ -70,8 +65,8 @@ pub(crate) fn load_pinned_inherited_archive(
         .map_err(|e| input_failure(LoadPhase::Source, e))?;
     win_archive::verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
         .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
-    let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
-        .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
+    let inspection =
+        leleka_model_format::kar::KarInspection::inspect(reader).map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
     let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
         .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
     log_startup_read(source, &artifact);
@@ -79,9 +74,7 @@ pub(crate) fn load_pinned_inherited_archive(
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-pub(crate) fn load_pinned_inherited_archive(
-    _source: &InheritedKarArchive,
-) -> InputResult<VerifiedKarPleArtifact> {
+pub(crate) fn load_pinned_inherited_archive(_source: &InheritedKarArchive) -> InputResult<VerifiedKarPleArtifact> {
     Err(InputBindingError::UnsupportedKind)
 }
 impl KarRowPacket {
@@ -95,29 +88,18 @@ impl KarRowPacket {
 impl KarRowReader {
     pub(crate) fn read_rows(&self, rows: &[u64], max_threads: usize) -> InputResult<Vec<KarRowPacket>> {
         let packets = self.reader.read_rows(rows, max_threads).map_err(error)?;
-        Ok(packets
-            .into_iter()
-            .map(|p| KarRowPacket {
-                payload: *p.payload(),
-                partition: p.partition(),
-            })
-            .collect())
+        Ok(packets.into_iter().map(|p| KarRowPacket { payload: *p.payload(), partition: p.partition() }).collect())
     }
 }
 impl KarPleBinding {
-    pub(crate) fn new(
-        identity: &BindingIdentity,
-        archive: VerifiedKarPleArtifact,
-    ) -> InputResult<Self> {
+    pub(crate) fn new(identity: &BindingIdentity, archive: VerifiedKarPleArtifact) -> InputResult<Self> {
         // These are the same immutable source pins as Qwen4ExpArtifact. A label is insufficient.
         const NATIVE: [[u8; 32]; 2] = NATIVE_DIGESTS;
         if archive.row_count() != PLE_ROWS || archive.native_shard_sha256() != &NATIVE {
             return Err(InputBindingError::Metadata);
         }
         let mut books = Vec::new();
-        books
-            .try_reserve_exact(archive.partition_books().len())
-            .map_err(|_| InputBindingError::Allocation)?;
+        books.try_reserve_exact(archive.partition_books().len()).map_err(|_| InputBindingError::Allocation)?;
         books.extend_from_slice(archive.partition_books());
         if books.is_empty() || books.len() > 65535 {
             return Err(InputBindingError::Geometry);
@@ -146,42 +128,20 @@ impl KarPleBinding {
         &self.books
     }
     pub(crate) fn read_rows(&self, rows: &[u64; 16]) -> InputResult<[KarRowPacket; 16]> {
-        let packets = self
-            .archive
-            .try_borrow_mut()
-            .map_err(|_| InputBindingError::Busy)?
-            .read_rows(rows)
-            .map_err(error)?;
-        Ok(packets.map(|p| KarRowPacket {
-            payload: *p.payload(),
-            partition: p.partition(),
-        }))
+        let packets =
+            self.archive.try_borrow_mut().map_err(|_| InputBindingError::Busy)?.read_rows(rows).map_err(error)?;
+        Ok(packets.map(|p| KarRowPacket { payload: *p.payload(), partition: p.partition() }))
     }
     /// An owned reader of the same rows for another thread (the prefill's read-ahead of the next chunk's rows).
     pub(crate) fn row_reader(&self) -> InputResult<KarRowReader> {
-        let reader = self
-            .archive
-            .try_borrow()
-            .map_err(|_| InputBindingError::Busy)?
-            .row_reader()
-            .map_err(error)?;
+        let reader = self.archive.try_borrow().map_err(|_| InputBindingError::Busy)?.row_reader().map_err(error)?;
         Ok(KarRowReader { reader })
     }
     /// `read_rows` for any number of rows (the batched prefill's cache misses).
     pub(crate) fn read_rows_batch(&self, rows: &[u64]) -> InputResult<Vec<KarRowPacket>> {
-        let packets = self
-            .archive
-            .try_borrow()
-            .map_err(|_| InputBindingError::Busy)?
-            .read_rows_batch(rows)
-            .map_err(error)?;
-        Ok(packets
-            .into_iter()
-            .map(|p| KarRowPacket {
-                payload: *p.payload(),
-                partition: p.partition(),
-            })
-            .collect())
+        let packets =
+            self.archive.try_borrow().map_err(|_| InputBindingError::Busy)?.read_rows_batch(rows).map_err(error)?;
+        Ok(packets.into_iter().map(|p| KarRowPacket { payload: *p.payload(), partition: p.partition() }).collect())
     }
 }
 pub(super) fn error(error: KarError) -> InputBindingError {
@@ -189,9 +149,7 @@ pub(super) fn error(error: KarError) -> InputBindingError {
         KarError::Allocation => InputBindingError::Allocation,
         KarError::Io(_) => InputBindingError::Read,
         KarError::Range(_) => InputBindingError::Range,
-        KarError::Format(_) | KarError::Integrity(_) | KarError::Profile(_) => {
-            InputBindingError::Metadata
-        }
+        KarError::Format(_) | KarError::Integrity(_) | KarError::Profile(_) => InputBindingError::Metadata,
     }
 }
 

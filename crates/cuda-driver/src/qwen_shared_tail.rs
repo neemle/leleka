@@ -20,12 +20,8 @@ const STAGES: [&str; 12] = [
     "route-weights",
     "combined",
 ];
-const OPERATIONS: [Operation; 4] = [
-    Operation::MoeSwiglu,
-    Operation::MoeSharedScalar,
-    Operation::MoeSharedScale,
-    Operation::MoeCombine,
-];
+const OPERATIONS: [Operation; 4] =
+    [Operation::MoeSwiglu, Operation::MoeSharedScalar, Operation::MoeSharedScale, Operation::MoeCombine];
 
 /// Actual existing shared Gate/Up descriptors, selected independently per role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,19 +109,19 @@ enum Command {
 #[path = "qwen_shared_tail_gpu.rs"]
 mod shared_tail_gpu;
 
-#[path = "qwen_shared_tail/impl_sharedgukind.rs"]
-mod impl_sharedgukind;
-#[path = "qwen_shared_tail/impl_sharedexpertworkspace.rs"]
-mod impl_sharedexpertworkspace;
 #[path = "qwen_shared_tail/impl_drop_for_sharedexpertworkspace.rs"]
 mod impl_drop_for_sharedexpertworkspace;
-#[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::staging;
-#[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::status_spans;
-#[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::first_refusal;
+#[path = "qwen_shared_tail/impl_sharedexpertworkspace.rs"]
+mod impl_sharedexpertworkspace;
+#[path = "qwen_shared_tail/impl_sharedgukind.rs"]
+mod impl_sharedgukind;
 #[allow(unused_imports)]
 use impl_drop_for_sharedexpertworkspace::append_finite;
 #[allow(unused_imports)]
 use impl_drop_for_sharedexpertworkspace::append_projection;
+#[allow(unused_imports)]
+use impl_drop_for_sharedexpertworkspace::first_refusal;
+#[allow(unused_imports)]
+use impl_drop_for_sharedexpertworkspace::staging;
+#[allow(unused_imports)]
+use impl_drop_for_sharedexpertworkspace::status_spans;

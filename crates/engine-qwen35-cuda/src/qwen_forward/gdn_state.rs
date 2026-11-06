@@ -48,34 +48,16 @@ impl GdnPrior {
             && self.next_position() == other.next_position()
             && self.0.values.len() == other.0.values.len()
             && self.0.history.len() == other.0.history.len()
-            && self
-                .0
-                .values
-                .iter()
-                .zip(other.0.values.iter())
-                .all(|(a, b)| a.to_bits() == b.to_bits())
-            && self
-                .0
-                .history
-                .iter()
-                .zip(other.0.history.iter())
-                .all(|(a, b)| a.to_bits() == b.to_bits())
+            && self.0.values.iter().zip(other.0.values.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
+            && self.0.history.iter().zip(other.0.history.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
-        self.0
-            .values
-            .len()
-            .checked_add(self.0.history.len())?
-            .checked_mul(4)
+        self.0.values.len().checked_add(self.0.history.len())?.checked_mul(4)
     }
 
-    pub(in crate::qwen_forward) fn zero(
-        binding: BindingIdentity,
-        owner: &GdnOwner,
-        layer: LayerId,
-    ) -> Result<Self> {
+    pub(in crate::qwen_forward) fn zero(binding: BindingIdentity, owner: &GdnOwner, layer: LayerId) -> Result<Self> {
         Ok(Self(Rc::new(State {
             binding,
             owner: owner.clone(),
@@ -120,13 +102,22 @@ impl GdnPrior {
         })))
     }
     pub(super) fn from_verified_prefix(
-        prior: &Self, seal: super::verification::ReplaySeal, values: Box<[f32]>, history: Box<[f32]>,
+        prior: &Self,
+        seal: super::verification::ReplaySeal,
+        values: Box<[f32]>,
+        history: Box<[f32]>,
     ) -> Result<Self> {
         let next_position = seal.validate_prior(prior)?;
         validate_values(&values, STATE_ELEMENTS)?;
         validate_values(&history, HISTORY_ELEMENTS)?;
-        Ok(Self(Rc::new(State { binding: prior.0.binding.clone(), owner: prior.0.owner.clone(),
-            layer: prior.layer(), next_position, values, history })))
+        Ok(Self(Rc::new(State {
+            binding: prior.0.binding.clone(),
+            owner: prior.0.owner.clone(),
+            layer: prior.layer(),
+            next_position,
+            values,
+            history,
+        })))
     }
     /// The recurrent state after a verifier accepted-prefix commit. The verifier journals the window and
     /// the commit graph replays exactly the accepted rows into its canonical state; `values`/`history` are
@@ -143,10 +134,7 @@ impl GdnPrior {
         }
         validate_values(&values, STATE_ELEMENTS)?;
         validate_values(&history, HISTORY_ELEMENTS)?;
-        let next_position = prior
-            .next_position()
-            .checked_add(rows as u64)
-            .ok_or(Error::Overflow)?;
+        let next_position = prior.next_position().checked_add(rows as u64).ok_or(Error::Overflow)?;
         Ok(Self(Rc::new(State {
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),
@@ -182,21 +170,13 @@ impl GdnPending {
         self.validate(prior, self.identity)?;
         Ok(&self.next)
     }
-    pub(super) fn new(
-        prior: &GdnPrior,
-        identity: TokenLayer,
-        values: Box<[f32]>,
-        history: Box<[f32]>,
-    ) -> Result<Self> {
+    pub(super) fn new(prior: &GdnPrior, identity: TokenLayer, values: Box<[f32]>, history: Box<[f32]>) -> Result<Self> {
         if identity.layer() != prior.layer() || identity.position().get() != prior.next_position() {
             return Err(Error::IdentityMismatch);
         }
         validate_values(&values, STATE_ELEMENTS)?;
         validate_values(&history, HISTORY_ELEMENTS)?;
-        let next_position = prior
-            .next_position()
-            .checked_add(1)
-            .ok_or(Error::Overflow)?;
+        let next_position = prior.next_position().checked_add(1).ok_or(Error::Overflow)?;
         let next = GdnPrior(Rc::new(State {
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),
@@ -205,30 +185,14 @@ impl GdnPending {
             values,
             history,
         }));
-        Ok(Self {
-            prior: prior.clone(),
-            next,
-            identity,
-        })
+        Ok(Self { prior: prior.clone(), next, identity })
     }
     #[cfg(test)]
-    pub(in crate::qwen_forward) fn test_next(
-        prior: &GdnPrior,
-        identity: &TokenLayer,
-    ) -> Result<Self> {
+    pub(in crate::qwen_forward) fn test_next(prior: &GdnPrior, identity: &TokenLayer) -> Result<Self> {
         // Explicit synthetic zero candidates for transaction tests only.
-        Self::new(
-            prior,
-            *identity,
-            zeros(STATE_ELEMENTS)?,
-            zeros(HISTORY_ELEMENTS)?,
-        )
+        Self::new(prior, *identity, zeros(STATE_ELEMENTS)?, zeros(HISTORY_ELEMENTS)?)
     }
-    pub(in crate::qwen_forward) fn validate(
-        &self,
-        prior: &GdnPrior,
-        identity: TokenLayer,
-    ) -> Result<()> {
+    pub(in crate::qwen_forward) fn validate(&self, prior: &GdnPrior, identity: TokenLayer) -> Result<()> {
         if !self.prior.same_state(prior) || self.identity != identity {
             return Err(Error::IdentityMismatch);
         }
@@ -243,8 +207,7 @@ impl GdnPending {
 }
 fn zeros(count: usize) -> Result<Box<[f32]>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
+    v.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
     v.resize(count, 0.0);
     Ok(v.into_boxed_slice())
 }
@@ -260,48 +223,22 @@ mod tests {
         let owner = GdnOwner::new();
         let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
         let pos = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
-        let identity = TokenLayer::new(
-            TokenId::new(0, Dimension::new(248320).unwrap()).unwrap(),
-            pos,
-            layer,
-        );
+        let identity = TokenLayer::new(TokenId::new(0, Dimension::new(248320).unwrap()).unwrap(), pos, layer);
         let prior = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
         assert_eq!(prior.validate(&binding, &owner, layer, pos), Ok(()));
-        assert_eq!(
-            prior.validate(&binding, &GdnOwner::new(), layer, pos),
-            Err(Error::IdentityMismatch)
-        );
-        assert_eq!(
-            prior.validate(&BindingIdentity::test_identity(), &owner, layer, pos),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(prior.validate(&binding, &GdnOwner::new(), layer, pos), Err(Error::IdentityMismatch));
+        assert_eq!(prior.validate(&BindingIdentity::test_identity(), &owner, layer, pos), Err(Error::IdentityMismatch));
         let rival = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
-        let pending = GdnPending::new(
-            &prior,
-            identity,
-            zeros(STATE_ELEMENTS).unwrap(),
-            zeros(HISTORY_ELEMENTS).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            pending.validate(&rival, identity),
-            Err(Error::IdentityMismatch)
-        );
+        let pending =
+            GdnPending::new(&prior, identity, zeros(STATE_ELEMENTS).unwrap(), zeros(HISTORY_ELEMENTS).unwrap())
+                .unwrap();
+        assert_eq!(pending.validate(&rival, identity), Err(Error::IdentityMismatch));
         assert_eq!(pending.validate(&prior, identity), Ok(()));
         let next = pending.into_prior();
         assert_eq!(next.next_position(), 1);
         assert_eq!(prior.next_position(), 0);
-        assert!(
-            prior
-                .values()
-                .iter()
-                .chain(prior.history())
-                .all(|v| v.to_bits() == 0)
-        );
-        assert_eq!(
-            next.validate(&binding, &owner, layer, pos),
-            Err(Error::IdentityMismatch)
-        );
+        assert!(prior.values().iter().chain(prior.history()).all(|v| v.to_bits() == 0));
+        assert_eq!(next.validate(&binding, &owner, layer, pos), Err(Error::IdentityMismatch));
         assert_eq!(
             GdnPending::new(
                 &prior,

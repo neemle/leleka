@@ -6,12 +6,11 @@ use super::gr::ResidualReady;
 use super::qsa_attention::QsaGated;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GrRole, InputBindingError, ModelBinding, QsaMatrixKind, QsaMatrixRole,
-    QsaWeights,
+    BindingIdentity, GrRole, InputBindingError, ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
 use leleka_cuda_driver::{
-    Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind,
-    ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape,
+    Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind, ProjectionSpec,
+    Q5KProjectionShape, Q6KProjectionShape,
 };
 use std::{cell::Cell, rc::Rc};
 #[path = "qsa_index_resident.rs"]
@@ -47,7 +46,7 @@ struct State {
     pooled: Directory<[f32; 128]>,
     tail: [f32; 384],
     dead: [f32; 128],
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     native_kv: Option<leleka_cuda_driver::QsaKvSnapshot>,
 }
 #[derive(Clone)]
@@ -111,14 +110,8 @@ mod tests {
         let mut prior = empty.clone();
         let mut first = None;
         for p in 0..4 {
-            let pending = QsaPending::new(
-                &prior,
-                identity(p),
-                &halves(0x3c00 + p as u16),
-                &halves(0x8000),
-                &index(),
-            )
-            .unwrap();
+            let pending =
+                QsaPending::new(&prior, identity(p), &halves(0x3c00 + p as u16), &halves(0x8000), &index()).unwrap();
             assert_eq!(prior.next_position(), p);
             pending.validate(&prior, identity(p)).unwrap();
             let next = pending.into_prior();
@@ -150,17 +143,10 @@ mod tests {
         let b = BindingIdentity::test_identity();
         let o = QsaOwner::new();
         let prior = QsaPrior::empty(b.clone(), &o, layer()).unwrap();
-        let pending =
-            QsaPending::new(&prior, identity(0), &halves(0), &halves(0), &index()).unwrap();
+        let pending = QsaPending::new(&prior, identity(0), &halves(0), &halves(0), &index()).unwrap();
         let other = QsaPrior::empty(b.clone(), &o, layer()).unwrap();
-        assert_eq!(
-            pending.validate(&other, identity(0)),
-            Err(Error::IdentityMismatch)
-        );
-        assert_eq!(
-            prior.validate(&b, &QsaOwner::new(), layer(), identity(0).position()),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(pending.validate(&other, identity(0)), Err(Error::IdentityMismatch));
+        assert_eq!(prior.validate(&b, &QsaOwner::new(), layer(), identity(0).position()), Err(Error::IdentityMismatch));
         drop(pending);
         assert_eq!(prior.next_position(), 0);
         assert!(prior.0.pages.is_empty());
@@ -170,19 +156,14 @@ mod tests {
         ));
         let mut bad = index();
         bad[639] = f32::NAN;
-        assert!(matches!(
-            QsaPending::new(&prior, identity(0), &halves(0), &halves(0), &bad),
-            Err(Error::NonFinite)
-        ));
+        assert!(matches!(QsaPending::new(&prior, identity(0), &halves(0), &halves(0), &bad), Err(Error::NonFinite)));
         assert_eq!(prior.next_position(), 0);
     }
     #[test]
     fn immutable_spare_and_causal_ascending_ids_are_refusal_boundaries() {
         let o = QsaOwner::new();
         let prior = QsaPrior::empty(BindingIdentity::test_identity(), &o, layer()).unwrap();
-        let first = QsaPending::new(&prior, identity(0), &halves(0), &halves(0), &index())
-            .unwrap()
-            .into_prior();
+        let first = QsaPending::new(&prior, identity(0), &halves(0), &halves(0), &index()).unwrap().into_prior();
         let mut changed = index();
         changed[384] = f32::from_bits(0x80000000);
         assert!(matches!(
@@ -194,10 +175,7 @@ mod tests {
         assert_eq!(validate_ids(&[0, 0], 2), Err(Error::InvalidPosition));
         assert_eq!(validate_ids(&[-1], 1), Err(Error::InvalidPosition));
         assert_eq!(validate_ids(&[], 0), Err(Error::InvalidDimension));
-        assert_eq!(
-            validate_ids(&[], context() as u64 + 1),
-            Err(Error::InvalidDimension)
-        );
+        assert_eq!(validate_ids(&[], context() as u64 + 1), Err(Error::InvalidDimension));
         let last: Vec<i32> = (context() - 2051..context()).map(|x| x as i32).collect();
         assert_eq!(validate_ids(&last, context() as u64), Ok(()));
     }
@@ -217,11 +195,7 @@ pub(crate) mod combined_qsa_observer {
     pub(super) fn selected(resident: bool) {
         COUNTS.with(|c| {
             let (legacy, cached) = c.get();
-            c.set(if resident {
-                (legacy, cached + 1)
-            } else {
-                (legacy + 1, cached)
-            });
+            c.set(if resident { (legacy, cached + 1) } else { (legacy + 1, cached) });
         });
     }
     pub(super) fn action(kind: u8) {
@@ -258,8 +232,8 @@ pub(crate) mod combined_qsa_observer {
 }
 
 // Selected mode17 canonical INT8 state; default halfword state stays separate.
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-#[path="qsa_native_state.rs"]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "qsa_native_state.rs"]
 mod native_state;
 
 // Genuine device prompt producer; old scalar/default/reference paths unchanged.
@@ -272,49 +246,59 @@ mod context_fn;
 use context_fn::context;
 #[allow(unused_imports)]
 use context_fn::device_peak;
-mod impl_qsapending;
 mod impl_qsaindexstage;
+mod impl_qsapending;
 mod norm_fn;
+#[allow(unused_imports)]
+use norm_fn::append;
 #[allow(unused_imports)]
 use norm_fn::norm;
 #[allow(unused_imports)]
-use norm_fn::rope;
-#[allow(unused_imports)]
-use norm_fn::split;
-#[allow(unused_imports)]
 use norm_fn::pack;
 #[allow(unused_imports)]
-use norm_fn::append;
+pub(super) use norm_fn::project;
+#[allow(unused_imports)]
+use norm_fn::rope;
 #[allow(unused_imports)]
 use norm_fn::select;
 #[allow(unused_imports)]
 use norm_fn::select_with_keys;
 #[allow(unused_imports)]
-pub(super) use norm_fn::project;
+use norm_fn::split;
 mod dispatch_projection_fn;
+#[allow(unused_imports)]
+pub(super) use dispatch_projection_fn::admit_budget;
 #[allow(unused_imports)]
 use dispatch_projection_fn::dispatch_projection;
 #[allow(unused_imports)]
-use dispatch_projection_fn::project_input_columns;
-#[allow(unused_imports)]
-use dispatch_projection_fn::project_input;
-#[allow(unused_imports)]
-use dispatch_projection_fn::project_input_numeric;
-#[allow(unused_imports)]
 pub(super) use dispatch_projection_fn::project_cached_out;
-#[allow(unused_imports)]
-pub(super) use dispatch_projection_fn::project_out_numeric;
 #[allow(unused_imports)]
 use dispatch_projection_fn::project_device;
 #[allow(unused_imports)]
-pub(super) use dispatch_projection_fn::admit_budget;
+use dispatch_projection_fn::project_input;
+#[allow(unused_imports)]
+use dispatch_projection_fn::project_input_columns;
+#[allow(unused_imports)]
+use dispatch_projection_fn::project_input_numeric;
+#[allow(unused_imports)]
+pub(super) use dispatch_projection_fn::project_out_numeric;
 mod validate_ids_fn;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::validate_ids;
+pub(super) use validate_ids_fn::allocate;
 #[allow(unused_imports)]
-use validate_ids_fn::validate_half;
+pub(super) use validate_ids_fn::binding_error;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::validate_values;
+pub(super) use validate_ids_fn::download;
+#[allow(unused_imports)]
+pub(super) use validate_ids_fn::download_bytes;
+#[allow(unused_imports)]
+pub(super) use validate_ids_fn::driver_error;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use validate_ids_fn::project_cached_out_scratch;
+#[allow(unused_imports)]
+pub(super) use validate_ids_fn::project_scratch_out_numeric;
+#[allow(unused_imports)]
+pub(super) use validate_ids_fn::release;
 #[allow(unused_imports)]
 use validate_ids_fn::reserve;
 #[allow(unused_imports)]
@@ -322,18 +306,8 @@ pub(super) use validate_ids_fn::upload;
 #[allow(unused_imports)]
 pub(super) use validate_ids_fn::upload_bytes;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::allocate;
+use validate_ids_fn::validate_half;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::download_bytes;
+pub(super) use validate_ids_fn::validate_ids;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::download;
-#[allow(unused_imports)]
-pub(super) use validate_ids_fn::release;
-#[allow(unused_imports)]
-pub(super) use validate_ids_fn::binding_error;
-#[allow(unused_imports)]
-pub(super) use validate_ids_fn::driver_error;
-#[allow(unused_imports)]
-pub(in crate::qwen_forward) use validate_ids_fn::project_cached_out_scratch;
-#[allow(unused_imports)]
-pub(super) use validate_ids_fn::project_scratch_out_numeric;
+pub(super) use validate_ids_fn::validate_values;

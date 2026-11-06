@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     #[cfg(test)]
     pub(in crate::qwen_forward) fn note_test_mmq_dispatch(&self, resident: bool, rows: usize) {
@@ -27,19 +26,26 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn weight_layout(&self, key: MoeWeightDescriptor) -> Result<Option<(MmqFormat, usize)>> {
         if self.original_prompt_mmq { original_dual_layout(key) } else { dual_layout(key) }
     }
-    pub(in super::super::super) fn has_original_prompt_mmq(&self) -> bool { self.original_prompt_mmq }
+    pub(in super::super::super) fn has_original_prompt_mmq(&self) -> bool {
+        self.original_prompt_mmq
+    }
     /// Root's selected adaptive capacity factory calls this before any routed
     /// prefix/adaptive publication. Same actual workspace, no second experiment.
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-    pub(crate) fn admit_original_expert_groups(&mut self,binding:&ModelBinding,
-        context:&Context<'_>,capacity:u32)->Result<()> {
-        self.validate(binding,context)?;
-        if !self.original_prompt_mmq || !self.main.is_empty() || self.main_bytes!=0
-            || self.adaptive.is_some() {return Err(Error::IdentityMismatch);}
-        let workspace=self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(crate) fn admit_original_expert_groups(
+        &mut self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        capacity: u32,
+    ) -> Result<()> {
+        self.validate(binding, context)?;
+        if !self.original_prompt_mmq || !self.main.is_empty() || self.main_bytes != 0 || self.adaptive.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        let workspace = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
         workspace.enable_original_expert_groups(capacity).map_err(driver_error)?;
         self.room(0)?;
-        self.validate(binding,context)
+        self.validate(binding, context)
     }
 
     pub(in super::super::super) fn requires_iq3_mmq_admission(&self) -> bool {
@@ -58,7 +64,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<Option<MmqChunkAdmission>> {
         self.validate(binding, context)?;
         if !(if original_prompt { 1..=64 } else { 2..=64 }).contains(&rows)
-            || self.mmq_workspace.is_none() || (original_prompt && !self.original_prompt_mmq) {
+            || self.mmq_workspace.is_none()
+            || (original_prompt && !self.original_prompt_mmq)
+        {
             return Err(Error::IdentityMismatch);
         }
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -75,11 +83,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 }
             }
         }
-        Ok(Some(MmqChunkAdmission {
-            owner: Rc::clone(&self.mmq_owner),
-            policy: self.mmq_policy,
-            original_prompt,
-        }))
+        Ok(Some(MmqChunkAdmission { owner: Rc::clone(&self.mmq_owner), policy: self.mmq_policy, original_prompt }))
     }
     pub(in super::super::super) fn with_mmq_workspace<T>(
         &mut self,
@@ -89,8 +93,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         execute: impl FnOnce(&mut Self, &mut MmqWorkspace<'ctx>) -> Result<T>,
     ) -> Result<T> {
         self.validate(binding, context)?;
-        if !Rc::ptr_eq(&self.mmq_owner, &admission.owner) || admission.policy != self.mmq_policy
-            || (admission.original_prompt && !self.original_prompt_mmq) {
+        if !Rc::ptr_eq(&self.mmq_owner, &admission.owner)
+            || admission.policy != self.mmq_policy
+            || (admission.original_prompt && !self.original_prompt_mmq)
+        {
             return Err(Error::IdentityMismatch);
         }
         let mut workspace = self.mmq_workspace.take().ok_or(Error::IdentityMismatch)?;
@@ -112,27 +118,20 @@ impl<'ctx> MoeWeightCache<'ctx> {
         original_prompt: bool,
         execute: impl FnOnce(&MmqWeights<'ctx>, &MmqWeights<'ctx>, &MmqWeights<'ctx>) -> Result<T>,
     ) -> Result<T> {
-        if original_prompt && !self.original_prompt_mmq { return Err(Error::IdentityMismatch); }
+        if original_prompt && !self.original_prompt_mmq {
+            return Err(Error::IdentityMismatch);
+        }
         if original_prompt || self.requires_iq3_mmq_admission() {
             return self.with_integer_mmq_triplet(binding, weights, selection, original_prompt, execute);
         }
         self.validate(binding, self.context)?;
         let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
         let mut keys = Vec::new();
-        keys.try_reserve_exact(3)
-            .map_err(|_| Error::InputAllocation)?;
+        keys.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
         for role in roles {
             let _ = self.matrix(binding, weights, selection, role)?;
-            keys.push(
-                binding
-                    .moe_weight_descriptor(weights, selection, role)
-                    .map_err(binding_error)?,
-            );
+            keys.push(binding.moe_weight_descriptor(weights, selection, role).map_err(binding_error)?);
         }
-        execute(
-            self.mmq_owner(&keys[0])?,
-            self.mmq_owner(&keys[1])?,
-            self.mmq_owner(&keys[2])?,
-        )
+        execute(self.mmq_owner(&keys[0])?, self.mmq_owner(&keys[1])?, self.mmq_owner(&keys[2])?)
     }
 }

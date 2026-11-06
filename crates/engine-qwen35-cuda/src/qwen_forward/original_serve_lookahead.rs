@@ -5,7 +5,10 @@
 //! (`MADV_WILLNEED`), so they are on the way while layer `l` computes. A prediction only warms pages: it
 //! never changes which experts are computed or how. `submit` never waits: a prediction still running for an
 //! earlier layer makes this one skip.
-use std::sync::{Arc, Condvar, Mutex, atomic::{AtomicU64, Ordering}};
+use std::sync::{
+    Arc, Condvar, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 use std::thread::JoinHandle;
 
 const HIDDEN: usize = 2560;
@@ -136,7 +139,9 @@ fn run(shared: &(Mutex<Mail>, Condvar), stats: &LookaheadStats, routers: &[Box<[
         let started = std::time::Instant::now();
         if let (Some(router), Some(layout)) = (routers.get(layer), layouts.get(layer)) {
             let out = &mut logits[..rows * EXPERTS];
-            if leleka_native_cpu_expert::bf16_rows_multi(router, EXPERTS, HIDDEN, &x[..rows * HIDDEN], rows, out).is_ok() {
+            if leleka_native_cpu_expert::bf16_rows_multi(router, EXPERTS, HIDDEN, &x[..rows * HIDDEN], rows, out)
+                .is_ok()
+            {
                 want.clear();
                 for t in 0..rows {
                     let lt = &out[t * EXPERTS..(t + 1) * EXPERTS];

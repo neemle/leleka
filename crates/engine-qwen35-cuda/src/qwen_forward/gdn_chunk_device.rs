@@ -1,7 +1,7 @@
 //! One actual outer-layer recurrence. Host state is published only at its seal.
-use super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::session::chunk::GdnChunkMicro;
+use super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
 use super::*;
 use leleka_cuda_driver::{GdnRowQueue, GdnStateFiniteGuard};
 use std::{cell::Cell, rc::Rc};
@@ -34,7 +34,8 @@ pub(in crate::qwen_forward) struct GdnChunkDevice<'ctx> {
     cursor: usize,
     inflight: bool,
     valid: bool,
-    verification: Option<(Rc<std::cell::RefCell<super::verification::Workspace<'ctx>>>, Rc<super::verification::ActiveLease>)>,
+    verification:
+        Option<(Rc<std::cell::RefCell<super::verification::Workspace<'ctx>>>, Rc<super::verification::ActiveLease>)>,
     verified_rows: Vec<Rc<super::verification::VerifiedRow>>,
     initial: Option<DeviceBuffer<'ctx>>,
     // Explicit opt-in closed row queue; absent unless `enable_row_queue` ran.
@@ -48,12 +49,12 @@ pub(in crate::qwen_forward) mod numeric_gpu;
 
 #[path = "gdn_chunk_device/mirror_reuse_enabled_fn.rs"]
 mod mirror_reuse_enabled_fn;
-#[allow(unused_imports)]
-use mirror_reuse_enabled_fn::mirror_reuse_enabled;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 use mirror_reuse_enabled_fn::micro_rows;
-#[path = "gdn_chunk_device/impl_gdnchunkdevice.rs"]
-mod impl_gdnchunkdevice;
+#[allow(unused_imports)]
+use mirror_reuse_enabled_fn::mirror_reuse_enabled;
 #[path = "gdn_chunk_device/impl_drop_for_gdnchunkdevice.rs"]
 mod impl_drop_for_gdnchunkdevice;
+#[path = "gdn_chunk_device/impl_gdnchunkdevice.rs"]
+mod impl_gdnchunkdevice;

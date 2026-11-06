@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn prepare_lru_updates(
         &self,
@@ -54,8 +53,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 #[cfg(test)]
                 {
                     let (lookups, updates, removals) = self.lru_witness.get();
-                    self.lru_witness
-                        .set((lookups, updates.saturating_add(count), removals));
+                    self.lru_witness.set((lookups, updates.saturating_add(count), removals));
                 }
                 #[cfg(not(test))]
                 let _ = count;
@@ -70,16 +68,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 return Err(Error::IdentityMismatch);
             }
             let key = index.oldest(protected)?.ok_or(Error::InputAllocation)?;
-            if self.is_pinned(key)
-                || index.entry_age(key)? != self.main.get(&key).map(|entry| entry.age)
-            {
+            if self.is_pinned(key) || index.entry_age(key)? != self.main.get(&key).map(|entry| entry.age) {
                 return Err(Error::IdentityMismatch);
             }
             #[cfg(test)]
             {
                 let (lookups, updates, removals) = self.lru_witness.get();
-                self.lru_witness
-                    .set((lookups.saturating_add(1), updates, removals));
+                self.lru_witness.set((lookups.saturating_add(1), updates, removals));
             }
             key
         } else {
@@ -99,17 +94,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         let spill_len = self.spill_len()?;
         if let Some(index) = &mut self.lru {
-            if index.len() != spill_len
-                || index.entry_age(key)? != self.main.get(&key).map(|entry| entry.age)
-            {
+            if index.len() != spill_len || index.entry_age(key)? != self.main.get(&key).map(|entry| entry.age) {
                 return Err(Error::IdentityMismatch);
             }
             index.remove(key)?;
             #[cfg(test)]
             {
                 let (lookups, updates, removals) = self.lru_witness.get();
-                self.lru_witness
-                    .set((lookups, updates, removals.saturating_add(1)));
+                self.lru_witness.set((lookups, updates, removals.saturating_add(1)));
             }
         }
         Ok(())
@@ -146,26 +138,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
         ) -> Result<T>,
     ) -> Result<T> {
         self.validate(binding, context)?;
-        let weights = binding
-            .moe_expert_weights(layer.get(), std::array::from_fn(|slot| slot as u32))
-            .map_err(binding_error)?;
+        let weights =
+            binding.moe_expert_weights(layer.get(), std::array::from_fn(|slot| slot as u32)).map_err(binding_error)?;
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
         let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
         let keys = [
-            binding
-                .moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[0])
-                .map_err(binding_error)?,
-            binding
-                .moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[1])
-                .map_err(binding_error)?,
-            binding
-                .moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[2])
-                .map_err(binding_error)?,
-            binding
-                .moe_shared_scalar_descriptor(&weights)
-                .map_err(binding_error)?,
+            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[0]).map_err(binding_error)?,
+            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[1]).map_err(binding_error)?,
+            binding.moe_weight_descriptor(&weights, MoeExpertSelection::Shared, roles[2]).map_err(binding_error)?,
+            binding.moe_shared_scalar_descriptor(&weights).map_err(binding_error)?,
         ];
         super::super::super::shared_expert_workspace::validate_descriptors(&keys)?;
         if keys.iter().any(|key| key.layer != layer.get()) {
@@ -177,13 +160,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     binding.moe_shared_scalar(&weights).map_err(binding_error)
                 } else {
                     Ok(binding
-                        .moe_expert_block(
-                            &weights,
-                            MoeExpertSelection::Shared,
-                            roles[index],
-                            0,
-                            key.rows,
-                        )
+                        .moe_expert_block(&weights, MoeExpertSelection::Shared, roles[index], 0, key.rows)
                         .map_err(binding_error)?
                         .into_bytes())
                 }
@@ -207,10 +184,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let mut owner = self.native_prefill_resources(binding, context)?;
         let result = execute(
             self.context,
-            super::super::super::moe_prefill_batch::SharedWeights {
-                keys: &keys,
-                buffers,
-            },
+            super::super::super::moe_prefill_batch::SharedWeights { keys: &keys, buffers },
             &mut owner,
         );
         if self.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {

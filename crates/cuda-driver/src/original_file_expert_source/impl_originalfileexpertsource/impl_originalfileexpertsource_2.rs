@@ -3,16 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn live(&self) -> Result<()> {
         if self.closed || self.failed || self.context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
         self.metadata_bytes()?;
-        self.lease
-            .validate_current()
-            .map_err(|_| Error::InvalidSize)
+        self.lease.validate_current().map_err(|_| Error::InvalidSize)
     }
     pub(crate) fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         self.live()?;
@@ -24,31 +21,15 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn parts(&self, l: usize, e: usize) -> Result<[&[u8]; 3]> {
         key(l, e)?;
         let mut p = [&[][..]; 3];
-        for (i, r) in [
-            LayerRole::FfnGateExperts,
-            LayerRole::FfnUpExperts,
-            LayerRole::FfnDownExperts,
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, r) in
+            [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts].into_iter().enumerate()
         {
-            let m = self
-                .lease
-                .member(l as u8, r)
-                .map_err(|_| Error::InvalidSize)?;
+            let m = self.lease.member(l as u8, r).map_err(|_| Error::InvalidSize)?;
             let first = m
                 .absolute_start()
-                .checked_add(
-                    (e as u64)
-                        .checked_mul(m.expert_bytes() as u64)
-                        .ok_or(Error::InvalidSize)?,
-                )
+                .checked_add((e as u64).checked_mul(m.expert_bytes() as u64).ok_or(Error::InvalidSize)?)
                 .ok_or(Error::InvalidSize)?;
-            p[i] = self
-                .map
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .part(first, m.expert_bytes())?;
+            p[i] = self.map.as_ref().ok_or(Error::ContextPoisoned)?.part(first, m.expert_bytes())?;
         }
         Ok(p)
     }
@@ -74,15 +55,10 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         self.ready
     }
     pub fn has_resident(&self, l: usize, e: usize) -> bool {
-        key(l, e)
-            .ok()
-            .and_then(|i| self.offsets.get(i))
-            .is_some_and(|o| *o != NONE)
+        key(l, e).ok().and_then(|i| self.offsets.get(i)).is_some_and(|o| *o != NONE)
     }
     pub fn transient(&self, l: usize, e: usize) -> bool {
-        key(l, e).is_ok_and(|i| {
-            !self.has_resident(l, e) && self.overrides.get(i).copied().unwrap_or(NONE) == NONE
-        })
+        key(l, e).is_ok_and(|i| !self.has_resident(l, e) && self.overrides.get(i).copied().unwrap_or(NONE) == NONE)
     }
     pub fn pcie_layer(&self, l: usize) -> bool {
         l < LAYERS && self.ready && self.pinned_bytes() > 0
@@ -137,10 +113,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             .ok_or(Error::BudgetExceeded)
     }
     pub(in super::super) fn admit_extra(&self, n: usize) -> Result<()> {
-        if self
-            .charged_bytes()?
-            .checked_add(n)
-            .is_none_or(|n| n > SOURCE_CAP)
+        if self.charged_bytes()?.checked_add(n).is_none_or(|n| n > SOURCE_CAP)
             || available_memory()? < n.checked_add(8 * GIB).ok_or(Error::BudgetExceeded)?
         {
             return Err(Error::BudgetExceeded);

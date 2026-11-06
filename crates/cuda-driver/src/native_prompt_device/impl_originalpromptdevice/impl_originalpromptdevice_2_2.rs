@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalPromptDevice<'ctx> {
     /// `initialize` over the rows in place: each row's 10240 residual-stream values and 2560 PLE embedding
     /// values, in row order. The same finite refusal and the same device bytes, staged in one pass per buffer
@@ -58,12 +56,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 return Err(err);
             }
         };
-        let op = self
-            .context
-            .driver
-            .api
-            .copy_from(rh, &s)
-            .and_then(|()| self.context.driver.api.copy_from(eh, &e));
+        let op = self.context.driver.api.copy_from(rh, &s).and_then(|()| self.context.driver.api.copy_from(eh, &e));
         let sync = self.context.driver.api.synchronize();
         let pop = guard.finish();
         if op.is_err() || sync.is_err() || pop.is_err() {
@@ -123,13 +116,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             let started = std::time::Instant::now();
             let mut label = "gemm";
             op = match cmd {
-                C::Kernel {
-                    family,
-                    index,
-                    grid,
-                    block,
-                    args,
-                } => {
+                C::Kernel { family, index, grid, block, args } => {
                     let module = match family {
                         0 => self.pack.as_ref(),
                         1 => self.ple.as_ref(),
@@ -147,16 +134,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                     }
                     module.launch(*index, *grid, *block, blas.stream(), args)
                 }
-                C::Gemm {
-                    input,
-                    weight,
-                    output,
-                    t,
-                    n,
-                    k,
-                    alpha,
-                    beta,
-                } => blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, alpha, beta),
+                C::Gemm { input, weight, output, t, n, k, alpha, beta } => {
+                    blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, alpha, beta)
+                }
             };
             if timed && op.is_ok() {
                 op = blas.synchronize();

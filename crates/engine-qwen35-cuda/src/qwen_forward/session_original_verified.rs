@@ -17,9 +17,9 @@
 //!
 //! While the lag is open the session refuses prompt transactions and checkpoints (their priors would
 //! describe a position the session does not hold); a checkpoint restore replaces every prior and ends it.
-use super::*;
-use super::checkpoint::{committed_origin,origin_at};
 use super::super::qsa_index::prompt_device::resident_device::ResidentQsaPrior;
+use super::checkpoint::{committed_origin, origin_at};
+use super::*;
 
 /// Largest verified window (`kVerifyMaxT`).
 pub(in crate::qwen_forward) const MAX_WINDOW_ROWS: usize = 8;
@@ -79,9 +79,11 @@ impl<'driver> QwenSession<'driver> {
             if self.gdn_layers[slot] {
                 gdn[slot] = Some(match &self.gdn_states[slot] {
                     Some(prior) => prior.clone(),
-                    None if state_position == 0 => {
-                        GdnPrior::zero(self.binding.clone(), &self.gdn_owner, LayerId::new(slot as u64, Dimension::new(48)?)?)?
-                    }
+                    None if state_position == 0 => GdnPrior::zero(
+                        self.binding.clone(),
+                        &self.gdn_owner,
+                        LayerId::new(slot as u64, Dimension::new(48)?)?,
+                    )?,
                     None => return Err(Error::IdentityMismatch),
                 });
             }
@@ -96,7 +98,9 @@ impl<'driver> QwenSession<'driver> {
 
     /// The twelve resident QSA witnesses at the session's position (the per-round publication replaces
     /// exactly these). Cheap: no recurrent prior is materialized.
-    pub(in crate::qwen_forward) fn original_qsa_witnesses(&self) -> Result<[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY]> {
+    pub(in crate::qwen_forward) fn original_qsa_witnesses(
+        &self,
+    ) -> Result<[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY]> {
         self.target_origin()?;
         if self.layer_count != 48 {
             return Err(Error::IdentityMismatch);
@@ -183,7 +187,12 @@ impl<'driver> QwenSession<'driver> {
         }
         Ok(())
     }
-    fn check_state(&self, gdn: &[Option<GdnPrior>; STATE_CAPACITY], ple: &Option<PlePrior>, at: Position) -> Result<()> {
+    fn check_state(
+        &self,
+        gdn: &[Option<GdnPrior>; STATE_CAPACITY],
+        ple: &Option<PlePrior>,
+        at: Position,
+    ) -> Result<()> {
         if self.ple_required {
             ple.as_ref().ok_or(Error::IdentityMismatch)?.validate(&self.binding, &self.ple_owner, at)?;
         } else if ple.is_some() {

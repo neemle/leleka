@@ -3,11 +3,7 @@
 //! admits the actual additional Original GU formats without changing old APIs.
 use super::*;
 impl Context<'_> {
-    pub fn mmq_original_weight_triplet(
-        &self,
-        formats: [MmqFormat; 3],
-        raw: [&[u8]; 3],
-    ) -> Result<[MmqWeights<'_>; 3]> {
+    pub fn mmq_original_weight_triplet(&self, formats: [MmqFormat; 3], raw: [&[u8]; 3]) -> Result<[MmqWeights<'_>; 3]> {
         if self.is_poisoned() || self.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -24,11 +20,7 @@ impl Context<'_> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let layouts = [
-            formats[0].layout(1)?,
-            formats[1].layout(1)?,
-            formats[2].layout(1)?,
-        ];
+        let layouts = [formats[0].layout(1)?, formats[1].layout(1)?, formats[2].layout(1)?];
         let mut charge = 0usize;
         // Validate every source before allocating staging or entering CUDA.
         for (source, layout) in raw.iter().zip(layouts) {
@@ -41,23 +33,12 @@ impl Context<'_> {
             {
                 return Err(Error::InvalidQ8Activation);
             }
-            charge = charge
-                .checked_add(layout.weight)
-                .ok_or(Error::BudgetExceeded)?;
+            charge = charge.checked_add(layout.weight).ok_or(Error::BudgetExceeded)?;
         }
-        if self
-            .allocated
-            .get()
-            .checked_add(charge)
-            .is_none_or(|n| n > self.budget)
-        {
+        if self.allocated.get().checked_add(charge).is_none_or(|n| n > self.budget) {
             return Err(Error::BudgetExceeded);
         }
-        let mut staging = [
-            bytes(layouts[0].weight)?,
-            bytes(layouts[1].weight)?,
-            bytes(layouts[2].weight)?,
-        ];
+        let mut staging = [bytes(layouts[0].weight)?, bytes(layouts[1].weight)?, bytes(layouts[2].weight)?];
         for (padded, source) in staging.iter_mut().zip(raw) {
             padded[..source.len()].copy_from_slice(source);
         }
@@ -70,18 +51,9 @@ impl Context<'_> {
         }
         let operation = (|| {
             let handles = [
-                buffers[0]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
-                buffers[1]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
-                buffers[2]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
+                buffers[0].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
+                buffers[1].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
+                buffers[2].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
             ];
             let guard = self.enter()?;
             let mut copy = Ok(());
@@ -111,21 +83,9 @@ impl Context<'_> {
             unreachable!("all triplet allocations completed before upload")
         };
         Ok([
-            MmqWeights {
-                context: self,
-                format: formats[0],
-                buffer: Some(gate),
-            },
-            MmqWeights {
-                context: self,
-                format: formats[1],
-                buffer: Some(up),
-            },
-            MmqWeights {
-                context: self,
-                format: formats[2],
-                buffer: Some(down),
-            },
+            MmqWeights { context: self, format: formats[0], buffer: Some(gate) },
+            MmqWeights { context: self, format: formats[1], buffer: Some(up) },
+            MmqWeights { context: self, format: formats[2], buffer: Some(down) },
         ])
     }
 }

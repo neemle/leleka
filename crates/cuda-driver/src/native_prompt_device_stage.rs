@@ -52,18 +52,13 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
-        if !std::ptr::eq(input.ple_cache.context, self.context)
-            || !std::ptr::eq(input.ple_books.context, self.context)
+        if !std::ptr::eq(input.ple_cache.context, self.context) || !std::ptr::eq(input.ple_books.context, self.context)
         {
             return Err(Error::ContextMismatch);
         }
         let rh = Self::span(&lease, S::R, 40960)?;
         let eh = Self::span(&lease, S::PleEmbedding, 10240)?;
-        let bh = Self::span(&lease, S::Block, 10240)?.checked_subspan(
-            t * 10240,
-            0,
-            unique * 10240,
-        )?;
+        let bh = Self::span(&lease, S::Block, 10240)?.checked_subspan(t * 10240, 0, unique * 10240)?;
         let cache_h = input.ple_cache.handle.ok_or(Error::ContextPoisoned)?;
         let books_h = input.ple_books.handle.ok_or(Error::ContextPoisoned)?;
         cache_h.validate_projection_extent(64 << 20, 1)?;
@@ -87,22 +82,15 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         workspace.reject_alias(sh, total)?;
         let slots_h = sh.checked_subspan(total, 0, t * 64)?;
         let index_h = sh.checked_subspan(total, slot_bytes, t * 4)?;
-        let updates_h = if misses > 0 {
-            Some(sh.checked_subspan(total, slot_bytes + index_bytes, misses * 56)?)
-        } else {
-            None
-        };
+        let updates_h =
+            if misses > 0 { Some(sh.checked_subspan(total, slot_bytes + index_bytes, misses * 56)?) } else { None };
         let flags = self.status()?;
         let mut slot_raw = bytes(t * 64)?;
         for (x, b) in input.ple_slots.iter().zip(slot_raw.as_chunks_mut::<4>().0) {
             b.copy_from_slice(&x.to_le_bytes())
         }
         let mut index_raw = bytes(t * 4)?;
-        for (x, b) in input
-            .embedding_index
-            .iter()
-            .zip(index_raw.as_chunks_mut::<4>().0)
-        {
+        for (x, b) in input.embedding_index.iter().zip(index_raw.as_chunks_mut::<4>().0) {
             b.copy_from_slice(&x.to_le_bytes())
         }
         let guard = match self.context.enter() {

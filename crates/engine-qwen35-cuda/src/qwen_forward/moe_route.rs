@@ -1,15 +1,11 @@
 //! STRA-166 fixed CUDA router and its producer-owned opaque products.
 #![allow(dead_code)]
 
-use super::contract::{
-    Dimension, Error, ExpertId, FiniteF32, LayerId, Position, Result, Stage, TokenId, TokenLayer,
-};
+use super::contract::{Dimension, Error, ExpertId, FiniteF32, LayerId, Position, Result, Stage, TokenId, TokenLayer};
 use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeRouteWeights,
-};
+use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeRouteWeights};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, Error as DriverError};
 
 const EXPERTS: usize = 512;
@@ -48,14 +44,8 @@ mod projection_tests {
     #[test]
     fn projection_budget_counts_live_charge_before_weights_or_cuda() {
         assert_eq!(admit_projection_budget(1024, 1024 + 338176), Ok(()));
-        assert_eq!(
-            admit_projection_budget(1024, 1024 + 338175),
-            Err(Error::InputAllocation)
-        );
-        assert_eq!(
-            admit_projection_budget(usize::MAX, usize::MAX),
-            Err(Error::Overflow)
-        );
+        assert_eq!(admit_projection_budget(1024, 1024 + 338175), Err(Error::InputAllocation));
+        assert_eq!(admit_projection_budget(usize::MAX, usize::MAX), Err(Error::Overflow));
     }
     #[test]
     fn projection_tiles_preserve_all_row_positions_without_host_math() {
@@ -73,19 +63,11 @@ mod projection_tests {
     }
     #[test]
     fn projection_late_tile_failure_returns_no_array_and_stops() {
-        for error in [
-            Error::InputRead,
-            Error::InputAllocation,
-            Error::CudaExecution,
-        ] {
+        for error in [Error::InputRead, Error::InputAllocation, Error::CudaExecution] {
             let mut calls = 0;
             let result = collect_logits(|first| {
                 calls += 1;
-                if first == 384 {
-                    Err(error)
-                } else {
-                    Ok([1.0; TILE_ROWS])
-                }
+                if first == 384 { Err(error) } else { Ok([1.0; TILE_ROWS]) }
             });
             assert_eq!(result, Err(error));
             assert_eq!(calls, 7);
@@ -103,10 +85,7 @@ mod projection_tests {
             });
             assert_eq!(result, Err(Error::NonFinite));
         }
-        assert_eq!(
-            validate_activation(&[0.0; COLUMNS - 1]),
-            Err(Error::InvalidDimension)
-        );
+        assert_eq!(validate_activation(&[0.0; COLUMNS - 1]), Err(Error::InvalidDimension));
         let mut values = [0.0; COLUMNS];
         values[2559] = f32::NAN;
         assert_eq!(validate_activation(&values), Err(Error::NonFinite));
@@ -115,29 +94,29 @@ mod projection_tests {
 
 mod impl_routerlogits;
 #[allow(unused_imports)]
-pub(super) use impl_routerlogits::validate_activation;
-#[allow(unused_imports)]
 use impl_routerlogits::admit_projection_budget;
+#[allow(unused_imports)]
+pub(super) use impl_routerlogits::validate_activation;
 mod project_logits_fn;
-#[allow(unused_imports)]
-use project_logits_fn::project_logits;
-#[allow(unused_imports)]
-use project_logits_fn::collect_logits;
 #[allow(unused_imports)]
 use project_logits_fn::binding_error;
 #[allow(unused_imports)]
-use project_logits_fn::validate_request;
+use project_logits_fn::collect_logits;
 #[allow(unused_imports)]
-pub(super) use project_logits_fn::validate_logits;
+use project_logits_fn::project_logits;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[allow(unused_imports)]
+pub(super) use project_logits_fn::route_batch_row;
 #[allow(unused_imports)]
 use project_logits_fn::route_with;
 #[allow(unused_imports)]
 use project_logits_fn::routed_from_raw;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-pub(super) use project_logits_fn::route_batch_row;
+pub(super) use project_logits_fn::validate_logits;
+#[allow(unused_imports)]
+use project_logits_fn::validate_request;
 mod run_cuda_fn;
 #[allow(unused_imports)]
-use run_cuda_fn::run_cuda;
-#[allow(unused_imports)]
 pub(super) use run_cuda_fn::map_driver_error;
+#[allow(unused_imports)]
+use run_cuda_fn::run_cuda;

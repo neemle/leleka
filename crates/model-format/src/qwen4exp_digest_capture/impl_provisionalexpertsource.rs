@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl ProvisionalExpertSource {
     pub(super) fn empty() -> Self {
         Self {
@@ -54,12 +53,8 @@ impl ProvisionalExpertSource {
         if index.summary.file_size != PINNED_IDENTITIES[0].0 || index.tensors.len() != 1223 {
             return Err(ResidentExpertSourceError::Geometry);
         }
-        self.cells
-            .try_reserve_exact(BANKS)
-            .map_err(|_| ResidentExpertSourceError::Allocation)?;
-        self.banks
-            .try_reserve_exact(BANKS)
-            .map_err(|_| ResidentExpertSourceError::Allocation)?;
+        self.cells.try_reserve_exact(BANKS).map_err(|_| ResidentExpertSourceError::Allocation)?;
+        self.banks.try_reserve_exact(BANKS).map_err(|_| ResidentExpertSourceError::Allocation)?;
         self.charged = self
             .cells
             .capacity()
@@ -69,31 +64,18 @@ impl ProvisionalExpertSource {
             .ok_or(ResidentExpertSourceError::MemoryAdmission)?;
         // First geometry pass prevents allocation before complete closed layout.
         for layer in 0..48 {
-            for role in [
-                LayerRole::FfnGateExperts,
-                LayerRole::FfnUpExperts,
-                LayerRole::FfnDownExperts,
-            ] {
+            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
                 let descriptor = provisional_descriptor(index, TensorRole::Layer { layer, role })?;
-                self.source_bytes = self
-                    .source_bytes
-                    .checked_add(descriptor.bytes)
-                    .ok_or(ResidentExpertSourceError::Geometry)?;
+                self.source_bytes =
+                    self.source_bytes.checked_add(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;
             }
         }
-        let planned = self
-            .charged
-            .checked_add(self.source_bytes)
-            .ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+        let planned = self.charged.checked_add(self.source_bytes).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
         self.observed = memory_available()?;
         capture_admit(planned, FUTURE_OWNERS, self.observed)?;
         let mut remaining = self.source_bytes;
         for layer in 0..48 {
-            for role in [
-                LayerRole::FfnGateExperts,
-                LayerRole::FfnUpExperts,
-                LayerRole::FfnDownExperts,
-            ] {
+            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
                 let descriptor = provisional_descriptor(index, TensorRole::Layer { layer, role })?;
                 for previous in &self.cells {
                     let left = previous.descriptor.absolute_start;
@@ -106,14 +88,10 @@ impl ProvisionalExpertSource {
                 }
                 capture_admit(remaining, FUTURE_OWNERS, memory_available()?)?;
                 let mut bytes = Vec::new();
-                bytes
-                    .try_reserve_exact(descriptor.bytes)
-                    .map_err(|_| ResidentExpertSourceError::Allocation)?;
+                bytes.try_reserve_exact(descriptor.bytes).map_err(|_| ResidentExpertSourceError::Allocation)?;
                 let charged_bytes = bytes.capacity();
-                self.charged = self
-                    .charged
-                    .checked_add(charged_bytes)
-                    .ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+                self.charged =
+                    self.charged.checked_add(charged_bytes).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
                 if self.charged as u64 > SOURCE_CAP {
                     return Err(ResidentExpertSourceError::MemoryAdmission);
                 }
@@ -193,15 +171,12 @@ impl ProvisionalExpertSource {
         let checked = (|| {
             for cell in &self.cells {
                 if cell.covered != cell.bytes.len()
-                    || provisional_descriptor(source.index(), cell.descriptor.role)?
-                        != cell.descriptor
+                    || provisional_descriptor(source.index(), cell.descriptor.role)? != cell.descriptor
                 {
                     return Err(ResidentExpertSourceError::Geometry);
                 }
             }
-            source
-                .capture_source_identity()
-                .map_err(|error| ResidentExpertSourceError::Read(BindingError::Io(error)))
+            source.capture_source_identity().map_err(|error| ResidentExpertSourceError::Read(BindingError::Io(error)))
         })();
         match checked {
             Ok(identity) => self.source = Some(identity),

@@ -15,8 +15,8 @@ use std::{
 const PAYLOAD: [u8; 8] = [0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe];
 // Independent offline SHA-256 of the literal bytes above, never candidate-derived.
 const PAYLOAD_SHA: [u8; 32] = [
-    0xae, 0xb7, 0x5d, 0x15, 0x14, 0xcb, 0xdb, 0x00, 0x1a, 0xf6, 0x5f, 0x88, 0x26, 0x55, 0x3d, 0xf8,
-    0xfe, 0x6b, 0x2e, 0x11, 0xc6, 0x7f, 0xf3, 0xa5, 0x44, 0x35, 0xea, 0x40, 0x08, 0x94, 0xd7, 0xea,
+    0xae, 0xb7, 0x5d, 0x15, 0x14, 0xcb, 0xdb, 0x00, 0x1a, 0xf6, 0x5f, 0x88, 0x26, 0x55, 0x3d, 0xf8, 0xfe, 0x6b, 0x2e,
+    0x11, 0xc6, 0x7f, 0xf3, 0xa5, 0x44, 0x35, 0xea, 0x40, 0x08, 0x94, 0xd7, 0xea,
 ];
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -24,13 +24,8 @@ fn required() -> SealFlags {
     SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL
 }
 fn memfd(bytes: &[u8], seals: SealFlags) -> File {
-    let mut file = File::from(
-        memfd_create(
-            "leleka-inherited-sdet",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )
-        .unwrap(),
-    );
+    let mut file =
+        File::from(memfd_create("leleka-inherited-sdet", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING).unwrap());
     file.write_all(bytes).unwrap();
     if !seals.is_empty() {
         fcntl_add_seals(&file, seals).unwrap();
@@ -54,13 +49,7 @@ impl OwnFixture {
         ));
         DirBuilder::new().mode(0o700).create(&directory).unwrap();
         let path = directory.join("literal.bin");
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-            .unwrap();
+        let mut file = OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&path).unwrap();
         file.write_all(&PAYLOAD).unwrap();
         drop(file);
         Self { directory, path }
@@ -102,56 +91,30 @@ fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle
     assert_eq!(reader.metadata().unwrap().nlink(), 0);
 
     let unsealed = memfd(&PAYLOAD, SealFlags::empty());
-    assert_eq!(
-        open_sealed_archive_fd(descriptor(&unsealed), 8).err(),
-        Some(InputBindingError::Metadata)
-    );
+    assert_eq!(open_sealed_archive_fd(descriptor(&unsealed), 8).err(), Some(InputBindingError::Metadata));
     drop(unsealed);
-    for omitted in [
-        SealFlags::WRITE,
-        SealFlags::GROW,
-        SealFlags::SHRINK,
-        SealFlags::SEAL,
-    ] {
+    for omitted in [SealFlags::WRITE, SealFlags::GROW, SealFlags::SHRINK, SealFlags::SEAL] {
         let partial = memfd(&PAYLOAD, required() & !omitted);
-        assert_eq!(
-            open_sealed_archive_fd(descriptor(&partial), 8).err(),
-            Some(InputBindingError::Metadata)
-        );
+        assert_eq!(open_sealed_archive_fd(descriptor(&partial), 8).err(), Some(InputBindingError::Metadata));
         drop(partial);
     }
     for bytes in [&PAYLOAD[..7], &[0u8; 9][..]] {
         let wrong = memfd(bytes, required());
-        assert_eq!(
-            open_sealed_archive_fd(descriptor(&wrong), 8).err(),
-            Some(InputBindingError::Range)
-        );
+        assert_eq!(open_sealed_archive_fd(descriptor(&wrong), 8).err(), Some(InputBindingError::Range));
         drop(wrong);
     }
     let regular = File::open(&fixture.path).unwrap();
     assert_eq!(regular.metadata().unwrap().nlink(), 1);
-    assert_eq!(
-        open_sealed_archive_fd(descriptor(&regular), 8).err(),
-        Some(InputBindingError::Range)
-    );
+    assert_eq!(open_sealed_archive_fd(descriptor(&regular), 8).err(), Some(InputBindingError::Range));
     let directory = File::open(&fixture.directory).unwrap();
-    assert_eq!(
-        open_sealed_archive_fd(descriptor(&directory), 8).err(),
-        Some(InputBindingError::Range)
-    );
+    assert_eq!(open_sealed_archive_fd(descriptor(&directory), 8).err(), Some(InputBindingError::Range));
     drop(directory);
     let closed = memfd(&PAYLOAD, required());
     let closed_fd = descriptor(&closed);
     drop(closed);
-    assert_eq!(
-        open_sealed_archive_fd(closed_fd, 8).err(),
-        Some(InputBindingError::Read)
-    );
+    assert_eq!(open_sealed_archive_fd(closed_fd, 8).err(), Some(InputBindingError::Read));
     for fd in [0, u32::MAX] {
-        assert_eq!(
-            open_sealed_archive_fd(fd, 8).err(),
-            Some(InputBindingError::Range)
-        );
+        assert_eq!(open_sealed_archive_fd(fd, 8).err(), Some(InputBindingError::Range));
     }
 
     // Public admission never uses the tiny override. It cannot return a loader
@@ -169,14 +132,8 @@ fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle
     assert_eq!(regular.stream_position().unwrap(), 3);
     let mut corrupt = PAYLOAD_SHA;
     corrupt[31] ^= 1;
-    assert_eq!(
-        verify_open_provenance(&regular, corrupt),
-        Err(InputBindingError::Metadata)
-    );
-    assert_eq!(
-        verify_open_provenance(&regular, PROVENANCE_DIGEST),
-        Err(InputBindingError::Metadata)
-    );
+    assert_eq!(verify_open_provenance(&regular, corrupt), Err(InputBindingError::Metadata));
+    assert_eq!(verify_open_provenance(&regular, PROVENANCE_DIGEST), Err(InputBindingError::Metadata));
     assert_eq!(regular.stream_position().unwrap(), 3);
     drop(regular);
     drop(reader);

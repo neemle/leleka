@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // ------------------------------------------------------------------------------------------------
 // ple_layer1
 // ------------------------------------------------------------------------------------------------
@@ -70,7 +69,14 @@ pub(crate) fn plan_ple_row(
     // native_ple_postops(d_key, hidden, d_value, hist, w, {key=d_query, query=d_norm, gate=d_gate,
     //                    gated=d_gated, normalized=d_norm, conv=d_conv, result=hidden})
     let rms = |input: u64, gamma: u64, output: u64| {
-        Launch::new(&PLE_BATCH, "ple_rms", [HC as u32, 1, 1], [1024, 1, 1], 0, vec![A::P(input), A::P(gamma), A::P(output)])
+        Launch::new(
+            &PLE_BATCH,
+            "ple_rms",
+            [HC as u32, 1, 1],
+            [1024, 1, 1],
+            0,
+            vec![A::P(input), A::P(gamma), A::P(output)],
+        )
     };
     out.push(rms(key, a.norm_key, query)?);
     out.push(rms(r, a.norm_query, norm)?);

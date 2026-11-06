@@ -3,10 +3,17 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl GovernorConfig {
     pub fn new(policy: Policy) -> Self {
-        Self { policy, sample_interval_ms: 1000, lock_mode: LockMode::Try, heal: true, heal_bytes_per_tick: GIB, residency_every_ms: 30_000, log: true }
+        Self {
+            policy,
+            sample_interval_ms: 1000,
+            lock_mode: LockMode::Try,
+            heal: true,
+            heal_bytes_per_tick: GIB,
+            residency_every_ms: 30_000,
+            log: true,
+        }
     }
 
     /// Defaults for the host, then the `LELEKA_MEMORY_*` overrides. An unparsable override is an error naming the variable
@@ -43,7 +50,13 @@ impl GovernorConfig {
         let float = |name: &str| -> Result<Option<f64>, String> {
             match env(name) {
                 None => Ok(None),
-                Some(v) => v.trim().parse::<f64>().ok().filter(|f| f.is_finite() && *f >= 0.0).map(Some).ok_or_else(|| format!("{name}={v:?} is not a non-negative number")),
+                Some(v) => v
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|f| f.is_finite() && *f >= 0.0)
+                    .map(Some)
+                    .ok_or_else(|| format!("{name}={v:?} is not a non-negative number")),
             }
         };
         if let Some(v) = number("LELEKA_MEMORY_PSI_GUARD_MIB")? {
@@ -68,7 +81,8 @@ impl GovernorConfig {
             cfg.residency_every_ms = v.saturating_mul(1000).max(1000);
         }
         if let Some(v) = env("LELEKA_MEMORY_LOCK") {
-            cfg.lock_mode = LockMode::parse(v.trim()).ok_or_else(|| format!("LELEKA_MEMORY_LOCK={v:?} must be off, try or require"))?;
+            cfg.lock_mode = LockMode::parse(v.trim())
+                .ok_or_else(|| format!("LELEKA_MEMORY_LOCK={v:?} must be off, try or require"))?;
         }
         if cfg.policy.hard_floor >= cfg.policy.soft_floor {
             return Err(format!(

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub(in super::super) fn assets_ready() -> Result<()> {
         let assets = [
@@ -14,10 +13,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             include_bytes!("../../mtp_original_scalar_gr.ptx").as_slice(),
             include_bytes!("../../mtp_original_kv.ptx").as_slice(),
         ];
-        if assets
-            .iter()
-            .any(|p| p.windows(8).any(|w| w == b"UNSEALED"))
-        {
+        if assets.iter().any(|p| p.windows(8).any(|w| w == b"UNSEALED")) {
             Err(Error::UnsupportedQwenOperation)
         } else {
             Ok(())
@@ -39,32 +35,21 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         // New per-call immutable host snapshot may include absent pruned-prefix pages;
         // charge its real worst-case payload+catalog separately from the existing
         // physical mapped ring. Cached graph metadata is bounded per actual T/key.
-        let snapshot = MTP_ORIGINAL_MAX_CELLS
-            .div_ceil(4)
-            .checked_mul(4224 + 128)
-            .ok_or(Error::BudgetExceeded)?;
+        let snapshot = MTP_ORIGINAL_MAX_CELLS.div_ceil(4).checked_mul(4224 + 128).ok_or(Error::BudgetExceeded)?;
         (2 * max_t)
             .checked_mul(512 * 1024)
-            .and_then(|n| {
-                n.checked_add(prompt_cap * 29 * 4 + max_t * 29 * 4 + 2 * timeline + 64 * 1024)
-            })
+            .and_then(|n| n.checked_add(prompt_cap * 29 * 4 + max_t * 29 * 4 + 2 * timeline + 64 * 1024))
             .and_then(|n| n.checked_add(snapshot))
             .ok_or(Error::BudgetExceeded)
     }
     pub fn host_metadata_bytes(&self) -> usize {
-        self.graphs
-            .as_ref()
-            .map_or(0, OriginalGraphRegistry::metadata_bytes)
+        self.graphs.as_ref().map_or(0, OriginalGraphRegistry::metadata_bytes)
             + self.graph_metadata_bytes
             + std::mem::size_of::<Self>()
             + self.pending_host.capacity() * std::mem::size_of::<Vec<u8>>()
     }
     pub fn pinned_host_bytes(&self) -> usize {
-        if self.original_layout.is_some() {
-            self.max_t * 236 + 384
-        } else {
-            self.max_t * 29 * 4
-        }
+        if self.original_layout.is_some() { self.max_t * 236 + 384 } else { self.max_t * 29 * 4 }
     }
     pub(in super::super) fn new(c: &'ctx Context<'ctx>, max_t: usize, prompt_cap: usize) -> Result<Self> {
         Self::new_internal(c, max_t, prompt_cap, None)
@@ -77,9 +62,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     ) -> Result<Self> {
         let legacy_charge = Self::planned_device_bytes(max_t, prompt_cap)?;
         let charge = if exact.is_some() {
-            legacy_charge
-                .checked_sub(Scratch::new(max_t)?.bytes)
-                .ok_or(Error::InvalidSize)?
+            legacy_charge.checked_sub(Scratch::new(max_t)?.bytes).ok_or(Error::InvalidSize)?
         } else {
             legacy_charge
         };
@@ -97,21 +80,14 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             include_bytes!("../../mtp_original_scalar_gr.ptx").as_slice(),
             include_bytes!("../../mtp_original_kv.ptx").as_slice(),
         ];
-        if assets
-            .iter()
-            .any(|p| p.windows(8).any(|w| w == b"UNSEALED"))
-        {
+        if assets.iter().any(|p| p.windows(8).any(|w| w == b"UNSEALED")) {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let required = charge
-            .checked_add(RESERVE_BYTES)
-            .ok_or(Error::BudgetExceeded)?;
+        let required = charge.checked_add(RESERVE_BYTES).ok_or(Error::BudgetExceeded)?;
         if c.is_poisoned() || c.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        if c.allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > c.budget_bytes())
+        if c.allocated_bytes().checked_add(required).is_none_or(|n| n > c.budget_bytes())
             || c.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -149,19 +125,11 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             })?;
             let load = (|| {
                 o.modules[0] = Some(Rc::new(Module::load(assets[0], ENTRIES)?));
-                o.modules[1] = Some(Rc::new(Module::load(
-                    assets[1],
-                    &[c"mtp_prefill_native_embedding"],
-                )?));
+                o.modules[1] = Some(Rc::new(Module::load(assets[1], &[c"mtp_prefill_native_embedding"])?));
                 o.modules[2] = Some(Rc::new(Module::load(assets[2], TAIL_ENTRIES)?));
                 o.modules[3] = Some(Rc::new(Module::load(
                     assets[3],
-                    &[
-                        c"mtp_scalar_norm1024",
-                        c"mtp_scalar_rope",
-                        c"mtp_scalar_copy_i32",
-                        c"mtp_scalar_encoded",
-                    ],
+                    &[c"mtp_scalar_norm1024", c"mtp_scalar_rope", c"mtp_scalar_copy_i32", c"mtp_scalar_encoded"],
                 )?));
                 o.modules[4] = Some(Rc::new(Module::load(assets[4], GR_ENTRIES)?));
                 o.modules[5] = Some(Rc::new(Module::load(assets[5], KV_ENTRIES)?));
@@ -180,19 +148,14 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 None => Rc::new(c.allocate(o.layout.bytes)?),
             });
             o.records = Some(Rc::new(c.allocate(prompt_cap * 29 * 4)?));
-            o.status = Some(Rc::new(
-                c.allocate((prompt_cap.div_ceil(max_t) + 1) * SCALAR_FLAGS * 4)?,
-            ));
+            o.status = Some(Rc::new(c.allocate((prompt_cap.div_ceil(max_t) + 1) * SCALAR_FLAGS * 4)?));
             o.stream = Some(c.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
             let g = c.enter().inspect_err(|_| {
                 c.poison();
                 c.retain_driver();
             })?;
             let allocation = match &exact {
-                Some(e) => Ok(mapped_records::MappedOwner::original(
-                    max_t,
-                    Rc::clone(&e.mapped),
-                )),
+                Some(e) => Ok(mapped_records::MappedOwner::original(max_t, Rc::clone(&e.mapped))),
                 None => mapped_records::MappedOwner::new(max_t),
             };
             let pop = g.finish();
@@ -212,9 +175,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             }
             *o.mapped.borrow_mut() = Some(allocation?);
             o.graphs = Some(OriginalGraphRegistry::new(c, 2 * max_t)?);
-            o.pending_host
-                .try_reserve_exact(2)
-                .map_err(|_| Error::HostAllocation)?;
+            o.pending_host.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
             if c.memory_info()?.0 < RESERVE_BYTES {
                 return Err(Error::BudgetExceeded);
             }
@@ -226,10 +187,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         Ok(o)
     }
     pub fn allocated_bytes(&self) -> usize {
-        [&self.scratch, &self.records, &self.status]
-            .into_iter()
-            .map(|s| s.as_ref().map_or(0, |b| b.len()))
-            .sum()
+        [&self.scratch, &self.records, &self.status].into_iter().map(|s| s.as_ref().map_or(0, |b| b.len())).sum()
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned()

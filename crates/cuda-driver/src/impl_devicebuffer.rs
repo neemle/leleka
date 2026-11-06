@@ -12,18 +12,13 @@ impl DeviceBuffer<'_> {
     }
     pub(super) fn staging(&self, actual: usize) -> Result<Vec<u8>> {
         if actual != self.bytes {
-            return Err(Error::ShapeMismatch {
-                expected: self.bytes,
-                actual,
-            });
+            return Err(Error::ShapeMismatch { expected: self.bytes, actual });
         }
         if self.context.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
         let mut staging = Vec::new();
-        staging
-            .try_reserve_exact(self.bytes)
-            .map_err(|_| Error::HostAllocation)?;
+        staging.try_reserve_exact(self.bytes).map_err(|_| Error::HostAllocation)?;
         staging.resize(self.bytes, 0);
         Ok(staging)
     }
@@ -37,10 +32,7 @@ impl DeviceBuffer<'_> {
     pub fn copy_from_owned(&mut self, input: Vec<u8>) -> Result<()> {
         // Preserve the original staging() shape-before-poison admission order.
         if input.len() != self.bytes {
-            return Err(Error::ShapeMismatch {
-                expected: self.bytes,
-                actual: input.len(),
-            });
+            return Err(Error::ShapeMismatch { expected: self.bytes, actual: input.len() });
         }
         if self.context.poisoned.get() {
             return Err(Error::ContextPoisoned);
@@ -62,15 +54,9 @@ impl DeviceBuffer<'_> {
         if self.context.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
-        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
-            self.bytes,
-            offset,
-            input.len(),
-        )?;
+        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.bytes, offset, input.len())?;
         let mut staging = Vec::new();
-        staging
-            .try_reserve_exact(input.len())
-            .map_err(|_| Error::HostAllocation)?;
+        staging.try_reserve_exact(input.len()).map_err(|_| Error::HostAllocation)?;
         staging.extend_from_slice(input);
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_from(handle, &staging);
@@ -89,15 +75,9 @@ impl DeviceBuffer<'_> {
         if self.context.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
-        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
-            self.bytes,
-            offset,
-            output.len(),
-        )?;
+        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.bytes, offset, output.len())?;
         let mut staging = Vec::new();
-        staging
-            .try_reserve_exact(output.len())
-            .map_err(|_| Error::HostAllocation)?;
+        staging.try_reserve_exact(output.len()).map_err(|_| Error::HostAllocation)?;
         staging.resize(output.len(), 0);
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_to(handle, &mut staging);
@@ -164,9 +144,7 @@ impl DeviceBuffer<'_> {
         let guard = self.context.enter()?;
         let free = self.context.driver.api.free(handle);
         if free.is_ok() {
-            self.context
-                .allocated
-                .set(self.context.allocated.get() - self.bytes);
+            self.context.allocated.set(self.context.allocated.get() - self.bytes);
         }
         combine(free, guard.finish())
     }
@@ -183,7 +161,11 @@ impl Drop for DeviceBuffer<'_> {
 pub fn chain_selects_mtp() -> bool {
     original_verify::chain::flags().mtp
 }
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 pub fn chain_selects_mtp() -> bool {
     false
 }

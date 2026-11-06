@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Operation {
     pub(in super::super) fn entry(self) -> &'static CStr {
         match self {
@@ -81,8 +80,7 @@ impl Operation {
             return kar_ple_layout(self, 1).expect("fixed minimum KAR PLE geometry");
         }
         if QSA_OPERATIONS.contains(&self) {
-            return qsa_layout(self, u32::from(self == Self::QsaAttend))
-                .expect("fixed minimum QSA geometry");
+            return qsa_layout(self, u32::from(self == Self::QsaAttend)).expect("fixed minimum QSA geometry");
         }
         if let Some(layout) = moe_layout(self) {
             return layout;
@@ -162,42 +160,17 @@ impl Operation {
             Self::Down | Self::Up | Self::InjectProjection => {
                 unreachable!("checked fixed MMVF geometry above")
             }
-            Self::Norm => (
-                [4 * HC * N, 4 * HC * N, 4 * HC * N, 0],
-                [4; 4],
-                3,
-                4,
-                HC,
-                N,
-                1024,
-            ),
+            Self::Norm => ([4 * HC * N, 4 * HC * N, 4 * HC * N, 0], [4; 4], 3, 4, HC, N, 1024),
             Self::DownSilu => ([4 * H, 4 * H, 0, 0], [4; 4], 2, 2, H, 1, 256),
-            Self::LayerGate | Self::FinalGate => (
-                [4 * HC * N, 4 * HC * N, 4 * HC * N, 4 * N],
-                [4; 4],
-                4,
-                12,
-                N,
-                HC,
-                256,
-            ),
-            Self::InjectResidual => (
-                [4 * HC * N, 4 * N, 4 * HC, 4 * HC * N],
-                [4; 4],
-                4,
-                8,
-                HC * N,
-                1,
-                256,
-            ),
+            Self::LayerGate | Self::FinalGate => {
+                ([4 * HC * N, 4 * HC * N, 4 * HC * N, 4 * N], [4; 4], 4, 12, N, HC, 256)
+            }
+            Self::InjectResidual => ([4 * HC * N, 4 * N, 4 * HC, 4 * HC * N], [4; 4], 4, 8, HC * N, 1, 256),
             Self::Bf16 => unreachable!("minimal checked geometry above"),
             Self::RouteTop10 => unreachable!("fixed router geometry above"),
-            Self::GdnConv
-            | Self::GdnQk
-            | Self::GdnBeta
-            | Self::GdnGate
-            | Self::GdnStep
-            | Self::GdnOutNorm => unreachable!("fixed GDN geometry above"),
+            Self::GdnConv | Self::GdnQk | Self::GdnBeta | Self::GdnGate | Self::GdnStep | Self::GdnOutNorm => {
+                unreachable!("fixed GDN geometry above")
+            }
             Self::PleValue
             | Self::PleValueFull
             | Self::PleNorm
@@ -210,11 +183,7 @@ impl Operation {
             }
         };
         let projection = matches!(self, Self::Down | Self::Up | Self::InjectProjection);
-        let grid = if projection || self == Self::Norm {
-            rows
-        } else {
-            rows.div_ceil(block)
-        };
+        let grid = if projection || self == Self::Norm { rows } else { rows.div_ceil(block) };
         let mut full_bytes = [0; 9];
         full_bytes[..4].copy_from_slice(&bytes);
         let mut full_align = [1; 9];

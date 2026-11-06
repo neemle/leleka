@@ -13,27 +13,16 @@ impl MtpSession {
             residual: self.residual.clone(),
         }
     }
-    pub(in crate::qwen_forward) fn test_chunk_eq(
-        &self,
-        expected: &MtpChunkNumericSnapshot,
-    ) -> bool {
+    pub(in crate::qwen_forward) fn test_chunk_eq(&self, expected: &MtpChunkNumericSnapshot) -> bool {
         self.binding.matches(&expected.binding)
             && self.next_position == expected.next_position
             && self.kv.next_position == expected.next_position
             && self.kv.cells.len() == expected.cells.len()
-            && self
-                .kv
-                .cells
-                .iter()
-                .zip(expected.cells.iter())
-                .all(|(a, b)| a.key == b.key && a.value == b.value)
+            && self.kv.cells.iter().zip(expected.cells.iter()).all(|(a, b)| a.key == b.key && a.value == b.value)
             && match (&self.residual, &expected.residual) {
                 (None, None) => true,
                 (Some(a), Some(b)) => {
-                    a.len() == b.len()
-                        && a.iter()
-                            .zip(b.iter())
-                            .all(|(x, y)| x.to_bits() == y.to_bits())
+                    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits())
                 }
                 _ => false,
             }

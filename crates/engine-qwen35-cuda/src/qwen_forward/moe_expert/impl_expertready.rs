@@ -16,17 +16,9 @@ impl ExpertReady {
         }
         validate_values(&self.values, N)
     }
-    pub(super) fn from_completed(
-        binding: BindingIdentity,
-        identity: TokenLayer,
-        values: Box<[f32]>,
-    ) -> Result<Self> {
+    pub(super) fn from_completed(binding: BindingIdentity, identity: TokenLayer, values: Box<[f32]>) -> Result<Self> {
         validate_values(&values, N)?;
-        Ok(Self {
-            binding,
-            identity,
-            values,
-        })
+        Ok(Self { binding, identity, values })
     }
 }
 impl MoeExpertStage {
@@ -39,16 +31,13 @@ impl MoeExpertStage {
         mut cache: Option<&mut MoeWeightCache<'_>>,
     ) -> Result<ExpertReady> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Moe,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Moe);
         txn.validate_binding(&binding.identity())?;
         route.validate_binding(&binding.identity())?;
         route.validate_for(txn.token(), txn.position(), layer)?;
         input.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
-        input
-            .identity()
-            .validate(txn.token(), txn.position(), layer)?;
+        input.identity().validate(txn.token(), txn.position(), layer)?;
         if input.identity() != route.identity() || layer.get() >= binding.layer_count() {
             return Err(Error::IdentityMismatch);
         }
@@ -61,9 +50,7 @@ impl MoeExpertStage {
         admit_budget(context.allocated_bytes(), context.budget_bytes())?;
         let ids = std::array::from_fn(|i| route.experts()[i].get());
         // All seven descriptors and all ten IDs admitted before CUDA work.
-        let weights = binding
-            .moe_expert_weights(layer.get(), ids)
-            .map_err(binding_error)?;
+        let weights = binding.moe_expert_weights(layer.get(), ids).map_err(binding_error)?;
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
@@ -77,29 +64,13 @@ impl MoeExpertStage {
             // refuse: it is simply not consulted for any expert here (the
             // shared expert takes the uncached path inside the KAR branch).
             (
-                execute_cuda_kar(
-                    context,
-                    binding,
-                    &weights,
-                    &activation,
-                    &route,
-                    input.mixed(),
-                    (layer.get(), kar),
-                ),
+                execute_cuda_kar(context, binding, &weights, &activation, &route, input.mixed(), (layer.get(), kar)),
                 Ok(()),
             )
         } else if cache.is_some() {
             match context.prepare_routed_gate_up_q8(&activation) {
                 Ok(prepared) => {
-                    let result = execute_cuda(
-                        context,
-                        binding,
-                        &weights,
-                        &activation,
-                        &route,
-                        cache,
-                        Some(&prepared),
-                    );
+                    let result = execute_cuda(context, binding, &weights, &activation, &route, cache, Some(&prepared));
                     // Always attempt owner close before releasing its borrowed
                     // activation, including a projection/readback failure.
                     let closed = prepared.close().map_err(driver_error);
@@ -108,10 +79,7 @@ impl MoeExpertStage {
                 Err(error) => (Err(driver_error(error)), Ok(())),
             }
         } else {
-            (
-                execute_cuda(context, binding, &weights, &activation, &route, None, None),
-                Ok(()),
-            )
+            (execute_cuda(context, binding, &weights, &activation, &route, None, None), Ok(()))
         };
         let activation_close = activation.release().map_err(driver_error);
         let values = result?;
@@ -130,14 +98,10 @@ pub(super) fn execute_cuda(
     prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
     if let Some(cache) = cache.as_deref_mut() {
-        return execute_cuda_cached(
-            context, binding, weights, activation, route, cache, prepared,
-        );
+        return execute_cuda_cached(context, binding, weights, activation, route, cache, prepared);
     }
     let mut parts = Vec::new();
-    parts
-        .try_reserve_exact(K * N)
-        .map_err(|_| Error::InputAllocation)?;
+    parts.try_reserve_exact(K * N).map_err(|_| Error::InputAllocation)?;
     for slot in 0..K {
         let output = expert_mlp(
             context,
@@ -165,14 +129,10 @@ pub(super) fn execute_cuda_kar(
     (layer, kar): (u32, &KarExpertSource),
 ) -> Result<Box<[f32]>> {
     let mut parts = Vec::new();
-    parts
-        .try_reserve_exact(K * N)
-        .map_err(|_| Error::InputAllocation)?;
+    parts.try_reserve_exact(K * N).map_err(|_| Error::InputAllocation)?;
     for slot in 0..K {
         let expert = route.experts()[slot].get();
-        let output = kar
-            .routed_mlp(context, layer, expert, host_input)
-            .map_err(kar_error)?;
+        let output = kar.routed_mlp(context, layer, expert, host_input).map_err(kar_error)?;
         validate_values(&output, N)?;
         parts.extend_from_slice(&output);
     }
@@ -184,9 +144,7 @@ pub(super) fn kar_error(error: KarSourceError) -> Error {
         KarSourceError::Read => Error::InputRead,
         KarSourceError::NonFinite => Error::NonFinite,
         KarSourceError::Unsupported => Error::Unsupported(Stage::MoeExpert),
-        KarSourceError::Layout(_) | KarSourceError::Level(_) | KarSourceError::Config(_) => {
-            Error::InvalidExpert
-        }
+        KarSourceError::Layout(_) | KarSourceError::Level(_) | KarSourceError::Config(_) => Error::InvalidExpert,
         KarSourceError::Open | KarSourceError::Verify => Error::IdentityMismatch,
         KarSourceError::Device(_) => Error::CudaExecution,
     }

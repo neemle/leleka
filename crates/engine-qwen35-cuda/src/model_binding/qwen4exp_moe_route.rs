@@ -1,7 +1,5 @@
 //! Retained native-profile router matrix; no full-matrix cache or host GEMV.
-use super::{
-    BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, TensorRole,
-};
+use super::{BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, TensorRole};
 
 const COLUMNS: usize = 2560;
 const ROWS: usize = 512;
@@ -35,21 +33,14 @@ impl ModelBinding {
         if self.expert_count() != ROWS as u32 || self.expert_used_count() != 10 {
             return Err(E::Metadata);
         }
-        let role = TensorRole::Layer {
-            layer: u8::try_from(layer).map_err(|_| E::Range)?,
-            role: LayerRole::FfnGateInp,
-        };
+        let role = TensorRole::Layer { layer: u8::try_from(layer).map_err(|_| E::Range)?, role: LayerRole::FfnGateInp };
         let artifact = self.artifact.try_borrow().map_err(|_| E::Busy)?;
         if artifact.topology().embedding_length() != COLUMNS as u32 {
             return Err(E::Metadata);
         }
         let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
         validate_descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length())?;
-        Ok(MoeRouteWeights {
-            binding: self.identity(),
-            layer,
-            role,
-        })
+        Ok(MoeRouteWeights { binding: self.identity(), layer, role })
     }
 
     pub(crate) fn moe_route_matrix_block(
@@ -72,11 +63,7 @@ impl ModelBinding {
         bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
         artifact
             .stream_rows(weights.role, first as u64, count as u64, |chunk| {
-                if bytes
-                    .len()
-                    .checked_add(chunk.len())
-                    .is_none_or(|n| n > limit)
-                {
+                if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
                     return Err(std::io::ErrorKind::InvalidData.into());
                 }
                 bytes.extend_from_slice(chunk);
@@ -87,9 +74,7 @@ impl ModelBinding {
             return Err(E::Read);
         }
         validate_bf16(&bytes)?;
-        Ok(MoeRouteWeightBlock {
-            bytes: bytes.into_boxed_slice(),
-        })
+        Ok(MoeRouteWeightBlock { bytes: bytes.into_boxed_slice() })
     }
 }
 
@@ -112,12 +97,7 @@ fn validate_bf16(bytes: &[u8]) -> InputResult<()> {
     if !bytes.len().is_multiple_of(2) {
         return Err(E::Geometry);
     }
-    if bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .any(|pair| u16::from_le_bytes(*pair) & 0x7f80 == 0x7f80)
-    {
+    if bytes.as_chunks::<2>().0.iter().any(|pair| u16::from_le_bytes(*pair) & 0x7f80 == 0x7f80) {
         return Err(E::NonFinite);
     }
     Ok(())
@@ -130,16 +110,9 @@ mod tests {
     fn router_matrix_descriptor_is_exact_retained_kind_shape_and_extent() {
         assert_eq!(validate_descriptor(30, &[2560, 512], 2621440), Ok(()));
         for kind in [0, 1, 14] {
-            assert_eq!(
-                validate_descriptor(kind, &[2560, 512], 2621440),
-                Err(E::UnsupportedKind)
-            );
+            assert_eq!(validate_descriptor(kind, &[2560, 512], 2621440), Err(E::UnsupportedKind));
         }
-        for (shape, bytes) in [
-            ([512, 2560], 2621440),
-            ([2560, 511], 2621440),
-            ([2560, 512], 2621439),
-        ] {
+        for (shape, bytes) in [([512, 2560], 2621440), ([2560, 511], 2621440), ([2560, 512], 2621439)] {
             assert_eq!(validate_descriptor(30, &shape, bytes), Err(E::Geometry));
         }
     }
@@ -167,10 +140,7 @@ mod tests {
         let weights = MoeRouteWeights {
             binding: binding.clone(),
             layer: 3,
-            role: TensorRole::Layer {
-                layer: 3,
-                role: LayerRole::FfnGateInp,
-            },
+            role: TensorRole::Layer { layer: 3, role: LayerRole::FfnGateInp },
         };
         assert!(weights.matches(&binding, 3));
         assert!(!weights.matches(&binding, 4));

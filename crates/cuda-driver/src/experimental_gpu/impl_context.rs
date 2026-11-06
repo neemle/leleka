@@ -3,15 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Context<'_> {
     /// Opt-in and pin gates, then load and cache the module once. Refuses without touching the driver while the
     /// pin is zero or the mode is off.
-    pub(crate) fn experimental_program(
-        &self,
-        program: Program,
-        opt_in: &OptIn,
-    ) -> Result<LoadedProgram> {
+    pub(crate) fn experimental_program(&self, program: Program, opt_in: &OptIn) -> Result<LoadedProgram> {
         admit(program, opt_in)?;
         if let Some(loaded) = self.experimental[program as usize].get() {
             return Ok(loaded);
@@ -50,8 +45,7 @@ impl Context<'_> {
                     self.poisoned.set(true);
                     std::mem::forget(Rc::clone(api));
                 }
-                let primary =
-                    combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
+                let primary = combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
                 Err(failure(primary, guard.finish()))
             }
         }

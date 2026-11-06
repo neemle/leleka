@@ -3,14 +3,10 @@
 use super::moe_weight_cache::MoeWeightCache;
 use super::{
     contract::{Error, Result, Stage},
-    mtp::{
-        DenseKv, MtpFrame, MtpSession, f32_weights, preflight, project, project_attention_output,
-        reserve,
-    },
+    mtp::{DenseKv, MtpFrame, MtpSession, f32_weights, preflight, project, project_attention_output, reserve},
     mtp_gr::MtpAttentionRead,
     qsa_index::{
-        allocate, binding_error, download, download_bytes, driver_error, release, upload,
-        upload_bytes, validate_values,
+        allocate, binding_error, download, download_bytes, driver_error, release, upload, upload_bytes, validate_values,
     },
     session::QwenSession,
 };
@@ -71,28 +67,30 @@ mod impl_mtpattentionready;
 pub(super) use impl_mtpattentionready::produce_kv_cell;
 mod release_transport_fn;
 #[allow(unused_imports)]
-use release_transport_fn::release_transport;
-#[allow(unused_imports)]
-use release_transport_fn::close_transport;
-#[allow(unused_imports)]
-use release_transport_fn::note_transport;
-#[allow(unused_imports)]
-use release_transport_fn::upload_transport;
-#[allow(unused_imports)]
-use release_transport_fn::upload_transport_f32;
-#[allow(unused_imports)]
 use release_transport_fn::attend_retained;
 #[allow(unused_imports)]
 use release_transport_fn::attend_ring_retained;
 #[allow(unused_imports)]
+use release_transport_fn::attention_driver_error;
+#[allow(unused_imports)]
+use release_transport_fn::close_transport;
+#[allow(unused_imports)]
 use release_transport_fn::gate_retained;
 #[allow(unused_imports)]
-use release_transport_fn::attention_driver_error;
+use release_transport_fn::note_transport;
+#[allow(unused_imports)]
+use release_transport_fn::release_transport;
+#[allow(unused_imports)]
+use release_transport_fn::upload_transport;
+#[allow(unused_imports)]
+use release_transport_fn::upload_transport_f32;
 mod geometry_fn;
 #[allow(unused_imports)]
-use geometry_fn::geometry;
+use geometry_fn::apply_gate;
 #[allow(unused_imports)]
-use geometry_fn::validate_window;
+use geometry_fn::attend;
+#[allow(unused_imports)]
+use geometry_fn::geometry;
 #[allow(unused_imports)]
 use geometry_fn::norm_rope;
 #[allow(unused_imports)]
@@ -100,6 +98,4 @@ use geometry_fn::pack_kv;
 #[allow(unused_imports)]
 use geometry_fn::split;
 #[allow(unused_imports)]
-use geometry_fn::attend;
-#[allow(unused_imports)]
-use geometry_fn::apply_gate;
+use geometry_fn::validate_window;

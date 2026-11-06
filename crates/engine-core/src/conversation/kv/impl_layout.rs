@@ -3,17 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Layout {
     /// Byte sizes in `ConversationKv` buffer order.
     pub(super) fn sizes(&self) -> [usize; 5] {
-        [
-            self.data,
-            self.value_data,
-            self.scales,
-            self.value_scales,
-            self.pooled,
-        ]
+        [self.data, self.value_data, self.scales, self.value_scales, self.pooled]
     }
 }
 
@@ -44,36 +37,17 @@ pub(super) fn layout(st: &QsaDesc, g: &ModelGeometry, upto: i64, index: bool) ->
         return fail("invalid K/V geometry");
     }
     let cells = ((upto + PAGE_SIZE - 1) / PAGE_SIZE) * PAGE_SIZE;
-    let per = if st.kv_q4 {
-        kv_q4_bytes_per_head(g.head_dim)
-    } else {
-        g.head_dim as u64 * if int8_keys { 1 } else { 2 }
-    };
+    let per =
+        if st.kv_q4 { kv_q4_bytes_per_head(g.head_dim) } else { g.head_dim as u64 * if int8_keys { 1 } else { 2 } };
     // Include the moving spare row, not only completed blocks. The checkpoint
     // restore reconstructs that row when rewinding to an earlier prefix.
-    let pooled = if index && upto > 0 {
-        upto / IDX_BLOCK + 1
-    } else {
-        0
-    };
+    let pooled = if index && upto > 0 { upto / IDX_BLOCK + 1 } else { 0 };
     // Format 3 identifies snapshot K8V4 only; rotated INT8 K/V is another
     // format too (+16): its bytes mean nothing to a state that does not rotate.
-    let rotated = if st.kv_rot && !st.kv_q4 && !st.kv_hybrid {
-        KV_ROTATED
-    } else {
-        0
-    };
-    let base = if st.kv_hybrid {
-        KV_HYBRID
-    } else {
-        st.kv_format().expect("non-hybrid has a format")
-    };
+    let rotated = if st.kv_rot && !st.kv_q4 && !st.kv_hybrid { KV_ROTATED } else { 0 };
+    let base = if st.kv_hybrid { KV_HYBRID } else { st.kv_format().expect("non-hybrid has a format") };
     let overflow = || ConvError("conversation snapshot: K/V byte count overflow".into());
-    let scale_unit = if int8_keys && !st.kv_q4 {
-        (g.head_dim / 64) as u64 * 2
-    } else {
-        0
-    };
+    let scale_unit = if int8_keys && !st.kv_q4 { (g.head_dim / 64) as u64 * 2 } else { 0 };
     let data = product(&[cells as u64, g.n_head_kv as u64, per]).ok_or_else(overflow)?;
     let scales = product(&[cells as u64, g.n_head_kv as u64, scale_unit]).ok_or_else(overflow)?;
     let pooled_bytes = product(&[pooled as u64, g.idx_key_dim as u64, 4]).ok_or_else(overflow)?;
@@ -93,12 +67,8 @@ pub(super) fn layout(st: &QsaDesc, g: &ModelGeometry, upto: i64, index: bool) ->
         l.scales = 0;
     }
     if st.kv_hybrid {
-        l.value_data = product(&[
-            cells as u64,
-            g.n_head_kv as u64,
-            kv_q4_bytes_per_head(g.head_dim),
-        ])
-        .ok_or_else(|| ConvError("conversation snapshot: hybrid V byte count overflow".into()))?;
+        l.value_data = product(&[cells as u64, g.n_head_kv as u64, kv_q4_bytes_per_head(g.head_dim)])
+            .ok_or_else(|| ConvError("conversation snapshot: hybrid V byte count overflow".into()))?;
         l.value_scales = 0;
     }
     Ok(l)
@@ -141,11 +111,7 @@ pub(super) fn valid(st: &QsaDesc, l: &Layout, upto: i64) -> ConvResult<()> {
 }
 
 pub(super) fn region(layer: KvLayer, pool: KvPool, resident: bool) -> StateRegion {
-    StateRegion::Kv {
-        layer,
-        pool,
-        resident,
-    }
+    StateRegion::Kv { layer, pool, resident }
 }
 
 pub(super) fn transfer_err(message: String) -> ConvError {

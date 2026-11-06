@@ -22,8 +22,8 @@ fn pinned_json(file: &std::path::Path, digest: &str, uid: u32) -> Value {
     assert!(file.is_absolute());
     assert_eq!(digest.len(), 64);
     assert!(digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-    let mut f = OpenOptions::new().read(true).custom_flags(0x20000 | 0x800)
-        .open(file).expect("sealed public file unavailable");
+    let mut f =
+        OpenOptions::new().read(true).custom_flags(0x20000 | 0x800).open(file).expect("sealed public file unavailable");
     let metadata = f.metadata().unwrap();
     assert!(metadata.is_file() && metadata.uid() == uid);
     assert!(metadata.len() <= 65536);
@@ -61,9 +61,7 @@ impl FiveCaseReport {
         assert!(offered > 0 && accepted > 0, "actual five-case MTP was not exercised");
     }
     pub(super) fn json_after_teardown(&self) -> Value {
-        let cases: Vec<_> = self.arms.iter().enumerate().map(|(i, arm)| {
-            arm.json(PHASES[i], self.policy)
-        }).collect();
+        let cases: Vec<_> = self.arms.iter().enumerate().map(|(i, arm)| arm.json(PHASES[i], self.policy)).collect();
         json!({"schema":1,"admission":self.admission,"cases":cases,
             "boundary_error":self.boundary_error,"one_loaded_owner":true,
             "fresh_target_draft_each_case":true,"retained_prefix_tokens":0,
@@ -74,15 +72,21 @@ impl FiveCaseReport {
     }
 }
 fn completed_boundary(arm: &Arm) -> bool {
-    arm.measurement.completed && arm.measurement.terminal_published
-        && !arm.measurement.stopped && matches!(arm.reason, FinishReason::Length)
+    arm.measurement.completed
+        && arm.measurement.terminal_published
+        && !arm.measurement.stopped
+        && matches!(arm.reason, FinishReason::Length)
         && arm.measurement.retained_prefix_tokens == 0
         && arm.usage.reused_input_tokens == 0
         && arm.usage.input_tokens == u64::try_from(arm.measurement.input_token_ids.len()).unwrap()
-        && arm.usage.output_tokens == u64::from(CAP) && arm.measurement.output_token_ids.len() == CAP as usize
+        && arm.usage.output_tokens == u64::from(CAP)
+        && arm.measurement.output_token_ids.len() == CAP as usize
 }
 fn admit(tokenizer: &Tokenizer, manifest: &Value) -> Vec<Case> {
-    fields(manifest, &["schema", "case_count", "baseline_frame_sha256", "model_digest", "renderer_source_sha256", "cases"]);
+    fields(
+        manifest,
+        &["schema", "case_count", "baseline_frame_sha256", "model_digest", "renderer_source_sha256", "cases"],
+    );
     assert_eq!(number(manifest, "schema"), 1);
     assert_eq!(number(manifest, "case_count"), CASE_COUNT as u64);
     assert_eq!(text(manifest, "baseline_frame_sha256"), BASE_FRAME_SHA);
@@ -94,11 +98,35 @@ fn admit(tokenizer: &Tokenizer, manifest: &Value) -> Vec<Case> {
     let mut cases: Vec<Case> = Vec::new();
     let uid = std::fs::metadata(path("LELEKA_STRA169_PAIR_OUTPUT")).unwrap().uid();
     for (i, entry) in entries.iter().enumerate() {
-        fields(entry, &["ordinal", "case_id", "frame_file", "frame_sha256", "framed_count", "input_ids_sha256", "wire_sha256", "wire_bytes"]);
+        fields(
+            entry,
+            &[
+                "ordinal",
+                "case_id",
+                "frame_file",
+                "frame_sha256",
+                "framed_count",
+                "input_ids_sha256",
+                "wire_sha256",
+                "wire_bytes",
+            ],
+        );
         assert_eq!(number(entry, "ordinal"), i as u64);
         assert_eq!(text(entry, "case_id"), PHASES[i]);
         let frame = pinned_json(std::path::Path::new(text(entry, "frame_file")), text(entry, "frame_sha256"), uid);
-        fields(&frame, &["renderer_source_sha256", "framed_prompt", "framed_prompt_sha256", "input_token_ids", "framed_count", "model_digest", "max_output_tokens", "temperature_milli"]);
+        fields(
+            &frame,
+            &[
+                "renderer_source_sha256",
+                "framed_prompt",
+                "framed_prompt_sha256",
+                "input_token_ids",
+                "framed_count",
+                "model_digest",
+                "max_output_tokens",
+                "temperature_milli",
+            ],
+        );
         assert_eq!(text(&frame, "renderer_source_sha256"), renderer);
         assert_eq!(text(&frame, "model_digest"), MODEL_DIGEST);
         assert_eq!(number(&frame, "max_output_tokens"), u64::from(CAP));
@@ -113,15 +141,26 @@ fn admit(tokenizer: &Tokenizer, manifest: &Value) -> Vec<Case> {
         assert_eq!(ids.len(), usize::try_from(count).unwrap());
         assert!(ids.iter().all(|id| *id < 248320));
         let mut raw = Vec::new();
-        for id in &ids { raw.extend_from_slice(&id.to_le_bytes()); }
+        for id in &ids {
+            raw.extend_from_slice(&id.to_le_bytes());
+        }
         assert_eq!(sha(&raw), text(entry, "input_ids_sha256"));
         let wire = format!("GEN 32 {}\n", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
         assert!(wire.len() <= 32768);
         assert_eq!(wire.len() as u64, number(entry, "wire_bytes"));
         assert_eq!(sha(wire.as_bytes()), text(entry, "wire_sha256"));
-        let request = GenerationRequest { request_id: PHASES[i].into(), prompt: prompt.to_owned(), max_output_tokens: CAP, temperature_milli: 0, sampling: Default::default() };
+        let request = GenerationRequest {
+            request_id: PHASES[i].into(),
+            prompt: prompt.to_owned(),
+            max_output_tokens: CAP,
+            temperature_milli: 0,
+            sampling: Default::default(),
+        };
         // Actual admitted tokenizer, never trust supplied count/IDs as a producer.
-        assert_eq!(prepare_prompt(tokenizer, &request, 262144).expect("genuine public frame tokenization refused"), ids);
+        assert_eq!(
+            prepare_prompt(tokenizer, &request, 262144).expect("genuine public frame tokenization refused"),
+            ids
+        );
         assert!(cases.iter().all(|old| old.ids != ids && old.request.prompt != request.prompt));
         cases.push(Case { request, ids, admission: entry.clone() });
     }
@@ -131,7 +170,12 @@ fn admit(tokenizer: &Tokenizer, manifest: &Value) -> Vec<Case> {
 pub(super) fn run_on_loaded(inputs: &mut Inputs<'_, '_, '_>, file: &std::path::Path, digest: &str) -> FiveCaseReport {
     run_on_loaded_with_policy(inputs, file, digest, POLICY)
 }
-pub(super) fn run_on_loaded_with_policy(inputs: &mut Inputs<'_, '_, '_>, file: &std::path::Path, digest: &str, policy: &'static str) -> FiveCaseReport {
+pub(super) fn run_on_loaded_with_policy(
+    inputs: &mut Inputs<'_, '_, '_>,
+    file: &std::path::Path,
+    digest: &str,
+    policy: &'static str,
+) -> FiveCaseReport {
     assert_eq!(env::var("LELEKA_STRA169_RUN_FIVE_PUBLIC_CASES").as_deref(), Ok("yes"));
     let root = path("LELEKA_STRA169_PAIR_OUTPUT");
     let uid = root.metadata().unwrap().uid();
@@ -143,14 +187,25 @@ pub(super) fn run_on_loaded_with_policy(inputs: &mut Inputs<'_, '_, '_>, file: &
     save(&root, "FIVE-CASE-ADMISSION.json", &admission);
     let mut report = FiveCaseReport { arms: Vec::new(), admission, boundary_error: None, policy };
     for (i, case) in cases.iter().enumerate() {
-        let arm = inputs.arm(&case.request, &case.ids,
-            EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr, PHASES[i]);
+        let arm = inputs.arm(
+            &case.request,
+            &case.ids,
+            EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+            PHASES[i],
+        );
         // Original arm has drained/joined the consumer and dropped pending draft
         // and actual target session. Preserve this completed record BEFORE next arm.
-        save(&root, &format!("CASE-{}.json", i + 1), &json!({"admission":case.admission,"actual":arm.json(PHASES[i], policy)}));
+        save(
+            &root,
+            &format!("CASE-{}.json", i + 1),
+            &json!({"admission":case.admission,"actual":arm.json(PHASES[i], policy)}),
+        );
         let valid = completed_boundary(&arm);
         report.arms.push(arm);
-        if !valid { report.boundary_error = Some("completed_length_usage_prefix"); break; }
+        if !valid {
+            report.boundary_error = Some("completed_length_usage_prefix");
+            break;
+        }
     }
     report
 }

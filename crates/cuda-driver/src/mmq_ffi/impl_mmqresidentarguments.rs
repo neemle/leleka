@@ -39,13 +39,7 @@ impl MmqResidentArguments {
         }
         Self(owner)
     }
-    pub(crate) fn finite(
-        source: BufferHandle,
-        status: BufferHandle,
-        mode: u32,
-        amount: u32,
-        tail: u32,
-    ) -> Self {
+    pub(crate) fn finite(source: BufferHandle, status: BufferHandle, mode: u32, amount: u32, tail: u32) -> Self {
         let owner = Owned::new();
         // SAFETY: fixed five-param pointer/pointer/u32/u32/u32 ABI in stable Box.
         unsafe {
@@ -87,12 +81,7 @@ impl MmqResidentArguments {
     }
 }
 impl Iq3NativeIntegerArguments {
-    pub(crate) fn dot(
-        weights: BufferHandle,
-        packed: BufferHandle,
-        dots: BufferHandle,
-        tokens: u32,
-    ) -> Self {
+    pub(crate) fn dot(weights: BufferHandle, packed: BufferHandle, dots: BufferHandle, tokens: u32) -> Self {
         Self::new([weights.0, packed.0, dots.0, 0], 3, tokens)
     }
     pub(crate) fn reduce(

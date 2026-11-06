@@ -24,20 +24,11 @@ pub(super) fn finish_shared_with<'ctx>(
     let mut scaled = None;
     let mut route_weights = None;
     let operation = (|| {
-        shared = Some(
-            cached_mlp_down(
-                context,
-                binding,
-                &row.weights,
-                selection,
-                activation,
-                cache,
-                None,
-                scope,
-                origin,
-            )?
-            .take(origin, binding, row.route.identity(), selection)?,
-        );
+        shared =
+            Some(
+                cached_mlp_down(context, binding, &row.weights, selection, activation, cache, None, scope, origin)?
+                    .take(origin, binding, row.route.identity(), selection)?,
+            );
         let scalar_weights = cache.shared_scalar(binding, &row.weights)?;
         scalar = Some(scope.shared_scalar(activation, scalar_weights)?);
         scaled = Some(
@@ -50,10 +41,7 @@ pub(super) fn finish_shared_with<'ctx>(
         let values: [f32; K] = std::array::from_fn(|i| row.route.weights()[i].get());
         route_weights = Some(scope.upload(&values)?);
         combine(
-            route_weights
-                .as_ref()
-                .ok_or(Error::IdentityMismatch)?
-                .buffer()?,
+            route_weights.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
             scaled.as_ref().ok_or(Error::IdentityMismatch)?,
         )
     })();
@@ -73,8 +61,13 @@ pub(super) fn finish_shared_with<'ctx>(
 }
 
 pub(super) fn uses_adaptive(cache: &MoeWeightCache<'_>) -> bool {
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-    { cache.uses_strata_adaptive_experts() }
-    #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
-    { let _ = cache; false }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    {
+        cache.uses_strata_adaptive_experts()
+    }
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    {
+        let _ = cache;
+        false
+    }
 }

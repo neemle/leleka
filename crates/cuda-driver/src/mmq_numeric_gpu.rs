@@ -38,16 +38,9 @@ struct Case {
 #[test]
 #[ignore = "ROOT-only original-first pinned reference; actual CUDA, never automatic suite"]
 fn original_first_mmq_adaptive_and_distinct_fixed_profiles_exact() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_MMQ_NUMERIC").as_deref(),
-        Ok("yes"),
-        "explicit GPU opt-in"
-    );
-    let root = PathBuf::from(
-        std::env::var_os("LELEKA_STRA169_MMQ_REFERENCE_DIR").expect("ROOT reference directory"),
-    );
-    let pin =
-        std::env::var("LELEKA_STRA169_MMQ_REFERENCE_MANIFEST_SHA").expect("ROOT reference pin");
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_MMQ_NUMERIC").as_deref(), Ok("yes"), "explicit GPU opt-in");
+    let root = PathBuf::from(std::env::var_os("LELEKA_STRA169_MMQ_REFERENCE_DIR").expect("ROOT reference directory"));
+    let pin = std::env::var("LELEKA_STRA169_MMQ_REFERENCE_MANIFEST_SHA").expect("ROOT reference pin");
     let receipt = Receipt::load(root, &pin);
     let inputs: Vec<_> = [
         (18, MmqFormat::Iq3XxsGateUp, 640, 2560, 627200, 0),
@@ -55,17 +48,12 @@ fn original_first_mmq_adaptive_and_distinct_fixed_profiles_exact() {
         (20, MmqFormat::Iq4NlDown, 2560, 640, 921600, 216),
         (42, MmqFormat::Q2Down, 2560, 640, 460800, 108),
     ]
-    .map(|(kind, format, rows, columns, raw, tail)| {
-        (format, cases(&receipt, kind, rows, columns, raw, tail))
-    })
+    .map(|(kind, format, rows, columns, raw, tail)| (format, cases(&receipt, kind, rows, columns, raw, tail)))
     .into();
     let driver = Driver::load().unwrap();
     let context = driver.device(0).unwrap().create_context(BUDGET).unwrap();
     let experiment = context.mmq_experiment().unwrap();
-    assert!(
-        (1..=256).contains(&experiment.sms),
-        "closed fixture SM budget"
-    );
+    assert!((1..=256).contains(&experiment.sms), "closed fixture SM budget");
     let mut words = 0_usize;
     let mut packed_bytes = 0_usize;
     let mut launches = 0_usize;
@@ -81,28 +69,22 @@ fn original_first_mmq_adaptive_and_distinct_fixed_profiles_exact() {
             let mut input = context.allocate(case.input.len()).unwrap();
             input.copy_from(&case.input).unwrap();
             let mut output = context.allocate(case.adaptive.len()).unwrap();
-            for (profile, reference) in [
-                (MmqProfile::OriginalAdaptive, &case.adaptive),
-                (MmqProfile::OriginalStreamK, &case.fixed),
-            ] {
+            for (profile, reference) in
+                [(MmqProfile::OriginalAdaptive, &case.adaptive), (MmqProfile::OriginalStreamK, &case.fixed)]
+            {
                 if profile == MmqProfile::OriginalStreamK && case.tokens == 64 {
                     continue;
                 }
                 output.copy_from(&vec![0xff; reference.len()]).unwrap();
                 let charge = context.allocated_bytes();
-                let (values, q8) = experiment
-                    .project_observed(profile, &weights, &input, case.tokens, &mut output)
-                    .unwrap();
+                let (values, q8) =
+                    experiment.project_observed(profile, &weights, &input, case.tokens, &mut output).unwrap();
                 assert_eq!(&*q8, case.q8.as_slice(), "complete original D4Q8 bytes");
                 compare(&values, reference, "MMQ exact original profile");
                 let mut actual = vec![0; reference.len()];
                 output.copy_to(&mut actual).unwrap();
                 assert_eq!(&actual, reference);
-                assert_eq!(
-                    context.allocated_bytes(),
-                    charge,
-                    "all projection scratch freed"
-                );
+                assert_eq!(context.allocated_bytes(), charge, "all projection scratch freed");
                 let mut source_after = vec![0; case.input.len()];
                 input.copy_to(&mut source_after).unwrap();
                 assert_eq!(source_after, case.input);
@@ -138,19 +120,19 @@ fn original_first_mmq_adaptive_and_distinct_fixed_profiles_exact() {
 #[path = "mmq_numeric_gpu/digest_fn.rs"]
 mod digest_fn;
 #[allow(unused_imports)]
+use digest_fn::compare;
+#[allow(unused_imports)]
 use digest_fn::digest;
-#[allow(unused_imports)]
-use digest_fn::hex;
-#[allow(unused_imports)]
-use digest_fn::read_regular;
 #[allow(unused_imports)]
 use digest_fn::field;
 #[allow(unused_imports)]
-use digest_fn::integer;
-#[allow(unused_imports)]
 use digest_fn::finite;
 #[allow(unused_imports)]
-use digest_fn::compare;
+use digest_fn::hex;
+#[allow(unused_imports)]
+use digest_fn::integer;
+#[allow(unused_imports)]
+use digest_fn::read_regular;
 #[path = "mmq_numeric_gpu/cases_fn.rs"]
 mod cases_fn;
 #[allow(unused_imports)]

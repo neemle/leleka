@@ -8,8 +8,7 @@ impl HeadOwned<'_> {
         if !std::ptr::eq(c, self.context) {
             return Err(Error::ContextMismatch);
         }
-        if self.failed.get() || c.is_poisoned() || self.weights.is_none() || self.kernels.is_none()
-        {
+        if self.failed.get() || c.is_poisoned() || self.weights.is_none() || self.kernels.is_none() {
             Err(Error::ContextPoisoned)
         } else {
             Ok(())
@@ -52,16 +51,13 @@ impl HeadOwned<'_> {
                 scratch = combine(scratch, b.release());
             }
         }
-        let weights = self
-            .weights
-            .take()
-            .map_or(Ok(()), |b| match Rc::try_unwrap(b) {
-                Ok(b) => b.release(),
-                Err(b) => {
-                    drop(b);
-                    Ok(())
-                }
-            });
+        let weights = self.weights.take().map_or(Ok(()), |b| match Rc::try_unwrap(b) {
+            Ok(b) => b.release(),
+            Err(b) => {
+                drop(b);
+                Ok(())
+            }
+        });
         let guard = self.context.enter()?;
         let module = self.kernels.take().map_or(Ok(()), Kernels::close);
         let pop = guard.finish();
@@ -89,24 +85,16 @@ impl<'ctx> Context<'ctx> {
         if !native_head_supported(kind) {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let bytes = native_head_row_bytes(kind, n)?
-            .checked_mul(vocab)
-            .ok_or(Error::InvalidSize)?;
+        let bytes = native_head_row_bytes(kind, n)?.checked_mul(vocab).ok_or(Error::InvalidSize)?;
         if payload.len() != bytes {
-            return Err(Error::ShapeMismatch {
-                expected: bytes,
-                actual: payload.len(),
-            });
+            return Err(Error::ShapeMismatch { expected: bytes, actual: payload.len() });
         }
         // Unsealed assets refuse before admission/allocation; modules have a real owner
         // before pop so an uncertain Context never drops their driver dependencies.
         if native_asset().is_none() || iq_asset().is_none() || sampler_asset().is_none() {
             return Err(Error::UnsupportedQwenOperation);
         }
-        admission(
-            self,
-            bytes.checked_add(n / 32 * 36).ok_or(Error::InvalidSize)?,
-        )?;
+        admission(self, bytes.checked_add(n / 32 * 36).ok_or(Error::InvalidSize)?)?;
         let mut owner = HeadOwned {
             context: self,
             weights: None,
@@ -143,9 +131,7 @@ impl<'ctx> Context<'ctx> {
         if let Err(primary) = op {
             return combine(Err(primary), owner.close());
         }
-        Ok(OriginalNativeHead {
-            inner: Rc::new(owner),
-        })
+        Ok(OriginalNativeHead { inner: Rc::new(owner) })
     }
 }
 impl<'ctx> OriginalNativeHead<'ctx> {
@@ -172,9 +158,7 @@ impl<'ctx> OriginalNativeHead<'ctx> {
     /// allocation; retaining it adds no staging buffer or data copy.
     pub fn retain_weights(&self) -> Result<Rc<DeviceBuffer<'ctx>>> {
         self.inner.validate(self.inner.context)?;
-        Ok(Rc::clone(
-            self.inner.weights.as_ref().ok_or(Error::ContextPoisoned)?,
-        ))
+        Ok(Rc::clone(self.inner.weights.as_ref().ok_or(Error::ContextPoisoned)?))
     }
     pub fn rows(&self, t: usize) -> Result<OriginalNativeHeadRows<'ctx>> {
         OriginalNativeHeadRows::new(self.inner.clone(), t)
@@ -189,11 +173,7 @@ impl<'ctx> OriginalNativeHead<'ctx> {
     ) -> Result<NativeHeadProjectionFlight<'a, 'ctx>> {
         self.inner.validate(self.inner.context)?;
         stream.validate_context(self.inner.context)?;
-        let q8 = self
-            .inner
-            .scalar_q8
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?;
+        let q8 = self.inner.scalar_q8.as_ref().ok_or(Error::ContextPoisoned)?;
         let mut commands = projection_commands(&self.inner, mixed, q8, logits, 1)?;
         let kernels = self.inner.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
         for command in &commands {

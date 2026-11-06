@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn read_index_file(file: &mut File, size: u64, strict: bool) -> Result<TensorIndex> {
     file.seek(SeekFrom::Start(0))?;
     let mut cursor = Cursor::new(file, size);
@@ -79,29 +78,16 @@ pub(super) fn read_index_file(file: &mut File, size: u64, strict: bool) -> Resul
         let kind = cursor.u32()?;
         let offset = cursor.u64()?;
         *types.entry(kind).or_insert(0) += 1;
-        tensor_index.push(TensorInfo {
-            name,
-            dimensions: shape,
-            kind,
-            offset,
-            bytes: 0,
-        });
+        tensor_index.push(TensorInfo { name, dimensions: shape, kind, offset, bytes: 0 });
     }
     let header_end = cursor.position()?;
-    let data_start = header_end
-        .checked_add(alignment - 1)
-        .ok_or("GGUF header offset overflow")?
-        / alignment
-        * alignment;
+    let data_start =
+        header_end.checked_add(alignment - 1).ok_or("GGUF header offset overflow")? / alignment * alignment;
     if data_start > size {
         return Err("GGUF data section is truncated".into());
     }
     for tensor in &tensor_index {
-        if tensor.offset % alignment != 0
-            || data_start
-                .checked_add(tensor.offset)
-                .is_none_or(|start| start >= size)
-        {
+        if tensor.offset % alignment != 0 || data_start.checked_add(tensor.offset).is_none_or(|start| start >= size) {
             return Err("GGUF tensor offset is out of bounds or unaligned".into());
         }
     }
@@ -116,8 +102,8 @@ pub(super) fn read_index_file(file: &mut File, size: u64, strict: bool) -> Resul
         }
         for (at, &index) in positions.iter().enumerate() {
             let tensor = &tensor_index[index];
-            let (block_elements, block_bytes) = block_geometry(tensor.kind)
-                .ok_or_else(|| format!("unsupported GGUF tensor type {}", tensor.kind))?;
+            let (block_elements, block_bytes) =
+                block_geometry(tensor.kind).ok_or_else(|| format!("unsupported GGUF tensor type {}", tensor.kind))?;
             let elements = tensor
                 .dimensions
                 .iter()
@@ -130,20 +116,10 @@ pub(super) fn read_index_file(file: &mut File, size: u64, strict: bool) -> Resul
                 .checked_div(block_elements)
                 .and_then(|blocks| blocks.checked_mul(block_bytes))
                 .ok_or("GGUF tensor byte count overflow")?;
-            let end = tensor
-                .offset
-                .checked_add(bytes)
-                .ok_or("GGUF tensor end overflow")?;
-            let next = positions
-                .get(at + 1)
-                .map(|&next| tensor_index[next].offset)
-                .unwrap_or(size - data_start);
+            let end = tensor.offset.checked_add(bytes).ok_or("GGUF tensor end overflow")?;
+            let next = positions.get(at + 1).map(|&next| tensor_index[next].offset).unwrap_or(size - data_start);
             if end > next || next - end >= alignment {
-                return Err(format!(
-                    "{}: tensor bytes overlap or have an invalid gap",
-                    tensor.name
-                )
-                .into());
+                return Err(format!("{}: tensor bytes overlap or have an invalid gap", tensor.name).into());
             }
             tensor_index[index].bytes = bytes;
         }
@@ -164,10 +140,7 @@ pub(super) fn read_index_file(file: &mut File, size: u64, strict: bool) -> Resul
         file_size: size,
         types,
     };
-    Ok(TensorIndex {
-        summary,
-        tensors: tensor_index,
-    })
+    Ok(TensorIndex { summary, tensors: tensor_index })
 }
 
 pub fn block_geometry(kind: u32) -> Option<(u64, u64)> {

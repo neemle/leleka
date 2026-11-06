@@ -47,9 +47,7 @@ impl MtpDecoder {
         cancelled: impl FnMut() -> bool,
     ) -> Result<ReadyMtpPrefill<'draft, 'binding>> {
         if self.kv_prefill.is_none() {
-            return self
-                .stage_prefill_chunk(binding, txn, cache, cancelled)
-                .map(ReadyMtpPrefill::Full);
+            return self.stage_prefill_chunk(binding, txn, cache, cancelled).map(ReadyMtpPrefill::Full);
         }
         self.kv_prefill
             .as_mut()
@@ -101,14 +99,7 @@ impl MtpDecoder {
         if cancelled() {
             return Err(Error::Unsupported(super::super::contract::Stage::Executor));
         }
-        let ready = ReadyMtpChunk {
-            stage,
-            binding,
-            start,
-            end,
-            draft_end,
-            warmed,
-        };
+        let ready = ReadyMtpChunk { stage, binding, start, end, draft_end, warmed };
         ready.validate(txn)?;
         Ok(ready)
     }
@@ -126,12 +117,7 @@ impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
         let mut warmed = 0;
         for (index, row) in txn.rows().iter().enumerate() {
             let (_, position, next, _) = txn.validate_row(row)?;
-            if position.get()
-                != self
-                    .start
-                    .checked_add(index as u64)
-                    .ok_or(Error::Overflow)?
-            {
+            if position.get() != self.start.checked_add(index as u64).ok_or(Error::Overflow)? {
                 return Err(Error::IdentityMismatch);
             }
             match next {
@@ -143,8 +129,7 @@ impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
         if warmed != self.warmed || self.start.checked_add(warmed as u64) != Some(self.draft_end) {
             return Err(Error::IdentityMismatch);
         }
-        self.stage
-            .validate_completed(self.binding, txn.original_session()?, self.draft_end)
+        self.stage.validate_completed(self.binding, txn.original_session()?, self.draft_end)
     }
 
     fn publish(self) {
@@ -157,10 +142,7 @@ impl MtpDecoder {
     pub(in crate::qwen_forward) fn test_chunk_snapshot(&self) -> mtp::MtpChunkNumericSnapshot {
         self.draft.test_chunk_snapshot()
     }
-    pub(in crate::qwen_forward) fn test_chunk_eq(
-        &self,
-        expected: &mtp::MtpChunkNumericSnapshot,
-    ) -> bool {
+    pub(in crate::qwen_forward) fn test_chunk_eq(&self, expected: &mtp::MtpChunkNumericSnapshot) -> bool {
         self.draft.test_chunk_eq(expected)
     }
 }

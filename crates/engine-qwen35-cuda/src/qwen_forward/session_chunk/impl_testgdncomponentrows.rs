@@ -18,10 +18,7 @@ impl TestGdnComponentRows {
             count: 65,
         }));
         start.validate_binding(&start.binding())?;
-        Ok(Self {
-            start,
-            windows: [Rc::new(()), Rc::new(())],
-        })
+        Ok(Self { start, windows: [Rc::new(()), Rc::new(())] })
     }
     pub(in crate::qwen_forward) fn start(&self) -> GdnChunkStart {
         self.start.clone()
@@ -36,12 +33,7 @@ impl TestGdnComponentRows {
             identity: TokenLayer::new(
                 TokenId::new(index as u64, Dimension::new(248320)?)?,
                 Position::new(
-                    self.start
-                        .0
-                        .first
-                        .get()
-                        .checked_add(index as u64)
-                        .ok_or(Error::Overflow)?,
+                    self.start.0.first.get().checked_add(index as u64).ok_or(Error::Overflow)?,
                     crate::qwen_forward::contract::position_dimension(),
                 )?,
                 self.start.0.layer,
@@ -55,9 +47,7 @@ impl TestGdnComponentRows {
         if cursor != 65 {
             return Err(Error::IdentityMismatch);
         }
-        let seal = GdnChunkSeal {
-            start: self.start.clone(),
-        };
+        let seal = GdnChunkSeal { start: self.start.clone() };
         seal.validate(&self.start, cursor)?;
         Ok(seal)
     }

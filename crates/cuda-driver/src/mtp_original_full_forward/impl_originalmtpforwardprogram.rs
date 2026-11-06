@@ -13,14 +13,7 @@ impl OriginalMtpForwardProgram<'_> {
         if let Some(stage) = &mut self.coupled_stage {
             self.tail.modules[20].launch(1, [1, 1, 1], [256, 1, 1], 0, stream, stage)?;
         }
-        self.prefix_modules[0].launch(
-            11,
-            [1, 1, 1],
-            [256, 1, 1],
-            0,
-            stream,
-            &mut self.tail_reset,
-        )?;
+        self.prefix_modules[0].launch(11, [1, 1, 1], [256, 1, 1], 0, stream, &mut self.tail_reset)?;
         for (i, command) in self.prefix.iter_mut().enumerate() {
             if i == 1
                 && let Some(e) = &mut self.native_embedding
@@ -28,15 +21,9 @@ impl OriginalMtpForwardProgram<'_> {
                 e.capture(capture)?;
             }
             match command {
-                ScalarCommand::Kernel {
-                    asset,
-                    index,
-                    grid,
-                    block,
-                    shared,
-                    args,
-                } => self.prefix_modules[*asset]
-                    .launch(*index, *grid, *block, *shared, stream, args)?,
+                ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
+                    self.prefix_modules[*asset].launch(*index, *grid, *block, *shared, stream, args)?
+                }
                 ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
             }
         }
@@ -47,10 +34,14 @@ impl OriginalMtpForwardProgram<'_> {
                 self.tail.modules[13].copy2d(&self.split, stream)?;
             }
             if (command.asset == 19 || command.asset == symbols::DAILY_ASSET) && command.index == 0 {
-                self.ring.physical.modules[1]
-                    .as_ref()
-                    .ok_or(Error::ContextPoisoned)?
-                    .launch(2, [8, 1, 1], [256, 1, 1], 0, stream, &mut self.window)?;
+                self.ring.physical.modules[1].as_ref().ok_or(Error::ContextPoisoned)?.launch(
+                    2,
+                    [8, 1, 1],
+                    [256, 1, 1],
+                    0,
+                    stream,
+                    &mut self.window,
+                )?;
             }
             self.tail.modules[command.asset].launch(
                 command.index,
@@ -66,10 +57,7 @@ impl OriginalMtpForwardProgram<'_> {
     pub fn metadata_bytes(&self) -> Result<usize> {
         let mut n = self.window.metadata_bytes()
             + self.tail_reset.metadata_bytes()
-            + self
-                .native_embedding
-                .as_ref()
-                .map_or(0, OriginalMtpNativeGather::metadata_bytes)
+            + self.native_embedding.as_ref().map_or(0, OriginalMtpNativeGather::metadata_bytes)
             + self.coupled_stage.as_ref().map_or(0, FA::metadata_bytes)
             + std::mem::size_of::<Self>()
             + self.prefix.capacity() * std::mem::size_of::<ScalarCommand>()
@@ -77,15 +65,11 @@ impl OriginalMtpForwardProgram<'_> {
             + std::mem::size_of::<full_abi::Copy2D>();
         for command in &self.prefix {
             if let ScalarCommand::Kernel { args, .. } = command {
-                n = n
-                    .checked_add(args.metadata_bytes())
-                    .ok_or(Error::BudgetExceeded)?;
+                n = n.checked_add(args.metadata_bytes()).ok_or(Error::BudgetExceeded)?;
             }
         }
         for command in &self.tail_commands {
-            n = n
-                .checked_add(command.args.metadata_bytes())
-                .ok_or(Error::BudgetExceeded)?;
+            n = n.checked_add(command.args.metadata_bytes()).ok_or(Error::BudgetExceeded)?;
         }
         Ok(n)
     }
@@ -103,10 +87,11 @@ impl OriginalMtpForwardProgram<'_> {
         })?;
         let copies = (|| {
             self.context.driver.api.copy_to(
-                self.prefix_status
-                    .handle
-                    .ok_or(Error::ContextPoisoned)?
-                    .checked_subspan(self.prefix_status.bytes, 0, 64)?,
+                self.prefix_status.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
+                    self.prefix_status.bytes,
+                    0,
+                    64,
+                )?,
                 &mut prefix,
             )?;
             self.context.driver.api.copy_to(h, &mut flags)
@@ -129,11 +114,7 @@ impl OriginalMtpForwardProgram<'_> {
     }
     pub(crate) fn output_after_actual_drain(&self) -> Result<OriginalMtpStepOutput> {
         self.validate_flags_after_actual_drain()?;
-        let mapped_borrow = self
-            .tail
-            .mapped
-            .try_borrow()
-            .map_err(|_| Error::InvalidQwenShape)?;
+        let mapped_borrow = self.tail.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let mapped = mapped_borrow.as_ref().ok_or(Error::ContextPoisoned)?;
         let mut id = [0u8; 4];
         let mut probability = [0u8; 4];
@@ -163,21 +144,14 @@ impl OriginalMtpForwardProgram<'_> {
         if !self.tail.coupled {
             return Err(Error::InvalidQwenShape);
         }
-        if history
-            .iter()
-            .any(|id| *id < -1 || *id >= 0 && *id as usize >= self.tail.weights.id_vocab)
-        {
+        if history.iter().any(|id| *id < -1 || *id >= 0 && *id as usize >= self.tail.weights.id_vocab) {
             return Err(Error::InvalidQwenShape);
         }
         let mut bytes = [0u8; 4096 * 4];
         for (i, id) in history.iter().enumerate() {
             bytes[i * 4..i * 4 + 4].copy_from_slice(&id.to_le_bytes());
         }
-        let mut borrow = self
-            .tail
-            .mapped
-            .try_borrow_mut()
-            .map_err(|_| Error::InvalidQwenShape)?;
+        let mut borrow = self.tail.mapped.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         let mapped = borrow.as_mut().ok_or(Error::ContextPoisoned)?;
         let base = self.tail.max_t * 236 + 384;
         mapped.write(base, &params.bytes())?;

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
     binding: &ModelBinding,
     cache: &DenseWeightCache<'ctx>,
@@ -14,26 +13,18 @@ pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
     retain_gdn_qkv: bool,
 ) -> Result<Vec<Vec<super::super::super::q6_attention_columns::ProjectionRow<'source, 'ctx>>>> {
     use super::super::super::q6_attention_columns::{self, Role};
-    use crate::model_binding::qwen4exp_input::{
-        GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole,
-    };
+    use crate::model_binding::qwen4exp_input::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};
     let mut columns = Vec::new();
-    columns
-        .try_reserve_exact(attention.len())
-        .map_err(|_| Error::InputAllocation)?;
+    columns.try_reserve_exact(attention.len()).map_err(|_| Error::InputAllocation)?;
     columns.resize_with(attention.len(), Vec::new);
     let mut inputs = Vec::new();
-    inputs
-        .try_reserve_exact(attention.len())
-        .map_err(|_| Error::InputAllocation)?;
+    inputs.try_reserve_exact(attention.len()).map_err(|_| Error::InputAllocation)?;
     for (index, row) in attention.iter().enumerate() {
         chunk.validate_attention_column(chunk.micro_row_index(index)?, layer, row)?;
         inputs.push(row.ready());
     }
     let mut roles = Vec::new();
-    roles
-        .try_reserve_exact(3)
-        .map_err(|_| Error::InputAllocation)?;
+    roles.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
     match kind {
         BoundLayerKind::Gdn => {
             let entry = cache.gdn(binding, layer.get())?;
@@ -43,11 +34,9 @@ pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
         }
         BoundLayerKind::Qsa => {
             let entry = cache.qsa(binding, layer.get())?;
-            for (matrix, role) in [
-                (QsaMatrixRole::Q, Role::QsaQ),
-                (QsaMatrixRole::K, Role::QsaK),
-                (QsaMatrixRole::V, Role::QsaV),
-            ] {
+            for (matrix, role) in
+                [(QsaMatrixRole::Q, Role::QsaQ), (QsaMatrixRole::K, Role::QsaK), (QsaMatrixRole::V, Role::QsaV)]
+            {
                 if cache.qsa_matrix(entry, matrix)?.1 == QsaMatrixKind::Q6K {
                     roles.push(role);
                 }
@@ -70,8 +59,7 @@ pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
             return Err(Error::IdentityMismatch);
         }
         for (slot, row) in columns.iter_mut().zip(rows) {
-            slot.try_reserve_exact(1)
-                .map_err(|_| Error::InputAllocation)?;
+            slot.try_reserve_exact(1).map_err(|_| Error::InputAllocation)?;
             slot.push(row);
         }
     }

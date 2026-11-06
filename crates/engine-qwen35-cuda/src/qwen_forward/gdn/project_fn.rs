@@ -15,13 +15,7 @@ pub(super) fn project(
     let (c, r) = weights.shape(role);
     validate_values(activation, c)?;
     if let Some(source) = source {
-        source.buffer(
-            &binding.identity(),
-            context,
-            weights.layer(),
-            role,
-            activation,
-        )?;
+        source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
         let cache = cache.ok_or(Error::IdentityMismatch)?;
         let entry = cache.gdn(binding, weights.layer())?;
         if !std::ptr::eq(entry.weights.as_ref(), weights) {
@@ -36,12 +30,8 @@ pub(super) fn project(
         let entry = cache.gdn(binding, weights.layer())?;
         cache.gdn_matrix(entry, role)?
     } else {
-        let block = binding
-            .gdn_matrix_block(weights, role, 0, r)
-            .map_err(binding_error)?;
-        let mut buffer = context
-            .allocate(block.bytes().len())
-            .map_err(driver_error)?;
+        let block = binding.gdn_matrix_block(weights, role, 0, r).map_err(binding_error)?;
+        let mut buffer = context.allocate(block.bytes().len()).map_err(driver_error)?;
         buffer.copy_from(block.bytes()).map_err(driver_error)?;
         let kind = block.kind();
         owned = Some(buffer);
@@ -69,33 +59,9 @@ pub(super) fn dispatch_projection(
     r: usize,
 ) -> std::result::Result<(), DriverError> {
     match kind {
-        GdnMatrixKind::Bf16 => context.bf16_f32(
-            matrix,
-            a,
-            output,
-            Bf16ProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        GdnMatrixKind::Q5K => context.q5_k_q8_1(
-            matrix,
-            a,
-            output,
-            Q5KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        GdnMatrixKind::Q6K => context.q6_k_q8_1(
-            matrix,
-            a,
-            output,
-            Q6KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
+        GdnMatrixKind::Bf16 => context.bf16_f32(matrix, a, output, Bf16ProjectionShape { rows: r, columns: c }),
+        GdnMatrixKind::Q5K => context.q5_k_q8_1(matrix, a, output, Q5KProjectionShape { rows: r, columns: c }),
+        GdnMatrixKind::Q6K => context.q6_k_q8_1(matrix, a, output, Q6KProjectionShape { rows: r, columns: c }),
         kind => context.project_q8_1(
             matrix,
             a,
@@ -135,16 +101,7 @@ pub(super) fn project_retained(
         }
     };
     let operation = (|| {
-        dispatch_projection(
-            context,
-            matrix,
-            activation,
-            &mut output,
-            kind,
-            columns,
-            rows,
-        )
-        .map_err(driver_error)?;
+        dispatch_projection(context, matrix, activation, &mut output, kind, columns, rows).map_err(driver_error)?;
         download(&output, rows)
     })();
     let cleanup = output.release().map_err(driver_error);
@@ -168,18 +125,12 @@ pub(super) fn convolve(
     validate_values(weights, 4 * CHANNELS)?;
     let hist = upload(context, history)?;
     let x = upload(context, input)?;
-    let owned = if resident.is_none() {
-        Some(upload(context, weights)?)
-    } else {
-        None
-    };
+    let owned = if resident.is_none() { Some(upload(context, weights)?) } else { None };
     let w = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let mut next = allocate(context, HISTORY_ELEMENTS)?;
     let mut raw = allocate(context, CHANNELS)?;
     let mut h = allocate(context, CHANNELS)?;
-    context
-        .gdn_conv_silu_f32(&hist, &x, w, &mut next, &mut raw, &mut h)
-        .map_err(driver_error)?;
+    context.gdn_conv_silu_f32(&hist, &x, w, &mut next, &mut raw, &mut h).map_err(driver_error)?;
     // Validate raw too: a later SiLU must never mask a failed convolution.
     let _raw = download(&raw, CHANNELS)?;
     let next_values = download(&next, HISTORY_ELEMENTS)?;
@@ -195,9 +146,7 @@ pub(super) fn normalize_qk(context: &Context<'_>, h: &[f32], epsilon: f32) -> Re
     // Fixed ABI writes only4096 of10240 words. Initialize all other words.
     let zeros = zeros(CHANNELS)?;
     let mut output = upload(context, &zeros)?;
-    context
-        .gdn_qk_l2_f32(&input, &mut output, epsilon)
-        .map_err(driver_error)?;
+    context.gdn_qk_l2_f32(&input, &mut output, epsilon).map_err(driver_error)?;
     let values = download(&output, CHANNELS)?;
     release([input, output])?;
     Ok(values)

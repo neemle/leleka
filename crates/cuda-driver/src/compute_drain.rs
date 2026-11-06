@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static STREAMS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static BACKGROUND: AtomicUsize = AtomicUsize::new(0);
 
-
 pub(crate) fn register(stream: usize) {
     if stream == 0 {
         return;

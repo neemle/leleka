@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(crate) fn close(mut self) -> Result<()> {
         let mut failed = self.failed.get();
@@ -24,7 +23,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if let Some(bank) = self.original_expert_bank.take() {
             failed |= match Rc::try_unwrap(bank) {
                 Ok(bank) => bank.close().is_err(),
-                Err(bank) => { drop(bank); true }
+                Err(bank) => {
+                    drop(bank);
+                    true
+                }
             };
         }
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -112,15 +114,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
         for entry in self.dense.drain(..) {
             // Captured graphs retain genuine immutable allocations. Releasing
             // this cache's reference cannot free a graph's live weight bank.
-            if let Ok(buffer)=Rc::try_unwrap(entry.buffer){failed|=buffer.release().is_err();}
+            if let Ok(buffer) = Rc::try_unwrap(entry.buffer) {
+                failed |= buffer.release().is_err();
+            }
         }
         if let Some(bank) = self.bank.take() {
-            if let Ok(bank)=Rc::try_unwrap(bank){failed|=bank.release().is_err();}
+            if let Ok(bank) = Rc::try_unwrap(bank) {
+                failed |= bank.release().is_err();
+            }
         }
-        if failed {
-            Err(Error::CudaExecution)
-        } else {
-            Ok(())
-        }
+        if failed { Err(Error::CudaExecution) } else { Ok(()) }
     }
 }

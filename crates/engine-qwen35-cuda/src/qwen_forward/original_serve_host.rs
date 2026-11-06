@@ -28,18 +28,18 @@ use super::{
     original_serve_native::NativeServeHost,
     original_serve_pool::OriginalServePool,
     original_serve_profile as profile,
-    original_serve_verifier::{driver_error, read_ple_history, ServeFailure},
+    original_serve_verifier::{ServeFailure, driver_error, read_ple_history},
     output_native::OriginalNativePenaltyHistory,
     session::{
-        original_prompt::draft::{OriginalDraftCheckpoint, OriginalDraftSession},
         QwenSession, TargetStepOrigin,
+        original_prompt::draft::{OriginalDraftCheckpoint, OriginalDraftSession},
     },
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadSelection, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalMtpFullPolicy,
-    OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal, OriginalVerifyWindow,
-    OriginalVerifyWindowResult, SamplerParams, SamplerPath,
+    Context, DeviceBuffer, NativeHeadSelection, OriginalGpuEvent, OriginalMtpFullPolicy,
+    OriginalNativeHeadGraphResources, OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal,
+    OriginalVerifyWindow, OriginalVerifyWindowResult, SamplerParams, SamplerPath,
 };
 use std::rc::Rc;
 
@@ -113,9 +113,9 @@ mod tests;
 
 mod impl_requestsampling;
 #[allow(unused_imports)]
-use impl_requestsampling::serial_publish;
+use impl_requestsampling::adapt_defer;
 #[allow(unused_imports)]
 use impl_requestsampling::operator_line;
 #[allow(unused_imports)]
-use impl_requestsampling::adapt_defer;
+use impl_requestsampling::serial_publish;
 mod impl_nativeservehost_for_originalservehost;

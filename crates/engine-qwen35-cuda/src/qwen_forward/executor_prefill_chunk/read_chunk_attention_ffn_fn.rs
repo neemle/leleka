@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // Explicit private entry selects the retained path. Normal serving enters
 // prepare_prefill_chunk_cached(false) and keeps its original host transport.
 pub(super) fn read_chunk_attention_ffn<'cache, 'ctx>(
@@ -24,12 +23,7 @@ pub(super) fn read_chunk_attention_ffn<'cache, 'ctx>(
             pos,
             GrStage::inject_retained(binding, residual, block, identity, txn, cache),
         )?;
-        diagnose(
-            ForwardPhase::GrFfn,
-            layer.get(),
-            pos,
-            GrStage::read_retained_ffn(binding, owner, txn, cache),
-        )
+        diagnose(ForwardPhase::GrFfn, layer.get(), pos, GrStage::read_retained_ffn(binding, owner, txn, cache))
     } else {
         let result = diagnose(
             ForwardPhase::GrAttentionInject,
@@ -38,12 +32,7 @@ pub(super) fn read_chunk_attention_ffn<'cache, 'ctx>(
             GrStage::inject_detached(binding, residual, block, identity, txn),
         );
         let injected = residual.finish(result)?;
-        diagnose(
-            ForwardPhase::GrFfn,
-            layer.get(),
-            pos,
-            GrStage::read_ffn(binding, layer, &injected, txn, Some(cache)),
-        )
+        diagnose(ForwardPhase::GrFfn, layer.get(), pos, GrStage::read_ffn(binding, layer, &injected, txn, Some(cache)))
     }
 }
 
@@ -63,12 +52,7 @@ impl QwenForward {
         }
         let observation = crate::qwen_forward::layer0_mmq_observation::Scope::begin()?;
         let vocab = Dimension::new(248320)?;
-        let ids = [
-            TokenId::new(0, vocab)?,
-            TokenId::new(1, vocab)?,
-            TokenId::new(0, vocab)?,
-            TokenId::new(1, vocab)?,
-        ];
+        let ids = [TokenId::new(0, vocab)?, TokenId::new(1, vocab)?, TokenId::new(0, vocab)?, TokenId::new(1, vocab)?];
         let result = Self::prepare_prefill_chunk_with_policy(
             binding,
             &ids,

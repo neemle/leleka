@@ -55,8 +55,7 @@ fn serve_native<'d>(
     let mut weights = load_weights(env, &bound.binding, context.as_ref(), bound.flags, ranked)?;
     // Exercise only structural session initialization; no synthetic inference
     // or repeated model/GPU qualification is performed during load.
-    let initial_session =
-        QwenSession::for_binding_on_shared_device(&bound.binding, Rc::clone(context));
+    let initial_session = QwenSession::for_binding_on_shared_device(&bound.binding, Rc::clone(context));
     drop(initial_session);
     let loaded = build_loaded(env, identity, requested)?;
     check_not_cancelled(env.shared)?;
@@ -67,12 +66,7 @@ fn serve_native<'d>(
     let mut conversations = new_conversations();
     let mut serving = Serving::new(env, bound, context, &loaded, &mut weights);
     serve_commands(&mut serving, &mut conversations, &mut unload_reply)?;
-    Ok(Some(close_weights(
-        env.shared,
-        conversations,
-        weights,
-        unload_reply,
-    )))
+    Ok(Some(close_weights(env.shared, conversations, weights, unload_reply)))
 }
 
 /// Publish the handle; `false` (and not ready again) when the requester is gone.

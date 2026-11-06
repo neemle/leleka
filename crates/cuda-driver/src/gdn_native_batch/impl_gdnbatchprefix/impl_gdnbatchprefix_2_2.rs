@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     /// Native `attn_qkv` projection: dequantize to FP16, `Y[T,10240] = X . W^T`
     /// with `X` = the FP16 image of `mixed`; then the QKV scan.
@@ -18,16 +16,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Qkv)?;
             let bytes = self.tokens * C * F32;
-            self.project_native(
-                format,
-                (Role::QkvW, weights),
-                scratch,
-                Role::MixedH,
-                (Role::Qkv, qkv),
-                C,
-                N,
-                bytes,
-            )?;
+            self.project_native(format, (Role::QkvW, weights), scratch, Role::MixedH, (Role::Qkv, qkv), C, N, bytes)?;
             self.scan(GdnBatchStage::Qkv, Role::Qkv)?;
             self.step = self.step.next();
             Ok(())
@@ -45,16 +34,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Z)?;
             let bytes = self.tokens * ZV * F32;
-            self.project_native(
-                format,
-                (Role::ZW, weights),
-                scratch,
-                Role::MixedH,
-                (Role::Z, z),
-                ZV,
-                N,
-                bytes,
-            )?;
+            self.project_native(format, (Role::ZW, weights), scratch, Role::MixedH, (Role::Z, z), ZV, N, bytes)?;
             self.scan(GdnBatchStage::Z, Role::Z)?;
             self.step = self.step.next();
             Ok(())
@@ -80,14 +60,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
             let x = self.buffer_ref(Role::MixedBf)?;
             let lo = self.buffer_ref(Role::MixedBfLo).ok();
             for (weights, y_offset) in [(alpha_weights, 0), (beta_weights, HV)] {
-                let shape = |beta| GemmShape {
-                    tokens: t,
-                    rows: HV,
-                    depth: N,
-                    ldy: 2 * HV,
-                    y_offset,
-                    beta,
-                };
+                let shape = |beta| GemmShape { tokens: t, rows: HV, depth: N, ldy: 2 * HV, y_offset, beta };
                 self.commands.push(Command::Gemm {
                     gemm: self.gemm,
                     bf16: true,
@@ -187,10 +160,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
             } else {
                 self.push_kernel(
                     Kernel::ConvTiled,
-                    (
-                        [(C / 128) as u32, t.div_ceil(CONV_TILE) as u32, 1],
-                        [128, 1, 1],
-                    ),
+                    ([(C / 128) as u32, t.div_ceil(CONV_TILE) as u32, 1], [128, 1, 1]),
                     &[
                         ffi::KernelArg::Pointer(hist),
                         ffi::KernelArg::Pointer(qkv),
@@ -227,10 +197,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
             self.push_kernel(
                 Kernel::L2,
                 ([32, self.tokens as u32, 1], [128, 1, 1]),
-                &[
-                    ffi::KernelArg::Pointer(h),
-                    ffi::KernelArg::F32(GDN_BATCH_EPSILON),
-                ],
+                &[ffi::KernelArg::Pointer(h), ffi::KernelArg::F32(GDN_BATCH_EPSILON)],
             )?;
             self.scan(GdnBatchStage::Qk, Role::H)?;
             self.step = self.step.next();

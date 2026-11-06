@@ -5,9 +5,7 @@
 //! or per-token forward substitutes. Pure: it is unit-tested with a trace
 //! producer, and the real producer (`OriginalVerifyWindowOps`) fails closed on
 //! any kernel family that has no genuine capturable owner yet.
-use super::window_plan::{
-    Phase, WINDOW_LAYERS, gdn_index, group_rows, is_qsa_layer, qsa_index, ring, schedule,
-};
+use super::window_plan::{Phase, WINDOW_LAYERS, gdn_index, group_rows, is_qsa_layer, qsa_index, ring, schedule};
 use crate::{Error, Result};
 
 /// Rows `[begin, end)` of one split-window group.
@@ -133,7 +131,6 @@ impl WindowPolicy {
             return Err(Error::UnsupportedQwenOperation);
         }
         self.qsa.validate()
-
     }
 }
 

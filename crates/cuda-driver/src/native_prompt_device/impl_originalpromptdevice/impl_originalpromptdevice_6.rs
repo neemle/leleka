@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalPromptDevice<'ctx> {
     /// A completed real attention/MoE producer moved the read lease into Block.
     /// Recheck its full actual Block before the Original ascending R write.
@@ -24,9 +22,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         // Prewrite full Block scan/drain rejects numerical errors before R is
         // modified. No host floats are treated as a device-completion witness.
         let mut check = Vec::new();
-        check
-            .try_reserve_exact(1)
-            .map_err(|_| Error::HostAllocation)?;
+        check.try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
         scan_gr(&mut check, b, flags, 2560, t, 7);
         self.run(
             lease,
@@ -35,16 +31,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             t,
             8,
             &[7],
-            &[
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "GR native block",
-            ],
+            &["unused", "unused", "unused", "unused", "unused", "unused", "unused", "GR native block"],
         )?;
         self.profile_tag = "inject";
         let mut v = Vec::new();
@@ -56,14 +43,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 6,
                 (t * 10240).div_ceil(256),
                 256,
-                vec![
-                    A::Address(r),
-                    A::Address(b),
-                    A::Address(inj),
-                    A::I64(4),
-                    A::I64(t as i64),
-                    A::Address(flags),
-                ],
+                vec![A::Address(r), A::Address(b), A::Address(inj), A::I64(4), A::I64(t as i64), A::Address(flags)],
             );
         } else {
             kernel(
@@ -72,13 +52,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 3,
                 (t * 10240).div_ceil(256),
                 256,
-                vec![
-                    A::Address(r),
-                    A::Address(b),
-                    A::Address(inj),
-                    A::I64(4),
-                    A::I64(t as i64),
-                ],
+                vec![A::Address(r), A::Address(b), A::Address(inj), A::I64(4), A::I64(t as i64)],
             );
             scan_gr(&mut v, r, flags, 10240, t, 7);
         }
@@ -89,20 +63,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             t,
             8,
             &[7],
-            &[
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "GR native candidate",
-            ],
+            &["unused", "unused", "unused", "unused", "unused", "unused", "unused", "GR native candidate"],
         )?;
-        Ok(OriginalDeviceResidual {
-            lease: block.read.lease,
-        })
+        Ok(OriginalDeviceResidual { lease: block.read.lease })
     }
     pub fn inject_gr_fused<'weight, 'arena, 'loan>(
         &mut self,
@@ -131,9 +94,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             A::NullAddress
         };
         let mut check = Vec::new();
-        check
-            .try_reserve_exact(1)
-            .map_err(|_| Error::HostAllocation)?;
+        check.try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
         scan_gr(&mut check, b, flags, 2560, t, 7);
         self.run(
             lease,
@@ -142,16 +103,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             t,
             8,
             &[7],
-            &[
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "GR native block",
-            ],
+            &["unused", "unused", "unused", "unused", "unused", "unused", "unused", "GR native block"],
         )?;
         self.profile_tag = "injectf";
         let mut v = Vec::new();
@@ -203,13 +155,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 5,
                 (t * 10240).div_ceil(256),
                 256,
-                vec![
-                    A::Address(r),
-                    A::Address(rs),
-                    A::Address(w),
-                    A::Address(flags),
-                    A::I64(t as i64),
-                ],
+                vec![A::Address(r), A::Address(rs), A::Address(w), A::Address(flags), A::I64(t as i64)],
             );
         }
         self.run(
@@ -219,21 +165,10 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             t,
             8,
             &[7, 0],
-            &[
-                "GR native next norm",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "unused",
-                "GR native candidate",
-            ],
+            &["GR native next norm", "unused", "unused", "unused", "unused", "unused", "unused", "GR native candidate"],
         )?;
         Ok(OriginalDeviceNormedResidual {
-            residual: OriginalDeviceResidual {
-                lease: block.read.lease,
-            },
+            residual: OriginalDeviceResidual { lease: block.read.lease },
             gamma,
             epsilon,
         })
