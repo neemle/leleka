@@ -1,9 +1,9 @@
 //! The commit half of `OriginalSpecController::verify_commit`, moved out of it by STRA-338 (size): the round's verified
 //! window is accepted, its prefix committed and the receipt handed back, in the order `verify_commit` did it.
 
+use super::verify_parts::{Round, WindowPlan};
 #[allow(unused_imports)]
 use super::*;
-use super::verify_parts::{Round, WindowPlan};
 
 /// The verified window of a round with the plan it ran under and the number of the round it completes.
 pub(super) type Judged<'p, V> = (V, &'p WindowPlan, u64);
