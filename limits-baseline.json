@@ -39,9 +39,9 @@
     "nesting": 32
    },
    "leleka-deploy": {
-    "fn_lines": 103,
-    "width": 320,
-    "complexity": 50,
+    "fn_lines": 101,
+    "width": 305,
+    "complexity": 48,
     "nesting": 7
    },
    "leleka-engine-core": {

@@ -1935,16 +1935,6 @@
    "owner": "STRA-338"
   },
   {
-   "path": "crates/deploy/src/profile/profile_limits.rs",
-   "name": "Profile::validate",
-   "fn_lines": 80,
-   "complexity": 38,
-   "nesting": 2,
-   "width": 6,
-   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
    "path": "crates/deploy/src/profile/tests/budget_arguments.rs",
    "name": "the_5090_profile_carries_an_explicit_prefix_cap_so_freed_ram_cannot_grow_the_store",
    "fn_lines": 38,
@@ -2138,16 +2128,6 @@
    "complexity": 16,
    "nesting": 3,
    "width": 2,
-   "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "crates/deploy/src/resources/sizing.rs",
-   "name": "compute",
-   "fn_lines": 168,
-   "complexity": 31,
-   "nesting": 4,
-   "width": 9,
    "reason": "moved verbatim from the oversize file it was split out of (STRA-338 size-deploy); the function itself is legacy and shrinks in later batches",
    "owner": "STRA-338"
   },
