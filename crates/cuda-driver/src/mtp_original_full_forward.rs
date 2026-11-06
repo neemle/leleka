@@ -242,6 +242,8 @@ mod role_map_tests {
     }
 }
 
+#[path = "mtp_original_full_forward/full_init.rs"]
+mod full_init;
 #[path = "mtp_original_full_forward/impl_context.rs"]
 mod impl_context;
 #[path = "mtp_original_full_forward/impl_fullowned.rs"]
