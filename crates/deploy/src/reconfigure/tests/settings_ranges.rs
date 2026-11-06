@@ -21,6 +21,18 @@ fn runtime_settings_become_profile_fields_with_the_engines_ranges() {
     ] {
         assert!(changed.iter().any(|c| c == name), "{name} in {changed:?}");
     }
+    check_profile_fields(&profile);
+    // the same document again changes nothing
+    assert!(
+        apply_settings(&mut profile, settings.as_object().unwrap())
+            .unwrap()
+            .is_empty()
+    );
+    // and they reach the engine as flags and environment
+    check_engine_flags(profile);
+}
+
+fn check_profile_fields(profile: &Profile) {
     assert_eq!(
         (
             profile.context_tokens,
@@ -43,13 +55,9 @@ fn runtime_settings_become_profile_fields_with_the_engines_ranges() {
         Some("6")
     );
     assert_eq!(profile.spec_min_p, Some(0.5));
-    // the same document again changes nothing
-    assert!(
-        apply_settings(&mut profile, settings.as_object().unwrap())
-            .unwrap()
-            .is_empty()
-    );
-    // and they reach the engine as flags and environment
+}
+
+fn check_engine_flags(profile: Profile) {
     let config = RunConfig::new(
         &Dirs {
             prefix: "/p".into(),

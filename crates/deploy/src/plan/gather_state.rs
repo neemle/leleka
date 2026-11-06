@@ -194,16 +194,10 @@ fn base_needs(
         assets_dir: opts.dirs.assets.clone(),
         state_dir: opts.dirs.state.clone(),
         prefix_dir: opts.dirs.prefix.clone(),
-        shard_bytes_missing: if fetches_assets(opts, facts) {
-            shards
-        } else {
-            0
-        },
-        kar_bytes_missing: if fetches_assets(opts, facts) { kar } else { 0 },
+        shard_bytes_missing: missing_bytes(opts, facts, shards),
+        kar_bytes_missing: missing_bytes(opts, facts, kar),
         install_binaries: binaries.0,
-        may_install_cublas: opts.install_cublas
-            && opts.cublas_dir.is_none()
-            && facts.os != "windows",
+        may_install_cublas: cublas_installable(opts, facts),
         cublas_download_bytes: CUBLAS_BYTES,
         wants_systemd: matches!(mode, Mode::Systemd(_)),
         service_ports: service_ports(opts),
@@ -211,11 +205,28 @@ fn base_needs(
         binary_has_sm86: binaries.1,
         service_running: service_running(paths),
         kar_fd_inherited: opts.kar_fd.is_some(),
-        api_bind_open: crate::config::probe_address(&opts.ports.api)
-            .is_some_and(|a| !a.ip().is_loopback()),
+        api_bind_open: api_bind_is_open(opts),
         expert_profile: None,
         resources: None,
     }
+}
+
+/// The bytes of an asset that `up` has to fetch: none where it does not fetch.
+fn missing_bytes(opts: &UpOptions, facts: &Facts, bytes: u64) -> u64 {
+    if fetches_assets(opts, facts) {
+        bytes
+    } else {
+        0
+    }
+}
+
+fn cublas_installable(opts: &UpOptions, facts: &Facts) -> bool {
+    opts.install_cublas && opts.cublas_dir.is_none() && facts.os != "windows"
+}
+
+/// Does the API listen on an address other than loopback?
+fn api_bind_is_open(opts: &UpOptions) -> bool {
+    crate::config::probe_address(&opts.ports.api).is_some_and(|a| !a.ip().is_loopback())
 }
 
 /// Windows never fetches or builds: the model volume is copied in (the plan blocks with the reason when it is not).

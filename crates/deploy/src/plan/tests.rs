@@ -44,10 +44,46 @@ fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
         vram_free_mib: if sm == 120 { 32000 } else { 15500 },
         sm: Some(sm),
     };
+    let facts = finished_host(gpu.clone());
+    let profile = resolve(opts.profile.as_deref(), Some(&gpu));
+    let expert_profile = expert_state(&profile, &opts);
+    let needs = Needs {
+        shard_bytes_missing: 83_617_662_656,
+        kar_bytes_missing: ARCHIVE_BYTES * 12 / 10,
+        expert_profile,
+        ..Needs::default()
+    };
+    let config = profile.as_ref().ok().map(|p| {
+        RunConfig::new(
+            &opts.dirs,
+            opts.ports.clone(),
+            0,
+            p.clone(),
+            BTreeMap::new(),
+        )
+    });
+    let report = profile.as_ref().ok().map(|p| evaluate(&facts, p, &needs));
+    Context {
+        service_user: "leleka".into(),
+        bin_src: "/src/bin".into(),
+        manifest: None,
+        profile,
+        mode,
+        facts,
+        paths,
+        config,
+        report,
+        needs,
+        opts,
+    }
+}
+
+/// A server host with the GPU, every library, tool and binary, and the three directories with room.
+fn finished_host(gpu: Gpu) -> Facts {
     let mut facts = Facts {
         os: "linux".into(),
         arch: "x86_64".into(),
-        gpus: vec![gpu.clone()],
+        gpus: vec![gpu],
         memory: Memory {
             total: 128 << 30,
             available: 100 << 30,
@@ -85,9 +121,12 @@ fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
             },
         );
     }
-    let profile = resolve(opts.profile.as_deref(), Some(&gpu));
-    // A finished host by default: the pinned table is in place (tests of the other states set `needs.expert_profile`).
-    let expert_profile = profile
+    facts
+}
+
+/// A finished host by default: the pinned table is in place (tests of the other states set `needs.expert_profile`).
+fn expert_state(profile: &Result<Profile, String>, opts: &UpOptions) -> Option<ExpertProfileState> {
+    profile
         .as_ref()
         .ok()
         .filter(|p| p.expert_profile.is_some())
@@ -97,36 +136,7 @@ fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
             } else {
                 ExpertProfileState::Valid
             }
-        });
-    let needs = Needs {
-        shard_bytes_missing: 83_617_662_656,
-        kar_bytes_missing: ARCHIVE_BYTES * 12 / 10,
-        expert_profile,
-        ..Needs::default()
-    };
-    let config = profile.as_ref().ok().map(|p| {
-        RunConfig::new(
-            &opts.dirs,
-            opts.ports.clone(),
-            0,
-            p.clone(),
-            BTreeMap::new(),
-        )
-    });
-    let report = profile.as_ref().ok().map(|p| evaluate(&facts, p, &needs));
-    Context {
-        service_user: "leleka".into(),
-        bin_src: "/src/bin".into(),
-        manifest: None,
-        profile,
-        mode,
-        facts,
-        paths,
-        config,
-        report,
-        needs,
-        opts,
-    }
+        })
 }
 
 fn state_of<'a>(steps: &'a [Step], id: &str) -> &'a StepState {

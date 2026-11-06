@@ -77,7 +77,11 @@ fn reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags() {
     assert_eq!(options.dirs.state, std::path::PathBuf::from("/s"));
     assert_eq!(options.gpu_budget_gib, None);
     assert_eq!(options.preset, crate::resources::Preset::Dedicated);
-    // the budget or the preset alone is a request; nothing at all is not
+    check_what_is_a_request_and_what_is_refused();
+}
+
+/// The budget or the preset alone is a request; nothing at all is not, and the mistakes are named.
+fn check_what_is_a_request_and_what_is_refused() {
     assert!(matches!(
         parse_as(false, &["reconfigure", "--preset", "dedicated"]),
         Ok(Command::Reconfigure(..))

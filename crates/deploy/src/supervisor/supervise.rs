@@ -190,15 +190,15 @@ impl Supervisor {
 
     /// Wait for the next thing that happens to the service and deal with it.
     async fn next_step(&mut self, r: &mut Running) -> Result<Step, Flow> {
-        Ok(tokio::select! {
-            _ = self.shutdown.changed() => Step::End(Ok(())),
-            _ = r.requests.tick() => self.on_request(r).await,
-            status = r.engine.wait() => self.on_engine_exit(r, describe_exit(status)).await,
-            _ = r.logs_tick.tick() => self.on_logs_tick(),
-            _ = r.health_tick.tick(), if self.config.health.enabled => self.on_health_tick(r).await,
-            status = r.gateway.wait() => self.on_gateway_exit(r, describe_exit(status)).await?,
-            status = r.api.wait() => self.on_api_exit(r, describe_exit(status)).await?,
-        })
+        tokio::select! {
+            _ = self.shutdown.changed() => Ok(Step::End(Ok(()))),
+            _ = r.requests.tick() => Ok(self.on_request(r).await),
+            status = r.engine.wait() => Ok(self.on_engine_exit(r, describe_exit(status)).await),
+            _ = r.logs_tick.tick() => Ok(self.on_logs_tick()),
+            _ = r.health_tick.tick(), if self.config.health.enabled => Ok(self.on_health_tick(r).await),
+            status = r.gateway.wait() => self.on_gateway_exit(r, describe_exit(status)).await,
+            status = r.api.wait() => self.on_api_exit(r, describe_exit(status)).await,
+        }
     }
 
     async fn on_request(&mut self, r: &mut Running) -> Step {

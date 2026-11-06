@@ -68,6 +68,11 @@ fn windows_paths_become_wsl_paths() {
             .unwrap_err()
             .contains("network share")
     );
+    check_linux_and_relative_paths();
+}
+
+fn check_linux_and_relative_paths() {
+    let to = |p: &str| to_wsl_path(p, "Ubuntu", Some("/home/para"));
     assert_eq!(to("/home/para/laptop").unwrap(), "/home/para/laptop");
     assert_eq!(to("~/laptop").unwrap(), "/home/para/laptop");
     assert!(to("relative\\dir").unwrap_err().contains("absolute"));
@@ -128,6 +133,10 @@ fn forwarded_arguments_translate_only_the_path_flags() {
             "/mnt/c/cuda/bin"
         ]
     );
+    check_profile_path_and_missing_values();
+}
+
+fn check_profile_path_and_missing_values() {
     let profile =
         translate_args(&["--profile".into(), "C:\\p\\mine.json".into()], "U", None).unwrap();
     assert_eq!(profile.args, ["--profile", "/mnt/c/p/mine.json"]);
@@ -160,8 +169,12 @@ fn wslconfig_is_parsed_and_judged() {
             processors: Some(12)
         }
     );
+    check_wslconfig_advice(&config);
+}
+
+fn check_wslconfig_advice(config: &WslConfig) {
     // This laptop: 48 GB, memory=40GB swap=8GB -> fine.
-    assert_eq!(wslconfig_advice(&config, 48 * GIB, 32), None);
+    assert_eq!(wslconfig_advice(config, 48 * GIB, 32), None);
     // No file at all: half of 48 GB, no swap.
     let advice = wslconfig_advice(&WslConfig::default(), 48 * GIB, 32).unwrap();
     assert!(

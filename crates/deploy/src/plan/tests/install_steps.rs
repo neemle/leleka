@@ -2,6 +2,40 @@
 
 use super::*;
 
+/// The steps a fresh server plans: every one of them but the preflight.
+const EVERY_STEP: [&str; 11] = [
+    "layout",
+    "binaries",
+    "expert-profile",
+    "secrets",
+    "model",
+    "kar",
+    "tokenizer",
+    "config",
+    "service",
+    "start",
+    "ready",
+];
+
+/// A deployment in which everything is in place and the service answers.
+fn finished_fs() -> FsState {
+    FsState {
+        dirs_exist: true,
+        binaries_current: true,
+        binaries_source_ok: true,
+        cublas_ready: true,
+        secrets_present: true,
+        shards_stamp_ok: true,
+        kar_stamp_ok: true,
+        kar_present: true,
+        mtp_present: true,
+        tokenizer_present: true,
+        configs_current: true,
+        unit_current: true,
+        service_ready: true,
+    }
+}
+
 #[test]
 fn fresh_server_plans_every_step() {
     let mut ctx = context(
@@ -19,19 +53,7 @@ fn fresh_server_plans_every_step() {
             ..FsState::default()
         },
     );
-    for id in [
-        "layout",
-        "binaries",
-        "expert-profile",
-        "secrets",
-        "model",
-        "kar",
-        "tokenizer",
-        "config",
-        "service",
-        "start",
-        "ready",
-    ] {
+    for id in EVERY_STEP {
         assert!(
             matches!(state_of(&steps, id), StepState::Todo(_)),
             "{id}: {:?}",
@@ -39,7 +61,11 @@ fn fresh_server_plans_every_step() {
         );
     }
     let text = render_plan(&ctx, &steps).replace('\\', "/");
-    assert!(text.contains("model ensure-sharded-streamed qwen-iq3-s --source-dir /data/leleka/model --output /data/leleka/qwen-iq3-s-l2-v4.kar --levels 2"), "{text}");
+    let derive = concat!(
+        "model ensure-sharded-streamed qwen-iq3-s --source-dir /data/leleka/model ",
+        "--output /data/leleka/qwen-iq3-s-l2-v4.kar --levels 2"
+    );
+    assert!(text.contains(derive), "{text}");
     assert!(text.contains("--kar-archive-fd {FD}"), "{text}");
 }
 
@@ -51,22 +77,7 @@ fn finished_deployment_is_done_except_nothing_to_do() {
         "NVIDIA GeForce RTX 5090",
         120,
     );
-    let fs = FsState {
-        dirs_exist: true,
-        binaries_current: true,
-        binaries_source_ok: true,
-        cublas_ready: true,
-        secrets_present: true,
-        shards_stamp_ok: true,
-        kar_stamp_ok: true,
-        kar_present: true,
-        mtp_present: true,
-        tokenizer_present: true,
-        configs_current: true,
-        unit_current: true,
-        service_ready: true,
-    };
-    let steps = plan_steps(&ctx, &fs);
+    let steps = plan_steps(&ctx, &finished_fs());
     for step in &steps {
         if step.id != "preflight" {
             assert!(

@@ -26,11 +26,15 @@ fn the_windows_file_backed_form_sizes_its_page_locked_experts_from_the_free_ram(
         (Some(3072), Some(1536)),
         "Windows lowers the Linux floors of the laptop profile"
     );
+    check_explicit_value_wins_and_squeezed_host(&windows);
+}
+
+fn check_explicit_value_wins_and_squeezed_host(windows: &Facts) {
     // an explicit profile value wins, and Linux hosts are left alone
     let mut explicit = laptop();
     explicit.memory.resident_budget_gib = Some(16);
     assert_eq!(
-        compute(&windows, None, &explicit, Preset::Dedicated).resident_budget_gib,
+        compute(windows, None, &explicit, Preset::Dedicated).resident_budget_gib,
         None
     );
     assert_eq!(
@@ -79,8 +83,12 @@ fn the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors()
         env.get(MAPPED_WORKING_SET_ENV).map(String::as_str),
         Some("8")
     );
+    check_dedicated_preset_is_unchanged(&windows);
+}
+
+fn check_dedicated_preset_is_unchanged(windows: &Facts) {
     // the dedicated preset on the same host is unchanged
-    let dedicated = compute(&windows, None, &laptop(), Preset::Dedicated);
+    let dedicated = compute(windows, None, &laptop(), Preset::Dedicated);
     assert_eq!(
         (
             dedicated.resident_budget_gib,

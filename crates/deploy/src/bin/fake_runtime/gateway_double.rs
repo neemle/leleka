@@ -83,14 +83,7 @@ pub(super) fn api(fake: &Path, config: &str) {
         .unwrap_or_default()
         .trim()
         .to_owned();
-    if std::env::var("LELEKA_RUNTIME_TOKEN")
-        .unwrap_or_default()
-        .len()
-        < 32
-    {
-        eprintln!("fake api: LELEKA_RUNTIME_TOKEN missing");
-        std::process::exit(2);
-    }
+    require_runtime_token();
     let listener = TcpListener::bind(&bind).unwrap_or_else(|e| {
         eprintln!("fake api: cannot bind {bind}: {e}");
         std::process::exit(6);
@@ -98,6 +91,17 @@ pub(super) fn api(fake: &Path, config: &str) {
     for stream in listener.incoming().flatten() {
         let (fake, engine_address, key) = (fake.to_path_buf(), engine_address.clone(), key.clone());
         std::thread::spawn(move || respond(stream, &fake, &engine_address, &key));
+    }
+}
+
+fn require_runtime_token() {
+    if std::env::var("LELEKA_RUNTIME_TOKEN")
+        .unwrap_or_default()
+        .len()
+        < 32
+    {
+        eprintln!("fake api: LELEKA_RUNTIME_TOKEN missing");
+        std::process::exit(2);
     }
 }
 

@@ -50,6 +50,14 @@ fn json_lines_old_supervisor_lines_and_free_text_all_parse() {
 #[test]
 fn rotated_generations_are_read_oldest_first_and_filters_apply() {
     let dir = scratch("gens");
+    write_generations(&dir);
+    check_order_and_levels(&dir);
+    check_since_tail_and_request(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Three generations of `api.log`, the live one with a warning and a line of free text.
+fn write_generations(dir: &Path) {
     let name = |s: &str| dir.join(s);
     std::fs::write(
         name("api.log.2"),
@@ -75,8 +83,11 @@ fn rotated_generations_are_read_oldest_first_and_filters_apply() {
         ),
     )
     .unwrap();
+}
+
+fn check_order_and_levels(dir: &Path) {
     let all = collect(
-        &dir,
+        dir,
         &Filter {
             tail: 100,
             ..Filter::default()
@@ -93,7 +104,7 @@ fn rotated_generations_are_read_oldest_first_and_filters_apply() {
         "the free-text line is kept, next to its neighbours in time"
     );
     let warn = collect(
-        &dir,
+        dir,
         &Filter {
             min_level: Level::Warn,
             tail: 100,
@@ -103,9 +114,12 @@ fn rotated_generations_are_read_oldest_first_and_filters_apply() {
     assert!(
         warn.iter().all(|e| e.level >= Level::Warn) && warn.iter().any(|e| e.ev == "engine_lost")
     );
+}
+
+fn check_since_tail_and_request(dir: &Path) {
     let since = parse_utc_ms("2026-11-02T09:45:00Z").unwrap();
     let recent = collect(
-        &dir,
+        dir,
         &Filter {
             since_ms: Some(since),
             tail: 100,
@@ -117,7 +131,7 @@ fn rotated_generations_are_read_oldest_first_and_filters_apply() {
         "{recent:?}"
     );
     let tail = collect(
-        &dir,
+        dir,
         &Filter {
             tail: 2,
             ..Filter::default()
@@ -125,7 +139,7 @@ fn rotated_generations_are_read_oldest_first_and_filters_apply() {
     );
     assert_eq!(tail.len(), 2);
     let by_id = collect(
-        &dir,
+        dir,
         &Filter {
             request: Some("REQ-b".into()),
             tail: 100,
@@ -133,7 +147,6 @@ fn rotated_generations_are_read_oldest_first_and_filters_apply() {
         },
     );
     assert_eq!(by_id.len(), 1);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
