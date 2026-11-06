@@ -87,6 +87,12 @@ pub(super) struct WindowRun {
     pub(super) verifier_ms: f64,
 }
 
+impl WindowRun {
+    fn empty() -> Self {
+        Self { result: Err(Error::IdentityMismatch), pool_error: None, driver_failure: None, verifier_ms: 0.0 }
+    }
+}
+
 impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
     /// The penalty history samples the window's rows, and inside it the verifier runs the window over the expert pool.
     pub(super) fn sample_and_verify<R>(
@@ -102,32 +108,22 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         let (origin, ple) = staged;
         let mut history_span = profile::span("window.history");
         let (params, path, enabled) = (self.sampling.params, self.sampling.path, self.sampling.enabled());
-        let mut run = WindowRun {
-            result: Err(Error::IdentityMismatch),
-            pool_error: None,
-            driver_failure: None,
-            verifier_ms: 0.0,
-        };
+        let mut run = WindowRun::empty();
         let Self { binding, session, history, pool, ledger, .. } = &mut *self;
         let ledger = &*ledger;
-        let (pool_error, driver_failure, verifier_ms) =
-            (&mut run.pool_error, &mut run.driver_failure, &mut run.verifier_ms);
-        run.result = history.with_sampling(
-            binding,
-            &**session,
-            origin,
-            consumed,
-            inputs,
-            params,
-            path,
-            enabled,
+        let cells = Cells {
+            pool_error: &mut run.pool_error,
+            driver_failure: &mut run.driver_failure,
+            verifier_ms: &mut run.verifier_ms,
+        };
+        #[rustfmt::skip]
+        let result = history.with_sampling(binding, &**session, origin, consumed, inputs, params, path, enabled,
             || if ledger.agrees_with(consumed) { Ok(()) } else { Err(Error::IdentityMismatch) },
             |sampling| {
                 history_span.stop();
-                let cells = Cells { pool_error, driver_failure, verifier_ms };
                 verify_sampled(verifier, (first, inputs, ple), (sampling, &mut **pool), cells)
-            },
-        );
+            });
+        run.result = result;
         run
     }
 
