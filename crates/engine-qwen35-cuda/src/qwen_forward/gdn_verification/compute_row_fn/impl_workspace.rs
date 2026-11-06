@@ -15,7 +15,18 @@ impl<'ctx> Workspace<'ctx> {
         {
             return Err(Error::InputAllocation);
         }
-        let mut owner = Self {
+        let mut owner = Self::empty(binding, context, failed);
+        if let Err(primary) = owner.allocate_owners() {
+            if primary == Error::CudaExecution {
+                owner.failed.set(true);
+            }
+            let _ = owner.cleanup();
+            return Err(primary);
+        }
+        Ok(owner)
+    }
+    fn empty(binding: BindingIdentity, context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Self {
+        Self {
             context,
             binding,
             failed,
@@ -28,40 +39,36 @@ impl<'ctx> Workspace<'ctx> {
             generation: 0,
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_fused: None,
-        };
-        let allocation = (|| -> Result<()> {
-            owner.operands.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
-            owner.ready.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
-            owner.operands.resize_with(SLOTS, || [None, None, None, None]);
-            owner.ready.resize_with(SLOTS, || None);
-            // Actual capacities are bounded metadata charged separately to host admission.
-            let metadata = owner.metadata_bytes()?;
-            if metadata > 1024 * 1024 {
-                return Err(Error::InputAllocation);
-            }
-            for slot in &mut owner.operands {
-                for (buffer, count) in slot.iter_mut().zip(COUNTS) {
-                    *buffer = Some(allocate(context, count)?);
-                }
-            }
-            for state in &mut owner.states {
-                *state = Some(allocate(context, STATE_ELEMENTS)?);
-            }
-            owner.readout = Some(allocate(context, VALUES)?);
-            owner.guard = Some(context.gdn_state_finite_guard().map_err(driver_error)?);
-            if context.memory_info().map_err(driver_error)?.0 < RESERVE {
-                return Err(Error::InputAllocation);
-            }
-            Ok(())
-        })();
-        if let Err(primary) = allocation {
-            if primary == Error::CudaExecution {
-                owner.failed.set(true);
-            }
-            let _ = owner.cleanup();
-            return Err(primary);
         }
-        Ok(owner)
+    }
+    fn allocate_owners(&mut self) -> Result<()> {
+        self.operands.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
+        self.ready.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
+        self.operands.resize_with(SLOTS, || [None, None, None, None]);
+        self.ready.resize_with(SLOTS, || None);
+        // Actual capacities are bounded metadata charged separately to host admission.
+        let metadata = self.metadata_bytes()?;
+        if metadata > 1024 * 1024 {
+            return Err(Error::InputAllocation);
+        }
+        self.allocate_operands()?;
+        for state in &mut self.states {
+            *state = Some(allocate(self.context, STATE_ELEMENTS)?);
+        }
+        self.readout = Some(allocate(self.context, VALUES)?);
+        self.guard = Some(self.context.gdn_state_finite_guard().map_err(driver_error)?);
+        if self.context.memory_info().map_err(driver_error)?.0 < RESERVE {
+            return Err(Error::InputAllocation);
+        }
+        Ok(())
+    }
+    fn allocate_operands(&mut self) -> Result<()> {
+        for slot in &mut self.operands {
+            for (buffer, count) in slot.iter_mut().zip(COUNTS) {
+                *buffer = Some(allocate(self.context, count)?);
+            }
+        }
+        Ok(())
     }
     pub(in crate::qwen_forward) fn begin(
         &mut self,
@@ -73,22 +80,11 @@ impl<'ctx> Workspace<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        if !self.binding.matches(binding)
-            || !(1..=3).contains(&count)
-            || self.active.upgrade().is_some()
-            || self.operands.iter().any(|row| row.iter().any(Option::is_none))
-            || self.states.iter().any(Option::is_none)
-            || self.readout.is_none()
-            || self.guard.is_none()
-        {
+        if !self.begin_admissible(binding, count) {
             return Err(Error::IdentityMismatch);
         }
         let generation = self.generation.checked_add(1).ok_or(Error::Overflow)?;
-        self.ready.iter_mut().for_each(|entry| *entry = None);
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        {
-            self.native_fused = None;
-        }
+        self.reset_ready();
         let lease = Rc::new(ActiveLease {
             binding: binding.clone(),
             origin: origin.clone(),
@@ -100,6 +96,22 @@ impl<'ctx> Workspace<'ctx> {
         self.generation = generation;
         self.active = Rc::downgrade(&lease);
         Ok(lease)
+    }
+    fn reset_ready(&mut self) {
+        self.ready.iter_mut().for_each(|entry| *entry = None);
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        {
+            self.native_fused = None;
+        }
+    }
+    fn begin_admissible(&self, binding: &BindingIdentity, count: usize) -> bool {
+        self.binding.matches(binding)
+            && (1..=3).contains(&count)
+            && self.active.upgrade().is_none()
+            && !self.operands.iter().any(|row| row.iter().any(Option::is_none))
+            && !self.states.iter().any(Option::is_none)
+            && self.readout.is_some()
+            && self.guard.is_some()
     }
     pub(in crate::qwen_forward) fn metadata_bytes(&self) -> Result<usize> {
         self.operands
@@ -154,17 +166,7 @@ impl<'ctx> Workspace<'ctx> {
         if self.states.iter().any(Option::is_none) || self.guard.is_none() {
             return Err(Error::IdentityMismatch);
         }
-        // Immutable device prior occupies state2; state0/1 alone roll.
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(STATE_ELEMENTS * 4).map_err(|_| Error::InputAllocation)?;
-        for value in start.prior().values() {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        self.states[2].as_mut().ok_or(Error::IdentityMismatch)?.copy_from_owned(bytes).map_err(|error| {
-            self.failed.set(true);
-            lease.refuse();
-            driver_error(error)
-        })?;
+        self.reupload_prior(lease, start.prior())?;
         Ok((
             [
                 self.states[0].take().ok_or(Error::IdentityMismatch)?,
@@ -173,6 +175,19 @@ impl<'ctx> Workspace<'ctx> {
             ],
             self.guard.take().ok_or(Error::IdentityMismatch)?,
         ))
+    }
+    // Immutable device prior occupies state2; state0/1 alone roll.
+    pub(in super::super) fn reupload_prior(&mut self, lease: &Rc<ActiveLease>, prior: &GdnPrior) -> Result<()> {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(STATE_ELEMENTS * 4).map_err(|_| Error::InputAllocation)?;
+        for value in prior.values() {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        self.states[2].as_mut().ok_or(Error::IdentityMismatch)?.copy_from_owned(bytes).map_err(|error| {
+            self.failed.set(true);
+            lease.refuse();
+            driver_error(error)
+        })
     }
     pub(in super::super::super) fn return_layer(
         &mut self,

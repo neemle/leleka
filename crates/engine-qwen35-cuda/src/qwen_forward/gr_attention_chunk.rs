@@ -118,6 +118,26 @@ impl GrStage {
             return Err(Error::IdentityMismatch);
         }
         let ready = &read.ready;
+        let context = Self::admit_detached(binding, ready, (block, block_identity), txn)?;
+        read.injected.set(true);
+        let mut slots = DetachedSlots::default();
+        let local_failed = Cell::new(false);
+        let failed = read.transport_failed.as_deref().unwrap_or(&local_failed);
+        let result = slots.run(context, ready, block, failed);
+        let cleanup = slots.release();
+        if (cleanup.is_err() || result.as_ref().is_err_and(|error| *error == Error::CudaExecution))
+            && let Some(failed) = &read.transport_failed
+        {
+            failed.set(true);
+        }
+        result.and_then(|value| cleanup.map(|()| value))
+    }
+    fn admit_detached<'t>(
+        binding: &ModelBinding,
+        ready: &ResidualReady,
+        (block, block_identity): (&[f32], TokenLayer),
+        txn: &'t QwenStepTxn,
+    ) -> Result<&'t Context<'t>> {
         txn.validate_binding(&binding.identity())?;
         ready.validate_origin(&binding.identity(), GrRole::Attention(ready.identity.layer().get()))?;
         ready.identity.validate(txn.token(), txn.position(), ready.identity.layer())?;
@@ -129,38 +149,49 @@ impl GrStage {
         validate_values(&ready.inject, 4)?;
         let context = txn.cuda_context()?;
         admit_budget(context, 2 * 40960 + 10240 + 16)?;
-        read.injected.set(true);
-        let (mut residual, mut output, mut injection, mut candidate) = (None, None, None, None);
-        let local_failed = Cell::new(false);
-        let failed = read.transport_failed.as_deref().unwrap_or(&local_failed);
-        let result = (|| {
-            residual = Some(upload_cached_f32(context, &ready.streams, failed)?);
-            output = Some(upload_cached_f32(context, block, failed)?);
-            injection = Some(upload_cached_f32(context, &ready.inject, failed)?);
-            candidate = Some(context.allocate(40960).map_err(driver_error)?);
-            context
-                .gr_inject_residual_f32(
-                    residual.as_ref().ok_or(Error::CudaExecution)?,
-                    output.as_ref().ok_or(Error::CudaExecution)?,
-                    injection.as_ref().ok_or(Error::CudaExecution)?,
-                    candidate.as_mut().ok_or(Error::CudaExecution)?,
-                )
-                .map_err(driver_error)?;
-            let values = download_f32(candidate.as_ref().ok_or(Error::CudaExecution)?, 10240)?;
-            InjectedResidual::from_candidates(ready.identity, ready.binding.clone(), ready.role, values)
-        })();
+        Ok(context)
+    }
+}
+
+// The four device buffers of one detached injection, released in reverse order of creation.
+#[derive(Default)]
+struct DetachedSlots<'c> {
+    residual: Option<DeviceBuffer<'c>>,
+    output: Option<DeviceBuffer<'c>>,
+    injection: Option<DeviceBuffer<'c>>,
+    candidate: Option<DeviceBuffer<'c>>,
+}
+impl<'c> DetachedSlots<'c> {
+    fn run(
+        &mut self,
+        context: &'c Context<'_>,
+        ready: &ResidualReady,
+        block: &[f32],
+        failed: &Cell<bool>,
+    ) -> Result<InjectedResidual> {
+        self.residual = Some(upload_cached_f32(context, &ready.streams, failed)?);
+        self.output = Some(upload_cached_f32(context, block, failed)?);
+        self.injection = Some(upload_cached_f32(context, &ready.inject, failed)?);
+        self.candidate = Some(context.allocate(40960).map_err(driver_error)?);
+        context
+            .gr_inject_residual_f32(
+                self.residual.as_ref().ok_or(Error::CudaExecution)?,
+                self.output.as_ref().ok_or(Error::CudaExecution)?,
+                self.injection.as_ref().ok_or(Error::CudaExecution)?,
+                self.candidate.as_mut().ok_or(Error::CudaExecution)?,
+            )
+            .map_err(driver_error)?;
+        let values = download_f32(self.candidate.as_ref().ok_or(Error::CudaExecution)?, 10240)?;
+        InjectedResidual::from_candidates(ready.identity, ready.binding.clone(), ready.role, values)
+    }
+    fn release(self) -> Result<()> {
         let mut cleanup = Ok(());
-        for buffer in [candidate, injection, output, residual].into_iter().flatten() {
+        for buffer in [self.candidate, self.injection, self.output, self.residual].into_iter().flatten() {
             let released = buffer.release().map_err(driver_error);
             if cleanup.is_ok() {
                 cleanup = released;
             }
         }
-        if (cleanup.is_err() || result.as_ref().is_err_and(|error| *error == Error::CudaExecution))
-            && let Some(failed) = &read.transport_failed
-        {
-            failed.set(true);
-        }
-        result.and_then(|value| cleanup.map(|()| value))
+        cleanup
     }
 }

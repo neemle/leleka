@@ -19,7 +19,16 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             context.budget_bytes(),
             context.allocated_bytes().checked_add(CHUNK_DEVICE_CHARGE).ok_or(Error::Overflow)?,
         )?;
-        let mut owner = Self {
+        let mut owner = Self::empty(context, failed, start);
+        if let Err(primary) = owner.take_prior_owners(binding, cache) {
+            owner.note(primary);
+            let _ = owner.cleanup();
+            return Err(primary);
+        }
+        Ok(owner)
+    }
+    pub(in super::super) fn empty(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>, start: GdnChunkStart) -> Self {
+        Self {
             context,
             failed,
             start,
@@ -35,36 +44,34 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             initial: None,
             queue: None,
             queue_enabled: false,
-        };
-        let operation = (|| {
-            let mut history = Vec::new();
-            history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_| Error::InputAllocation)?;
-            history.extend_from_slice(owner.start.prior().history());
-            owner.history = Some(history.into_boxed_slice());
-            // One canonical upload per layer/chunk, even on an old mirror hit.
-            // No position-only key or intermediate host state is manufactured.
-            // LELEKA_PREFILL_GDN_MIRROR=0: always upload the canonical host values (the A/B arm)
-            let resident = if mirror_reuse_enabled() {
-                cache
-                    .gdn_mirror(binding, owner.start.prior().layer().get(), context)?
-                    .take_resident_for(owner.start.prior(), cache)?
-            } else {
-                None
-            };
-            owner.state = Some(match resident {
-                Some(buffer) => buffer,
-                None => upload(context, owner.start.prior().values())?,
-            });
-            owner.next = Some(cache.take_gdn_scratch(context, STATE_ELEMENTS * 4)?);
-            owner.guard = Some(cache.take_gdn_guard(binding, context)?);
-            Ok(())
-        })();
-        if let Err(primary) = operation {
-            owner.note(primary);
-            let _ = owner.cleanup();
-            return Err(primary);
         }
-        Ok(owner)
+    }
+    fn copy_history(source: &[f32]) -> Result<Box<[f32]>> {
+        let mut history = Vec::new();
+        history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_| Error::InputAllocation)?;
+        history.extend_from_slice(source);
+        Ok(history.into_boxed_slice())
+    }
+    fn take_prior_owners(&mut self, binding: &ModelBinding, cache: &DenseWeightCache<'ctx>) -> Result<()> {
+        let context = self.context;
+        self.history = Some(Self::copy_history(self.start.prior().history())?);
+        // One canonical upload per layer/chunk, even on an old mirror hit.
+        // No position-only key or intermediate host state is manufactured.
+        // LELEKA_PREFILL_GDN_MIRROR=0: always upload the canonical host values (the A/B arm)
+        let resident = if mirror_reuse_enabled() {
+            cache
+                .gdn_mirror(binding, self.start.prior().layer().get(), context)?
+                .take_resident_for(self.start.prior(), cache)?
+        } else {
+            None
+        };
+        self.state = Some(match resident {
+            Some(buffer) => buffer,
+            None => upload(context, self.start.prior().values())?,
+        });
+        self.next = Some(cache.take_gdn_scratch(context, STATE_ELEMENTS * 4)?);
+        self.guard = Some(cache.take_gdn_guard(binding, context)?);
+        Ok(())
     }
     pub(in crate::qwen_forward) fn new_verification(
         binding: &ModelBinding,
@@ -77,30 +84,20 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         let failed = cache.transport_failure_flag(binding, context)?;
         let workspace = cache.gdn_verification_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         validate_values(start.prior().history(), HISTORY_ELEMENTS)?;
-        let mut history = Vec::new();
-        history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_| Error::InputAllocation)?;
-        history.extend_from_slice(start.prior().history());
+        let history = Self::copy_history(start.prior().history())?;
         let mut verified_rows = Vec::new();
         verified_rows.try_reserve_exact(start.count()).map_err(|_| Error::InputAllocation)?;
         let ([state, next, initial], guard) =
             workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take_layer(&lease, &start)?;
-        Ok(Self {
-            context,
-            failed,
-            start,
-            state: Some(state),
-            next: Some(next),
-            guard: Some(guard),
-            history: Some(history.into_boxed_slice()),
-            cursor: 0,
-            inflight: false,
-            valid: true,
-            verification: Some((workspace, lease)),
-            verified_rows,
-            initial: Some(initial),
-            queue: None,
-            queue_enabled: false,
-        })
+        let mut owner = Self::empty(context, failed, start);
+        owner.state = Some(state);
+        owner.next = Some(next);
+        owner.guard = Some(guard);
+        owner.history = Some(history);
+        owner.verification = Some((workspace, lease));
+        owner.verified_rows = verified_rows;
+        owner.initial = Some(initial);
+        Ok(owner)
     }
     pub(in super::super::super) fn verification_pool(
         &self,

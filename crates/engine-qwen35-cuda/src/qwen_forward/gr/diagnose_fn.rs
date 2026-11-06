@@ -24,6 +24,11 @@ pub(super) fn diagnose_extrema<T>(phase: GrPhase, result: Result<T>, finite_inpu
         );
     })
 }
+// Every slot of a fixed owner set must hold its buffer.
+fn all_present<'c, const N: usize>(slots: [Option<DeviceBuffer<'c>>; N]) -> Result<[DeviceBuffer<'c>; N]> {
+    let present: Vec<DeviceBuffer<'c>> = slots.into_iter().flatten().collect();
+    present.try_into().map_err(|_| Error::CudaExecution)
+}
 impl<'ctx> GrScratch<'ctx> {
     pub(in super::super) fn new(
         binding: &ModelBinding,
@@ -41,6 +46,19 @@ impl<'ctx> GrScratch<'ctx> {
             return Err(Error::CudaExecution);
         }
         admit_budget(context, GR_OWNED_DEVICE_BYTES + 128 * 1024 * 1024)?;
+        let owned = Self::allocate_owned(context, &failed)?;
+        let [residual, xn, down, activated, gates, products, mixed, read_inject, block, inject, candidate] = owned;
+        Ok(Self {
+            binding,
+            context,
+            residual,
+            outputs: Some(RefCell::new(all_present([xn, down, activated, gates, products, mixed])?)),
+            read_inject: Some(RefCell::new(read_inject.ok_or(Error::CudaExecution)?)),
+            injection: Some(RefCell::new(all_present([block, inject, candidate])?)),
+            failed,
+        })
+    }
+    fn allocate_owned(context: &'ctx Context<'ctx>, failed: &Cell<bool>) -> Result<[Option<DeviceBuffer<'ctx>>; 11]> {
         let mut owned: [Option<DeviceBuffer<'ctx>>; 11] = std::array::from_fn(|_| None);
         for (slot, bytes) in std::iter::once(40960).chain(GR_OUTPUT_BYTES).chain(GR_INJECT_BYTES).enumerate() {
             match context.allocate(bytes).map_err(driver_error) {
@@ -57,27 +75,7 @@ impl<'ctx> GrScratch<'ctx> {
                 }
             }
         }
-        let [residual, xn, down, activated, gates, products, mixed, read_inject, block, inject, candidate] = owned;
-        Ok(Self {
-            binding,
-            context,
-            residual,
-            outputs: Some(RefCell::new([
-                xn.ok_or(Error::CudaExecution)?,
-                down.ok_or(Error::CudaExecution)?,
-                activated.ok_or(Error::CudaExecution)?,
-                gates.ok_or(Error::CudaExecution)?,
-                products.ok_or(Error::CudaExecution)?,
-                mixed.ok_or(Error::CudaExecution)?,
-            ])),
-            read_inject: Some(RefCell::new(read_inject.ok_or(Error::CudaExecution)?)),
-            injection: Some(RefCell::new([
-                block.ok_or(Error::CudaExecution)?,
-                inject.ok_or(Error::CudaExecution)?,
-                candidate.ok_or(Error::CudaExecution)?,
-            ])),
-            failed,
-        })
+        Ok(owned)
     }
     pub(super) fn buffer(&self, context: &Context<'_>) -> Result<&DeviceBuffer<'ctx>> {
         if !std::ptr::eq(self.context, context) {

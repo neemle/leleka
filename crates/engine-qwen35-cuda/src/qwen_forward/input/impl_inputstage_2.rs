@@ -53,49 +53,8 @@ impl InputStage {
             return Err(Error::IdentityMismatch);
         }
         ple_values(&prior.0.history, PLE_HISTORY)?;
-        let mut embedding = Vec::new();
-        let mut streams = Vec::new();
-        embedding.try_reserve_exact(sources.len() * 2560).map_err(|_| Error::InputAllocation)?;
-        streams.try_reserve_exact(sources.len() * PLE_HC).map_err(|_| Error::InputAllocation)?;
-        for (row, source) in sources.iter().enumerate() {
-            if !source.binding.matches(&binding.identity())
-                || source.identity.layer().get() != 1
-                || source.identity.position().get()
-                    != prior.next_position().checked_add(row as u64).ok_or(Error::Overflow)?
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            ple_values(&source.embedding, 2560)?;
-            ple_values(&source.streams, PLE_HC)?;
-            embedding.extend_from_slice(&source.embedding);
-            streams.extend_from_slice(&source.streams);
-        }
-        let result = (|| {
-            let mut queue = cache.ple_batch_queue(binding, context)?.ok_or(Error::IdentityMismatch)?;
-            let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-            let weights = leleka_cuda_driver::PleClosedWeights {
-                key: cache.ple_key(entry)?,
-                value: cache.ple_value(entry)?,
-                aux: cache.ple_aux(entry)?,
-            };
-            let mut completed = queue
-                .compose(&mut workspace, weights, &embedding, &streams, &prior.0.history)
-                .map_err(ple_driver_error)?;
-            if completed.rows() != sources.len() {
-                return Err(Error::IdentityMismatch);
-            }
-            if completed.numerical_refusal().is_some() {
-                return Err(Error::NonFinite);
-            }
-            let mut rows = Vec::new();
-            rows.try_reserve_exact(sources.len()).map_err(|_| Error::InputAllocation)?;
-            for row in 0..sources.len() {
-                rows.push(Some(completed.take_row(row).map_err(ple_driver_error)?.ok_or(Error::NonFinite)?));
-            }
-            // Completed owner and both exclusive RefMut loans end here before
-            // GR borrows the same model-lifetime vendor workspace.
-            Ok(rows)
-        })();
+        let (embedding, streams) = collect_micro_ple_inputs(binding, &prior, &sources)?;
+        let result = compose_micro_rows(cache, (binding, context, entry), (&embedding, &streams), (&prior, &sources));
         if matches!(result, Err(Error::CudaExecution)) {
             failed.set(true);
         }
@@ -118,47 +77,68 @@ impl InputStage {
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<PleReady> {
-        txn.validate_binding(&binding.identity())?;
-        residual.validate_origin(&binding.identity(), GrRole::Ffn(0))?;
-        let layer0 = LayerId::new(0, Dimension::new(u64::from(binding.layer_count()))?)?;
-        residual.identity().validate(txn.token(), txn.position(), layer0)?;
-        txn.validate_ple_prior(prior)?;
-        let input = txn.input()?;
-        txn.validate_binding(input.binding_identity())?;
-        txn.validate_input(input.token(), input.position())?;
-        ple_values(input.ple_embedding(), 2560)?;
-        ple_values(residual.streams(), PLE_HC)?;
-        ple_values(&prior.0.history, PLE_HISTORY)?;
+        check_ple_origin(binding, residual, prior, txn)?;
+        let input = check_ple_input(residual, prior, txn)?;
         let context = txn.cuda_context()?;
         ple_budget(context)?;
-        let resident = cache.map(|c| c.ple(binding, context)).transpose()?;
-        let weights = match resident {
-            Some(entry) => entry.weights.clone(),
-            None => Rc::new(binding.ple_weights().map_err(binding_error)?),
-        };
-        if !weights.matches(&binding.identity()) {
-            return Err(Error::IdentityMismatch);
-        }
+        let (resident, weights) = resolve_ple_weights(binding, cache, context)?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         let identity = TokenLayer::new(txn.token(), txn.position(), layer1);
-        let candidate = if let Some((cache, entry)) = cache.zip(resident) {
-            ple_cuda_cached(
-                context,
-                binding,
-                &weights,
-                entry,
-                cache,
-                input.ple_embedding(),
-                residual.streams(),
-                &prior.0.history,
-                identity,
-            )?
-        } else {
-            ple_cuda(context, binding, &weights, input.ple_embedding(), residual.streams(), &prior.0.history, None)?
-        };
+        let inputs = (input.ple_embedding(), residual.streams(), &prior.0.history[..]);
+        let candidate = ple_candidate(context, (binding, &weights), cache.zip(resident), inputs, identity)?;
         let pending = PlePending::new(prior, identity, candidate.history)?;
         Ok(PleReady { binding: binding.identity(), identity, streams: candidate.streams, pending: Some(pending) })
     }
+}
+fn ple_candidate(
+    context: &Context<'_>,
+    (binding, weights): (&ModelBinding, &Rc<PleWeights>),
+    cached: Option<(&DenseWeightCache<'_>, &PleResident)>,
+    (embedding, streams, history): (&[f32], &[f32], &[f32]),
+    identity: TokenLayer,
+) -> Result<PleCandidate> {
+    if let Some((cache, entry)) = cached {
+        ple_cuda_cached(context, binding, weights, entry, cache, embedding, streams, history, identity)
+    } else {
+        ple_cuda(context, binding, weights, embedding, streams, history, None)
+    }
+}
+fn check_ple_origin(
+    binding: &ModelBinding,
+    residual: &InjectedResidual,
+    prior: &PlePrior,
+    txn: &QwenStepTxn,
+) -> Result<()> {
+    txn.validate_binding(&binding.identity())?;
+    residual.validate_origin(&binding.identity(), GrRole::Ffn(0))?;
+    let layer0 = LayerId::new(0, Dimension::new(u64::from(binding.layer_count()))?)?;
+    residual.identity().validate(txn.token(), txn.position(), layer0)?;
+    txn.validate_ple_prior(prior)
+}
+fn check_ple_input(residual: &InjectedResidual, prior: &PlePrior, txn: &QwenStepTxn) -> Result<Rc<InputReady>> {
+    let input = txn.input()?;
+    txn.validate_binding(input.binding_identity())?;
+    txn.validate_input(input.token(), input.position())?;
+    ple_values(input.ple_embedding(), 2560)?;
+    ple_values(residual.streams(), PLE_HC)?;
+    ple_values(&prior.0.history, PLE_HISTORY)?;
+    Ok(input)
+}
+// The resident PLE entry when there is a cache, and the weights it (or the binding) provides.
+fn resolve_ple_weights<'c>(
+    binding: &ModelBinding,
+    cache: Option<&'c DenseWeightCache<'_>>,
+    context: &Context<'_>,
+) -> Result<(Option<&'c PleResident>, Rc<PleWeights>)> {
+    let resident = cache.map(|c| c.ple(binding, context)).transpose()?;
+    let weights = match resident {
+        Some(entry) => entry.weights.clone(),
+        None => Rc::new(binding.ple_weights().map_err(binding_error)?),
+    };
+    if !weights.matches(&binding.identity()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok((resident, weights))
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn ple_cuda_cached(
@@ -172,8 +152,24 @@ pub(super) fn ple_cuda_cached(
     history: &[f32],
     identity: TokenLayer,
 ) -> Result<PleCandidate> {
-    // Serving admits only the existing verified resident for this invocation.
-    // No actual numeric owner crosses this call or enters a checkpoint.
+    check_cached_ple(cache, context, (binding, weights, entry), identity)?;
+    let context = cache.retained_context(binding, context)?;
+    let failed = cache.transport_failure_flag(binding, context)?;
+    let candidate = compose_cached_ple(cache, (binding, context, entry), (embedding, streams, history), failed)?;
+    cache.validate(binding)?;
+    if !weights.matches(&binding.identity()) || !Rc::ptr_eq(weights, &entry.weights) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(candidate)
+}
+// Serving admits only the existing verified resident for this invocation.
+// No actual numeric owner crosses this call or enters a checkpoint.
+fn check_cached_ple(
+    cache: &DenseWeightCache<'_>,
+    context: &Context<'_>,
+    (binding, weights, entry): (&ModelBinding, &Rc<PleWeights>, &PleResident),
+    identity: TokenLayer,
+) -> Result<()> {
     cache.validate(binding)?;
     let retained = cache.ple(binding, context)?;
     if !std::ptr::eq(entry, retained)
@@ -183,8 +179,14 @@ pub(super) fn ple_cuda_cached(
     {
         return Err(Error::IdentityMismatch);
     }
-    let context = cache.retained_context(binding, context)?;
-    let failed = cache.transport_failure_flag(binding, context)?;
+    Ok(())
+}
+fn compose_cached_ple(
+    cache: &DenseWeightCache<'_>,
+    (binding, context, entry): (&ModelBinding, &Context<'_>, &PleResident),
+    (embedding, streams, history): (&[f32], &[f32], &[f32]),
+    failed: Rc<std::cell::Cell<bool>>,
+) -> Result<PleCandidate> {
     let key = cache.ple_key(entry)?;
     let value = cache.ple_value(entry)?;
     let aux = cache.ple_aux(entry)?;
@@ -196,10 +198,61 @@ pub(super) fn ple_cuda_cached(
     };
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let result = ple_transport::compose(context, key, value, aux, embedding, streams, history, failed);
-    let candidate = result?;
-    cache.validate(binding)?;
-    if !weights.matches(&binding.identity()) || !Rc::ptr_eq(weights, &entry.weights) {
+    result
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn collect_micro_ple_inputs(
+    binding: &ModelBinding,
+    prior: &PlePrior,
+    sources: &[PleMicroInput],
+) -> Result<(Vec<f32>, Vec<f32>)> {
+    let mut embedding = Vec::new();
+    let mut streams = Vec::new();
+    embedding.try_reserve_exact(sources.len() * 2560).map_err(|_| Error::InputAllocation)?;
+    streams.try_reserve_exact(sources.len() * PLE_HC).map_err(|_| Error::InputAllocation)?;
+    for (row, source) in sources.iter().enumerate() {
+        if !source.binding.matches(&binding.identity())
+            || source.identity.layer().get() != 1
+            || source.identity.position().get()
+                != prior.next_position().checked_add(row as u64).ok_or(Error::Overflow)?
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        ple_values(&source.embedding, 2560)?;
+        ple_values(&source.streams, PLE_HC)?;
+        embedding.extend_from_slice(&source.embedding);
+        streams.extend_from_slice(&source.streams);
+    }
+    Ok((embedding, streams))
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn compose_micro_rows(
+    cache: &DenseWeightCache<'_>,
+    (binding, context, entry): (&ModelBinding, &Context<'_>, &PleResident),
+    (embedding, streams): (&[f32], &[f32]),
+    (prior, sources): (&PlePrior, &[PleMicroInput]),
+) -> Result<Vec<Option<leleka_cuda_driver::PleBatchRow>>> {
+    let mut queue = cache.ple_batch_queue(binding, context)?.ok_or(Error::IdentityMismatch)?;
+    let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+    let weights = leleka_cuda_driver::PleClosedWeights {
+        key: cache.ple_key(entry)?,
+        value: cache.ple_value(entry)?,
+        aux: cache.ple_aux(entry)?,
+    };
+    let mut completed =
+        queue.compose(&mut workspace, weights, embedding, streams, &prior.0.history).map_err(ple_driver_error)?;
+    if completed.rows() != sources.len() {
         return Err(Error::IdentityMismatch);
     }
-    Ok(candidate)
+    if completed.numerical_refusal().is_some() {
+        return Err(Error::NonFinite);
+    }
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(sources.len()).map_err(|_| Error::InputAllocation)?;
+    for row in 0..sources.len() {
+        rows.push(Some(completed.take_row(row).map_err(ple_driver_error)?.ok_or(Error::NonFinite)?));
+    }
+    // Completed owner and both exclusive RefMut loans end here before
+    // GR borrows the same model-lifetime vendor workspace.
+    Ok(rows)
 }

@@ -2,6 +2,37 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::{GdnRowCompletion, GdnRowPrefix};
+
+// The eight chain slots one queued row writes.
+struct RowSlots {
+    raw: DeviceOperand,
+    next: DeviceOperand,
+    h: DeviceOperand,
+    qk: DeviceOperand,
+    sigmoid: DeviceOperand,
+    gate: DeviceOperand,
+    readout: DeviceOperand,
+    normalized: DeviceOperand,
+}
+// The device buffers behind the row's inputs and outputs, resolved in the original order.
+struct RowInputBuffers<'a, 'ctx> {
+    history: &'a DeviceBuffer<'ctx>,
+    qkv: Option<&'a DeviceBuffer<'ctx>>,
+    alpha: &'a DeviceBuffer<'ctx>,
+    beta_raw: &'a DeviceBuffer<'ctx>,
+    z: &'a DeviceBuffer<'ctx>,
+}
+struct RowOutputBuffers<'a, 'ctx> {
+    raw: &'a DeviceBuffer<'ctx>,
+    next: &'a DeviceBuffer<'ctx>,
+    h: &'a DeviceBuffer<'ctx>,
+    qk: &'a DeviceBuffer<'ctx>,
+    sigmoid: &'a DeviceBuffer<'ctx>,
+    gate: &'a DeviceBuffer<'ctx>,
+    readout: &'a DeviceBuffer<'ctx>,
+    normalized: &'a DeviceBuffer<'ctx>,
+}
 
 impl<'ctx> Chain<'ctx> {
     // ONE drain for conv, QK, beta sigmoid, gates, recurrence, out-norm and a
@@ -21,6 +52,24 @@ impl<'ctx> Chain<'ctx> {
         }
         // Product allocations first: all of them are chain slots, so any later
         // refusal is freed or returned by the ordinary drain.
+        let slots = self.reserve_row_slots()?;
+        let drained = self.drain_row_queue(queue, &inputs, &slots);
+        let completion = self.note_err(drained)?;
+        // A completed numerical refusal is the same NonFinite as the scalar
+        // chain's full readback validation; no history is returned.
+        let values = completion.into_next_history().map_err(|_| Error::NonFinite)?;
+        validate_values(&values, Role::NextHistory.count())?;
+        Ok(QueuedRow {
+            next_history: Product {
+                slot: slots.next.slot,
+                role: Role::NextHistory,
+                epoch: slots.next.epoch.clone(),
+                values,
+            },
+            normalized: self.complete(slots.normalized),
+        })
+    }
+    fn reserve_row_slots(&mut self) -> Result<RowSlots> {
         let raw = self.reserve_device(Role::Raw)?;
         let next = self.reserve_device(Role::NextHistory)?;
         let h = self.reserve_device(Role::H)?;
@@ -29,75 +78,80 @@ impl<'ctx> Chain<'ctx> {
         let gate = self.reserve_device(Role::Gate)?;
         let readout = self.reserve_device(Role::Readout)?;
         let normalized = self.reserve_device(Role::Normalized)?;
-        let drained = (|| -> Result<_> {
-            let this = &*self;
-            let history = this.buffer(inputs.history, Role::History)?;
-            let qkv = match &inputs.qkv {
-                QkvInput::Host(product) => Some(this.buffer(product, Role::Qkv)?),
-                QkvInput::Columns { .. } => None,
-            };
-            let alpha = this.operand_buffer(inputs.alpha, Role::Alpha)?;
-            let beta_raw = this.operand_buffer(inputs.beta_raw, Role::BetaRaw)?;
-            let z = this.operand_buffer(inputs.z, Role::Z)?;
-            let raw_buffer = this.operand_buffer(&raw, Role::Raw)?;
-            let next_buffer = this.operand_buffer(&next, Role::NextHistory)?;
-            let h_buffer = this.operand_buffer(&h, Role::H)?;
-            let qk_buffer = this.operand_buffer(&qk, Role::Qk)?;
-            let sigmoid_buffer = this.operand_buffer(&sigmoid, Role::Beta)?;
-            let gate_buffer = this.operand_buffer(&gate, Role::Gate)?;
-            let readout_buffer = this.operand_buffer(&readout, Role::Readout)?;
-            let normalized_buffer = this.operand_buffer(&normalized, Role::Normalized)?;
-            let mut prefix = queue.begin().map_err(driver_error)?;
-            if let QkvInput::Columns { buffer, row } = &inputs.qkv {
-                prefix.scan_qkv_columns(buffer, *row).map_err(driver_error)?;
-            }
-            prefix.scan_alpha(alpha).map_err(driver_error)?;
-            prefix.scan_beta_raw(beta_raw).map_err(driver_error)?;
-            match (&inputs.qkv, qkv) {
-                (QkvInput::Host(_), Some(qkv)) => prefix
-                    .conv_silu(history, qkv, inputs.conv_weights, next_buffer, raw_buffer, h_buffer)
-                    .map_err(driver_error)?,
-                (QkvInput::Columns { buffer, row }, None) => prefix
-                    .conv_silu_columns(history, buffer, *row, inputs.conv_weights, next_buffer, raw_buffer, h_buffer)
-                    .map_err(driver_error)?,
-                _ => return Err(Error::IdentityMismatch),
-            }
-            prefix.qk_l2(h_buffer, qk_buffer, inputs.epsilon).map_err(driver_error)?;
-            prefix.beta_sigmoid(beta_raw, sigmoid_buffer).map_err(driver_error)?;
-            prefix.gate_softplus(alpha, inputs.dt, inputs.a, gate_buffer).map_err(driver_error)?;
-            prefix
-                .recurrence(
-                    inputs.state,
-                    qk_buffer,
-                    h_buffer,
-                    gate_buffer,
-                    sigmoid_buffer,
-                    inputs.next_state,
-                    readout_buffer,
-                )
-                .map_err(driver_error)?;
-            prefix.scan_z(z).map_err(driver_error)?;
-            prefix
-                .out_norm(readout_buffer, z, inputs.gamma, normalized_buffer, inputs.epsilon)
-                .map_err(driver_error)?;
-            prefix.fetch_next_history(next_buffer).map_err(driver_error)?;
-            prefix.finish().map_err(driver_error)
-        })();
-        let completion = match drained {
-            Ok(completion) => completion,
-            Err(primary) => {
-                self.note(primary);
-                return Err(primary);
-            }
+        Ok(RowSlots { raw, next, h, qk, sigmoid, gate, readout, normalized })
+    }
+    fn drain_row_queue(
+        &self,
+        queue: &mut GdnRowQueue<'ctx>,
+        inputs: &QueueInputs<'_, 'ctx>,
+        slots: &RowSlots,
+    ) -> Result<GdnRowCompletion> {
+        let ins = self.row_input_buffers(inputs)?;
+        let outs = self.row_output_buffers(slots)?;
+        let mut prefix = queue.begin().map_err(driver_error)?;
+        Self::drain_row_inputs(&mut prefix, inputs, &ins, &outs)?;
+        Self::drain_row_stages(prefix, inputs, &ins, &outs)
+    }
+    fn row_input_buffers<'a>(&'a self, inputs: &QueueInputs<'a, 'ctx>) -> Result<RowInputBuffers<'a, 'ctx>> {
+        let history = self.buffer(inputs.history, Role::History)?;
+        let qkv = match &inputs.qkv {
+            QkvInput::Host(product) => Some(self.buffer(product, Role::Qkv)?),
+            QkvInput::Columns { .. } => None,
         };
-        // A completed numerical refusal is the same NonFinite as the scalar
-        // chain's full readback validation; no history is returned.
-        let values = completion.into_next_history().map_err(|_| Error::NonFinite)?;
-        validate_values(&values, Role::NextHistory.count())?;
-        Ok(QueuedRow {
-            next_history: Product { slot: next.slot, role: Role::NextHistory, epoch: next.epoch.clone(), values },
-            normalized: self.complete(normalized),
-        })
+        let alpha = self.operand_buffer(inputs.alpha, Role::Alpha)?;
+        let beta_raw = self.operand_buffer(inputs.beta_raw, Role::BetaRaw)?;
+        let z = self.operand_buffer(inputs.z, Role::Z)?;
+        Ok(RowInputBuffers { history, qkv, alpha, beta_raw, z })
+    }
+    fn row_output_buffers<'a>(&'a self, slots: &RowSlots) -> Result<RowOutputBuffers<'a, 'ctx>> {
+        let raw = self.operand_buffer(&slots.raw, Role::Raw)?;
+        let next = self.operand_buffer(&slots.next, Role::NextHistory)?;
+        let h = self.operand_buffer(&slots.h, Role::H)?;
+        let qk = self.operand_buffer(&slots.qk, Role::Qk)?;
+        let sigmoid = self.operand_buffer(&slots.sigmoid, Role::Beta)?;
+        let gate = self.operand_buffer(&slots.gate, Role::Gate)?;
+        let readout = self.operand_buffer(&slots.readout, Role::Readout)?;
+        let normalized = self.operand_buffer(&slots.normalized, Role::Normalized)?;
+        Ok(RowOutputBuffers { raw, next, h, qk, sigmoid, gate, readout, normalized })
+    }
+    fn drain_row_inputs<'l>(
+        prefix: &mut GdnRowPrefix<'l, 'ctx>,
+        inputs: &QueueInputs<'l, 'ctx>,
+        ins: &RowInputBuffers<'l, 'ctx>,
+        outs: &RowOutputBuffers<'l, 'ctx>,
+    ) -> Result<()> {
+        if let QkvInput::Columns { buffer, row } = &inputs.qkv {
+            prefix.scan_qkv_columns(buffer, *row).map_err(driver_error)?;
+        }
+        prefix.scan_alpha(ins.alpha).map_err(driver_error)?;
+        prefix.scan_beta_raw(ins.beta_raw).map_err(driver_error)?;
+        match (&inputs.qkv, ins.qkv) {
+            (QkvInput::Host(_), Some(qkv)) => prefix
+                .conv_silu(ins.history, qkv, inputs.conv_weights, outs.next, outs.raw, outs.h)
+                .map_err(driver_error)?,
+            (QkvInput::Columns { buffer, row }, None) => prefix
+                .conv_silu_columns(ins.history, buffer, *row, inputs.conv_weights, outs.next, outs.raw, outs.h)
+                .map_err(driver_error)?,
+            _ => return Err(Error::IdentityMismatch),
+        }
+        Ok(())
+    }
+    fn drain_row_stages<'l>(
+        mut prefix: GdnRowPrefix<'l, 'ctx>,
+        inputs: &QueueInputs<'l, 'ctx>,
+        ins: &RowInputBuffers<'l, 'ctx>,
+        outs: &RowOutputBuffers<'l, 'ctx>,
+    ) -> Result<GdnRowCompletion> {
+        prefix.qk_l2(outs.h, outs.qk, inputs.epsilon).map_err(driver_error)?;
+        prefix.beta_sigmoid(ins.beta_raw, outs.sigmoid).map_err(driver_error)?;
+        prefix.gate_softplus(ins.alpha, inputs.dt, inputs.a, outs.gate).map_err(driver_error)?;
+        prefix
+            .recurrence(inputs.state, outs.qk, outs.h, outs.gate, outs.sigmoid, inputs.next_state, outs.readout)
+            .map_err(driver_error)?;
+        prefix.scan_z(ins.z).map_err(driver_error)?;
+        prefix.out_norm(outs.readout, ins.z, inputs.gamma, outs.normalized, inputs.epsilon).map_err(driver_error)?;
+        prefix.fetch_next_history(outs.next).map_err(driver_error)?;
+        prefix.finish().map_err(driver_error)
     }
     pub(in super::super::super) fn borrow_recurrence<'chain>(
         &'chain mut self,

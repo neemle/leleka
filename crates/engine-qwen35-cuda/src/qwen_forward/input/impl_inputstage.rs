@@ -24,14 +24,7 @@ impl InputStage {
         pos: Position,
         txn: &mut QwenStepTxn,
     ) -> Result<InputReady> {
-        let kar = binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
-        if !kar.matches(&binding.identity()) || !cache.context_matches(txn.cuda_context()?) {
-            return Err(Error::IdentityMismatch);
-        }
-        validate_ids(binding.input_constants(), token, pos)?;
-        txn.validate_binding(&binding.identity())?;
-        txn.validate_input(token, pos)?;
-        let rows = hash::rows(token.get(), txn.input_predecessors()?, binding.input_constants())?;
+        let (kar, rows) = admit_kar_input(binding, cache, token, pos, txn)?;
         let embedding_span =
             super::super::prefill_profile::span(super::super::prefill_profile::Stage::InputEmbedding, None);
         let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
@@ -60,32 +53,10 @@ impl InputStage {
         txn: &mut QwenStepTxn,
         staged: &mut StagedInput,
     ) -> Result<InputReady> {
-        let kar = binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
-        if !kar.matches(&binding.identity()) || !cache.context_matches(txn.cuda_context()?) {
-            return Err(Error::IdentityMismatch);
-        }
-        validate_ids(binding.input_constants(), token, pos)?;
-        txn.validate_binding(&binding.identity())?;
-        txn.validate_input(token, pos)?;
-        let rows = hash::rows(token.get(), txn.input_predecessors()?, binding.input_constants())?;
+        let (_, rows) = admit_kar_input(binding, cache, token, pos, txn)?;
         let unique = match staged.unique.get(&token.get()) {
             Some(&u) => u,
-            None => {
-                let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
-                if embedding.len() != EMBEDDING_VALUES {
-                    return Err(Error::InvalidDimension);
-                }
-                if embedding.iter().any(|v| !v.is_finite()) {
-                    return Err(Error::NonFinite);
-                }
-                let u = u32::try_from(staged.unique.len()).map_err(|_| Error::Overflow)?;
-                staged.embedding_bytes.try_reserve(EMBEDDING_VALUES * 4).map_err(|_| Error::InputAllocation)?;
-                for v in embedding.iter() {
-                    staged.embedding_bytes.extend_from_slice(&v.to_le_bytes());
-                }
-                staged.unique.insert(token.get(), u);
-                u
-            }
+            None => stage_new_embedding(binding, staged, token)?,
         };
         staged.index.push(unique);
         staged.rows.push(rows);
@@ -135,29 +106,7 @@ impl InputStage {
         out.try_reserve_exact(tokens.len() * EMBEDDING_VALUES).map_err(|_| Error::InputAllocation)?;
         let mut before = predecessors;
         for &token in tokens {
-            if !(0..VOCABULARY as i32).contains(&token) {
-                return Err(Error::InvalidToken);
-            }
-            let rows = hash::rows(token as u32, before, binding.input_constants())?;
-            if trace_ple() {
-                eprintln!("DBG ple token={token} before={before:?} rows={rows:?}");
-            }
-            let gathered = match (binding.kar_ple_binding(), kar.as_deref_mut()) {
-                (Some(provider), Some(cache)) => {
-                    if !provider.matches(&binding.identity()) || !cache.context_matches(context) {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    cache.gather(provider, &rows)?
-                }
-                (None, None) => {
-                    let pending = binding.ple_issue(&rows).map_err(|e| Error::from(InputError::Binding(e)))?;
-                    gather_ple(binding, &rows, pending).map_err(Error::from)?
-                }
-                _ => return Err(Error::IdentityMismatch),
-            };
-            if gathered.len() != EMBEDDING_VALUES {
-                return Err(Error::InvalidDimension);
-            }
+            let gathered = window_ple_row(binding, kar.as_deref_mut(), context, (token, before))?;
             out.extend_from_slice(&gathered);
             before = [before[1], token];
         }
@@ -189,6 +138,81 @@ impl InputStage {
             ple_rows: rows,
             deferred: false,
         })
+    }
+}
+// The KAR binding, the identity/transaction checks and the sixteen PLE rows of one input token.
+fn admit_kar_input<'b>(
+    binding: &'b ModelBinding,
+    cache: &kar_cache::KarPleCache<'_>,
+    token: TokenId,
+    pos: Position,
+    txn: &QwenStepTxn,
+) -> Result<(&'b crate::model_binding::qwen4exp_kar_ple::KarPleBinding, [u64; 16])> {
+    let kar = binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
+    if !kar.matches(&binding.identity()) || !cache.context_matches(txn.cuda_context()?) {
+        return Err(Error::IdentityMismatch);
+    }
+    validate_ids(binding.input_constants(), token, pos)?;
+    txn.validate_binding(&binding.identity())?;
+    txn.validate_input(token, pos)?;
+    let rows = hash::rows(token.get(), txn.input_predecessors()?, binding.input_constants())?;
+    Ok((kar, rows))
+}
+// First sight of a token in this chunk: its finite embedding row joins the staged bytes.
+fn stage_new_embedding(binding: &ModelBinding, staged: &mut StagedInput, token: TokenId) -> Result<u32> {
+    let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
+    if embedding.len() != EMBEDDING_VALUES {
+        return Err(Error::InvalidDimension);
+    }
+    if embedding.iter().any(|v| !v.is_finite()) {
+        return Err(Error::NonFinite);
+    }
+    let u = u32::try_from(staged.unique.len()).map_err(|_| Error::Overflow)?;
+    staged.embedding_bytes.try_reserve(EMBEDDING_VALUES * 4).map_err(|_| Error::InputAllocation)?;
+    for v in embedding.iter() {
+        staged.embedding_bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    staged.unique.insert(token.get(), u);
+    Ok(u)
+}
+// The PLE row of one window token from the model's own provider.
+fn window_ple_row(
+    binding: &ModelBinding,
+    kar: Option<&mut kar_cache::KarPleCache<'_>>,
+    context: &Context<'_>,
+    (token, before): (i32, [i32; 2]),
+) -> Result<Box<[f32]>> {
+    if !(0..VOCABULARY as i32).contains(&token) {
+        return Err(Error::InvalidToken);
+    }
+    let rows = hash::rows(token as u32, before, binding.input_constants())?;
+    if trace_ple() {
+        eprintln!("DBG ple token={token} before={before:?} rows={rows:?}");
+    }
+    let gathered = gather_window_rows(binding, kar, context, &rows)?;
+    if gathered.len() != EMBEDDING_VALUES {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(gathered)
+}
+fn gather_window_rows(
+    binding: &ModelBinding,
+    kar: Option<&mut kar_cache::KarPleCache<'_>>,
+    context: &Context<'_>,
+    rows: &[u64; 16],
+) -> Result<Box<[f32]>> {
+    match (binding.kar_ple_binding(), kar) {
+        (Some(provider), Some(cache)) => {
+            if !provider.matches(&binding.identity()) || !cache.context_matches(context) {
+                return Err(Error::IdentityMismatch);
+            }
+            cache.gather(provider, rows)
+        }
+        (None, None) => {
+            let pending = binding.ple_issue(rows).map_err(|e| Error::from(InputError::Binding(e)))?;
+            gather_ple(binding, rows, pending).map_err(Error::from)
+        }
+        _ => Err(Error::IdentityMismatch),
     }
 }
 /// `LELEKA_TRACE_PLE`, read once (it sat on the per-token path of every window).

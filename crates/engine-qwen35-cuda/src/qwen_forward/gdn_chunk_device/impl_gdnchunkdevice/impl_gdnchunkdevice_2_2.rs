@@ -40,6 +40,46 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         self.history.as_deref().ok_or(Error::IdentityMismatch)
     }
+    // The state the step reads: the chunk's initial owner on its first row, else the running state.
+    fn step_source<'a>(
+        initial: &'a Option<DeviceBuffer<'ctx>>,
+        cursor: usize,
+        state: &'a Option<DeviceBuffer<'ctx>>,
+    ) -> Result<&'a DeviceBuffer<'ctx>> {
+        initial.as_ref().filter(|_| cursor == 0).or(state.as_ref()).ok_or(Error::IdentityMismatch)
+    }
+    // The earliest full-state refusal precedes the readout and every consumer.
+    fn read_checked(&mut self, output: &Option<DeviceBuffer<'ctx>>) -> Result<Box<[f32]>> {
+        if !self
+            .guard
+            .as_mut()
+            .ok_or(Error::IdentityMismatch)?
+            .check_next_state(self.next.as_ref().ok_or(Error::IdentityMismatch)?)
+            .map_err(driver_error)?
+        {
+            return Err(Error::NonFinite);
+        }
+        download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)
+    }
+    fn minted_readout(
+        &self,
+        row: &GdnChunkRow,
+        scope: Rc<()>,
+        buffer: Option<DeviceBuffer<'ctx>>,
+        values: Box<[f32]>,
+        verification: Option<Rc<std::cell::RefCell<super::super::super::verification::Workspace<'ctx>>>>,
+    ) -> ChunkReadout<'ctx> {
+        ChunkReadout {
+            context: self.context,
+            failed: self.failed.clone(),
+            row: row.readout_key(),
+            identity: row.identity(),
+            scope,
+            buffer,
+            values: Some(values),
+            verification,
+        }
+    }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn compute(
         &mut self,
@@ -47,68 +87,17 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         scope: Rc<()>,
         inputs: [&[f32]; 5],
     ) -> Result<ChunkReadout<'ctx>> {
-        self.validate_row(row, &self.start.binding(), self.context)?;
-        for (values, count) in inputs.into_iter().zip([2048, 2048, VALUES, 48, 48]) {
-            validate_values(values, count)?;
-        }
-        preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
+        self.check_compute_inputs(row, inputs)?;
         let mut temporary = Vec::new();
         temporary.try_reserve_exact(5).map_err(|_| Error::InputAllocation)?;
         let mut output = None;
-        let operation = (|| {
-            for values in inputs {
-                temporary.push(upload(self.context, values)?);
-            }
-            output = Some(allocate(self.context, VALUES)?);
-            self.context
-                .gdn_step_f32(
-                    self.initial
-                        .as_ref()
-                        .filter(|_| self.cursor == 0)
-                        .or(self.state.as_ref())
-                        .ok_or(Error::IdentityMismatch)?,
-                    &temporary[0],
-                    &temporary[1],
-                    &temporary[2],
-                    &temporary[3],
-                    &temporary[4],
-                    self.next.as_mut().ok_or(Error::IdentityMismatch)?,
-                    output.as_mut().ok_or(Error::IdentityMismatch)?,
-                )
-                .map_err(driver_error)?;
-            // Preserve earliest full-state refusal before readout or any later operation.
-            if !self
-                .guard
-                .as_mut()
-                .ok_or(Error::IdentityMismatch)?
-                .check_next_state(self.next.as_ref().ok_or(Error::IdentityMismatch)?)
-                .map_err(driver_error)?
-            {
-                return Err(Error::NonFinite);
-            }
-            download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)
-        })();
-        let mut cleanup = None;
-        for buffer in temporary {
-            if let Err(error) = buffer.release() {
-                self.failed.set(true);
-                cleanup.get_or_insert(driver_error(error));
-            }
-        }
+        let operation = self.step_uploaded(inputs, &mut temporary, &mut output);
+        let cleanup = self.release_temporaries(temporary);
         let result = operation.and_then(|values| cleanup.map_or(Ok(values), Err));
         match result {
             Ok(values) => {
                 self.inflight = true;
-                Ok(ChunkReadout {
-                    context: self.context,
-                    failed: self.failed.clone(),
-                    row: row.readout_key(),
-                    identity: row.identity(),
-                    scope,
-                    buffer: output.take(),
-                    values: Some(values),
-                    verification: None,
-                })
+                Ok(self.minted_readout(row, scope, output.take(), values, None))
             }
             Err(primary) => {
                 self.note(primary);
@@ -121,95 +110,133 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             }
         }
     }
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn check_compute_inputs(&self, row: &GdnChunkRow, inputs: [&[f32]; 5]) -> Result<()> {
+        self.validate_row(row, &self.start.binding(), self.context)?;
+        for (values, count) in inputs.into_iter().zip([2048, 2048, VALUES, 48, 48]) {
+            validate_values(values, count)?;
+        }
+        preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())
+    }
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn step_uploaded(
+        &mut self,
+        inputs: [&[f32]; 5],
+        temporary: &mut Vec<DeviceBuffer<'ctx>>,
+        output: &mut Option<DeviceBuffer<'ctx>>,
+    ) -> Result<Box<[f32]>> {
+        for values in inputs {
+            temporary.push(upload(self.context, values)?);
+        }
+        *output = Some(allocate(self.context, VALUES)?);
+        self.context
+            .gdn_step_f32(
+                Self::step_source(&self.initial, self.cursor, &self.state)?,
+                &temporary[0],
+                &temporary[1],
+                &temporary[2],
+                &temporary[3],
+                &temporary[4],
+                self.next.as_mut().ok_or(Error::IdentityMismatch)?,
+                output.as_mut().ok_or(Error::IdentityMismatch)?,
+            )
+            .map_err(driver_error)?;
+        // Preserve earliest full-state refusal before readout or any later operation.
+        self.read_checked(output)
+    }
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn release_temporaries(&self, temporary: Vec<DeviceBuffer<'ctx>>) -> Option<Error> {
+        let mut cleanup = None;
+        for buffer in temporary {
+            if let Err(error) = buffer.release() {
+                self.failed.set(true);
+                cleanup.get_or_insert(driver_error(error));
+            }
+        }
+        cleanup
+    }
     pub(in super::super::super) fn compute_borrowed(
         &mut self,
         row: &GdnChunkRow,
         inputs: super::super::super::chain::RecurrenceBorrow<'_, 'ctx>,
     ) -> Result<ChunkReadout<'ctx>> {
         self.validate_row(row, &self.start.binding(), self.context)?;
-        let (scope, [qk, h, gate, beta]) = inputs.into_parts(self.context, &self.start.binding(), &self.failed, row)?;
+        let (scope, products) = inputs.into_parts(self.context, &self.start.binding(), &self.failed, row)?;
         preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
         let mut output = None;
-        let operation = (|| {
-            output = Some(if let Some((workspace, lease)) = &self.verification {
-                workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take_readout(lease)?
-            } else {
-                allocate(self.context, VALUES)?
-            });
-            if self.verification.is_some() {
-                return super::super::super::verification::compute_row(
-                    self.context,
-                    self.initial
-                        .as_ref()
-                        .filter(|_| self.cursor == 0)
-                        .or(self.state.as_ref())
-                        .ok_or(Error::IdentityMismatch)?,
-                    [qk, h, gate, beta],
-                    self.next.as_mut().ok_or(Error::IdentityMismatch)?,
-                    output.as_mut().ok_or(Error::IdentityMismatch)?,
-                    self.guard.as_mut().ok_or(Error::IdentityMismatch)?,
-                );
-            }
-            // The driver admits these actual whole producers, then derives
-            // only fixed Q/K/V subspans. No view/handle is fabricated here.
-            self.context
-                .gdn_step_from_products_f32(
-                    self.initial
-                        .as_ref()
-                        .filter(|_| self.cursor == 0)
-                        .or(self.state.as_ref())
-                        .ok_or(Error::IdentityMismatch)?,
-                    qk,
-                    h,
-                    gate,
-                    beta,
-                    self.next.as_mut().ok_or(Error::IdentityMismatch)?,
-                    output.as_mut().ok_or(Error::IdentityMismatch)?,
-                )
-                .map_err(driver_error)?;
-            // Identical full-state refusal precedes readout and all consumers.
-            if !self
-                .guard
-                .as_mut()
-                .ok_or(Error::IdentityMismatch)?
-                .check_next_state(self.next.as_ref().ok_or(Error::IdentityMismatch)?)
-                .map_err(driver_error)?
-            {
-                return Err(Error::NonFinite);
-            }
-            download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)
-        })();
+        let operation = self.step_products(products, &mut output);
         match operation {
             Ok(values) => {
                 self.inflight = true;
-                Ok(ChunkReadout {
-                    context: self.context,
-                    failed: self.failed.clone(),
-                    row: row.readout_key(),
-                    identity: row.identity(),
-                    scope,
-                    buffer: output.take(),
-                    values: Some(values),
-                    verification: self.verification.as_ref().map(|(workspace, _)| workspace.clone()),
-                })
+                let verification = self.verification.as_ref().map(|(workspace, _)| workspace.clone());
+                Ok(self.minted_readout(row, scope, output.take(), values, verification))
             }
             Err(primary) => {
                 self.note(primary);
                 if let Some(buffer) = output {
-                    let cleanup = if let Some((workspace, _)) = &self.verification {
-                        workspace
-                            .try_borrow_mut()
-                            .map_err(|_| Error::IdentityMismatch)
-                            .and_then(|mut owner| owner.put_readout(buffer))
-                    } else {
-                        buffer.release().map_err(driver_error)
-                    };
-                    if cleanup.is_err() {
-                        self.failed.set(true);
-                    }
+                    self.discard_readout(buffer);
                 }
                 Err(primary)
             }
+        }
+    }
+    fn take_readout_buffer(&self) -> Result<DeviceBuffer<'ctx>> {
+        if let Some((workspace, lease)) = &self.verification {
+            workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take_readout(lease)
+        } else {
+            allocate(self.context, VALUES)
+        }
+    }
+    fn step_products(
+        &mut self,
+        products: [&DeviceBuffer<'ctx>; 4],
+        output: &mut Option<DeviceBuffer<'ctx>>,
+    ) -> Result<Box<[f32]>> {
+        *output = Some(self.take_readout_buffer()?);
+        if self.verification.is_some() {
+            return self.step_verified_products(products, output);
+        }
+        // The driver admits these actual whole producers, then derives
+        // only fixed Q/K/V subspans. No view/handle is fabricated here.
+        self.context
+            .gdn_step_from_products_f32(
+                Self::step_source(&self.initial, self.cursor, &self.state)?,
+                products[0],
+                products[1],
+                products[2],
+                products[3],
+                self.next.as_mut().ok_or(Error::IdentityMismatch)?,
+                output.as_mut().ok_or(Error::IdentityMismatch)?,
+            )
+            .map_err(driver_error)?;
+        // Identical full-state refusal precedes readout and all consumers.
+        self.read_checked(output)
+    }
+    fn step_verified_products(
+        &mut self,
+        products: [&DeviceBuffer<'ctx>; 4],
+        output: &mut Option<DeviceBuffer<'ctx>>,
+    ) -> Result<Box<[f32]>> {
+        super::super::super::verification::compute_row(
+            self.context,
+            Self::step_source(&self.initial, self.cursor, &self.state)?,
+            products,
+            self.next.as_mut().ok_or(Error::IdentityMismatch)?,
+            output.as_mut().ok_or(Error::IdentityMismatch)?,
+            self.guard.as_mut().ok_or(Error::IdentityMismatch)?,
+        )
+    }
+    fn discard_readout(&mut self, buffer: DeviceBuffer<'ctx>) {
+        let cleanup = if let Some((workspace, _)) = &self.verification {
+            workspace
+                .try_borrow_mut()
+                .map_err(|_| Error::IdentityMismatch)
+                .and_then(|mut owner| owner.put_readout(buffer))
+        } else {
+            buffer.release().map_err(driver_error)
+        };
+        if cleanup.is_err() {
+            self.failed.set(true);
         }
     }
     pub(in super::super::super) fn finish_row(&mut self, row: GdnChunkRow, history: Box<[f32]>) -> Result<ChunkEdge> {

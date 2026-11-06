@@ -1,7 +1,10 @@
 //! Same original projected chain; only recurrence state stays chunk-local.
+use super::super::dense_weight_cache::GdnResident;
 use super::super::q6_attention_columns::RetainedRow;
 use super::super::session::chunk::GdnChunkRow;
 use super::*;
+use leleka_cuda_driver::GdnRowQueue;
+use std::{cell::Cell, rc::Rc};
 pub(in crate::qwen_forward) struct ChunkReady {
     identity: TokenLayer,
     binding: BindingIdentity,
@@ -35,6 +38,33 @@ impl ChunkReady {
         Self { identity, binding, output, edge }
     }
 }
+// The layer, binding and row identity checks every chunk row starts with. `foreign_row` is the caller's own
+// verdict on the row's identity (the fused row folds it into this check; the others test it later).
+pub(super) fn check_gdn_layer(
+    binding: &ModelBinding,
+    layer: LayerId,
+    input: &ResidualReady,
+    foreign_row: bool,
+) -> Result<()> {
+    let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
+    if expected != layer || input.identity().layer() != layer || foreign_row {
+        return Err(Error::IdentityMismatch);
+    }
+    let descriptor = binding.ordered_layers().get(layer.get() as usize).ok_or(Error::InvalidLayer)?;
+    if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
+        return Err(Error::InvalidLayer);
+    }
+    Ok(())
+}
+pub(super) fn check_input_origin(
+    binding: &ModelBinding,
+    layer: LayerId,
+    input: &ResidualReady,
+    txn: &QwenStepTxn<'_, '_>,
+) -> Result<()> {
+    input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+    txn.validate_input(input.identity().token(), input.identity().position())
+}
 impl GdnStage {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn step_chunk<'ctx>(
@@ -51,16 +81,8 @@ impl GdnStage {
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
         txn.validate_binding(&binding.identity())?;
-        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
-        if expected != layer || input.identity().layer() != layer {
-            return Err(Error::IdentityMismatch);
-        }
-        let descriptor = binding.ordered_layers().get(layer.get() as usize).ok_or(Error::InvalidLayer)?;
-        if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
-            return Err(Error::InvalidLayer);
-        }
-        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        txn.validate_input(input.identity().token(), input.identity().position())?;
+        check_gdn_layer(binding, layer, input, false)?;
+        check_input_origin(binding, layer, input, txn)?;
         if row.identity() != input.identity() {
             return Err(Error::IdentityMismatch);
         }
@@ -74,6 +96,96 @@ impl GdnStage {
         }
         step_chain(binding, layer, input, owner, row, context, cache, txn, projection)
     }
+}
+// Everything one chunk row resolves from the cache before its chain runs.
+pub(super) struct RowEnv<'a, 'ctx> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) layer: LayerId,
+    pub(super) input: &'a ResidualReady,
+    pub(super) cache: &'a DenseWeightCache<'ctx>,
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) resident: &'a GdnResident,
+    pub(super) weights: Rc<GdnWeights>,
+    pub(super) aux: [&'a DeviceBuffer<'ctx>; 4],
+    pub(super) input_lease: GdnInputLease<'a, 'a, 'ctx>,
+    pub(super) failed: Rc<Cell<bool>>,
+}
+impl<'a, 'ctx> RowEnv<'a, 'ctx> {
+    fn open(
+        binding: &'a ModelBinding,
+        layer: LayerId,
+        input: &'a ResidualReady,
+        cache: &'a DenseWeightCache<'ctx>,
+        current_context: &Context<'_>,
+        owner: &chunk_device::GdnChunkDevice<'ctx>,
+        row: &GdnChunkRow,
+    ) -> Result<Self> {
+        let context = cache.retained_context(binding, current_context)?;
+        let failed = cache.transport_failure_flag(binding, context)?;
+        let resident = cache.gdn(binding, layer.get())?;
+        let weights = resident.weights.clone();
+        let aux = cache.gdn_aux(resident)?;
+        owner.validate_row(row, &binding.identity(), context)?;
+        let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
+        Ok(Self { binding, layer, input, cache, context, resident, weights, aux, input_lease, failed })
+    }
+    // A fresh chain bound to this row; the QK/verification slots are attached by the caller.
+    pub(super) fn new_chain(&self) -> Result<chain::Chain<'ctx>> {
+        let mut chain =
+            chain::Chain::new(self.context, self.binding.identity(), self.input.identity(), self.failed.clone())?;
+        chain.validate(self.context, &self.binding.identity(), self.input.identity())?;
+        Ok(chain)
+    }
+    pub(super) fn project(&self, chain: &mut chain::Chain<'ctx>, role: GdnMatrixRole) -> Result<chain::Product> {
+        project_chain_input(
+            chain,
+            self.context,
+            self.binding,
+            &self.weights,
+            role,
+            &self.input_lease,
+            self.input.mixed(),
+            self.cache,
+        )
+    }
+    fn project_device(&self, chain: &mut chain::Chain<'ctx>, role: GdnMatrixRole) -> Result<chain::DeviceOperand> {
+        project_device_input(
+            chain,
+            self.context,
+            self.binding,
+            &self.weights,
+            role,
+            &self.input_lease,
+            self.input.mixed(),
+            self.cache,
+        )
+    }
+}
+// The common tail of every chunk row: latch a CUDA refusal, close the chain, release the input lease, and either
+// refuse the row on the owner or seal it.
+pub(super) fn settle_row<'ctx>(
+    env: RowEnv<'_, 'ctx>,
+    chain: chain::Chain<'ctx>,
+    operation: Result<CandidatePair>,
+    owner: &mut chunk_device::GdnChunkDevice<'ctx>,
+    row: GdnChunkRow,
+) -> Result<ChunkReady> {
+    if matches!(operation, Err(Error::CudaExecution)) {
+        env.failed.set(true);
+    }
+    let cleanup = chain.finish();
+    let RowEnv { binding, input, input_lease, .. } = env;
+    drop(input_lease);
+    let result = operation.and_then(|values| cleanup.map(|()| values));
+    let (history, output) = match result {
+        Ok(values) => values,
+        Err(primary) => {
+            owner.refuse(primary);
+            return Err(primary);
+        }
+    };
+    let edge = owner.finish_row(row, history)?;
+    Ok(ChunkReady { identity: input.identity(), binding: binding.identity(), output, edge })
 }
 // Device-only projection: the same pre-checks and library call as
 // `project_chain_input`, but no host readback; the finite scan is queued.
@@ -104,255 +216,9 @@ fn project_device_input<'ctx>(
     let (matrix, kind) = cache.gdn_matrix(resident, role)?;
     chain.project_device(matrix, kind, activation, output_role)
 }
-#[allow(clippy::too_many_arguments)]
-fn step_chain<'ctx>(
-    binding: &ModelBinding,
-    layer: LayerId,
-    input: &ResidualReady,
-    owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-    row: super::super::session::chunk::GdnChunkRow,
-    current_context: &Context<'_>,
-    cache: &DenseWeightCache<'ctx>,
-    txn: &QwenStepTxn<'_, '_>,
-    projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
-) -> Result<ChunkReady> {
-    use chain::Role;
-    let context = cache.retained_context(binding, current_context)?;
-    let failed = cache.transport_failure_flag(binding, context)?;
-    let resident = cache.gdn(binding, layer.get())?;
-    let weights = resident.weights.clone();
-    let aux = cache.gdn_aux(resident)?;
-    owner.validate_row(&row, &binding.identity(), context)?;
-    let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-    let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
-    chain.validate(context, &binding.identity(), input.identity())?;
-    if let Some(pool) = owner.verification_pool(&row)? {
-        chain.set_verification_pool(pool)?;
-    } else if cache.has_gdn_qk_workspace() {
-        chain.set_qk_workspace(cache.gdn_qk_workspace(binding, context, input.identity())?)?;
-    }
-    let operation = (|| -> Result<CandidatePair> {
-        let qkv = if let Some(projection) = projection {
-            // Closed actual producer import; extra H2D remains explicit.
-            // Raw upload still rejects every computed output role.
-            chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?
-        } else {
-            project_chain_input(
-                &mut chain,
-                context,
-                binding,
-                &weights,
-                GdnMatrixRole::Qkv,
-                &input_lease,
-                input.mixed(),
-                cache,
-            )?
-        };
-        let history = chain.upload(Role::History, owner.history()?)?;
-        let (next_history, h) = chain.convolve(&history, &qkv, aux[0])?;
-        let qk = chain.normalize_qk(&h, weights.epsilon())?;
-        let alpha = project_chain_input(
-            &mut chain,
-            context,
-            binding,
-            &weights,
-            GdnMatrixRole::Alpha,
-            &input_lease,
-            input.mixed(),
-            cache,
-        )?;
-        let beta_raw = project_chain_input(
-            &mut chain,
-            context,
-            binding,
-            &weights,
-            GdnMatrixRole::Beta,
-            &input_lease,
-            input.mixed(),
-            cache,
-        )?;
-        let (gate, beta) = chain.gates(&alpha, &beta_raw, aux[1], aux[2])?;
-        let history = next_history.into_values();
-        // Keep the genuine completed producers and every original full finite
-        // host witness. This consuming borrow cannot outlive/reuse its chain,
-        // row or epoch; it replaces only five redundant recurrence H2D copies.
-        let inputs = chain.borrow_recurrence(&row, [&qk, &h, &gate, &beta])?;
-        let recurrence = owner.compute_borrowed(&row, inputs);
-        // Attempt every source cleanup even on recurrence refusal, preserving
-        // its primary cause. Vacated slots are never reused in the same scope.
-        let cleanup = chain.release_chunk_sources();
-        let readout = recurrence?;
-        cleanup?;
-        let readout = chain.import_chunk_readout(readout, &row)?;
-        let z = project_chain_input(
-            &mut chain,
-            context,
-            binding,
-            &weights,
-            GdnMatrixRole::Z,
-            &input_lease,
-            input.mixed(),
-            cache,
-        )?;
-        let normalized = chain.out_norm(&readout, &z, aux[3], weights.epsilon())?;
-        let (matrix, kind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
-        let output = chain.project_out(matrix, kind, &normalized)?.into_values();
-        validate_values(&output, 2560)?;
-        Ok((history, output))
-    })();
-    if matches!(operation, Err(Error::CudaExecution)) {
-        failed.set(true);
-    }
-    let cleanup = chain.finish();
-    drop(input_lease);
-    let result = operation.and_then(|values| cleanup.map(|()| values));
-    let (history, output) = match result {
-        Ok(values) => values,
-        Err(primary) => {
-            owner.refuse(primary);
-            return Err(primary);
-        }
-    };
-    let edge = owner.finish_row(row, history)?;
-    Ok(ChunkReady { identity: input.identity(), binding: binding.identity(), output, edge })
-}
-
-// Same row contract as `step_chain`; the twelve intermediate host readbacks and
-// the separate launch/guard fences collapse into ONE queue drain. Alpha, raw
-// beta and Z are projected first (they depend only on the current input) and
-// stay on device; QKV keeps the scalar chain's import. Anything refused, at any
-// point, leaves the row refused exactly as the scalar chain would.
-#[allow(clippy::too_many_arguments)]
-fn step_chain_queued<'ctx>(
-    binding: &ModelBinding,
-    layer: LayerId,
-    input: &ResidualReady,
-    owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-    row: super::super::session::chunk::GdnChunkRow,
-    current_context: &Context<'_>,
-    cache: &DenseWeightCache<'ctx>,
-    txn: &QwenStepTxn<'_, '_>,
-    projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
-) -> Result<ChunkReady> {
-    use chain::Role;
-    let context = cache.retained_context(binding, current_context)?;
-    let failed = cache.transport_failure_flag(binding, context)?;
-    let resident = cache.gdn(binding, layer.get())?;
-    let weights = resident.weights.clone();
-    let aux = cache.gdn_aux(resident)?;
-    owner.validate_row(&row, &binding.identity(), context)?;
-    let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-    let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
-    chain.validate(context, &binding.identity(), input.identity())?;
-    chain.set_qk_workspace(cache.gdn_qk_workspace(binding, context, input.identity())?)?;
-    let mut queue = owner.take_row_queue()?;
-    let operation = (|| -> Result<CandidatePair> {
-        // Retained device rows (opt-in `project_retained`) never touch the
-        // host; host rows and the unprojected case keep the scalar import.
-        enum Qkv<'ctx> {
-            Host(chain::Product),
-            Retained(RetainedRow<'ctx>),
-        }
-        let qkv = match projection {
-            Some(projection) if projection.is_retained() => Qkv::Retained(projection.take_retained(
-                binding,
-                cache,
-                txn,
-                layer,
-                input,
-                super::super::q6_attention_columns::Role::GdnQkv,
-            )?),
-            Some(projection) => Qkv::Host(chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?),
-            None => Qkv::Host(project_chain_input(
-                &mut chain,
-                context,
-                binding,
-                &weights,
-                GdnMatrixRole::Qkv,
-                &input_lease,
-                input.mixed(),
-                cache,
-            )?),
-        };
-        let history = chain.upload(Role::History, owner.history()?)?;
-        let alpha = project_device_input(
-            &mut chain,
-            context,
-            binding,
-            &weights,
-            GdnMatrixRole::Alpha,
-            &input_lease,
-            input.mixed(),
-            cache,
-        )?;
-        let beta_raw = project_device_input(
-            &mut chain,
-            context,
-            binding,
-            &weights,
-            GdnMatrixRole::Beta,
-            &input_lease,
-            input.mixed(),
-            cache,
-        )?;
-        let z = project_device_input(
-            &mut chain,
-            context,
-            binding,
-            &weights,
-            GdnMatrixRole::Z,
-            &input_lease,
-            input.mixed(),
-            cache,
-        )?;
-        let queued = {
-            let (state, next_state) = owner.queue_operands(&row)?;
-            chain.run_row_queue(
-                &mut queue,
-                chain::QueueInputs {
-                    history: &history,
-                    qkv: match &qkv {
-                        Qkv::Host(product) => chain::QkvInput::Host(product),
-                        Qkv::Retained(row) => {
-                            let (buffer, row) = row.parts()?;
-                            chain::QkvInput::Columns { buffer, row }
-                        }
-                    },
-                    alpha: &alpha,
-                    beta_raw: &beta_raw,
-                    z: &z,
-                    conv_weights: aux[0],
-                    dt: aux[1],
-                    a: aux[2],
-                    gamma: aux[3],
-                    state,
-                    next_state,
-                    epsilon: weights.epsilon(),
-                },
-            )?
-        };
-        // The recurrence completed inside the clean drain; only now does the
-        // row own an in-flight step that `finish_row` may seal.
-        owner.complete_queued_step(&row)?;
-        let (matrix, kind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
-        let output = chain.project_out_device(matrix, kind, &queued.normalized)?.into_values();
-        validate_values(&output, 2560)?;
-        Ok((queued.next_history.into_values(), output))
-    })();
-    owner.put_row_queue(queue);
-    if matches!(operation, Err(Error::CudaExecution)) {
-        failed.set(true);
-    }
-    let cleanup = chain.finish();
-    drop(input_lease);
-    let result = operation.and_then(|values| cleanup.map(|()| values));
-    let (history, output) = match result {
-        Ok(values) => values,
-        Err(primary) => {
-            owner.refuse(primary);
-            return Err(primary);
-        }
-    };
-    let edge = owner.finish_row(row, history)?;
-    Ok(ChunkReady { identity: input.identity(), binding: binding.identity(), output, edge })
-}
+#[path = "gdn_chunk_producer/queued_row.rs"]
+mod queued_row;
+#[path = "gdn_chunk_producer/scalar_row.rs"]
+mod scalar_row;
+use queued_row::step_chain_queued;
+use scalar_row::step_chain;

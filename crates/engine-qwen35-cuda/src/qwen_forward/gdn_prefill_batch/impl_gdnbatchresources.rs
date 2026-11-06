@@ -23,33 +23,8 @@ impl<'ctx> GdnBatchResources<'ctx> {
         eager: usize,
         capacity: usize,
     ) -> Result<Self> {
-        // Charge the actual persistent bank, dequant scratch and fifteen
-        // status words before the model's routed PrefixPlan is admitted.
-        // Typed budget and physical free memory must both leave the reserve.
-        admit_batch_bytes(
-            context,
-            BATCH_SCRATCH_BYTES
-                .checked_add(15 * 4)
-                .and_then(|n| n.checked_add(batch_device_bytes(eager, profile).ok()?))
-                .ok_or(Error::Overflow)?,
-        )?;
-        let batch = if capacity == GDN_BATCH_MAX_TOKENS {
-            context.gdn_prefill_batch()
-        } else {
-            context.gdn_prefill_batch_for_prompt(capacity)
-        }
-        .map_err(driver_error)?;
-        if batch.allocated_bytes() != 15 * 4 {
-            let _ = batch.close();
-            return Err(Error::IdentityMismatch);
-        }
-        let scratch = match context.allocate(BATCH_SCRATCH_BYTES) {
-            Ok(scratch) => scratch,
-            Err(error) => {
-                let _ = batch.close();
-                return Err(driver_error(error));
-            }
-        };
+        Self::admit_capacity(context, profile, eager)?;
+        let (batch, scratch) = Self::open_owners(context, capacity)?;
         let mut resources = Self {
             context,
             batch: Some(batch),
@@ -67,6 +42,44 @@ impl<'ctx> GdnBatchResources<'ctx> {
             }
         }
         Ok(resources)
+    }
+    // Charge the actual persistent bank, dequant scratch and fifteen
+    // status words before the model's routed PrefixPlan is admitted.
+    // Typed budget and physical free memory must both leave the reserve.
+    fn admit_capacity(context: &'ctx Context<'ctx>, profile: Bf16Profile, eager: usize) -> Result<()> {
+        admit_batch_bytes(
+            context,
+            BATCH_SCRATCH_BYTES
+                .checked_add(15 * 4)
+                .and_then(|n| n.checked_add(batch_device_bytes(eager, profile).ok()?))
+                .ok_or(Error::Overflow)?,
+        )
+    }
+    fn open_owners(
+        context: &'ctx Context<'ctx>,
+        capacity: usize,
+    ) -> Result<(GdnPrefillBatch<'ctx>, DeviceBuffer<'ctx>)> {
+        let batch = Self::open_batch(context, capacity)?;
+        match context.allocate(BATCH_SCRATCH_BYTES) {
+            Ok(scratch) => Ok((batch, scratch)),
+            Err(error) => {
+                let _ = batch.close();
+                Err(driver_error(error))
+            }
+        }
+    }
+    fn open_batch(context: &'ctx Context<'ctx>, capacity: usize) -> Result<GdnPrefillBatch<'ctx>> {
+        let batch = if capacity == GDN_BATCH_MAX_TOKENS {
+            context.gdn_prefill_batch()
+        } else {
+            context.gdn_prefill_batch_for_prompt(capacity)
+        }
+        .map_err(driver_error)?;
+        if batch.allocated_bytes() != 15 * 4 {
+            let _ = batch.close();
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(batch)
     }
     pub(in crate::qwen_forward) fn prompt_device_bytes(capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {

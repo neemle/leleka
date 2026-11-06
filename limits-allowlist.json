@@ -1022,6 +1022,336 @@
    "owner": "STRA-338"
   },
   {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chain_fused.rs",
+   "name": "Chain::run_fused_verification_row",
+   "fn_lines": 25,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/batch_adoption_fn.rs",
+   "name": "adopt_batch",
+   "fn_lines": 18,
+   "complexity": 17,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/batch_adoption_fn.rs",
+   "name": "batch_adoption",
+   "fn_lines": 23,
+   "complexity": 16,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/exercise_fn.rs",
+   "name": "Fixture::abort_stage",
+   "fn_lines": 20,
+   "complexity": 13,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/exercise_fn.rs",
+   "name": "Fixture::compute_row",
+   "fn_lines": 22,
+   "complexity": 12,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/exercise_fn.rs",
+   "name": "Fixture::finite_scan",
+   "fn_lines": 15,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/exercise_fn.rs",
+   "name": "Fixture::nan_source_rejections",
+   "fn_lines": 29,
+   "complexity": 15,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/exercise_fn.rs",
+   "name": "Fixture::seal_stage",
+   "fn_lines": 26,
+   "complexity": 15,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_chunk_numeric_gpu/exercise_fn.rs",
+   "name": "exercise",
+   "fn_lines": 20,
+   "complexity": 14,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_four_borrow_gpu.rs",
+   "name": "QwenForward::test_gdn_four_borrow_on_loaded",
+   "fn_lines": 29,
+   "complexity": 11,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_four_borrow_gpu.rs",
+   "name": "arm",
+   "fn_lines": 28,
+   "complexity": 13,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_prefill_batch/impl_buffers.rs",
+   "name": "Buffers::from_pool",
+   "fn_lines": 21,
+   "complexity": 17,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_state_mirror/impl_gdnstatemirror/impl_gdnstatemirror_2.rs",
+   "name": "GdnStateMirror::step_uploaded",
+   "fn_lines": 30,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_verification/compute_row_fn/impl_workspace.rs",
+   "name": "Workspace::allocate_owners",
+   "fn_lines": 21,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_verification/compute_row_fn/impl_workspace.rs",
+   "name": "Workspace::take_layer",
+   "fn_lines": 24,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gdn_verification/compute_row_fn/impl_workspace_2.rs",
+   "name": "Workspace::replay_row",
+   "fn_lines": 29,
+   "complexity": 11,
+   "nesting": 2,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr/output_workspace_gpu/stage_fn.rs",
+   "name": "Stage::pattern_round",
+   "fn_lines": 27,
+   "complexity": 14,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr/output_workspace_gpu/stage_fn.rs",
+   "name": "Stage::recovery",
+   "fn_lines": 21,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr/read_cached_cuda_fn.rs",
+   "name": "inject_cached_cuda",
+   "fn_lines": 29,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr/read_cuda_fn.rs",
+   "name": "read_cuda",
+   "fn_lines": 24,
+   "complexity": 11,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr/read_cuda_fn.rs",
+   "name": "read_inject",
+   "fn_lines": 28,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr_attention_chunk.rs",
+   "name": "DetachedSlots::run",
+   "fn_lines": 22,
+   "complexity": 12,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr_batch_chunk/impl_grstage.rs",
+   "name": "GrStage::read_micro_attention",
+   "fn_lines": 25,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr_batch_chunk/impl_grstage.rs",
+   "name": "GrStage::read_micro_attention_native",
+   "fn_lines": 28,
+   "complexity": 14,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/gr_retained_handoff.rs",
+   "name": "lease_retained_scratch",
+   "fn_lines": 20,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/input/gather_rows_fn.rs",
+   "name": "PleMicroBatchReady::check_ready_source",
+   "fn_lines": 22,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/input/impl_inputstage_2.rs",
+   "name": "InputStage::apply_ple_micro_cached",
+   "fn_lines": 26,
+   "complexity": 12,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/input/impl_inputstage_2.rs",
+   "name": "compose_micro_rows",
+   "fn_lines": 30,
+   "complexity": 15,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/input/ple_cuda_fn.rs",
+   "name": "ple_cuda",
+   "fn_lines": 24,
+   "complexity": 13,
+   "nesting": 0,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/input/ple_cuda_fn.rs",
+   "name": "project_tile",
+   "fn_lines": 29,
+   "complexity": 12,
+   "nesting": 2,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/kar_ple_cache/impl_karplecache.rs",
+   "name": "KarPleCache::gather",
+   "fn_lines": 28,
+   "complexity": 11,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/kar_ple_cache/impl_karplecache.rs",
+   "name": "KarPleCache::read_ahead",
+   "fn_lines": 29,
+   "complexity": 12,
+   "nesting": 2,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
+   "path": "crates/engine-qwen35-cuda/src/qwen_forward/kar_ple_cache/impl_karplecache.rs",
+   "name": "KarPleCache::stage_batch",
+   "fn_lines": 29,
+   "complexity": 13,
+   "nesting": 1,
+   "width": 0,
+   "reason": "touched by the size2 slice merge but not over the 30-line limit it was assigned; complexity/width/nesting is the next size round",
+   "owner": "STRA-338"
+  },
+  {
    "path": "crates/engine-qwen35-cuda/src/qwen_forward/mtp_experts/route_fn.rs",
    "name": "route",
    "fn_lines": 16,

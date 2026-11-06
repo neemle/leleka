@@ -3,9 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn encoded(kind: MoeMatrixKind, rows: usize, columns: usize, variant: usize) -> Vec<u8> {
+// Elements per block and bytes per block of a fixture format.
+fn block_geometry(kind: MoeMatrixKind) -> (usize, usize) {
     use MoeMatrixKind as K;
-    let (elements, bytes) = match kind {
+    match kind {
         K::Iq3Xxs => (256, 98),
         K::Iq3S => (256, 110),
         K::Iq2S => (256, 82),
@@ -16,22 +17,32 @@ pub(super) fn encoded(kind: MoeMatrixKind, rows: usize, columns: usize, variant:
         K::RoutedIq4Nl => (32, 18),
         K::Q8_0 => (32, 34),
         _ => panic!("fixture has no other format"),
-    };
+    }
+}
+
+// One deterministic block with a literal F16 scale (and minimum) in its header.
+fn fill_block(kind: MoeMatrixKind, (row, block, variant): (usize, usize, usize), chunk: &mut [u8]) {
+    use MoeMatrixKind as K;
+    for (i, byte) in chunk.iter_mut().enumerate() {
+        *byte = ((row * 17 + block * 29 + i * 37 + 11 + variant * 53) % 256) as u8;
+    }
+    if kind == K::Q6K {
+        chunk[208..210].copy_from_slice(&0x3c00u16.to_le_bytes());
+    } else {
+        chunk[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+        if matches!(kind, K::Q4K | K::Q5K) {
+            chunk[2..4].copy_from_slice(&0x3800u16.to_le_bytes());
+        }
+    }
+}
+
+pub(super) fn encoded(kind: MoeMatrixKind, rows: usize, columns: usize, variant: usize) -> Vec<u8> {
+    let (elements, bytes) = block_geometry(kind);
     let stride = columns / elements * bytes;
     let mut values = vec![0; rows * stride];
     for (row, chunk) in values.chunks_exact_mut(stride).enumerate() {
         for (block, chunk) in chunk.chunks_exact_mut(bytes).enumerate() {
-            for (i, byte) in chunk.iter_mut().enumerate() {
-                *byte = ((row * 17 + block * 29 + i * 37 + 11 + variant * 53) % 256) as u8;
-            }
-            if kind == K::Q6K {
-                chunk[208..210].copy_from_slice(&0x3c00u16.to_le_bytes());
-            } else {
-                chunk[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-                if matches!(kind, K::Q4K | K::Q5K) {
-                    chunk[2..4].copy_from_slice(&0x3800u16.to_le_bytes());
-                }
-            }
+            fill_block(kind, (row, block, variant), chunk);
         }
     }
     values
@@ -107,17 +118,16 @@ pub(super) fn down(
     Ok(values)
 }
 
-pub(super) fn compare_mlp(
+// Genuine retained reference chain: completed finite readback, two uploads, original SwiGLU and same actual Down
+// kernel. No host numerical oracle. Returns the expected hidden activations and Down output.
+fn reference_mlp(
     context: &Context<'_>,
-    gate: DeviceBuffer<'_>,
-    up: DeviceBuffer<'_>,
+    (gate, up): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
     down_kind: MoeMatrixKind,
     down_matrix: &DeviceBuffer<'_>,
-) {
-    // Genuine retained reference chain: completed finite readback, two uploads,
-    // original SwiGLU and same actual Down kernel. No host numerical oracle.
-    let gate_values = download_f32(&gate, FF).unwrap();
-    let up_values = download_f32(&up, FF).unwrap();
+) -> (Box<[f32]>, Box<[f32]>) {
+    let gate_values = download_f32(gate, FF).unwrap();
+    let up_values = download_f32(up, FF).unwrap();
     let old_gate = upload_f32(context, &gate_values).unwrap();
     let old_up = upload_f32(context, &up_values).unwrap();
     let mut old_hidden = context.allocate(FF * 4).unwrap();
@@ -130,6 +140,17 @@ pub(super) fn compare_mlp(
     old_hidden.release().unwrap();
     old_up.release().unwrap();
     old_gate.release().unwrap();
+    (expected_hidden, expected)
+}
+
+pub(super) fn compare_mlp(
+    context: &Context<'_>,
+    gate: DeviceBuffer<'_>,
+    up: DeviceBuffer<'_>,
+    down_kind: MoeMatrixKind,
+    down_matrix: &DeviceBuffer<'_>,
+) {
+    let (expected_hidden, expected) = reference_mlp(context, (&gate, &up), down_kind, down_matrix);
     let retained = context.allocated_bytes();
     let called = Cell::new(false);
     let actual = finish_cached_mlp(context, gate, up, |hidden| {
@@ -143,10 +164,20 @@ pub(super) fn compare_mlp(
     assert_eq!(context.allocated_bytes(), retained - 2 * FF * 4);
 }
 
+fn assert_matrices_unchanged(matrices: [(&DeviceBuffer<'_>, &Vec<u8>); 3]) {
+    for (matrix, bytes) in matrices {
+        let mut unchanged = vec![0; bytes.len()];
+        matrix.copy_to(&mut unchanged).unwrap();
+        assert_eq!(&unchanged, bytes);
+    }
+}
+
+fn format_input(zero: bool) -> Vec<f32> {
+    (0..N).map(|i| if zero { if i % 2 == 0 { -0.0 } else { 0.0 } } else { ((i % 31) as f32 - 15.) / 2048. }).collect()
+}
+
 pub(super) fn format_case(context: &Context<'_>, kind: MoeMatrixKind, routed: bool, zero: bool) {
-    let input: Vec<f32> = (0..N)
-        .map(|i| if zero { if i % 2 == 0 { -0.0 } else { 0.0 } } else { ((i % 31) as f32 - 15.) / 2048. })
-        .collect();
+    let input = format_input(zero);
     let gate_bytes = bounded_gate_up(kind, 0);
     let up_bytes = bounded_gate_up(kind, 1);
     let down_kind = if routed { MoeMatrixKind::RoutedIq4Nl } else { MoeMatrixKind::Q8_0 };
@@ -166,11 +197,7 @@ pub(super) fn format_case(context: &Context<'_>, kind: MoeMatrixKind, routed: bo
     }
     compare_mlp(context, gate, up, down_kind, &down_matrix);
     exact(&download_f32(&x, N).unwrap(), &input);
-    for (matrix, bytes) in [(&gate_matrix, &gate_bytes), (&up_matrix, &up_bytes), (&down_matrix, &down_bytes)] {
-        let mut unchanged = vec![0; bytes.len()];
-        matrix.copy_to(&mut unchanged).unwrap();
-        assert_eq!(&unchanged, bytes);
-    }
+    assert_matrices_unchanged([(&gate_matrix, &gate_bytes), (&up_matrix, &up_bytes), (&down_matrix, &down_bytes)]);
     down_matrix.release().unwrap();
     up_matrix.release().unwrap();
     gate_matrix.release().unwrap();
