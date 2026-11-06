@@ -72,23 +72,16 @@ impl Recorder<'_> {
             nb: (e / BLOCK) as u32,
             eps,
         });
-        let pipeline = &self.gpu.rmsnorm_quant;
-        let bind = self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                entry(0, &params),
-                entry(1, &x.buffer),
-                entry(2, &weight.buffer),
-                entry(3, &normalized.buffer),
-                entry(4, &act.quants),
-                entry(5, &act.scales),
-            ],
-        });
-        let mut pass = self.encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &bind, &[]);
-        pass.dispatch_workgroups(rows as u32, 1, 1);
+        let gpu = self.gpu;
+        let entries = [
+            entry(0, &params),
+            entry(1, &x.buffer),
+            entry(2, &weight.buffer),
+            entry(3, &normalized.buffer),
+            entry(4, &act.quants),
+            entry(5, &act.scales),
+        ];
+        self.dispatch(&gpu.rmsnorm_quant, &entries, (rows as u32, 1, 1));
         Ok(())
     }
 
@@ -159,12 +152,7 @@ impl Recorder<'_> {
         let gpu = self.gpu;
         self.run_simple(
             &gpu.router,
-            &Quad {
-                a: m as u32,
-                b: e as u32,
-                c: 0,
-                d: 0,
-            },
+            &Quad::pair(m as u32, e as u32),
             &[
                 &h.buffer,
                 &weights.buffer,
