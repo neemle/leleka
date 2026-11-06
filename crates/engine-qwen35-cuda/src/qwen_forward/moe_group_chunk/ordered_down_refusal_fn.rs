@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: fn ordered_down_refusal, fn use_direct_packets, fn validate_packet_pairs, fn execute_direct_packets, fn finish_shared, fn use_shared_tail ....
 
 #[allow(unused_imports)]
+use super::direct_packets_fns::PacketRun;
 use super::*;
 
 pub(super) fn ordered_down_refusal(
@@ -19,27 +20,38 @@ pub(super) fn ordered_down_refusal(
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        let activation = scope.upload(values)?;
-        let result = scope.project(*selection, |out| {
-            launch_cached_projection(context, kind, matrix, activation.buffer()?, out, N, FF)
-        });
-        let close_activation = activation.close();
-        match result {
-            Err(primary) => {
-                let _ = close_activation;
-                return Err(primary);
-            }
-            Ok(actual) => {
-                let close_output = actual.close();
-                close_activation?;
-                close_output?;
-            }
-        }
+        replay_selection(context, kind, matrix, values, *selection, scope)?;
     }
     // A native failing status with every scalar column valid is an internal
     // inconsistency, never permission to publish candidate output.
     Err(Error::CudaExecution)
 }
+/// One column of the ordered replay: upload its hidden values, project, and close both owners.
+fn replay_selection(
+    context: &Context<'_>,
+    kind: MoeMatrixKind,
+    matrix: CachedMoeMatrix<'_, '_>,
+    values: &[f32; FF],
+    selection: DownSelection,
+    scope: &DownScope<'_>,
+) -> Result<()> {
+    let activation = scope.upload(values)?;
+    let result = scope
+        .project(selection, |out| launch_cached_projection(context, kind, matrix, activation.buffer()?, out, N, FF));
+    let close_activation = activation.close();
+    match result {
+        Err(primary) => {
+            let _ = close_activation;
+            Err(primary)
+        }
+        Ok(actual) => {
+            let close_output = actual.close();
+            close_activation?;
+            close_output
+        }
+    }
+}
+
 pub(super) fn use_direct_packets(cache: &MoeWeightCache<'_>) -> bool {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     {
@@ -59,24 +71,34 @@ pub(super) fn validate_packet_pairs(
     origins: &[Rc<DownOrigin>],
     packets: &[ActualSlotPacket<'_>],
 ) -> Result<()> {
-    if !(1..=64).contains(&pairs.len())
-        || packets.len() != rows.len()
-        || origins.len() != rows.len()
-        || pairs.windows(2).any(|p| p[0].row >= p[1].row)
-    {
+    if !(1..=64).contains(&pairs.len()) || packets.len() != rows.len() || origins.len() != rows.len() {
+        return Err(Error::IdentityMismatch);
+    }
+    if pairs.windows(2).any(|p| p[0].row >= p[1].row) {
         return Err(Error::IdentityMismatch);
     }
     for pair in pairs {
-        if pair.row >= rows.len() || pair.slot >= K {
-            return Err(Error::IdentityMismatch);
-        }
-        let row = rows[pair.row].row();
-        let identity = row.route.identity();
-        actual.validate_ffn_row(actual.micro_row_index(pair.row)?, identity.layer(), &rows[pair.row])?;
-        row.validate(&binding.identity(), identity.token(), identity.position(), identity.layer())?;
-        packets[pair.row].validate(&origins[pair.row], binding, identity)?;
+        validate_pair(actual, binding, rows, pair, origins, packets)?;
     }
     Ok(())
+}
+
+fn validate_pair(
+    actual: &QwenChunkTxn<'_, '_>,
+    binding: &ModelBinding,
+    rows: &[ChunkFfnRow],
+    pair: &Pair,
+    origins: &[Rc<DownOrigin>],
+    packets: &[ActualSlotPacket<'_>],
+) -> Result<()> {
+    if pair.row >= rows.len() || pair.slot >= K {
+        return Err(Error::IdentityMismatch);
+    }
+    let row = rows[pair.row].row();
+    let identity = row.route.identity();
+    actual.validate_ffn_row(actual.micro_row_index(pair.row)?, identity.layer(), &rows[pair.row])?;
+    row.validate(&binding.identity(), identity.token(), identity.position(), identity.layer())?;
+    packets[pair.row].validate(&origins[pair.row], binding, identity)
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_direct_packets<'ctx>(
@@ -91,131 +113,27 @@ pub(super) fn execute_direct_packets<'ctx>(
     origins: &[Rc<DownOrigin>],
     cancelled: &mut impl FnMut() -> bool,
     actual: &QwenChunkTxn<'_, 'ctx>,
-    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] mut native: Option<
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
         prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
     >,
 ) -> Result<Vec<ExpertReady>> {
-    let mut packets = Vec::new();
-    packets.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-    let operation = (|| {
-        for (index, row) in rows.iter().enumerate() {
-            let identity = row.row().route.identity();
-            row.row().validate(&binding.identity(), identity.token(), identity.position(), identity.layer())?;
-            packets.push(ActualSlotPacket {
-                origin: Rc::clone(&origins[index]),
-                packet: super::super::moe_down::ResidentPackedDown::new(scope)?,
-            });
-        }
-        let adaptive = uses_adaptive(cache);
+    let run = PacketRun {
+        context,
+        binding,
+        rows,
+        scope,
+        origins,
+        activations,
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if adaptive {
-            adaptive_packets::project_adaptive_packets(
-                context,
-                binding,
-                rows,
-                groups,
-                cache,
-                prepared,
-                scope,
-                origins,
-                &mut packets,
-                cancelled,
-                actual,
-            )?;
-        }
-        for pairs in groups.iter().filter(|group| !group.is_empty() && !adaptive) {
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            project_group_source_fenced(
-                context,
-                binding,
-                rows,
-                pairs,
-                cache,
-                prepared,
-                scope,
-                origins,
-                &mut packets,
-                cancelled,
-                actual,
-            )?;
-            #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-            project_group_direct(
-                context,
-                binding,
-                rows,
-                pairs,
-                cache,
-                prepared,
-                scope,
-                origins,
-                &mut packets,
-                cancelled,
-                actual,
-            )?;
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(finish) = native.as_mut() {
-            let layer = rows[0].row().route.identity().layer();
-            let mut refs = Vec::new();
-            refs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-            for (index, packet) in packets.iter().enumerate() {
-                actual.validate_ffn_row(actual.micro_row_index(index)?, layer, &rows[index])?;
-                packet.validate(&origins[index], binding, rows[index].row().route.identity())?;
-                refs.push(&packet.packet);
-            }
-            return prompt_finish::finish(
-                context, binding, layer, rows, actual, scope, &refs, cache, finish, cancelled,
-            );
-        }
-        let mut outputs = Vec::new();
-        outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        for (index, row) in rows.iter().enumerate() {
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            actual.validate_ffn_row(actual.micro_row_index(index)?, row.row().route.identity().layer(), row)?;
-            let row = row.row();
-            let actual = &packets[index];
-            actual.validate(&origins[index], binding, row.route.identity())?;
-            actual.packet.complete(scope)?;
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            actual.packet.with_completed(scope, |packet| direct_gpu::observe_packet(packet))?;
-            let values = if use_shared_tail(cache) {
-                actual.packet.with_completed(scope, |packet| {
-                    finish_shared_queued(
-                        context,
-                        binding,
-                        row,
-                        activations[index].buffer()?,
-                        cache,
-                        scope,
-                        &origins[index],
-                        packet,
-                    )
-                })?
-            } else {
-                finish_shared_with(
-                    context,
-                    binding,
-                    row,
-                    activations[index].buffer()?,
-                    cache,
-                    scope,
-                    &origins[index],
-                    |weights, scaled| actual.packet.combine(scope, weights, scaled),
-                )?
-            };
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            outputs.push(ExpertReady::from_completed(binding.identity(), row.route.identity(), values)?);
-        }
-        Ok(outputs)
-    })();
-    scope.record(&operation);
+        native,
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+        marker: std::marker::PhantomData,
+    };
+    run.execute(groups, cache, prepared, cancelled, actual)
+}
+
+/// Close every packet; the first failure is kept and every packet is closed.
+pub(super) fn close_packets(packets: Vec<ActualSlotPacket<'_>>) -> Result<()> {
     let mut cleanup = Ok(());
     for actual in packets {
         let next = actual.packet.close();
@@ -223,7 +141,7 @@ pub(super) fn execute_direct_packets<'ctx>(
             cleanup = next;
         }
     }
-    operation.and_then(|values| cleanup.map(|()| values))
+    cleanup
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn finish_shared<'ctx>(
