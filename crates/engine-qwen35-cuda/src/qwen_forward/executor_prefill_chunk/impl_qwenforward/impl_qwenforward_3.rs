@@ -11,6 +11,8 @@ use leleka_cuda_driver::Context;
 mod chunk_layer;
 #[path = "impl_qwenforward_3/chunk_setup.rs"]
 mod chunk_setup;
+#[path = "impl_qwenforward_3/host_attention.rs"]
+mod host_attention;
 #[path = "impl_qwenforward_3/window_attention.rs"]
 mod window_attention;
 #[path = "impl_qwenforward_3/window_experts.rs"]
@@ -86,6 +88,14 @@ struct GdnPlan<'ctx> {
     lease: Option<std::rc::Rc<crate::qwen_forward::gdn::verification::ActiveLease>>,
 }
 
+/// The chunk's environment, the GDN owners' contexts and the adjusted host budget, once the chunk is admitted.
+struct Admitted<'e, 'ctx, 'driver> {
+    env: ChunkEnv<'e, 'ctx, 'driver>,
+    gdn: GdnPlan<'ctx>,
+    layer_bound: Dimension,
+    host_remaining: usize,
+}
+
 impl QwenForward {
     #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn prepare_prefill_chunk_with_policy_windowed<'session, 'driver>(
@@ -98,39 +108,78 @@ impl QwenForward {
         moe_cache: &mut MoeWeightCache<'driver>,
         dense_cache: &DenseWeightCache<'_>,
         host_remaining: usize,
-        mut cancelled: impl FnMut() -> bool,
+        cancelled: impl FnMut() -> bool,
         policy: ChunkMoePolicy,
         windowed: bool,
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] boundary: Option<
             window_numeric::BoundaryPlan,
         >,
     ) -> Result<QwenChunkTxn<'session, 'driver>> {
-        let host_remaining = Self::reserve_cpu_wave(moe_cache, host_remaining)?;
+        let inputs = Chunk { binding, tokens, known_next, output, kar_cache, dense_cache, host_remaining };
+        let plan = Plan::new(policy, windowed);
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        let plan = plan.with_boundary(boundary);
+        Self::prefill_chunk_planned(inputs, session, moe_cache, cancelled, plan)
+    }
+
+    /// The batched prefill of one chunk: admission, input rows, every layer, then the output head.
+    pub(super) fn prefill_chunk_planned<'session, 'driver>(
+        inputs: Chunk<'_, '_, '_, '_, '_>,
+        session: &'session mut QwenSession<'driver>,
+        moe_cache: &mut MoeWeightCache<'driver>,
+        mut cancelled: impl FnMut() -> bool,
+        plan: Plan,
+    ) -> Result<QwenChunkTxn<'session, 'driver>> {
+        let Admitted { env, mut gdn, layer_bound, host_remaining } =
+            Self::admit_chunk(&inputs, session, moe_cache, &plan)?;
+        let Chunk { tokens, known_next, output, kar_cache, .. } = inputs;
+        let opened = Self::open_chunk(env, session, (tokens, known_next), host_remaining, kar_cache, &mut cancelled)?;
+        let (mut chunk, mut previous, lease) = opened;
+        gdn.lease = lease;
+        if Self::run_prefill_layers(env, &gdn, layer_bound, (&mut chunk, &mut previous), moe_cache, &mut cancelled)? {
+            return Ok(chunk); // Deliberately unfinished: cannot warm or publish.
+        }
+        Self::finish_prefill_chunk(env, &gdn, output, (&mut chunk, &previous), &mut cancelled)?;
+        Ok(chunk)
+    }
+
+    /// Validates the layer plan and the caches and builds the environment every phase of the chunk reads.
+    fn admit_chunk<'e, 'ctx, 'driver>(
+        inputs: &Chunk<'e, '_, '_, '_, 'ctx>,
+        session: &QwenSession<'driver>,
+        moe_cache: &mut MoeWeightCache<'driver>,
+        plan: &'e Plan,
+    ) -> Result<Admitted<'e, 'ctx, 'driver>> {
+        let (binding, dense_cache, rows) = (inputs.binding, inputs.dense_cache, inputs.tokens.len());
+        let host_remaining = Self::reserve_cpu_wave(moe_cache, inputs.host_remaining)?;
         let layer_bound = validate_layer_plan(binding)?;
         if layer_bound.get() != 48 {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        let rows = tokens.len();
-        let (context, recurrence, verification) =
-            Self::admit_chunk_contexts(binding, rows, session, moe_cache, dense_cache, (policy, windowed))?;
-        let host_remaining = Self::reserve_native_prefill_host(policy, host_remaining, rows)?;
-        let env = ChunkEnv::new(binding, dense_cache, context, (policy, windowed), verification.is_some());
+        let policy = (plan.policy, plan.windowed);
+        let contexts = Self::admit_chunk_contexts(binding, rows, session, moe_cache, dense_cache, policy)?;
+        let (context, recurrence, verification) = contexts;
+        let host_remaining = Self::reserve_native_prefill_host(plan.policy, host_remaining, rows)?;
+        let env = ChunkEnv::new(binding, dense_cache, context, policy, verification.is_some());
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let env = env.with_boundary(boundary.as_ref());
-        let opened = Self::open_chunk(env, session, (tokens, known_next), host_remaining, kar_cache, &mut cancelled)?;
-        let (mut chunk, mut previous, lease) = opened;
-        let plan = GdnPlan { recurrence, verification, lease };
-        if Self::run_prefill_layers(env, &plan, layer_bound, (&mut chunk, &mut previous), moe_cache, &mut cancelled)? {
-            return Ok(chunk); // Deliberately unfinished: cannot warm or publish.
-        }
-        if cancelled() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
+        let env = env.with_boundary(plan.boundary.as_ref());
+        let gdn = GdnPlan { recurrence, verification, lease: None };
+        Ok(Admitted { env, gdn, layer_bound, host_remaining })
+    }
+
+    /// The cancellation fence, the test observer of the device GDN verification and the output head.
+    fn finish_prefill_chunk<'driver>(
+        env: ChunkEnv<'_, '_, 'driver>,
+        gdn: &GdnPlan<'_>,
+        output: &OutputStage<'_, '_>,
+        (chunk, previous): (&mut QwenChunkTxn<'_, 'driver>, &[Option<InjectedResidual>]),
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        Self::ensure_live(&mut *cancelled)?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if plan.lease.is_some() {
-            chunk.materialize_device_gdn_observer(binding, dense_cache, &mut cancelled)?;
+        if gdn.lease.is_some() {
+            chunk.materialize_device_gdn_observer(env.binding, env.dense, &mut *cancelled)?;
         }
-        Self::execute_chunk_head(env, output, &mut chunk, &previous, &mut cancelled)?;
-        Ok(chunk)
+        Self::execute_chunk_head(env, output, chunk, previous, cancelled)
     }
 }

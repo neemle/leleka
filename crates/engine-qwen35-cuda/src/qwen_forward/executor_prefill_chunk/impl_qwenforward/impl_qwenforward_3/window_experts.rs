@@ -6,6 +6,17 @@ use crate::qwen_forward::gr::GrBatchRow;
 use crate::qwen_forward::moe_expert::ExpertReady;
 use crate::qwen_forward::session::chunk::{ChunkFfnRow, PreparedLayerRow};
 
+/// Releases the native MoE products of the window, if it had any.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn release_native_moe(native_moe: &mut Option<NativeMoe<'_>>) -> Result<()> {
+    native_moe.take().map_or(Ok(()), |products| products.release())
+}
+
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+fn release_native_moe(_native_moe: &mut Option<NativeMoe<'_>>) -> Result<()> {
+    Ok(())
+}
+
 impl QwenForward {
     /// Test policy: the layer-0 rows are compared and the unpublished chunk is dropped before injection.
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -28,32 +39,17 @@ impl QwenForward {
     }
 
     /// Runs the routed experts of the window and releases the native products, one expert result per FFN row.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn run_window_experts<'driver>(
         env: ChunkEnv<'_, '_, 'driver>,
         layer: LayerId,
         chunk: &mut QwenChunkTxn<'_, 'driver>,
-        moe_cache: &mut MoeWeightCache<'driver>,
-        cancelled: &mut impl FnMut() -> bool,
-        ffn_rows: &[ChunkFfnRow],
-        #[cfg_attr(
-            not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")),
-            allow(unused_variables)
-        )]
-        native_moe: &mut Option<NativeMoe<'driver>>,
+        (moe_cache, cancelled): (&mut MoeWeightCache<'driver>, &mut impl FnMut() -> bool),
+        (ffn_rows, native_moe): (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
         (first, count): (usize, usize),
     ) -> Result<Vec<ExpertReady>> {
-        let experts = chunk_diagnostic(
-            "moe-experts",
-            Some(layer.get()),
-            first,
-            count,
-            Self::execute_window_experts(env, layer, chunk, moe_cache, cancelled, (ffn_rows, native_moe)),
-        );
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let cleanup = native_moe.take().map_or(Ok(()), |products| products.release());
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        let cleanup = Ok(());
+        let ran = Self::execute_window_experts(env, layer, chunk, moe_cache, cancelled, (ffn_rows, &mut *native_moe));
+        let experts = chunk_diagnostic("moe-experts", Some(layer.get()), first, count, ran);
+        let cleanup = release_native_moe(native_moe);
         if cleanup.is_err() {
             moe_cache.note_transport_failure();
         }
@@ -71,25 +67,11 @@ impl QwenForward {
         chunk: &mut QwenChunkTxn<'_, 'driver>,
         moe_cache: &mut MoeWeightCache<'driver>,
         cancelled: &mut impl FnMut() -> bool,
-        #[cfg_attr(
-            not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")),
-            allow(unused_variables)
-        )]
-        (ffn_rows, native_moe): (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
+        rows: (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
     ) -> Result<Vec<ExpertReady>> {
-        let binding = env.binding;
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if env.native_prompt() {
-            return MoeExpertStage::execute_chunk_mmq_native_prompt(
-                binding,
-                layer,
-                ffn_rows,
-                chunk,
-                moe_cache,
-                cancelled,
-                native_moe.as_mut().ok_or(Error::IdentityMismatch)?,
-                env.dense,
-            );
+        let (binding, ffn_rows) = (env.binding, rows.0);
+        if let Some(native) = Self::native_prompt_experts(env, layer, chunk, moe_cache, cancelled, rows) {
+            return native;
         }
         match env.policy {
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -105,6 +87,40 @@ impl QwenForward {
         }
     }
 
+    /// The native prompt MMQ over the retained micro products; `None` for every other policy.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn native_prompt_experts<'driver>(
+        env: ChunkEnv<'_, '_, 'driver>,
+        layer: LayerId,
+        chunk: &mut QwenChunkTxn<'_, 'driver>,
+        moe_cache: &mut MoeWeightCache<'driver>,
+        cancelled: &mut impl FnMut() -> bool,
+        (ffn_rows, native_moe): (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
+    ) -> Option<Result<Vec<ExpertReady>>> {
+        if !env.native_prompt() {
+            return None;
+        }
+        let products = native_moe.as_mut().ok_or(Error::IdentityMismatch);
+        Some(products.and_then(|products| {
+            let binding = env.binding;
+            MoeExpertStage::execute_chunk_mmq_native_prompt(
+                binding, layer, ffn_rows, chunk, moe_cache, cancelled, products, env.dense,
+            )
+        }))
+    }
+
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn native_prompt_experts<'driver>(
+        _env: ChunkEnv<'_, '_, 'driver>,
+        _layer: LayerId,
+        _chunk: &mut QwenChunkTxn<'_, 'driver>,
+        _moe_cache: &mut MoeWeightCache<'driver>,
+        _cancelled: &mut impl FnMut() -> bool,
+        _rows: (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
+    ) -> Option<Result<Vec<ExpertReady>>> {
+        None
+    }
+
     /// Injects the experts into the window's FFN rows with one batched launch and completes the layer rows.
     pub(super) fn inject_window_ffn(
         env: ChunkEnv<'_, '_, '_>,
@@ -115,17 +131,9 @@ impl QwenForward {
         (ffn_rows, experts): (Vec<ChunkFfnRow>, Vec<ExpertReady>),
         first: usize,
     ) -> Result<()> {
-        let count = window_previous.len();
+        let window = (first, window_previous.len());
         let (batch_rows, proofs) = Self::prepare_injection_rows(env, layer, chunk, cancelled, (ffn_rows, experts))?;
-        // Actual single CUDA launch over tightly packed token columns,
-        // then only genuine finite FFN producers complete the rows.
-        let completed = chunk_diagnostic(
-            "gr-ffn-batch-inject",
-            Some(layer.get()),
-            first,
-            count,
-            chunk.batch_outputs(|context| GrStage::inject_batch(env.binding, context, batch_rows, env.dense)),
-        )?;
+        let completed = Self::inject_batch_rows(env, layer, chunk, batch_rows, window)?;
         if completed.len() != proofs.len() {
             return Err(Error::IdentityMismatch);
         }
@@ -136,6 +144,20 @@ impl QwenForward {
             *slot = Some(chunk.complete_layer_batch(proof, residual)?);
         }
         Ok(())
+    }
+
+    /// Actual single CUDA launch over tightly packed token columns,
+    /// then only genuine finite FFN producers complete the rows.
+    fn inject_batch_rows(
+        env: ChunkEnv<'_, '_, '_>,
+        layer: LayerId,
+        chunk: &mut QwenChunkTxn<'_, '_>,
+        batch_rows: Vec<GrBatchRow>,
+        (first, count): (usize, usize),
+    ) -> Result<Vec<InjectedResidual>> {
+        let injected =
+            chunk.batch_outputs(|context| GrStage::inject_batch(env.binding, context, batch_rows, env.dense));
+        chunk_diagnostic("gr-ffn-batch-inject", Some(layer.get()), first, count, injected)
     }
 
     /// The batch row and the layer-row proof of every FFN row, in window order.

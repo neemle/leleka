@@ -49,27 +49,14 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         // the chunk's expert stream (if any) ended with the last MoE layer; never carried past the layers
         moe.end_prompt_stream()?;
         let final_span = prof::span(PStage::Final, Some(self.context as &dyn prof::Drain));
-        crate::bringup_trace!(
-            "DBG[{:.0}s] forward: all layers ok, final row",
-            crate::qwen_forward::original_serve_stack::dbg_el()
-        );
-        let final_row = rows.preview_conditioning(binding, dense, txn).map_err(|e| {
-            crate::bringup_trace!(
-                "DBG[{:.0}s] preview_conditioning err {e:?}",
-                crate::qwen_forward::original_serve_stack::dbg_el()
-            );
-            e
-        })?;
-        crate::bringup_trace!("DBG[{:.0}s] final_row ok", crate::qwen_forward::original_serve_stack::dbg_el());
+        trace_step("forward: all layers ok, final row");
+        let preview = rows.preview_conditioning(binding, dense, txn);
+        let final_row = preview.map_err(|error| trace_error("preview_conditioning", error))?;
+        trace_step("final_row ok");
         Self::trace_prefill_r(binding, dense, txn, &mut rows, &final_row)?;
-        let sample = OriginalPromptSample::conditioning(binding, &final_row, txn).map_err(|e| {
-            crate::bringup_trace!(
-                "DBG[{:.0}s] sample conditioning err {e:?}",
-                crate::qwen_forward::original_serve_stack::dbg_el()
-            );
-            e
-        })?;
-        crate::bringup_trace!("DBG[{:.0}s] sample ok", crate::qwen_forward::original_serve_stack::dbg_el());
+        let sample = OriginalPromptSample::conditioning(binding, &final_row, txn);
+        let sample = sample.map_err(|error| trace_error("sample conditioning", error))?;
+        trace_step("sample ok");
         drop(final_span);
         Ok((rows, final_row, sample))
     }

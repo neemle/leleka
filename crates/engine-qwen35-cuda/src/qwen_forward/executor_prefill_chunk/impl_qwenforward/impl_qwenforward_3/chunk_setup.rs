@@ -40,20 +40,8 @@ impl QwenForward {
         dense_cache: &DenseWeightCache<'ctx>,
         (policy, windowed): (ChunkMoePolicy, bool),
     ) -> Result<ChunkContexts<'ctx, 'driver>> {
-        chunk_diagnostic("dense-cache-validate", None, 0, rows, dense_cache.validate(binding))?;
-        // Immutable weights and eagerly reserved scratch are charged before
-        // chunk admission. The existing 128MiB transient reserve is preserved.
-        let context = chunk_diagnostic("target-context", None, 0, rows, session.mtp_context())?;
-        // Revalidate the genuine actor Context and retain its cache lifetime,
-        // independent of the upcoming mutable session transaction borrow.
-        let context = moe_cache.mmq_context(binding, context)?;
-        chunk_diagnostic("moe-prepare-step", None, 0, rows, moe_cache.prepare_step(binding, context))?;
         let native = matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr);
-        if !native && dense_cache.gdn_four_borrow(binding, context)? {
-            // Retained full QK/H/Gate/Beta are additional to the unchanged
-            // typed+physical128MiB reserve, before any row/input/weight loan.
-            moe_cache.reserve_mmq_transient(binding, context, crate::qwen_forward::gdn::FOUR_BORROW_BYTES)?;
-        }
+        let context = Self::admit_mmq_context(binding, rows, session, moe_cache, (dense_cache, native))?;
         // Only the existing explicit experimental windowed256 policy opts in.
         let recurrence_context =
             if windowed && native { Some(dense_cache.retained_context(binding, context)?) } else { None };
@@ -65,6 +53,30 @@ impl QwenForward {
             None
         };
         Ok((context, recurrence_context, verification_context))
+    }
+
+    /// The MMQ actor context of the MoE cache, validated against the dense cache and the target session.
+    fn admit_mmq_context<'driver>(
+        binding: &ModelBinding,
+        rows: usize,
+        session: &QwenSession<'driver>,
+        moe_cache: &mut MoeWeightCache<'driver>,
+        (dense_cache, native): (&DenseWeightCache<'_>, bool),
+    ) -> Result<&'driver Context<'driver>> {
+        chunk_diagnostic("dense-cache-validate", None, 0, rows, dense_cache.validate(binding))?;
+        // Immutable weights and eagerly reserved scratch are charged before
+        // chunk admission. The existing 128MiB transient reserve is preserved.
+        let context = chunk_diagnostic("target-context", None, 0, rows, session.mtp_context())?;
+        // Revalidate the genuine actor Context and retain its cache lifetime,
+        // independent of the upcoming mutable session transaction borrow.
+        let context = moe_cache.mmq_context(binding, context)?;
+        chunk_diagnostic("moe-prepare-step", None, 0, rows, moe_cache.prepare_step(binding, context))?;
+        if !native && dense_cache.gdn_four_borrow(binding, context)? {
+            // Retained full QK/H/Gate/Beta are additional to the unchanged
+            // typed+physical128MiB reserve, before any row/input/weight loan.
+            moe_cache.reserve_mmq_transient(binding, context, crate::qwen_forward::gdn::FOUR_BORROW_BYTES)?;
+        }
+        Ok(context)
     }
 
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

@@ -50,7 +50,27 @@ impl QwenForward {
         if let Some(owner) = gdn_device.take() {
             chunk.finish_gdn_chunk(owner, env.binding, env.dense)?;
         }
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        Self::stop_after_layer(env, layer, chunk, previous)
+    }
+
+    /// A test boundary can stop the chunk unfinished after the first layer; production chunks never stop here.
+    #[cfg(not(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn stop_after_layer(
+        _env: ChunkEnv<'_, '_, '_>,
+        _layer: LayerId,
+        _chunk: &mut QwenChunkTxn<'_, '_>,
+        _previous: &[Option<InjectedResidual>],
+    ) -> Result<bool> {
+        Ok(false)
+    }
+
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn stop_after_layer(
+        env: ChunkEnv<'_, '_, '_>,
+        layer: LayerId,
+        chunk: &mut QwenChunkTxn<'_, '_>,
+        previous: &[Option<InjectedResidual>],
+    ) -> Result<bool> {
         if matches!(env.boundary, Some(window_numeric::BoundaryPlan::FirstLayer)) && layer.get() == 0 {
             chunk.test_observe_first_layer(previous)?;
             return Ok(true);
@@ -134,27 +154,32 @@ impl QwenForward {
             return Err(Error::IdentityMismatch);
         }
         let target = (layer, kind);
-        let (ffn_rows, mut native_moe) =
+        let rows =
             Self::prepare_window_rows(env, target, chunk, (previous, moe_cache), gdn_device, cancelled, (first, end))?;
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        Self::test_layer0_stop(env, layer, &ffn_rows, chunk, moe_cache)?;
-        let experts = Self::run_window_experts(
-            env,
-            layer,
-            chunk,
-            moe_cache,
-            cancelled,
-            &ffn_rows,
-            &mut native_moe,
-            (first, count),
-        )?;
-        Self::inject_window_ffn(env, layer, chunk, &mut previous[first..end], cancelled, (ffn_rows, experts), first)?;
+        Self::finish_window(env, layer, chunk, (&mut previous[first..end], moe_cache), cancelled, (rows, first))?;
         // All temporaries/projection borrows were consumed or dropped.
         // Consuming this actual capability is the sole window transition.
         if let Some(window) = window {
             chunk.close_micro_window(window)?;
         }
         Ok(())
+    }
+
+    /// The experts of the window and the batched FFN injection that completes its layer rows.
+    fn finish_window<'driver>(
+        env: ChunkEnv<'_, '_, 'driver>,
+        layer: LayerId,
+        chunk: &mut QwenChunkTxn<'_, 'driver>,
+        (window_previous, moe_cache): (&mut [Option<InjectedResidual>], &mut MoeWeightCache<'driver>),
+        cancelled: &mut impl FnMut() -> bool,
+        ((ffn_rows, mut native_moe), first): ((Vec<ChunkFfnRow>, Option<NativeMoe<'driver>>), usize),
+    ) -> Result<()> {
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        Self::test_layer0_stop(env, layer, &ffn_rows, chunk, moe_cache)?;
+        let count = window_previous.len();
+        let ran = (ffn_rows.as_slice(), &mut native_moe);
+        let experts = Self::run_window_experts(env, layer, chunk, (moe_cache, cancelled), ran, (first, count))?;
+        Self::inject_window_ffn(env, layer, chunk, window_previous, cancelled, (ffn_rows, experts), first)
     }
 
     /// The attention reads, projected columns and prepared FFN rows of the window rows `first..end`.

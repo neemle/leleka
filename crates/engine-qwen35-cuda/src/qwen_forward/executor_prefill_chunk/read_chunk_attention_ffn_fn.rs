@@ -51,6 +51,21 @@ impl QwenForward {
             return Err(Error::IdentityMismatch);
         }
         let observation = crate::qwen_forward::layer0_mmq_observation::Scope::begin()?;
+        Self::run_layer0_diagnostic(binding, session, output, (kar, moe, dense))?;
+        let after = session.test_reset_replay_snapshot(binding)?;
+        if !before.numeric_eq(&after) {
+            return Err(Error::IdentityMismatch);
+        }
+        observation.take()
+    }
+
+    /// The four-row chunk under the layer-0 diagnostic policy must refuse with the executor error.
+    fn run_layer0_diagnostic<'driver>(
+        binding: &ModelBinding,
+        session: &mut QwenSession<'driver>,
+        output: &OutputStage<'_, '_>,
+        (kar, moe, dense): (&mut KarPleCache<'_>, &mut MoeWeightCache<'driver>, &DenseWeightCache<'_>),
+    ) -> Result<()> {
         let vocab = Dimension::new(248320)?;
         let ids = [TokenId::new(0, vocab)?, TokenId::new(1, vocab)?, TokenId::new(0, vocab)?, TokenId::new(1, vocab)?];
         let result = Self::prepare_prefill_chunk_with_policy(
@@ -67,17 +82,12 @@ impl QwenForward {
             ChunkMoePolicy::Layer0Diagnostic,
         );
         match result {
-            Err(Error::Unsupported(Stage::Executor)) => (),
-            Err(primary) => return Err(primary),
+            Err(Error::Unsupported(Stage::Executor)) => Ok(()),
+            Err(primary) => Err(primary),
             Ok(txn) => {
                 drop(txn);
-                return Err(Error::IdentityMismatch);
+                Err(Error::IdentityMismatch)
             }
         }
-        let after = session.test_reset_replay_snapshot(binding)?;
-        if !before.numeric_eq(&after) {
-            return Err(Error::IdentityMismatch);
-        }
-        observation.take()
     }
 }
