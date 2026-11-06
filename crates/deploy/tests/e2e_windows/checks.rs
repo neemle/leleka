@@ -32,7 +32,7 @@ pub(super) fn check_reconfigure_keeps_gateway_and_api_and_replaces_the_engine(
     // A change that needs a new engine process goes through the supervisor and keeps the other two programs.
     let (gateway, api) = (status["gateway_pid"].clone(), status["api_pid"].clone());
     let (code, out, err) = fixture.cli(&["reconfigure", "--gpu-budget-gib", "12"]);
-    assert_eq!(code, 0, "{out}{err}@@NL@@{}", fixture.logs());
+    assert_eq!(code, 0, "{out}{err}\n{}", fixture.logs());
     let again = ready(fixture);
     assert_eq!(
         again["engine_restarts"], 0,

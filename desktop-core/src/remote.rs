@@ -73,8 +73,7 @@ awk -F: '/^(flags|Features)[ \t]*:/ {print "features\t" $2; exit}' /proc/cpuinfo
 awk '/^MemTotal:/ {print "total_kib\t" $2} /^MemAvailable:/ {print "available_kib\t" $2}' /proc/meminfo
 df -Pk . 2>/dev/null | awk 'NR==2 {print "disk_available_kib\t" $4}'
 if command -v nvidia-smi >/dev/null 2>&1; then
-  nvidia-smi --query-gpu=name,memory.total,memory.free,driver_version \
-    --format=csv,noheader,nounits 2>/dev/null | sed 's/^/gpu\t/'
+  nvidia-smi --query-gpu=name,memory.total,memory.free,driver_version --format=csv,noheader,nounits 2>/dev/null | sed 's/^/gpu\t/'
 fi
 printf 'end\tok\n'
 "#;
