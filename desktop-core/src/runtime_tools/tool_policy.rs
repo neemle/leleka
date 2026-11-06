@@ -12,44 +12,9 @@ impl ToolPolicy {
         if tools.len() > TOOL_LIMIT {
             return Err("tool_limit");
         }
-        let mut identities = HashMap::new();
-        for tool in tools {
-            if tool["type"] == "namespace" {
-                fields(tool, &["type", "name", "description", "tools"])?;
-                optional_text(tool, "description")?;
-                let name = tool["name"].as_str().ok_or("namespace_name_required")?;
-                alias(name, None)?;
-                let children = tool["tools"].as_array().ok_or("namespace_tools_required")?;
-                if children.is_empty() || children.len() > TOOL_LIMIT {
-                    return Err("invalid_namespace_tools");
-                }
-                for child in children {
-                    add_identity(child, Some(name), &mut identities)?;
-                }
-            } else {
-                add_identity(tool, None, &mut identities)?;
-            }
-        }
+        let identities = declared_identities(tools)?;
         let catalog = Catalog::new(tools)?;
-        let mut schemas = HashMap::new();
-        for tool in &catalog.flat {
-            let schema = tool
-                .get("parameters")
-                .cloned()
-                .unwrap_or_else(|| json!({"type":"object"}));
-            local_refs(&schema)?;
-            let validator = jsonschema::options()
-                .offline()
-                .build(&schema)
-                .map_err(|_| "invalid_tool_schema")?;
-            schemas.insert(
-                tool["name"]
-                    .as_str()
-                    .ok_or("tool_name_required")?
-                    .to_owned(),
-                validator,
-            );
-        }
+        let schemas = tool_schemas(&catalog)?;
         let mut policy = Self {
             catalog,
             identities,
@@ -57,39 +22,44 @@ impl ToolPolicy {
             choice: Choice::Auto,
             parallel,
         };
-        policy.choice = match selection {
-            None => Choice::Auto,
-            Some(Value::String(choice)) => match choice.as_str() {
-                "none" => Choice::None,
-                "auto" => Choice::Auto,
-                "required" if !policy.identities.is_empty() => Choice::Required,
-                _ => return Err("invalid_tool_choice"),
-            },
-            Some(choice) if choice["type"] == "allowed_tools" => {
-                fields(choice, &["type", "mode", "tools"])?;
-                let required = match choice["mode"].as_str() {
-                    Some("auto") => false,
-                    Some("required") => true,
-                    _ => return Err("invalid_allowed_tools_mode"),
-                };
-                let selectors = choice["tools"].as_array().ok_or("allowed_tools_required")?;
-                if selectors.is_empty() || selectors.len() > TOOL_LIMIT {
-                    return Err("invalid_allowed_tools");
-                }
-                let mut names = HashSet::new();
-                for selector in selectors {
-                    let name = policy.selector(selector)?;
-                    if !names.insert(name) {
-                        return Err("duplicate_allowed_tool");
-                    }
-                }
-                Choice::Allowed { required, names }
-            }
-            Some(choice) => Choice::Forced(policy.selector(choice)?),
-        };
+        policy.choice = policy.choose(selection)?;
         Ok(policy)
     }
 
+    fn choose(&self, selection: Option<&Value>) -> Result<Choice, &'static str> {
+        match selection {
+            None => Ok(Choice::Auto),
+            Some(Value::String(choice)) => match choice.as_str() {
+                "none" => Ok(Choice::None),
+                "auto" => Ok(Choice::Auto),
+                "required" if !self.identities.is_empty() => Ok(Choice::Required),
+                _ => Err("invalid_tool_choice"),
+            },
+            Some(choice) if choice["type"] == "allowed_tools" => self.allowed_tools(choice),
+            Some(choice) => Ok(Choice::Forced(self.selector(choice)?)),
+        }
+    }
+
+    fn allowed_tools(&self, choice: &Value) -> Result<Choice, &'static str> {
+        fields(choice, &["type", "mode", "tools"])?;
+        let required = match choice["mode"].as_str() {
+            Some("auto") => false,
+            Some("required") => true,
+            _ => return Err("invalid_allowed_tools_mode"),
+        };
+        let selectors = choice["tools"].as_array().ok_or("allowed_tools_required")?;
+        if selectors.is_empty() || selectors.len() > TOOL_LIMIT {
+            return Err("invalid_allowed_tools");
+        }
+        let mut names = HashSet::new();
+        for selector in selectors {
+            let name = self.selector(selector)?;
+            if !names.insert(name) {
+                return Err("duplicate_allowed_tool");
+            }
+        }
+        Ok(Choice::Allowed { required, names })
+    }
     pub(super) fn selector(&self, value: &Value) -> Result<String, &'static str> {
         fields(value, &["type", "name", "namespace"])?;
         let custom = match value["type"].as_str() {
@@ -131,7 +101,12 @@ impl ToolPolicy {
         {
             return Err("invalid_tool_arguments");
         }
-        let mut item = json!({"type":"function_call","name":name,"arguments":arguments.to_string(),"status":"completed"});
+        let mut item = json!({
+            "type":"function_call",
+            "name":name,
+            "arguments":arguments.to_string(),
+            "status":"completed"
+        });
         self.catalog
             .restore(&mut item)
             .map_err(|_| "invalid_custom_input_or_grammar")?;
@@ -151,33 +126,36 @@ impl ToolPolicy {
         let mut calls = 0usize;
         for segment in parsed {
             match segment {
-                Segment::Text(text) => {
-                    if reserved_markup(&text) {
-                        return Err("incomplete_or_orphan_tool_markup");
-                    }
-                    result.push(ValidatedSegment::Text(text));
-                }
+                Segment::Text(text) => result.push(text_segment(text)?),
                 Segment::Call { name, arguments } => {
                     calls += 1;
-                    if calls > TOOL_LIMIT || (!self.parallel && calls > 1) {
-                        return Err("tool_call_count");
-                    }
-                    match &self.choice {
-                        Choice::None => return Err("tool_choice_none"),
-                        Choice::Forced(wanted) if wanted != &name || calls > 1 => {
-                            return Err("forced_tool_mismatch");
-                        }
-                        Choice::Allowed { names, .. } if !names.contains(&name) => {
-                            return Err("tool_not_allowed");
-                        }
-                        _ => {}
-                    }
+                    self.allow_call(&name, calls)?;
                     result.push(ValidatedSegment::Call(
                         self.validated_call(&name, &arguments)?,
                     ));
                 }
             }
         }
+        self.require_calls(calls)?;
+        Ok(result)
+    }
+
+    /// The call count and the tool choice decide whether the `calls`-th call may appear.
+    fn allow_call(&self, name: &str, calls: usize) -> Result<(), &'static str> {
+        if calls > TOOL_LIMIT || (!self.parallel && calls > 1) {
+            return Err("tool_call_count");
+        }
+        match &self.choice {
+            Choice::None => Err("tool_choice_none"),
+            Choice::Forced(wanted) if wanted.as_str() != name || calls > 1 => {
+                Err("forced_tool_mismatch")
+            }
+            Choice::Allowed { names, .. } if !names.contains(name) => Err("tool_not_allowed"),
+            _ => Ok(()),
+        }
+    }
+
+    fn require_calls(&self, calls: usize) -> Result<(), &'static str> {
         if calls == 0
             && matches!(
                 self.choice,
@@ -186,9 +164,8 @@ impl ToolPolicy {
         {
             return Err("required_tool_missing");
         }
-        Ok(result)
+        Ok(())
     }
-
     pub(super) fn choice_instruction(&self) -> Option<String> {
         match &self.choice {
             Choice::None => None,
@@ -240,4 +217,64 @@ pub(super) fn reserved_markup(text: &str) -> bool {
             text.contains(tag.trim_end_matches('>'))
                 || (2..tag.len()).any(|length| text.ends_with(&tag[..length]))
         })
+}
+
+fn text_segment(text: String) -> Result<ValidatedSegment, &'static str> {
+    if reserved_markup(&text) {
+        return Err("incomplete_or_orphan_tool_markup");
+    }
+    Ok(ValidatedSegment::Text(text))
+}
+
+fn declared_identities(tools: &[Value]) -> Result<HashMap<String, Identity>, &'static str> {
+    let mut identities = HashMap::new();
+    for tool in tools {
+        if tool["type"] == "namespace" {
+            add_namespace(tool, &mut identities)?;
+        } else {
+            add_identity(tool, None, &mut identities)?;
+        }
+    }
+    Ok(identities)
+}
+
+fn add_namespace(
+    tool: &Value,
+    identities: &mut HashMap<String, Identity>,
+) -> Result<(), &'static str> {
+    fields(tool, &["type", "name", "description", "tools"])?;
+    optional_text(tool, "description")?;
+    let name = tool["name"].as_str().ok_or("namespace_name_required")?;
+    alias(name, None)?;
+    let children = tool["tools"].as_array().ok_or("namespace_tools_required")?;
+    if children.is_empty() || children.len() > TOOL_LIMIT {
+        return Err("invalid_namespace_tools");
+    }
+    for child in children {
+        add_identity(child, Some(name), identities)?;
+    }
+    Ok(())
+}
+
+fn tool_schemas(catalog: &Catalog) -> Result<HashMap<String, jsonschema::Validator>, &'static str> {
+    let mut schemas = HashMap::new();
+    for tool in &catalog.flat {
+        let schema = tool
+            .get("parameters")
+            .cloned()
+            .unwrap_or_else(|| json!({"type":"object"}));
+        local_refs(&schema)?;
+        let validator = jsonschema::options()
+            .offline()
+            .build(&schema)
+            .map_err(|_| "invalid_tool_schema")?;
+        schemas.insert(
+            tool["name"]
+                .as_str()
+                .ok_or("tool_name_required")?
+                .to_owned(),
+            validator,
+        );
+    }
+    Ok(schemas)
 }

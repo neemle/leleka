@@ -55,6 +55,22 @@ pub(super) fn add_identity(
         Some("custom") => true,
         _ => return Err("unsupported_tool_type"),
     };
+    check_tool_fields(tool, custom)?;
+    let name = tool["name"].as_str().ok_or("tool_name_required")?;
+    let flat_name = alias(name, namespace)?;
+    let identity = Identity {
+        name: name.to_owned(),
+        namespace: namespace.map(str::to_owned),
+        custom,
+    };
+    if identities.len() >= TOOL_LIMIT || identities.insert(flat_name, identity).is_some() {
+        return Err("tool_limit_or_duplicate_identity");
+    }
+    Ok(())
+}
+
+/// The declared fields of a function or custom tool: allowed keys, text description, object schema.
+fn check_tool_fields(tool: &Value, custom: bool) -> Result<(), &'static str> {
     fields(
         tool,
         if custom {
@@ -72,22 +88,6 @@ pub(super) fn add_identity(
             return Err("parameters_must_be_object_schema");
         }
         local_refs(schema)?;
-    }
-    let name = tool["name"].as_str().ok_or("tool_name_required")?;
-    let flat_name = alias(name, namespace)?;
-    if identities.len() >= TOOL_LIMIT
-        || identities
-            .insert(
-                flat_name,
-                Identity {
-                    name: name.to_owned(),
-                    namespace: namespace.map(str::to_owned),
-                    custom,
-                },
-            )
-            .is_some()
-    {
-        return Err("tool_limit_or_duplicate_identity");
     }
     Ok(())
 }
