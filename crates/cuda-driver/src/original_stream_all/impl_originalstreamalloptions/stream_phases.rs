@@ -59,6 +59,41 @@ pub(super) fn arm_scope(scope: &mut OriginalStreamAll<'_, '_, '_, '_>, generatio
     Ok(())
 }
 
+/// The scope over the stager, the genuine rows and both streams, positioned at the first layer.
+pub(super) fn open_scope<'s, 'arena, 'loan, 'ctx>(
+    stager: &'s mut OriginalExpertStager<'ctx>,
+    (rows, copy, compute): (OriginalPromptRows<'arena, 'loan, 'ctx>, OriginalGpuStream<'ctx>, OriginalGpuStream<'ctx>),
+    (issuer, layer_start): (Arc<Issuer>, [usize; 49]),
+    (first, end): (u8, u8),
+) -> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
+    OriginalStreamAll {
+        stager,
+        rows: Some(rows),
+        copy: Some(copy),
+        compute: Some(compute),
+        issuer,
+        thread: None,
+        layer_start,
+        first,
+        end,
+        next_layer: first,
+        cursor: layer_start[first as usize],
+        finished: false,
+    }
+}
+
+/// Starts the issuer; a start failure cleans the scope up and is returned with the cleanup result.
+pub(super) fn start_or_cleanup(
+    scope: &mut OriginalStreamAll<'_, '_, '_, '_>,
+    options: OriginalStreamAllOptions,
+    ring: usize,
+) -> Result<()> {
+    if let Err(primary) = start_issuer(scope, options, ring)? {
+        return combine(Err(primary), scope.cleanup());
+    }
+    Ok(())
+}
+
 /// Starts the issuer thread or issues inline. The outer error returns straight from the caller; the inner one
 /// is the start failure the caller cleans up after.
 pub(super) fn start_issuer(
