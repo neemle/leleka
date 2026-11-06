@@ -62,31 +62,10 @@ impl<P: OriginalServePort> OriginalSpecEngine for OriginalServeEngine<P> {
     }
     fn verify(&mut self, position: i64, inputs: &[i32], consumed: &[i32]) -> Result<Self::Verified> {
         self.usable()?;
-        if inputs.is_empty()
-            || inputs.len() > self.max_t
-            || self.live_windows != 0
-            || self.commit_pending
-            || !matches!(self.draft, DraftStage::Idle)
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        if inputs.iter().chain(consumed).any(|&v| v < 0 || v as u32 >= self.vocabulary) {
-            return Err(Error::InvalidToken);
-        }
+        self.admit_verify(inputs, consumed)?;
         let window = self.port.run_window(position, inputs, consumed)?;
         // From here a window exists: any refusal below still has to drain it.
-        let t = inputs.len();
-        let admission = (|| {
-            self.port.validate_window(&window, position, inputs)?;
-            let out = self.port.window_outputs(&window);
-            if out.len() != t {
-                return Err(Error::IdentityMismatch);
-            }
-            let mut copy = [0; MAX_T];
-            copy[..t].copy_from_slice(out);
-            Ok(copy)
-        })();
-        let outputs = match admission {
+        let outputs = match self.checked_outputs(&window, position, inputs) {
             Ok(o) => o,
             Err(e) => {
                 if self.port.drain_window(window).is_err() {
@@ -95,21 +74,7 @@ impl<P: OriginalServePort> OriginalSpecEngine for OriginalServeEngine<P> {
                 return Err(e);
             }
         };
-        self.serial = self.serial.checked_add(1).ok_or(Error::Overflow)?;
-        self.live_windows += 1;
-        self.history_staged = None;
-        let mut copy_in = [0; MAX_T];
-        copy_in[..t].copy_from_slice(inputs);
-        Ok(ServedWindow {
-            window,
-            owner: Rc::clone(&self.owner),
-            serial: self.serial,
-            position,
-            inputs: copy_in,
-            outputs,
-            t,
-            committed: None,
-        })
+        self.register_window(window, position, inputs, outputs)
     }
     fn validate_verified(&self, verified: &Self::Verified, position: i64, inputs: &[i32]) -> Result<()> {
         self.usable()?;

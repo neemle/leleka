@@ -11,13 +11,14 @@ use super::{
     contract::{Error, Result, Stage},
     executor::original_prompt::embedding::OriginalPromptEmbedding,
     moe_weight_cache::{MoeWeightCache, RetainedOriginalMtpWeights},
-    output_native::OriginalNativeOutput,
+    output_native::{OriginalMtpNativeHead, OriginalNativeOutput},
     session::{QwenSession, original_prompt::draft::OriginalDraftSession},
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{
-    Context, OriginalMtpActor, OriginalMtpCapture, OriginalMtpDraftHead, OriginalMtpDrafter, OriginalMtpKvStartup,
-    OriginalMtpLoadFailure, OriginalMtpLoadMeter, OriginalMtpLoadPlan, OriginalMtpPlanError, OriginalMtpRetainedPrefix,
+    Context, MtpOriginalInt8, OriginalMtpActor, OriginalMtpCapture, OriginalMtpDraftHead, OriginalMtpDrafter,
+    OriginalMtpKvStartup, OriginalMtpLoadFailure, OriginalMtpLoadMeter, OriginalMtpLoadPlan, OriginalMtpPlanError,
+    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix,
 };
 use std::{path::Path, rc::Rc};
 
@@ -105,6 +106,17 @@ pub(in crate::qwen_forward) struct OriginalMtpFullOwner<'ctx> {
     max_t: usize,
     failed: bool,
 }
+
+/// What the source-ordered preparation of a load hands to the later assembly steps.
+struct PreparedLoad<'ctx> {
+    meter: OriginalMtpLoadMeter,
+    head: OriginalMtpNativeHead<'ctx>,
+    plan: OriginalMtpLoadPlan,
+    draft_head: Option<OriginalMtpDraftHead<'ctx>>,
+    coupled_layout: bool,
+}
+/// The drafter, the KV ring and the shared full-forward weights an actor adopts.
+type AdoptParts<'ctx> = (OriginalMtpDrafter<'ctx>, MtpOriginalInt8<'ctx>, Rc<OriginalMtpRetainedFullWeights<'ctx>>);
 
 /// The only construction output accepted by the runtime.  The graph owner and
 /// draft session are born from the identical original physical layout; callers
@@ -204,6 +216,31 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         request: &OriginalMtpRequest,
         rt_directory: Option<&Path>,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
+        Self::admit_core(binding, session, context, request)?;
+        let prepared = Self::prepare_load(binding, context, (retained, output), (request, rt_directory))?;
+        let weights = Self::retained_weights(binding, context, (retained, embedding), &prepared)?;
+        // This returns exactly one main arena and mapped records shared by
+        // scalar prefill and full forward, plus the matching physical KV ring.
+        let shape = (request.max_t, request.prompt_capacity, prepared.coupled_layout);
+        let (ring, drafter) = Self::shared_drafter(context, &weights, shape)?;
+        let (actor, ring) = Self::adopt_actor(context, prepared, (drafter, ring, weights), retained)?;
+        let draft = match OriginalDraftSession::from_original_ring(binding, session, context, ring) {
+            Ok(value) => value,
+            Err(primary) => {
+                let _ = actor.close();
+                return Err(primary.into());
+            }
+        };
+        let owner =
+            Self { binding: binding.identity(), context, actor: Some(actor), max_t: request.max_t, failed: false };
+        Ok(OriginalMtpFullAssembly { draft, owner })
+    }
+    fn admit_core(
+        binding: &ModelBinding,
+        session: &QwenSession<'ctx>,
+        context: &'ctx Context<'ctx>,
+        request: &OriginalMtpRequest,
+    ) -> std::result::Result<(), OriginalMtpLoadError> {
         let (max_t, prompt_capacity) = (request.max_t, request.prompt_capacity);
         if binding.layer_count() != 48
             || !(1..=8).contains(&max_t)
@@ -212,16 +249,22 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         {
             return Err(Error::IdentityMismatch.into());
         }
+        Ok(())
+    }
+    /// The load meter, the native head, the checked plan and the optional draft head, in source order.
+    fn prepare_load(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        (retained, output): (&RetainedOriginalMtpWeights<'ctx>, &OriginalNativeOutput<'ctx>),
+        (request, rt_directory): (&OriginalMtpRequest, Option<&Path>),
+    ) -> std::result::Result<PreparedLoad<'ctx>, OriginalMtpLoadError> {
         // Fresh ledger window: the bank's own bytes are added by `finish`.
         let meter = OriginalMtpLoadMeter::start(context);
         let head = output.mtp_head(binding)?;
         // geometry/session/device capture -> checked plan (refuses what the
         // retained owners cannot represent instead of planning around it)
-        let plan = OriginalMtpLoadPlan::new(
-            capture_of(binding, context, request, head.vocabulary()),
-            retained.dense_file_bytes(),
-        )
-        .map_err(plan_error)?;
+        let capture = capture_of(binding, context, request, head.vocabulary());
+        let plan = OriginalMtpLoadPlan::new(capture, retained.dense_file_bytes()).map_err(plan_error)?;
         // ---- bind: optional draft head (needs the main head's weights)
         let draft_head: Option<OriginalMtpDraftHead<'ctx>> = match rt_directory {
             Some(directory) => {
@@ -232,26 +275,48 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         };
         let subset = draft_head.as_ref().map(|h| h.count() as u64);
         let coupled_layout = plan.coupled_layout(subset).map_err(plan_error)?;
+        Ok(PreparedLoad { meter, head, plan, draft_head, coupled_layout })
+    }
+    fn retained_weights(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        (retained, embedding): (&RetainedOriginalMtpWeights<'ctx>, &OriginalPromptEmbedding<'ctx>),
+        prepared: &PreparedLoad<'ctx>,
+    ) -> std::result::Result<Rc<OriginalMtpRetainedFullWeights<'ctx>>, OriginalMtpLoadError> {
+        let head = &prepared.head;
         let scalar = retained.scalar_prefill_weights(binding, context, embedding)?;
         let prefix = Rc::new(OriginalMtpRetainedPrefix::from_scalar(scalar).map_err(driver_error)?);
-        let weights =
-            retained.full_forward_weights(binding, context, prefix, &head, head.vocabulary(), draft_head.as_ref())?;
-        // This returns exactly one main arena and mapped records shared by
-        // scalar prefill and full forward, plus the matching physical KV ring.
+        let draft_head = prepared.draft_head.as_ref();
+        Ok(retained.full_forward_weights(binding, context, prefix, head, head.vocabulary(), draft_head)?)
+    }
+    fn shared_drafter(
+        context: &'ctx Context<'ctx>,
+        weights: &Rc<OriginalMtpRetainedFullWeights<'ctx>>,
+        (max_t, prompt_capacity, coupled_layout): (usize, usize, bool),
+    ) -> std::result::Result<(MtpOriginalInt8<'ctx>, OriginalMtpDrafter<'ctx>), OriginalMtpLoadError> {
         let (ring, scalar, full) = context
-            .original_mtp_shared_layout_with_ring(Rc::clone(&weights), max_t, prompt_capacity, coupled_layout)
+            .original_mtp_shared_layout_with_ring(Rc::clone(weights), max_t, prompt_capacity, coupled_layout)
             .map_err(driver_error)?;
-        let drafter = match OriginalMtpDrafter::new(full, scalar) {
-            Ok(value) => value,
+        match OriginalMtpDrafter::new(full, scalar) {
+            Ok(drafter) => Ok((ring, drafter)),
             Err(primary) => {
                 let close = ring.close().map_err(driver_error);
-                return Err(match close {
+                Err(match close {
                     Err(cleanup) => cleanup,
                     Ok(()) => driver_error(primary),
                 }
-                .into());
+                .into())
             }
-        };
+        }
+    }
+    /// Meters the finished load and adopts drafter, ring and weights into the actor; the failure paths close what exists.
+    fn adopt_actor(
+        context: &'ctx Context<'ctx>,
+        prepared: PreparedLoad<'ctx>,
+        (drafter, ring, weights): AdoptParts<'ctx>,
+        retained: &RetainedOriginalMtpWeights<'ctx>,
+    ) -> std::result::Result<(OriginalMtpActor<'ctx>, MtpOriginalInt8<'ctx>), OriginalMtpLoadError> {
+        let PreparedLoad { meter, plan, draft_head, .. } = prepared;
         let evidence = match meter.finish(context, draft_head.as_ref(), retained.loaded_bytes()) {
             Ok(value) => value,
             Err(primary) => {
@@ -260,24 +325,13 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
                 return Err(primary.into());
             }
         };
-        let actor = match OriginalMtpActor::adopt(context, plan, drafter, &ring, weights, evidence) {
-            Ok(value) => value,
+        match OriginalMtpActor::adopt(context, plan, drafter, &ring, weights, evidence) {
+            Ok(actor) => Ok((actor, ring)),
             Err(primary) => {
                 let _ = ring.close();
-                return Err(primary.into());
+                Err(primary.into())
             }
-        };
-        let draft = match OriginalDraftSession::from_original_ring(binding, session, context, ring) {
-            Ok(value) => value,
-            Err(primary) => {
-                let _ = actor.close();
-                return Err(primary.into());
-            }
-        };
-        Ok(OriginalMtpFullAssembly {
-            draft,
-            owner: Self { binding: binding.identity(), context, actor: Some(actor), max_t, failed: false },
-        })
+        }
     }
 
     pub(in crate::qwen_forward) fn validate(

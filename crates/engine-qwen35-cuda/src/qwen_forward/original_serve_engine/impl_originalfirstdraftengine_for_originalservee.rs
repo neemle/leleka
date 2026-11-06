@@ -128,42 +128,51 @@ impl OriginalServeSettings {
         let base = Self::from_environment(max_context, vocabulary, coupled, env);
         let mut arms = Vec::new();
         for entry in list.split(',').map(str::trim).filter(|l| !l.is_empty()) {
-            // `name@MIN_P` pins the arm's request floor; `+flag` suffixes (`adaptive@0+tail7`) are the replay harness's, the label keeps them
-            let main = entry.split_once('+').map_or(entry, |(m, _)| m);
-            // `~key=value` suffixes set constants of the adaptive policy for this arm alone (`adaptive@0~step=0.3~explore=0`,
-            // `AdaptiveConfig::set_option`); an unknown key drops the arm
-            let mut options = main.split('~');
-            let main = options.next().unwrap_or(main);
-            let (label, min_p) = match main.split_once('@') {
-                Some((l, p)) => (l, p.parse::<f32>().ok()),
-                None => (main, None),
-            };
-            let mut s = base;
-            s.adaptive = None;
-            s.request_min_p = min_p;
-            if let Some(n) = label.strip_prefix("fixed").and_then(|n| n.parse::<usize>().ok()) {
-                let n = n.clamp(2, MAX_T);
-                s.max_t = (n + 2).min(MAX_T);
-                s.mtp_max_t = n;
-                s.suffix_min_match = 3;
-            } else if label == "adaptive" {
-                s.max_t = MAX_T;
-                s.mtp_max_t = MAX_T;
-                s.suffix_min_match = 3;
-                let mut cfg = super::super::original_spec_adaptive_env::from_environment(
-                    AdaptiveConfig::new(MAX_T, MAX_T - 1),
-                    env,
-                );
-                if !options.all(|o| o.split_once('=').is_some_and(|(k, v)| cfg.set_option(k, v))) {
-                    continue;
-                }
-                s.adaptive = Some(cfg);
-            } else {
-                continue;
+            if let Some(arm) = base.arm(entry, env) {
+                arms.push((entry.to_owned(), arm));
             }
-            arms.push((entry.to_owned(), s));
         }
         arms
+    }
+    /// One `LELEKA_SPEC_ARMS` entry; `None` drops the arm (unknown label or option).
+    fn arm(self, entry: &str, env: &impl EnvSource) -> Option<Self> {
+        // `name@MIN_P` pins the arm's request floor; `+flag` suffixes (`adaptive@0+tail7`) are the replay
+        // harness's, the label keeps them
+        let main = entry.split_once('+').map_or(entry, |(m, _)| m);
+        // `~key=value` suffixes set constants of the adaptive policy for this arm alone
+        // (`adaptive@0~step=0.3~explore=0`, `AdaptiveConfig::set_option`); an unknown key drops the arm
+        let mut options = main.split('~');
+        let main = options.next().unwrap_or(main);
+        let (label, min_p) = match main.split_once('@') {
+            Some((l, p)) => (l, p.parse::<f32>().ok()),
+            None => (main, None),
+        };
+        let mut s = self;
+        s.adaptive = None;
+        s.request_min_p = min_p;
+        s.apply_arm(label, options, env).then_some(s)
+    }
+    fn apply_arm(&mut self, label: &str, mut options: std::str::Split<'_, char>, env: &impl EnvSource) -> bool {
+        if let Some(n) = label.strip_prefix("fixed").and_then(|n| n.parse::<usize>().ok()) {
+            let n = n.clamp(2, MAX_T);
+            self.max_t = (n + 2).min(MAX_T);
+            self.mtp_max_t = n;
+            self.suffix_min_match = 3;
+            true
+        } else if label == "adaptive" {
+            self.max_t = MAX_T;
+            self.mtp_max_t = MAX_T;
+            self.suffix_min_match = 3;
+            let mut cfg =
+                super::super::original_spec_adaptive_env::from_environment(AdaptiveConfig::new(MAX_T, MAX_T - 1), env);
+            if !options.all(|o| o.split_once('=').is_some_and(|(k, v)| cfg.set_option(k, v))) {
+                return false;
+            }
+            self.adaptive = Some(cfg);
+            true
+        } else {
+            false
+        }
     }
     /// The same policy for a verifier that records windows only up to `cap` rows (a window graph did not fit in device memory): the
     /// widest window, the MTP chain and the adaptive policy's bounds are cut to it, everything else is unchanged.
@@ -205,6 +214,12 @@ impl OriginalServeSettings {
     }
 }
 
+/// The produced-token and round counters of one served request, and why it stopped if a round decided that.
+struct RoundTally {
+    produced: usize,
+    rounds: usize,
+    stop: Option<ServeStop>,
+}
 /// generate.cpp's serve loop for one request: begin, then verify/commit, emit the committed
 /// tokens, finish the round (draft + adaptive join + drain), repeat; `finish_request` waits the
 /// last commit before anything reads the session. `emit` runs only AFTER the commit succeeded.
@@ -222,30 +237,8 @@ pub(crate) fn serve_request<E: OriginalSpecEngine>(
     let begin_span = super::super::original_serve_profile::span("ctrl.begin_request");
     controller.begin_request(prompt, max_new, min_p, eos)?;
     drop(begin_span);
-    let (mut produced, mut rounds, mut stop) = (0usize, 0usize, None);
-    let looped = (|| -> std::result::Result<(), SpecError> {
-        while !controller.finished() {
-            let started = clock_ms();
-            let vc_span = super::super::original_serve_profile::span("round.verify_commit");
-            let Some(round) = controller.verify_commit(engine, &mut cancel)? else { break };
-            drop(vc_span);
-            let emit_span = super::super::original_serve_profile::span("round.emit");
-            let emitted = emit(round.tokens());
-            drop(emit_span);
-            produced += round.tokens().len();
-            rounds += 1;
-            if round.stopped_on_eos() {
-                stop = Some(ServeStop::Eos);
-            }
-            // A failed emit still finishes the round (drain + join) before reporting.
-            let fr_span = super::super::original_serve_profile::span("round.finish");
-            let finished = controller.finish_round(engine, round, || clock_ms() - started, &mut cancel);
-            drop(fr_span);
-            emitted?;
-            finished?;
-        }
-        Ok(())
-    })();
+    let mut tally = RoundTally { produced: 0, rounds: 0, stop: None };
+    let looped = serve_rounds(controller, engine, &mut tally, (&mut emit, &mut cancel, &mut clock_ms));
     if let Err(e) = looped {
         // Close the request best-effort (waits the last commit) so the controller is reusable
         // unless a restore/finish failure already marked it failed.
@@ -253,8 +246,57 @@ pub(crate) fn serve_request<E: OriginalSpecEngine>(
         return Err(e);
     }
     controller.finish_request(engine)?;
+    let RoundTally { produced, rounds, stop } = tally;
     let stop = stop.unwrap_or(if produced >= max_new { ServeStop::Length } else { ServeStop::Context });
     Ok(ServeOutcome { stop, produced, rounds })
+}
+fn serve_rounds<E: OriginalSpecEngine>(
+    controller: &mut OriginalSpecController,
+    engine: &mut E,
+    tally: &mut RoundTally,
+    (emit, cancel, clock_ms): (
+        &mut impl FnMut(&[i32]) -> Result<()>,
+        &mut impl FnMut() -> bool,
+        &mut impl FnMut() -> f64,
+    ),
+) -> std::result::Result<(), SpecError> {
+    while !controller.finished() {
+        if !serve_round(controller, engine, tally, (&mut *emit, &mut *cancel, &mut *clock_ms))? {
+            break;
+        }
+    }
+    Ok(())
+}
+/// One verify/commit/emit/finish round; `false` when the controller had no round to run.
+fn serve_round<E: OriginalSpecEngine>(
+    controller: &mut OriginalSpecController,
+    engine: &mut E,
+    tally: &mut RoundTally,
+    (emit, cancel, clock_ms): (
+        &mut impl FnMut(&[i32]) -> Result<()>,
+        &mut impl FnMut() -> bool,
+        &mut impl FnMut() -> f64,
+    ),
+) -> std::result::Result<bool, SpecError> {
+    let started = clock_ms();
+    let vc_span = super::super::original_serve_profile::span("round.verify_commit");
+    let Some(round) = controller.verify_commit(engine, &mut *cancel)? else { return Ok(false) };
+    drop(vc_span);
+    let emit_span = super::super::original_serve_profile::span("round.emit");
+    let emitted = emit(round.tokens());
+    drop(emit_span);
+    tally.produced += round.tokens().len();
+    tally.rounds += 1;
+    if round.stopped_on_eos() {
+        tally.stop = Some(ServeStop::Eos);
+    }
+    // A failed emit still finishes the round (drain + join) before reporting.
+    let fr_span = super::super::original_serve_profile::span("round.finish");
+    let finished = controller.finish_round(engine, round, || clock_ms() - started, &mut *cancel);
+    drop(fr_span);
+    emitted?;
+    finished?;
+    Ok(true)
 }
 pub(super) fn tr_port<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let started = std::time::Instant::now();

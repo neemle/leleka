@@ -2,6 +2,22 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::{
+    original_mtp_verified_adapter::OriginalMtpDraftReceipt, qsa_index::prompt_device::resident_device::ResidentQsaPrior,
+};
+
+/// The twelve resident QSA witnesses of the verified window, indexed by session slot.
+type QsaPriors<'ctx> = [Option<ResidentQsaPrior<'ctx>>; 48];
+/// The batched index checkpoints of one publication; `None` for the serial path.
+type BatchedCheckpoints<'ctx> = Option<[Option<leleka_cuda_driver::OriginalQsaIndexCheckpoint<'ctx>>; 12]>;
+
+/// A fallible host copy of a committed-state slice (the driver refuses what it cannot allocate).
+fn boxed_copy<T: Copy>(source: &[T]) -> std::result::Result<Box<[T]>, leleka_cuda_driver::Error> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(source.len()).map_err(|_| leleka_cuda_driver::Error::HostAllocation)?;
+    copy.extend_from_slice(source);
+    Ok(copy.into_boxed_slice())
+}
 
 impl RequestSampling {
     pub(in crate::qwen_forward) fn new(params: SamplerParams, path: SamplerPath) -> Result<Self> {
@@ -35,50 +51,38 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         limit: u64,
         sampling: RequestSampling,
     ) -> Result<Self> {
-        let HostOwners {
-            binding,
-            dense,
-            context,
-            session,
-            draft,
-            executor,
-            kar,
-            history,
-            pool,
-            qsa,
-            slots,
-            ple_history,
-            policy,
-        } = owners;
-        let position = session.target_origin()?.next_position();
-        if session.original_state_lag().is_some()
+        let position = owners.session.target_origin()?.next_position();
+        if owners.session.original_state_lag().is_some()
             || committed.len() as u64 != position
-            || !std::ptr::eq(context, session.mtp_context()?)
-            || binding.kar_ple_binding().is_some() != kar.is_some()
+            || !std::ptr::eq(owners.context, owners.session.mtp_context()?)
+            || owners.binding.kar_ple_binding().is_some() != owners.kar.is_some()
         {
             return Err(Error::IdentityMismatch);
         }
         let ledger = ServeLedger::new(committed, limit)?;
-        Ok(Self {
-            binding,
-            dense,
-            context,
-            session,
-            draft,
-            executor,
-            kar,
-            history,
-            pool,
-            qsa,
-            slots,
-            ple_history,
-            policy,
+        Ok(Self::from_owners(owners, sampling, ledger))
+    }
+    fn from_owners(owners: HostOwners<'a, 'ctx>, sampling: RequestSampling, ledger: ServeLedger) -> Self {
+        Self {
+            binding: owners.binding,
+            dense: owners.dense,
+            context: owners.context,
+            session: owners.session,
+            draft: owners.draft,
+            executor: owners.executor,
+            kar: owners.kar,
+            history: owners.history,
+            pool: owners.pool,
+            qsa: owners.qsa,
+            slots: owners.slots,
+            ple_history: owners.ple_history,
+            policy: owners.policy,
             sampling,
             ledger,
             window_origin: None,
             launched: None,
             deferred_adaptation: None,
-        })
+        }
     }
 
     pub(super) fn position(&self) -> Result<u64> {
@@ -97,6 +101,23 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         let rows =
             usize::try_from(position.checked_sub(from).ok_or(Error::InvalidPosition)?).map_err(|_| Error::Overflow)?;
         let base = self.session.original_verified_base()?;
+        let gdn = self.gdn_priors(verifier, &base.gdn, rows)?;
+        let ple = match base.ple.as_ref() {
+            Some(prior) => Some(PlePrior::from_original_verified(prior, rows, read_ple_history(self.ple_history)?)?),
+            None => None,
+        };
+        self.session.publish_original_resident_state(gdn, ple)
+    }
+    /// The recurrent GDN priors of the thirty-six GDN layers, advanced by `rows` from the verifier's canonical image.
+    fn gdn_priors<R>(
+        &self,
+        verifier: &mut OriginalVerifier<'ctx, R>,
+        base: &[Option<GdnPrior>; 48],
+        rows: usize,
+    ) -> Result<[Option<GdnPrior>; 48]>
+    where
+        R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
+    {
         let mut gdn: [Option<GdnPrior>; 48] = std::array::from_fn(|_| None);
         let mut ordinal = 0usize;
         for layer in self.binding.ordered_layers() {
@@ -104,17 +125,9 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
                 continue;
             }
             let slot = layer.index() as usize;
-            let prior = base.gdn[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+            let prior = base[slot].as_ref().ok_or(Error::IdentityMismatch)?;
             let (values, history) = verifier
-                .with_committed_gdn(ordinal, |values, history| {
-                    let mut v = Vec::new();
-                    v.try_reserve_exact(values.len()).map_err(|_| leleka_cuda_driver::Error::HostAllocation)?;
-                    v.extend_from_slice(values);
-                    let mut h = Vec::new();
-                    h.try_reserve_exact(history.len()).map_err(|_| leleka_cuda_driver::Error::HostAllocation)?;
-                    h.extend_from_slice(history);
-                    Ok((v.into_boxed_slice(), h.into_boxed_slice()))
-                })
+                .with_committed_gdn(ordinal, |values, history| Ok((boxed_copy(values)?, boxed_copy(history)?)))
                 .map_err(|e| driver_error(&e))?;
             gdn[slot] = Some(GdnPrior::from_original_verified(prior, rows, values, history)?);
             ordinal += 1;
@@ -122,11 +135,7 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         if ordinal != 36 {
             return Err(Error::IdentityMismatch);
         }
-        let ple = match base.ple.as_ref() {
-            Some(prior) => Some(PlePrior::from_original_verified(prior, rows, read_ple_history(self.ple_history)?)?),
-            None => None,
-        };
-        self.session.publish_original_resident_state(gdn, ple)
+        Ok(gdn)
     }
 
     /// The tokens the session holds (the prompt without its last token, then every committed window input):
@@ -170,6 +179,94 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         if actor.settings().max_drafts() != want {
             actor.set_max_drafts(want);
         }
+        Ok(())
+    }
+
+    /// The draft origin the window stood on, once it agrees with `position`; also applies the round's draft cap.
+    pub(super) fn admit_draft_origin(&mut self, position: i64, max_drafts: usize) -> Result<TargetStepOrigin> {
+        let before = self.window_origin.take().ok_or(Error::IdentityMismatch)?;
+        let first = u64::try_from(position).map_err(|_| Error::InvalidPosition)?;
+        if before.next_position() != first {
+            return Err(Error::IdentityMismatch);
+        }
+        // The actor drafts the chain length it is configured with: the request's cap, or the adaptive window's
+        // plan for this round.
+        self.apply_draft_cap(max_drafts)?;
+        Ok(before)
+    }
+    pub(super) fn completion_of(drafted: &OriginalMtpDraftReceipt<'ctx>) -> Result<DraftCompletion> {
+        let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
+            + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
+        Ok(DraftCompletion {
+            ids: drafted.ids().to_vec(),
+            probabilities: drafted.probabilities().to_vec(),
+            first_cell,
+            accepted_row: drafted.accepted_row(),
+        })
+    }
+    /// The twelve resident QSA witnesses advanced over the committed rows, checkpointed from the verifier's journal.
+    pub(super) fn checkpoint_rows<R>(
+        &mut self,
+        verifier: &mut OriginalVerifier<'ctx, R>,
+        origin_after: &TargetStepOrigin,
+        witnesses: &QsaPriors<'ctx>,
+    ) -> Result<QsaPriors<'ctx>>
+    where
+        R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
+    {
+        let mut next: QsaPriors<'ctx> = std::array::from_fn(|_| None);
+        let p = profile::span("publish.workspace");
+        let mut workspace =
+            self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
+        drop(p);
+        // The twelve index checkpoints in one batch after the commit event (one stream drain, pooled buffers),
+        // or one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
+        let p = profile::span("publish.index_checkpoint");
+        let mut batched = if serial_publish() {
+            None
+        } else {
+            Some(verifier.checkpoint_committed_qsa_all(&mut workspace).map_err(|e| driver_error(&e))?.map(Some))
+        };
+        drop(p);
+        for (journal_layer, &slot) in self.slots.iter().enumerate() {
+            let prior = witnesses[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+            let at = (journal_layer, origin_after);
+            next[slot] = Some(self.checkpoint_layer(verifier, (&mut batched, &mut *workspace), at, prior)?);
+        }
+        Ok(next)
+    }
+    fn checkpoint_layer<R>(
+        &self,
+        verifier: &mut OriginalVerifier<'ctx, R>,
+        (batched, workspace): (&mut BatchedCheckpoints<'ctx>, &mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>),
+        (journal_layer, origin_after): (usize, &TargetStepOrigin),
+        prior: &ResidentQsaPrior<'ctx>,
+    ) -> Result<ResidentQsaPrior<'ctx>>
+    where
+        R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
+    {
+        let p = profile::span("publish.index_checkpoint");
+        let index = match batched.as_mut() {
+            Some(all) => all[journal_layer].take().ok_or(Error::IdentityMismatch)?,
+            None => verifier
+                .with_committed_qsa(journal_layer, |index| index.checkpoint(workspace))
+                .map_err(|e| driver_error(&e))?,
+        };
+        drop(p);
+        let p = profile::span("publish.kv_prefix");
+        let kv = self.qsa.committed_mapped_prefix(journal_layer).map_err(|e| driver_error(&e))?;
+        drop(p);
+        prior.advanced(origin_after.clone(), index, kv)
+    }
+    pub(super) fn publish_to_session(&mut self, committed: &[i32], next: QsaPriors<'ctx>) -> Result<()> {
+        let p = profile::span("publish.session");
+        if serial_publish() {
+            self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
+        } else {
+            // fenced: the commit event was waited and the batched witness checkpoints drained above
+            self.session.publish_original_verified_rows_fenced(committed, self.ledger.limit(), next)?;
+        }
+        drop(p);
         Ok(())
     }
 }
