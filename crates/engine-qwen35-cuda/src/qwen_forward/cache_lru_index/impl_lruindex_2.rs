@@ -12,46 +12,51 @@ impl LruIndex {
         actual_age: u64,
         entries: impl Iterator<Item = (MoeWeightDescriptor, u64)>,
     ) -> Result<()> {
-        if !self.heap.is_empty()
-            || self.last_age != 0
-            || self.positions.len() != MAX_KEYS
-            || self.positions.iter().any(|&p| p != ABSENT)
-        {
+        if !self.is_pristine() {
             return Err(Error::IdentityMismatch);
         }
-        let operation = (|| {
-            for (key, age) in entries {
-                let key_slot = slot(key)?;
-                if age == 0 || age > actual_age || self.positions[key_slot] != ABSENT {
-                    return Err(Error::IdentityMismatch);
-                }
-                if self.heap.len() >= self.limit || self.heap.len() >= self.heap.capacity() {
-                    return Err(Error::InputAllocation);
-                }
-                self.positions[key_slot] = self.heap.len();
-                self.heap.push(Node { key, age });
-            }
-            // In-place unstable sort allocates no auxiliary owner; values are the
-            // real prior Entry ages, never reminted from iteration order.
-            self.heap.sort_unstable_by_key(|node| node.age);
-            if self.heap.windows(2).any(|pair| pair[0].age == pair[1].age) {
-                return Err(Error::IdentityMismatch);
-            }
-            for (position, node) in self.heap.iter().enumerate() {
-                self.positions[slot(node.key)?] = position;
-            }
-            self.last_age = actual_age;
-            if !self.seed_coherent(actual_age) {
-                return Err(Error::IdentityMismatch);
-            }
-            Ok(())
-        })();
+        let operation = self.load_seed(actual_age, entries);
         if operation.is_err() {
             self.heap.clear();
             self.positions.fill(ABSENT);
             self.last_age = 0;
         }
         operation
+    }
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn is_pristine(&self) -> bool {
+        self.heap.is_empty()
+            && self.last_age == 0
+            && self.positions.len() == MAX_KEYS
+            && !self.positions.iter().any(|&p| p != ABSENT)
+    }
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn load_seed(&mut self, actual_age: u64, entries: impl Iterator<Item = (MoeWeightDescriptor, u64)>) -> Result<()> {
+        for (key, age) in entries {
+            let key_slot = slot(key)?;
+            if age == 0 || age > actual_age || self.positions[key_slot] != ABSENT {
+                return Err(Error::IdentityMismatch);
+            }
+            if self.heap.len() >= self.limit || self.heap.len() >= self.heap.capacity() {
+                return Err(Error::InputAllocation);
+            }
+            self.positions[key_slot] = self.heap.len();
+            self.heap.push(Node { key, age });
+        }
+        // In-place unstable sort allocates no auxiliary owner; values are the
+        // real prior Entry ages, never reminted from iteration order.
+        self.heap.sort_unstable_by_key(|node| node.age);
+        if self.heap.windows(2).any(|pair| pair[0].age == pair[1].age) {
+            return Err(Error::IdentityMismatch);
+        }
+        for (position, node) in self.heap.iter().enumerate() {
+            self.positions[slot(node.key)?] = position;
+        }
+        self.last_age = actual_age;
+        if !self.seed_coherent(actual_age) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
     }
     #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     pub(super) fn seed_coherent(&self, actual_age: u64) -> bool {

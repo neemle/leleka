@@ -12,18 +12,41 @@ pub(super) fn project(
     cache: Option<&DenseWeightCache<'_>>,
     source: Option<&GdnInputLease<'_, '_, '_>>,
 ) -> Result<Box<[f32]>> {
-    let (c, r) = weights.shape(role);
+    let (c, _) = weights.shape(role);
     validate_values(activation, c)?;
     if let Some(source) = source {
-        source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
-        let cache = cache.ok_or(Error::IdentityMismatch)?;
-        let entry = cache.gdn(binding, weights.layer())?;
-        if !std::ptr::eq(entry.weights.as_ref(), weights) {
-            return Err(Error::IdentityMismatch);
-        }
-        let (matrix, kind) = cache.gdn_matrix(entry, role)?;
-        return project_retained(context, matrix, kind, c, r, source);
+        return project_leased(context, binding, weights, role, activation, cache, source);
     }
+    project_uploaded(context, binding, weights, role, activation, cache)
+}
+fn project_leased(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &GdnWeights,
+    role: GdnMatrixRole,
+    activation: &[f32],
+    cache: Option<&DenseWeightCache<'_>>,
+    source: &GdnInputLease<'_, '_, '_>,
+) -> Result<Box<[f32]>> {
+    let (c, r) = weights.shape(role);
+    source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
+    let cache = cache.ok_or(Error::IdentityMismatch)?;
+    let entry = cache.gdn(binding, weights.layer())?;
+    if !std::ptr::eq(entry.weights.as_ref(), weights) {
+        return Err(Error::IdentityMismatch);
+    }
+    let (matrix, kind) = cache.gdn_matrix(entry, role)?;
+    project_retained(context, matrix, kind, c, r, source)
+}
+fn project_uploaded(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &GdnWeights,
+    role: GdnMatrixRole,
+    activation: &[f32],
+    cache: Option<&DenseWeightCache<'_>>,
+) -> Result<Box<[f32]>> {
+    let (c, r) = weights.shape(role);
     let a = upload(context, activation)?;
     let mut owned = None;
     let (matrix, kind) = if let Some(cache) = cache {
@@ -39,13 +62,21 @@ pub(super) fn project(
     };
     let mut output = allocate(context, r)?;
     dispatch_projection(context, matrix, &a, &mut output, kind, c, r).map_err(driver_error)?;
-    let values = download(&output, r)?;
+    release_projection(output, owned, a, r)
+}
+fn release_projection(
+    output: DeviceBuffer<'_>,
+    owned: Option<DeviceBuffer<'_>>,
+    a: DeviceBuffer<'_>,
+    rows: usize,
+) -> Result<Box<[f32]>> {
+    let values = download(&output, rows)?;
     output.release().map_err(driver_error)?;
     if let Some(buffer) = owned {
         buffer.release().map_err(driver_error)?;
     }
     a.release().map_err(driver_error)?;
-    validate_values(&values, r)?;
+    validate_values(&values, rows)?;
     Ok(values)
 }
 
@@ -66,18 +97,34 @@ pub(super) fn dispatch_projection(
             matrix,
             a,
             output,
-            ProjectionSpec {
-                rows: r,
-                columns: c,
-                kind: ProjectionKind::Dense(match kind {
-                    GdnMatrixKind::Q8_0 => DenseFormat::Q8_0,
-                    GdnMatrixKind::Q4K => DenseFormat::Q4_K,
-                    GdnMatrixKind::Iq4Nl => DenseFormat::IQ4_NL,
-                    GdnMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
-                    _ => return Err(DriverError::InvalidProjectionShape),
-                }),
-            },
+            ProjectionSpec { rows: r, columns: c, kind: ProjectionKind::Dense(dense_format(kind)?) },
         ),
+    }
+}
+
+fn dense_format(kind: GdnMatrixKind) -> std::result::Result<DenseFormat, DriverError> {
+    match kind {
+        GdnMatrixKind::Q8_0 => Ok(DenseFormat::Q8_0),
+        GdnMatrixKind::Q4K => Ok(DenseFormat::Q4_K),
+        GdnMatrixKind::Iq4Nl => Ok(DenseFormat::IQ4_NL),
+        GdnMatrixKind::Iq4Xs => Ok(DenseFormat::IQ4_XS),
+        _ => Err(DriverError::InvalidProjectionShape),
+    }
+}
+
+fn allocate_for_lease<'a>(
+    context: &'a Context<'_>,
+    rows: usize,
+    source: &GdnInputLease<'_, '_, '_>,
+) -> Result<DeviceBuffer<'a>> {
+    match allocate(context, rows) {
+        Ok(output) => Ok(output),
+        Err(error) => {
+            if error == Error::CudaExecution {
+                source.poison();
+            }
+            Err(error)
+        }
     }
 }
 
@@ -91,15 +138,7 @@ pub(super) fn project_retained(
 ) -> Result<Box<[f32]>> {
     // The actual device input comes only from the lease, never an unrelated buffer.
     let activation = source.activation(context, columns)?;
-    let mut output = match allocate(context, rows) {
-        Ok(output) => output,
-        Err(error) => {
-            if error == Error::CudaExecution {
-                source.poison();
-            }
-            return Err(error);
-        }
-    };
+    let mut output = allocate_for_lease(context, rows, source)?;
     let operation = (|| {
         dispatch_projection(context, matrix, activation, &mut output, kind, columns, rows).map_err(driver_error)?;
         download(&output, rows)

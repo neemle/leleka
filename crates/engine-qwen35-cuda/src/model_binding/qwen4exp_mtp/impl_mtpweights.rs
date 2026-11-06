@@ -77,6 +77,13 @@ impl MtpWeights {
         let mut data = Vec::new();
         data.try_reserve_exact(size).map_err(|_| InputBindingError::Allocation)?;
         data.resize(size, 0);
+        self.read_expert_chunks(&mut data)?;
+        check_expert_scales(&data)?;
+        self.validate_sources(binding)?;
+        Ok(data)
+    }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn read_expert_chunks(&self, data: &mut [u8]) -> InputResult<()> {
         // Immutable same-FD owner was fully SHA-verified before MtpWeights.
         // Bounded reads, no pathname reopen or weight representation changes.
         #[cfg(target_os = "linux")]
@@ -93,15 +100,7 @@ impl MtpWeights {
                     .map_err(|_| InputBindingError::Read)?;
             }
         }
-        for blob in data.as_chunks::<{ EXPERT_BLOB as usize }>().0 {
-            // These are all original used weight scales; the Q8 activation
-            // half header (which may legitimately overflow) is not this bank.
-            if blob[1_228_800..].as_chunks::<2>().0.iter().any(|v| u16::from_le_bytes(*v) & 0x7c00 == 0x7c00) {
-                return Err(InputBindingError::NonFinite);
-            }
-        }
-        self.validate_sources(binding)?;
-        Ok(data)
+        Ok(())
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn expert_bank(&self, _binding: &ModelBinding) -> InputResult<Vec<u8>> {
@@ -148,4 +147,15 @@ impl MtpWeights {
 }
 pub(super) fn validate_identity(expected: &BindingIdentity, actual: &BindingIdentity) -> InputResult<()> {
     if expected.matches(actual) { Ok(()) } else { Err(InputBindingError::Metadata) }
+}
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn check_expert_scales(data: &[u8]) -> InputResult<()> {
+    for blob in data.as_chunks::<{ EXPERT_BLOB as usize }>().0 {
+        // These are all original used weight scales; the Q8 activation
+        // half header (which may legitimately overflow) is not this bank.
+        if blob[1_228_800..].as_chunks::<2>().0.iter().any(|v| u16::from_le_bytes(*v) & 0x7c00 == 0x7c00) {
+            return Err(InputBindingError::NonFinite);
+        }
+    }
+    Ok(())
 }

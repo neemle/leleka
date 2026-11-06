@@ -26,20 +26,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl MoeWeightCache<'_> {
-    /// Actual current residency only; historical ranked prefix is not pinned now.
-    pub(crate) fn learned_main_witness(&self, binding: &ModelBinding) -> Result<cache_profile::LearnedMainWitness> {
-        self.validate(binding, self.context)?;
-        if !self.learned_main {
-            return Err(Error::IdentityMismatch);
-        }
-        let pool = self.pinned.as_ref().ok_or(Error::IdentityMismatch)?;
-        let shared = pool.shared.as_ref().ok_or(Error::IdentityMismatch)?;
-        let _ = self.shared_permanent_witness()?;
-        let index = self.lru.as_ref().ok_or(Error::IdentityMismatch)?;
-        let routed_matrices = index.matches_existing(
-            self.age,
-            self.main.iter().filter(|(key, _)| !shared.contains(**key)).map(|(key, entry)| (*key, entry.age)),
-        )?;
+    fn learned_main_totals(&self, shared: &cache_profile::SharedPermanentPool) -> Result<(usize, usize)> {
         let mut routed_bytes = 0usize;
         let mut main_bytes = 0usize;
         for (key, entry) in &self.main {
@@ -57,10 +44,14 @@ impl MoeWeightCache<'_> {
                 routed_bytes = routed_bytes.checked_add(entry.charged_bytes).ok_or(Error::Overflow)?;
             }
         }
+        Ok((routed_bytes, main_bytes))
+    }
+    /// The residency totals and the learned metadata ceiling; returns the learned metadata bytes.
+    fn check_learned_main(&self, main_bytes: usize, routed_matrices: usize, main_slot_limit: usize) -> Result<usize> {
         if main_bytes != self.main_bytes
             || main_bytes > MAIN_LIMIT
             || routed_matrices != self.spill_len()?
-            || self.main.len() > pool.main_slot_limit
+            || self.main.len() > main_slot_limit
         {
             return Err(Error::IdentityMismatch);
         }
@@ -68,6 +59,24 @@ impl MoeWeightCache<'_> {
         if metadata_bytes > HOST_CAP {
             return Err(Error::IdentityMismatch);
         }
+        Ok(metadata_bytes)
+    }
+    /// Actual current residency only; historical ranked prefix is not pinned now.
+    pub(crate) fn learned_main_witness(&self, binding: &ModelBinding) -> Result<cache_profile::LearnedMainWitness> {
+        self.validate(binding, self.context)?;
+        if !self.learned_main {
+            return Err(Error::IdentityMismatch);
+        }
+        let pool = self.pinned.as_ref().ok_or(Error::IdentityMismatch)?;
+        let shared = pool.shared.as_ref().ok_or(Error::IdentityMismatch)?;
+        let _ = self.shared_permanent_witness()?;
+        let index = self.lru.as_ref().ok_or(Error::IdentityMismatch)?;
+        let routed_matrices = index.matches_existing(
+            self.age,
+            self.main.iter().filter(|(key, _)| !shared.contains(**key)).map(|(key, entry)| (*key, entry.age)),
+        )?;
+        let (routed_bytes, main_bytes) = self.learned_main_totals(shared)?;
+        let metadata_bytes = self.check_learned_main(main_bytes, routed_matrices, pool.main_slot_limit)?;
         Ok(cache_profile::LearnedMainWitness {
             routed_matrices,
             routed_bytes,

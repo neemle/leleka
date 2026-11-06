@@ -8,6 +8,12 @@ fn key(layer: u32, expert: u32, role: u8) -> MoeWeightDescriptor {
 
 #[test]
 fn original_scan_first_actual_age_seed_learned_main_protection_and_capacity() {
+    seeded_index_matches_scan_and_stays_coherent();
+    seed_refusals_restore_the_empty_owner();
+    learned_main_slot_bound_matches_expanded_multiset();
+}
+
+fn seeded_index_matches_scan_and_stays_coherent() {
     // Reference FIRST: independent actual-age min over the complete routed map,
     // including entries belonging to the historical ranked prefix.
     let entries: Vec<_> =
@@ -34,9 +40,16 @@ fn original_scan_first_actual_age_seed_learned_main_protection_and_capacity() {
         entries.iter().filter(|(key, _)| *key != victim).min_by_key(|(_, age)| *age).map(|(key, _)| *key);
     assert_eq!(index.oldest(&[]).unwrap(), next_reference);
     assert!(index.validate_coherence());
+    seeding_a_populated_index_is_refused(&mut index, &entries);
+}
+
+fn seeding_a_populated_index_is_refused(index: &mut LruIndex, entries: &[(MoeWeightDescriptor, u64)]) {
     let before = index.oldest(&[]).unwrap();
     assert!(index.seed_existing(49, entries.iter().copied()).is_err());
     assert_eq!(index.oldest(&[]).unwrap(), before);
+}
+
+fn seed_refusals_restore_the_empty_owner() {
     // Seed refusals restore the existing empty owner completely: duplicate full
     // coordinate, changed descriptor sharing a slot, stale/zero/equal age, foreign
     // coordinate and real owner-age overflow. A valid retry uses the same capacity.
@@ -63,6 +76,9 @@ fn original_scan_first_actual_age_seed_learned_main_protection_and_capacity() {
     assert_eq!(empty.matches_existing(2, [(key(0, 0, 0), 2)].into_iter()).unwrap(), 1);
     assert!(empty.matches_existing(2, [(collision, 2)].into_iter()).is_err());
     assert!(empty.matches_existing(1, [(key(0, 0, 0), 2)].into_iter()).is_err());
+}
+
+fn learned_main_slot_bound_matches_expanded_multiset() {
     // Independent expanded multiset FIRST proves the full per-matrix cardinality
     // bound (rather than prefix-triplet count) under all actual role charges.
     let charges = std::array::from_fn::<_, 48, _>(|layer| [3 + layer, 5 + layer, 9 + layer]);
