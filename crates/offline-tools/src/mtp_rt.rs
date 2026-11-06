@@ -238,9 +238,25 @@ fn append_aligned(dense: &mut impl Write, offset: usize, raw: &[u8]) -> Result<(
     Ok((offset + pad, offset + pad + raw.len()))
 }
 
+/// Appends one dense tensor to `dense.bin`; returns its `dense.txt` line.
+fn write_dense_tensor(
+    file: &mut File,
+    dense: &mut impl Write,
+    tensor: &TensorInfo,
+    start: u64,
+    offset: &mut usize,
+) -> Result<String> {
+    let short = tensor.name.strip_prefix("mtp.").unwrap_or(&tensor.name);
+    let short = short.strip_prefix("layers.0.").unwrap_or(short);
+    let data = read_at(file, start + tensor.offset, tensor.bytes as usize)?;
+    let (raw, kind, rows, cols) = dense_entry(tensor, short, data)?;
+    let (at, end) = append_aligned(dense, *offset, &raw)?;
+    *offset = end;
+    Ok(format!("{short} {kind} {rows} {cols} {at} {}", raw.len()))
+}
+
 /// Writes `dense.bin` and `dense.txt`; returns the `dense.txt` lines and the size of `dense.bin`.
 fn write_dense(file: &mut File, index: &TensorIndex, out: &Path) -> Result<(Vec<String>, usize)> {
-    let start = index.summary.data_start;
     let mut lines = Vec::new();
     let mut offset = 0usize;
     let mut dense = BufWriter::new(File::create(out.join("dense.bin"))?);
@@ -248,13 +264,8 @@ fn write_dense(file: &mut File, index: &TensorIndex, out: &Path) -> Result<(Vec<
         if tensor.name.contains("experts.") {
             continue;
         }
-        let short = tensor.name.strip_prefix("mtp.").unwrap_or(&tensor.name);
-        let short = short.strip_prefix("layers.0.").unwrap_or(short);
-        let data = read_at(file, start + tensor.offset, tensor.bytes as usize)?;
-        let (raw, kind, rows, cols) = dense_entry(tensor, short, data)?;
-        let (at, end) = append_aligned(&mut dense, offset, &raw)?;
-        lines.push(format!("{short} {kind} {rows} {cols} {at} {}", raw.len()));
-        offset = end;
+        let start = index.summary.data_start;
+        lines.push(write_dense_tensor(file, &mut dense, tensor, start, &mut offset)?);
     }
     dense.flush()?;
     dense.into_inner().map_err(|e| e.into_error())?.sync_all()?;
