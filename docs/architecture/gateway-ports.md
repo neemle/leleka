@@ -62,10 +62,11 @@ Completions translation) is the crate `leleka-gateway-domain` (layer L2); `strat
 * The request's own stamps read the `Clock`: `Observe.clock` (the router builds it from `services.clock`) goes into the
   request record `ReqCtx`, which stamps `admitted`, `engine_start`, `first_token` and the line written at the end with it.
   The backend worker's `serve_one` and `conclude` and the stdio worker's `combine_done` take the start and end of a
-  request from `ObsHandle::now()` (the clock of the request's record; the system's when the request has none). Those are a few
-  stamps per request and none per streamed token or event.
+  request, and the `last_activity` stamps at the start and the end of a request, from `ObsHandle::now()` (the clock of the
+  request's record; the system's when the request has none). Those are a few stamps per request and none per streamed token
+  or event.
 * Still direct `Instant::now()`, tracked with the `instant-now` ratchet in `architecture-baseline.json`: the activity
-  stamps of the worker supervisors (`last_activity`), the per-event progress stamps and the cancel and stop-drain deadlines
+  stamps of the worker supervisors at attach or `READY` and per engine line, the per-event progress stamps and the cancel and stop-drain deadlines
   inside the streaming loops, the metrics counters, the MCP hub and server, the model fetch, the memory, prefix and
   hardware views, the request monitor and the stage trace.
 

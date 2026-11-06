@@ -180,7 +180,7 @@
   "instant-now:leleka-npu-service": 5,
   "instant-now:leleka-obs": 3,
   "instant-now:leleka-runtime": 17,
-  "instant-now:strata-control": 26,
+  "instant-now:strata-control": 23,
   "instant-now:strata-desktop-core": 15,
   "path-include:leleka-cuda-driver": 115,
   "path-include:leleka-model-format": 12,
