@@ -3,17 +3,21 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl std::fmt::Display for CvecError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Gguf(m) => write!(f, "{m}"),
             Self::NotAControlVector(p) => {
-                write!(f, "{p}: not a control vector GGUF (general.architecture is not 'controlvector')")
+                write!(
+                    f,
+                    "{p}: not a control vector GGUF (general.architecture is not 'controlvector')"
+                )
             }
             Self::BadTensor { file, tensor, n_embd } => write!(f, "{file}: {tensor} must be {n_embd} f32"),
             Self::NoDirections(p) => write!(f, "{p}: no direction.<layer> tensors"),
-            Self::NoSingleDirection(l) => write!(f, "--cvec-dir single:{l}: the vector has no direction for that layer"),
+            Self::NoSingleDirection(l) => {
+                write!(f, "--cvec-dir single:{l}: the vector has no direction for that layer")
+            }
             Self::NothingSteered { first, last } => {
                 write!(f, "the control vector has no direction in layers {first}..{last}")
             }
@@ -55,43 +59,54 @@ impl Cursor<'_> {
     }
 }
 
+/// The unsigned integer metadata types (bool, u8, i8, u16, i16, u32, i32, u64, i64); `None` for any other type.
+fn read_uint(c: &mut Cursor<'_>, t: u32) -> Result<Option<Meta>, CvecError> {
+    Ok(Some(match t {
+        0 | 1 | 7 => Meta::Uint(u64::from(c.take(1)?[0])),
+        2 | 3 => Meta::Uint(u64::from(u16::from_le_bytes(c.take(2)?.try_into().expect("2")))),
+        4 | 5 => Meta::Uint(u64::from(c.u32()?)),
+        10 | 11 => Meta::Uint(c.u64()?),
+        _ => return Ok(None),
+    }))
+}
+
+/// An array value: its elements are read and dropped.
+fn read_array(c: &mut Cursor<'_>, depth: u32) -> Result<Meta, CvecError> {
+    let elem = c.u32()?;
+    let count = c.u64()?;
+    if count > (1 << 24) {
+        return Err(CvecError::Gguf("GGUF: implausible array length".into()));
+    }
+    for _ in 0..count {
+        read_value(c, elem, depth + 1)?;
+    }
+    Ok(Meta::Other)
+}
+
 pub(super) fn read_value(c: &mut Cursor<'_>, t: u32, depth: u32) -> Result<Meta, CvecError> {
     if depth > 2 {
         return Err(CvecError::Gguf("GGUF: array nesting too deep".into()));
     }
+    if let Some(value) = read_uint(c, t)? {
+        return Ok(value);
+    }
     Ok(match t {
-        0 | 1 | 7 => Meta::Uint(u64::from(c.take(1)?[0])),
-        2 | 3 => Meta::Uint(u64::from(u16::from_le_bytes(c.take(2)?.try_into().expect("2")))),
-        4 | 5 => Meta::Uint(u64::from(c.u32()?)),
         6 => {
             c.take(4)?;
             Meta::Other
         }
         8 => Meta::Str(c.string()?),
-        10 | 11 => Meta::Uint(c.u64()?),
         12 => {
             c.take(8)?;
             Meta::Other
         }
-        9 => {
-            let elem = c.u32()?;
-            let count = c.u64()?;
-            if count > (1 << 24) {
-                return Err(CvecError::Gguf("GGUF: implausible array length".into()));
-            }
-            for _ in 0..count {
-                read_value(c, elem, depth + 1)?;
-            }
-            Meta::Other
-        }
+        9 => read_array(c, depth)?,
         _ => return Err(CvecError::Gguf("GGUF: unknown metadata value type".into())),
     })
 }
 
-/// Parse a GGUF v3 file's header (`GgufFile::parse` of `gguf_reader.hpp`), plus a check the Original lacks:
-/// every tensor's data range must lie inside the file.
-pub fn parse_gguf(bytes: &[u8]) -> Result<GgufFile, CvecError> {
-    let mut c = Cursor { b: bytes, at: 0 };
+/// The magic, version and counts of a GGUF v3 header: (tensor count, key/value count).
+fn read_header(c: &mut Cursor<'_>) -> Result<(u64, u64), CvecError> {
     if c.u32()? != 0x4655_4747 {
         return Err(CvecError::Gguf("not a GGUF file (bad magic)".into()));
     }
@@ -101,12 +116,17 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<GgufFile, CvecError> {
     }
     let n_tensors = c.u64()?;
     let n_kv = c.u64()?;
+    Ok((n_tensors, n_kv))
+}
+
+/// The metadata the loader uses: architecture, model hint and alignment (the first of a repeated key wins).
+fn read_metadata(c: &mut Cursor<'_>, n_kv: u64) -> Result<(Option<String>, Option<String>, u64), CvecError> {
     let (mut architecture, mut model_hint, mut alignment) = (None, None, 32u64);
     let mut seen_keys = std::collections::BTreeSet::new();
     for _ in 0..n_kv {
         let key = c.string()?;
         let t = c.u32()?;
-        let v = read_value(&mut c, t, 0)?;
+        let v = read_value(c, t, 0)?;
         if !seen_keys.insert(key.clone()) {
             continue; // emplace keeps the first
         }
@@ -119,6 +139,13 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<GgufFile, CvecError> {
             _ => {}
         }
     }
+    Ok((architecture, model_hint, alignment))
+}
+
+/// A tensor info as stored: name, shape, ggml type and offset into the data section.
+type TensorInfo = (String, Vec<u64>, u32, u64);
+
+fn read_tensor_infos(c: &mut Cursor<'_>, n_tensors: u64) -> Result<Vec<TensorInfo>, CvecError> {
     let mut names = std::collections::BTreeSet::new();
     let mut infos = Vec::new();
     for _ in 0..n_tensors {
@@ -138,33 +165,62 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<GgufFile, CvecError> {
         let offset = c.u64()?;
         infos.push((name, shape, ggml_type, offset));
     }
+    Ok(infos)
+}
+
+/// The byte range of a tensor's data; only F32 tensors are read, so only their extent is checked and others keep an
+/// empty range.
+fn tensor_range(info: &TensorInfo, data_start: u64, file_len: u64) -> Result<std::ops::Range<usize>, CvecError> {
+    let (name, shape, ggml_type, offset) = info;
+    let elements = shape.iter().try_fold(1u64, |a, d| a.checked_mul(*d));
+    let (0, Some(n)) = (*ggml_type, elements) else {
+        return Ok(0..0);
+    };
+    let start = data_start.checked_add(*offset);
+    let end = start.and_then(|s| n.checked_mul(4).and_then(|b| s.checked_add(b)));
+    match (start, end) {
+        (Some(s), Some(e)) if e <= file_len => Ok(s as usize..e as usize),
+        _ => Err(CvecError::Gguf(format!("GGUF: tensor {name} lies outside the file"))),
+    }
+}
+
+/// Parse a GGUF v3 file's header (`GgufFile::parse` of `gguf_reader.hpp`), plus a check the Original lacks:
+/// every tensor's data range must lie inside the file.
+pub fn parse_gguf(bytes: &[u8]) -> Result<GgufFile, CvecError> {
+    let mut c = Cursor { b: bytes, at: 0 };
+    let (n_tensors, n_kv) = read_header(&mut c)?;
+    let (architecture, model_hint, alignment) = read_metadata(&mut c, n_kv)?;
+    let infos = read_tensor_infos(&mut c, n_tensors)?;
     let data_start = (c.at as u64).div_ceil(alignment) * alignment;
     if data_start > bytes.len() as u64 {
         return Err(CvecError::Gguf("GGUF: data section starts past EOF".into()));
     }
     let mut tensors = Vec::new();
-    for (name, shape, ggml_type, offset) in infos {
-        let elements = shape.iter().try_fold(1u64, |a, d| a.checked_mul(*d));
-        // only F32 tensors are read; their extent is checked, others keep an empty range
-        let range = match (ggml_type, elements) {
-            (0, Some(n)) => {
-                let start = data_start.checked_add(offset);
-                let end = start.and_then(|s| n.checked_mul(4).and_then(|b| s.checked_add(b)));
-                match (start, end) {
-                    (Some(s), Some(e)) if e <= bytes.len() as u64 => s as usize..e as usize,
-                    _ => return Err(CvecError::Gguf(format!("GGUF: tensor {name} lies outside the file"))),
-                }
-            }
-            _ => 0..0,
-        };
-        tensors.push(GgufTensor { name, shape, ggml_type, data: range });
+    for info in infos {
+        let data = tensor_range(&info, data_start, bytes.len() as u64)?;
+        let (name, shape, ggml_type, _) = info;
+        tensors.push(GgufTensor {
+            name,
+            shape,
+            ggml_type,
+            data,
+        });
     }
-    Ok(GgufFile { architecture, model_hint, tensors })
+    Ok(GgufFile {
+        architecture,
+        model_hint,
+        tensors,
+    })
 }
 
 impl Default for CvecOptions {
     fn default() -> Self {
-        Self { first: -1, last: -1, mode: CvecMode::Add, single: -1 }
+        Self {
+            first: -1,
+            last: -1,
+            mode: CvecMode::Add,
+            single: -1,
+        }
     }
 }
 
