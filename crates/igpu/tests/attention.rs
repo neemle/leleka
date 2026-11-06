@@ -110,82 +110,136 @@ fn kv_store_rounds_to_half_like_the_cpu() {
     assert!(words[(pos0 + m) * kw / 2..].iter().all(|w| *w == 0));
 }
 
-fn attention_case(gpu: &Gpu, pos0: usize, m: usize, window: usize, seed: u64) {
-    let d = Dispatch::best();
-    let (kv_heads, group, hd) = (2usize, 8usize, 64usize);
-    let (kw, qw) = (kv_heads * hd, kv_heads * group * hd);
-    let positions = pos0 + m;
+const KV_HEADS: usize = 2;
+const GROUP: usize = 8;
+const HEAD_DIM: usize = 64;
+const KV_WIDTH: usize = KV_HEADS * HEAD_DIM;
+const Q_WIDTH: usize = KV_HEADS * GROUP * HEAD_DIM;
+
+#[derive(Clone, Copy)]
+struct Case {
+    pos0: usize,
+    m: usize,
+    window: usize,
+}
+
+struct Inputs {
+    q: Vec<f32>,
+    sinks: Vec<f32>,
+    kh: Vec<u16>,
+    vh: Vec<u16>,
+    kwords: Vec<u32>,
+    vwords: Vec<u32>,
+}
+
+fn attention_scale() -> f32 {
+    1.0 / (HEAD_DIM as f32).sqrt()
+}
+
+fn draw_inputs(d: &Dispatch, case: Case, seed: u64) -> Inputs {
+    let positions = case.pos0 + case.m;
     let mut rng = Rng(seed);
-    let q: Vec<f32> = (0..m * qw).map(|_| rng.unit() * 1.5).collect();
-    let k: Vec<f32> = (0..positions * kw).map(|_| rng.unit() * 1.5).collect();
-    let v: Vec<f32> = (0..positions * kw).map(|_| rng.unit()).collect();
-    let sinks: Vec<f32> = (0..kv_heads * group).map(|_| rng.unit() * 2.0).collect();
-    let (kh, kwords) = pack_halves(&d, &k);
-    let (vh, vwords) = pack_halves(&d, &v);
+    let q: Vec<f32> = (0..case.m * Q_WIDTH).map(|_| rng.unit() * 1.5).collect();
+    let k: Vec<f32> = (0..positions * KV_WIDTH)
+        .map(|_| rng.unit() * 1.5)
+        .collect();
+    let v: Vec<f32> = (0..positions * KV_WIDTH).map(|_| rng.unit()).collect();
+    let sinks: Vec<f32> = (0..KV_HEADS * GROUP).map(|_| rng.unit() * 2.0).collect();
+    let (kh, kwords) = pack_halves(d, &k);
+    let (vh, vwords) = pack_halves(d, &v);
+    Inputs {
+        q,
+        sinks,
+        kh,
+        vh,
+        kwords,
+        vwords,
+    }
+}
+
+fn run_gpu_attention(gpu: &Gpu, case: Case, inputs: &Inputs) -> Vec<f32> {
     let (qb, kb, vb, sb) = (
-        gpu.buf_f32(&q),
-        gpu.buf_u32(&kwords),
-        gpu.buf_u32(&vwords),
-        gpu.buf_f32(&sinks),
+        gpu.buf_f32(&inputs.q),
+        gpu.buf_u32(&inputs.kwords),
+        gpu.buf_u32(&inputs.vwords),
+        gpu.buf_f32(&inputs.sinks),
     );
-    let out = gpu.zeros(m * qw);
-    let scale = 1.0 / (hd as f32).sqrt();
+    let out = gpu.zeros(case.m * Q_WIDTH);
+    let shape = AttentionShape {
+        m: case.m,
+        pos0: case.pos0,
+        window: case.window,
+        kv_width: KV_WIDTH,
+        q_width: Q_WIDTH,
+        scale: attention_scale(),
+    };
     let mut rec = gpu.recorder();
-    rec.attention(
-        AttentionShape {
-            m,
-            pos0,
-            window,
-            kv_width: kw,
-            q_width: qw,
-            scale,
+    rec.attention(shape, &qb, &kb, &vb, &sb, &out).unwrap();
+    rec.submit().unwrap();
+    gpu.read_f32(&out).unwrap()
+}
+
+fn first_attended(pos: usize, window: usize) -> usize {
+    if window != 0 {
+        (pos + 1).saturating_sub(window)
+    } else {
+        0
+    }
+}
+
+fn query_start(t: usize, kvh: usize) -> usize {
+    t * Q_WIDTH + kvh * GROUP * HEAD_DIM
+}
+
+fn cpu_group_output(d: &Dispatch, inputs: &Inputs, case: Case, t: usize, kvh: usize) -> Vec<f32> {
+    let pos = case.pos0 + t;
+    let first = first_attended(pos, case.window);
+    let attended = pos + 1 - first;
+    let mut scores = vec![0.0f32; GROUP * attended];
+    let mut want = vec![0.0f32; GROUP * HEAD_DIM];
+    let start = first * KV_WIDTH + kvh * HEAD_DIM;
+    let qs = query_start(t, kvh);
+    ops::attend_group_with_sink(
+        Group {
+            queries: &inputs.q[qs..qs + GROUP * HEAD_DIM],
+            sinks: &inputs.sinks[kvh * GROUP..(kvh + 1) * GROUP],
+            scale: attention_scale(),
         },
-        &qb,
-        &kb,
-        &vb,
-        &sb,
-        &out,
+        KvRows {
+            keys: &inputs.kh[start..],
+            values: &inputs.vh[start..],
+            stride: KV_WIDTH,
+        },
+        attended,
+        d,
+        &mut scores,
+        &mut want,
     )
     .unwrap();
-    rec.submit().unwrap();
-    let got = gpu.read_f32(&out).unwrap();
+    want
+}
+
+fn assert_group_matches(got: &[f32], want: &[f32], case: Case, t: usize, kvh: usize) {
+    let (pos0, m, window) = (case.pos0, case.m, case.window);
+    let qs = query_start(t, kvh);
+    for (i, w) in want.iter().enumerate() {
+        let g = got[qs + i];
+        assert!(
+            (g - w).abs() <= 2e-5 * (1.0 + w.abs()),
+            "pos0 {pos0} m {m} window {window}: token {t} kv head {kvh} element {i}: gpu {g} vs cpu {w}"
+        );
+    }
+}
+
+fn attention_case(gpu: &Gpu, pos0: usize, m: usize, window: usize, seed: u64) {
+    let d = Dispatch::best();
+    let case = Case { pos0, m, window };
+    let inputs = draw_inputs(&d, case, seed);
+    let got = run_gpu_attention(gpu, case, &inputs);
     for t in 0..m {
-        let pos = pos0 + t;
-        let first = if window != 0 {
-            (pos + 1).saturating_sub(window)
-        } else {
-            0
-        };
-        let attended = pos + 1 - first;
-        for kvh in 0..kv_heads {
-            let mut scores = vec![0.0f32; group * attended];
-            let mut want = vec![0.0f32; group * hd];
-            let start = first * kw + kvh * hd;
-            let qs = t * qw + kvh * group * hd;
-            ops::attend_group_with_sink(
-                Group {
-                    queries: &q[qs..qs + group * hd],
-                    sinks: &sinks[kvh * group..(kvh + 1) * group],
-                    scale,
-                },
-                KvRows {
-                    keys: &kh[start..],
-                    values: &vh[start..],
-                    stride: kw,
-                },
-                attended,
-                &d,
-                &mut scores,
-                &mut want,
-            )
-            .unwrap();
-            for (i, w) in want.iter().enumerate() {
-                let g = got[qs + i];
-                assert!(
-                    (g - w).abs() <= 2e-5 * (1.0 + w.abs()),
-                    "pos0 {pos0} m {m} window {window}: token {t} kv head {kvh} element {i}: gpu {g} vs cpu {w}"
-                );
-            }
+        for kvh in 0..KV_HEADS {
+            let want = cpu_group_output(&d, &inputs, case, t, kvh);
+            assert_group_matches(&got, &want, case, t, kvh);
         }
     }
 }

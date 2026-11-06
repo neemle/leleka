@@ -1059,16 +1059,6 @@
    "owner": "STRA-338"
   },
   {
-   "path": "crates/igpu/src/tests.rs",
-   "name": "threaded_repacking_equals_the_plain_definition",
-   "fn_lines": 34,
-   "complexity": 6,
-   "nesting": 2,
-   "width": 0,
-   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
-   "owner": "STRA-338"
-  },
-  {
    "path": "crates/openvino/src/library.rs",
    "name": "OpenVino::load",
    "fn_lines": 84,

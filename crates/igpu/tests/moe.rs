@@ -6,7 +6,7 @@
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::simd::{e8m0_half, f16_to_f32};
 use leleka_gptoss::ops;
-use leleka_igpu::{Gpu, SwigluParams, WeightKind};
+use leleka_igpu::{Buf, Gpu, GpuActivations, GpuMatrix, MoePlan, SwigluParams, WeightKind};
 
 struct Rng(u64);
 
@@ -106,37 +106,66 @@ fn swiglu_quant_matches_the_cpu_activation() {
     compare_quantized(&gpu, &out, &cpu, "swiglu");
 }
 
+const ROUTER_TOKENS: usize = 50;
+const ROUTER_WIDTH: usize = 2880;
+
+struct RouterInputs {
+    h: Vec<f32>,
+    w: Vec<f32>,
+    bias: Vec<f32>,
+}
+
+fn draw_router_inputs(rng: &mut Rng) -> RouterInputs {
+    let (m, e) = (ROUTER_TOKENS, ROUTER_WIDTH);
+    let h: Vec<f32> = (0..m * e).map(|_| rng.unit()).collect();
+    let w: Vec<f32> = (0..32 * e).map(|_| rng.unit() * 0.05).collect();
+    let bias: Vec<f32> = (0..32).map(|_| rng.unit() * 0.5).collect();
+    RouterInputs { h, w, bias }
+}
+
+fn run_gpu_router(gpu: &Gpu, r: &RouterInputs) -> (Vec<u32>, Vec<f32>) {
+    let m = ROUTER_TOKENS;
+    let (hb, wb, bb) = (gpu.buf_f32(&r.h), gpu.buf_f32(&r.w), gpu.buf_f32(&r.bias));
+    let (ids, weights) = (gpu.zeros(m * 4), gpu.zeros(m * 4));
+    let mut rec = gpu.recorder();
+    rec.router(&hb, &wb, &bb, m, ROUTER_WIDTH, &ids, &weights)
+        .unwrap();
+    rec.submit().unwrap();
+    (gpu.read_u32(&ids).unwrap(), gpu.read_f32(&weights).unwrap())
+}
+
+fn cpu_route(d: &Dispatch, r: &RouterInputs, t: usize) -> Vec<(usize, f32)> {
+    let e = ROUTER_WIDTH;
+    let mut logits = vec![0.0f32; 32];
+    d.rows_dot(&r.h[t * e..(t + 1) * e], &r.w, e, 32, &mut logits)
+        .unwrap();
+    for (l, b) in logits.iter_mut().zip(&r.bias) {
+        *l += b;
+    }
+    ops::route_top_k(&logits, 4)
+}
+
+fn assert_route(got_ids: &[u32], got_w: &[f32], want: &[(usize, f32)], t: usize) {
+    for (slot, (ex, weight)) in want.iter().enumerate() {
+        assert_eq!(got_ids[t * 4 + slot] as usize, *ex, "token {t} slot {slot}");
+        assert!(
+            (got_w[t * 4 + slot] - weight).abs() <= 1e-5,
+            "token {t} slot {slot}: {} vs {weight}",
+            got_w[t * 4 + slot]
+        );
+    }
+}
+
 #[test]
 fn router_picks_the_cpu_experts_and_weights() {
     let Some(gpu) = gpu() else { return };
     let d = Dispatch::best();
     let mut rng = Rng(13);
-    let (m, e) = (50usize, 2880usize);
-    let h: Vec<f32> = (0..m * e).map(|_| rng.unit()).collect();
-    let w: Vec<f32> = (0..32 * e).map(|_| rng.unit() * 0.05).collect();
-    let bias: Vec<f32> = (0..32).map(|_| rng.unit() * 0.5).collect();
-    let (hb, wb, bb) = (gpu.buf_f32(&h), gpu.buf_f32(&w), gpu.buf_f32(&bias));
-    let (ids, weights) = (gpu.zeros(m * 4), gpu.zeros(m * 4));
-    let mut rec = gpu.recorder();
-    rec.router(&hb, &wb, &bb, m, e, &ids, &weights).unwrap();
-    rec.submit().unwrap();
-    let (got_ids, got_w) = (gpu.read_u32(&ids).unwrap(), gpu.read_f32(&weights).unwrap());
-    for t in 0..m {
-        let mut logits = vec![0.0f32; 32];
-        d.rows_dot(&h[t * e..(t + 1) * e], &w, e, 32, &mut logits)
-            .unwrap();
-        for (l, b) in logits.iter_mut().zip(&bias) {
-            *l += b;
-        }
-        let want = ops::route_top_k(&logits, 4);
-        for (slot, (ex, weight)) in want.iter().enumerate() {
-            assert_eq!(got_ids[t * 4 + slot] as usize, *ex, "token {t} slot {slot}");
-            assert!(
-                (got_w[t * 4 + slot] - weight).abs() <= 1e-5,
-                "token {t} slot {slot}: {} vs {weight}",
-                got_w[t * 4 + slot]
-            );
-        }
+    let r = draw_router_inputs(&mut rng);
+    let (got_ids, got_w) = run_gpu_router(&gpu, &r);
+    for t in 0..ROUTER_TOKENS {
+        let want = cpu_route(&d, &r, t);
+        assert_route(&got_ids, &got_w, &want, t);
     }
 }
 
@@ -163,101 +192,165 @@ fn reference(d: &Dispatch, w: &[u8], a: &[u8], blocks: usize) -> (f64, f64) {
     (exact, magnitude)
 }
 
-#[test]
-fn grouped_expert_products_and_combine_match_the_cpu() {
-    let Some(gpu) = gpu() else { return };
-    let d = Dispatch::best();
-    let mut rng = Rng(14);
-    let (experts, n, blocks, m, used) = (6usize, 40usize, 5usize, 70usize, 4usize);
-    let e = 64usize; // width of the expert outputs for the combine
-    let w = mxfp4_rows(&mut rng, experts * n, blocks);
-    let wm = gpu
-        .upload_matrix(WeightKind::Mxfp4, experts * n, blocks * 32, &w)
-        .unwrap();
-    let bias: Vec<f32> = (0..experts * n).map(|_| rng.unit()).collect();
-    let bb = gpu.buf_f32(&bias);
-    let x: Vec<f32> = (0..m * blocks * 32).map(|_| rng.unit() * 4.0).collect();
-    let mut a = vec![0u8; m * blocks * 34];
-    d.quantize_q8_0(&x, &mut a).unwrap();
-    let am = gpu.upload_activations(m, blocks * 32, &a).unwrap();
-    // each token picks `used` distinct experts
+const EXPERTS: usize = 6;
+const COLUMNS: usize = 40;
+const BLOCKS: usize = 5;
+const TOKENS: usize = 70;
+const USED: usize = 4;
+const WIDTH: usize = 64; // width of the expert outputs for the combine
+
+struct Grouped {
+    w: Vec<u8>,
+    wm: GpuMatrix,
+    bias: Vec<f32>,
+    bb: Buf,
+    a: Vec<u8>,
+    am: GpuActivations,
+    chosen: Vec<u32>,
+}
+
+/// Each token picks `USED` distinct experts.
+fn pick_experts(rng: &mut Rng) -> Vec<u32> {
     let mut chosen = Vec::new();
-    for _ in 0..m {
+    for _ in 0..TOKENS {
         let mut picks = Vec::new();
-        while picks.len() < used {
-            let ex = (rng.next() % experts as u64) as u32;
+        while picks.len() < USED {
+            let ex = (rng.next() % EXPERTS as u64) as u32;
             if !picks.contains(&ex) {
                 picks.push(ex);
             }
         }
         chosen.extend(picks);
     }
-    let plan = gpu.plan_moe(&chosen, used, experts).unwrap();
-    assert_eq!(plan.entries(), m * used);
-    let out = gpu.zeros(plan.entries() * n);
+    chosen
+}
+
+fn arrange_grouped(gpu: &Gpu, d: &Dispatch, rng: &mut Rng) -> Grouped {
+    let (n, blocks, m) = (COLUMNS, BLOCKS, TOKENS);
+    let w = mxfp4_rows(rng, EXPERTS * n, blocks);
+    let wm = gpu
+        .upload_matrix(WeightKind::Mxfp4, EXPERTS * n, blocks * 32, &w)
+        .unwrap();
+    let bias: Vec<f32> = (0..EXPERTS * n).map(|_| rng.unit()).collect();
+    let bb = gpu.buf_f32(&bias);
+    let x: Vec<f32> = (0..m * blocks * 32).map(|_| rng.unit() * 4.0).collect();
+    let mut a = vec![0u8; m * blocks * 34];
+    d.quantize_q8_0(&x, &mut a).unwrap();
+    let am = gpu.upload_activations(m, blocks * 32, &a).unwrap();
+    let chosen = pick_experts(rng);
+    Grouped {
+        w,
+        wm,
+        bias,
+        bb,
+        a,
+        am,
+        chosen,
+    }
+}
+
+fn run_grouped_products(gpu: &Gpu, g: &Grouped, plan: &MoePlan) -> Vec<f32> {
+    let out = gpu.zeros(plan.entries() * COLUMNS);
     let mut rec = gpu.recorder();
-    rec.moe_matmul(&wm, &am, &plan, true, Some(&bb), &out)
+    rec.moe_matmul(&g.wm, &g.am, plan, true, Some(&g.bb), &out)
         .unwrap();
     rec.submit().unwrap();
-    let got = gpu.read_f32(&out).unwrap();
-    // entry order: by expert, tokens ascending, slots ascending
+    gpu.read_f32(&out).unwrap()
+}
+
+fn assert_expert_column(d: &Dispatch, g: &Grouped, got: &[f32], at: (usize, usize, usize, usize)) {
+    let (entry, ex, t, c) = at;
+    let (n, blocks) = (COLUMNS, BLOCKS);
+    let wrow = &g.w[(ex * n + c) * blocks * 17..(ex * n + c + 1) * blocks * 17];
+    let arow = &g.a[t * blocks * 34..(t + 1) * blocks * 34];
+    let (exact, magnitude) = reference(d, wrow, arow, blocks);
+    let want = exact + f64::from(g.bias[ex * n + c]);
+    let tolerance = magnitude * (blocks as f64 + 8.0) * 2f64.powi(-23) + 1e-6;
+    let gv = f64::from(got[entry * n + c]);
+    assert!(
+        (gv - want).abs() <= tolerance,
+        "expert {ex} token {t} column {c}: gpu {gv} vs {want} (tolerance {tolerance})"
+    );
+}
+
+/// Entry order: by expert, tokens ascending, slots ascending.
+fn assert_products(d: &Dispatch, g: &Grouped, got: &[f32], entries: usize) {
     let mut entry = 0usize;
-    for ex in 0..experts {
-        for (i, pick) in chosen.iter().enumerate() {
+    for ex in 0..EXPERTS {
+        for (i, pick) in g.chosen.iter().enumerate() {
             if *pick as usize != ex {
                 continue;
             }
-            let t = i / used;
-            for c in 0..n {
-                let wrow = &w[(ex * n + c) * blocks * 17..(ex * n + c + 1) * blocks * 17];
-                let arow = &a[t * blocks * 34..(t + 1) * blocks * 34];
-                let (exact, magnitude) = reference(&d, wrow, arow, blocks);
-                let want = exact + f64::from(bias[ex * n + c]);
-                let tolerance = magnitude * (blocks as f64 + 8.0) * 2f64.powi(-23) + 1e-6;
-                let g = f64::from(got[entry * n + c]);
-                assert!(
-                    (g - want).abs() <= tolerance,
-                    "expert {ex} token {t} column {c}: gpu {g} vs {want} (tolerance {tolerance})"
-                );
+            for c in 0..COLUMNS {
+                assert_expert_column(d, g, got, (entry, ex, i / USED, c));
             }
             entry += 1;
         }
     }
-    assert_eq!(entry, plan.entries());
+    assert_eq!(entry, entries);
+}
 
-    // the combine: down outputs are random, weights random; result = x + sum over slots in order
-    let down: Vec<f32> = (0..plan.entries() * e).map(|_| rng.unit()).collect();
-    let weights: Vec<f32> = (0..m * used).map(|_| rng.unit().abs()).collect();
-    let resid: Vec<f32> = (0..m * e).map(|_| rng.unit()).collect();
+struct CombineInputs {
+    down: Vec<f32>,
+    weights: Vec<f32>,
+    resid: Vec<f32>,
+}
+
+/// The combine: down outputs are random, weights random; result = x + sum over slots in order.
+fn draw_combine_inputs(rng: &mut Rng, entries: usize) -> CombineInputs {
+    let down: Vec<f32> = (0..entries * WIDTH).map(|_| rng.unit()).collect();
+    let weights: Vec<f32> = (0..TOKENS * USED).map(|_| rng.unit().abs()).collect();
+    let resid: Vec<f32> = (0..TOKENS * WIDTH).map(|_| rng.unit()).collect();
+    CombineInputs {
+        down,
+        weights,
+        resid,
+    }
+}
+
+fn run_gpu_combine(gpu: &Gpu, plan: &MoePlan, c: &CombineInputs) -> Vec<f32> {
     let (db, wb, xb) = (
-        gpu.buf_f32(&down),
-        gpu.buf_f32(&weights),
-        gpu.buf_f32(&resid),
+        gpu.buf_f32(&c.down),
+        gpu.buf_f32(&c.weights),
+        gpu.buf_f32(&c.resid),
     );
     let mut rec = gpu.recorder();
-    rec.moe_combine(&db, &plan, &wb, &xb, e).unwrap();
+    rec.moe_combine(&db, plan, &wb, &xb, WIDTH).unwrap();
     rec.submit().unwrap();
-    let got = gpu.read_f32(&xb).unwrap();
-    // entry index of each (token, slot): count earlier picks of the same expert
-    let mut next = vec![0usize; experts];
-    let mut start = vec![0usize; experts];
+    gpu.read_f32(&xb).unwrap()
+}
+
+fn expert_starts(chosen: &[u32]) -> Vec<usize> {
+    let mut start = vec![0usize; EXPERTS];
     let mut total = 0;
     for (ex, first) in start.iter_mut().enumerate() {
         *first = total;
         total += chosen.iter().filter(|p| **p as usize == ex).count();
     }
+    start
+}
+
+/// Entry index of each (token, slot): count earlier picks of the same expert.
+fn entry_of_choices(chosen: &[u32]) -> Vec<usize> {
+    let start = expert_starts(chosen);
+    let mut next = [0usize; EXPERTS];
     let mut entry_of = vec![0usize; chosen.len()];
     for (i, pick) in chosen.iter().enumerate() {
         entry_of[i] = start[*pick as usize] + next[*pick as usize];
         next[*pick as usize] += 1;
     }
-    for t in 0..m {
+    entry_of
+}
+
+fn assert_combined(got: &[f32], c: &CombineInputs, entry_of: &[usize]) {
+    let e = WIDTH;
+    for t in 0..TOKENS {
         for r in 0..e {
             let mut acc = 0.0f32;
-            for s in 0..used {
-                acc += weights[t * used + s] * down[entry_of[t * used + s] * e + r];
+            for s in 0..USED {
+                acc += c.weights[t * USED + s] * c.down[entry_of[t * USED + s] * e + r];
             }
-            let want = resid[t * e + r] + acc;
+            let want = c.resid[t * e + r] + acc;
             assert!(
                 (got[t * e + r] - want).abs() <= 1e-5 * (1.0 + want.abs()),
                 "token {t} element {r}: {} vs {want}",
@@ -265,6 +358,22 @@ fn grouped_expert_products_and_combine_match_the_cpu() {
             );
         }
     }
+}
+
+#[test]
+fn grouped_expert_products_and_combine_match_the_cpu() {
+    let Some(gpu) = gpu() else { return };
+    let d = Dispatch::best();
+    let mut rng = Rng(14);
+    let g = arrange_grouped(&gpu, &d, &mut rng);
+    let plan = gpu.plan_moe(&g.chosen, USED, EXPERTS).unwrap();
+    assert_eq!(plan.entries(), TOKENS * USED);
+    let got = run_grouped_products(&gpu, &g, &plan);
+    assert_products(&d, &g, &got, plan.entries());
+
+    let c = draw_combine_inputs(&mut rng, plan.entries());
+    let got = run_gpu_combine(&gpu, &plan, &c);
+    assert_combined(&got, &c, &entry_of_choices(&g.chosen));
 }
 
 #[test]

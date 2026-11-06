@@ -39,45 +39,65 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
-fn main() {
+const THREADS: u64 = 1 << 18;
+const ITERS: u32 = 4096;
+
+fn request_adapter() -> wgpu::Adapter {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()
     }))
-    .expect("an adapter");
-    println!("adapter: {}", adapter.get_info().name);
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    .expect("an adapter")
+}
+
+fn request_device(adapter: &wgpu::Adapter) -> (wgpu::Device, wgpu::Queue) {
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: adapter.limits(),
         ..Default::default()
     }))
-    .expect("device");
+    .expect("device")
+}
+
+fn create_pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
         source: wgpu::ShaderSource::Wgsl(SHADER.into()),
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: None,
         layout: None,
         module: &module,
         entry_point: Some("main"),
         compilation_options: Default::default(),
         cache: None,
-    });
-    let threads = 1 << 18;
-    let iters = 4096u32;
-    let out = device.create_buffer(&wgpu::BufferDescriptor {
+    })
+}
+
+fn create_output_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: threads * 4,
+        size: THREADS * 4,
         usage: wgpu::BufferUsages::STORAGE,
         mapped_at_creation: false,
-    });
-    let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    })
+}
+
+fn create_params_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
-        contents: bytemuck::cast_slice(&[iters, 0u32, 0, 0]),
+        contents: bytemuck::cast_slice(&[ITERS, 0u32, 0, 0]),
         usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    })
+}
+
+fn create_bind_group(
+    device: &wgpu::Device,
+    pipeline: &wgpu::ComputePipeline,
+    out: &wgpu::Buffer,
+    params: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
         entries: &[
@@ -90,27 +110,61 @@ fn main() {
                 resource: params.as_entire_binding(),
             },
         ],
-    });
-    let run = |count: usize| {
-        let mut encoder = device.create_command_encoder(&Default::default());
+    })
+}
+
+struct Peak {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline: wgpu::ComputePipeline,
+    bind: wgpu::BindGroup,
+}
+
+impl Peak {
+    fn run(&self, count: usize) {
+        let mut encoder = self.device.create_command_encoder(&Default::default());
         for _ in 0..count {
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups((threads / 64) as u32, 1, 1);
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.dispatch_workgroups((THREADS / 64) as u32, 1, 1);
         }
-        queue.submit([encoder.finish()]);
-        device.poll(wgpu::PollType::Wait).expect("poll");
-    };
-    run(1);
-    let start = std::time::Instant::now();
-    run(3);
-    let seconds = start.elapsed().as_secs_f64() / 3.0;
+        self.queue.submit([encoder.finish()]);
+        self.device.poll(wgpu::PollType::Wait).expect("poll");
+    }
+}
+
+fn create_peak(adapter: &wgpu::Adapter) -> Peak {
+    let (device, queue) = request_device(adapter);
+    let pipeline = create_pipeline(&device);
+    let out = create_output_buffer(&device);
+    let params = create_params_buffer(&device);
+    let bind = create_bind_group(&device, &pipeline, &out, &params);
+    Peak {
+        device,
+        queue,
+        pipeline,
+        bind,
+    }
+}
+
+fn print_report(seconds: f64) {
     // 16 dot4 per iteration, 4 multiplies and 4 adds each
-    let ops = threads as f64 * f64::from(iters) * 16.0 * 8.0;
+    let ops = THREADS as f64 * f64::from(ITERS) * 16.0 * 8.0;
     println!(
         "{:.3} s per dispatch, {:.2} TOPS (dot4I8Packed, 8 ops each, no memory traffic)",
         seconds,
         ops / seconds / 1e12
     );
+}
+
+fn main() {
+    let adapter = request_adapter();
+    println!("adapter: {}", adapter.get_info().name);
+    let peak = create_peak(&adapter);
+    peak.run(1);
+    let start = std::time::Instant::now();
+    peak.run(3);
+    let seconds = start.elapsed().as_secs_f64() / 3.0;
+    print_report(seconds);
 }
