@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl OriginalVerifyQsaJournal (3).
 
+use super::impl_originalverifyqsajournal::check_armed_window;
 #[allow(unused_imports)]
 use super::*;
 
@@ -8,17 +9,10 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     pub(crate) fn complete_commit(&self, bank: &OriginalVerifyBank<'ctx>) -> Result<()> {
         self.validate_context(self.context)?;
         let mut live = self.live.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
-        let (generation, position, rows) = bank.staged_window()?;
+        let staged = bank.staged_window()?;
         let keep = bank.staged_keep()?;
-        if !live.armed
-            || live.generation != generation
-            || live.position != position
-            || live.rows != rows
-            || keep == 0
-            || keep > rows
-        {
-            return Err(Error::InvalidQwenShape);
-        }
+        check_armed_window(&live, staged, keep)?;
+        let position = staged.1;
         let end = position.checked_add(keep).ok_or(Error::InvalidSize)?;
         for i in &self.indices {
             let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
@@ -26,17 +20,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
                 return Err(Error::InvalidQwenShape);
             }
         }
-        // The window graph appended the actual K/V (resident pool and host copy) before the index images are made visible; publish
-        // that K/V half on the host here, after the commit drain, and only then the index half. Do not publish an index-only
-        // verifier state: every journal must stand at `position` and every one is advanced together.
-        for m in &self.mapped {
-            if m.try_borrow().map_err(|_| Error::InvalidQwenShape)?.next_position() != position {
-                return Err(Error::InvalidQwenShape);
-            }
-        }
-        for m in &self.mapped {
-            m.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?.publish_window_rows(position, keep)?;
-        }
+        self.publish_window_kv(position, keep)?;
         for i in &self.indices {
             let mut i = i.borrow_mut();
             i.coverage.end.set(i.coverage.end.get().min(position));
@@ -46,6 +30,20 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             i.unpublished = false;
         }
         live.armed = false;
+        Ok(())
+    }
+    /// The window graph appended the actual K/V (resident pool and host copy) before the index images are made
+    /// visible; publish that K/V half on the host here, after the commit drain, and only then the index half. Do not
+    /// publish an index-only verifier state: every journal must stand at `position` and every one is advanced together.
+    fn publish_window_kv(&self, position: usize, keep: usize) -> Result<()> {
+        for m in &self.mapped {
+            if m.try_borrow().map_err(|_| Error::InvalidQwenShape)?.next_position() != position {
+                return Err(Error::InvalidQwenShape);
+            }
+        }
+        for m in &self.mapped {
+            m.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?.publish_window_rows(position, keep)?;
+        }
         Ok(())
     }
     /// Switch on the per-window snapshots `discard_window` needs (the NaN guard, `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on`). They cost twelve small
@@ -81,32 +79,17 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     ) -> Result<()> {
         self.validate_context(self.context)?;
         bank.validate_context(self.context)?;
-        let (generation, position, rows) = bank.staged_window()?;
+        let staged = bank.staged_window()?;
         let n = OriginalQsaResidentIndex::WINDOW_STATE_BYTES;
         let snapshot = self.snapshot.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         if !self.snapshots.get() || snapshot.len() != 12 * n {
             return Err(Error::InvalidQwenShape);
         }
-        {
-            let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            if !live.armed || live.generation != generation || live.position != position || live.rows != rows {
-                return Err(Error::InvalidQwenShape);
-            }
-            for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
-                let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-                let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-                if !i.in_flight || !i.unpublished || i.end != position || m.next_position() != position {
-                    return Err(Error::InvalidQwenShape);
-                }
-            }
-        }
-        // the PLE history: the window advanced it row by row, and only the commit graph sets it (from the kept row's snapshot)
+        self.check_discardable(staged)?;
+        // the PLE history: the window advanced it row by row, and only the commit graph sets it (from the kept
+        // row's snapshot)
         let ple_snapshot = self.ple_snapshot.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        if let Some(ple) = ple {
-            if ple_snapshot.len() != ple.len() {
-                return Err(Error::InvalidQwenShape);
-            }
-        }
+        Self::check_ple_snapshot(&ple_snapshot, ple)?;
         for (layer, i) in self.indices.iter().enumerate() {
             i.try_borrow_mut()
                 .map_err(|_| Error::InvalidQwenShape)?
@@ -115,6 +98,32 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if let Some(ple) = ple {
             ple.copy_from_range_shared(0, &ple_snapshot)?;
         }
+        self.release_window()
+    }
+    /// The PLE history snapshot has the size of the image it restores.
+    fn check_ple_snapshot(snapshot: &[u8], ple: Option<&DeviceBuffer<'ctx>>) -> Result<()> {
+        match ple {
+            Some(ple) if snapshot.len() != ple.len() => Err(Error::InvalidQwenShape),
+            _ => Ok(()),
+        }
+    }
+    /// The staged window is the armed one, and every index is still in flight and unpublished at its position.
+    fn check_discardable(&self, (generation, position, rows): (u64, usize, usize)) -> Result<()> {
+        let live = self.live.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        if !live.armed || live.generation != generation || live.position != position || live.rows != rows {
+            return Err(Error::InvalidQwenShape);
+        }
+        for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
+            let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            if !i.in_flight || !i.unpublished || i.end != position || m.next_position() != position {
+                return Err(Error::InvalidQwenShape);
+            }
+        }
+        Ok(())
+    }
+    /// Publish every index at its restored position and disarm the journal.
+    fn release_window(&self) -> Result<()> {
         let mut live = self.live.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         for i in &self.indices {
             let mut i = i.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
