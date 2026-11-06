@@ -113,11 +113,7 @@ impl MtpKvPrefill {
         source: &crate::qwen_forward::executor::TargetStepProduct,
     ) -> Result<()> {
         let (token, position, _, origin) = source.mtp_source(binding, target)?;
-        if position.get().checked_add(1) != Some(self.tokens.len() as u64) || self.tokens.last().copied() != Some(token)
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let expected = self.tokens.len().checked_sub(1).ok_or(Error::InvalidDimension)?;
+        let expected = self.ready_expected(position.get(), token)?;
         if self.ready_owner_foreign(binding, original, &origin, expected)
             || self.ready_original_foreign(original, expected)
         {
@@ -132,6 +128,13 @@ impl MtpKvPrefill {
             return Err(Error::IdentityMismatch);
         }
         mtp::validate_values(original.residual.as_ref().ok_or(Error::IdentityMismatch)?, 10240)
+    }
+    /// The cell count the finished prompt must have produced, once the source is the prompt's own last token.
+    fn ready_expected(&self, position: u64, token: TokenId) -> Result<usize> {
+        if position.checked_add(1) != Some(self.tokens.len() as u64) || self.tokens.last().copied() != Some(token) {
+            return Err(Error::IdentityMismatch);
+        }
+        self.tokens.len().checked_sub(1).ok_or(Error::InvalidDimension)
     }
     fn ready_owner_foreign(
         &self,

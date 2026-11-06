@@ -100,10 +100,7 @@ fn chunk_jobs(
     let mut members = Vec::new();
     for &e in chunk {
         let entries: Vec<usize> = (0..ids.len()).filter(|&i| include[i] && ids[i] == e).collect();
-        let mut input = Vec::new();
-        for &i in &entries {
-            input.extend_from_slice(&activation[(i / K) * H..(i / K + 1) * H]);
-        }
+        let input: Vec<f32> = entries.iter().flat_map(|&i| activation[(i / K) * H..(i / K + 1) * H].to_vec()).collect();
         let blob = blobs(e);
         jobs.push(
             PreparedJob::new(
@@ -171,6 +168,14 @@ fn all_cpu_group(
         )
         .expect("all-CPU group")
 }
+fn tier_split(
+    ids: &[i32],
+    sink: &OriginalVerifyCpuSink<'_, '_>,
+    cache: &OriginalExpertCache<'_>,
+) -> leleka_cuda_driver::Result<GroupSplit> {
+    split_group(ids, K, sink.plan_capacity(), |e| cache.resident_slot(LAYER, e as usize), 0, sink.staging_capacity())
+        .map_err(|_| leleka_cuda_driver::Error::InvalidQwenShape)
+}
 /// The tier's split: the resident experts on the GPU plan, every other entry on the CPU.
 fn tier_group<'ctx>(
     probe: &mut OriginalExpertTierProbe<'ctx>,
@@ -182,15 +187,7 @@ fn tier_group<'ctx>(
     let mut placed = None;
     let tier = probe
         .run_group(LAYER, activation, ids, |rows, sink, copy| {
-            let split = split_group(
-                rows.ids,
-                K,
-                sink.plan_capacity(),
-                |e| cache.resident_slot(LAYER, e as usize),
-                0,
-                sink.staging_capacity(),
-            )
-            .map_err(|_| leleka_cuda_driver::Error::InvalidQwenShape)?;
+            let split = tier_split(rows.ids, sink, cache)?;
             sink.publish_gpu_plan(&split.plan, cache, None, copy)?;
             let include: Vec<bool> = split.kinds.iter().map(|&k| k < 0).collect();
             let values = cpu_rows(cpu, blobs, rows.ids, rows.activation, &include);

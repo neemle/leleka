@@ -190,6 +190,16 @@ struct Caches<'a, 'k, 'm, 'd> {
     moe: &'a mut MoeWeightCache<'m>,
     dense: &'a DenseWeightCache<'d>,
 }
+fn admit_capture(binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()> {
+    if binding.layer_count() != 48 || binding.kar_ple_binding().is_none() {
+        return Err(Error::InvalidDimension);
+    }
+    let fresh = session.test_reset_replay_snapshot(binding)?;
+    if !fresh.has_prefix(0, [-1, -1]) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
 fn capture_dimensions(binding: &ModelBinding) -> Result<(Dimension, Dimension)> {
     let vocabulary = Dimension::new(248320)?;
     // Operator admission is separate from the verified Position identity.
@@ -236,13 +246,7 @@ pub(crate) fn check_on_loaded(
     dense_cache: &DenseWeightCache<'_>,
     directory: PathBuf,
 ) -> Result<()> {
-    if binding.layer_count() != 48 || binding.kar_ple_binding().is_none() {
-        return Err(Error::InvalidDimension);
-    }
-    let fresh = session.test_reset_replay_snapshot(binding)?;
-    if !fresh.has_prefix(0, [-1, -1]) {
-        return Err(Error::IdentityMismatch);
-    }
+    admit_capture(binding, session)?;
     initialize(directory)?;
     output.test_reset_replay_record(true)?;
     let dimensions = capture_dimensions(binding)?;

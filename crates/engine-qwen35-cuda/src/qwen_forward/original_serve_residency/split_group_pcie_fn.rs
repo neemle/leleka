@@ -131,6 +131,11 @@ fn expert_kind(
         None => (-1, None),
     }
 }
+fn mark_members(kinds: &mut [i8], members: &[u16], kind: i8) {
+    for &i in members {
+        kinds[usize::from(i)] = kind;
+    }
+}
 fn assign_kinds(
     ids: &[i32],
     (firsts, skip): (&Firsts, &[bool]),
@@ -146,9 +151,7 @@ fn assign_kinds(
         let e = ids[i0];
         let (kind, slot) = expert_kind(e, skip[i0], (resident, pcie_ok), (&mut share, pcie_groups.len()));
         let members: Vec<u16> = (i0..n).filter(|&i| firsts.first_of[i] == i0).map(|i| i as u16).collect();
-        for &i in &members {
-            kinds[usize::from(i)] = kind;
-        }
+        mark_members(&mut kinds, &members, kind);
         match (kind, slot) {
             (0, Some(s)) => plan.push_vram(s, members),
             (1, _) => {

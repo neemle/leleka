@@ -15,11 +15,7 @@ pub(in super::super) fn source_spans(
     experts: &[u32],
 ) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
     let cached = span_cache_enabled();
-    let fetch: Vec<u32> = if cached {
-        experts.iter().copied().filter(|&e| !known.contains(layer, e)).collect()
-    } else {
-        experts.to_vec()
-    };
+    let fetch = experts_to_fetch(known, layer, experts, cached);
     let mut fetched: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
     fetched.try_reserve_exact(fetch.len()).map_err(|_| Error::InputAllocation)?;
     if !fetch.is_empty() {
@@ -37,6 +33,9 @@ pub(in super::super) fn source_spans(
         spans.push(known.get(layer, e).ok_or(Error::IdentityMismatch)?);
     }
     Ok(spans)
+}
+fn experts_to_fetch(known: &SpanCache, layer: usize, experts: &[u32], cached: bool) -> Vec<u32> {
+    if cached { experts.iter().copied().filter(|&e| !known.contains(layer, e)).collect() } else { experts.to_vec() }
 }
 fn fetch_spans(
     fetched: &mut Vec<[ResidentExpertBankSpan; 3]>,
@@ -173,12 +172,7 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
             TOP_K,
             sink.plan_capacity(),
             |e| cache.resident_slot(layer, e as usize),
-            self.state
-                .pcie_lag
-                .as_ref()
-                .map(PcieLag::pcie_num)
-                .or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num))
-                .unwrap_or(self.pcie_num),
+            self.current_pcie_num(),
             sink.staging_capacity(),
             self.tail_rank,
             |e| locked.is_empty() || locked.get(layer * EXPERTS + e as usize).copied().unwrap_or(false),
@@ -192,6 +186,15 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         );
         drop(profile_split);
         Ok(split)
+    }
+    /// The PCIe share in 256ths: the lag controller's, else the auto controller's, else the configured one.
+    fn current_pcie_num(&self) -> u32 {
+        self.state
+            .pcie_lag
+            .as_ref()
+            .map(PcieLag::pcie_num)
+            .or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num))
+            .unwrap_or(self.pcie_num)
     }
     fn fetch_pcie_spans(
         &mut self,

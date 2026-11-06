@@ -19,24 +19,35 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
         return Ok(None);
     }
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
-    let profile = match &config.profile {
-        Some(path) => Some(OriginalRankedExperts::read(path, binding)?),
-        None => None,
-    };
+    let profile = read_profile(config, binding)?;
     warn_decode_headroom(config);
     let options = cache_options(config, profile.is_some(), prefill_capacity)?;
     // The MTP head is bound before the cache in this stack: nothing pending to reserve for it.
     let Some(mut cache) = original_cache_startup::open(binding, context, options, profile.as_ref(), 0)? else {
         return Ok(None);
     };
-    let mut filled = 0usize;
-    if let Some(profile) = profile.as_ref().filter(|p| !p.is_empty()) {
-        filled = fill_from_profile(binding, moe, &bank, &mut cache, profile)?;
-        if config.resident_budget_gib > 0.0 && bank.pageable() {
-            pin_resident_complement(&bank, &cache, profile, config.resident_budget_gib)?;
-        }
-    }
+    let filled = fill_and_pin(binding, moe, (&bank, &mut cache), (config, profile.as_ref()))?;
     Ok(Some((cache, filled)))
+}
+/// Fills the opened cache from a non-empty profile and pins the complement within the resident budget.
+fn fill_and_pin<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    (bank, cache): (&Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>, &mut OriginalExpertCache<'ctx>),
+    (config, profile): (&ExpertTierConfig, Option<&OriginalRankedExperts>),
+) -> Result<usize> {
+    let Some(profile) = profile.filter(|p| !p.is_empty()) else { return Ok(0) };
+    let filled = fill_from_profile(binding, moe, bank, cache, profile)?;
+    if config.resident_budget_gib > 0.0 && bank.pageable() {
+        pin_resident_complement(bank, cache, profile, config.resident_budget_gib)?;
+    }
+    Ok(filled)
+}
+fn read_profile(config: &ExpertTierConfig, binding: &ModelBinding) -> Result<Option<OriginalRankedExperts>> {
+    match &config.profile {
+        Some(path) => Ok(Some(OriginalRankedExperts::read(path, binding)?)),
+        None => Ok(None),
+    }
 }
 fn warn_decode_headroom(config: &ExpertTierConfig) {
     if config.slots < 0 && config.decode_headroom_mib() < VANILLA_FREE_FLOOR_MIB as isize {
@@ -121,12 +132,7 @@ pub(super) fn pin_resident_complement(
     // the governor's soft floor + reserve (4 GiB headroom and a 0.25 GiB margin without one)
     let room = crate::memory_governor::complement_room(available);
     let budget = ((budget_gib * GIB) as u64).min(room);
-    let ranked: Vec<(u8, u32)> = profile
-        .pairs()
-        .iter()
-        .filter(|&&(layer, expert)| cache.slot_of(usize::from(layer), usize::from(expert)) < 0)
-        .map(|&(layer, expert)| (layer as u8, u32::from(expert)))
-        .collect();
+    let ranked = ranked_complement(cache, profile);
     let started = std::time::Instant::now();
     match bank.pin_resident(&ranked, budget) {
         Ok((held, bytes)) => eprintln!(
@@ -144,6 +150,15 @@ pub(super) fn pin_resident_complement(
         ),
     }
     Ok(())
+}
+/// The profile's experts the VRAM cache does not hold, in profile order.
+fn ranked_complement(cache: &OriginalExpertCache<'_>, profile: &OriginalRankedExperts) -> Vec<(u8, u32)> {
+    profile
+        .pairs()
+        .iter()
+        .filter(|&&(layer, expert)| cache.slot_of(usize::from(layer), usize::from(expert)) < 0)
+        .map(|&(layer, expert)| (layer as u8, u32::from(expert)))
+        .collect()
 }
 /// `MemAvailable` in bytes (0 when the meminfo text is unreadable).
 fn mem_available_bytes() -> u64 {

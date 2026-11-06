@@ -78,6 +78,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let _ = governor;
         self.register_kv_classes();
         self.register_device_classes();
+        self.register_tier_classes();
         self.register_elastic_classes();
     }
     fn register_kv_classes(&self) {
@@ -126,6 +127,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 if self.loan.is_some() { 0 } else { bytes as u64 },
             );
         }
+    }
+    fn register_tier_classes(&self) {
+        use leleka_memory::{Space, When};
         if let Some(cache) = self.expert_cache.as_ref() {
             crate::memory_governor::account(
                 "expert_cache",

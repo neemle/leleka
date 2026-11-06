@@ -23,14 +23,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let read = self.prefill_actions(request, resume, cancel);
         drop(p);
         let _p = profile::span("prefill.refill");
-        // a failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with the
-        // decode phase's host-side assembly
-        // (the prompt-routing seed needs the lent slots refilled first, so it turns the deferral off for its requests)
-        let defer = read.is_ok()
-            && !seeding
-            && original_serve_residency::refill_defer_enabled()
-            && self.loan.is_some()
-            && self.expert_cache.is_some();
+        let defer = self.refill_deferred(read.is_ok(), seeding);
         let refilled = self.refill_after_read(defer);
         let routing = if seeding { self.moe.take_prompt_routing() } else { None };
         let seeded = self.seed_after_read((&read, &refilled), routing, defer);
@@ -42,6 +35,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
             (read, _, _) => read,
         }
+    }
+    /// A failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with the
+    /// decode phase's host-side assembly (the prompt-routing seed needs the lent slots refilled first, so it turns the
+    /// deferral off for its requests).
+    fn refill_deferred(&self, read_ok: bool, seeding: bool) -> bool {
+        read_ok
+            && !seeding
+            && original_serve_residency::refill_defer_enabled()
+            && self.loan.is_some()
+            && self.expert_cache.is_some()
     }
     /// The start of a request's prompt phase: swaps in flight land first, and the MoE stage starts counting routes
     /// when the prompt seeds the placement. Returns whether it does.
@@ -204,9 +207,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             grid: 0,
         };
         Ok(match (&self.prefix, &self.conversation) {
-            // the prefix cache reads on its grid and has no turn/root cuts: every checkpoint is a pure function of its tokens
-            // (a request that resumes between two grid points, from a request-end checkpoint, reads its suffix in as few chunks as the
-            // capacity allows: its states are not grid-canonical anyway)
+            // the prefix cache reads on its grid and has no turn/root cuts: every checkpoint is a pure function of its
+            // tokens (a request that resumes between two grid points, from a request-end checkpoint, reads its suffix
+            // in as few chunks as the capacity allows: its states are not grid-canonical anyway)
             (Some(prefix), _) => {
                 let grid = if resume % prefix.block_tokens() == 0 { prefix.block_tokens() } else { 0 };
                 (PromptOptions { grid, ..options }, None)
@@ -247,13 +250,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         action: crate::backend::original_prompt::PromptAction,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<std::ops::ControlFlow<()>, SpecError> {
-        crate::bringup_trace!(
-            "DBG[{:.0}s] prompt action path={:?} first={} count={}",
-            dbg_el(),
-            action.path,
-            action.first,
-            action.count
-        );
+        trace_action(&action);
         if action.path == PromptPath::FinalSeed {
             // the last prompt token is the first verify input of the decode phase
             return Ok(std::ops::ControlFlow::Break(()));
@@ -277,6 +274,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 }
 
+fn trace_action(action: &crate::backend::original_prompt::PromptAction) {
+    crate::bringup_trace!(
+        "DBG[{:.0}s] prompt action path={:?} first={} count={}",
+        dbg_el(),
+        action.path,
+        action.first,
+        action.count
+    );
+}
 /// True when the prompt routed more rows than the seed cap allows (the seed is skipped).
 fn seed_rows_capped(max_rows: usize, counts: &[f32]) -> bool {
     if max_rows == 0 {

@@ -20,7 +20,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         prompt: &[i32],
         end: usize,
     ) -> Result<ChunkOutcome, Error> {
-        // a long prefill can outlast a change of memory pressure: follow the governor between chunks, not only between requests
+        // a long prefill can outlast a change of memory pressure: follow the governor between chunks, not only
+        // between requests
         if let Some(governor) = leleka_memory::Governor::global() {
             let directive = governor.directive(self.store.bytes() as u64);
             self.apply_shed(directive.prefix_budget, governor);

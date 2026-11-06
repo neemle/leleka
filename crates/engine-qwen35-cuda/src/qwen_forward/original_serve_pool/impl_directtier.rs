@@ -185,34 +185,53 @@ fn open_fenced(
     parts: TierParts<'_>,
     (opened, between): (&mut Vec<Opened>, impl FnOnce(&mut DirectCpuPool, &[Opened]) -> Result<()>),
 ) -> Result<()> {
-    let GroupCtx { binding, layer, experts } = *group;
+    let binding = group.binding;
     let TierParts { pool, held } = parts;
     binding.with_moe_routed_group_source(members, binding_error, |source| {
-        for (i, &expert) in experts.iter().enumerate() {
-            if i > 0 {
-                source.retarget(&members[i][..]).map_err(binding_error)?;
-            }
-            opened.push(open_job(source, binding, layer, expert, &held[DirectTier::index(layer, expert)?])?);
-        }
+        open_fenced_jobs(source, group, members, (&*held, &mut *opened))?;
         between(pool, opened)?;
-        for (i, &expert) in experts.iter().enumerate() {
-            if !opened[i].2 {
-                let _admit = super::super::original_serve_profile::span("cpu.admit");
-                source.retarget(&members[i][..]).map_err(binding_error)?;
-                admit_job(source, &mut held[DirectTier::index(layer, expert)?], &opened[i].0)?;
-            }
-        }
+        admit_fenced_jobs(source, group, members, (&mut *held, &*opened))?;
         source.finish().map_err(binding_error)
     })
+}
+fn open_fenced_jobs<'g>(
+    source: &mut MoeRoutedSourceScope<'_, 'g>,
+    group: &GroupCtx<'_>,
+    members: &'g [[(&'g MoeExpertWeights, usize); 1]],
+    (held, opened): (&[Option<[ResidentExpertBankSpan; 3]>], &mut Vec<Opened>),
+) -> Result<()> {
+    let GroupCtx { binding, layer, experts } = *group;
+    for (i, &expert) in experts.iter().enumerate() {
+        if i > 0 {
+            source.retarget(&members[i][..]).map_err(binding_error)?;
+        }
+        opened.push(open_job(source, binding, layer, expert, &held[DirectTier::index(layer, expert)?])?);
+    }
+    Ok(())
+}
+fn admit_fenced_jobs<'g>(
+    source: &mut MoeRoutedSourceScope<'_, 'g>,
+    group: &GroupCtx<'_>,
+    members: &'g [[(&'g MoeExpertWeights, usize); 1]],
+    (held, opened): (&mut [Option<[ResidentExpertBankSpan; 3]>], &[Opened]),
+) -> Result<()> {
+    let GroupCtx { layer, experts, .. } = *group;
+    for (i, &expert) in experts.iter().enumerate() {
+        if !opened[i].2 {
+            let _admit = super::super::original_serve_profile::span("cpu.admit");
+            source.retarget(&members[i][..]).map_err(binding_error)?;
+            admit_job(source, &mut held[DirectTier::index(layer, expert)?], &opened[i].0)?;
+        }
+    }
+    Ok(())
 }
 fn open_per_job(
     group: &GroupCtx<'_>,
     members: &[[(&MoeExpertWeights, usize); 1]],
-    parts: TierParts<'_>,
+    TierParts { pool, held }: TierParts<'_>,
     (opened, between): (&mut Vec<Opened>, impl FnOnce(&mut DirectCpuPool, &[Opened]) -> Result<()>),
 ) -> Result<()> {
     let GroupCtx { binding, layer, experts } = *group;
-    let TierParts { pool, held } = parts;
     for (i, &expert) in experts.iter().enumerate() {
         let at = DirectTier::index(layer, expert)?;
         let job = binding.with_moe_routed_source(&members[i], binding_error, |source| {
