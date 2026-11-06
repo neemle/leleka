@@ -58,40 +58,17 @@ impl Engine {
         } = self;
         let p = &list[i];
         let cur = plan(weights, p)?;
-        let (n, k) = (cur.matrix.n, cur.matrix.k);
-        let (in_bytes, out_bytes) = (p.rows * k * 2, p.rows * n * 2);
-
+        let (in_bytes, out_bytes) = (p.rows * cur.matrix.k * 2, p.rows * cur.matrix.n * 2);
         let mut buffer = std::mem::take(scratch);
         buffer.resize(in_bytes.max(out_bytes), 0);
-        let lap = Instant::now();
-        shm.read(p.in_offset, &mut buffer[..in_bytes])
-            .map_err(|e| io_error("reading the activations", e))?;
-        profile.read_in += lap.elapsed();
-
-        // pairs for this product and the next one (compiling graphs the first time)
-        let lap = Instant::now();
-        let ci = runtime.pair(cur.key)?;
-        let next = list.get(i + 1).and_then(|np| plan(weights, np).ok());
-        let ni = next.as_ref().and_then(|nx| runtime.pair(nx.key).ok());
-        profile.compile += lap.elapsed();
-
-        // the slot for this product, expanding synchronously if nobody prefetched it
-        let lap = Instant::now();
-        let idx = current_slot(&mut runtime.pairs[ci], &cur)?;
-        profile.expand += lap.elapsed();
-
+        read_activations(shm, profile, p, &mut buffer[..in_bytes])?;
+        let (ci, idx, upcoming) = choose_slots(runtime, weights, profile, (list, i), &cur)?;
         // borrow the current slot and, if there is a next product to prepare, its target slot
-        let upcoming = ni.zip(next.as_ref());
+        let upcoming = upcoming.as_ref().map(|(ni, nx)| (*ni, nx));
         let (slot, target) = borrow_slots(&mut runtime.pairs, (ci, idx), upcoming);
-
         let lap = Instant::now();
-        let outcome = infer_with_prefetch(
-            slot,
-            target,
-            shm,
-            (p, &mut buffer[..]),
-            (in_bytes, out_bytes, cur.bucket),
-        );
+        let io = (p, &mut buffer[..], (in_bytes, out_bytes, cur.bucket));
+        let outcome = infer_with_prefetch(slot, target, shm, io);
         profile.infer += lap.elapsed();
         *scratch = buffer;
         profile.calls += 1;
@@ -114,6 +91,35 @@ impl Engine {
             ms(p.infer),
         )
     }
+}
+
+/// The product's activations from the shared region into `buffer`.
+fn read_activations(shm: &Shared, profile: &mut Profile, p: &Product, buffer: &mut [u8]) -> Result<(), String> {
+    let lap = Instant::now();
+    shm.read(p.in_offset, buffer)
+        .map_err(|e| io_error("reading the activations", e))?;
+    profile.read_in += lap.elapsed();
+    Ok(())
+}
+
+/// The slot pair of the product and, when it has a successor, the successor's pair and plan (compiling graphs
+/// the first time); the slot for this product, expanding synchronously if nobody prefetched it.
+fn choose_slots<'w>(
+    runtime: &mut Runtime,
+    weights: &'w Weights,
+    profile: &mut Profile,
+    (list, i): (&[Product], usize),
+    cur: &Plan<'_>,
+) -> Result<(usize, usize, Option<(usize, Plan<'w>)>), String> {
+    let lap = Instant::now();
+    let ci = runtime.pair(cur.key)?;
+    let next = list.get(i + 1).and_then(|np| plan(weights, np).ok());
+    let ni = next.as_ref().and_then(|nx| runtime.pair(nx.key).ok());
+    profile.compile += lap.elapsed();
+    let lap = Instant::now();
+    let idx = current_slot(&mut runtime.pairs[ci], cur)?;
+    profile.expand += lap.elapsed();
+    Ok((ci, idx, ni.zip(next)))
 }
 
 /// The core, the device check and the device's name.
@@ -192,8 +198,7 @@ fn infer_with_prefetch(
     slot: &mut Slot,
     target: Option<(&mut Slot, &Plan<'_>)>,
     shm: &Shared,
-    (p, buffer): (&Product, &mut [u8]),
-    (in_bytes, out_bytes, bucket): (usize, usize, usize),
+    (p, buffer, sizes): (&Product, &mut [u8], (usize, usize, usize)),
 ) -> Result<Done, String> {
     std::thread::scope(|scope| {
         let prefetch = target.map(|(tgt, nx)| {
@@ -203,7 +208,7 @@ fn infer_with_prefetch(
                 let _ = load(tgt, &nx.matrix, nx.id.clone());
             })
         });
-        let result = infer_on_slot(slot, shm, (p, buffer), (in_bytes, out_bytes, bucket));
+        let result = infer_on_slot(slot, shm, (p, buffer), sizes);
         if let Some(handle) = prefetch {
             let _ = handle.join();
         }

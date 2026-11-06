@@ -51,6 +51,23 @@ fn result_offsets(layout: &Layout, chunks: &[Chunk], region: usize, cols: usize)
         .collect()
 }
 
+/// Where the gate, up and down results of every chunk go in the shared region.
+struct ResultOffsets {
+    gate: Vec<usize>,
+    up: Vec<usize>,
+    down: Vec<usize>,
+}
+
+impl ResultOffsets {
+    fn new(layout: &Layout, chunks: &[Chunk], (e, ff): (usize, usize)) -> Self {
+        Self {
+            gate: result_offsets(layout, chunks, 1, ff),
+            up: result_offsets(layout, chunks, 2, ff),
+            down: result_offsets(layout, chunks, 4, e),
+        }
+    }
+}
+
 /// Add each entry's expert bias to its row.
 fn add_expert_bias(data: &mut [f32], ff: usize, entry_expert: &[usize], bias: &[f32]) {
     par::for_chunks(data, ff, |i, row| {
@@ -82,26 +99,22 @@ impl NpuPrefill {
         let t0 = Instant::now();
         let plan = ExpertPlan::new(per_expert, m);
         self.put_gathered(&plan, h2f, e)?;
-        let (gate_at, up_at) = (
-            result_offsets(&layout, &plan.chunks, 1, ff),
-            result_offsets(&layout, &plan.chunks, 2, ff),
-        );
-        let down_at = result_offsets(&layout, &plan.chunks, 4, e);
-        let specs = gate_up_specs(&layout, layer, &plan.chunks, (&gate_at, &up_at), (e, ff));
+        let at = ResultOffsets::new(&layout, &plan.chunks, (e, ff));
+        let specs = gate_up_specs(&layout, layer, &plan.chunks, (&at.gate, &at.up), (e, ff));
         self.timings.part(5, t0.elapsed());
         let shifts = self.timed_products(&specs)?;
 
         let t2 = Instant::now();
-        let act = self.activation(dispatch, view, &plan, (&gate_at, &up_at), &shifts, ff)?;
+        let act = self.activation(dispatch, view, &plan, (&at.gate, &at.up), &shifts, ff)?;
         let halves = halves_of(dispatch, &act, self.quantize_activations);
         self.client.put_at(layout.expert[3].offset, &halves).map_err(fail)?;
-        let down_specs = down_specs(&layout, layer, &plan.chunks, &down_at, (e, ff));
+        let down_specs = down_specs(&layout, layer, &plan.chunks, &at.down, (e, ff));
         self.timings.part(6, t2.elapsed());
         let down_shifts = self.timed_products(&down_specs)?;
 
         let t4 = Instant::now();
         let down_refs: Vec<_> = down_shifts.iter().collect();
-        let down = self.read_results(&plan.chunks, &down_at, e, &down_refs)?;
+        let down = self.read_results(&plan.chunks, &at.down, e, &down_refs)?;
         let moe = combine_down(&plan, view, &down, m, e);
         self.timings.part(7, t4.elapsed());
         Ok(moe)
@@ -143,23 +156,29 @@ impl NpuPrefill {
         let mut up = self.read_results(&plan.chunks, up_at, ff, &up_shifts)?;
         add_expert_bias(&mut gate, ff, &plan.entry_expert, view.gate_b);
         add_expert_bias(&mut up, ff, &plan.entry_expert, view.up_b);
-        let mut act = vec![0.0f32; plan.entry_token.len() * ff];
-        let rows_per = 16;
-        par::for_chunks(&mut act, ff * rows_per, |i, out| {
-            let first = i * rows_per;
-            let count = out.len() / ff;
-            dispatch
-                .swiglu_oai(
-                    &gate[first * ff..(first + count) * ff],
-                    &up[first * ff..(first + count) * ff],
-                    SWIGLU_ALPHA,
-                    SWIGLU_LIMIT,
-                    out,
-                )
-                .expect("activation kernel");
-        });
+        let act = swiglu_rows(dispatch, &gate, &up, ff);
         Ok(act)
     }
+}
+
+/// The gated activation of `[entries][ff]` gate and up results, 16 entries per work item.
+fn swiglu_rows(dispatch: &Dispatch, gate: &[f32], up: &[f32], ff: usize) -> Vec<f32> {
+    let mut act = vec![0.0f32; gate.len()];
+    let rows_per = 16;
+    par::for_chunks(&mut act, ff * rows_per, |i, out| {
+        let first = i * rows_per;
+        let count = out.len() / ff;
+        dispatch
+            .swiglu_oai(
+                &gate[first * ff..(first + count) * ff],
+                &up[first * ff..(first + count) * ff],
+                SWIGLU_ALPHA,
+                SWIGLU_LIMIT,
+                out,
+            )
+            .expect("activation kernel");
+    });
+    act
 }
 
 /// The gate and up products of every chunk, interleaved as the service expects them.

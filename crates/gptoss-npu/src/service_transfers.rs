@@ -75,9 +75,7 @@ impl NpuPrefill {
             scale_columns(&mut theirs, n, &s);
         }
         let (rel, bad) = relative_difference(&ours, &theirs);
-        let mut inputs = vec![0.0f32; x.len()];
-        half::to_f32(&x, &mut inputs);
-        let worst_in = inputs.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let worst_in = largest_magnitude(&x);
         if rel > 5e-3 || bad > 0 {
             eprintln!(
                 "shadow: {name} expert {expert:?} rows {rows}: relative rms {rel:.2e}, {bad} non-finite, max |input| {worst_in:.1}"
@@ -97,4 +95,11 @@ fn relative_difference(ours: &[f32], theirs: &[f32]) -> (f64, usize) {
         den += f64::from(*b) * f64::from(*b);
     }
     ((num / den.max(1e-30)).sqrt(), bad)
+}
+
+/// The largest absolute value among half precision `bits`.
+fn largest_magnitude(bits: &[u16]) -> f32 {
+    let mut values = vec![0.0f32; bits.len()];
+    half::to_f32(bits, &mut values);
+    values.iter().fold(0.0f32, |m, v| m.max(v.abs()))
 }

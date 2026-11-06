@@ -92,47 +92,44 @@ pub struct Client {
     pub layout: Layout,
 }
 
+/// OpenVINO's runtime and TBB folders under its root.
+fn openvino_dirs(root: &Path) -> (PathBuf, PathBuf) {
+    let runtime = root.join("runtime");
+    let bin = runtime.join("bin").join("intel64").join("Release");
+    let tbb = runtime.join("3rdparty").join("tbb").join("bin");
+    (bin, tbb)
+}
+
 /// The service process, ready to spawn: OpenVINO's folders on its `PATH`, the model, the shared region and the device.
 fn service_command(config: &ServiceConfig, path: &Path) -> Result<Command, String> {
-    let bin = config
-        .openvino_root
-        .join("runtime")
-        .join("bin")
-        .join("intel64")
-        .join("Release");
-    let tbb = config
-        .openvino_root
-        .join("runtime")
-        .join("3rdparty")
-        .join("tbb")
-        .join("bin");
+    let (bin, tbb) = openvino_dirs(&config.openvino_root);
     let search = std::env::join_paths(
         [bin.clone(), tbb]
             .into_iter()
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
     )
     .map_err(|e| e.to_string())?;
+    let library = if cfg!(windows) {
+        "openvino_c.dll"
+    } else {
+        "libopenvino_c.so"
+    };
+    let cache_dir = config
+        .cache_dir
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join("leleka-npu-cache"));
     let mut command = Command::new(&config.service);
     command
         .env("PATH", search)
         .arg("--openvino")
-        .arg(bin.join(if cfg!(windows) {
-            "openvino_c.dll"
-        } else {
-            "libopenvino_c.so"
-        }))
+        .arg(bin.join(library))
         .arg("--model")
         .arg(&config.model)
         .arg("--shm")
         .arg(path)
         .args(["--device", &config.device])
         .arg("--cache-dir")
-        .arg(
-            config
-                .cache_dir
-                .clone()
-                .unwrap_or_else(|| std::env::temp_dir().join("leleka-npu-cache")),
-        )
+        .arg(cache_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());

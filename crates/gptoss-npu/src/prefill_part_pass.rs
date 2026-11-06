@@ -10,6 +10,33 @@ pub(super) struct KvBuffers {
     pub(super) vc: Vec<u16>,
 }
 
+impl KvBuffers {
+    /// Buffers for `pos0 + n` positions of layer `l`, the first `pos0` filled from the cache.
+    fn with_prefix(cache: &dyn LayerCache, l: usize, (pos0, n): (usize, usize), kw: usize) -> Result<Self, ModelError> {
+        let positions = pos0 + n;
+        let mut kv = Self {
+            kc: vec![0u16; positions * kw],
+            vc: vec![0u16; positions * kw],
+        };
+        if pos0 > 0 {
+            let (k, v) = cache.prefix(l, pos0)?;
+            kv.kc[..pos0 * kw].copy_from_slice(&k);
+            kv.vc[..pos0 * kw].copy_from_slice(&v);
+        }
+        Ok(kv)
+    }
+}
+
+/// The RoPE rotation of every position `pos0..pos0 + n`, `head_dim / 2` pairs each.
+fn rotation_table(c: &Config, n: usize, pos0: usize) -> Vec<(f32, f32)> {
+    let half_hd = c.head_dim / 2;
+    let mut rotations = vec![(0.0f32, 0.0f32); n * half_hd];
+    par::for_chunks(&mut rotations, half_hd, |t, r| {
+        c.yarn.rotation((pos0 + t) as u32, c.head_dim, r)
+    });
+    rotations
+}
+
 impl NpuPrefill {
     /// Prefill `tokens` at positions `pos0..` reading the earlier rows from and storing this run's rows into `cache`
     /// layer by layer; returns the hidden state of the last token (of every token with `all_hidden`), or `None`
@@ -35,10 +62,7 @@ impl NpuPrefill {
         for (t, row) in xs.chunks_exact_mut(e).enumerate() {
             model.embed(tokens[t], row)?;
         }
-        let mut rotations = vec![(0.0f32, 0.0f32); n * (c.head_dim / 2)];
-        par::for_chunks(&mut rotations, c.head_dim / 2, |t, r| {
-            c.yarn.rotation((pos0 + t) as u32, c.head_dim, r)
-        });
+        let rotations = rotation_table(c, n, pos0);
         for l in 0..c.blocks {
             self.prefill_layer(model, cache, l, (pos0, &rotations), &mut xs)?;
             if !progress((l + 1) as f64 / c.blocks as f64) {
@@ -95,16 +119,7 @@ impl NpuPrefill {
             pos0,
             rotations,
         };
-        let positions = pos0 + n;
-        let mut kv = KvBuffers {
-            kc: vec![0u16; positions * kw],
-            vc: vec![0u16; positions * kw],
-        };
-        if pos0 > 0 {
-            let (k, v) = cache.prefix(l, pos0)?;
-            kv.kc[..pos0 * kw].copy_from_slice(&k);
-            kv.vc[..pos0 * kw].copy_from_slice(&v);
-        }
+        let mut kv = KvBuffers::with_prefix(cache, l, (pos0, n), kw)?;
         for b0 in (0..n).step_by(self.batch) {
             let m = self.batch.min(n - b0);
             self.prefill_batch(&ctx, &mut kv, xs, (b0, m))?;
