@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn e8m0_half, fn f16_to_f32, fn f32_to_f16, fn load_u16, fn dot_i8i8_scalar, fn dot_i4i8_scalar ....
+//! Scalar format helpers (E8M0, f16) and the portable dot-product and attention kernels.
 
 #[allow(unused_imports)]
 use super::*;
-
 
 // ------------------------------------------------------------------ portable helpers ----------
 
@@ -69,10 +68,7 @@ pub(super) fn load_u16(b: &[u8]) -> u16 {
 
 /// Exact `sum(w[i] * x[i])`.
 pub fn dot_i8i8_scalar(w: &[i8], x: &[i8]) -> i32 {
-    w.iter()
-        .zip(x)
-        .map(|(a, b)| i32::from(*a) * i32::from(*b))
-        .sum()
+    w.iter().zip(x).map(|(a, b)| i32::from(*a) * i32::from(*b)).sum()
 }
 
 /// Packed int4 weights (`value = nibble - 8`, element `2k` in the low nibble) times int8.
@@ -102,11 +98,7 @@ pub fn dot_mxfp4_q8_0_scalar(x: &[u8], y: &[u8]) -> f32 {
 
 /// The exact integer sum of each MXFP4 x Q8_0 block.
 pub fn mxfp4_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) {
-    for ((xb, yb), o) in x
-        .chunks_exact(MXFP4_BYTES)
-        .zip(y.chunks_exact(Q8_0_BYTES))
-        .zip(out)
-    {
+    for ((xb, yb), o) in x.chunks_exact(MXFP4_BYTES).zip(y.chunks_exact(Q8_0_BYTES)).zip(out) {
         *o = mxfp4_block_isum(xb, &yb[2..]);
     }
 }
@@ -143,15 +135,7 @@ pub fn dot_q8_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
 
 /// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])` for each head `g` and
 /// position `i < n`, with `hd = q.len() / heads`.
-pub fn attn_scores_scalar(
-    q: &[f32],
-    heads: usize,
-    keys: &[f32],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) {
+pub fn attn_scores_scalar(q: &[f32], heads: usize, keys: &[f32], stride: usize, n: usize, scale: f32, out: &mut [f32]) {
     let hd = q.len() / heads;
     for g in 0..heads {
         let query = &q[g * hd..(g + 1) * hd];

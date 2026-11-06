@@ -1,8 +1,7 @@
-//! Moved out of the parent module by STRA-338: fn swiglu_oai_scalar, fn f16_to_f32_slice_scalar, fn f32_to_f16_slice_scalar, fn exp_shift_sum_scalar, fn prepare_act, fn mxfp4_q8r_tile_scalar ....
+//! Portable SwiGLU, f16 conversion, activation preparation, tile and quantize kernels.
 
 #[allow(unused_imports)]
 use super::*;
-
 
 /// The gpt-oss expert activation ("swiglu-oai" in ggml): the gate is clamped from above, the linear
 /// part to `[-limit, limit]`, and `out = gate * sigmoid(alpha * gate) * (linear + 1)`.
@@ -123,11 +122,7 @@ pub fn dot_q8_0_q8_0_scalar(x: &[u8], y: &[u8]) -> f32 {
 
 /// The exact integer sum of each Q8_0 x Q8_0 block.
 pub fn q8_0_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) {
-    for ((xb, yb), o) in x
-        .chunks_exact(Q8_0_BYTES)
-        .zip(y.chunks_exact(Q8_0_BYTES))
-        .zip(out)
-    {
+    for ((xb, yb), o) in x.chunks_exact(Q8_0_BYTES).zip(y.chunks_exact(Q8_0_BYTES)).zip(out) {
         *o = q8_block_isum(xb, yb);
     }
 }
@@ -139,8 +134,7 @@ pub(super) fn dot_i4i8_tail(w4: &[u8], x: &[i8], from: usize) -> i32 {
     let mut i = from;
     while i + 1 < n {
         let b = w4[i >> 1];
-        sum += (i32::from(b & 0xF) - 8) * i32::from(x[i])
-            + (i32::from(b >> 4) - 8) * i32::from(x[i + 1]);
+        sum += (i32::from(b & 0xF) - 8) * i32::from(x[i]) + (i32::from(b >> 4) - 8) * i32::from(x[i + 1]);
         i += 2;
     }
     if i < n {

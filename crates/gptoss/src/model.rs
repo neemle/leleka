@@ -1,0 +1,131 @@
+//! The model value and its construction and small accessors.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// The loaded model: configuration, views of the weights and the thread pool.
+pub struct Model {
+    pub config: Config,
+    pub(super) embd: QMatrix,
+    pub(super) output: QMatrix,
+    pub(super) output_norm: Vec<f32>,
+    pub(super) layers: Vec<Layer>,
+    pub(super) dispatch: Dispatch,
+    pub(super) pool: Pool,
+    pub(super) prefill_chunk: usize,
+    pub(super) multi_activation: bool,
+}
+
+impl Model {
+    /// Build views over `file` (the whole GGUF) using the already validated `gguf` header, with a pool
+    /// of `threads` participants.
+    pub fn load(file: Arc<dyn ModelBytes>, g: &Gguf, dispatch: Dispatch, threads: usize) -> Result<Self, ModelError> {
+        let c = Config::from_gguf(g)?;
+        let (e, qw, kw, ff, ne) = (c.n_embd, c.q_width(), c.kv_width(), c.n_ff, c.n_expert);
+        let f = file.as_ref();
+        let mut layers = Vec::with_capacity(c.blocks);
+        for l in 0..c.blocks {
+            let n = |s: &str| format!("blk.{l}.{s}");
+            layers.push(Layer {
+                attn_norm: f32_tensor(f, g, &n("attn_norm.weight"), &[e as u64])?,
+                wq: q_tensor(&file, g, &n("attn_q.weight"), Kind::Q8_0, e, qw)?,
+                wk: q_tensor(&file, g, &n("attn_k.weight"), Kind::Q8_0, e, kw)?,
+                wv: q_tensor(&file, g, &n("attn_v.weight"), Kind::Q8_0, e, kw)?,
+                wo: q_tensor(&file, g, &n("attn_output.weight"), Kind::Q8_0, qw, e)?,
+                bq: Arc::new(f32_tensor(f, g, &n("attn_q.bias"), &[qw as u64])?),
+                bk: Arc::new(f32_tensor(f, g, &n("attn_k.bias"), &[kw as u64])?),
+                bv: Arc::new(f32_tensor(f, g, &n("attn_v.bias"), &[kw as u64])?),
+                bo: Arc::new(f32_tensor(f, g, &n("attn_output.bias"), &[e as u64])?),
+                sinks: Arc::new(f32_tensor(f, g, &n("attn_sinks.weight"), &[c.n_head as u64])?),
+                post_norm: f32_tensor(f, g, &n("post_attention_norm.weight"), &[e as u64])?,
+                router_w: f32_tensor(f, g, &n("ffn_gate_inp.weight"), &[e as u64, ne as u64])?,
+                router_b: f32_tensor(f, g, &n("ffn_gate_inp.bias"), &[ne as u64])?,
+                gate: q_tensor(&file, g, &n("ffn_gate_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
+                up: q_tensor(&file, g, &n("ffn_up_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
+                down: q_tensor(&file, g, &n("ffn_down_exps.weight"), Kind::Mxfp4, ff, ne * e)?,
+                gate_b: Arc::new(f32_tensor(f, g, &n("ffn_gate_exps.bias"), &[ff as u64, ne as u64])?),
+                up_b: Arc::new(f32_tensor(f, g, &n("ffn_up_exps.bias"), &[ff as u64, ne as u64])?),
+                down_b: Arc::new(f32_tensor(f, g, &n("ffn_down_exps.bias"), &[e as u64, ne as u64])?),
+            });
+        }
+        Ok(Self {
+            embd: q_tensor(&file, g, "token_embd.weight", Kind::Q8_0, e, c.vocab)?,
+            output: q_tensor(&file, g, "output.weight", Kind::Q8_0, e, c.vocab)?,
+            output_norm: f32_tensor(f, g, "output_norm.weight", &[e as u64])?,
+            layers,
+            config: c,
+            dispatch,
+            pool: Pool::new(threads),
+            prefill_chunk: DEFAULT_PREFILL_CHUNK,
+            multi_activation: true,
+        })
+    }
+
+    pub fn dispatch(&self) -> &Dispatch {
+        &self.dispatch
+    }
+
+    /// The weights of layer `l`, for prefill accelerators.
+    pub fn layer_view(&self, l: usize) -> LayerView<'_> {
+        let layer = &self.layers[l];
+        LayerView {
+            attn_norm: &layer.attn_norm,
+            wq: (&layer.wq).into(),
+            wk: (&layer.wk).into(),
+            wv: (&layer.wv).into(),
+            wo: (&layer.wo).into(),
+            bq: &layer.bq,
+            bk: &layer.bk,
+            bv: &layer.bv,
+            bo: &layer.bo,
+            sinks: &layer.sinks,
+            post_norm: &layer.post_norm,
+            router_w: &layer.router_w,
+            router_b: &layer.router_b,
+            gate: (&layer.gate).into(),
+            up: (&layer.up).into(),
+            down: (&layer.down).into(),
+            gate_b: &layer.gate_b,
+            up_b: &layer.up_b,
+            down_b: &layer.down_b,
+        }
+    }
+
+    /// Dequantize the embedding of `token` into `out` (`n_embd` floats).
+    pub fn embed(&self, token: u32, out: &mut [f32]) -> Result<(), ModelError> {
+        if token as usize >= self.config.vocab || out.len() != self.config.n_embd {
+            return Err(ModelError::TokenOutOfRange(token));
+        }
+        let row_bytes = self.embd.row_bytes();
+        dequantize_q8_0_row(
+            &self.embd.data()[token as usize * row_bytes..(token as usize + 1) * row_bytes],
+            out,
+        );
+        Ok(())
+    }
+
+    /// Final norm, output projection and greedy choice from the hidden state of the last token: fills
+    /// `state.logits` and returns the greedy token. Shared by the CPU forward pass and accelerators.
+    pub fn next_from_hidden(&self, state: &mut State, hidden: &[f32]) -> Result<u32, ModelError> {
+        if hidden.len() != self.config.n_embd {
+            return Err(ModelError::Invalid(format!("hidden state of {} values", hidden.len())));
+        }
+        let mut h = vec![0.0f32; hidden.len()];
+        ops::rms_norm(hidden, &self.output_norm, self.config.rms_eps, &mut h);
+        let hq = self.quantize(&h)?;
+        state.logits = self
+            .run_region(vec![MatvecJob {
+                matrix: self.output.clone(),
+                first_row: 0,
+                rows: self.config.vocab,
+                acts: vec![hq],
+                bias: None,
+            }])?
+            .remove(0);
+        Ok(argmax(&state.logits) as u32)
+    }
+
+    pub fn threads(&self) -> usize {
+        self.pool.participants()
+    }
+}
