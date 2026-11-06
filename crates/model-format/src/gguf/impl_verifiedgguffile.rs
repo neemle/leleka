@@ -11,39 +11,11 @@ impl VerifiedGgufFile {
     /// The opened file's contents must remain stable until this handle is dropped.
     pub fn open(path: &Path, expected_digest: &str) -> Result<Self> {
         let expected = parse_artifact_digest(expected_digest)?;
-        // Refuse an ordinary nonregular path before opening it (notably FIFOs).
-        // The opened-file check below is authoritative for the accepted source.
-        if !std::fs::metadata(path)?.is_file() {
-            return Err("GGUF source must be a regular file".into());
-        }
-        let mut file = File::open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file() {
-            return Err("GGUF source must be a regular file".into());
-        }
+        let (mut file, metadata) = open_regular_file(path)?;
         let size = metadata.len();
-        let identity = crate::verify_stamp::FileIdentity::of(&metadata);
-        let stamps = crate::verify_stamp::global();
-        // A stamp skips the hash only for this very file in this very state, keyed by the pinned digest.
-        let trusted = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("gguf", &expected, id));
-        let actual: [u8; 32] = if trusted { expected } else { sha256_pipelined(&file, size)? };
-        if actual != expected {
-            return Err("GGUF artifact SHA256 mismatch".into());
-        }
-        if file.metadata()?.len() != size {
-            return Err("GGUF source size changed during verification".into());
-        }
-        if !trusted
-            && let (Some(stamps), Some(before)) = (stamps, identity)
-            && crate::verify_stamp::FileIdentity::of(&file.metadata()?) == Some(before)
-        {
-            // Only a file that did not change while it was hashed can vouch for itself next time.
-            let _ = stamps.record("gguf", &expected, &before);
-        }
+        let actual = verify_digest(&file, &metadata, &expected)?;
         let index = read_index_file(&mut file, size, true)?;
-        if file.metadata()?.len() != size {
-            return Err("GGUF source size changed during indexing".into());
-        }
+        ensure_size(&file, size, "GGUF source size changed during indexing")?;
         Ok(Self { file, index, artifact_sha256: actual, resident_source_id: None })
     }
 
@@ -113,20 +85,7 @@ impl VerifiedGgufFile {
         bytes: u64,
         consume: impl FnMut(&[u8]) -> std::io::Result<()>,
     ) -> Result<()> {
-        let tensor = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
-        if tensor.bytes == 0 || offset.checked_add(bytes).is_none_or(|end| end > tensor.bytes) {
-            return Err("GGUF tensor byte range is out of bounds".into());
-        }
-        let absolute = self
-            .index
-            .summary
-            .data_start
-            .checked_add(tensor.offset)
-            .and_then(|start| start.checked_add(offset))
-            .ok_or("GGUF tensor offset overflow")?;
-        if absolute.checked_add(bytes).is_none_or(|end| end > self.index.summary.file_size) {
-            return Err("GGUF tensor exceeds indexed file".into());
-        }
+        let absolute = self.absolute_span(tensor_number, offset, bytes)?;
         self.check_size()?;
         // Cached descriptor validation admits an empty span. Preserve both
         // same-FD size checks without moving the retained reader's cursor.
@@ -152,20 +111,7 @@ impl VerifiedGgufFile {
     /// FD, indexed bounds and pre/post size observations; every byte of `bytes` is written on success.
     pub(crate) fn read_tensor_into(&mut self, tensor_number: usize, offset: u64, bytes: &mut [u8]) -> Result<()> {
         let length = u64::try_from(bytes.len())?;
-        let tensor = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
-        if tensor.bytes == 0 || offset.checked_add(length).is_none_or(|end| end > tensor.bytes) {
-            return Err("GGUF tensor byte range is out of bounds".into());
-        }
-        let absolute = self
-            .index
-            .summary
-            .data_start
-            .checked_add(tensor.offset)
-            .and_then(|start| start.checked_add(offset))
-            .ok_or("GGUF tensor offset overflow")?;
-        if absolute.checked_add(length).is_none_or(|end| end > self.index.summary.file_size) {
-            return Err("GGUF tensor exceeds indexed file".into());
-        }
+        let absolute = self.absolute_span(tensor_number, offset, length)?;
         self.check_size()?;
         // Original empty stream does not seek or invoke a consumer.
         if length != 0 {
@@ -187,9 +133,58 @@ impl VerifiedGgufFile {
     }
 
     pub(super) fn check_size(&self) -> Result<()> {
-        if self.file.metadata()?.len() != self.index.summary.file_size {
-            return Err("GGUF source size changed after verification".into());
-        }
-        Ok(())
+        ensure_size(&self.file, self.index.summary.file_size, "GGUF source size changed after verification")
     }
+
+    /// The absolute file offset of `length` bytes at `offset` within an indexed tensor, after the bounds checks.
+    fn absolute_span(&self, tensor_number: usize, offset: u64, length: u64) -> Result<u64> {
+        let tensor = self.index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
+        if tensor.bytes == 0 || offset.checked_add(length).is_none_or(|end| end > tensor.bytes) {
+            return Err("GGUF tensor byte range is out of bounds".into());
+        }
+        let absolute = self
+            .index
+            .summary
+            .data_start
+            .checked_add(tensor.offset)
+            .and_then(|start| start.checked_add(offset))
+            .ok_or("GGUF tensor offset overflow")?;
+        if absolute.checked_add(length).is_none_or(|end| end > self.index.summary.file_size) {
+            return Err("GGUF tensor exceeds indexed file".into());
+        }
+        Ok(absolute)
+    }
+}
+
+/// Hash the whole file against `expected`, or trust a verification stamp for this very file in this very state.
+fn verify_digest(file: &File, metadata: &std::fs::Metadata, expected: &[u8; 32]) -> Result<[u8; 32]> {
+    let size = metadata.len();
+    let identity = crate::verify_stamp::FileIdentity::of(metadata);
+    let stamps = crate::verify_stamp::global();
+    // A stamp skips the hash only for this very file in this very state, keyed by the pinned digest.
+    let trusted = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("gguf", expected, id));
+    let actual: [u8; 32] = if trusted { *expected } else { sha256_pipelined(file, size)? };
+    if actual != *expected {
+        return Err("GGUF artifact SHA256 mismatch".into());
+    }
+    ensure_size(file, size, "GGUF source size changed during verification")?;
+    if !trusted {
+        record_stamp(file, stamps, identity, expected)?;
+    }
+    Ok(actual)
+}
+
+fn record_stamp(
+    file: &File,
+    stamps: Option<&crate::verify_stamp::VerifyStamps>,
+    identity: Option<crate::verify_stamp::FileIdentity>,
+    expected: &[u8; 32],
+) -> Result<()> {
+    if let (Some(stamps), Some(before)) = (stamps, identity)
+        && crate::verify_stamp::FileIdentity::of(&file.metadata()?) == Some(before)
+    {
+        // Only a file that did not change while it was hashed can vouch for itself next time.
+        let _ = stamps.record("gguf", expected, &before);
+    }
+    Ok(())
 }
