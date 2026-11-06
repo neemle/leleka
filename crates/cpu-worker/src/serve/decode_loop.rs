@@ -106,8 +106,7 @@ impl Speculation {
         self.drafter.observe(batch.len(), pass.elapsed().as_secs_f64());
         times.pass(batch.len(), pass);
         self.logits = logits.next();
-        self.round_drafted = drafts.len();
-        self.round_accepted = 0;
+        (self.round_drafted, self.round_accepted) = (drafts.len(), 0);
         self.drafted_total += drafts.len() as u64;
         self.batches += 1;
         self.pending = drafts.into_iter().zip(logits).collect();

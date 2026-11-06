@@ -43,6 +43,17 @@ fn left_to_primary(
         || primary_res.is_some_and(|pr| pr[layer as usize * plan.n_expert as usize + e as usize] >= 0)
 }
 
+/// The group of expert `e`, opened with its helper `slot` if it has none yet.
+fn group_index(d: &mut Dispatch, e: i32, slot: i32) -> i32 {
+    match d.groups.iter().position(|grp| grp.expert == e) {
+        Some(g) => g as i32,
+        None => {
+            d.groups.push(Group { expert: e, slot });
+            d.groups.len() as i32 - 1
+        }
+    }
+}
+
 /// Mark the entries the helper computes (`owned`), open a group per distinct expert, and return each entry's
 /// group (-1 when not owned).
 #[allow(clippy::needless_range_loop)] // the loop indices are begin()'s entry numbers
@@ -65,14 +76,7 @@ pub(super) fn assign_groups(
             continue;
         }
         d.owned[i] = 1;
-        let group = match d.groups.iter().position(|grp| grp.expert == e) {
-            Some(g) => g as i32,
-            None => {
-                d.groups.push(Group { expert: e, slot });
-                d.groups.len() as i32 - 1
-            }
-        };
-        group_of[i] = group;
+        group_of[i] = group_index(d, e, slot);
         d.computed += 1;
     }
     group_of

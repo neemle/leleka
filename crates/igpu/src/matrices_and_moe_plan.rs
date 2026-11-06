@@ -19,6 +19,15 @@ fn matrix_blocks(kind: WeightKind, rows: usize, cols: usize, len: usize) -> Resu
     Ok(blocks)
 }
 
+/// The tokens routed to each expert, in choice order.
+fn tokens_per_expert(chosen: &[u32], (used, experts): (usize, usize)) -> Vec<Vec<u32>> {
+    let mut per_expert: Vec<Vec<u32>> = vec![Vec::new(); experts];
+    for (i, expert) in chosen.iter().enumerate() {
+        per_expert[*expert as usize].push((i / used) as u32);
+    }
+    per_expert
+}
+
 /// The expert tiles (expert, first compact row, rows, 0), the compact row to token map and each choice's
 /// compact row, for choices grouped by expert in tiles of `rows_per_tile` rows.
 fn group_entries(
@@ -26,10 +35,7 @@ fn group_entries(
     (used, experts): (usize, usize),
     rows_per_tile: usize,
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
-    let mut per_expert: Vec<Vec<u32>> = vec![Vec::new(); experts];
-    for (i, expert) in chosen.iter().enumerate() {
-        per_expert[*expert as usize].push((i / used) as u32);
-    }
+    let per_expert = tokens_per_expert(chosen, (used, experts));
     let mut rowmap = Vec::with_capacity(chosen.len());
     let mut tiles = Vec::new();
     let mut first = vec![0usize; experts];

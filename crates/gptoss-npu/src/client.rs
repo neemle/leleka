@@ -100,15 +100,16 @@ fn openvino_dirs(root: &Path) -> (PathBuf, PathBuf) {
     (bin, tbb)
 }
 
+/// The `PATH` for the service: the OpenVINO folders in front of the current one.
+fn search_path(folders: [PathBuf; 2]) -> Result<std::ffi::OsString, String> {
+    let current = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(folders.into_iter().chain(std::env::split_paths(&current))).map_err(|e| e.to_string())
+}
+
 /// The service process, ready to spawn: OpenVINO's folders on its `PATH`, the model, the shared region and the device.
 fn service_command(config: &ServiceConfig, path: &Path) -> Result<Command, String> {
     let (bin, tbb) = openvino_dirs(&config.openvino_root);
-    let search = std::env::join_paths(
-        [bin.clone(), tbb]
-            .into_iter()
-            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
-    )
-    .map_err(|e| e.to_string())?;
+    let search = search_path([bin.clone(), tbb])?;
     let library = if cfg!(windows) {
         "openvino_c.dll"
     } else {

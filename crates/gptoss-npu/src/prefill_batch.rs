@@ -14,6 +14,15 @@ fn add_bias(data: &mut [f32], width: usize, bias: &[f32]) {
     });
 }
 
+/// Convert the `width`-wide rows of `values` to half precision into the cache rows `cache`.
+fn store_halves(dispatch: &Dispatch, cache: &mut [u16], values: &[f32], width: usize) {
+    par::for_chunks(cache, width, |t, out| {
+        dispatch
+            .f32_to_f16(&values[t * width..(t + 1) * width], out)
+            .expect("equal lengths");
+    });
+}
+
 impl NpuPrefill {
     /// Rows `b0..b0 + m` of the chunk through one layer; `xs` is the residual stream of the whole chunk.
     pub(super) fn prefill_batch(
@@ -90,14 +99,8 @@ impl NpuPrefill {
         ctx.rotate(&mut q, qw, b0);
         ctx.rotate(&mut k, kw, b0);
         let at = (ctx.pos0 + b0) * kw;
-        let dispatch = ctx.dispatch;
-        for (cache, values) in [(&mut kv.kc, &k), (&mut kv.vc, &v)] {
-            par::for_chunks(&mut cache[at..at + m * kw], kw, |t, out| {
-                dispatch
-                    .f32_to_f16(&values[t * kw..(t + 1) * kw], out)
-                    .expect("equal lengths");
-            });
-        }
+        store_halves(&ctx.dispatch, &mut kv.kc[at..at + m * kw], &k, kw);
+        store_halves(&ctx.dispatch, &mut kv.vc[at..at + m * kw], &v, kw);
         self.timings.part(1, t1.elapsed());
         Ok(q)
     }

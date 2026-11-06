@@ -22,16 +22,23 @@ impl Replay {
     }
 }
 
+impl Replay {
+    /// A count of nothing yet for an output of `tokens` tokens.
+    fn of(tokens: usize) -> Self {
+        Self {
+            tokens,
+            ..Self::default()
+        }
+    }
+}
+
 /// Run `policy` over a known output the way the worker's loop does (it emits `output` after `prompt`, verifies each
 /// draft against it, and charges `cost[n - 1]` single steps for a pass over n tokens) without a model, to compare
 /// policies on recorded greedy outputs. `cost` needs `policy.max_draft + 1` entries.
 pub fn replay(policy: Policy, prompt: &[u32], output: &[u32], cost: &[f64]) -> Replay {
     let mut drafter = Drafter::with_policy(policy);
     let mut history = prompt.to_vec();
-    let mut r = Replay {
-        tokens: output.len(),
-        ..Replay::default()
-    };
+    let mut r = Replay::of(output.len());
     let mut round = DraftRound::default();
     for (i, &token) in output.iter().enumerate() {
         if i + 1 == output.len() {

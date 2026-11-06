@@ -72,10 +72,7 @@ impl Engine {
         profile.infer += lap.elapsed();
         *scratch = buffer;
         profile.calls += 1;
-        outcome.map(|mut done| {
-            done.micros = started.elapsed().as_micros() as u64;
-            done
-        })
+        outcome.map(|done| stamped(done, started))
     }
 
     /// Where the time of all products so far went, one line.
@@ -91,6 +88,12 @@ impl Engine {
             ms(p.infer),
         )
     }
+}
+
+/// The result with the time since `started`.
+fn stamped(mut done: Done, started: Instant) -> Done {
+    done.micros = started.elapsed().as_micros() as u64;
+    done
 }
 
 /// The product's activations from the shared region into `buffer`.
