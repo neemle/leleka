@@ -168,6 +168,17 @@ fn check_exact_commitment(index: &gguf::TensorIndex, (start, payload): (u64, &[u
     assert_eq!(admitted.incremental.as_ref().unwrap().cells[0].bytes, expected[0]);
     assert_eq!(admitted.incremental.as_ref().unwrap().cells[0].bytes.as_ptr(), before[0]);
     assert_eq!(admitted.incremental.as_ref().unwrap().cells[1].bytes.as_ptr(), before[1]);
+    check_second_span(&mut admitted, (start, payload), expected, exact);
+    exact
+}
+
+/// The second span takes exactly one memory snapshot for the rest of the payload.
+fn check_second_span(
+    admitted: &mut ProvisionalExpertSource,
+    (start, payload): (u64, &[u8]),
+    expected: &[Vec<u8>],
+    exact: usize,
+) {
     let mut checks = 0;
     admitted
         .test_observe_inner(start + 64, &payload[64..], || {
@@ -177,7 +188,6 @@ fn check_exact_commitment(index: &gguf::TensorIndex, (start, payload): (u64, &[u
         .unwrap();
     assert_eq!(checks, 1);
     assert_eq!(admitted.incremental.as_ref().unwrap().cells[1].bytes, expected[1]);
-    exact
 }
 
 /// Gaps, repeats and failed snapshots discard the capture.
