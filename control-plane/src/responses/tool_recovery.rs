@@ -14,11 +14,16 @@ pub fn set_tool_call_recovery(on: bool) {
     TOOL_CALL_RECOVERY.store(on, Ordering::Relaxed);
 }
 
+/// Whether the experimental recovery of drifted tool-call forms is on.
+pub(super) fn tool_call_recovery() -> bool {
+    TOOL_CALL_RECOVERY.load(Ordering::Relaxed)
+}
+
 /// How tool calls are read: `natural_stop` as the generation ended, recovery as configured.
 pub(super) fn tool_options(natural_stop: bool) -> tool_output::Options {
     tool_output::Options {
         natural_stop,
-        recovery: TOOL_CALL_RECOVERY.load(Ordering::Relaxed),
+        recovery: tool_call_recovery(),
     }
 }
 
