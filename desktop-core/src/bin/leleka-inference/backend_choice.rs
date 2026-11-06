@@ -10,7 +10,9 @@ type OwnerSpawn = fn(NativeBackendConfig, RankedExpertProfileSource) -> Spawned;
 const ADAPTIVE_SLOTS_PROFILE_FAULT: &str = "adaptive_slots_requires_ranked_expert_profile";
 
 /// Resolve the serve mode and start the engine; the transport stays closed for model admission.
-pub(super) fn start_backend(operator: Operator) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
+pub(super) fn start_backend(
+    operator: Operator,
+) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
     let Operator {
         config,
         requested_mode,

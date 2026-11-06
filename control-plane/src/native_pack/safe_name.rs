@@ -4,7 +4,10 @@
 use super::*;
 
 pub(super) fn safe_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 pub(super) fn align(bytes: u64) -> Result<u64> {
@@ -126,11 +129,9 @@ fn family_prefix(first: &Shard, count: u64) -> Result<Option<&str>> {
     let filename = first.path.file_name().unwrap().to_str().unwrap();
     let suffix = format!("-00001-of-{count:05}.gguf");
     if count > 1 {
-        Ok(Some(
-            filename
-                .strip_suffix(&suffix)
-                .ok_or("first shard filename does not match split count")?,
-        ))
+        Ok(Some(filename.strip_suffix(&suffix).ok_or(
+            "first shard filename does not match split count",
+        )?))
     } else {
         Ok(None)
     }
@@ -153,7 +154,11 @@ fn check_split_identity(
     if summary.split_tensors_count.is_some_and(|n| n != total) {
         return Err("GGUF split tensor total does not match manifest shards".into());
     }
-    if summary.architecture.as_ref().is_some_and(|arch| arch != "qwen4exp") {
+    if summary
+        .architecture
+        .as_ref()
+        .is_some_and(|arch| arch != "qwen4exp")
+    {
         return Err("GGUF shard architecture mismatch".into());
     }
     Ok(())

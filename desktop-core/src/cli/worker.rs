@@ -21,7 +21,9 @@ pub(crate) async fn run(args: &[String]) -> Result<(), Failure> {
         ("start" | "stop", [id]) => control(&mut client, &token, action, id).await?,
         ("operation", [id]) => operation(&mut client, &token, id).await?,
         _ => {
-            return Err("invalid worker action; supply a stable operation UUID for commands".into());
+            return Err(
+                "invalid worker action; supply a stable operation UUID for commands".into(),
+            );
         }
     };
     println!("{}", serde_json::to_string(&value)?);

@@ -123,7 +123,9 @@ fn native_config(
 }
 
 /// Start the engine with the observer of the evaluation policy named by the environment.
-fn spawn_observed(config: NativeBackendConfig) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
+fn spawn_observed(
+    config: NativeBackendConfig,
+) -> Result<Box<dyn leleka_backend_api::Backend>, Failure> {
     let policy = evaluation_measurement::EvaluationPolicy::from_environment()?;
     let observer = evaluation_measurement::observer(policy)?;
     let backend = match policy {

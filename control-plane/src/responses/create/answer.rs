@@ -2,7 +2,6 @@
 // The error value is the finished HTTP response: the handler returns it as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-
 use super::*;
 use crate::{ports::engine::SharedEngine, wire::Done};
 

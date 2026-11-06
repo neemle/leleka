@@ -53,7 +53,12 @@ impl Fetcher {
     }
 
     /// Fetch one tensor into `path` (resuming a partial file) until it matches `want`; returns its SHA-256.
-    pub(super) async fn download_verified(&self, row: &Row, path: &Path, want: Option<&str>) -> Result<String> {
+    pub(super) async fn download_verified(
+        &self,
+        row: &Row,
+        path: &Path,
+        want: Option<&str>,
+    ) -> Result<String> {
         let mut digest = String::new();
         for attempt in 0..2 {
             self.download_tensor(row, path).await?;
@@ -95,7 +100,10 @@ impl Fetcher {
         while position <= row.end {
             let end = (position + CHUNK - 1).min(row.end);
             let data = self
-                .get(&format!("{}{}", self.repo, row.shard), Some((position, end)))
+                .get(
+                    &format!("{}{}", self.repo, row.shard),
+                    Some((position, end)),
+                )
                 .await?;
             file.write_all(&data)?;
             position = end + 1;
@@ -116,10 +124,17 @@ impl Fetcher {
 }
 
 /// Remove a tensor left by another revision unless it is the pinned revision's (size and sha256).
-pub(super) fn drop_foreign_file(path: &Path, row: &Row, same: bool, want: Option<&str>) -> Result<()> {
+pub(super) fn drop_foreign_file(
+    path: &Path,
+    row: &Row,
+    same: bool,
+    want: Option<&str>,
+) -> Result<()> {
     if path.exists()
         && !same
-        && (want.is_none() || fs::metadata(path)?.len() != row.bytes || Some(sha256_of(path)?.as_str()) != want)
+        && (want.is_none()
+            || fs::metadata(path)?.len() != row.bytes
+            || Some(sha256_of(path)?.as_str()) != want)
     {
         fs::remove_file(path)?;
     }

@@ -16,7 +16,12 @@ impl Fetcher {
             .ok_or("index has no weight_map")?
             .iter()
             .filter(|(k, _)| k.starts_with("mtp."))
-            .map(|(k, v)| Ok((k.clone(), v.as_str().ok_or("shard name expected")?.to_owned())))
+            .map(|(k, v)| {
+                Ok((
+                    k.clone(),
+                    v.as_str().ok_or("shard name expected")?.to_owned(),
+                ))
+            })
             .collect()
     }
 
@@ -59,7 +64,10 @@ pub(super) fn check_all_found(rows: &[Row], mtp: &BTreeMap<String, String>) -> R
     let found: BTreeSet<&String> = rows.iter().map(|r| &r.name).collect();
     let missing: Vec<&String> = mtp.keys().filter(|k| !found.contains(k)).collect();
     if !missing.is_empty() {
-        return Err(format!("tensors named in the index but absent from their shard headers: {missing:?}").into());
+        return Err(format!(
+            "tensors named in the index but absent from their shard headers: {missing:?}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -84,7 +92,11 @@ pub(super) fn inventory_markdown(rows: &[Row], total: u64) -> String {
             "| `{}` | {} | {} | {:.1} |",
             r.name,
             r.dtype,
-            r.shape.iter().map(u64::to_string).collect::<Vec<_>>().join("x"),
+            r.shape
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join("x"),
             r.bytes as f64 / 1e6
         ));
     }

@@ -136,7 +136,10 @@ impl<'a> Conv<'a> {
             write_counted(dense, &mut self.written, &self.out)
         })?;
         let method = if matches!(self.src, 0 | 1 | 30) {
-            format!("{}->bf16 round-to-nearest-even (--compat-bf16)", self.src_lower())
+            format!(
+                "{}->bf16 round-to-nearest-even (--compat-bf16)",
+                self.src_lower()
+            )
         } else {
             "dequantize->bf16 round-to-nearest-even (--compat-bf16)".to_owned()
         };
@@ -176,7 +179,10 @@ impl<'a> Conv<'a> {
             (
                 5,
                 self.written,
-                format!("{}->f16 round-to-nearest-even (--compat-bf16)", self.src_lower()),
+                format!(
+                    "{}->f16 round-to-nearest-even (--compat-bf16)",
+                    self.src_lower()
+                ),
             )
         }
     }

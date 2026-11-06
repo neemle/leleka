@@ -79,7 +79,13 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn push_layer(&mut self, shards: &[Shard], tensors: &Tensors<'a>, layer: u64, experts: u64) -> Result<()> {
+    fn push_layer(
+        &mut self,
+        shards: &[Shard],
+        tensors: &Tensors<'a>,
+        layer: u64,
+        experts: u64,
+    ) -> Result<()> {
         let router = layer_router(tensors, layer, experts)?;
         let roles = layer_roles(tensors, layer, experts)?;
         self.layers.push(roles);
@@ -111,9 +117,15 @@ fn blob_bytes([gate, up, down]: [&gguf::TensorInfo; 3], experts: u64) -> Result<
         / experts)
 }
 
-fn layer_router<'a>(tensors: &Tensors<'a>, layer: u64, experts: u64) -> Result<&'a gguf::TensorInfo> {
+fn layer_router<'a>(
+    tensors: &Tensors<'a>,
+    layer: u64,
+    experts: u64,
+) -> Result<&'a gguf::TensorInfo> {
     let router_name = format!("blk.{layer}.ffn_gate_inp.weight");
-    let (_, router) = tensors.get(router_name.as_str()).ok_or("missing layer router")?;
+    let (_, router) = tensors
+        .get(router_name.as_str())
+        .ok_or("missing layer router")?;
     if router.dimensions.len() != 2 || router.dimensions[1] != experts {
         return Err("routers disagree on expert count".into());
     }
@@ -126,7 +138,10 @@ fn layer_roles<'a>(tensors: &Tensors<'a>, layer: u64, experts: u64) -> Result<Ro
     for role in ["gate", "up", "down"] {
         let name = format!("blk.{layer}.ffn_{role}_exps.weight");
         let (shard, tensor) = *tensors.get(name.as_str()).ok_or("missing expert role")?;
-        if tensor.dimensions.len() != 3 || tensor.dimensions[2] != experts || !tensor.bytes.is_multiple_of(experts) {
+        if tensor.dimensions.len() != 3
+            || tensor.dimensions[2] != experts
+            || !tensor.bytes.is_multiple_of(experts)
+        {
             return Err("invalid expert shape".into());
         }
         roles.push((shard, tensor));
@@ -134,7 +149,11 @@ fn layer_roles<'a>(tensors: &Tensors<'a>, layer: u64, experts: u64) -> Result<Ro
     Ok([roles[0], roles[1], roles[2]])
 }
 
-fn check_geometry(layer: u64, router: &gguf::TensorInfo, [gate, up, down]: [&gguf::TensorInfo; 3]) -> Result<()> {
+fn check_geometry(
+    layer: u64,
+    router: &gguf::TensorInfo,
+    [gate, up, down]: [&gguf::TensorInfo; 3],
+) -> Result<()> {
     // Strata 0.1.50 `expert_layout` gives an NVFP4 expert blob a 16-byte tail {s_gate, s_up, s_down, 0} read from the
     // `blk.N.ffn_*_exps.scale` tensors and forces `experts.bin`. This packer does not write the tails, and the runtime
     // here does not read them: a pack without them would be silently wrong, so it is refused.
@@ -168,7 +187,13 @@ fn shard_column(shards: &[Shard], roles: &Roles<'_>) -> (bool, String) {
             if *s == 0 {
                 String::new()
             } else {
-                shards[*s].path.file_name().unwrap().to_str().unwrap().to_owned()
+                shards[*s]
+                    .path
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
             }
         })
         .collect::<Vec<_>>();
@@ -277,7 +302,10 @@ impl Error64 {
 }
 
 pub(super) fn values_of(bits: &[u8]) -> impl Iterator<Item = f32> + '_ {
-    bits.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b))
+    bits.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
 }
 
 /// Stream one tensor's values as F32 (floats exactly, quantized kinds through the pinned dequantizers).

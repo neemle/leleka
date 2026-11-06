@@ -3,7 +3,6 @@
 // The error value is the finished HTTP response: the handler returns it as it is, so it is large by design.
 #![allow(clippy::result_large_err)]
 
-
 use super::*;
 
 pub(super) fn server_refusal(code: &'static str, message: &str, status: StatusCode) -> Response {

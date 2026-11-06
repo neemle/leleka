@@ -44,7 +44,9 @@ fn one_layer(kind: u32) -> Vec<Shard> {
 /// whose experts the engine would read without their scales.
 #[test]
 fn nvfp4_experts_are_refused_and_other_experts_are_laid_out() {
-    let error = expert_layout(&one_layer(40)).err().expect("NVFP4 is refused");
+    let error = expert_layout(&one_layer(40))
+        .err()
+        .expect("NVFP4 is refused");
     assert!(error.to_string().contains("NVFP4 experts"), "{error}");
     let shards = one_layer(21);
     let layout = expert_layout(&shards).expect("IQ3_S experts");
@@ -84,7 +86,11 @@ fn f16_and_bf16_rounding_match_numpy_and_gguf_py() {
         let value = f32::from_bits(bits);
         if value.is_finite() {
             // the packer refuses non-finite inputs before rounding; NaN payloads are not compared
-            assert_eq!(kar_codec::f32_to_f16_bits(value), f16, "f16 of {bits:#010x}");
+            assert_eq!(
+                kar_codec::f32_to_f16_bits(value),
+                f16,
+                "f16 of {bits:#010x}"
+            );
         }
         assert_eq!(bf16_round_nearest_even(value), bf16, "bf16 of {bits:#010x}");
         checked += 1;
@@ -220,8 +226,13 @@ fn add_golden_layer(files: &mut Files, experts: u64, row: &[String]) {
         offset: 0,
         bytes: HIDDEN * experts * 4,
     });
-    for (i, (role, kind, dimensions, bytes)) in role_shapes(row, x, experts).into_iter().enumerate() {
-        let s = if names[i].is_empty() { 0 } else { files.at(&names[i]) };
+    for (i, (role, kind, dimensions, bytes)) in role_shapes(row, x, experts).into_iter().enumerate()
+    {
+        let s = if names[i].is_empty() {
+            0
+        } else {
+            files.at(&names[i])
+        };
         files.tensors[s].push(gguf::TensorInfo {
             name: format!("blk.{layer}.ffn_{role}_exps.weight"),
             dimensions,
@@ -269,7 +280,9 @@ fn real_golden_expert_tables_are_reproduced() {
         let produced = layout.text.lines().skip(1).collect::<Vec<_>>();
         let wanted = text.lines().skip(1).collect::<Vec<_>>();
         assert_eq!(produced, wanted, "{}", golden.name);
-        if golden.header.contains("native experts v3") || golden.header.contains("native experts v4") {
+        if golden.header.contains("native experts v3")
+            || golden.header.contains("native experts v4")
+        {
             assert_eq!(layout.text, text, "{}", golden.name);
         }
     }

@@ -28,7 +28,12 @@ const FILES: &[&str] = &[
 
 /// Files only the opt-in `iq_pack.py` modes write (`--compat-bf16`, `--base`, `--experts-bin`). A receipt lists the
 /// ones present; the default pack has none.
-const OPTIONAL_FILES: &[&str] = &["compat-bf16.json", "extra.bin", "experts.bin", "experts.bin.src.json"];
+const OPTIONAL_FILES: &[&str] = &[
+    "compat-bf16.json",
+    "extra.bin",
+    "experts.bin",
+    "experts.bin.src.json",
+];
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -49,7 +54,10 @@ pub struct NativeModel {
 fn check_manifests_outside(all: &[AssetBundle], directories: &[PathBuf]) -> Result<()> {
     for asset in all {
         let manifest = resolved(&asset.manifest)?;
-        if directories.iter().any(|directory| manifest.starts_with(directory)) {
+        if directories
+            .iter()
+            .any(|directory| manifest.starts_with(directory))
+        {
             return Err("asset manifests must be outside generated directories".into());
         }
     }
@@ -86,7 +94,10 @@ impl NativeModel {
             directory: a.directory.clone(),
         }));
         asset_bundle::validate(&all)?;
-        let directories = all.iter().map(|a| resolved(&a.directory)).collect::<Result<Vec<_>>>()?;
+        let directories = all
+            .iter()
+            .map(|a| resolved(&a.directory))
+            .collect::<Result<Vec<_>>>()?;
         check_no_overlap(&directories)?;
         check_manifests_outside(&all, &directories)
     }
@@ -245,7 +256,10 @@ fn exact_dir(dir: &Path, expected: Vec<&str>) -> Result<()> {
         .map(|r| r.map(|e| e.file_name()))
         .collect::<std::io::Result<Vec<_>>>()?;
     actual.sort();
-    let mut expected = expected.into_iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+    let mut expected = expected
+        .into_iter()
+        .map(std::ffi::OsString::from)
+        .collect::<Vec<_>>();
     expected.sort();
     if actual != expected {
         return Err("pack file set differs from receipt schema".into());

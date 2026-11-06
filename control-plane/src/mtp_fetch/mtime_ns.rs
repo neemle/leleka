@@ -24,7 +24,9 @@ pub(super) fn mtime_ns(metadata: &fs::Metadata) -> i128 {
 /// process exit code.
 pub async fn cli(args: &[String]) -> Result<i32> {
     let [command, rest @ ..] = args else {
-        return Err("usage: tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR]".into());
+        return Err(
+            "usage: tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR]".into(),
+        );
     };
     let out = PathBuf::from(flag_value(rest, "--out")?.ok_or("--out is required")?);
     let mut fetcher = build_fetcher(rest)?;
@@ -61,7 +63,12 @@ fn flag_value<'a>(rest: &'a [String], name: &str) -> Result<Option<&'a str>> {
     }
 }
 
-async fn run_command(command: &str, fetcher: &mut Fetcher, out: &Path, rest: &[String]) -> Result<i32> {
+async fn run_command(
+    command: &str,
+    fetcher: &mut Fetcher,
+    out: &Path,
+    rest: &[String],
+) -> Result<i32> {
     match command {
         "verify" => {
             let bad = fetcher.verify(out);

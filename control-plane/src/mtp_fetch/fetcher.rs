@@ -18,7 +18,10 @@ impl Fetcher {
             client: crate::model::http_client()?,
             repo,
             pinned,
-            sha256: SHA256.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+            sha256: SHA256
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
             backoff: |attempt| Duration::from_secs(1 << attempt),
         })
     }
@@ -101,7 +104,9 @@ impl Fetcher {
             && response.status() == StatusCode::NOT_FOUND
             && !self.repo.contains("/resolve/main/")
         {
-            crate::elog!("the checkpoint's pinned revision is gone: reading its current files (main)");
+            crate::elog!(
+                "the checkpoint's pinned revision is gone: reading its current files (main)"
+            );
             if let Some(at) = self.repo.rfind("/resolve/") {
                 self.repo = format!("{}/resolve/main/", &self.repo[..at]);
             }
@@ -157,7 +162,11 @@ impl Fetcher {
             let want = self.wanted_hash(row);
             drop_foreign_file(&path, row, same, want.as_deref())?;
             let digest = self.download_verified(row, &path, want.as_deref()).await?;
-            manifest.push((row, path.strip_prefix(out)?.to_string_lossy().into_owned(), digest));
+            manifest.push((
+                row,
+                path.strip_prefix(out)?.to_string_lossy().into_owned(),
+                digest,
+            ));
         }
         write_manifest(out, &manifest)
     }

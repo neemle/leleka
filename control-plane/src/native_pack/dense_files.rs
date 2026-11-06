@@ -89,9 +89,16 @@ impl Dense<'_> {
     /// Pad the tensor to 64 bytes in `dense.bin` and move the file and pool offsets past it.
     fn pad_and_advance(&mut self, written: u64, dst: u64) -> Result<()> {
         let padded = align(written)?;
-        self.file.write_all(&[0u8; 64][..(padded - written) as usize])?;
-        self.at = self.at.checked_add(padded).ok_or("dense file offset overflow")?;
-        self.pool = self.pool.checked_add(align(dst)?).ok_or("dense pool overflow")?;
+        self.file
+            .write_all(&[0u8; 64][..(padded - written) as usize])?;
+        self.at = self
+            .at
+            .checked_add(padded)
+            .ok_or("dense file offset overflow")?;
+        self.pool = self
+            .pool
+            .checked_add(align(dst)?)
+            .ok_or("dense pool overflow")?;
         Ok(())
     }
 
@@ -104,14 +111,27 @@ impl Dense<'_> {
         tensor: &gguf::TensorInfo,
         target: u32,
     ) -> Result<(u32, u64, u64)> {
-        let converted = convert_tensor(input, shard, tensor, target, self.options.compat_bf16, &mut self.file)?;
+        let converted = convert_tensor(
+            input,
+            shard,
+            tensor,
+            target,
+            self.options.compat_bf16,
+            &mut self.file,
+        )?;
         let shape = (converted.index_kind, converted.written, converted.dst);
         self.note_conversion(shard_name, tensor, target, converted);
         Ok(shape)
     }
 
     /// Record the conversion in `conversions.json` (and in `compat-bf16.json` when it used `--compat-bf16`).
-    fn note_conversion(&mut self, shard_name: &str, tensor: &gguf::TensorInfo, target: u32, converted: Converted) {
+    fn note_conversion(
+        &mut self,
+        shard_name: &str,
+        tensor: &gguf::TensorInfo,
+        target: u32,
+        converted: Converted,
+    ) {
         let (method, exact, max_abs_err) = converted.record.clone().unwrap();
         if method.contains("--compat-bf16") {
             self.compat_entries.push(json!({"name":tensor.name,
@@ -135,13 +155,18 @@ fn matrix_dims(tensor: &gguf::TensorInfo) -> Result<(u64, u64)> {
     if tensor.dimensions.len() > 2 {
         return Err("dense pack index accepts at most two dimensions".into());
     }
-    Ok((tensor.dimensions[0], tensor.dimensions.get(1).copied().unwrap_or(0)))
+    Ok((
+        tensor.dimensions[0],
+        tensor.dimensions.get(1).copied().unwrap_or(0),
+    ))
 }
 
 /// A quantized tensor with no required form (and the native PLE key) is served from the GGUF, not packed.
 fn serves_natively(tensor: &gguf::TensorInfo, required: Option<u32>) -> bool {
     let float = matches!(tensor.kind, 0 | 1 | 30);
-    !float && (required.is_none() || (tensor.name == "blk.1.ple_key.weight" && native_ple_key(tensor.kind)))
+    !float
+        && (required.is_none()
+            || (tensor.name == "blk.1.ple_key.weight" && native_ple_key(tensor.kind)))
 }
 
 /// Stored as the engine reads it (or an unlisted float): copied verbatim.
@@ -192,7 +217,12 @@ fn conversions_value(shards: &[Shard], records: &[Record], options: &Options) ->
         "source_shards":sources,"tensors":tensors})
 }
 
-pub(super) fn write_index(output: &Path, shards: &[Shard], pool: u64, rows: &[String]) -> Result<()> {
+pub(super) fn write_index(
+    output: &Path,
+    shards: &[Shard],
+    pool: u64,
+    rows: &[String],
+) -> Result<()> {
     let source = shards[0].path.file_name().unwrap().to_str().unwrap();
     let text = format!(
         concat!(
@@ -208,7 +238,10 @@ pub(super) fn write_index(output: &Path, shards: &[Shard], pool: u64, rows: &[St
 }
 
 pub(super) fn write_conversions(output: &Path, value: &serde_json::Value) -> Result<()> {
-    write(output.join("conversions.json"), &serde_json::to_vec_pretty(value)?)
+    write(
+        output.join("conversions.json"),
+        &serde_json::to_vec_pretty(value)?,
+    )
 }
 
 pub(super) fn write(path: PathBuf, bytes: &[u8]) -> Result<()> {
@@ -218,7 +251,11 @@ pub(super) fn write(path: PathBuf, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub async fn prepare(manifest: &model::Manifest, source: &Path, output: &Path) -> Result<serde_json::Value> {
+pub async fn prepare(
+    manifest: &model::Manifest,
+    source: &Path,
+    output: &Path,
+) -> Result<serde_json::Value> {
     prepare_with(manifest, source, output, &Options::default()).await
 }
 
@@ -263,7 +300,9 @@ fn create_stage(output: &Path) -> Result<(PathBuf, PathBuf)> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
-    let name = output.file_name().ok_or("native pack output has no filename")?;
+    let name = output
+        .file_name()
+        .ok_or("native pack output has no filename")?;
     let mut stage_name = std::ffi::OsString::from(".");
     stage_name.push(name);
     stage_name.push(format!(".native-pack-{}.tmp", std::process::id()));
@@ -320,7 +359,12 @@ fn publish_stage(stage: &Path, output: &Path, parent: &Path) -> Result<()> {
 }
 
 /// The weights, tokenizer, expert layout and conversion record of a pack; returns whether a conversion was lossy.
-fn write_stage_files(shards: &[Shard], layout: &Layout, options: &Options, stage: &Path) -> Result<bool> {
+fn write_stage_files(
+    shards: &[Shard],
+    layout: &Layout,
+    options: &Options,
+    stage: &Path,
+) -> Result<bool> {
     match &options.base {
         Some(base) => base_files(shards, stage, base)?,
         None => dense_files(shards, stage, options)?,
