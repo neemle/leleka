@@ -148,15 +148,22 @@ async fn structured_stream_waits_for_done_before_publishing_json() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[tokio::test]
-async fn invalid_structured_schema_is_rejected_before_worker_admission() {
-    for schema in [
+fn invalid_schemas() -> [Value; 2] {
+    [
         json!({"type":"object","$ref":"https://example.invalid/schema"}),
         json!({"type":"object","properties":{"x":{"type":"invalid"}}}),
-    ] {
-        let format = json!({"type":"json_schema","name":"result","schema":schema});
-        let body = json!({"model":"strata-local","input":"Hello","text":{"format":format}});
-        let response = create(State(AppState::default()), Ok(Json(body))).await;
+    ]
+}
+
+fn schema_body(schema: Value) -> Value {
+    let format = json!({"type":"json_schema","name":"result","schema":schema});
+    json!({"model":"strata-local","input":"Hello","text":{"format":format}})
+}
+
+#[tokio::test]
+async fn invalid_structured_schema_is_rejected_before_worker_admission() {
+    for schema in invalid_schemas() {
+        let response = create(State(AppState::default()), Ok(Json(schema_body(schema)))).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 }

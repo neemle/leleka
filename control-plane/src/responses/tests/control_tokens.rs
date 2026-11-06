@@ -26,22 +26,29 @@ fn tokens_of(tokenizer: &Tokenizer, request: &CreateRequest) -> (String, Vec<u32
     (prompt, ids)
 }
 
-fn tool_conversation(user: &str, argument: &str, output: &str, description: &str) -> CreateRequest {
+/// The `lookup(q)` declaration; `description` appears on the tool and on its parameter.
+fn lookup_declaration(description: &str) -> Value {
     let property = json!({"type": "string", "description": description});
     let parameters = json!({"type": "object", "properties": {"q": property}});
-    let tool = json!({"type": "function", "name": "lookup", "description": description, "parameters": parameters});
+    json!({"type": "function", "name": "lookup", "description": description, "parameters": parameters})
+}
+
+/// A user turn, a call with its output, the assistant's repeat of the output and the user turn again.
+fn conversation_items(user: &str, argument: &str, output: &str) -> Value {
     let call = json!({"type": "function_call", "call_id": "call_1", "name": "lookup",
                       "arguments": json!({"q": argument}).to_string()});
-    make_request(json!({
-        "tools": [tool],
-        "input": [
-            {"role": "user", "content": user},
-            call,
-            {"type": "function_call_output", "call_id": "call_1", "output": output},
-            {"role": "assistant", "content": [{"type": "output_text", "text": output}]},
-            {"role": "user", "content": [{"type": "input_text", "text": user}]}
-        ]
-    }))
+    json!([
+        {"role": "user", "content": user},
+        call,
+        {"type": "function_call_output", "call_id": "call_1", "output": output},
+        {"role": "assistant", "content": [{"type": "output_text", "text": output}]},
+        {"role": "user", "content": [{"type": "input_text", "text": user}]}
+    ])
+}
+
+fn tool_conversation(user: &str, argument: &str, output: &str, description: &str) -> CreateRequest {
+    let items = conversation_items(user, argument, output);
+    make_request(json!({"tools": [lookup_declaration(description)], "input": items}))
 }
 
 #[test]
