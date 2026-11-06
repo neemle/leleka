@@ -122,12 +122,7 @@ async fn assert_nonloopback_endpoint_refused() {
 }
 
 /// A request for another epoch is refused; an oversized token budget is proven unaccepted.
-async fn assert_stale_epoch_and_budget_refused(
-    client: &mut RuntimeClient,
-    wrong: &mut RuntimeClient,
-    epoch: &str,
-    handle: &str,
-) -> String {
+async fn assert_stale_epoch_is_refused(wrong: &mut RuntimeClient, handle: &str) -> String {
     let old = Uuid::new_v4().to_string();
     assert_eq!(
         wrong
@@ -138,6 +133,14 @@ async fn assert_stale_epoch_and_budget_refused(
             .message(),
         "epoch_mismatch"
     );
+    old
+}
+
+async fn assert_oversize_output_budget_is_refused(
+    client: &mut RuntimeClient,
+    epoch: &str,
+    handle: &str,
+) {
     let mut huge = request(epoch, handle, "normal");
     huge.max_output_tokens = api::MAX_OUTPUT_TOKENS + 1;
     let rejected = client.generate(huge).await.err().unwrap();
@@ -145,7 +148,6 @@ async fn assert_stale_epoch_and_budget_refused(
         rejected.metadata().get("x-leleka-accepted").unwrap(),
         "false"
     );
-    old
 }
 
 async fn assert_unknown_operation_reported(client: &mut RuntimeClient, old: String) {
@@ -168,7 +170,8 @@ async fn runtime_rpc_auth_epoch_bounds_and_operation_capacity() {
     assert_wrong_token_unauthenticated(local_address).await;
     assert_watch_capacity(&mut client, &epoch).await;
     assert_nonloopback_endpoint_refused().await;
-    let old = assert_stale_epoch_and_budget_refused(&mut client, &mut wrong, &epoch, &handle).await;
+    let old = assert_stale_epoch_is_refused(&mut wrong, &handle).await;
+    assert_oversize_output_budget_is_refused(&mut client, &epoch, &handle).await;
     assert_unknown_operation_reported(&mut client, old).await;
     fill_operation_ledger(&server, &epoch);
     assert_full_ledger_refuses_new_operations(&server, &epoch);
