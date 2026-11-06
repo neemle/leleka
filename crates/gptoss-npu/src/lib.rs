@@ -101,6 +101,7 @@ mod tests;
 
 mod construction_and_estimates;
 mod service_transfers;
+mod prefill_batch;
 mod prefill_part_pass;
 mod expert_pass;
 mod accelerator;
