@@ -5,9 +5,11 @@ use super::*;
 
 #[test]
 fn parses_upstream_terminator_fixture_without_truncating_content() {
-    let content = "Close each value with </parameter> and the call with </function></tool_call>.\n<parameter=x>\nnot a parameter\n</parameter>\nend";
+    let content = "Close each value with </parameter> and the call with </function></tool_call>.\n<parameter=x>\nnot a \
+        parameter\n</parameter>\nend";
     let output = format!(
-        "<tool_call>\n<function=write>\n<parameter=path>\ndoc.md\n</parameter>\n<parameter=content>\n{content}\n</parameter>\n</function>\n</tool_call>"
+        "<tool_call>\n<function=write>\n<parameter=path>\ndoc.md\n</parameter>\n<parameter=content>\n{content}\n\
+        </parameter>\n</function>\n</tool_call>"
     );
     let tools =
         [json!({"name":"write","parameters":{"properties":{"path":{"type":"string"},"content":{"type":"string"}}}})];
@@ -75,7 +77,8 @@ fn other_undeclared_functions_still_fail() {
 fn a_call_without_function_close_is_read_when_the_wrapper_closes_it() {
     let tools =
         [json!({"name":"write","parameters":{"properties":{"path":{"type":"string"},"content":{"type":"string"}}}})];
-    let text = "<tool_call>\n<function=write>\n<parameter=path>\nout.txt\n</parameter>\n<parameter=content>\nhello\n</parameter>\n</tool_call>";
+    let text = "<tool_call>\n<function=write>\n<parameter=path>\nout.txt\n</parameter>\n<parameter=content>\nhello\n\
+        </parameter>\n</tool_call>";
     let want = vec![("write".to_owned(), json!({"path":"out.txt","content":"hello"}))];
     let parsed = parse_with(text, &tools, Options::default()).unwrap();
     assert_eq!(calls_of(parsed.segments), want);

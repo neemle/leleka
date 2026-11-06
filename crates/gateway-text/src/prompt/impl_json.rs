@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Json, fn schema_order, impl Serialize_for_Json, impl Deserialize_for_Json, fn py_space, fn trim ....
+//! Moved out of the parent module by STRA-338: impl Json, fn schema_order, impl Serialize_for_Json, impl
+//! Deserialize_for_Json, fn py_space, fn trim ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -19,8 +20,8 @@ impl Json {
         }
     }
 
-    /// From a `serde_json::Value`: keys come out in the order the value holds them (insertion order with `preserve_order`,
-    /// which this crate declares; sorted otherwise).
+    /// From a `serde_json::Value`: keys come out in the order the value holds them (insertion order with
+    /// `preserve_order`, which this crate declares; sorted otherwise).
     pub fn from_value(value: &Plain) -> Self {
         match value {
             Plain::Null => Self::Null,
@@ -35,10 +36,10 @@ impl Json {
     }
 
     /// Like [`Json::from_value`], but every object that has a `"type"` key is ordered the way JSON Schema is
-    /// conventionally written (see [`schema_order`]). It was written for a `serde_json::Value` that had sorted the client's
-    /// keys away; the value now keeps them, so this only differs from the client's order for a schema object that was not
-    /// written in that convention (none of the 281 schemas in the repository's fixtures: Codex, Claude Code and the tool
-    /// corpus). Objects without a `"type"` (`properties`, `definitions`) keep the client's order.
+    /// conventionally written (see [`schema_order`]). It was written for a `serde_json::Value` that had sorted the
+    /// client's keys away; the value now keeps them, so this only differs from the client's order for a schema object
+    /// that was not written in that convention (none of the 281 schemas in the repository's fixtures: Codex, Claude
+    /// Code and the tool corpus). Objects without a `"type"` (`properties`, `definitions`) keep the client's order.
     pub fn from_schema_value(value: &Plain) -> Self {
         match value {
             Plain::Array(items) => Self::Array(items.iter().map(Self::from_schema_value).collect()),

@@ -192,7 +192,8 @@ fn flattened_tool_continuation_matches_the_golden_bytes() {
         user("Weather in Oslo?"),
         Message {
             role: Role::Assistant,
-            content: "<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n</function>\n</tool_call>",
+            content: "<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n</function>\n\
+                </tool_call>",
             reasoning: None,
             parts: None,
         },

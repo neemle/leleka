@@ -11,12 +11,13 @@
 //!   ([`ChatInput`]); [`pinned`] is the compiled default.
 //! * [`render`] / [`render_with_tools`] are the typed entry points the Responses path uses.
 //!
-//! Object key order matters to the model: `tojson` prints keys in the order they were given (the Python server's `tojson`
-//! is `json.dumps(..., sort_keys=False)`). [`Json`] keeps that order when it is deserialized directly from request text,
-//! whatever features `serde_json` is built with. A `serde_json::Value` keeps it only with the `preserve_order` feature,
-//! which this crate declares in its `Cargo.toml` (see `json_order.rs`, whose test fails if it is off); without it the map
-//! is sorted and [`Json::from_value`] yields sorted keys. The tool schema heuristic in [`schema_order`] still orders the
-//! keys of every schema object that has a `"type"` the conventional way, whatever order the client wrote them in.
+//! Object key order matters to the model: `tojson` prints keys in the order they were given (the Python server's
+//! `tojson` is `json.dumps(..., sort_keys=False)`). [`Json`] keeps that order when it is deserialized directly from
+//! request text, whatever features `serde_json` is built with. A `serde_json::Value` keeps it only with the
+//! `preserve_order` feature, which this crate declares in its `Cargo.toml` (see `json_order.rs`, whose test fails if it
+//! is off); without it the map is sorted and [`Json::from_value`] yields sorted keys. The tool schema heuristic in
+//! [`schema_order`] still orders the keys of every schema object that has a `"type"` the conventional way, whatever
+//! order the client wrote them in.
 use std::{collections::BTreeMap, fmt, sync::OnceLock};
 
 use minijinja::{

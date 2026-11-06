@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn starts_batched_call, fn parse_call, fn starts_next_call, fn patch_shell, impl PatchShell, impl Kinds.
+//! Moved out of the parent module by STRA-338: fn starts_batched_call, fn parse_call, fn starts_next_call, fn
+//! patch_shell, impl PatchShell, impl Kinds.
 
 #[allow(unused_imports)]
 use super::*;
@@ -12,9 +13,9 @@ pub(super) fn starts_batched_call(tail: &str, tools: &[Value]) -> bool {
             .unwrap_or(false)
 }
 
-/// The next call, and how much of `text` (which starts after `<tool_call>`, or at `<function=` when `bare`) it used, and
-/// whether another call of the same wrapper follows (`Options::recovery`). `closes_call`: a `</parameter>` followed by
-/// `</tool_call>` may end a call whose `</function>` was left out (only when no `</parameter>` that is followed by
+/// The next call, and how much of `text` (which starts after `<tool_call>`, or at `<function=` when `bare`) it used,
+/// and whether another call of the same wrapper follows (`Options::recovery`). `closes_call`: a `</parameter>` followed
+/// by `</tool_call>` may end a call whose `</function>` was left out (only when no `</parameter>` that is followed by
 /// `<parameter=` or `</function>` ends the value; see `find_parameter_end`).
 pub(super) fn parse_call(
     text: &str,
@@ -220,7 +221,8 @@ pub(super) fn patch_shell(tools: &[Value]) -> Option<PatchShell> {
 }
 
 impl PatchShell {
-    /// The patch text is the parameter that holds `*** Begin Patch` (else the first one); the call becomes the heredoc form.
+    /// The patch text is the parameter that holds `*** Begin Patch` (else the first one); the call becomes the heredoc
+    /// form.
     pub(super) fn rewrite(&self, arguments: &Map<String, Value>) -> (String, Value) {
         let patch = arguments
             .values()

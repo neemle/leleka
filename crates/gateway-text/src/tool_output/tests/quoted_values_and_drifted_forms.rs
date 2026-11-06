@@ -28,8 +28,8 @@ fn assert_quoted_call_stays_in_the_value(tools: &[Value]) {
 fn a_quoted_call_in_a_value_does_not_end_the_value_and_a_cut_outer_call_is_not_published() {
     let tools = path_content_tools();
     assert_quoted_call_stays_in_the_value(&tools);
-    // the outer call was cut (token limit) right after the quoted one: the quoted call's closers must not end the value,
-    // or a truncated write would be published as a whole call
+    // the outer call was cut (token limit) right after the quoted one: the quoted call's closers must not end the
+    // value, or a truncated write would be published as a whole call
     let cut = format!("{OUTER_CALL_HEAD}transcript:\n{QUOTED_CALL}");
     assert!(parse_complete(&cut, &tools).is_err());
     let mut parser = Incremental::new(&tools);
