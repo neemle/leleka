@@ -21,13 +21,9 @@ fn log_softmax(logits: &[f32]) -> Vec<f64> {
     logits.iter().map(|l| f64::from(l - max) - z.ln()).collect()
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() < 2 {
-        eprintln!("usage: gpu_prefill <model.gguf> <ids|synth:N> [decode_tokens] [batch]");
-        std::process::exit(2);
-    }
-    let prompt: Vec<u32> = if let Some(n) = args[1].strip_prefix("synth:") {
+/// The prompt token ids: `synth:N` makes N deterministic pseudo-random ids, else a comma separated list.
+fn parse_prompt(arg: &str) -> Vec<u32> {
+    if let Some(n) = arg.strip_prefix("synth:") {
         let mut s = 0x2545_F491_4F6C_DD1Du64;
         (0..n.parse::<usize>().expect("synth:N"))
             .map(|_| {
@@ -38,56 +34,145 @@ fn main() {
             })
             .collect()
     } else {
-        args[1]
-            .split(',')
+        arg.split(',')
             .map(|s| s.trim().parse().expect("token ids are integers"))
             .collect()
-    };
-    let decode: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8);
-    let batch: usize = args
-        .get(3)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(leleka_gptoss_igpu::DEFAULT_BATCH);
-    let path = Path::new(&args[0]);
+    }
+}
+
+fn load_model(path: &Path) -> Model {
     let size = std::fs::metadata(path).expect("model file").len();
-    let gguf = Gguf::read(
-        BufReader::with_capacity(1 << 20, File::open(path).expect("open")),
-        size,
-    )
-    .expect("valid GGUF");
+    let gguf =
+        Gguf::read(BufReader::with_capacity(1 << 20, File::open(path).expect("open")), size).expect("valid GGUF");
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let model = Model::load(
+    Model::load(
         std::sync::Arc::new(Mapping::open(path).expect("map model")),
         &gguf,
         Dispatch::from_env().expect("kernel level"),
         threads,
     )
-    .expect("load model");
-    let capacity = prompt.len() + decode + 1;
+    .expect("load model")
+}
 
+/// Prefill on the GPU; the state, the next token and the seconds it took.
+fn gpu_prefill(model: &Model, accel: &mut GpuPrefill, prompt: &[u32], capacity: usize) -> (State, u32, f64) {
+    let mut state = State::new(&model.config, capacity);
+    let t = Instant::now();
+    let reuse = model
+        .prefill_reuse_accelerated(&mut state, prompt, accel, 1, &mut |_, _| true)
+        .expect("gpu prefill")
+        .expect("not cancelled");
+    (state, reuse.next, t.elapsed().as_secs_f64())
+}
+
+fn report_gpu_prefill(accel: &GpuPrefill, tokens: usize, next: u32, seconds: f64) {
+    println!(
+        "gpu prefill: {} tokens in {:.2} s ({:.1} tok/s), next {}\n  {}",
+        tokens,
+        seconds,
+        tokens as f64 / seconds,
+        next,
+        accel.timings().report()
+    );
+}
+
+/// GPU timing only (long prompts, where the CPU run would take minutes).
+fn gpu_only(model: &Model, prompt: &[u32], capacity: usize, batch: usize) {
+    let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
+    println!(
+        "estimated memory for this prompt: {} MiB",
+        accel.estimate_bytes(model, prompt.len()) >> 20
+    );
+    let (_, next, seconds) = gpu_prefill(model, &mut accel, prompt, capacity);
+    report_gpu_prefill(&accel, prompt.len(), next, seconds);
+}
+
+/// The distributions after the last prompt token: top-1 agreement, KL divergence, largest logit gap.
+fn compare_distributions(cpu: &State, gpu: &State, (cpu_next, gpu_next): (u32, u32)) {
+    let (lp_cpu, lp_gpu) = (log_softmax(&cpu.logits), log_softmax(&gpu.logits));
+    let kl: f64 = lp_cpu.iter().zip(&lp_gpu).map(|(p, q)| p.exp() * (p - q)).sum();
+    let max_gap = cpu
+        .logits
+        .iter()
+        .zip(&gpu.logits)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    println!(
+        "last token: top-1 {} (cpu {cpu_next} gpu {gpu_next}), KL(cpu||gpu) {kl:.6}, max logit gap {max_gap:.4}",
+        if cpu_next == gpu_next { "agree" } else { "DIFFER" },
+    );
+}
+
+/// Fraction of halves that differ between two caches.
+fn differing_fraction(a: &[u16], b: &[u16]) -> f64 {
+    a.iter().zip(b).filter(|(x, y)| x != y).count() as f64 / a.len() as f64
+}
+
+/// Largest difference in ulps and relative rms error between two caches.
+fn cache_error(a: &[u16], b: &[u16]) -> String {
+    let (mut max_ulp, mut num, mut den) = (0i32, 0f64, 0f64);
+    for (x, y) in a.iter().zip(b) {
+        max_ulp = max_ulp.max((i32::from(*x) - i32::from(*y)).abs());
+        let (fx, fy) = (f64::from(half(*x)), f64::from(half(*y)));
+        num += (fx - fy) * (fx - fy);
+        den += fx * fx;
+    }
+    format!("max {max_ulp} ulp, relative rms error {:.2e}", (num / den).sqrt())
+}
+
+/// The KV caches of four layers: fraction of halves that differ, largest relative difference.
+fn compare_caches(model: &Model, cpu: &State, gpu: &State, tokens: usize) {
+    for l in [0usize, 1, model.config.blocks / 2, model.config.blocks - 1] {
+        let (ck, cv) = cpu.kv_rows(l, 0, tokens);
+        let (gk, gv) = gpu.kv_rows(l, 0, tokens);
+        println!(
+            "layer {l}: halves differing  keys {:.4}  values {:.4}",
+            differing_fraction(&ck, &gk),
+            differing_fraction(&cv, &gv)
+        );
+        println!(
+            "        keys {} | values {}",
+            cache_error(&ck, &gk),
+            cache_error(&cv, &gv)
+        );
+    }
+}
+
+/// Greedy continuation of `decode` tokens from each cache.
+fn compare_continuations(
+    model: &Model,
+    (cpu, gpu): (&mut State, &mut State),
+    nexts: (u32, u32),
+    (len, decode): (usize, usize),
+) {
+    let (mut a, mut b) = nexts;
+    let (mut seq_a, mut seq_b) = (vec![a], vec![b]);
+    for i in 0..decode {
+        a = model.forward(cpu, a, len + i).expect("cpu decode");
+        b = model.forward(gpu, b, len + i).expect("gpu-cache decode");
+        seq_a.push(a);
+        seq_b.push(b);
+    }
+    println!("continuation from cpu cache: {seq_a:?}");
+    println!("continuation from gpu cache: {seq_b:?}");
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() < 2 {
+        eprintln!("usage: gpu_prefill <model.gguf> <ids|synth:N> [decode_tokens] [batch]");
+        std::process::exit(2);
+    }
+    let prompt = parse_prompt(&args[1]);
+    let decode: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8);
+    let batch: usize = args
+        .get(3)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(leleka_gptoss_igpu::DEFAULT_BATCH);
+    let model = load_model(Path::new(&args[0]));
+    let capacity = prompt.len() + decode + 1;
     if std::env::var_os("LELEKA_SKIP_CPU").is_some() {
-        // GPU timing only (long prompts, where the CPU run would take minutes)
-        let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
-        println!(
-            "estimated memory for this prompt: {} MiB",
-            accel.estimate_bytes(&model, prompt.len()) >> 20
-        );
-        let mut state = State::new(&model.config, capacity);
-        let t = Instant::now();
-        let reuse = model
-            .prefill_reuse_accelerated(&mut state, &prompt, &mut accel, 1, &mut |_, _| true)
-            .expect("gpu prefill")
-            .expect("not cancelled");
-        let s = t.elapsed().as_secs_f64();
-        println!(
-            "gpu prefill: {} tokens in {:.2} s ({:.1} tok/s), next {}\n  {}",
-            prompt.len(),
-            s,
-            prompt.len() as f64 / s,
-            reuse.next,
-            accel.timings().report()
-        );
-        return;
+        return gpu_only(&model, &prompt, capacity, batch);
     }
 
     // CPU
@@ -110,93 +195,12 @@ fn main() {
         accel.adapter_name(),
         accel.estimate_bytes(&model, prompt.len()) >> 20
     );
-    let mut gpu_state = State::new(&model.config, capacity);
-    let t = Instant::now();
-    let gpu_reuse = model
-        .prefill_reuse_accelerated(&mut gpu_state, &prompt, &mut accel, 1, &mut |_, _| true)
-        .expect("gpu prefill")
-        .expect("not cancelled");
-    let gpu_s = t.elapsed().as_secs_f64();
-    println!(
-        "gpu prefill: {} tokens in {:.2} s ({:.1} tok/s), next {}\n  {}",
-        prompt.len(),
-        gpu_s,
-        prompt.len() as f64 / gpu_s,
-        gpu_reuse.next,
-        accel.timings().report()
-    );
-
-    // distributions after the last prompt token
-    let (lp_cpu, lp_gpu) = (log_softmax(&cpu.logits), log_softmax(&gpu_state.logits));
-    let kl: f64 = lp_cpu
-        .iter()
-        .zip(&lp_gpu)
-        .map(|(p, q)| p.exp() * (p - q))
-        .sum();
-    let max_gap = cpu
-        .logits
-        .iter()
-        .zip(&gpu_state.logits)
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0f32, f32::max);
-    println!(
-        "last token: top-1 {} (cpu {} gpu {}), KL(cpu||gpu) {kl:.6}, max logit gap {max_gap:.4}",
-        if cpu_reuse.next == gpu_reuse.next {
-            "agree"
-        } else {
-            "DIFFER"
-        },
-        cpu_reuse.next,
-        gpu_reuse.next
-    );
-
-    // caches: fraction of halves that differ, largest relative difference
-    for l in [0usize, 1, model.config.blocks / 2, model.config.blocks - 1] {
-        let (ck, cv) = cpu.kv_rows(l, 0, prompt.len());
-        let (gk, gv) = gpu_state.kv_rows(l, 0, prompt.len());
-        let diff = |a: &[u16], b: &[u16]| {
-            a.iter().zip(b).filter(|(x, y)| x != y).count() as f64 / a.len() as f64
-        };
-        println!(
-            "layer {l}: halves differing  keys {:.4}  values {:.4}",
-            diff(&ck, &gk),
-            diff(&cv, &gv)
-        );
-        let stats = |a: &[u16], b: &[u16]| {
-            let (mut max_ulp, mut num, mut den) = (0i32, 0f64, 0f64);
-            for (x, y) in a.iter().zip(b) {
-                max_ulp = max_ulp.max((i32::from(*x) - i32::from(*y)).abs());
-                let (fx, fy) = (f64::from(half(*x)), f64::from(half(*y)));
-                num += (fx - fy) * (fx - fy);
-                den += fx * fx;
-            }
-            format!(
-                "max {max_ulp} ulp, relative rms error {:.2e}",
-                (num / den).sqrt()
-            )
-        };
-        println!(
-            "        keys {} | values {}",
-            stats(&ck, &gk),
-            stats(&cv, &gv)
-        );
-    }
-
-    // greedy continuation from each cache
-    let (mut a, mut b) = (cpu_reuse.next, gpu_reuse.next);
-    let (mut seq_a, mut seq_b) = (vec![a], vec![b]);
-    for i in 0..decode {
-        a = model
-            .forward(&mut cpu, a, prompt.len() + i)
-            .expect("cpu decode");
-        b = model
-            .forward(&mut gpu_state, b, prompt.len() + i)
-            .expect("gpu-cache decode");
-        seq_a.push(a);
-        seq_b.push(b);
-    }
-    println!("continuation from cpu cache: {seq_a:?}");
-    println!("continuation from gpu cache: {seq_b:?}");
+    let (mut gpu_state, gpu_next, gpu_s) = gpu_prefill(&model, &mut accel, &prompt, capacity);
+    report_gpu_prefill(&accel, prompt.len(), gpu_next, gpu_s);
+    let nexts = (cpu_reuse.next, gpu_next);
+    compare_distributions(&cpu, &gpu_state, nexts);
+    compare_caches(&model, &cpu, &gpu_state, prompt.len());
+    compare_continuations(&model, (&mut cpu, &mut gpu_state), nexts, (prompt.len(), decode));
 }
 
 fn half(bits: u16) -> f32 {
