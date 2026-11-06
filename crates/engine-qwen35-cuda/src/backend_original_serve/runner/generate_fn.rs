@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::original_serve_engine::ServeOutcome;
 
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
 #[allow(clippy::too_many_arguments)]
@@ -69,37 +70,7 @@ pub(in super::super::super) fn generate(
         };
         stack.serve(&serve_request, &mut emit, &mut cancel_probe)
     };
-    if let Some(failure) = captured.take() {
-        leleka_memory::telemetry::request_aborted();
-        return Err(failure);
-    }
-    if timed_out {
-        leleka_memory::telemetry::request_aborted();
-        return Err(unavailable("generation deadline exceeded").into());
-    }
-    let outcome = match result {
-        Ok(outcome) => outcome,
-        Err(ServeError::Cancelled) => {
-            leleka_memory::telemetry::request_aborted();
-            return Err(GenerationFailure::Cancelled);
-        }
-        Err(ServeError::Refused(admission)) => {
-            leleka_memory::telemetry::request_aborted();
-            return Err(admission_error(admission).into());
-        }
-        Err(ServeError::Failed(error)) => {
-            leleka_memory::telemetry::request_aborted();
-            use std::io::Write;
-            let _ = writeln!(std::io::stderr().lock(), "leleka-serve request failed: class={error:?}");
-            return Err(unavailable("Original serve request failed").into());
-        }
-        Err(ServeError::Broken(error)) => {
-            leleka_memory::telemetry::request_aborted();
-            use std::io::Write;
-            let _ = writeln!(std::io::stderr().lock(), "leleka-serve stack lost an owner: class={error:?}");
-            return Err(unavailable("Original serve stack lost a physical owner").into());
-        }
-    };
+    let outcome = served_outcome(captured.take(), timed_out, result)?;
     if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
         capture_request(
             std::path::Path::new(directory),
@@ -124,6 +95,62 @@ pub(in super::super::super) fn generate(
         output_tokens: count,
         reused_input_tokens: stack.reused_tokens() as u64,
     };
+    report_completed(&*stack, sink, &cancelled, clock, request, &usage, outcome)?;
+    if cancelled() {
+        return Err(GenerationFailure::Cancelled);
+    }
+    Ok((reason, usage))
+}
+
+/// The serve call's result as the request's outcome: a failure captured while delivering, the deadline, or the stack's own refusal.
+fn served_outcome(
+    captured: Option<GenerationFailure>,
+    timed_out: bool,
+    result: Result<ServeOutcome, ServeError>,
+) -> Result<ServeOutcome, GenerationFailure> {
+    if let Some(failure) = captured {
+        leleka_memory::telemetry::request_aborted();
+        return Err(failure);
+    }
+    if timed_out {
+        leleka_memory::telemetry::request_aborted();
+        return Err(unavailable("generation deadline exceeded").into());
+    }
+    match result {
+        Ok(outcome) => Ok(outcome),
+        Err(ServeError::Cancelled) => {
+            leleka_memory::telemetry::request_aborted();
+            Err(GenerationFailure::Cancelled)
+        }
+        Err(ServeError::Refused(admission)) => {
+            leleka_memory::telemetry::request_aborted();
+            Err(admission_error(admission).into())
+        }
+        Err(ServeError::Failed(error)) => {
+            leleka_memory::telemetry::request_aborted();
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr().lock(), "leleka-serve request failed: class={error:?}");
+            Err(unavailable("Original serve request failed").into())
+        }
+        Err(ServeError::Broken(error)) => {
+            leleka_memory::telemetry::request_aborted();
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr().lock(), "leleka-serve stack lost an owner: class={error:?}");
+            Err(unavailable("Original serve stack lost a physical owner").into())
+        }
+    }
+}
+
+/// The telemetry, the usage event and the operator lines of a request that completed.
+fn report_completed(
+    stack: &impl ServeDevice,
+    sink: &GenerationSink,
+    cancelled: &dyn Fn() -> bool,
+    clock: &impl Clock,
+    request: &GenerationRequest,
+    usage: &Usage,
+    outcome: ServeOutcome,
+) -> Result<(), GenerationFailure> {
     let (prompt_ms, decode_ms) = stack.last_timing();
     leleka_memory::telemetry::request_finished(
         usage.input_tokens,
@@ -142,10 +169,10 @@ pub(in super::super::super) fn generate(
         swaps: s.swaps,
     });
     leleka_memory::telemetry::request_detail(&request.request_id, outcome.rounds as u64, tier);
-    emit_event(sink, &cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
+    emit_event(sink, cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
     log_request_end(
         &request.request_id,
-        &usage,
+        usage,
         prompt_ms,
         decode_ms,
         outcome.produced as u64,
@@ -164,8 +191,5 @@ pub(in super::super::super) fn generate(
             leleka_obs::legacy_line(&format!("leleka-serve {}", stats.describe()));
         }
     }
-    if cancelled() {
-        return Err(GenerationFailure::Cancelled);
-    }
-    Ok((reason, usage))
+    Ok(())
 }
