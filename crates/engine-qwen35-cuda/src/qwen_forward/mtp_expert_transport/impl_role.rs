@@ -172,6 +172,40 @@ impl Drop for Transport<'_> {
 pub(super) fn at<'a, 'ctx>(buffers: &'a [Option<DeviceBuffer<'ctx>>], index: usize) -> Result<&'a DeviceBuffer<'ctx>> {
     buffers.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)
 }
+fn routed_hidden(
+    transport: &mut Transport<'_>,
+    bank: &DeviceBuffer<'_>,
+    (slot, expert): (usize, u32),
+    (q, scales): (usize, usize),
+) -> Result<usize> {
+    let context = transport.context;
+    let gateup = transport.produce(Role::RoutedGu(slot, expert), |inputs, out| {
+        context.mtp_s2_gate_up_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
+    })?;
+    let gateup_index = transport.validate(&gateup, Role::RoutedGu(slot, expert))?;
+    let hidden = transport.produce(Role::RoutedHidden(slot, expert), |inputs, out| {
+        context.mtp_swiglu_640(at(inputs, gateup_index)?, out).map_err(moe_driver_error)
+    })?;
+    transport.release(gateup_index)?;
+    transport.validate(&hidden, Role::RoutedHidden(slot, expert))
+}
+fn routed_down(
+    transport: &mut Transport<'_>,
+    bank: &DeviceBuffer<'_>,
+    (slot, expert): (usize, u32),
+    hidden_index: usize,
+) -> Result<Finite> {
+    let context = transport.context;
+    let (q, scales) = transport.quantize(hidden_index, true)?;
+    transport.release(hidden_index)?;
+    let result = transport.produce(Role::RoutedDown(slot, expert), |inputs, out| {
+        context.mtp_s2_down_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
+    });
+    let cleanup = transport.release_all(&[q, scales]);
+    let output = result?;
+    cleanup?;
+    Ok(output)
+}
 pub(super) fn routed(
     transport: &mut Transport<'_>,
     bank: &DeviceBuffer<'_>,
@@ -183,23 +217,6 @@ pub(super) fn routed(
     if slot >= K || expert >= 512 {
         return Err(Error::InvalidExpert);
     }
-    let context = transport.context;
-    let gateup = transport.produce(Role::RoutedGu(slot, expert), |inputs, out| {
-        context.mtp_s2_gate_up_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
-    })?;
-    let gateup_index = transport.validate(&gateup, Role::RoutedGu(slot, expert))?;
-    let hidden = transport.produce(Role::RoutedHidden(slot, expert), |inputs, out| {
-        context.mtp_swiglu_640(at(inputs, gateup_index)?, out).map_err(moe_driver_error)
-    })?;
-    transport.release(gateup_index)?;
-    let hidden_index = transport.validate(&hidden, Role::RoutedHidden(slot, expert))?;
-    let (q, scales) = transport.quantize(hidden_index, true)?;
-    transport.release(hidden_index)?;
-    let result = transport.produce(Role::RoutedDown(slot, expert), |inputs, out| {
-        context.mtp_s2_down_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
-    });
-    let cleanup = transport.release_all(&[q, scales]);
-    let output = result?;
-    cleanup?;
-    Ok(output)
+    let hidden_index = routed_hidden(transport, bank, (slot, expert), (q, scales))?;
+    routed_down(transport, bank, (slot, expert), hidden_index)
 }

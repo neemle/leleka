@@ -74,39 +74,62 @@ pub(super) fn original_project(
     release([x, out]).unwrap();
     result
 }
-pub(super) fn original(
+/// One expert's original S2 chain: gate/up, swiglu, hidden quantizer, down; each stage read back.
+fn routed_expert(
     ctx: &Context<'_>,
     bank: &DeviceBuffer<'_>,
-    w: [&DeviceBuffer<'_>; 4],
-    mixed: &[f32],
-) -> Original {
-    let x = upload(ctx, mixed).unwrap();
+    expert: u32,
+    (q, scales): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+) -> (Box<[f32]>, Box<[f32]>, Box<[f32]>) {
+    let mut gu = allocate(ctx, 2 * FF).unwrap();
+    ctx.mtp_s2_gate_up_full(bank, expert, q, scales, &mut gu).unwrap();
+    let gu_values = download(&gu, 2 * FF).unwrap();
+    let mut hidden = allocate(ctx, FF).unwrap();
+    ctx.mtp_swiglu_640(&gu, &mut hidden).unwrap();
+    let hidden_values = download(&hidden, FF).unwrap();
+    gu.release().unwrap();
+    let mut hq = ctx.allocate(680).unwrap();
+    let mut hs = allocate(ctx, 20).unwrap();
+    ctx.mtp_quantize_scaled_640(&hidden, &mut hq, &mut hs).unwrap();
+    download(&hs, 20).unwrap();
+    hidden.release().unwrap();
+    let mut down = allocate(ctx, N).unwrap();
+    ctx.mtp_s2_down_full(bank, expert, &hq, &hs, &mut down).unwrap();
+    let down_values = download(&down, N).unwrap();
+    release([hq, hs, down]).unwrap();
+    (gu_values, hidden_values, down_values)
+}
+fn routed_originals(
+    ctx: &Context<'_>,
+    bank: &DeviceBuffer<'_>,
+    x: &DeviceBuffer<'_>,
+) -> (Vec<Box<[f32]>>, Vec<Box<[f32]>>, Vec<Box<[f32]>>) {
     let mut q = ctx.allocate(2720).unwrap();
     let mut scales = allocate(ctx, 80).unwrap();
-    ctx.mtp_quantize_scaled_2560(&x, &mut q, &mut scales).unwrap();
+    ctx.mtp_quantize_scaled_2560(x, &mut q, &mut scales).unwrap();
     download(&scales, 80).unwrap();
-    let mut routed_gu = Vec::new();
-    let mut routed_hidden = Vec::new();
-    let mut routed = Vec::new();
+    let (mut routed_gu, mut routed_hidden, mut routed) = (Vec::new(), Vec::new(), Vec::new());
     for expert in IDS {
-        let mut gu = allocate(ctx, 2 * FF).unwrap();
-        ctx.mtp_s2_gate_up_full(bank, expert, &q, &scales, &mut gu).unwrap();
-        routed_gu.push(download(&gu, 2 * FF).unwrap());
-        let mut hidden = allocate(ctx, FF).unwrap();
-        ctx.mtp_swiglu_640(&gu, &mut hidden).unwrap();
-        routed_hidden.push(download(&hidden, FF).unwrap());
-        gu.release().unwrap();
-        let mut hq = ctx.allocate(680).unwrap();
-        let mut hs = allocate(ctx, 20).unwrap();
-        ctx.mtp_quantize_scaled_640(&hidden, &mut hq, &mut hs).unwrap();
-        download(&hs, 20).unwrap();
-        hidden.release().unwrap();
-        let mut down = allocate(ctx, N).unwrap();
-        ctx.mtp_s2_down_full(bank, expert, &hq, &hs, &mut down).unwrap();
-        routed.push(download(&down, N).unwrap());
-        release([hq, hs, down]).unwrap();
+        let (gu, hidden, down) = routed_expert(ctx, bank, expert, (&q, &scales));
+        routed_gu.push(gu);
+        routed_hidden.push(hidden);
+        routed.push(down);
     }
     release([q, scales]).unwrap();
+    (routed_gu, routed_hidden, routed)
+}
+/// Original shared expert chain: gate/up projections, swiglu, down projection, scalar and scale; the device
+/// products the combine still needs stay alive.
+struct SharedStage<'c> {
+    gate: Box<[f32]>,
+    up: Box<[f32]>,
+    hidden: Box<[f32]>,
+    down: Box<[f32]>,
+    scalar_values: Box<[f32]>,
+    scaled_values: Box<[f32]>,
+    devices: [DeviceBuffer<'c>; 3],
+}
+fn shared_hidden_values(ctx: &Context<'_>, w: [&DeviceBuffer<'_>; 2], mixed: &[f32]) -> [Box<[f32]>; 3] {
     let gate = original_project(ctx, w[0], mixed, FF, N);
     let up = original_project(ctx, w[1], mixed, FF, N);
     let g = upload(ctx, &gate).unwrap();
@@ -115,16 +138,38 @@ pub(super) fn original(
     ctx.moe_swiglu_f32(&g, &u, &mut hidden).unwrap();
     let hidden_values = download(&hidden, FF).unwrap();
     release([g, u, hidden]).unwrap();
-    let down = original_project(ctx, w[2], &hidden_values, N, FF);
+    [gate, up, hidden_values]
+}
+fn shared_stage<'c>(
+    ctx: &'c Context<'_>,
+    w: [&DeviceBuffer<'_>; 4],
+    mixed: &[f32],
+    x: &DeviceBuffer<'_>,
+) -> SharedStage<'c> {
+    let [gate, up, hidden] = shared_hidden_values(ctx, [w[0], w[1]], mixed);
+    let down = original_project(ctx, w[2], &hidden, N, FF);
     let down_gpu = upload(ctx, &down).unwrap();
     let mut scalar = allocate(ctx, 1).unwrap();
-    ctx.moe_shared_scalar_f32_bf16(&x, w[3], &mut scalar).unwrap();
+    ctx.moe_shared_scalar_f32_bf16(x, w[3], &mut scalar).unwrap();
     let scalar_values = download(&scalar, 1).unwrap();
     assert!((0.0..=1.0).contains(&scalar_values[0]));
     let mut scaled = allocate(ctx, N).unwrap();
     ctx.moe_shared_scale_f32(&down_gpu, &scalar, &mut scaled).unwrap();
     let scaled_values = download(&scaled, N).unwrap();
-    // This upload baseline precedes every retained candidate, in router order.
+    let devices = [down_gpu, scalar, scaled];
+    SharedStage { gate, up, hidden, down, scalar_values, scaled_values, devices }
+}
+/// The original baseline; its combine upload precedes every retained candidate, in router order.
+pub(super) fn original(
+    ctx: &Context<'_>,
+    bank: &DeviceBuffer<'_>,
+    w: [&DeviceBuffer<'_>; 4],
+    mixed: &[f32],
+) -> Original {
+    let x = upload(ctx, mixed).unwrap();
+    let (routed_gu, routed_hidden, routed) = routed_originals(ctx, bank, &x);
+    let SharedStage { gate, up, hidden, down, scalar_values, scaled_values, devices } = shared_stage(ctx, w, mixed, &x);
+    let [down_gpu, scalar, scaled] = devices;
     let parts: Vec<f32> = routed.iter().flat_map(|v| v.iter().copied()).collect();
     let parts = upload(ctx, &parts).unwrap();
     let weights = upload(ctx, &ROUTE).unwrap();
@@ -138,14 +183,33 @@ pub(super) fn original(
         routed,
         gate,
         up,
-        hidden: hidden_values,
+        hidden,
         down,
         scalar: scalar_values,
         scaled: scaled_values,
         combined,
     }
 }
-
+fn routed_stage(i: usize, expected: &Original) -> (Role, &[f32]) {
+    let slot = i / 3;
+    match i % 3 {
+        0 => (Role::RoutedGu(slot, IDS[slot]), &expected.routed_gu[slot]),
+        1 => (Role::RoutedHidden(slot, IDS[slot]), &expected.routed_hidden[slot]),
+        _ => (Role::RoutedDown(slot, IDS[slot]), &expected.routed[slot]),
+    }
+}
+fn shared_observed<'a>(i: usize, expected: &'a Original, parts: &'a [f32]) -> (Role, &'a [f32]) {
+    match i {
+        0 => (Role::SharedGate, &expected.gate),
+        1 => (Role::SharedUp, &expected.up),
+        2 => (Role::SharedHidden, &expected.hidden),
+        3 => (Role::SharedDown, &expected.down),
+        4 => (Role::Scalar, &expected.scalar),
+        5 => (Role::Scaled, &expected.scaled),
+        6 => (Role::Packed, parts),
+        _ => (Role::Combined, &expected.combined),
+    }
+}
 pub(super) fn compare_observed(
     ctx: &Context<'_>,
     bank: &DeviceBuffer<'_>,
@@ -159,36 +223,16 @@ pub(super) fn compare_observed(
     let parts: Vec<f32> = expected.routed.iter().flat_map(|v| v.iter().copied()).collect();
     let mut words = 0;
     for (i, (role, value)) in observed.iter().enumerate() {
-        if i < 30 {
-            let slot = i / 3;
-            let (expected_role, original) = match i % 3 {
-                0 => (Role::RoutedGu(slot, IDS[slot]), &expected.routed_gu[slot]),
-                1 => (Role::RoutedHidden(slot, IDS[slot]), &expected.routed_hidden[slot]),
-                _ => (Role::RoutedDown(slot, IDS[slot]), &expected.routed[slot]),
-            };
-            assert!(*role == expected_role);
-            exact(value, original);
-        } else {
-            let (expected_role, original): (Role, &[f32]) = match i - 30 {
-                0 => (Role::SharedGate, &expected.gate),
-                1 => (Role::SharedUp, &expected.up),
-                2 => (Role::SharedHidden, &expected.hidden),
-                3 => (Role::SharedDown, &expected.down),
-                4 => (Role::Scalar, &expected.scalar),
-                5 => (Role::Scaled, &expected.scaled),
-                6 => (Role::Packed, &parts),
-                _ => (Role::Combined, &expected.combined),
-            };
-            assert!(*role == expected_role);
-            exact(value, original);
-        }
+        let (expected_role, original) =
+            if i < 30 { routed_stage(i, expected) } else { shared_observed(i - 30, expected, &parts) };
+        assert!(*role == expected_role);
+        exact(value, original);
         words += value.len();
     }
     assert_eq!(words, 80_001);
     // Also bind the externally returned finite block to the original baseline.
     exact(&output, &expected.combined);
 }
-
 pub(super) fn refusal<T>(result: Result<T>, error: Error, ctx: &Context<'_>, charge: usize, count: &Cell<usize>) {
     assert_eq!(result.err(), Some(error));
     assert_eq!(ctx.allocated_bytes(), charge);

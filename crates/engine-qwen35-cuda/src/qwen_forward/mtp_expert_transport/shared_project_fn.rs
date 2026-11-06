@@ -27,7 +27,7 @@ pub(super) fn shared_project(
             .map_err(moe_driver_error)
     })
 }
-pub(super) fn shared(transport: &mut Transport<'_>, weights: [&DeviceBuffer<'_>; 4], input: usize) -> Result<Finite> {
+fn shared_hidden(transport: &mut Transport<'_>, weights: [&DeviceBuffer<'_>; 4], input: usize) -> Result<usize> {
     let gate = shared_project(transport, Role::SharedGate, weights[0], input)?;
     let up = shared_project(transport, Role::SharedUp, weights[1], input)?;
     let gate_index = transport.validate(&gate, Role::SharedGate)?;
@@ -39,26 +39,41 @@ pub(super) fn shared(transport: &mut Transport<'_>, weights: [&DeviceBuffer<'_>;
     let cleanup = transport.release_all(&[gate_index, up_index]);
     let hidden = result?;
     cleanup?;
-    let hidden_index = transport.validate(&hidden, Role::SharedHidden)?;
-    let result = shared_project(transport, Role::SharedDown, weights[2], hidden_index);
+    transport.validate(&hidden, Role::SharedHidden)
+}
+fn shared_down(transport: &mut Transport<'_>, weights: &DeviceBuffer<'_>, hidden_index: usize) -> Result<usize> {
+    let result = shared_project(transport, Role::SharedDown, weights, hidden_index);
     let cleanup = transport.release(hidden_index);
     let down = result?;
     cleanup?;
-    let down_index = transport.validate(&down, Role::SharedDown)?;
+    transport.validate(&down, Role::SharedDown)
+}
+fn shared_scaled(
+    transport: &mut Transport<'_>,
+    scalar_weights: &DeviceBuffer<'_>,
+    input: usize,
+    down: usize,
+) -> Result<Finite> {
+    let context = transport.context;
     let scalar = transport.produce(Role::Scalar, |inputs, out| {
-        context.moe_shared_scalar_f32_bf16(at(inputs, input)?, weights[3], out).map_err(moe_driver_error)
+        context.moe_shared_scalar_f32_bf16(at(inputs, input)?, scalar_weights, out).map_err(moe_driver_error)
     })?;
     if !(0.0..=1.0).contains(&scalar.values[0]) {
         return Err(Error::NonFinite);
     }
     let scalar_index = transport.validate(&scalar, Role::Scalar)?;
     let result = transport.produce(Role::Scaled, |inputs, out| {
-        context.moe_shared_scale_f32(at(inputs, down_index)?, at(inputs, scalar_index)?, out).map_err(moe_driver_error)
+        context.moe_shared_scale_f32(at(inputs, down)?, at(inputs, scalar_index)?, out).map_err(moe_driver_error)
     });
-    let cleanup = transport.release_all(&[down_index, scalar_index]);
+    let cleanup = transport.release_all(&[down, scalar_index]);
     let scaled = result?;
     cleanup?;
     Ok(scaled)
+}
+pub(super) fn shared(transport: &mut Transport<'_>, weights: [&DeviceBuffer<'_>; 4], input: usize) -> Result<Finite> {
+    let hidden_index = shared_hidden(transport, weights, input)?;
+    let down_index = shared_down(transport, weights[2], hidden_index)?;
+    shared_scaled(transport, weights[3], input, down_index)
 }
 impl Packed {
     pub(super) fn new(transport: &mut Transport<'_>, ids: [u32; K]) -> Result<Self> {

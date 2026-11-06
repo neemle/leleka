@@ -129,6 +129,33 @@ fn gated_output<'ctx>(
     validate_values(&output, N)?;
     Ok(output)
 }
+fn attend_selected<'ctx>(
+    context: &'ctx Context<'ctx>,
+    q: &[f32],
+    window: Option<PackedKv>,
+    (geometry, failed): (&DenseGeometry, Rc<Cell<bool>>),
+    (binding, cache, pending, frame): (&ModelBinding, &MoeWeightCache<'_>, &DenseKv, &MtpFrame),
+) -> Result<RetainedAttended<'ctx>> {
+    match window {
+        Some((keys, values)) => attend_retained(context, q, &keys, &values, geometry, failed),
+        None => attend_ring_retained(context, q, geometry, failed, binding, cache, pending, frame),
+    }
+}
+fn revalidate(
+    binding: &ModelBinding,
+    input: &MtpAttentionRead,
+    (draft, session): (&MtpSession, &QwenSession<'_>),
+) -> Result<()> {
+    input.frame().validate(binding, session)?;
+    draft.prior(input.frame())?;
+    Ok(())
+}
+fn ready(input: &MtpAttentionRead, output: Box<[f32]>, pending: DenseKv) -> Result<MtpAttentionReady> {
+    let mut streams = reserve(4 * N)?;
+    streams.extend_from_slice(input.streams());
+    let inject = input.inject().try_into().map_err(|_| Error::InvalidDimension)?;
+    Ok(MtpAttentionReady { frame: input.frame().clone(), output, streams: streams.into_boxed_slice(), inject, pending })
+}
 impl MtpAttentionStage {
     pub(in super::super) fn run(
         binding: &ModelBinding,
@@ -143,23 +170,11 @@ impl MtpAttentionStage {
         let pending = prior.append(input.frame(), key, value)?;
         let window = host_window((binding, context, cache), (&pending, input.frame(), &geometry), ring_enabled)?;
         let (q, gate) = query_gate(context, binding, input, (geometry.position, cache))?;
-        let attention = match window {
-            Some((keys, values)) => attend_retained(context, &q, &keys, &values, &geometry, failed)?,
-            None => attend_ring_retained(context, &q, &geometry, failed, binding, cache, &pending, input.frame())?,
-        };
+        let attended = (&geometry, failed);
+        let attention = attend_selected(context, &q, window, attended, (binding, cache, &pending, input.frame()))?;
         let output = gated_output(context, (binding, session, cache), input.frame(), (attention, &gate))?;
-        input.frame().validate(binding, session)?;
-        draft.prior(input.frame())?;
-        let mut streams = reserve(4 * N)?;
-        streams.extend_from_slice(input.streams());
-        let inject = input.inject().try_into().map_err(|_| Error::InvalidDimension)?;
-        Ok(MtpAttentionReady {
-            frame: input.frame().clone(),
-            output,
-            streams: streams.into_boxed_slice(),
-            inject,
-            pending,
-        })
+        revalidate(binding, input, (draft, session))?;
+        ready(input, output, pending)
     }
 }
 /// Actual scalar K/V cell, reusable by the closed prefill coverage owner.
