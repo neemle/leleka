@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn counter, fn gauge, fn labelled_counter, fn labelled, fn escape, fn format_value ....
+//! Moved out of the parent module by STRA-338: fn counter, fn gauge, fn labelled_counter, fn labelled, fn escape,
+//! fn format_value ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -83,40 +84,67 @@ pub fn render(document: &Value) -> String {
     let mut out = String::new();
     let mut described: Vec<&str> = Vec::new();
     for series in SERIES {
-        let Some(raw) = document.pointer(series.from) else {
+        let Some(value) = series_value(document, series) else {
             continue;
-        };
-        let value = match raw {
-            Value::Bool(flag) => f64::from(u8::from(*flag)),
-            other => match other.as_f64() {
-                Some(number) if number.is_finite() => number * series.scale,
-                _ => continue,
-            },
         };
         if !described.contains(&series.name) {
             described.push(series.name);
-            let kind = if series.kind == Kind::Counter {
-                "counter"
-            } else {
-                "gauge"
-            };
-            let _ = writeln!(out, "# HELP {} {}", series.name, series.help);
-            let _ = writeln!(out, "# TYPE {} {kind}", series.name);
+            describe_series(&mut out, series);
         }
-        match series.label {
-            Some((name, label)) => {
-                let _ = writeln!(
-                    out,
-                    "{}{{{name}=\"{label}\"}} {}",
-                    series.name,
-                    format_value(value)
-                );
-            }
-            None => {
-                let _ = writeln!(out, "{} {}", series.name, format_value(value));
-            }
+        render_sample(&mut out, series, value);
+    }
+    render_phase(&mut out, document);
+    render_throttle(&mut out, document);
+    let _ = writeln!(out, "# HELP leleka_info The served model.");
+    let _ = writeln!(out, "# TYPE leleka_info gauge");
+    let model = document.get("model").and_then(Value::as_str).unwrap_or("");
+    let _ = writeln!(out, "leleka_info{{model=\"{}\"}} 1", escape(model));
+    crate::request_log::render_prometheus(&mut out);
+    out
+}
+
+/// The scaled value of a series in the document: none when it is absent, not a number or not finite.
+fn series_value(document: &Value, series: &Series) -> Option<f64> {
+    let raw = document.pointer(series.from)?;
+    match raw {
+        Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
+        other => match other.as_f64() {
+            Some(number) if number.is_finite() => Some(number * series.scale),
+            _ => None,
+        },
+    }
+}
+
+/// The `# HELP` and `# TYPE` lines of a series.
+fn describe_series(out: &mut String, series: &Series) {
+    let kind = if series.kind == Kind::Counter {
+        "counter"
+    } else {
+        "gauge"
+    };
+    let _ = writeln!(out, "# HELP {} {}", series.name, series.help);
+    let _ = writeln!(out, "# TYPE {} {kind}", series.name);
+}
+
+/// One sample line of a series, with its label when it has one.
+fn render_sample(out: &mut String, series: &Series, value: f64) {
+    match series.label {
+        Some((name, label)) => {
+            let _ = writeln!(
+                out,
+                "{}{{{name}=\"{label}\"}} {}",
+                series.name,
+                format_value(value)
+            );
+        }
+        None => {
+            let _ = writeln!(out, "{} {}", series.name, format_value(value));
         }
     }
+}
+
+/// `leleka_engine_phase`, one-hot over the known phases, when the document names a phase.
+fn render_phase(out: &mut String, document: &Value) {
     if let Some(phase) = document.pointer("/telemetry/phase").and_then(Value::as_str) {
         let _ = writeln!(
             out,
@@ -131,6 +159,10 @@ pub fn render(document: &Value) -> String {
             );
         }
     }
+}
+
+/// `leleka_gpu_throttled`, one-hot over the reasons that cost speed, when the document has the throttle mask.
+fn render_throttle(out: &mut String, document: &Value) {
     if let Some(mask) = document
         .pointer("/telemetry/gpu/throttle_reasons")
         .and_then(Value::as_u64)
@@ -149,16 +181,10 @@ pub fn render(document: &Value) -> String {
             );
         }
     }
-    let _ = writeln!(out, "# HELP leleka_info The served model.");
-    let _ = writeln!(out, "# TYPE leleka_info gauge");
-    let model = document.get("model").and_then(Value::as_str).unwrap_or("");
-    let _ = writeln!(out, "leleka_info{{model=\"{}\"}} 1", escape(model));
-    crate::request_log::render_prometheus(&mut out);
-    out
 }
 
-/// Whether a request asks for the text exposition: `?format=prometheus` (or `openmetrics`/`text`), or an `Accept` that lists
-/// `text/plain` or OpenMetrics (what a Prometheus scraper sends) and does not ask for JSON first.
+/// Whether a request asks for the text exposition: `?format=prometheus` (or `openmetrics`/`text`), or an `Accept`
+/// that lists `text/plain` or OpenMetrics (what a Prometheus scraper sends) and does not ask for JSON first.
 pub fn wanted(query: Option<&str>, accept: Option<&str>) -> bool {
     if let Some(query) = query {
         for pair in query.split('&') {

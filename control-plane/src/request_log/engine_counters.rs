@@ -16,6 +16,14 @@ pub fn note_engine_attached() {
 
 /// Append the request metrics in the Prometheus text format.
 pub fn render_prometheus(out: &mut String) {
+    render_requests(out);
+    render_errors(out);
+    render_engine_counters(out);
+    render_histograms(out);
+}
+
+/// `leleka_requests_total` by endpoint and outcome (a zero line when there is none).
+fn render_requests(out: &mut String) {
     let reg = &*REGISTRY;
     leleka_obs::hist::header(
         "leleka_requests_total",
@@ -42,6 +50,11 @@ pub fn render_prometheus(out: &mut String) {
             "leleka_requests_total{{endpoint=\"responses\",outcome=\"stop\"}} 0"
         );
     }
+}
+
+/// `leleka_request_errors_total` by error class.
+fn render_errors(out: &mut String) {
+    let reg = &*REGISTRY;
     leleka_obs::hist::header(
         "leleka_request_errors_total",
         "Failed or rejected requests by error class.",
@@ -52,39 +65,43 @@ pub fn render_prometheus(out: &mut String) {
         let n = reg.errors[c].load(Ordering::Relaxed);
         let _ = writeln!(out, "leleka_request_errors_total{{class=\"{class}\"}} {n}");
     }
-    leleka_obs::hist::header(
-        "leleka_engine_lost_total",
-        "Times the API lost the engine (it restarted, hung or stopped answering).",
-        "counter",
-        out,
-    );
-    let _ = writeln!(
-        out,
-        "leleka_engine_lost_total {}",
-        reg.engine_lost.load(Ordering::Relaxed)
-    );
-    leleka_obs::hist::header(
-        "leleka_engine_attached_total",
-        "Times the API attached to a loaded engine (the first start counts).",
-        "counter",
-        out,
-    );
-    let _ = writeln!(
-        out,
-        "leleka_engine_attached_total {}",
-        reg.engine_attached.load(Ordering::Relaxed)
-    );
-    leleka_obs::hist::header(
-        "leleka_requests_engine_restart_total",
-        "Requests during which the engine was lost.",
-        "counter",
-        out,
-    );
-    let _ = writeln!(
-        out,
-        "leleka_requests_engine_restart_total {}",
-        reg.restarts.load(Ordering::Relaxed)
-    );
+}
+
+/// The engine lost, attached and restart-request counters.
+fn render_engine_counters(out: &mut String) {
+    let reg = &*REGISTRY;
+    let counters = [
+        (
+            "leleka_engine_lost_total",
+            "Times the API lost the engine (it restarted, hung or stopped answering).",
+            &reg.engine_lost,
+        ),
+        (
+            "leleka_engine_attached_total",
+            "Times the API attached to a loaded engine (the first start counts).",
+            &reg.engine_attached,
+        ),
+        (
+            "leleka_requests_engine_restart_total",
+            "Requests during which the engine was lost.",
+            &reg.restarts,
+        ),
+    ];
+    for (name, help, value) in counters {
+        leleka_obs::hist::header(name, help, "counter", out);
+        let _ = writeln!(out, "{name} {}", value.load(Ordering::Relaxed));
+    }
+}
+
+/// The time, token and rate histograms of the requests.
+fn render_histograms(out: &mut String) {
+    render_time_histograms(out);
+    render_size_histograms(out);
+}
+
+/// The time histograms: first token, duration and queue wait.
+fn render_time_histograms(out: &mut String) {
+    let reg = &*REGISTRY;
     reg.ttft.render(
         "leleka_request_ttft_seconds",
         "Time from arrival to the first generated token.",
@@ -100,6 +117,11 @@ pub fn render_prometheus(out: &mut String) {
         "Time a request waited before the engine took it.",
         out,
     );
+}
+
+/// The token-count and token-rate histograms.
+fn render_size_histograms(out: &mut String) {
+    let reg = &*REGISTRY;
     reg.prompt_tokens.render(
         "leleka_request_prompt_tokens",
         "Prompt tokens per request.",

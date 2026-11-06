@@ -135,27 +135,8 @@ pub async fn dispatch(mut incoming: mpsc::Receiver<GenerationCommand>, members: 
     let mut incoming_open = true;
     let mut recheck = tokio::time::interval(RECHECK);
     loop {
-        while let Some(front) = pending.front() {
-            let index = match choose(&slots, &front.request.token_ids).await {
-                Ok(Some(index)) => index,
-                Ok(None) => break,
-                Err(()) => {
-                    // no worker will come back: dropping the commands closes their result channels
-                    pending.clear();
-                    break;
-                }
-            };
-            let mut command = pending.pop_front().expect("checked above");
-            let slot = &mut slots[index];
-            slot.last_prompt.clone_from(&command.request.token_ids);
-            slot.busy = true;
-            relay(&mut command, index, done_sender.clone());
-            if let Err(mpsc::error::SendError(command)) = slot.member.requests.send(command).await {
-                // the worker's task has ended; its relay reports it idle when the command is dropped here
-                drop(command);
-            }
-        }
-        if !incoming_open && pending.is_empty() && slots.iter().all(|slot| !slot.busy) {
+        assign_pending(&mut pending, &mut slots, &done_sender).await;
+        if drained(incoming_open, &pending, &slots) {
             return;
         }
         tokio::select! {
@@ -166,6 +147,48 @@ pub async fn dispatch(mut incoming: mpsc::Receiver<GenerationCommand>, members: 
             Some(index) = done.recv() => slots[index].busy = false,
             _ = recheck.tick(), if !pending.is_empty() => {}
         }
+    }
+}
+
+/// Nothing more can arrive, wait or be in flight.
+fn drained(incoming_open: bool, pending: &VecDeque<GenerationCommand>, slots: &[Slot]) -> bool {
+    !incoming_open && pending.is_empty() && slots.iter().all(|slot| !slot.busy)
+}
+
+/// Hand waiting commands, oldest first, to the workers that can take them now.
+async fn assign_pending(
+    pending: &mut VecDeque<GenerationCommand>,
+    slots: &mut [Slot],
+    done_sender: &mpsc::UnboundedSender<usize>,
+) {
+    while let Some(front) = pending.front() {
+        let index = match choose(slots, &front.request.token_ids).await {
+            Ok(Some(index)) => index,
+            Ok(None) => break,
+            Err(()) => {
+                // no worker will come back: dropping the commands closes their result channels
+                pending.clear();
+                break;
+            }
+        };
+        let command = pending.pop_front().expect("checked above");
+        send_to_slot(&mut slots[index], index, command, done_sender).await;
+    }
+}
+
+/// Mark `slot` busy with `command`, relay its result, and send it to the worker.
+async fn send_to_slot(
+    slot: &mut Slot,
+    index: usize,
+    mut command: GenerationCommand,
+    done_sender: &mpsc::UnboundedSender<usize>,
+) {
+    slot.last_prompt.clone_from(&command.request.token_ids);
+    slot.busy = true;
+    relay(&mut command, index, done_sender.clone());
+    if let Err(mpsc::error::SendError(command)) = slot.member.requests.send(command).await {
+        // the worker's task has ended; its relay reports it idle when the command is dropped here
+        drop(command);
     }
 }
 
@@ -212,14 +235,12 @@ mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
-    async fn two_conversations_spread_and_keep_their_worker_and_results_reach_the_requester() {
-        let (first, mut first_queue) = ready_member().await;
-        let (second, mut second_queue) = ready_member().await;
-        let (sender, incoming) = mpsc::channel(16);
-        let dispatcher = tokio::spawn(dispatch(incoming, vec![first, second]));
-
-        // two conversations at once: one per worker
+    /// Two conversations start at once: one lands on each worker, and the results reach their requesters.
+    async fn first_turns(
+        sender: &mpsc::Sender<GenerationCommand>,
+        first_queue: &mut mpsc::Receiver<GenerationCommand>,
+        second_queue: &mut mpsc::Receiver<GenerationCommand>,
+    ) {
         let (a1, a1_result) = command(&[1, 2, 3]);
         let (b1, b1_result) = command(&[7, 8, 9]);
         sender.send(a1).await.unwrap();
@@ -238,6 +259,16 @@ mod tests {
             b1_result.await.unwrap().unwrap(),
             [Event::Error("b1".into())]
         );
+    }
+
+    #[tokio::test]
+    async fn two_conversations_spread_and_keep_their_worker_and_results_reach_the_requester() {
+        let (first, mut first_queue) = ready_member().await;
+        let (second, mut second_queue) = ready_member().await;
+        let (sender, incoming) = mpsc::channel(16);
+        let dispatcher = tokio::spawn(dispatch(incoming, vec![first, second]));
+
+        first_turns(&sender, &mut first_queue, &mut second_queue).await;
 
         // the next turns extend their prompts and go back to the worker that holds their prefix, whatever the order
         let (b2, _b2_result) = command(&[7, 8, 9, 10]);
