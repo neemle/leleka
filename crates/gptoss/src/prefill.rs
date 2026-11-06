@@ -35,6 +35,15 @@ impl Model {
             .expect("the progress callback never cancels"))
     }
 
+    /// How many leading prompt tokens the cache already holds (never the whole prompt: the last token is computed).
+    fn reusable_prefix(state: &State, prompt: &[u32]) -> Result<usize, ModelError> {
+        if prompt.is_empty() {
+            return Err(ModelError::Invalid("empty prompt".into()));
+        }
+        let common = state.tokens.iter().zip(prompt).take_while(|(a, b)| a == b).count();
+        Ok(common.min(prompt.len() - 1))
+    }
+
     /// As [`Model::prefill_reuse`], calling `progress(done, total)` after every chunk (`done` counts the
     /// reused tokens too). If it returns `false` the prefill stops and `None` is returned; the cache then
     /// holds the tokens processed so far.
@@ -44,11 +53,7 @@ impl Model {
         prompt: &[u32],
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Option<Reuse>, ModelError> {
-        if prompt.is_empty() {
-            return Err(ModelError::Invalid("empty prompt".into()));
-        }
-        let common = state.tokens.iter().zip(prompt).take_while(|(a, b)| a == b).count();
-        let reused = common.min(prompt.len() - 1);
+        let reused = Self::reusable_prefix(state, prompt)?;
         state.truncate(reused);
         let mut next = None;
         let mut done = reused;
@@ -80,11 +85,7 @@ impl Model {
         min_tokens: usize,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Option<Reuse>, ModelError> {
-        if prompt.is_empty() {
-            return Err(ModelError::Invalid("empty prompt".into()));
-        }
-        let common = state.tokens.iter().zip(prompt).take_while(|(a, b)| a == b).count();
-        let reused = common.min(prompt.len() - 1);
+        let reused = Self::reusable_prefix(state, prompt)?;
         if prompt.len() - reused < min_tokens || !accelerator.admit(self, prompt.len() - reused) {
             return self.prefill_reuse_with(state, prompt, progress);
         }

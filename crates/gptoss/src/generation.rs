@@ -38,10 +38,18 @@ impl Model {
             return Ok(Vec::new());
         }
         let started = std::time::Instant::now();
+        let all = self.output_logits(&xs)?;
+        state.logits.clone_from(&all[xs.len() - 1]);
+        state.profile.lm_head += started.elapsed();
+        Ok(all)
+    }
+
+    /// The logits after each hidden state: one output projection that reads its weights once for all of them.
+    fn output_logits(&self, xs: &[Vec<f32>]) -> Result<Vec<Vec<f32>>, ModelError> {
         let n = xs.len();
         let mut acts = Vec::with_capacity(n);
         let mut h = vec![0.0f32; self.config.n_embd];
-        for x in &xs {
+        for x in xs {
             ops::rms_norm(x, &self.output_norm, self.config.rms_eps, &mut h);
             acts.push(self.quantize(&h)?);
         }
@@ -55,10 +63,7 @@ impl Model {
             }])?
             .remove(0);
         let vocab = self.config.vocab;
-        let all: Vec<Vec<f32>> = (0..n).map(|t| (0..vocab).map(|r| flat[r * n + t]).collect()).collect();
-        state.logits.clone_from(&all[n - 1]);
-        state.profile.lm_head += started.elapsed();
-        Ok(all)
+        Ok((0..n).map(|t| (0..vocab).map(|r| flat[r * n + t]).collect()).collect())
     }
 
     /// Feed `prompt` and then generate up to `max_new` tokens greedily, stopping early on `stop`.

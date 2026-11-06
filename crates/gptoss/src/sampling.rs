@@ -41,12 +41,8 @@ pub fn argmax(logits: &[f32]) -> u32 {
     best as u32
 }
 
-/// Choose a token. `temperature <= 0` (or a non-finite one) is greedy; `top_p >= 1` keeps every candidate.
-pub fn sample(logits: &[f32], temperature: f64, top_p: f64, rng: &mut Rng) -> u32 {
-    if !(temperature.is_finite() && temperature > 0.0) || logits.len() <= 1 {
-        return argmax(logits);
-    }
-    // the CANDIDATES largest logits, best first (ties by lower index, like argmax)
+/// The CANDIDATES largest logits with their indices, best first (ties by lower index, like argmax).
+fn top_candidates(logits: &[f32]) -> Vec<(f32, u32)> {
     let mut best: Vec<(f32, u32)> = if logits.len() > CANDIDATES {
         let mut copy: Vec<f32> = logits.to_vec();
         let (_, kth, _) = copy.select_nth_unstable_by(CANDIDATES - 1, |a, b| b.total_cmp(a));
@@ -58,22 +54,16 @@ pub fn sample(logits: &[f32], temperature: f64, top_p: f64, rng: &mut Rng) -> u3
             .map(|(i, l)| (*l, i as u32))
             .collect()
     } else {
-        logits
-            .iter()
-            .enumerate()
-            .map(|(i, l)| (*l, i as u32))
-            .collect()
+        logits.iter().enumerate().map(|(i, l)| (*l, i as u32)).collect()
     };
     best.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     best.truncate(CANDIDATES);
-    let max = best[0].0;
-    let weights: Vec<f64> = best
-        .iter()
-        .map(|(l, _)| ((f64::from(*l) - f64::from(max)) / temperature).exp())
-        .collect();
-    let total: f64 = weights.iter().sum();
-    // nucleus: the smallest prefix whose probability reaches top_p
-    let mut keep = best.len();
+    best
+}
+
+/// Nucleus: how many of the weights (best first) make the smallest prefix whose probability reaches top_p.
+fn nucleus_len(weights: &[f64], total: f64, top_p: f64) -> usize {
+    let mut keep = weights.len();
     if top_p.is_finite() && top_p < 1.0 {
         let target = top_p.max(0.0) * total;
         let mut cumulative = 0.0;
@@ -85,6 +75,23 @@ pub fn sample(logits: &[f32], temperature: f64, top_p: f64, rng: &mut Rng) -> u3
             }
         }
     }
+    keep
+}
+
+/// Choose a token. `temperature <= 0` (or a non-finite one) is greedy; `top_p >= 1` keeps every candidate.
+pub fn sample(logits: &[f32], temperature: f64, top_p: f64, rng: &mut Rng) -> u32 {
+    if !(temperature.is_finite() && temperature > 0.0) || logits.len() <= 1 {
+        return argmax(logits);
+    }
+    // the CANDIDATES largest logits, best first (ties by lower index, like argmax)
+    let best = top_candidates(logits);
+    let max = best[0].0;
+    let weights: Vec<f64> = best
+        .iter()
+        .map(|(l, _)| ((f64::from(*l) - f64::from(max)) / temperature).exp())
+        .collect();
+    let total: f64 = weights.iter().sum();
+    let keep = nucleus_len(&weights, total, top_p);
     let kept_total: f64 = weights[..keep].iter().sum();
     let mut draw = rng.next_f64() * kept_total;
     for (i, w) in weights[..keep].iter().enumerate() {
@@ -140,19 +147,12 @@ mod tests {
             counts[sample(&logits, 1.0, 1.0, &mut rng) as usize] += 1;
         }
         let z = 1.0 + std::f64::consts::E + std::f64::consts::E.powi(2);
-        for (i, expected) in [
-            1.0 / z,
-            std::f64::consts::E / z,
-            std::f64::consts::E.powi(2) / z,
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, expected) in [1.0 / z, std::f64::consts::E / z, std::f64::consts::E.powi(2) / z]
+            .into_iter()
+            .enumerate()
         {
             let got = f64::from(counts[i]) / f64::from(n);
-            assert!(
-                (got - expected).abs() < 0.01,
-                "token {i}: {got} vs {expected}"
-            );
+            assert!((got - expected).abs() < 0.01, "token {i}: {got} vs {expected}");
         }
     }
 
@@ -160,9 +160,7 @@ mod tests {
     fn a_low_temperature_concentrates_on_the_best_token() {
         let logits = [0.0f32, 1.0, 2.0];
         let mut rng = Rng::new(5);
-        let hits = (0..2_000)
-            .filter(|_| sample(&logits, 0.05, 1.0, &mut rng) == 2)
-            .count();
+        let hits = (0..2_000).filter(|_| sample(&logits, 0.05, 1.0, &mut rng) == 2).count();
         assert!(hits > 1_990, "{hits}");
     }
 
@@ -189,9 +187,7 @@ mod tests {
         let mut rng = Rng::new(11);
         let mut counts = std::collections::HashMap::new();
         for _ in 0..1_000 {
-            *counts
-                .entry(sample(&logits, 1.0, 1.0, &mut rng))
-                .or_insert(0u32) += 1;
+            *counts.entry(sample(&logits, 1.0, 1.0, &mut rng)).or_insert(0u32) += 1;
         }
         // two tokens dominate; anything else is far below one percent
         assert!(counts[&123_456] > 400 && counts[&7] > 400, "{counts:?}");
