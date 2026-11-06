@@ -95,17 +95,28 @@ fn stream_export(
         return Err("decoded tensor size does not match GGUF dimensions".into());
     }
     output.sync_all().map_err(|e| e.to_string())?;
-    Ok(Export {
+    let hashes = (source_hash, decoded_hash, source_fnv);
+    Ok(export_record(tensor, bytes, hashes))
+}
+
+/// The export description: the source tensor, the decoded byte count and the hashes of both streams.
+fn export_record(
+    tensor: &gguf::TensorInfo,
+    f32_bytes: u64,
+    hashes: (Sha256, Sha256, u64),
+) -> Export {
+    let (source_hash, decoded_hash, source_fnv) = hashes;
+    Export {
         tensor: tensor.name.clone(),
         dimensions: tensor.dimensions.clone(),
         source_kind: tensor.kind,
         source_bytes: tensor.bytes,
         source_tensor_sha256: hex::encode(source_hash.finalize()),
         source_fnv1a64: format!("{source_fnv:016x}"),
-        f32_bytes: bytes,
+        f32_bytes,
         f32_sha256: hex::encode(decoded_hash.finalize()),
         decoder: "strata-next/gguf-f32-stream:ggml-3cf03257",
-    })
+    }
 }
 
 fn has_nonfinite(f32: &[u8]) -> bool {
