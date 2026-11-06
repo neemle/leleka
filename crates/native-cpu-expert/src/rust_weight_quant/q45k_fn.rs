@@ -3,77 +3,72 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn q45k(five: bool, x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
-    let nmax = if five { 31 } else { 15 };
-    let mut l = [0u8; 256];
-    let mut scales = [0.0; 8];
-    let mut mins = scales;
-    let mut sw = scales;
-    let (mut maxs, mut maxm) = (0.0, 0.0);
-    let mut sum = 0.0;
-    for &v in x {
-        sum += v * v;
+/// The eight 32-element sub-block fits of a Q4_K / Q5_K block: scales, minimums, weight sums and their maxima.
+struct Subfits {
+    l: [u8; 256],
+    scales: [f32; 8],
+    mins: [f32; 8],
+    sw: [f32; 8],
+    maxs: f32,
+    maxm: f32,
+}
+/// The weights of one sub-block: the imatrix scaled by the block energy, or the unweighted magnitude rule.
+fn q45_weights(xb: &[f32], qw: Option<&[f32]>, k: usize, sigma: f32) -> [f32; 32] {
+    if let Some(q) = qw {
+        std::array::from_fn(|j| q[k * 32 + j] * (sigma + xb[j] * xb[j]).sqrt())
+    } else {
+        let avg = (sum_squares(xb) / 32.0).sqrt();
+        std::array::from_fn(|j| avg + xb[j].abs())
     }
-    let sigma = 2.0 * sum / 256.0;
-    let av = sigma.sqrt();
+}
+fn q45_subfit(xb: &[f32], nmax: i32, five: bool, w: &[f32; 32], l: &mut [u8], weighted: bool) -> (f32, f32) {
+    if weighted {
+        qkx(xb, nmax, w, l, -0.9, 0.05, 36, false, true)
+    } else {
+        let (rmin, nstep) = if five { (-0.5, 15) } else { (-1.0, 20) };
+        qkx(xb, nmax, w, l, rmin, 0.1, nstep, false, false)
+    }
+}
+fn q45_fit_blocks(x: &[f32], qw: Option<&[f32]>, five: bool, sigma: f32) -> Subfits {
+    let nmax = if five { 31 } else { 15 };
+    let mut f = Subfits { l: [0; 256], scales: [0.0; 8], mins: [0.0; 8], sw: [0.0; 8], maxs: 0.0, maxm: 0.0 };
     for k in 0..8 {
         let xb = &x[k * 32..k * 32 + 32];
-        let w: [f32; 32] = if let Some(q) = qw {
-            std::array::from_fn(|j| q[k * 32 + j] * (sigma + xb[j] * xb[j]).sqrt())
-        } else {
-            let mut s = 0.0;
-            for &v in xb {
-                s += v * v;
-            }
-            let avg = (s / 32.0).sqrt();
-            std::array::from_fn(|j| avg + xb[j].abs())
-        };
+        let w = q45_weights(xb, qw, k, sigma);
         for &v in &w {
-            sw[k] += v;
+            f.sw[k] += v;
         }
-        let (d, m) = if qw.is_some() {
-            qkx(xb, nmax, &w, &mut l[k * 32..k * 32 + 32], -0.9, 0.05, 36, false, true)
-        } else {
-            qkx(
-                xb,
-                nmax,
-                &w,
-                &mut l[k * 32..k * 32 + 32],
-                if five { -0.5 } else { -1.0 },
-                0.1,
-                if five { 15 } else { 20 },
-                false,
-                false,
-            )
-        };
-        scales[k] = d;
-        mins[k] = m;
-        if d > maxs {
-            maxs = d;
+        let (d, m) = q45_subfit(xb, nmax, five, &w, &mut f.l[k * 32..k * 32 + 32], qw.is_some());
+        f.scales[k] = d;
+        f.mins[k] = m;
+        if d > f.maxs {
+            f.maxs = d;
         }
-        if m > maxm {
-            maxm = m;
+        if m > f.maxm {
+            f.maxm = m;
         }
     }
-    // av belongs to the weighted implementation's no-imatrix branch; public
-    // quantize_q4/5_K selects reference when qw=None, exactly as pinned GGML.
-    let _ = av;
+    f
+}
+/// The 6-bit scale and minimum codes of the eight sub-blocks, with the super-block scale and minimum.
+fn q45_scale_codes(f: &Subfits, weighted: bool) -> ([u8; 8], [u8; 8], f32, f32) {
     let mut ls = [0u8; 8];
     let mut lm = ls;
-    let (d, m) = if qw.is_some() {
-        (qp(&scales, 63, &mut ls, &sw), qp(&mins, 63, &mut lm, &sw))
-    } else {
-        let si = if maxs > 0.0 { 63.0 / maxs } else { 0.0 };
-        let mi = if maxm > 0.0 { 63.0 / maxm } else { 0.0 };
-        for k in 0..8 {
-            ls[k] = (nearest(si * scales[k]) as u8).min(63);
-            lm[k] = (nearest(mi * mins[k]) as u8).min(63);
-        }
-        (maxs / 63.0, maxm / 63.0)
-    };
-    pack_scale4(&ls, &lm, &mut y[4..16]);
-    put_h(y, 0, d);
-    put_h(y, 2, m);
+    if weighted {
+        let d = qp(&f.scales, 63, &mut ls, &f.sw);
+        let m = qp(&f.mins, 63, &mut lm, &f.sw);
+        return (ls, lm, d, m);
+    }
+    let si = if f.maxs > 0.0 { 63.0 / f.maxs } else { 0.0 };
+    let mi = if f.maxm > 0.0 { 63.0 / f.maxm } else { 0.0 };
+    for k in 0..8 {
+        ls[k] = (nearest(si * f.scales[k]) as u8).min(63);
+        lm[k] = (nearest(mi * f.mins[k]) as u8).min(63);
+    }
+    (ls, lm, f.maxs / 63.0, f.maxm / 63.0)
+}
+/// Re-derives the levels against the stored (half-rounded) scale and minimum of every sub-block.
+fn q45_requantize(x: &[f32], y: &[u8], l: &mut [u8; 256], nmax: i32) {
     let d = h(y, 0);
     let m = h(y, 2);
     for k in 0..8 {
@@ -87,6 +82,8 @@ pub(super) fn q45k(five: bool, x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
             l[k * 32 + j] = nearest((x[k * 32 + j] + dm) / ds).clamp(0, nmax) as u8;
         }
     }
+}
+fn q45_pack_levels(l: &[u8; 256], y: &mut [u8], five: bool) {
     let head = if five {
         y[16..48].fill(0);
         48
@@ -109,8 +106,21 @@ pub(super) fn q45k(five: bool, x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
         }
     }
 }
-pub(super) fn q6k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
-    let mut l = [0i8; 256];
+pub(super) fn q45k(five: bool, x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
+    let nmax = if five { 31 } else { 15 };
+    let sigma = 2.0 * sum_squares(x) / 256.0;
+    // The weighted implementation's no-imatrix branch is not used: public
+    // quantize_q4/5_K selects reference when qw=None, exactly as pinned GGML.
+    let mut f = q45_fit_blocks(x, qw, five, sigma);
+    let (ls, lm, d, m) = q45_scale_codes(&f, qw.is_some());
+    pack_scale4(&ls, &lm, &mut y[4..16]);
+    put_h(y, 0, d);
+    put_h(y, 2, m);
+    q45_requantize(x, y, &mut f.l, nmax);
+    q45_pack_levels(&f.l, y, five);
+}
+/// The sixteen 16-element sub-block scales of a Q6_K block, with the one of largest magnitude.
+fn q6_fit_blocks(x: &[f32], qw: Option<&[f32]>, l: &mut [i8; 256]) -> ([f32; 16], f32, f32) {
     let mut scales = [0.0; 16];
     let (mut maxs, mut amax) = (0.0, 0.0);
     for k in 0..16 {
@@ -121,16 +131,9 @@ pub(super) fn q6k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
             maxs = d;
         }
     }
-    if amax < EPS {
-        y.fill(0);
-        put_h(y, 208, 0.0);
-        return;
-    }
-    let inv = -128.0 / maxs;
-    put_h(y, 208, 1.0 / inv);
-    for k in 0..16 {
-        y[192 + k] = nearest(inv * scales[k]).min(127) as i8 as u8;
-    }
+    (scales, maxs, amax)
+}
+fn q6_requantize(x: &[f32], y: &[u8], l: &mut [i8; 256]) {
     let d = h(y, 208);
     for k in 0..16 {
         let ds = d * y[192 + k] as i8 as f32;
@@ -141,6 +144,8 @@ pub(super) fn q6k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
             l[k * 16 + j] = (nearest(x[k * 16 + j] / ds).clamp(-32, 31) + 32) as i8;
         }
     }
+}
+fn q6_pack_levels(l: &[i8; 256], y: &mut [u8]) {
     for k in 0..2 {
         for j in 0..32 {
             let a = l[k * 128 + j] as u8;
@@ -152,6 +157,22 @@ pub(super) fn q6k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
             y[128 + k * 32 + j] = (a >> 4) | ((b >> 4) << 2) | ((c >> 4) << 4) | ((d >> 4) << 6);
         }
     }
+}
+pub(super) fn q6k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
+    let mut l = [0i8; 256];
+    let (scales, maxs, amax) = q6_fit_blocks(x, qw, &mut l);
+    if amax < EPS {
+        y.fill(0);
+        put_h(y, 208, 0.0);
+        return;
+    }
+    let inv = -128.0 / maxs;
+    put_h(y, 208, 1.0 / inv);
+    for k in 0..16 {
+        y[192 + k] = nearest(inv * scales[k]).min(127) as i8 as u8;
+    }
+    q6_requantize(x, y, &mut l);
+    q6_pack_levels(&l, y);
 }
 pub(super) fn best_iq4(x: f32) -> u8 {
     let v = &super::super::rust_codebooks::KVALUES_IQ4NL;

@@ -51,7 +51,8 @@ pub(super) fn dot<const B: usize>(kind: Kind, row: &[u8], a: &NativeActivation<B
     if !cpu::cpu_avx2_ok() || row.len() != kind.row_bytes(width)? || a.encoded_bytes()? > B {
         return Err(Error::Shape);
     }
-    // SAFETY: actual aligned initialized NativeActivation (check() + encoded_bytes() <= B above); no externally cast byte owner.
+    // SAFETY: actual aligned initialized NativeActivation (check() + encoded_bytes() <= B above); no externally
+    // cast byte owner.
     Ok(unsafe { crate::rust_ggml::dot_raw(kind, row, width, a.raw()) })
 }
 pub(super) fn ggml_rows<const B: usize>(
@@ -73,28 +74,31 @@ pub(super) fn ggml_rows<const B: usize>(
     }
     Ok(())
 }
+/// Whether the IQ4_NL down call has the CPU, the three activations and the buffer extents it needs.
+fn iq4nl_shape_ok(weights: &[u8], acts: &[NativeActivation<1024>], out: &[f32]) -> Result<bool> {
+    Ok(cpu::cpu_avx2_ok() && acts.len() == NT && weights.len() == H * Kind::Iq4Nl.row_bytes(FF)? && out.len() == NT * H)
+}
+/// The activations as Q8Zero block rows.
+fn iq4nl_blocks(acts: &[NativeActivation<1024>]) -> [&[crate::rust_types::Q8Zero]; NT] {
+    // SAFETY (this view): check(Iq4Nl,FF) pinned n == FF == 640, so 20 Q8Zero = 680 B <= the 1024-byte,
+    // 64-aligned owner.
+    std::array::from_fn(|i| unsafe { std::slice::from_raw_parts(acts[i].raw().as_ptr().cast(), FF / 32) })
+}
 /// Explicit IQ4_NL row kernel on the SAME 1024-byte HQ owners used by down.
 pub(super) fn iq4nl_hq(weights: &[u8], acts: &[NativeActivation<1024>], out: &mut [f32]) -> Result<()> {
-    if !cpu::cpu_avx2_ok() || acts.len() != NT || weights.len() != H * Kind::Iq4Nl.row_bytes(FF)? || out.len() != NT * H
-    {
+    if !iq4nl_shape_ok(weights, acts, out)? {
         return Err(Error::Shape);
     }
     for a in acts {
         a.check(Kind::Iq4Nl, FF)?;
     }
-    // SAFETY (this view): check(Iq4Nl,FF) pinned n == FF == 640, so 20 Q8Zero = 680 B <= the 1024-byte, 64-aligned owner.
-    let aa: [&[crate::rust_types::Q8Zero]; NT] =
-        std::array::from_fn(|i| unsafe { std::slice::from_raw_parts(acts[i].raw().as_ptr().cast(), FF / 32) });
+    let aa = iq4nl_blocks(acts);
     // SAFETY (iq4nl): cpu_avx2_ok() checked above; each row slice is row_bytes(FF) = 360 B = 20 blocks = aa[t].len().
     for r in 0..H {
         let mut values = [0.0; NT];
+        let row_bytes = Kind::Iq4Nl.row_bytes(FF)?;
         unsafe {
-            crate::rust_iq::iq4nl(
-                &weights[r * Kind::Iq4Nl.row_bytes(FF)?..(r + 1) * Kind::Iq4Nl.row_bytes(FF)?],
-                &aa,
-                &mut values,
-                false,
-            );
+            crate::rust_iq::iq4nl(&weights[r * row_bytes..(r + 1) * row_bytes], &aa, &mut values, false);
         }
         for t in 0..NT {
             out[t * H + r] = values[t];
