@@ -174,7 +174,7 @@ fn no_source_error(request: &Request, failures: &[String]) -> String {
 /// Try the sources in order; the first that downloads and verifies is installed.
 fn download_sources(
     request: &Request,
-    fetch: &mut dyn FnMut(&str, &Path) -> Result<(), String>,
+    mut fetch: impl FnMut(&str, &Path) -> Result<(), String>,
     part: &Path,
     mut failures: Vec<String>,
 ) -> Result<Outcome, String> {

@@ -69,28 +69,30 @@ impl Supervisor {
         self.accept_sealed(sealed, sparse, &source, started)
     }
 
+    fn announce_sparse_sealing(&mut self, kar: &Path, list: &[leleka_model_format::kar::Extent]) {
+        self.set_phase(
+            Phase::Sealing,
+            "copying the archive extents the serve path reads into a sealed memfd",
+        );
+        self.log.line(&format!(
+            concat!(
+                "sealing {} extents ({:.2} GiB of {:.2} GiB) of {} into RAM; the rest ",
+                "of the memfd is a hole (once per service life)"
+            ),
+            list.len(),
+            leleka_model_format::kar::extents_bytes(list) as f64 / 1073741824.0,
+            ARCHIVE_BYTES as f64 / 1073741824.0,
+            kar.display()
+        ));
+    }
+
     fn announce_sealing(
         &mut self,
         kar: &Path,
         extents: Option<&[leleka_model_format::kar::Extent]>,
     ) {
         match extents {
-            Some(list) => {
-                self.set_phase(
-                    Phase::Sealing,
-                    "copying the archive extents the serve path reads into a sealed memfd",
-                );
-                self.log.line(&format!(
-                    concat!(
-                        "sealing {} extents ({:.2} GiB of {:.2} GiB) of {} into RAM; the rest ",
-                        "of the memfd is a hole (once per service life)"
-                    ),
-                    list.len(),
-                    leleka_model_format::kar::extents_bytes(list) as f64 / 1073741824.0,
-                    ARCHIVE_BYTES as f64 / 1073741824.0,
-                    kar.display()
-                ));
-            }
+            Some(list) => self.announce_sparse_sealing(kar, list),
             None => {
                 self.set_phase(Phase::Sealing, "copying the archive into a sealed memfd");
                 self.log.line(&format!(

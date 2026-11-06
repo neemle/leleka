@@ -167,7 +167,7 @@ fn chosen_mode(opts: &UpOptions) -> ModeChoice {
     }
 }
 
-fn service_user_of(opts: &UpOptions, mode: &Mode, var: &dyn Fn(&str) -> Option<String>) -> String {
+fn service_user_of(opts: &UpOptions, mode: &Mode, var: impl Fn(&str) -> Option<String>) -> String {
     if matches!(mode, Mode::Systemd(UnitScopeTag::System)) {
         opts.service_user
             .clone()

@@ -37,7 +37,7 @@ pub(super) fn copy_ranges(
     source: &File,
     memory: &File,
     ranges: &[Extent],
-    progress: &mut dyn FnMut(u64, u64),
+    mut progress: impl FnMut(u64, u64),
 ) -> Result<Option<Report>, String> {
     let want = ranges_len(ranges);
     // Large blocks on many threads (O_DIRECT where the file system allows it): the device sees a deep queue
@@ -52,7 +52,7 @@ pub(super) fn copy_ranges(
     };
     std::thread::scope(|scope| {
         scope.spawn(|| copy_worker(source, memory, ranges, plan, &state));
-        report_progress(&state, want, progress);
+        report_progress(&state, want, &mut progress);
     });
     if let Some(message) = state.failure.into_inner().ok().flatten() {
         return Err(message);
@@ -113,7 +113,7 @@ fn copy_range(
     })
 }
 
-fn report_progress(state: &CopyState, want: u64, progress: &mut dyn FnMut(u64, u64)) {
+fn report_progress(state: &CopyState, want: u64, progress: &mut impl FnMut(u64, u64)) {
     let mut reported = 0u64;
     while !state.finished.load(Ordering::Acquire) {
         std::thread::sleep(std::time::Duration::from_millis(100));

@@ -22,6 +22,17 @@ fn unit_exists(bridge: &Bridge) -> bool {
         == "yes"
 }
 
+fn note_missing_unit(distro: &str) {
+    note(&format!(
+        concat!(
+            "the user unit leleka.service does not exist in {} yet: run `leleka ",
+            "up` once (with systemd enabled in the distribution) so that it ",
+            "installs the unit"
+        ),
+        distro
+    ));
+}
+
 /// Where the task definition is written before `schtasks` reads it.
 fn task_xml_dir() -> std::path::PathBuf {
     std::env::var_os("LOCALAPPDATA")
@@ -35,14 +46,7 @@ pub(super) fn install(bridge: &Bridge) -> i32 {
         .unwrap_or_else(|_| "leleka.exe".into());
     let xml_dir = task_xml_dir();
     if !unit_exists(bridge) {
-        note(&format!(
-            concat!(
-                "the user unit leleka.service does not exist in {} yet: run `leleka ",
-                "up` once (with systemd enabled in the distribution) so that it ",
-                "installs the unit"
-            ),
-            bridge.distro
-        ));
+        note_missing_unit(&bridge.distro);
         return 1;
     }
     if let Err(message) = bridge.capture("systemctl", &["--user", "enable", WSL_UNIT]) {

@@ -145,7 +145,7 @@ fn seal_ranges(
     };
     let want = copy::ranges_len(ranges);
     let memory = create_memfd(total)?;
-    let report = copy::copy_ranges(&source, &memory, ranges, progress)?;
+    let report = copy::copy_ranges(&source, &memory, ranges, &mut *progress)?;
     let identity_after = source.metadata().ok().and_then(|m| FileIdentity::of(&m));
     if identity_before != identity_after {
         return Err("the archive changed while it was being copied".into());
@@ -273,14 +273,14 @@ pub fn exec_inherit(args: &[String]) -> Result<Infallible, String> {
 pub fn seal_exec(args: &[String]) -> Result<Infallible, String> {
     let plan = super::parse_seal_exec(args)?;
     let started = std::time::Instant::now();
-    let mut progress = |done: u64, total: u64| {
+    let progress = |done: u64, total: u64| {
         eprintln!(
             "leleka seal-exec: {:.1} of {:.1} GiB",
             done as f64 / 1073741824.0,
             total as f64 / 1073741824.0
         );
     };
-    let (memory, extents) = seal_for_exec(&plan, &mut progress)?;
+    let (memory, extents) = seal_for_exec(&plan, progress)?;
     let moved = rustix::io::dup(memory.as_fd())
         .map_err(|e| format!("cannot duplicate the sealed descriptor: {e}"))?;
     let number = moved.into_raw_fd();
@@ -296,16 +296,19 @@ pub fn seal_exec(args: &[String]) -> Result<Infallible, String> {
 /// The sealed memfd of the plan: the whole file, or only the extents the serve path reads (returned too).
 fn seal_for_exec(
     plan: &super::SealExecPlan,
-    progress: &mut dyn FnMut(u64, u64),
+    mut progress: impl FnMut(u64, u64),
 ) -> Result<(File, Option<Vec<Extent>>), String> {
     if !plan.sparse_ple {
-        return Ok((seal_file(&plan.file, plan.expect_bytes, progress)?, None));
+        return Ok((
+            seal_file(&plan.file, plan.expect_bytes, &mut progress)?,
+            None,
+        ));
     }
     let expect = plan
         .expect_bytes
         .ok_or("--sparse-ple needs --expect-bytes (the pinned archive length)")?;
     let extents = super::archive_serve_extents(&plan.file, expect)?;
-    let (memory, _) = seal_extents(&plan.file, Some(expect), &extents, progress)?;
+    let (memory, _) = seal_extents(&plan.file, Some(expect), &extents, &mut progress)?;
     Ok((memory, Some(extents)))
 }
 

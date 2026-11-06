@@ -17,6 +17,13 @@ impl Health {
         self.problems.push(text);
     }
 
+    fn wrong_archive_size(&mut self, size: u64) {
+        let pinned = crate::profile::ARCHIVE_BYTES;
+        self.problem(format!(
+            "the archive has {size} bytes, the pinned archive {pinned}"
+        ));
+    }
+
     /// Print the notes and the verdict; the exit code (0 only when there is no problem).
     pub(super) fn conclude(&self) -> i32 {
         for note in &self.notes {
@@ -103,11 +110,7 @@ fn archive_state(
             "MISSING".to_owned()
         }
         Some(id) if id.size != crate::profile::ARCHIVE_BYTES => {
-            let pinned = crate::profile::ARCHIVE_BYTES;
-            health.problem(format!(
-                "the archive has {} bytes, the pinned archive {pinned}",
-                id.size
-            ));
+            health.wrong_archive_size(id.size);
             "WRONG SIZE".to_owned()
         }
         Some(id) if stamps.trusts("kar-source", &crate::profile::archive_sha256(), &id) => {
