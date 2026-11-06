@@ -203,6 +203,17 @@ fn render_assistant(
         *last_tool_call = Some(call.name.clone());
         return Ok(());
     }
+    let content = check_assistant_text(message)?;
+    let closing = is_last && !options.add_generation_prompt;
+    render_final(out, message, content, closing);
+    if !closing {
+        *last_tool_call = None;
+    }
+    Ok(())
+}
+
+/// The content of an assistant message without a tool call; the thinking must not forge channel markers.
+fn check_assistant_text(message: &Message) -> Result<&str, HarmonyError> {
     let content = message
         .content
         .as_deref()
@@ -213,18 +224,11 @@ fn render_assistant(
     {
         return Err(err("thinking must not contain channel markers"));
     }
-    render_final(out, message, content, is_last && !options.add_generation_prompt, last_tool_call);
-    Ok(())
+    Ok(content)
 }
 
 /// The assistant's answer: the closing message of the conversation ends in `<|return|>`, any other in `<|end|>`.
-fn render_final(
-    out: &mut Out,
-    message: &Message,
-    content: &str,
-    closing: bool,
-    last_tool_call: &mut Option<String>,
-) {
+fn render_final(out: &mut Out, message: &Message, content: &str, closing: bool) {
     if closing {
         if let Some(thinking) = &message.thinking {
             out.lit("<|start|>assistant<|channel|>analysis<|message|>");
@@ -238,7 +242,6 @@ fn render_final(
         out.lit("<|start|>assistant<|channel|>final<|message|>");
         out.text(content);
         out.lit("<|end|>");
-        *last_tool_call = None;
     }
 }
 

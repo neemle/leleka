@@ -6,11 +6,17 @@ use super::*;
 
 /// Whether `tail` (after a call's `</function>`) opens another call in the same wrapper (`Options::recovery`).
 pub(super) fn starts_batched_call(tail: &str, tools: &[Value]) -> bool {
-    tail.starts_with("<function=")
-        || tail
-            .strip_prefix("<parameter=")
-            .and_then(|after| after.find('>').map(|end| is_declared(&after[..end], tools)))
-            .unwrap_or(false)
+    tail.starts_with("<function=") || opens_declared_parameter(tail, tools)
+}
+
+/// Whether `tail` opens `<parameter=NAME>` with a name some declared tool has.
+fn opens_declared_parameter(tail: &str, tools: &[Value]) -> bool {
+    let Some(after) = tail.strip_prefix("<parameter=") else {
+        return false;
+    };
+    after
+        .find('>')
+        .is_some_and(|end| is_declared(&after[..end], tools))
 }
 
 /// The next call, and how much of `text` (which starts after `<tool_call>`, or at `<function=` when `bare`) it used,
@@ -34,16 +40,34 @@ pub(super) fn parse_call(
     while scan.step(tool)? {}
     notes.absorb(&scan.found);
     let (offset, more) = (scan.offset, scan.more);
+    Ok((
+        call_segment(name, scan.arguments, patch_shell),
+        offset,
+        more,
+    ))
+}
+
+/// The call as parsed, or as the shell tool that runs an undeclared `apply_patch`.
+fn call_segment(
+    name: &str,
+    arguments: Map<String, Value>,
+    patch_shell: Option<PatchShell>,
+) -> Segment {
     if let Some(shell) = &patch_shell {
-        let (name, arguments) = shell.rewrite(&scan.arguments);
-        return Ok((Segment::Call { name, arguments }, offset, more));
+        let (name, arguments) = shell.rewrite(&arguments);
+        return Segment::Call { name, arguments };
     }
-    let arguments = Value::Object(scan.arguments);
-    Ok((Segment::Call { name: name.to_owned(), arguments }, offset, more))
+    Segment::Call {
+        name: name.to_owned(),
+        arguments: Value::Object(arguments),
+    }
 }
 
 /// The declared tool called `name`, or the shell tool that runs an undeclared `apply_patch`.
-fn resolve_tool<'t>(tools: &'t [Value], name: &str) -> Result<(Option<&'t Value>, Option<PatchShell>), String> {
+fn resolve_tool<'t>(
+    tools: &'t [Value],
+    name: &str,
+) -> Result<(Option<&'t Value>, Option<PatchShell>), String> {
     let tool = find_tool(tools, name);
     // The model sometimes calls `apply_patch` as a function although the agent declared none (Codex runs patches as
     // `apply_patch <<'PATCH'` through its shell tool): run it that way instead of failing the stream, which the agent
@@ -91,7 +115,13 @@ struct CallScan<'a> {
 
 impl<'a> CallScan<'a> {
     /// `wrapping`: `(closes_call, bare)` of `parse_call`.
-    fn new(text: &'a str, tools: &'a [Value], options: Options, wrapping: (bool, bool), offset: usize) -> Self {
+    fn new(
+        text: &'a str,
+        tools: &'a [Value],
+        options: Options,
+        wrapping: (bool, bool),
+        offset: usize,
+    ) -> Self {
         Self {
             text,
             tools,
@@ -143,36 +173,64 @@ impl<'a> CallScan<'a> {
         Ok(())
     }
 
+    /// Reads `<parameter=NAME>VALUE</parameter>`; `Ok(false)` when a `</tool_call>` after it closes the call.
     fn read_parameter(&mut self, rest: &str, tool: Option<&Value>) -> Result<bool, String> {
-        let after = rest
-            .strip_prefix("<parameter=")
-            .ok_or("tool call has an invalid parameter or is incomplete")?;
-        let end = after.find('>').ok_or("tool parameter name is incomplete")?;
-        let parameter = &after[..end];
-        if parameter.is_empty() {
-            return Err("tool parameter name is empty".to_owned());
-        }
-        self.offset += "<parameter=".len() + end + 1;
-        let text = self.text;
-        let (value_end, call_closed) = find_parameter_end(&text[self.offset..], self.closes_call && !self.bare)
-            .ok_or("tool parameter is incomplete")?;
-        let mut value = &text[self.offset..self.offset + value_end];
-        value = value.strip_prefix('\n').unwrap_or(value);
-        value = value.strip_suffix('\n').unwrap_or(value);
+        let parameter = parameter_name(rest)?;
+        self.offset += "<parameter=".len() + parameter.len() + 1;
+        let (value, value_end, call_closed) = self.parameter_text()?;
         let declared = declared_type(tool, parameter);
-        let parsed = parameter_value(value, declared,self.options.recovery, &mut self.found);
-        if self.arguments.insert(parameter.to_owned(), parsed).is_some() {
-            return Err(format!("duplicate tool parameter: {parameter}"));
-        }
+        let parsed = parameter_value(value, declared, self.options.recovery, &mut self.found);
+        self.store_argument(parameter, parsed)?;
         self.offset += value_end + "</parameter>".len();
         if call_closed {
-            // `</parameter>` and then `</tool_call>`: the `</function>` was left out.
-            self.skip_space();
-            self.offset += "</tool_call>".len();
-            self.found.closers_supplied += 1;
+            self.close_after_parameter();
         }
         Ok(!call_closed)
     }
+
+    /// The text of the parameter at the offset without its edge newlines, its length up to `</parameter>`, and
+    /// whether a `</tool_call>` follows that closes the call.
+    fn parameter_text(&self) -> Result<(&'a str, usize, bool), String> {
+        let text = self.text;
+        let (value_end, call_closed) =
+            find_parameter_end(&text[self.offset..], self.closes_call && !self.bare)
+                .ok_or("tool parameter is incomplete")?;
+        let mut value = &text[self.offset..self.offset + value_end];
+        value = value.strip_prefix('\n').unwrap_or(value);
+        value = value.strip_suffix('\n').unwrap_or(value);
+        Ok((value, value_end, call_closed))
+    }
+
+    fn store_argument(&mut self, parameter: &str, parsed: Value) -> Result<(), String> {
+        if self
+            .arguments
+            .insert(parameter.to_owned(), parsed)
+            .is_some()
+        {
+            return Err(format!("duplicate tool parameter: {parameter}"));
+        }
+        Ok(())
+    }
+
+    /// `</parameter>` and then `</tool_call>`: the `</function>` was left out.
+    fn close_after_parameter(&mut self) {
+        self.skip_space();
+        self.offset += "</tool_call>".len();
+        self.found.closers_supplied += 1;
+    }
+}
+
+/// The name in `<parameter=NAME>` at the start of `rest`.
+fn parameter_name(rest: &str) -> Result<&str, String> {
+    let after = rest
+        .strip_prefix("<parameter=")
+        .ok_or("tool call has an invalid parameter or is incomplete")?;
+    let end = after.find('>').ok_or("tool parameter name is incomplete")?;
+    let parameter = &after[..end];
+    if parameter.is_empty() {
+        return Err("tool parameter name is empty".to_owned());
+    }
+    Ok(parameter)
 }
 
 /// Whether `tail` starts the next call: `<tool_call>` and then `<function=NAME>`.
