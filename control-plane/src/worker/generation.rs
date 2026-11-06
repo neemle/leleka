@@ -164,6 +164,27 @@ impl<'a> Generation<'a> {
         Ok(())
     }
 
+    /// One line of the engine: an error or `DONE` ends the request, a token or progress goes to the client.
+    pub(super) async fn on_line(
+        &mut self,
+        line: &str,
+        pipe: &mut ChildStdin,
+        deadline: Pin<&mut Sleep>,
+    ) -> Result<ControlFlow<()>, String> {
+        match wire::parse_line(line)? {
+            Some(Event::Error(message)) => {
+                self.engine_error(message).await;
+                return Ok(ControlFlow::Break(()));
+            }
+            Some(Event::Done(done)) => return self.on_done(done, pipe).await,
+            Some(Event::PromptProgress { .. }) if !self.first_pass => {}
+            Some(_) if self.stopped || self.wrap_pending => {}
+            Some(event) => self.on_event(event, pipe, deadline).await?,
+            None => {}
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
     /// The engine reported an error: fail the request.
     pub(super) async fn engine_error(&mut self, message: String) {
         self.status.write().await.metrics.fail();
@@ -209,16 +230,28 @@ impl<'a> Generation<'a> {
         let Some((_, plan)) = self.budget.take() else {
             return Err("reasoning budget state lost".into());
         };
-        let room = i64::from(self.command.request.max_new)
-            - i64::try_from(self.generated).unwrap_or(i64::MAX)
-            - i64::try_from(plan.wrap_up.len()).unwrap_or(i64::MAX);
-        if room < 1 {
+        if self.room_after_wrap_up(&plan) < 1 {
             // No room left to answer: "length", as without a budget.
             let finish = wire::Finish::Length;
             let combined = combine_done(&self.passes[0], &self.passes, self.generated, finish);
             self.finish_with(combined, false).await?;
             return Ok(ControlFlow::Break(()));
         }
+        self.deliver_wrap_up(&plan).await;
+        self.start_continuation(&plan, pipe).await?;
+        self.first_pass = false;
+        Ok(ControlFlow::Continue(()))
+    }
+
+    /// What is left of the output budget once the wrap-up text is delivered.
+    fn room_after_wrap_up(&self, plan: &wire::ReasoningPlan) -> i64 {
+        i64::from(self.command.request.max_new)
+            - i64::try_from(self.generated).unwrap_or(i64::MAX)
+            - i64::try_from(plan.wrap_up.len()).unwrap_or(i64::MAX)
+    }
+
+    /// Log the budget and hand the wrap-up tokens to the client.
+    async fn deliver_wrap_up(&mut self, plan: &wire::ReasoningPlan) {
         crate::elog!(
             "thinking budget reached ({} tokens): wrapping up the thinking",
             plan.budget
@@ -227,9 +260,6 @@ impl<'a> Generation<'a> {
             self.generated += 1;
             deliver(self.command, &mut self.events, Event::Token(*id)).await;
         }
-        self.start_continuation(&plan, pipe).await?;
-        self.first_pass = false;
-        Ok(ControlFlow::Continue(()))
     }
 
     /// The second pass: the prompt, this pass's tokens and the wrap-up text, with what is left of the output budget.

@@ -73,20 +73,12 @@ pub(super) async fn generate(
         }
         .ok_or("engine exited before a terminal line")?;
         watch.line_read();
-        match wire::parse_line(&line)? {
-            Some(Event::Error(message)) => {
-                run.engine_error(message).await;
-                return Ok(());
-            }
-            Some(Event::Done(done)) => {
-                if run.on_done(done, pipe).await?.is_break() {
-                    return Ok(());
-                }
-            }
-            Some(Event::PromptProgress { .. }) if !run.first_pass => {}
-            Some(_) if run.stopped || run.wrap_pending => {}
-            Some(event) => run.on_event(event, pipe, stop_deadline.as_mut()).await?,
-            None => {}
+        if run
+            .on_line(&line, pipe, stop_deadline.as_mut())
+            .await?
+            .is_break()
+        {
+            return Ok(());
         }
     }
 }

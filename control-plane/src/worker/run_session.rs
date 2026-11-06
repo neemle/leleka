@@ -78,6 +78,17 @@ async fn generate_within_deadline(
     }
 }
 
+/// The command parked in the inbox, or else the next one from the queue.
+async fn next_command(
+    inbox: &mut Option<GenerationCommand>,
+    requests: &mut mpsc::Receiver<GenerationCommand>,
+) -> Option<GenerationCommand> {
+    match inbox.take() {
+        Some(command) => Some(command),
+        None => requests.recv().await,
+    }
+}
+
 /// The engine process and the channels one supervised session listens on.
 struct Session<'a> {
     config: &'a WorkerConfig,
@@ -103,31 +114,47 @@ pub(super) async fn run_session(
     inbox: &mut Option<GenerationCommand>,
     waiting: &mut Vec<LoadReply>,
 ) -> SessionExit {
-    let mut child = match spawn_engine(config, status, shutdown).await {
-        Ok(child) => child,
-        Err(exit) => return exit,
-    };
-    // Keep stdin outside Child: Child::wait closes any stdin it still owns.
-    let stdin = child.stdin.take();
-    let stdout = child.stdout.take().expect("piped engine stdout");
-    let lines = BufReader::new(stdout).lines();
-    let mut session = Session {
-        config,
-        status,
-        shutdown,
-        requests,
-        control,
-        inbox,
-        waiting,
-        child,
-        stdin,
-        lines,
-        requests_closed: false,
-        control_closed: false,
-    };
+    let mut session =
+        match Session::open(config, status, shutdown, requests, control, inbox, waiting).await {
+            Ok(session) => session,
+            Err(exit) => return exit,
+        };
     match session.wait_ready().await {
         Ok(max_context) => session.serve(max_context).await,
         Err(exit) => exit,
+    }
+}
+
+impl<'a> Session<'a> {
+    /// Spawn the engine and attach the session to its pipes.
+    async fn open(
+        config: &'a WorkerConfig,
+        status: &'a RwLock<WorkerStatus>,
+        shutdown: &'a mut watch::Receiver<bool>,
+        requests: &'a mut mpsc::Receiver<GenerationCommand>,
+        control: &'a mut mpsc::Receiver<Control>,
+        inbox: &'a mut Option<GenerationCommand>,
+        waiting: &'a mut Vec<LoadReply>,
+    ) -> Result<Self, SessionExit> {
+        let mut child = spawn_engine(config, status, shutdown).await?;
+        // Keep stdin outside Child: Child::wait closes any stdin it still owns.
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().expect("piped engine stdout");
+        let lines = BufReader::new(stdout).lines();
+        Ok(Self {
+            config,
+            status,
+            shutdown,
+            requests,
+            control,
+            inbox,
+            waiting,
+            child,
+            stdin,
+            lines,
+            requests_closed: false,
+            control_closed: false,
+        })
     }
 }
 
@@ -151,27 +178,38 @@ impl Session<'_> {
         let startup_deadline = tokio::time::sleep(self.config.startup_timeout);
         tokio::pin!(startup_deadline);
         loop {
-            let line = tokio::select! {
-                biased;
-                _ = self.shutdown.changed() => return Err(self.stopped_by_shutdown().await),
-                _ = &mut startup_deadline => {
-                    crate::elog!("Strata engine did not become ready before the startup timeout");
-                    return Err(self.startup_failed().await);
-                }
-                message = self.control.recv(), if !self.control_closed => {
-                    self.answer_starting_control(message);
-                    continue;
-                }
-                command = self.requests.recv(), if !self.requests_closed => {
-                    self.refuse_starting_request(command).await;
-                    continue;
-                }
-                line = self.lines.next_line() => line,
+            let Some(line) = self.next_startup_line(startup_deadline.as_mut()).await? else {
+                continue;
             };
             if let Some(max_context) = self.on_startup_line(line).await? {
                 return Ok(max_context);
             }
         }
+    }
+
+    /// The next engine line before READY; `None` when a control message or request was answered instead.
+    async fn next_startup_line(
+        &mut self,
+        mut deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+    ) -> Result<Option<std::io::Result<Option<String>>>, SessionExit> {
+        let line = tokio::select! {
+            biased;
+            _ = self.shutdown.changed() => return Err(self.stopped_by_shutdown().await),
+            _ = &mut deadline => {
+                crate::elog!("Strata engine did not become ready before the startup timeout");
+                return Err(self.startup_failed().await);
+            }
+            message = self.control.recv(), if !self.control_closed => {
+                self.answer_starting_control(message);
+                return Ok(None);
+            }
+            command = self.requests.recv(), if !self.requests_closed => {
+                self.refuse_starting_request(command).await;
+                return Ok(None);
+            }
+            line = self.lines.next_line() => line,
+        };
+        Ok(Some(line))
     }
 
     fn answer_starting_control(&mut self, message: Option<Control>) {
@@ -247,12 +285,7 @@ impl Session<'_> {
                         return exit;
                     }
                 },
-                command = async {
-                    match self.inbox.take() {
-                        Some(command) => Some(command),
-                        None => self.requests.recv().await,
-                    }
-                }, if !self.requests_closed => {
+                command = next_command(self.inbox, self.requests), if !self.requests_closed => {
                     if let Some(exit) = self.serve_command(command, max_context).await {
                         return exit;
                     }
@@ -283,21 +316,7 @@ impl Session<'_> {
         idle_for: Option<Duration>,
         reply: oneshot::Sender<leleka_serving_policy::idle::Outcome>,
     ) -> Option<SessionExit> {
-        let idle_s = self
-            .status
-            .read()
-            .await
-            .last_activity
-            .map_or(f64::MAX, |at| at.elapsed().as_secs_f64());
-        let outcome = leleka_serving_policy::idle::decide(
-            leleka_serving_policy::idle::Situation {
-                supported: true,
-                loaded: true,
-                busy: self.inbox.is_some() || !self.requests.is_empty(),
-                idle_s,
-            },
-            idle_for.map(|d| d.as_secs_f64()),
-        );
+        let outcome = self.unload_outcome(idle_for).await;
         if outcome == leleka_serving_policy::idle::Outcome::Unloaded {
             update(self.status, WorkerState::Unloaded, None).await;
             stop(&mut self.child, &mut self.stdin).await;
@@ -309,6 +328,28 @@ impl Session<'_> {
         }
         let _ = reply.send(outcome);
         None
+    }
+
+    /// What the idle policy decides about unloading right now.
+    async fn unload_outcome(
+        &self,
+        idle_for: Option<Duration>,
+    ) -> leleka_serving_policy::idle::Outcome {
+        let idle_s = self
+            .status
+            .read()
+            .await
+            .last_activity
+            .map_or(f64::MAX, |at| at.elapsed().as_secs_f64());
+        leleka_serving_policy::idle::decide(
+            leleka_serving_policy::idle::Situation {
+                supported: true,
+                loaded: true,
+                busy: self.inbox.is_some() || !self.requests.is_empty(),
+                idle_s,
+            },
+            idle_for.map(|d| d.as_secs_f64()),
+        )
     }
 
     /// One request: run it on the engine unless the client left or the queue ticket was lost.
@@ -329,11 +370,24 @@ impl Session<'_> {
         // Retain the command activity until protocol cleanup,
         // including STOP/QUIT and failed-process termination.
         let _activity = command.activity.take();
-        // The encoder and the engine never use the GPU at the same time.
-        let _turn = match &self.config.vision {
+        let _turn = self.vision_turn().await;
+        self.generate_or_shutdown(command, max_context).await
+    }
+
+    /// The encoder and the engine never use the GPU at the same time.
+    async fn vision_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        match &self.config.vision {
             Some(vision) => Some(vision.gate.clone().lock_owned().await),
             None => None,
-        };
+        }
+    }
+
+    /// Run the command on the engine, unless the supervisor shuts down first.
+    async fn generate_or_shutdown(
+        &mut self,
+        mut command: GenerationCommand,
+        max_context: usize,
+    ) -> Option<SessionExit> {
         tokio::select! {
             (timed_out, result) = generate_within_deadline(
                 &mut self.stdin,
