@@ -23,6 +23,18 @@ struct Data {
     yq: Vec<i8>,
 }
 
+/// A Q8_0 activation row of `BLOCKS_PER_ROW` blocks with scale 0.0625 and random quants.
+fn random_activation(next: &mut impl FnMut() -> u32) -> Vec<u8> {
+    let mut act = vec![0u8; BLOCKS_PER_ROW * Q8];
+    for block in act.as_chunks_mut::<Q8>().0.iter_mut() {
+        block[..2].copy_from_slice(&0x2C00u16.to_le_bytes()); // 0.0625
+        for b in &mut block[2..] {
+            *b = ((next() % 255) as i64 - 127) as i8 as u8;
+        }
+    }
+    act
+}
+
 fn make_data(rows: usize) -> Data {
     let row_bytes = BLOCKS_PER_ROW * MXFP4;
     let mut state = 0x1234_5678_9ABC_DEF0u64;
@@ -39,13 +51,7 @@ fn make_data(rows: usize) -> Data {
             *b = next() as u8;
         }
     }
-    let mut act = vec![0u8; BLOCKS_PER_ROW * Q8];
-    for block in act.as_chunks_mut::<Q8>().0.iter_mut() {
-        block[..2].copy_from_slice(&0x2C00u16.to_le_bytes()); // 0.0625
-        for b in &mut block[2..] {
-            *b = ((next() % 255) as i64 - 127) as i8 as u8;
-        }
-    }
+    let act = random_activation(&mut next);
     let ys = vec![0.0625f32; BLOCKS_PER_ROW];
     let yq: Vec<i8> = act
         .as_chunks::<Q8>()

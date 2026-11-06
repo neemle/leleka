@@ -99,7 +99,6 @@ fn run_once(
     (ids, prefix): (&[u32], usize),
     (npu_share, warm): (f64, bool),
 ) -> (f64, u32, Vec<f64>) {
-    let rest = &ids[prefix..];
     let mut state = State::new(&model.config, ids.len() + 1);
     if prefix > 0 {
         split.set_npu_share(0.0);
@@ -111,7 +110,7 @@ fn run_once(
     split.set_npu_share(npu_share);
     let t = Instant::now();
     let hidden = split
-        .prefill(model, &mut state, rest, prefix, &mut |_| true)
+        .prefill(model, &mut state, &ids[prefix..], prefix, &mut |_| true)
         .expect("prefill")
         .expect("not cancelled");
     let seconds = t.elapsed().as_secs_f64();
@@ -170,7 +169,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 5 {
         eprintln!(
-            "usage: split_prefill <model.gguf> <openvino root> <service exe> <device> <ids file|synth:N> [rounds] [npu share] [prefix] [gpu batch] [npu batch]"
+            "usage: split_prefill <model.gguf> <openvino root> <service exe> <device> <ids file|synth:N> \
+            [rounds] [npu share] [prefix] [gpu batch] [npu batch]"
         );
         std::process::exit(2);
     }
@@ -186,7 +186,8 @@ fn main() {
     let mut split = start_split(&args, path, (gpu_batch, npu_batch));
     let rest_len = ids.len() - prefix;
     println!(
-        "{rest_len} tokens after a prefix of {prefix}; npu share {share} ({} tokens); gpu batch {gpu_batch}, npu batch {npu_batch}",
+        "{rest_len} tokens after a prefix of {prefix}; npu share {share} ({} tokens); gpu batch {gpu_batch}, \
+        npu batch {npu_batch}",
         ((rest_len as f64 * share).round() as usize).min(rest_len - 1)
     );
     // one untimed run of each first: graphs, pipelines and caches

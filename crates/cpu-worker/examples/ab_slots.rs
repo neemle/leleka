@@ -189,7 +189,8 @@ struct Comparison {
 /// The line of one finished request.
 fn print_turn((pair, slots, a, t): (usize, usize, usize, usize), prompt_len: usize, r: &Run, same: bool) {
     println!(
-        "pair {pair} {} slot(s) agent {a} turn {t}: {} prompt tokens, {} reused, prompt {:.0} ms, decode {:.0} ms, {} tokens, identical={same}",
+        "pair {pair} {} slot(s) agent {a} turn {t}: {} prompt tokens, {} reused, prompt {:.0} ms, decode \
+        {:.0} ms, {} tokens, identical={same}",
         slots,
         prompt_len,
         r.reused,
@@ -236,7 +237,8 @@ fn run_scenario(
 fn report_totals(agents: usize, totals: &[Vec<f64>; 2], identical: bool) {
     let ratios: Vec<f64> = totals[0].iter().zip(&totals[1]).map(|(a, b)| a / b).collect();
     println!(
-        "total prompt time, 1 slot {:?} s, {agents} slots {:?} s; paired speed-up {:?}; outputs of all runs identical: {identical}",
+        "total prompt time, 1 slot {:?} s, {agents} slots {:?} s; paired speed-up {:?}; outputs of all runs \
+        identical: {identical}",
         totals[0].iter().map(|x| x.round()).collect::<Vec<_>>(),
         totals[1].iter().map(|x| x.round()).collect::<Vec<_>>(),
         ratios.iter().map(|r| (r * 100.0).round() / 100.0).collect::<Vec<_>>()
@@ -260,7 +262,8 @@ fn prepare_prompts(model: &Path, st: &Settings) -> Vec<Vec<Vec<u32>>> {
         .take_while(|(a, b)| a == b)
         .count();
     println!(
-        "{} agents x {} turns, prompt tokens per agent and turn {sizes:?}, shared prefix {shared} tokens, max_new {}, {} threads",
+        "{} agents x {} turns, prompt tokens per agent and turn {sizes:?}, shared prefix {shared} tokens, \
+        max_new {}, {} threads",
         st.agents, st.turns, st.max_new, st.threads
     );
     prompts

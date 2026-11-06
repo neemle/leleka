@@ -235,7 +235,11 @@ fn replay_policies(tokenizer: &GgufBpe, prompts: &[Vec<u32>], path: &str) {
 /// The shared system and developer messages and the source file every task is asked about.
 fn prompt_head(name: &str, source: &str) -> String {
     format!(
-        "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-16\n\nReasoning: low\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>developer<|message|># Instructions\n\nYou are a coding agent working in a Rust repository. Answer concisely.<|end|><|start|>user<|message|>Here is the file {name}:\n\n```rust\n{source}\n```<|end|>"
+        "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge \
+        cutoff: 2024-06\nCurrent date: 2026-10-16\n\nReasoning: low\n\n# Valid channels: analysis, \
+        commentary, final. Channel must be included for every message.<|end|><|start|>developer<|message|># \
+        Instructions\n\nYou are a coding agent working in a Rust repository. Answer \
+        concisely.<|end|><|start|>user<|message|>Here is the file {name}:\n\n```rust\n{source}\n```<|end|>"
     )
 }
 
@@ -246,6 +250,17 @@ struct Arms {
     spec: Vec<f64>,
     identical: bool,
     reference: Option<Vec<u32>>,
+}
+
+/// The line of one finished run.
+fn print_run((i, pair, speculate): (usize, usize, bool), r: &Run, (rate, same): (f64, bool)) {
+    println!(
+        "{} pair {pair} speculate={speculate}: {} tokens, prompt {:.0} ms, decode {:.0} ms          ({rate:.2} tok/s), identical={same}",
+        TASKS[i].0,
+        r.tokens.len(),
+        r.prompt_ms,
+        r.decode_ms
+    );
 }
 
 /// Alternating plain and speculative runs of one task.
@@ -273,13 +288,7 @@ fn run_arms(
             let same = arms.reference.get_or_insert_with(|| r.tokens.clone()) == &r.tokens;
             arms.identical &= same;
             let rate = r.tokens.len() as f64 / (r.decode_ms / 1000.0);
-            println!(
-                "{} pair {pair} speculate={speculate}: {} tokens, prompt {:.0} ms, decode {:.0} ms ({rate:.2} tok/s), identical={same}",
-                TASKS[i].0,
-                r.tokens.len(),
-                r.prompt_ms,
-                r.decode_ms
-            );
+            print_run((i, pair, speculate), &r, (rate, same));
             if speculate { &mut arms.spec } else { &mut arms.plain }.push(rate);
         }
     }
@@ -295,7 +304,8 @@ fn summary_line(i: usize, arms: &Arms) -> String {
     };
     let ratios: Vec<f64> = arms.spec.iter().zip(&arms.plain).map(|(s, p)| s / p).collect();
     format!(
-        "{}: plain median {:.2} tok/s, speculate median {:.2} tok/s, paired ratio mean {:.2} (runs {:?}), outputs identical: {}",
+        "{}: plain median {:.2} tok/s, speculate median {:.2} tok/s, paired ratio mean {:.2} (runs {:?}), \
+        outputs identical: {}",
         TASKS[i].0,
         median(&arms.plain),
         median(&arms.spec),
@@ -355,16 +365,24 @@ fn task_prompts(tokenizer: &GgufBpe, (file, chars): (&str, usize)) -> Vec<Vec<u3
         .collect()
 }
 
+/// The optional numbers of the command line: pairs, max_new, threads and the characters of the source.
+fn parse_options(args: &[String]) -> (usize, usize, usize, usize) {
+    let arg = |i: usize, default: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
+    (
+        arg(2, 3),
+        arg(3, 320),
+        arg(4, std::thread::available_parallelism().map_or(1, |n| n.get())),
+        arg(5, 2400),
+    )
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 2 {
         eprintln!("usage: ab_speculation <model.gguf> <source file> [pairs] [max_new] [threads] [chars]");
         std::process::exit(2);
     }
-    let arg = |i: usize, default: usize| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
-    let (pairs, max_new) = (arg(2, 3), arg(3, 320));
-    let threads = arg(4, std::thread::available_parallelism().map_or(1, |n| n.get()));
-    let chars = arg(5, 2400);
+    let (pairs, max_new, threads, chars) = parse_options(&args);
     let model = Path::new(&args[0]);
     let tokenizer = read_tokenizer(model);
     let prompts = task_prompts(&tokenizer, (&args[1], chars));

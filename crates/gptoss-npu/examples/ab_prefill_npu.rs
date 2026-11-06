@@ -209,7 +209,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 6 {
         eprintln!(
-            "usage: ab_prefill_npu <model.gguf> <openvino root> <service exe> <device> <tokens[,tokens...]> <pairs> [batch]"
+            "usage: ab_prefill_npu <model.gguf> <openvino root> <service exe> <device> <tokens[,tokens...]> \
+            <pairs> [batch]"
         );
         std::process::exit(2);
     }
