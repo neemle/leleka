@@ -415,3 +415,12 @@ pub(super) fn down_outcome(
         Err(error) => Err(driver_error(error)),
     }
 }
+
+/// The Down matrix kind of the group's expert and its routed format.
+pub(super) fn down_kind_format(
+    weights: &MoeExpertWeights,
+    selection: MoeExpertSelection,
+) -> Result<(MoeMatrixKind, RoutedFormat)> {
+    let kind = weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
+    Ok((kind, down_format(kind)?))
+}

@@ -230,26 +230,30 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         if native.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let (binding, rows) = (self.binding, self.rows);
+        let rows = self.rows;
         let mut outputs = Vec::new();
         outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        for (i, row) in rows.iter().enumerate() {
+        for i in 0..rows.len() {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            let row = row.row();
-            let values = execute_cuda_cached(
-                self.context,
-                binding,
-                &row.weights,
-                self.activations[i].buffer()?,
-                &row.route,
-                cache,
-                Some(&self.prepared[i]),
-            )?;
-            outputs.push(ExpertReady::from_completed(binding.identity(), row.route.identity(), values)?);
+            outputs.push(self.ungrouped_row(cache, i)?);
         }
         Ok(outputs)
+    }
+
+    fn ungrouped_row(&self, cache: &mut MoeWeightCache<'ctx>, i: usize) -> Result<ExpertReady> {
+        let row = self.rows[i].row();
+        let values = execute_cuda_cached(
+            self.context,
+            self.binding,
+            &row.weights,
+            self.activations[i].buffer()?,
+            &row.route,
+            cache,
+            Some(&self.prepared[i]),
+        )?;
+        ExpertReady::from_completed(self.binding.identity(), row.route.identity(), values)
     }
 
     fn execute_grouped(

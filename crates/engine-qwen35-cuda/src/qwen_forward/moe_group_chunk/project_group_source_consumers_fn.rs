@@ -2,7 +2,7 @@
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::project_group_direct_fn::{
-    DirectGroup, close_group_buffers, down_format, down_outcome, gate_up_format, hidden_buffer,
+    DirectGroup, close_group_buffers, down_kind_format, down_outcome, gate_up_format, hidden_buffer,
     launch_down_in_workspace, packet_targets, prepared_refs, swiglu_into_hidden,
 };
 #[allow(unused_imports)]
@@ -176,8 +176,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         hidden: &Option<TransportBuffer<'ctx>>,
     ) -> Result<()> {
         let (binding, pairs, scope) = (self.binding, self.pairs, self.scope);
-        let kind = self.weights.kind(self.selection, MoeMatrixRole::Down).map_err(binding_error)?;
-        let format = down_format(kind)?;
+        let (kind, format) = down_kind_format(self.weights, self.selection)?;
         let selections = self.packet_selections(packets)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));

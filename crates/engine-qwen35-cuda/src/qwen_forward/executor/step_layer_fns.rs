@@ -59,6 +59,13 @@ pub(super) fn stage_input_row(
         },
     )?;
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    capture_input(&input)?;
+    txn.stage_input(input)?;
+    Ok(())
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn capture_input(input: &crate::qwen_forward::input::InputReady) -> Result<()> {
     if oracle_capture::enabled() {
         oracle_capture::stage_f32(-1, "input_residual", input.streams().values())?;
         oracle_capture::stage_f32(
@@ -67,12 +74,31 @@ pub(super) fn stage_input_row(
             input.streams().values().get(..2560).ok_or(Error::InvalidDimension)?,
         )?;
     }
-    txn.stage_input(input)?;
     Ok(())
 }
 
+/// Run every layer in order; the last completed residual is the final residual of the step.
+pub(super) fn run_layers(
+    ctx: &LayerCtx<'_, '_>,
+    txn: &mut QwenStepTxn,
+    layer_bound: Dimension,
+    mut moe_cache: Option<&mut MoeWeightCache<'_>>,
+) -> Result<InjectedResidual> {
+    let mut previous = None;
+    for descriptor in ctx.binding.ordered_layers() {
+        #[cfg(test)]
+        eprintln!("integration: starting layer {}", descriptor.index());
+        let kind = descriptor.kind();
+        let index = descriptor.index();
+        let completed = run_layer(ctx, txn, index, kind, layer_bound, previous.as_ref(), moe_cache.as_deref_mut())?;
+        txn.mark_layer_complete(&completed)?;
+        previous = Some(completed);
+    }
+    previous.ok_or(Error::InvalidDimension)
+}
+
 /// One complete layer: attention half then FFN half.
-pub(super) fn run_layer(
+fn run_layer(
     ctx: &LayerCtx<'_, '_>,
     txn: &mut QwenStepTxn,
     descriptor_index: u32,
@@ -196,24 +222,36 @@ fn qsa_attention(
     if let Some(completed) = native { Ok(completed) } else { qsa_attention_indexed(ctx, txn, layer, residual) }
 }
 
+/// Prepare the QSA index and stage its pending state before the attention stage runs.
+fn qsa_prepare_and_stage(
+    ctx: &LayerCtx<'_, '_>,
+    txn: &mut QwenStepTxn,
+    layer: LayerId,
+    residual: &GrRead<'_, '_>,
+) -> Result<crate::qwen_forward::qsa_index::QsaPrepared> {
+    let (binding, token, pos) = (ctx.binding, ctx.token, ctx.pos);
+    let prior = txn.qsa_prior(layer)?;
+    let mut prepared = diagnose(
+        ForwardPhase::QsaIndex,
+        layer.get(),
+        pos,
+        QsaIndexStage::prepare(binding, layer, residual.ready(), pos, &prior, txn, ctx.dense),
+    )?;
+    prepared.validate_origin(&binding.identity(), layer)?;
+    prepared.identity().validate(token, pos, layer)?;
+    let pending = prepared.take_pending()?;
+    txn.stage_qsa(&prior, pending)?;
+    Ok(prepared)
+}
+
 fn qsa_attention_indexed(
     ctx: &LayerCtx<'_, '_>,
     txn: &mut QwenStepTxn,
     layer: LayerId,
     residual: &GrRead<'_, '_>,
 ) -> Result<QsaReady> {
-    let (binding, token, pos, dense_cache) = (ctx.binding, ctx.token, ctx.pos, ctx.dense);
-    let prior = txn.qsa_prior(layer)?;
-    let mut prepared = diagnose(
-        ForwardPhase::QsaIndex,
-        layer.get(),
-        pos,
-        QsaIndexStage::prepare(binding, layer, residual.ready(), pos, &prior, txn, dense_cache),
-    )?;
-    prepared.validate_origin(&binding.identity(), layer)?;
-    prepared.identity().validate(token, pos, layer)?;
-    let pending = prepared.take_pending()?;
-    txn.stage_qsa(&prior, pending)?;
+    let (binding, pos, dense_cache) = (ctx.binding, ctx.pos, ctx.dense);
+    let prepared = qsa_prepare_and_stage(ctx, txn, layer, residual)?;
     let attention = diagnose(
         ForwardPhase::QsaAttention,
         layer.get(),
@@ -257,19 +295,17 @@ fn ffn_half(
     Ok(completed)
 }
 
-fn moe_ffn_inject(
+fn route_stage(
     ctx: &LayerCtx<'_, '_>,
     txn: &mut QwenStepTxn,
     layer: LayerId,
-    ffn: &mut GrRead<'_, '_>,
-    moe_cache: Option<&mut MoeWeightCache<'_>>,
-) -> Result<InjectedResidual> {
-    let (binding, token, pos) = (ctx.binding, ctx.token, ctx.pos);
+    ffn: &GrRead<'_, '_>,
+) -> Result<crate::qwen_forward::moe_route::RoutedExperts> {
     let route = diagnose(
         ForwardPhase::MoeRoute,
         layer.get(),
-        pos,
-        MoeRouteStage::route_from_ffn(binding, layer, ffn.ready(), txn, ctx.dense),
+        ctx.pos,
+        MoeRouteStage::route_from_ffn(ctx.binding, layer, ffn.ready(), txn, ctx.dense),
     )?;
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if oracle_capture::enabled() {
@@ -278,6 +314,18 @@ fn moe_ffn_inject(
         oracle_capture::stage_i32(layer.get() as i32, "router_ids", &ids)?;
         oracle_capture::stage_current("router_weights", &weights)?;
     }
+    Ok(route)
+}
+
+fn moe_ffn_inject(
+    ctx: &LayerCtx<'_, '_>,
+    txn: &mut QwenStepTxn,
+    layer: LayerId,
+    ffn: &mut GrRead<'_, '_>,
+    moe_cache: Option<&mut MoeWeightCache<'_>>,
+) -> Result<InjectedResidual> {
+    let (binding, token, pos) = (ctx.binding, ctx.token, ctx.pos);
+    let route = route_stage(ctx, txn, layer, ffn)?;
     let experts = diagnose(
         ForwardPhase::MoeExpert,
         layer.get(),

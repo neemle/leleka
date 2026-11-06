@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl QwenForward (2).
 
 use super::super::step_layer_fns::{
-    LayerCtx, capture_streams, finish_step, prepare_step_caches, run_layer, stage_input_row,
+    LayerCtx, capture_streams, finish_step, prepare_step_caches, run_layers, stage_input_row,
 };
 #[allow(unused_imports)]
 use super::*;
@@ -32,21 +32,10 @@ impl QwenForward {
 
             stage_input_row(binding, token, pos, kar_cache, txn)?;
 
-            let mut previous = None;
-            for descriptor in binding.ordered_layers() {
-                #[cfg(test)]
-                eprintln!("integration: starting layer {}", descriptor.index());
-                let kind = descriptor.kind();
-                let index = descriptor.index();
-                let completed =
-                    run_layer(&ctx, txn, index, kind, layer_bound, previous.as_ref(), moe_cache.as_deref_mut())?;
-                txn.mark_layer_complete(&completed)?;
-                previous = Some(completed);
-            }
-            let final_residual = previous.as_ref().ok_or(Error::InvalidDimension)?;
-            let predicted = finish_step(&ctx, txn, output, final_residual, prefill_only)?;
+            let final_residual = run_layers(&ctx, txn, layer_bound, moe_cache.as_deref_mut())?;
+            let predicted = finish_step(&ctx, txn, output, &final_residual, prefill_only)?;
             if capture_mtp {
-                streams = Some(capture_streams(final_residual)?);
+                streams = Some(capture_streams(&final_residual)?);
             }
             Ok(predicted)
         })?;

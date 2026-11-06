@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::project_group_direct_fn::{
-    check_group_descriptors, close_group_buffers, down_format, down_outcome, gate_up_format, gate_up_plain,
+    check_group_descriptors, close_group_buffers, down_kind_format, down_outcome, gate_up_format, gate_up_plain,
     hidden_buffer, launch_down_in_workspace, launch_down_plain, prepared_refs, swiglu_into_hidden,
 };
 use super::*;
@@ -178,8 +178,7 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         hidden_values: &Option<Box<[f32]>>,
     ) -> Result<()> {
         let (binding, pairs, scope, selection) = (self.binding, self.pairs, self.scope, self.selection);
-        let kind = self.weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
-        let format = down_format(kind)?;
+        let (kind, format) = down_kind_format(self.weights, selection)?;
         let selections = self.free_selections(down)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
