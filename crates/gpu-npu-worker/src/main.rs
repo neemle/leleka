@@ -246,19 +246,7 @@ fn install_accelerator(engine: &mut engine::GptOssEngine, gpu: GpuPrefill, args:
     let adapter = gpu.adapter_name();
     match start_npu(args) {
         Ok(npu) => {
-            eprintln!(
-                concat!(
-                    "leleka-gpu-npu-worker: prompts of at least {} tokens split between the GPU ({}, batch {}) ",
-                    "and the NPU ({}, batch {}, share {}); from {} tokens the GPU alone"
-                ),
-                args.split_min_tokens,
-                adapter,
-                args.gpu_batch,
-                npu.device_name(),
-                args.npu_batch,
-                args.npu_share,
-                args.gpu_min_tokens
-            );
+            announce_split(args, &adapter, npu.device_name());
             engine.set_accelerator(
                 Box::new(
                     GpuNpuPrefill::new(gpu, npu)
@@ -283,6 +271,17 @@ fn install_accelerator(engine: &mut engine::GptOssEngine, gpu: GpuPrefill, args:
             );
         }
     }
+}
+
+/// Say on standard error how prompts are split between the GPU and the NPU.
+fn announce_split(args: &Args, adapter: &str, npu_device: &str) {
+    eprintln!(
+        concat!(
+            "leleka-gpu-npu-worker: prompts of at least {} tokens split between the GPU ({}, batch {}) ",
+            "and the NPU ({}, batch {}, share {}); from {} tokens the GPU alone"
+        ),
+        args.split_min_tokens, adapter, args.gpu_batch, npu_device, args.npu_batch, args.npu_share, args.gpu_min_tokens
+    );
 }
 
 /// The NPU prefill, or why there is none.

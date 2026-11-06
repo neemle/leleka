@@ -222,18 +222,6 @@ impl GpuNpuPrefill {
             gpu_tokens: n - s,
             ..SplitTimings::default()
         };
-        if s == 0 {
-            let out = self.gpu.prefill_part(model, cache, tokens, pos0, progress, all_hidden);
-            self.timings.gpu = started.elapsed();
-            self.timings.total = self.timings.gpu;
-            return out;
-        }
-        let handoff = Handoff::default();
-        let second = SecondPart {
-            cache,
-            handoff: &handoff,
-            waited_ns: AtomicU64::new(0),
-        };
         let job = SplitJob {
             model,
             cache,
@@ -242,14 +230,48 @@ impl GpuNpuPrefill {
             pos0,
             all_hidden,
         };
+        if s == 0 {
+            return self.run_gpu_alone(&job, progress, started);
+        }
+        self.run_split(&job, progress, started)
+    }
+
+    /// A prompt too short to split: the GPU part takes every token.
+    fn run_gpu_alone(
+        &mut self,
+        job: &SplitJob<'_>,
+        progress: &mut dyn FnMut(f64) -> bool,
+        started: Instant,
+    ) -> Result<Option<Vec<f32>>, ModelError> {
+        let out = self
+            .gpu
+            .prefill_part(job.model, job.cache, job.tokens, job.pos0, progress, job.all_hidden);
+        self.timings.gpu = started.elapsed();
+        self.timings.total = self.timings.gpu;
+        out
+    }
+
+    /// The NPU part and the GPU part at the same time, joined into the prompt's hidden state.
+    fn run_split(
+        &mut self,
+        job: &SplitJob<'_>,
+        progress: &mut dyn FnMut(f64) -> bool,
+        started: Instant,
+    ) -> Result<Option<Vec<f32>>, ModelError> {
+        let handoff = Handoff::default();
+        let second = SecondPart {
+            cache: job.cache,
+            handoff: &handoff,
+            waited_ns: AtomicU64::new(0),
+        };
         let ((npu_result, npu_time), (gpu_result, gpu_time)) =
-            run_parts((&mut self.npu, &mut self.gpu), &job, (&handoff, &second), progress);
+            run_parts((&mut self.npu, &mut self.gpu), job, (&handoff, &second), progress);
         self.timings.npu = npu_time;
         self.timings.gpu = gpu_time;
         self.timings.gpu_wait = Duration::from_nanos(second.waited_ns.load(Ordering::Relaxed));
         self.timings.total = started.elapsed();
         // an NPU failure is the cause when the GPU part stopped waiting for it
-        join_hidden(npu_result?, gpu_result?, all_hidden)
+        join_hidden(npu_result?, gpu_result?, job.all_hidden)
     }
 }
 
