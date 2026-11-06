@@ -134,10 +134,9 @@ mod installed {
             &self,
             kernel: ffi::FunctionHandle,
             operation: Operation,
-            arguments: Arguments,
+            mut arguments: Arguments,
         ) -> Result<()> {
             let context = self.context;
-            let mut arguments = arguments;
             let guard = context.enter()?;
             let launch = context.driver.api.launch_qwen(kernel, operation, &mut arguments);
             self.launch_attempts.set(self.launch_attempts.get() + 1);
