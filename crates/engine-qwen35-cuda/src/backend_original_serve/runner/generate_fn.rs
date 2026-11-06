@@ -18,7 +18,24 @@ struct Delivery<'x, F: Fn() -> bool, C: Clock> {
     generated_ids: Vec<i32>,
 }
 
-impl<F: Fn() -> bool, C: Clock> Delivery<'_, F, C> {
+impl<'x, F: Fn() -> bool, C: Clock> Delivery<'x, F, C> {
+    fn new(io: &RequestIo<'x, C>, cancelled: &'x F) -> Self {
+        let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(io.eos);
+        let (tokenizer, sink, clock) = (io.tokenizer, io.sink, io.clock);
+        let utf8 = Utf8Pending::default();
+        Self {
+            tokenizer,
+            sink,
+            cancelled,
+            clock,
+            stop_tokens,
+            utf8,
+            count: 0,
+            captured: None,
+            generated_ids: Vec::new(),
+        }
+    }
+
     /// The authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text.
     fn deliver_one(&mut self, token: i32) -> Result<(), GenerationFailure> {
         self.count += 1;
@@ -101,22 +118,10 @@ fn generate_with<C: Clock>(
     request: &GenerationRequest,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
     let (sink, cancel, shared, clock) = (io.sink, io.cancel, io.shared, io.clock);
-    let (env, channel) = (io, (sink, cancel));
-    let serve_request = serve_request_for(request, prompt, env.eos, env.spec_min_p)?;
+    let serve_request = serve_request_for(request, prompt, io.eos, io.spec_min_p)?;
     let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
     let start = clock.now();
-    let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(env.eos);
-    let mut delivery = Delivery {
-        tokenizer: env.tokenizer,
-        sink,
-        cancelled: &cancelled,
-        clock,
-        stop_tokens,
-        utf8: Utf8Pending::default(),
-        count: 0,
-        captured: None,
-        generated_ids: Vec::new(),
-    };
+    let mut delivery = Delivery::new(io, &cancelled);
     leleka_memory::telemetry::request_started_at(prompt.len() as u64, start);
     let mut timed_out = false;
     let mut probe = || {
@@ -125,7 +130,21 @@ fn generate_with<C: Clock>(
     };
     let result = stack.serve(&serve_request, &mut |tokens: &[i32]| delivery.deliver(tokens), &mut probe);
     let outcome = served_outcome(delivery.captured.take(), timed_out, result)?;
-    finish_request(stack, (env, channel), (prompt, request), (delivery, outcome))
+    finish_request(stack, (io, (sink, cancel)), (prompt, request), (delivery, outcome))
+}
+
+/// `LELEKA_CAPTURE_DIR`: the request is written out for the offline replay.
+fn capture_if_configured(
+    stack: &impl ServeDevice,
+    ids: (&[u32], &[i32]),
+    request: &GenerationRequest,
+    outcome: ServeOutcome,
+) {
+    if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
+        let (prompt, generated) = ids;
+        let reused = stack.reused_tokens() as u64;
+        capture_request(std::path::Path::new(directory), prompt, generated, request, outcome.rounds as u64, reused);
+    }
 }
 
 /// The stream's last text, the usage, the telemetry and the operator lines of a request that was served.
@@ -136,18 +155,16 @@ fn finish_request<F: Fn() -> bool, C: Clock>(
     served: (Delivery<'_, F, C>, ServeOutcome),
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
     let ((env, (sink, _)), (prompt, request), (mut delivery, outcome)) = (io, asked, served);
-    if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
-        let reused = stack.reused_tokens() as u64;
-        let ids = &delivery.generated_ids;
-        capture_request(std::path::Path::new(directory), prompt, ids, request, outcome.rounds as u64, reused);
-    }
+    capture_if_configured(stack, (prompt, &delivery.generated_ids), request, outcome);
     let reason = match outcome.stop {
         ServeStop::Eos => FinishReason::Stop,
         ServeStop::Length | ServeStop::Context => FinishReason::Length,
     };
     let cancelled = delivery.cancelled;
     if matches!(reason, FinishReason::Length) {
-        delivery.utf8.finish_length(|text| emit_event(sink, cancelled, env.clock, GenerationEvent::TextDelta { text }))?;
+        delivery
+            .utf8
+            .finish_length(|text| emit_event(sink, cancelled, env.clock, GenerationEvent::TextDelta { text }))?;
     } else {
         delivery.utf8.finish()?;
     }
@@ -167,13 +184,9 @@ fn served_outcome(
     timed_out: bool,
     result: Result<ServeOutcome, ServeError>,
 ) -> Result<ServeOutcome, GenerationFailure> {
-    if let Some(failure) = captured {
+    if captured.is_some() || timed_out {
         leleka_memory::telemetry::request_aborted();
-        return Err(failure);
-    }
-    if timed_out {
-        leleka_memory::telemetry::request_aborted();
-        return Err(unavailable("generation deadline exceeded").into());
+        return Err(captured.unwrap_or_else(|| unavailable("generation deadline exceeded").into()));
     }
     let error = match result {
         Ok(outcome) => return Ok(outcome),

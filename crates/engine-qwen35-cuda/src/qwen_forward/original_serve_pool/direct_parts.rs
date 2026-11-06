@@ -163,9 +163,8 @@ impl DirectTier {
         };
         let open_span = super::super::original_serve_profile::span("cpu.open");
         let use_pass = open.use_pass;
-        let opened = self.open_group(binding, rows.layer as u32, &ids, |pool, opened| {
-            open.note_opened(pool, opened, use_pass)
-        })?;
+        let opened =
+            self.open_group(binding, rows.layer as u32, &ids, |pool, opened| open.note_opened(pool, opened, use_pass))?;
         drop(open_span);
         self.start_lookahead_once(binding, &opened);
         Ok((opened, open))

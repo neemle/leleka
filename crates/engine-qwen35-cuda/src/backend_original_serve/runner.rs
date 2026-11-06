@@ -119,8 +119,12 @@ mod run_parts;
 use run_parts::drop_model_page_cache;
 #[allow(unused_imports)]
 use run_parts::{
-    GenerateEnv, abandon_stack, close_context, close_stack, emit_cache_line, open_run_stack, serve_generate, sweep_idle,
+    GenerateEnv, abandon_stack, close_context, close_stack, open_run_stack, publish_open, serve_generate, sweep_idle,
 };
+#[path = "runner/command_loop.rs"]
+mod command_loop;
+#[allow(unused_imports)]
+use command_loop::{LoopCtx, announce, command_loop};
 #[path = "runner/reconfigure_parts.rs"]
 mod reconfigure_parts;
 #[allow(unused_imports)]
