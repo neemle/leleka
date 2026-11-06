@@ -96,88 +96,104 @@ impl<'ctx> MappedExpertBank<'ctx> {
         destinations: [DeviceBuffer<'ctx>; 3],
         mut scratch: MappedExpertCopyScratch<'ctx>,
     ) -> Result<PendingMappedExpertCopy<'ctx>> {
-        let admitted = (|| {
-            if self.context.is_poisoned() {
-                return Err(Error::ContextPoisoned);
-            }
-            if !self.eligible(&spans) {
-                return Err(Error::InvalidSize);
-            }
-            if !std::ptr::eq(scratch.context, self.context) || scratch.tables.len() != 6 || scratch.arguments.len() != 3
-            {
-                return Err(Error::ContextMismatch);
-            }
-            for (n, (span, destination)) in spans.iter().zip(&destinations).enumerate() {
-                self.alias(span)?;
-                if !std::ptr::eq(destination.context, self.context) {
-                    return Err(Error::ContextMismatch);
-                }
-                if destination.bytes != span.bytes().len() {
-                    return Err(Error::ShapeMismatch { expected: span.bytes().len(), actual: destination.bytes });
-                }
-                let handle = destination.handle.ok_or(Error::ContextPoisoned)?;
-                handle.validate_extent(destination.bytes)?;
-                for prior in &destinations[..n] {
-                    if handle.overlaps(destination.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-            }
-            Ok(())
-        })();
-        if let Err(primary) = admitted {
-            return Err(primary);
-        }
+        self.admit_triplet(&spans, &destinations, &scratch)?;
         // Exact fixed table/count owners per role. These completed tiny uploads
         // precede the original byte kernels; no detached expert staging exists.
+        self.upload_triplet_tables(&spans, &mut scratch)?;
+        let mut pending = PendingMappedExpertCopy::new(self, spans, destinations, &mut scratch);
+        let guard = self.context.enter()?;
+        let launched = self.launch_triplet(&mut pending);
+        match combine(launched, guard.finish()) {
+            Ok(()) => Ok(pending),
+            Err(primary) => {
+                self.abandon_pending(&mut pending);
+                Err(primary)
+            }
+        }
+    }
+    fn admit_triplet(
+        &self,
+        spans: &[ResidentExpertBankSpan; 3],
+        destinations: &[DeviceBuffer<'ctx>; 3],
+        scratch: &MappedExpertCopyScratch<'ctx>,
+    ) -> Result<()> {
+        if self.context.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !self.eligible(spans) {
+            return Err(Error::InvalidSize);
+        }
+        if !std::ptr::eq(scratch.context, self.context) || scratch.tables.len() != 6 || scratch.arguments.len() != 3 {
+            return Err(Error::ContextMismatch);
+        }
+        for (n, span) in spans.iter().enumerate() {
+            self.admit_destination(n, span, destinations)?;
+        }
+        Ok(())
+    }
+    /// Destination `n` of the triplet holds exactly `span` and overlaps no earlier destination.
+    fn admit_destination(
+        &self,
+        n: usize,
+        span: &ResidentExpertBankSpan,
+        destinations: &[DeviceBuffer<'ctx>; 3],
+    ) -> Result<()> {
+        let destination = &destinations[n];
+        self.alias(span)?;
+        if !std::ptr::eq(destination.context, self.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if destination.bytes != span.bytes().len() {
+            return Err(Error::ShapeMismatch { expected: span.bytes().len(), actual: destination.bytes });
+        }
+        let handle = destination.handle.ok_or(Error::ContextPoisoned)?;
+        handle.validate_extent(destination.bytes)?;
+        for prior in &destinations[..n] {
+            if handle.overlaps(destination.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(())
+    }
+    fn upload_triplet_tables(
+        &self,
+        spans: &[ResidentExpertBankSpan; 3],
+        scratch: &mut MappedExpertCopyScratch<'ctx>,
+    ) -> Result<()> {
         for (n, span) in spans.iter().enumerate() {
             scratch.tables[n * 2].copy_from(&self.alias(span)?.to_le_bytes())?;
             scratch.tables[n * 2 + 1].copy_from(&1i32.to_le_bytes())?;
         }
-        let tables = std::mem::take(&mut scratch.tables);
-        let arguments = std::mem::take(&mut scratch.arguments);
-        let mut pending = PendingMappedExpertCopy {
-            bank: Some(Rc::clone(self)),
-            spans: Some(spans),
-            destinations: Some(destinations),
-            tables,
-            arguments,
-            stream: None,
-            event: None,
-            attempted: false,
-            recorded: false,
-            complete: false,
+        Ok(())
+    }
+    fn launch_triplet(&self, pending: &mut PendingMappedExpertCopy<'ctx>) -> Result<()> {
+        let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
+        pending.stream = Some(api.stream()?);
+        pending.event = Some(api.event()?);
+        for n in 0..3 {
+            Self::launch_triplet_copy(api, pending, n)?;
+        }
+        api.record(pending.event.expect("actual event"), pending.stream.expect("actual stream"))?;
+        pending.recorded = true;
+        Ok(())
+    }
+    fn launch_triplet_copy(api: &api::MappedApi, pending: &mut PendingMappedExpertCopy<'ctx>, n: usize) -> Result<()> {
+        let actual = pending.destinations.as_ref().expect("owned triplet");
+        pending.attempted = true;
+        pending.arguments[n] = api::MappedCopyArguments {
+            source: pending.tables[n * 2].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
+            count: pending.tables[n * 2 + 1].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
+            destination: actual[n].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
+            words: (actual[n].bytes / 16) as i64,
         };
-        let guard = self.context.enter()?;
-        let launched = (|| {
-            let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
-            pending.stream = Some(api.stream()?);
-            pending.event = Some(api.event()?);
-            for n in 0..3 {
-                let actual = pending.destinations.as_ref().expect("owned triplet");
-                pending.attempted = true;
-                pending.arguments[n] = api::MappedCopyArguments {
-                    source: pending.tables[n * 2].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
-                    count: pending.tables[n * 2 + 1].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
-                    destination: actual[n].handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
-                    words: (actual[n].bytes / 16) as i64,
-                };
-                api.copy_kernel(&mut pending.arguments[n], pending.stream.expect("actual stream"))?;
-            }
-            api.record(pending.event.expect("actual event"), pending.stream.expect("actual stream"))?;
-            pending.recorded = true;
-            Ok(())
-        })();
-        match combine(launched, guard.finish()) {
-            Ok(()) => Ok(pending),
-            Err(primary) => {
-                if pending.attempted || self.context.is_poisoned() {
-                    pending.retain_uncertain();
-                } else {
-                    let _ = pending.cleanup();
-                }
-                Err(primary)
-            }
+        api.copy_kernel(&mut pending.arguments[n], pending.stream.expect("actual stream"))
+    }
+    /// A launch that was attempted may still be running: retain everything; otherwise clean up.
+    fn abandon_pending(&self, pending: &mut PendingMappedExpertCopy<'ctx>) {
+        if pending.attempted || self.context.is_poisoned() {
+            pending.retain_uncertain();
+        } else {
+            let _ = pending.cleanup();
         }
     }
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
@@ -189,22 +205,8 @@ impl<'ctx> MappedExpertBank<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let guard = self.context.enter()?;
-        let mut result = Ok(());
-        if let Some(api) = &self.api {
-            for (start, _) in std::mem::take(&mut *self.resident.borrow_mut()) {
-                result = combine(result, api.unregister_at(start));
-            }
-            for bank in &mut self.banks {
-                if bank.registered {
-                    let unregister = api.unregister_bank(bank.member.bytes());
-                    if unregister.is_ok() {
-                        bank.registered = false;
-                    }
-                    result = combine(result, unregister);
-                }
-            }
-        }
-        result = combine(result, guard.finish());
+        let unregistered = self.unregister_banks();
+        let mut result = combine(unregistered, guard.finish());
         if result.is_err() {
             self.context.poisoned.set(true);
             self.retain_uncertain();
@@ -221,5 +223,24 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         self.closed = true;
         Ok(())
+    }
+    /// Unregister the page-locked resident ranges and every registered bank (call with the context current).
+    fn unregister_banks(&mut self) -> Result<()> {
+        let mut result = Ok(());
+        if let Some(api) = &self.api {
+            for (start, _) in std::mem::take(&mut *self.resident.borrow_mut()) {
+                result = combine(result, api.unregister_at(start));
+            }
+            for bank in &mut self.banks {
+                if bank.registered {
+                    let unregister = api.unregister_bank(bank.member.bytes());
+                    if unregister.is_ok() {
+                        bank.registered = false;
+                    }
+                    result = combine(result, unregister);
+                }
+            }
+        }
+        result
     }
 }

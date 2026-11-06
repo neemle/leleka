@@ -3,57 +3,39 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl ChunkStream {
-    /// `entries` in stream order (layers ascending, experts ascending within a layer, from `first` to 48);
-    /// `targets` the ring slots; `copied`/`used` one raw event per slot (created by the caller on this Context);
-    /// `starts` the per-slot timing events of LELEKA_PREFILL_COPY_STATS (empty without it); `context` the raw
-    /// context token for the issuer thread.
-    #[allow(clippy::too_many_arguments)]
-    pub(in super::super) fn start(
-        api: Api,
-        copy: usize,
-        first: u8,
-        entries: Vec<Entry>,
-        targets: Vec<(BufferHandle, usize)>,
-        copied: Vec<usize>,
-        used: Vec<usize>,
-        starts: Vec<usize>,
-        topup: usize,
-        context: usize,
-    ) -> Result<Self> {
-        if targets.is_empty()
-            || copied.len() != targets.len()
-            || used.len() != targets.len()
-            || first >= 48
-            || !(starts.is_empty() || starts.len() == targets.len())
-        {
-            return Err(Error::InvalidProjectionShape);
-        }
-        if entries.windows(2).any(|w| (w[0].layer, w[0].expert) >= (w[1].layer, w[1].expert))
-            || entries.iter().any(|e| e.layer < first || e.layer >= 48 || e.expert >= 512)
-        {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let mut layer_start = [0usize; 49];
-        let mut k = 0usize;
-        for (layer, start) in layer_start.iter_mut().enumerate() {
-            while k < entries.len() && usize::from(entries[k].layer) < layer {
-                k += 1;
-            }
-            *start = k;
-        }
-        let env_number = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok());
-        let threaded = std::env::var("LELEKA_PREFILL_ISSUER").map_or(true, |v| v != "inline");
-        let depth = if threaded && targets.len() > 1 {
-            (match crate::compute_drain::issue_depth_override() {
-                0 => env_number("LELEKA_PREFILL_DEPTH").unwrap_or(2),
-                n => n,
-            })
-            .clamp(1, targets.len() - 1)
-        } else {
-            0
-        };
-        let core = Arc::new(Core {
+fn env_number(name: &str) -> Option<usize> {
+    std::env::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok())
+}
+
+/// Everything `Core::new` takes besides the layer bounds, the first layer and the issue depth.
+struct CoreParts {
+    api: Api,
+    entries: Vec<Entry>,
+    targets: Vec<(BufferHandle, usize)>,
+    copied: Vec<usize>,
+    used: Vec<usize>,
+    starts: Vec<usize>,
+    copy: usize,
+    topup: usize,
+    context: usize,
+}
+
+impl Stats {
+    /// Timing events exist only with LELEKA_PREFILL_COPY_STATS.
+    fn new(starts: Vec<usize>) -> Option<Self> {
+        (!starts.is_empty()).then(|| Self {
+            starts,
+            sampled_ns: AtomicU64::new(0),
+            sampled_bytes: AtomicU64::new(0),
+            sampled: AtomicU64::new(0),
+        })
+    }
+}
+
+impl Core {
+    fn new(parts: CoreParts, layer_start: [usize; 49], (first, depth): (u8, usize)) -> Self {
+        let CoreParts { api, entries, targets, copied, used, starts, copy, topup, context } = parts;
+        Self {
             api,
             entries,
             targets,
@@ -73,27 +55,100 @@ impl ChunkStream {
             calls: AtomicU64::new(0),
             bytes: AtomicU64::new(0),
             issue_ns: AtomicU64::new(0),
-            stats: (!starts.is_empty()).then(|| Stats {
-                starts,
-                sampled_ns: AtomicU64::new(0),
-                sampled_bytes: AtomicU64::new(0),
-                sampled: AtomicU64::new(0),
-            }),
+            stats: Stats::new(starts),
             jitter: AtomicU64::new(env_number("LELEKA_PREFILL_STREAM_JITTER").unwrap_or(0) as u64),
-        });
-        let thread = if depth > 0 {
-            let shared = Arc::clone(&core);
-            Some(
+        }
+    }
+}
+
+impl ChunkStream {
+    /// `entries` in stream order (layers ascending, experts ascending within a layer, from `first` to 48);
+    /// `targets` the ring slots; `copied`/`used` one raw event per slot (created by the caller on this Context);
+    /// `starts` the per-slot timing events of LELEKA_PREFILL_COPY_STATS (empty without it); `context` the raw
+    /// context token for the issuer thread.
+    #[allow(clippy::too_many_arguments)]
+    pub(in super::super) fn start(
+        api: Api,
+        copy: usize,
+        first: u8,
+        entries: Vec<Entry>,
+        targets: Vec<(BufferHandle, usize)>,
+        copied: Vec<usize>,
+        used: Vec<usize>,
+        starts: Vec<usize>,
+        topup: usize,
+        context: usize,
+    ) -> Result<Self> {
+        Self::check_shapes(first, (&targets, &copied, &used, &starts))?;
+        Self::check_entries(first, &entries)?;
+        let layer_start = Self::layer_starts(&entries);
+        let depth = Self::issue_depth(targets.len());
+        let parts = CoreParts { api, entries, targets, copied, used, starts, copy, topup, context };
+        let core = Arc::new(Core::new(parts, layer_start, (first, depth)));
+        let thread = Self::spawn_issuer(&core, depth)?;
+        Ok(Self { core, thread })
+    }
+    fn check_shapes(
+        first: u8,
+        (targets, copied, used, starts): (&[(BufferHandle, usize)], &[usize], &[usize], &[usize]),
+    ) -> Result<()> {
+        if targets.is_empty()
+            || copied.len() != targets.len()
+            || used.len() != targets.len()
+            || first >= 48
+            || !(starts.is_empty() || starts.len() == targets.len())
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
+    }
+    fn check_entries(first: u8, entries: &[Entry]) -> Result<()> {
+        if entries.windows(2).any(|w| (w[0].layer, w[0].expert) >= (w[1].layer, w[1].expert))
+            || entries.iter().any(|e| e.layer < first || e.layer >= 48 || e.expert >= 512)
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
+    }
+    /// The first entry of every layer (49 bounds).
+    fn layer_starts(entries: &[Entry]) -> [usize; 49] {
+        let mut layer_start = [0usize; 49];
+        let mut k = 0usize;
+        for (layer, start) in layer_start.iter_mut().enumerate() {
+            while k < entries.len() && usize::from(entries[k].layer) < layer {
+                k += 1;
+            }
+            *start = k;
+        }
+        layer_start
+    }
+    /// Entries outstanding on the copy stream: 0 selects the inline mode.
+    fn issue_depth(targets: usize) -> usize {
+        let threaded = std::env::var("LELEKA_PREFILL_ISSUER").map_or(true, |v| v != "inline");
+        if threaded && targets > 1 {
+            (match crate::compute_drain::issue_depth_override() {
+                0 => env_number("LELEKA_PREFILL_DEPTH").unwrap_or(2),
+                n => n,
+            })
+            .clamp(1, targets - 1)
+        } else {
+            0
+        }
+    }
+    /// The issuer thread, or (inline mode) the thread-local active stream.
+    fn spawn_issuer(core: &Arc<Core>, depth: usize) -> Result<Option<std::thread::JoinHandle<()>>> {
+        if depth > 0 {
+            let shared = Arc::clone(core);
+            Ok(Some(
                 std::thread::Builder::new()
                     .name("leleka-expert-issuer".into())
                     .spawn(move || shared.issuer())
                     .map_err(|_| Error::HostAllocation)?,
-            )
+            ))
         } else {
-            ACTIVE.with(|active| *active.borrow_mut() = Some(Arc::clone(&core)));
-            None
-        };
-        Ok(Self { core, thread })
+            ACTIVE.with(|active| *active.borrow_mut() = Some(Arc::clone(core)));
+            Ok(None)
+        }
     }
     pub(in super::super) fn next_layer_is(&self, layer: u8) -> bool {
         self.core.next_layer.load(Ordering::Relaxed) == usize::from(layer)

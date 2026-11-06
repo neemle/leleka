@@ -12,6 +12,25 @@ impl<'ctx> PendingMappedExpertCopy<'ctx> {
     pub fn destination_bytes(&self) -> usize {
         self.destinations.as_ref().map_or(0, |b| b.iter().map(DeviceBuffer::len).sum())
     }
+    pub(super) fn new(
+        bank: &Rc<MappedExpertBank<'ctx>>,
+        spans: [ResidentExpertBankSpan; 3],
+        destinations: [DeviceBuffer<'ctx>; 3],
+        scratch: &mut MappedExpertCopyScratch<'ctx>,
+    ) -> Self {
+        Self {
+            bank: Some(Rc::clone(bank)),
+            spans: Some(spans),
+            destinations: Some(destinations),
+            tables: std::mem::take(&mut scratch.tables),
+            arguments: std::mem::take(&mut scratch.arguments),
+            stream: None,
+            event: None,
+            attempted: false,
+            recorded: false,
+            complete: false,
+        }
+    }
     pub(super) fn observe(&mut self, wait: bool) -> Result<bool> {
         if self.complete {
             return Ok(true);
@@ -34,7 +53,10 @@ impl<'ctx> PendingMappedExpertCopy<'ctx> {
         } else {
             api.query(self.event.ok_or(Error::ContextPoisoned)?)
         };
-        match combine(result, guard.finish()) {
+        self.settle_observation(combine(result, guard.finish()))
+    }
+    fn settle_observation(&mut self, observed: Result<bool>) -> Result<bool> {
+        match observed {
             Ok(true) => {
                 self.complete = true;
                 Ok(true)
@@ -61,6 +83,15 @@ impl<'ctx> PendingMappedExpertCopy<'ctx> {
             }
         };
         let api = bank.api.as_ref().ok_or(Error::ContextPoisoned)?;
+        let destroyed = self.destroy_stream_and_event(api);
+        let result = combine(destroyed, guard.finish());
+        if result.is_err() {
+            self.retain_uncertain();
+            return result;
+        }
+        self.release_tables(result)
+    }
+    fn destroy_stream_and_event(&mut self, api: &api::MappedApi) -> Result<()> {
         let mut result = Ok(());
         if let Some(event) = self.event.take() {
             result = combine(result, api.destroy_event(event));
@@ -68,11 +99,9 @@ impl<'ctx> PendingMappedExpertCopy<'ctx> {
         if let Some(stream) = self.stream.take() {
             result = combine(result, api.destroy_stream(stream));
         }
-        result = combine(result, guard.finish());
-        if result.is_err() {
-            self.retain_uncertain();
-            return result;
-        }
+        result
+    }
+    fn release_tables(&mut self, mut result: Result<()>) -> Result<()> {
         for buffer in std::mem::take(&mut self.tables) {
             result = combine(result, buffer.release());
         }

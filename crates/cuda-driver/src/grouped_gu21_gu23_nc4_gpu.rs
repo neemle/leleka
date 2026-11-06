@@ -8,6 +8,21 @@ struct Comparison {
     actual: Vec<u8>,
 }
 
+/// Every comparison matches; returns the number of finite product words.
+fn exact_finite_words(products: Vec<Comparison>) -> usize {
+    let mut words = 0;
+    for product in products {
+        assert_eq!(product.actual, product.expected, "{}", product.name);
+        if product.name.starts_with("product") || product.name.starts_with("repeat") {
+            for word in product.actual.as_chunks::<4>().0 {
+                assert!(f32::from_le_bytes(*word).is_finite(), "{}", product.name);
+                words += 1;
+            }
+        }
+    }
+    words
+}
+
 #[test]
 #[ignore = "root-only NC4 GU21/23 source successor, no model or speed proof"]
 fn original_first_gu21_gu23_nc4_full_products_tails_refusals_reset_and_cleanup() {
@@ -26,20 +41,12 @@ fn original_first_gu21_gu23_nc4_full_products_tails_refusals_reset_and_cleanup()
     for check in &refusals {
         assert!(*check, "prewrite/numeric/reset guard failed");
     }
-    let mut words = 0;
-    for product in products {
-        assert_eq!(product.actual, product.expected, "{}", product.name);
-        if product.name.starts_with("product") || product.name.starts_with("repeat") {
-            for word in product.actual.as_chunks::<4>().0 {
-                assert!(f32::from_le_bytes(*word).is_finite(), "{}", product.name);
-                words += 1;
-            }
-        }
-    }
+    let words = exact_finite_words(products);
     assert_eq!(words, 4_362_240);
     assert_eq!(refusals.len(), 44);
     println!(
-        "STRA172_GROUPED_GU21_GU23_NC4 exact_words={words} guards={} formats=21,23 down=20,42 T=1,2,3,4,5,63,64 allocated=0 no_model=true",
+        "STRA172_GROUPED_GU21_GU23_NC4 exact_words={words} guards={} \
+         formats=21,23 down=20,42 T=1,2,3,4,5,63,64 allocated=0 no_model=true",
         refusals.len()
     );
 }

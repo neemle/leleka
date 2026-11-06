@@ -13,27 +13,29 @@ impl Context<'_> {
             let Some(kernels) = slot.take() else {
                 continue;
             };
-            if self.poisoned.get() {
-                std::mem::forget(Rc::clone(&self.driver.api));
-                continue;
-            }
-            let guard = match self.enter() {
-                Ok(guard) => guard,
-                Err(error) => {
-                    self.poisoned.set(true);
-                    std::mem::forget(Rc::clone(&self.driver.api));
-                    result = combine(result, Err(error));
-                    continue;
-                }
-            };
-            let unload = combine(self.driver.api.unload(kernels.module), guard.finish());
-            if unload.is_err() {
-                self.poisoned.set(true);
-                std::mem::forget(Rc::clone(&self.driver.api));
-            }
-            result = combine(result, unload);
+            result = combine(result, self.unload_projection_slot(kernels));
         }
         result
+    }
+    fn unload_projection_slot(&self, kernels: ProjectionKernels) -> Result<()> {
+        if self.poisoned.get() {
+            std::mem::forget(Rc::clone(&self.driver.api));
+            return Ok(());
+        }
+        let guard = match self.enter() {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.poisoned.set(true);
+                std::mem::forget(Rc::clone(&self.driver.api));
+                return Err(error);
+            }
+        };
+        let unload = combine(self.driver.api.unload(kernels.module), guard.finish());
+        if unload.is_err() {
+            self.poisoned.set(true);
+            std::mem::forget(Rc::clone(&self.driver.api));
+        }
+        unload
     }
     pub(super) fn unload_q5_kernels(&self) -> Result<()> {
         self.unload_pair(&self.q5_k_kernel)
@@ -66,46 +68,37 @@ impl Context<'_> {
         }
         combine(result, guard.finish())
     }
+    fn unload_grouped_down(&self) -> Result<()> {
+        let swiglu_and_iq4 = combine(
+            self.unload_kernel(FixedOperation::GroupedSwiglu),
+            self.unload_kernel(FixedOperation::GroupedDownIq4),
+        );
+        combine(swiglu_and_iq4, self.unload_kernel(FixedOperation::GroupedDownQ2))
+    }
+    fn unload_grouped_gate_up(&self) -> Result<()> {
+        let iq3_iq2 =
+            combine(self.unload_kernel(FixedOperation::GroupedIq3), self.unload_kernel(FixedOperation::GroupedIq2));
+        let with_iq3s = combine(iq3_iq2, self.unload_kernel(FixedOperation::GroupedIq3S));
+        let with_iq4xs = combine(with_iq3s, self.unload_kernel(FixedOperation::GroupedIq4Xs));
+        let with_iq3s_nc4 = combine(with_iq4xs, self.unload_kernel(FixedOperation::GroupedIq3SNc4));
+        combine(with_iq3s_nc4, self.unload_kernel(FixedOperation::GroupedIq4XsNc4))
+    }
+    fn unload_projection_and_gr(&self) -> Result<()> {
+        let projections = combine(self.unload_projections(), self.unload_qwen_kernels());
+        combine(projections, self.unload_kernel(FixedOperation::GrReadFinite))
+    }
+    fn unload_vector_kernels(&self) -> Result<()> {
+        let vector_matvec =
+            combine(self.unload_kernel(FixedOperation::VectorAdd), self.unload_kernel(FixedOperation::Matvec));
+        combine(vector_matvec, combine(self.unload_q5_kernels(), self.unload_q6_kernels()))
+    }
     pub(super) fn destroy(&mut self) -> Result<()> {
         // Fixed teardown order; shared poison suppresses the second native unload.
-        let grouped_down_unload = combine(
-            combine(
-                self.unload_kernel(FixedOperation::GroupedSwiglu),
-                self.unload_kernel(FixedOperation::GroupedDownIq4),
-            ),
-            self.unload_kernel(FixedOperation::GroupedDownQ2),
-        );
-        let unload = combine(
-            grouped_down_unload,
-            combine(
-                combine(
-                    combine(
-                        combine(
-                            combine(
-                                combine(
-                                    combine(
-                                        self.unload_kernel(FixedOperation::GroupedIq3),
-                                        self.unload_kernel(FixedOperation::GroupedIq2),
-                                    ),
-                                    self.unload_kernel(FixedOperation::GroupedIq3S),
-                                ),
-                                self.unload_kernel(FixedOperation::GroupedIq4Xs),
-                            ),
-                            self.unload_kernel(FixedOperation::GroupedIq3SNc4),
-                        ),
-                        self.unload_kernel(FixedOperation::GroupedIq4XsNc4),
-                    ),
-                    combine(
-                        combine(self.unload_projections(), self.unload_qwen_kernels()),
-                        self.unload_kernel(FixedOperation::GrReadFinite),
-                    ),
-                ),
-                combine(
-                    combine(self.unload_kernel(FixedOperation::VectorAdd), self.unload_kernel(FixedOperation::Matvec)),
-                    combine(self.unload_q5_kernels(), self.unload_q6_kernels()),
-                ),
-            ),
-        );
+        let grouped_down_unload = self.unload_grouped_down();
+        let gate_up = self.unload_grouped_gate_up();
+        let projections = self.unload_projection_and_gr();
+        let kernels = combine(gate_up, projections);
+        let unload = combine(grouped_down_unload, combine(kernels, self.unload_vector_kernels()));
         let unload = combine(unload, self.unload_kar_levels());
         let unload = combine(unload, self.unload_experimental());
         let unload = combine(unload, self.unload_window_modules());

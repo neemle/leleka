@@ -25,6 +25,25 @@ impl<'ctx> GrNativeBatch<'ctx> {
         profile: GrNativeProfile,
         limit: usize,
     ) -> Result<Self> {
+        Self::check_new_inputs(context, tokens, streams, limit)?;
+        Self::check_new_budget(context, tokens)?;
+        let mut owner = Self {
+            context,
+            tokens,
+            profile,
+            buffers: std::array::from_fn(|_| None),
+            module: None,
+            scalars: Some(Box::new([1., 0., 1.])),
+            phase: 0,
+            failed: false,
+        };
+        if let Err(primary) = owner.init_resources(streams) {
+            let _ = owner.close();
+            return Err(primary);
+        }
+        Ok(owner)
+    }
+    fn check_new_inputs(context: &Context<'ctx>, tokens: usize, streams: &[f32], limit: usize) -> Result<()> {
         if !(1..=limit).contains(&tokens) || streams.len() != tokens * 10240 {
             return Err(Error::InvalidQwenShape);
         }
@@ -38,6 +57,9 @@ impl<'ctx> GrNativeBatch<'ctx> {
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
+        Ok(())
+    }
+    fn check_new_budget(context: &Context<'ctx>, tokens: usize) -> Result<()> {
         let bank = BYTES.iter().try_fold(0usize, |n, x| n.checked_add(x * tokens).ok_or(Error::BudgetExceeded))?;
         let required = bank.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
@@ -45,42 +67,37 @@ impl<'ctx> GrNativeBatch<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            tokens,
-            profile,
-            buffers: std::array::from_fn(|_| None),
-            module: None,
-            scalars: Some(Box::new([1., 0., 1.])),
-            phase: 0,
-            failed: false,
-        };
-        let attempted = (|| {
-            for (i, n) in BYTES.into_iter().enumerate() {
-                owner.buffers[i] = Some(context.allocate(n * tokens)?);
-            }
-            let guard = context.enter()?;
-            let loaded = (|| {
-                owner.module = Some(KernelModule::load(PTX, ENTRIES)?);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poison();
-                context.retain_driver();
-            }
-            combine(loaded, pop)?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            owner.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(encode(streams)?)?;
+        Ok(())
+    }
+    fn init_resources(&mut self, streams: &[f32]) -> Result<()> {
+        let context = self.context;
+        self.allocate_buffers()?;
+        self.load_module()?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        self.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(encode(streams)?)?;
+        Ok(())
+    }
+    fn allocate_buffers(&mut self) -> Result<()> {
+        for (i, n) in BYTES.into_iter().enumerate() {
+            self.buffers[i] = Some(self.context.allocate(n * self.tokens)?);
+        }
+        Ok(())
+    }
+    fn load_module(&mut self) -> Result<()> {
+        let context = self.context;
+        let guard = context.enter()?;
+        let loaded = (|| {
+            self.module = Some(KernelModule::load(PTX, ENTRIES)?);
             Ok(())
         })();
-        if let Err(primary) = attempted {
-            let _ = owner.close();
-            return Err(primary);
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver();
         }
-        Ok(owner)
+        combine(loaded, pop)
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned()

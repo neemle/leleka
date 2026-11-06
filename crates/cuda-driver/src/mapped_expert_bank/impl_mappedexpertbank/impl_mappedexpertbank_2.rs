@@ -121,13 +121,31 @@ impl<'ctx> MappedExpertBank<'ctx> {
     /// reclaim, and makes their copies DMA. Answers are unchanged: the bytes are the same file pages. Only for
     /// a pageable bank, once. Returns (experts held, bytes registered including page rounding).
     pub fn pin_resident(&self, ranked: &[(u8, u32)], budget_bytes: u64) -> Result<(usize, u64)> {
+        self.check_pin_resident()?;
+        let page = api::page_size()?;
+        let (ranges, held) = self.resident_spans(ranked, budget_bytes)?;
+        // page-round each span inside its own mapping, then merge overlapping/adjacent ranges per mapping
+        let rounded = self.round_spans(&ranges, page)?;
+        let merged = self.merge_ranges(rounded);
+        let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
+        let guard = self.context.enter()?;
+        let (registered, result) = self.register_ranges(api, &merged);
+        if let Err(primary) = combine(result, guard.finish()) {
+            return self.unpin_resident(api, primary);
+        }
+        Ok((held, registered))
+    }
+    fn check_pin_resident(&self) -> Result<()> {
         if !self.pageable || self.closed || self.context.is_poisoned() {
             return Err(Error::UnsupportedQwenOperation);
         }
         if !self.resident.borrow().is_empty() {
             return Err(Error::InvalidSize);
         }
-        let page = api::page_size()?;
+        Ok(())
+    }
+    /// The (address, length) spans of the experts that fit `budget_bytes`, hottest first, and how many experts they are.
+    fn resident_spans(&self, ranked: &[(u8, u32)], budget_bytes: u64) -> Result<(Vec<(usize, usize)>, usize)> {
         let mut ranges: Vec<(usize, usize)> = Vec::new();
         let mut used = 0u64;
         let mut held = 0usize;
@@ -135,13 +153,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
             if layer >= 48 || expert >= 512 {
                 return Err(Error::InvalidSize);
             }
-            let spans: Vec<(usize, usize)> = (0..3)
-                .map(|role| {
-                    let bytes = self.banks[usize::from(layer) * 3 + role].member.bytes();
-                    let each = bytes.len() / 512;
-                    (bytes.as_ptr() as usize + expert as usize * each, each)
-                })
-                .collect();
+            let spans = self.expert_spans(layer, expert);
             let need: u64 = spans.iter().map(|&(_, n)| n as u64).sum();
             if used + need > budget_bytes {
                 continue;
@@ -150,18 +162,34 @@ impl<'ctx> MappedExpertBank<'ctx> {
             held += 1;
             ranges.extend(spans);
         }
-        // page-round each span inside its own mapping, then merge overlapping/adjacent ranges per mapping
+        Ok((ranges, held))
+    }
+    /// The gate, up and down byte spans of one expert.
+    fn expert_spans(&self, layer: u8, expert: u32) -> Vec<(usize, usize)> {
+        (0..3)
+            .map(|role| {
+                let bytes = self.banks[usize::from(layer) * 3 + role].member.bytes();
+                let each = bytes.len() / 512;
+                (bytes.as_ptr() as usize + expert as usize * each, each)
+            })
+            .collect()
+    }
+    /// The bank bytes holding the whole span `[start, start + len)`.
+    fn bank_containing(&self, start: usize, len: usize) -> Result<&[u8]> {
+        self.banks
+            .iter()
+            .map(|b| b.member.bytes())
+            .find(|b| {
+                let s = b.as_ptr() as usize;
+                start >= s && start + len <= s + b.len()
+            })
+            .ok_or(Error::InvalidSize)
+    }
+    /// Every span rounded out to whole pages inside its own mapping, sorted.
+    fn round_spans(&self, ranges: &[(usize, usize)], page: usize) -> Result<Vec<(usize, usize)>> {
         let mut rounded: Vec<(usize, usize)> = Vec::new();
-        for &(start, len) in &ranges {
-            let bank = self
-                .banks
-                .iter()
-                .map(|b| b.member.bytes())
-                .find(|b| {
-                    let s = b.as_ptr() as usize;
-                    start >= s && start + len <= s + b.len()
-                })
-                .ok_or(Error::InvalidSize)?;
+        for &(start, len) in ranges {
+            let bank = self.bank_containing(start, len)?;
             let lo = (bank.as_ptr() as usize) & !(page - 1);
             let hi = (bank.as_ptr() as usize + bank.len()).next_multiple_of(page);
             let a = (start & !(page - 1)).max(lo);
@@ -169,6 +197,9 @@ impl<'ctx> MappedExpertBank<'ctx> {
             rounded.push((a, b));
         }
         rounded.sort_unstable();
+        Ok(rounded)
+    }
+    fn merge_ranges(&self, rounded: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
         let mut merged: Vec<(usize, usize)> = Vec::new();
         for (a, b) in rounded {
             match merged.last_mut() {
@@ -178,11 +209,13 @@ impl<'ctx> MappedExpertBank<'ctx> {
                 _ => merged.push((a, b)),
             }
         }
-        let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
-        let guard = self.context.enter()?;
+        merged
+    }
+    /// Register the ranges read-only until one fails; returns the bytes registered and the first failure.
+    fn register_ranges(&self, api: &api::MappedApi, merged: &[(usize, usize)]) -> (u64, Result<()>) {
         let mut registered = 0u64;
         let mut result = Ok(());
-        for &(a, b) in &merged {
+        for &(a, b) in merged {
             match api.register_read_only(a, b - a) {
                 Ok(()) => {
                     self.resident.borrow_mut().push((a, b - a));
@@ -194,17 +227,16 @@ impl<'ctx> MappedExpertBank<'ctx> {
                 }
             }
         }
-        let result = combine(result, guard.finish());
-        if let Err(primary) = result {
-            // leave nothing half-built: the copies still work from pageable memory
-            let guard = self.context.enter()?;
-            let mut cleanup = Ok(());
-            for (start, _) in std::mem::take(&mut *self.resident.borrow_mut()) {
-                cleanup = combine(cleanup, api.unregister_at(start));
-            }
-            return combine(Err(primary), combine(cleanup, guard.finish()));
+        (registered, result)
+    }
+    /// Leave nothing half-built: the copies still work from pageable memory.
+    fn unpin_resident(&self, api: &api::MappedApi, primary: Error) -> Result<(usize, u64)> {
+        let guard = self.context.enter()?;
+        let mut cleanup = Ok(());
+        for (start, _) in std::mem::take(&mut *self.resident.borrow_mut()) {
+            cleanup = combine(cleanup, api.unregister_at(start));
         }
-        Ok((held, registered))
+        combine(Err(primary), combine(cleanup, guard.finish()))
     }
     pub(in super::super) fn same_mapping(&self, a: usize, b: usize) -> bool {
         let page = api::page_size().unwrap_or(4096);

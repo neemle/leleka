@@ -75,18 +75,7 @@ impl<'ctx> NativeActivation<'ctx> {
         l: Layout,
     ) -> Result<()> {
         self.check()?;
-        if !matches!(l.columns, 640 | 2560) || !(1..=64).contains(&l.tokens) {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let native = self.buffer()?.handle.ok_or(Error::ContextPoisoned)?;
-        let n = l.columns as usize / 32 * l.tokens as usize * 36;
-        native.validate_projection_extent(n, 4)?;
-        if input.overlaps(l.input, native, CHARGE)
-            || packed.overlaps(l.packed, native, CHARGE)
-            || status.overlaps(4, native, CHARGE)
-        {
-            return Err(Error::OutputAliasesInput);
-        }
+        let native = self.admit_native(input, packed, status, &l)?;
         let guard = self.context.enter()?;
         let k = combine(self.context.fixed_kernel(FixedOperation::CommonQuantize), guard.finish())?;
         commands.push(QueuedCommand::NativeQuantize(
@@ -100,6 +89,28 @@ impl<'ctx> NativeActivation<'ctx> {
             ffi::MmqResidentArguments::native_resident_d4(native, packed, status, l.columns, l.tokens),
         ));
         Ok(())
+    }
+    /// The native scratch handle, after the layout is proven and no operand overlaps the scratch.
+    fn admit_native(
+        &self,
+        input: ffi::BufferHandle,
+        packed: ffi::BufferHandle,
+        status: ffi::BufferHandle,
+        l: &Layout,
+    ) -> Result<ffi::BufferHandle> {
+        if !matches!(l.columns, 640 | 2560) || !(1..=64).contains(&l.tokens) {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let native = self.buffer()?.handle.ok_or(Error::ContextPoisoned)?;
+        let n = l.columns as usize / 32 * l.tokens as usize * 36;
+        native.validate_projection_extent(n, 4)?;
+        if input.overlaps(l.input, native, CHARGE)
+            || packed.overlaps(l.packed, native, CHARGE)
+            || status.overlaps(4, native, CHARGE)
+        {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok(native)
     }
     pub(super) fn close(mut self) -> Result<()> {
         self.close_inner()

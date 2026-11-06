@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::CurrentGuard;
 
 impl Context<'_> {
     /// Admit the PTX against the pin, then load and cache the module once.
@@ -20,13 +21,7 @@ impl Context<'_> {
             Ok(module) => module,
             Err(error) => return Err(failure(error, guard.finish())),
         };
-        let resolved = api
-            .kar_levels_function(module, ENTRY_DECODE)
-            .and_then(|decode| api.kar_levels_function(module, ENTRY_MULTIPLY).map(|multiply| (decode, multiply)))
-            .and_then(|(decode, multiply)| {
-                api.kar_levels_function(module, ENTRY_SWIGLU).map(|swiglu| (decode, multiply, swiglu))
-            });
-        match resolved {
+        match Self::resolve_kar_entries(api, module) {
             Ok((decode, multiply, swiglu)) => {
                 // Nothing is published until every entry resolves and the
                 // context restore succeeds (a failed pop poisons the context).
@@ -35,15 +30,35 @@ impl Context<'_> {
                 self.kar_levels.set(Some(kernels));
                 Ok(kernels)
             }
-            Err(error) => {
-                let cleanup = api.unload(module);
-                if cleanup.is_err() {
-                    self.poisoned.set(true);
-                    std::mem::forget(Rc::clone(api));
-                }
-                let primary = combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
-                Err(failure(primary, guard.finish()))
-            }
+            Err(error) => Err(self.abandon_kar_module(module, error, guard)),
         }
+    }
+
+    fn resolve_kar_entries(
+        api: &ffi::Api,
+        module: ffi::ModuleHandle,
+    ) -> DriverResult<(ffi::FunctionHandle, ffi::FunctionHandle, ffi::FunctionHandle)> {
+        api.kar_levels_function(module, ENTRY_DECODE)
+            .and_then(|decode| api.kar_levels_function(module, ENTRY_MULTIPLY).map(|multiply| (decode, multiply)))
+            .and_then(|(decode, multiply)| {
+                api.kar_levels_function(module, ENTRY_SWIGLU).map(|swiglu| (decode, multiply, swiglu))
+            })
+    }
+
+    /// Unload a module whose entries did not all resolve; the resolution failure stays the primary error.
+    fn abandon_kar_module(
+        &self,
+        module: ffi::ModuleHandle,
+        error: Error,
+        guard: CurrentGuard<'_, '_>,
+    ) -> KarDecodeError {
+        let api = &self.driver.api;
+        let cleanup = api.unload(module);
+        if cleanup.is_err() {
+            self.poisoned.set(true);
+            std::mem::forget(Rc::clone(api));
+        }
+        let primary = combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
+        failure(primary, guard.finish())
     }
 }
