@@ -104,6 +104,14 @@ fn to_bits(values: &[f32]) -> Vec<u16> {
         .collect()
 }
 
+/// One `attend_with_sink` run at one kernel level.
+fn attend_at(dispatch: &Dispatch, head: Head, kv: KvRows, n: usize) -> Vec<f32> {
+    let mut scores = vec![0.0f32; n.max(1)];
+    let mut out = vec![9.0f32; head.query.len()];
+    attend_with_sink(head, kv, n, dispatch, &mut scores, &mut out).unwrap();
+    out
+}
+
 /// Runs `attend_with_sink` at every kernel level this machine supports.
 fn attend_everywhere(
     query: &[f32],
@@ -120,22 +128,12 @@ fn attend_everywhere(
         let Ok(dispatch) = Dispatch::with_isa(isa) else {
             continue;
         };
-        let mut scores = vec![0.0f32; n.max(1)];
-        let mut out = vec![9.0f32; query.len()];
-        attend_with_sink(
-            Head { query, scale, sink },
-            KvRows {
-                keys: &keys,
-                values: &values,
-                stride,
-            },
-            n,
-            &dispatch,
-            &mut scores,
-            &mut out,
-        )
-        .unwrap();
-        results.push(out);
+        let kv = KvRows {
+            keys: &keys,
+            values: &values,
+            stride,
+        };
+        results.push(attend_at(&dispatch, Head { query, scale, sink }, kv, n));
     }
     results
 }
@@ -179,8 +177,7 @@ fn attention_with_a_finite_sink_matches_an_f64_reference() {
         })
         .collect();
     let m = logits.iter().cloned().fold(f64::from(sink), f64::max);
-    let z: f64 =
-        logits.iter().map(|l| (l - m).exp()).sum::<f64>() + (f64::from(sink) - m).exp();
+    let z: f64 = logits.iter().map(|l| (l - m).exp()).sum::<f64>() + (f64::from(sink) - m).exp();
     for out in attend_everywhere(&q, scale, sink, &kf[3..], &vf[3..], 3, 5) {
         for d in 0..3 {
             let expected: f64 = (1..6)
@@ -191,59 +188,77 @@ fn attention_with_a_finite_sink_matches_an_f64_reference() {
     }
 }
 
-#[test]
-fn a_group_of_heads_equals_the_same_heads_one_at_a_time() {
-    let (hd, stride, n, heads) = (64usize, 128usize, 100usize, 4usize);
-    let mut state = 0xABCDu64;
-    let mut rnd = move || {
+/// xorshift values in `[-spread / 2, spread / 2)`.
+fn uniform_source(seed: u64, spread: f32) -> impl FnMut() -> f32 {
+    let mut state = seed;
+    move || {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
-        ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 3.0
-    };
-    let queries: Vec<f32> = (0..heads * hd).map(|_| rnd()).collect();
-    let sinks: Vec<f32> = (0..heads).map(|_| rnd()).collect();
-    let ks: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
-    let vs: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
-    let (ks, vs) = (to_bits(&ks), to_bits(&vs));
-    for isa in leleka_cpu_kernels::Isa::ALL {
-        let Ok(dispatch) = Dispatch::with_isa(isa) else {
-            continue;
-        };
-        let kv = || KvRows {
-            keys: &ks,
-            values: &vs,
-            stride,
-        };
+        ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * spread
+    }
+}
+
+/// Queries, sinks and the half-precision cache of the grouped-heads test.
+struct GroupCase {
+    queries: Vec<f32>,
+    sinks: Vec<f32>,
+    keys: Vec<u16>,
+    values: Vec<u16>,
+    dims: (usize, usize, usize, usize), // head width, stride, positions, heads
+}
+
+impl GroupCase {
+    fn new() -> Self {
+        let (hd, stride, n, heads) = (64usize, 128usize, 100usize, 4usize);
+        let mut rnd = uniform_source(0xABCD, 3.0);
+        let queries: Vec<f32> = (0..heads * hd).map(|_| rnd()).collect();
+        let sinks: Vec<f32> = (0..heads).map(|_| rnd()).collect();
+        let ks: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        let vs: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        let (keys, values) = (to_bits(&ks), to_bits(&vs));
+        GroupCase {
+            queries,
+            sinks,
+            keys,
+            values,
+            dims: (hd, stride, n, heads),
+        }
+    }
+
+    fn kv(&self) -> KvRows<'_> {
+        KvRows {
+            keys: &self.keys,
+            values: &self.values,
+            stride: self.dims.1,
+        }
+    }
+
+    /// The grouped kernel's output for all heads.
+    fn grouped(&self, dispatch: &Dispatch) -> Vec<f32> {
+        let (hd, _stride, n, heads) = self.dims;
         let mut grouped = vec![0.0f32; heads * hd];
-        attend_group_with_sink(
-            Group {
-                queries: &queries,
-                sinks: &sinks,
-                scale: 0.125,
-            },
-            kv(),
-            n,
-            &dispatch,
-            &mut vec![0.0; heads * n],
-            &mut grouped,
-        )
-        .unwrap();
+        let group = Group {
+            queries: &self.queries,
+            sinks: &self.sinks,
+            scale: 0.125,
+        };
+        let mut scores = vec![0.0; heads * n];
+        attend_group_with_sink(group, self.kv(), n, dispatch, &mut scores, &mut grouped).unwrap();
+        grouped
+    }
+
+    /// The grouped kernel equals the single-head kernel head by head.
+    fn check(&self, isa: leleka_cpu_kernels::Isa, dispatch: &Dispatch) {
+        let (hd, _stride, n, heads) = self.dims;
+        let grouped = self.grouped(dispatch);
         for g in 0..heads {
-            let mut single = vec![0.0f32; hd];
-            attend_with_sink(
-                Head {
-                    query: &queries[g * hd..(g + 1) * hd],
-                    scale: 0.125,
-                    sink: sinks[g],
-                },
-                kv(),
-                n,
-                &dispatch,
-                &mut vec![0.0; n],
-                &mut single,
-            )
-            .unwrap();
+            let head = Head {
+                query: &self.queries[g * hd..(g + 1) * hd],
+                scale: 0.125,
+                sink: self.sinks[g],
+            };
+            let single = attend_at(dispatch, head, self.kv(), n);
             assert_eq!(
                 &grouped[g * hd..(g + 1) * hd],
                 &single[..],
@@ -252,17 +267,23 @@ fn a_group_of_heads_equals_the_same_heads_one_at_a_time() {
         }
     }
 }
+
+#[test]
+fn a_group_of_heads_equals_the_same_heads_one_at_a_time() {
+    let case = GroupCase::new();
+    for isa in leleka_cpu_kernels::Isa::ALL {
+        let Ok(dispatch) = Dispatch::with_isa(isa) else {
+            continue;
+        };
+        case.check(isa, &dispatch);
+    }
+}
+
 #[test]
 fn attention_over_a_realistic_cache_agrees_across_kernel_levels() {
     // 64-wide heads at the cache stride of a KV head pair, 300 positions
     let (hd, stride, n) = (64usize, 128usize, 300usize);
-    let mut state = 0x1234_5678u64;
-    let mut rnd = move || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 4.0
-    };
+    let mut rnd = uniform_source(0x1234_5678, 4.0);
     let q: Vec<f32> = (0..hd).map(|_| rnd()).collect();
     let ks: Vec<f32> = round_half(
         &(0..(n - 1) * stride + hd)
@@ -281,7 +302,15 @@ fn attention_over_a_realistic_cache_agrees_across_kernel_levels() {
             assert!((a - b).abs() < 2e-5 * (1.0 + a.abs()), "{a} vs {b}");
         }
     }
-    // against an f64 softmax
+    assert_matches_f64_softmax(&results[0], (&q, &ks, &vs), (hd, stride, n));
+}
+
+/// Against an f64 softmax with sink 0.5 and scale 0.125.
+fn assert_matches_f64_softmax(
+    result: &[f32],
+    (q, ks, vs): (&[f32], &[f32], &[f32]),
+    (hd, stride, n): (usize, usize, usize),
+) {
     let scale = 0.125f64;
     let logits: Vec<f64> = (0..n)
         .map(|i| {
@@ -298,11 +327,12 @@ fn attention_over_a_realistic_cache_agrees_across_kernel_levels() {
             .map(|i| (logits[i] - m).exp() / z * f64::from(vs[i * stride + j]))
             .sum();
         assert!(
-            (f64::from(results[0][j]) - expected).abs() < 1e-4 * (1.0 + expected.abs()),
+            (f64::from(result[j]) - expected).abs() < 1e-4 * (1.0 + expected.abs()),
             "column {j}"
         );
     }
 }
+
 #[test]
 fn routing_picks_the_largest_logits_and_softmaxes_only_those() {
     let logits = [0.1f32, 2.0, -1.0, 2.0, 0.5, 1.0];

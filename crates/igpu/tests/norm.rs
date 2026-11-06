@@ -26,13 +26,15 @@ impl Rng {
     }
 }
 
-fn check(gpu: &Gpu, rows: usize, e: usize, seed: u64) {
-    let d = Dispatch::best();
-    let mut rng = Rng(seed);
-    let x: Vec<f32> = (0..rows * e).map(|_| rng.unit()).collect();
-    let w: Vec<f32> = (0..e).map(|_| 0.5 + rng.unit().abs() * 0.25).collect();
-    let eps = 1e-5f32;
-    let (xb, wb) = (gpu.buf_f32(&x), gpu.buf_f32(&w));
+/// What the GPU produced for the rows: normalised values, packed quants and block scales.
+struct GpuNorm {
+    h: Vec<f32>,
+    words: Vec<u32>,
+    scales: Vec<f32>,
+}
+
+fn run_gpu_norm(gpu: &Gpu, x: &[f32], w: &[f32], (rows, e): (usize, usize), eps: f32) -> GpuNorm {
+    let (xb, wb) = (gpu.buf_f32(x), gpu.buf_f32(w));
     let normalized = gpu.zeros(rows * e);
     let act = gpu.new_activations(rows, e).unwrap();
     let mut rec = gpu.recorder();
@@ -41,37 +43,53 @@ fn check(gpu: &Gpu, rows: usize, e: usize, seed: u64) {
     rec.submit().unwrap();
     let h = gpu.read_f32(&normalized).unwrap();
     let (words, scales) = gpu.read_activations(&act).unwrap();
+    GpuNorm { h, words, scales }
+}
 
+/// The quantized blocks of row `r` against the CPU quantizer; returns the number of one-step differences.
+fn check_row_quant(got: &GpuNorm, r: usize, want: &[f32]) -> usize {
+    let e = want.len();
     let blocks = e / 32;
+    let mut q = vec![0u8; blocks * 34];
+    Dispatch::best().quantize_q8_0(want, &mut q).unwrap();
+    let mut flips = 0usize;
+    for b in 0..blocks {
+        let blk = &q[b * 34..(b + 1) * 34];
+        let cpu_scale = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+        let gpu_scale = got.scales[r * blocks + b];
+        assert!(
+            gpu_scale == cpu_scale,
+            "row {r} block {b}: scale {gpu_scale} vs {cpu_scale}"
+        );
+        for i in 0..32 {
+            let g = got.words[(r * blocks + b) * 8 + i / 4].to_le_bytes()[i % 4] as i8;
+            let c = blk[2 + i] as i8;
+            let diff = (i32::from(g) - i32::from(c)).abs();
+            assert!(diff <= 1, "row {r} block {b} element {i}: {g} vs {c}");
+            flips += usize::from(diff != 0);
+        }
+    }
+    flips
+}
+
+fn check(gpu: &Gpu, rows: usize, e: usize, seed: u64) {
+    let mut rng = Rng(seed);
+    let x: Vec<f32> = (0..rows * e).map(|_| rng.unit()).collect();
+    let w: Vec<f32> = (0..e).map(|_| 0.5 + rng.unit().abs() * 0.25).collect();
+    let eps = 1e-5f32;
+    let got = run_gpu_norm(gpu, &x, &w, (rows, e), eps);
     let mut flips = 0usize;
     for r in 0..rows {
         let mut want = vec![0f32; e];
         rms_norm(&x[r * e..(r + 1) * e], &w, eps, &mut want);
         for (i, wv) in want.iter().enumerate() {
-            let g = h[r * e + i];
+            let g = got.h[r * e + i];
             assert!(
                 (g - wv).abs() <= 1e-5 * (1.0 + wv.abs()),
                 "row {r} element {i}: gpu {g} vs cpu {wv}"
             );
         }
-        let mut q = vec![0u8; blocks * 34];
-        d.quantize_q8_0(&want, &mut q).unwrap();
-        for b in 0..blocks {
-            let blk = &q[b * 34..(b + 1) * 34];
-            let cpu_scale = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
-            let gpu_scale = scales[r * blocks + b];
-            assert!(
-                gpu_scale == cpu_scale,
-                "row {r} block {b}: scale {gpu_scale} vs {cpu_scale}"
-            );
-            for i in 0..32 {
-                let g = words[(r * blocks + b) * 8 + i / 4].to_le_bytes()[i % 4] as i8;
-                let c = blk[2 + i] as i8;
-                let diff = (i32::from(g) - i32::from(c)).abs();
-                assert!(diff <= 1, "row {r} block {b} element {i}: {g} vs {c}");
-                flips += usize::from(diff != 0);
-            }
-        }
+        flips += check_row_quant(&got, r, &want);
     }
     let total = rows * e;
     assert!(
