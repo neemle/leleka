@@ -4,6 +4,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod pages;
+mod restore;
+
 pub(super) const MAX_STORED_RESPONSES: usize = 64;
 pub(super) const MAX_HISTORY_BYTES: usize = 128 * 1024 * 1024;
 
@@ -58,57 +61,8 @@ impl ResponseHistory {
         let store = Arc::new(crate::history_store::Store::open(directory)?);
         let mut history = Self::default();
         if let Some(bytes) = store.read()? {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Snapshot {
-                schema: u32,
-                sha256: String,
-                entries: Vec<StoredResponse>,
-            }
-            let snapshot: Snapshot =
-                serde_json::from_slice(&bytes).map_err(|_| "invalid history snapshot")?;
-            if snapshot.schema != 1 || snapshot.entries.len() > MAX_STORED_RESPONSES {
-                return Err("unsupported history snapshot schema or entry count");
-            }
-            use sha2::Digest;
-            let encoded =
-                serde_json::to_vec(&snapshot.entries).map_err(|_| "invalid history snapshot")?;
-            if hex::encode(sha2::Sha256::digest(&encoded)) != snapshot.sha256 {
-                return Err("history snapshot checksum mismatch");
-            }
-            drop(encoded);
-            for entry in snapshot.entries {
-                let id = entry.response["id"]
-                    .as_str()
-                    .ok_or("invalid stored response ID")?;
-                if !id.starts_with("resp_")
-                    || id.len() > 180
-                    || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                    || entry.model.is_empty()
-                    || entry.model.len() > 180
-                    || entry.input_len > entry.transcript.len()
-                    || entry.response["object"] != "response"
-                    || !matches!(
-                        entry.response["status"].as_str(),
-                        Some("completed" | "incomplete")
-                    )
-                {
-                    return Err("invalid stored response metadata");
-                }
-                let input = Value::Array(entry.transcript[..entry.input_len].to_vec());
-                if !input.as_array().unwrap().iter().all(Value::is_object) {
-                    return Err("invalid stored response input");
-                }
-                // Rebuild and compare, never trust persisted size or transcript bounds.
-                let count = history.entries.len();
-                history.insert(id, &entry.model, &input, &entry.response)?;
-                let rebuilt = &history.entries[id];
-                if history.entries.len() != count + 1
-                    || rebuilt.bytes != entry.bytes
-                    || rebuilt.transcript != entry.transcript
-                {
-                    return Err("inconsistent or oversized history snapshot");
-                }
+            for entry in restore::decode_snapshot(&bytes)? {
+                restore::restore_entry(&mut history, entry)?;
             }
         }
         history.store = Some(store);
@@ -252,21 +206,7 @@ impl StoredResponse {
     ) -> Result<Value, &'static str> {
         let descending = options.order.as_deref().unwrap_or("desc") == "desc";
         let prefix = format!("input_{id}_");
-        let start = match options.after.as_deref() {
-            None => 0,
-            Some(cursor) => {
-                let index = cursor
-                    .strip_prefix(&prefix)
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .filter(|i| *i < self.input_len && format!("{prefix}{i}") == cursor)
-                    .ok_or("after does not identify an input item of this response")?;
-                if descending {
-                    self.input_len - index
-                } else {
-                    index + 1
-                }
-            }
-        };
+        let start = self.page_start(&prefix, options.after.as_deref(), descending)?;
         let limit = options.limit.unwrap_or(20);
         let count = self.input_len.saturating_sub(start).min(limit);
         let mut data = Vec::with_capacity(count);
@@ -276,44 +216,7 @@ impl StoredResponse {
             } else {
                 position
             };
-            // Project rather than mutate the transcript used for prompt replay.
-            // IDs identify occurrences in this response, so repeated client IDs
-            // cannot make a pagination cursor ambiguous. call_id stays intact.
-            let mut item = self.transcript[index].clone();
-            item.as_object_mut()
-                .ok_or("stored input item is not an object")?
-                .insert("id".into(), json!(format!("{prefix}{index}")));
-            if item.get("role").is_some()
-                && (item.get("type").is_none() || item["type"] == "message")
-            {
-                item["type"] = json!("message");
-                if let Some(text) = item["content"].as_str() {
-                    item["content"] = if item["role"] == "assistant" {
-                        json!([{"type":"output_text","text":text,"annotations":[]}])
-                    } else {
-                        json!([{"type":"input_text","text":text}])
-                    };
-                }
-                let assistant = item["role"] == "assistant";
-                if let Some(parts) = item["content"].as_array_mut() {
-                    for part in parts {
-                        if part["type"] == "input_text" || part["type"] == "output_text" {
-                            part["type"] = json!(if assistant {
-                                "output_text"
-                            } else {
-                                "input_text"
-                            });
-                            if assistant && part.get("annotations").is_none() {
-                                part["annotations"] = json!([]);
-                            }
-                        }
-                    }
-                }
-                if item.get("status").is_none() {
-                    item["status"] = json!("completed");
-                }
-            }
-            data.push(item);
+            data.push(self.projected_item(&prefix, index)?);
         }
         Ok(
             json!({"object":"list", "first_id":data.first().map(|item| &item["id"]),
@@ -322,7 +225,6 @@ impl StoredResponse {
         )
     }
 }
-
 impl InputItemsQuery {
     pub(super) fn parse(query: Option<&str>) -> Result<Self, &'static str> {
         let uri = format!("/?{}", query.unwrap_or(""))
