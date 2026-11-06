@@ -25,13 +25,9 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let prefix_policy = Self::prefix_scalar_policy(policy);
         let a = self.prefix_addresses(scalar, t, step_row)?;
         let mut cmds = Self::prefix_start(scalar)?;
-        let native_embedding = Self::prefix_native_embedding(scalar, &retained, t)?;
-        if let Some(embedding) = embedding {
-            Self::prefix_embedding_lookup(&mut cmds, embedding, &a, t)?;
-        }
+        let native_embedding = Self::prefix_embeddings(scalar, &retained, &mut cmds, embedding, (&a, t))?;
         let q = Self::prefix_embedding_branch(scalar, &mut cmds, &a, &wh, t)?;
-        Self::prefix_hidden_branch(scalar, &mut cmds, &a, &wh, (q, t))?;
-        Self::prefix_mix_and_gr(scalar, &mut cmds, &a, &wh, (t, &prefix_policy))?;
+        Self::prefix_mix_inputs(scalar, &mut cmds, (&a, &wh), (q, t, &prefix_policy))?;
         Self::prefix_tail(scalar, ring, &mut cmds, &a, (&policy.kv, &wh, q, t))?;
         Ok((cmds, native_embedding))
     }

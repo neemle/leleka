@@ -7,15 +7,16 @@ pub(super) fn post_select(p: &OriginalMtpForwardProgram<'_>, j: usize) -> Result
     let mut v = Vec::new();
     mtp_select(
         &mut v,
-        p.prefix_scratch
+        p.owners
+            .scratch
             .handle
             .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(p.prefix_scratch.bytes, p.residual_offset, 40960)?
+            .checked_subspan(p.owners.scratch.bytes, p.addrs.residual_offset, 40960)?
             .qwen_address(),
         p.tail.address(34)?,
         p.tail.address(33)? + 4,
-        p.input_address,
-        p.token_address,
+        p.addrs.input,
+        p.addrs.token,
         p.tail.mapped_address(p.tail.max_t * 228 + 256, p.tail.max_t * 4)?,
         j,
         p.tail.address(35)?,

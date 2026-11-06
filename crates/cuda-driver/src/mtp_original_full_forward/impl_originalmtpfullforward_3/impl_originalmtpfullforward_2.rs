@@ -16,7 +16,39 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         step_row: usize,
     ) -> Result<OriginalMtpForwardProgram<'ctx>> {
         self.program_reject_aliases(scalar, ring)?;
-        let p = ForwardPrefix {
+        let p = self.program_prefix(scalar, ring, step_row)?;
+        let commands = self.plan(&p, policy)?;
+        let window = self.program_window(&p, ring)?;
+        let coupled_stage = self.program_coupled_stage(policy)?;
+        Ok(OriginalMtpForwardProgram {
+            context: scalar.context,
+            owners: Self::program_owners(scalar)?,
+            ring: ring.retain_physical_resources()?,
+            tail: Rc::clone(&self.inner),
+            prefix,
+            tail_commands: commands,
+            args: self.program_tail_args(window)?,
+            native_embedding,
+            coupled_stage,
+            addrs: Self::program_addrs(scalar)?,
+        })
+    }
+
+    fn program_addrs(scalar: &OriginalMtpScalarPrefill<'ctx>) -> Result<ScalarAddrs> {
+        Ok(ScalarAddrs {
+            residual_offset: scalar.layout.offsets[1],
+            input: scalar.address(0, 40960)?,
+            token: scalar.address(12, 4)?,
+        })
+    }
+
+    fn program_prefix<'a>(
+        &self,
+        scalar: &'a OriginalMtpScalarPrefill<'ctx>,
+        ring: &'a MtpOriginalInt8<'ctx>,
+        step_row: usize,
+    ) -> Result<ForwardPrefix<'a, 'ctx>> {
+        Ok(ForwardPrefix {
             scalar,
             ring,
             step: self.inner.address(31)? + (step_row * 16) as u64,
@@ -25,35 +57,34 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             r: scalar.address(1, 40960)?,
             mixed: scalar.address(11, 10240)?,
             inj: scalar.address(10, 16)?,
-        };
-        let commands = self.plan(&p, policy)?;
-        let modules = Self::program_modules(scalar)?;
-        let window = abi::Arguments::new(vec![
+        })
+    }
+
+    fn program_window(&self, p: &ForwardPrefix<'_, 'ctx>, ring: &MtpOriginalInt8<'ctx>) -> Result<abi::Arguments> {
+        abi::Arguments::new(vec![
             abi::Arg::U64(p.step),
             abi::Arg::I32(32768),
             abi::Arg::U64(self.inner.attention(ring)?.3),
             abi::Arg::I64(32768),
-        ])?;
-        let coupled_stage = self.program_coupled_stage(policy)?;
-        Ok(OriginalMtpForwardProgram {
-            context: scalar.context,
-            prefix_modules: modules,
-            prefix_scratch: Rc::clone(scalar.scratch.as_ref().ok_or(Error::ContextPoisoned)?),
-            prefix_status: Rc::clone(scalar.status.as_ref().ok_or(Error::ContextPoisoned)?),
-            prefix_records: Rc::clone(scalar.records.as_ref().ok_or(Error::ContextPoisoned)?),
-            prefix_mapped: Rc::clone(&scalar.mapped),
-            ring: ring.retain_physical_resources()?,
-            tail: Rc::clone(&self.inner),
-            prefix,
-            tail_commands: commands,
+        ])
+    }
+
+    /// The retained scalar prefix modules and buffers.
+    fn program_owners(scalar: &OriginalMtpScalarPrefill<'ctx>) -> Result<PrefixOwners<'ctx>> {
+        Ok(PrefixOwners {
+            modules: Self::program_modules(scalar)?,
+            scratch: Rc::clone(scalar.scratch.as_ref().ok_or(Error::ContextPoisoned)?),
+            status: Rc::clone(scalar.status.as_ref().ok_or(Error::ContextPoisoned)?),
+            records: Rc::clone(scalar.records.as_ref().ok_or(Error::ContextPoisoned)?),
+            mapped: Rc::clone(&scalar.mapped),
+        })
+    }
+
+    fn program_tail_args(&self, window: abi::Arguments) -> Result<TailArgs> {
+        Ok(TailArgs {
             split: Box::new(full_abi::Copy2D::q_split(self.inner.address(0)?, self.inner.address(1)?)),
             window,
-            tail_reset: Arguments::new(vec![Arg::U64(self.inner.address(27)?), Arg::I32(TAIL_FLAGS as i32)])?,
-            native_embedding,
-            coupled_stage,
-            residual_offset: scalar.layout.offsets[1],
-            input_address: scalar.address(0, 40960)?,
-            token_address: scalar.address(12, 4)?,
+            reset: Arguments::new(vec![Arg::U64(self.inner.address(27)?), Arg::I32(TAIL_FLAGS as i32)])?,
         })
     }
     /// Every buffer the full-forward scratch must not alias: all prefix and tail weights, the expert bank, the head
@@ -84,12 +115,39 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         scalar: &OriginalMtpScalarPrefill<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
     ) -> Result<()> {
+        let (scratch, sh) = self.program_validate(scalar, ring)?;
+        self.program_reject_scratch_overlap(scalar, scratch, sh)?;
+        if self.inner.original_layout.is_some() && !self.inner.shares_original(scalar) {
+            return Err(Error::InvalidQwenShape);
+        }
+        for extra in self.inner.extras.iter().flatten() {
+            self.program_reject_extra_alias(scalar, ring, extra)?;
+        }
+        Self::prefix_reject_ring_overlap(ring, sh, scratch.bytes)
+    }
+
+    /// Context checks; returns the tail scratch and its handle.
+    fn program_validate(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+    ) -> Result<(&Rc<DeviceBuffer<'ctx>>, BufferHandle)> {
         validate_scalar_prefix(scalar)?;
         ring.validate_context(self.inner.context)?;
         self.validate_context(scalar.context)?;
         let scratch = self.inner.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
         ring.reject_state_alias(scratch)?;
         let sh = scratch.handle.ok_or(Error::ContextPoisoned)?;
+        Ok((scratch, sh))
+    }
+
+    /// The tail scratch overlaps a weight or scalar buffer only when that buffer is the genuinely shared scalar scratch.
+    fn program_reject_scratch_overlap(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        scratch: &DeviceBuffer<'ctx>,
+        sh: BufferHandle,
+    ) -> Result<()> {
         for b in self.program_buffers(scalar)? {
             if sh.overlaps(scratch.bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
                 let genuine_shared = self.inner.shares_original(scalar)
@@ -97,17 +155,6 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 if !genuine_shared {
                     return Err(Error::OutputAliasesInput);
                 }
-            }
-        }
-        if self.inner.original_layout.is_some() && !self.inner.shares_original(scalar) {
-            return Err(Error::InvalidQwenShape);
-        }
-        for extra in self.inner.extras.iter().flatten() {
-            self.program_reject_extra_alias(scalar, ring, extra)?;
-        }
-        for b in ring.buffers()?.iter().flatten() {
-            if sh.overlaps(scratch.bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
-                return Err(Error::OutputAliasesInput);
             }
         }
         Ok(())
@@ -127,12 +174,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        for b in ring.buffers()?.iter().flatten() {
-            if h.overlaps(extra.bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
-        Ok(())
+        Self::prefix_reject_ring_overlap(ring, h, extra.bytes)
     }
 
     /// The six scalar-prefix modules the program retains.

@@ -123,23 +123,38 @@ struct ForwardPrefix<'a, 'ctx> {
 /// prepared prefix plan. Generic callers cannot create or replace these owners.
 pub struct OriginalMtpForwardProgram<'ctx> {
     context: &'ctx Context<'ctx>,
-    prefix_modules: [Rc<Module>; 6],
-    prefix_scratch: Rc<DeviceBuffer<'ctx>>,
-    prefix_status: Rc<DeviceBuffer<'ctx>>,
-    prefix_records: Rc<DeviceBuffer<'ctx>>,
-    prefix_mapped: Rc<RefCell<Option<mapped_records::MappedOwner>>>,
+    owners: PrefixOwners<'ctx>,
     ring: MtpOriginalRingResources<'ctx>,
     tail: Rc<FullOwned<'ctx>>,
     prefix: Vec<ScalarCommand>,
     tail_commands: Vec<FullCommand>,
-    split: Box<full_abi::Copy2D>,
-    window: abi::Arguments,
-    tail_reset: Arguments,
+    args: TailArgs,
     native_embedding: Option<OriginalMtpNativeGather<'ctx>>,
     coupled_stage: Option<FA>,
+    addrs: ScalarAddrs,
+}
+
+/// The scalar prefix's modules and the buffers its commands run on.
+struct PrefixOwners<'ctx> {
+    modules: [Rc<Module>; 6],
+    scratch: Rc<DeviceBuffer<'ctx>>,
+    status: Rc<DeviceBuffer<'ctx>>,
+    records: Rc<DeviceBuffer<'ctx>>,
+    mapped: Rc<RefCell<Option<mapped_records::MappedOwner>>>,
+}
+
+/// Launch arguments of the tail: the q split copy, the step window and the tail flag reset.
+struct TailArgs {
+    split: Box<full_abi::Copy2D>,
+    window: abi::Arguments,
+    reset: Arguments,
+}
+
+/// Device addresses the selection kernel reads.
+struct ScalarAddrs {
     residual_offset: usize,
-    input_address: u64,
-    token_address: u64,
+    input: u64,
+    token: u64,
 }
 
 /// Actual recorded draft, not target acceptance or canonical state authority.

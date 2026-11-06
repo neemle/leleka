@@ -15,48 +15,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let InFlightDraft { window, key, generation, a, rows, first, max_drafts, min_p, coupled: cp, policy_key } =
             self.in_flight.take().ok_or(Error::InvalidQwenShape)?;
         self.finish_admit(ring, prior, policy, policy_key)?;
-        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
-        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
-        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
-        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-        let graph = graphs.find_mut(key)?.ok_or(Error::InvalidQwenShape)?;
-        let mut ids = [0i32; 8];
-        let mut probabilities = [0f32; 8];
-        let span_first = crate::host_profile::span("mtp.finish_first_step");
-        let first_result = graph.mtp_finish_step(stream);
-        drop(span_first);
-        let output = first_result.inspect_err(|_| {
-            if self.context.is_poisoned() {
-                self.failed = true;
-            }
-        })?;
-        ids[0] = output.token;
-        probabilities[0] = output.probability;
-        let mut count = 1;
-        // draft j writes the cell first + a + j, and the ring ends at MTP_ORIGINAL_MAX_CELLS (upstream `max_steps`)
-        let limit = crate::original_mtp_actor::chain_end_within_cells(
-            (self.max_t as i32 - 1).min(max_drafts),
-            first.saturating_add(a),
-            MTP_ORIGINAL_MAX_CELLS,
-        );
-        let mut j = 1usize;
-        while (j as i32) < limit && probabilities[j - 1] >= min_p {
-            let step = Self::chain_step(
-                self.context,
-                (full, scalar, &mut *graphs, &mut *stream),
-                (&mut self.graph_metadata, &mut *ring),
-                (j, cp, policy),
-            )?;
-            let output = step.inspect_err(|_| {
-                if self.context.is_poisoned() {
-                    self.failed = true;
-                }
-            })?;
-            ids[j] = output.token;
-            probabilities[j] = output.probability;
-            count += 1;
-            j += 1;
-        }
+        let (ids, probabilities, count) = self.finish_chain(ring, key, policy, (a, cp, first, max_drafts, min_p))?;
         window.validate_context(self.context)?;
         let end = first.checked_add(rows.max(a + count)).ok_or(Error::InvalidSize)?;
         let _span_ring = crate::host_profile::span("mtp.finish_ring");
@@ -71,6 +30,71 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             first,
             accepted_row: a,
         })
+    }
+
+    /// The first step's token (read back from the launched graph) and the chain steps that follow it.
+    fn finish_chain(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        key: OriginalGraphKey,
+        policy: &OriginalMtpFullPolicy,
+        (a, cp, first, max_drafts, min_p): (usize, bool, usize, i32, f32),
+    ) -> Result<([i32; 8], [f32; 8], usize)> {
+        let mut ids = [0i32; 8];
+        let mut probabilities = [0f32; 8];
+        let output = self.finish_first_step(key)?;
+        ids[0] = output.token;
+        probabilities[0] = output.probability;
+        // draft j writes the cell first + a + j, and the ring ends at MTP_ORIGINAL_MAX_CELLS (upstream `max_steps`)
+        let limit = crate::original_mtp_actor::chain_end_within_cells(
+            (self.max_t as i32 - 1).min(max_drafts),
+            first.saturating_add(a),
+            MTP_ORIGINAL_MAX_CELLS,
+        );
+        let count = self.finish_chain_steps(ring, policy, (cp, limit, min_p), (&mut ids, &mut probabilities))?;
+        Ok((ids, probabilities, count))
+    }
+
+    fn finish_first_step(&mut self, key: OriginalGraphKey) -> Result<OriginalMtpStepOutput> {
+        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
+        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        let graph = graphs.find_mut(key)?.ok_or(Error::InvalidQwenShape)?;
+        let span_first = crate::host_profile::span("mtp.finish_first_step");
+        let first_result = graph.mtp_finish_step(stream);
+        drop(span_first);
+        first_result.inspect_err(|_| {
+            if self.context.is_poisoned() {
+                self.failed = true;
+            }
+        })
+    }
+
+    /// Runs chain steps 1.. while the draft probability stays at or above `min_p`; returns the token count.
+    fn finish_chain_steps(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        policy: &OriginalMtpFullPolicy,
+        (cp, limit, min_p): (bool, i32, f32),
+        (ids, probabilities): (&mut [i32; 8], &mut [f32; 8]),
+    ) -> Result<usize> {
+        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
+        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
+        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
+        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        let mut j = 1usize;
+        while (j as i32) < limit && probabilities[j - 1] >= min_p {
+            let parts = (full, scalar, &mut *graphs, &mut *stream);
+            let step = Self::chain_step(self.context, parts, (&mut self.graph_metadata, &mut *ring), (j, cp, policy))?;
+            let output = step.inspect_err(|_| {
+                if self.context.is_poisoned() {
+                    self.failed = true;
+                }
+            })?;
+            ids[j] = output.token;
+            probabilities[j] = output.probability;
+            j += 1;
+        }
+        Ok(j)
     }
 
     fn finish_admit(
@@ -129,17 +153,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         stream: &mut OriginalGpuStream<'ctx>,
     ) -> Result<OriginalMtpStepOutput> {
         // LELEKA_SERVE_PROFILE: the GPU time of the step's graph (events around the launch), next to its wall time
-        let mut timing = if crate::host_profile::enabled() {
-            match (
-                context.original_gpu_event(crate::OriginalEventKind::Timing),
-                context.original_gpu_event(crate::OriginalEventKind::Timing),
-            ) {
-                (Ok(a), Ok(b)) => Some((a, b)),
-                _ => None,
-            }
-        } else {
-            None
-        };
+        let mut timing = Self::timing_events(context);
         if let Some((a, _)) = timing.as_mut() {
             let _ = a.record(stream);
         }
@@ -155,6 +169,20 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             }
         }
         step_result
+    }
+
+    /// A pair of timing events when the serve profile is on and both can be created.
+    fn timing_events(context: &'ctx Context<'ctx>) -> Option<(OriginalGpuEvent<'ctx>, OriginalGpuEvent<'ctx>)> {
+        if !crate::host_profile::enabled() {
+            return None;
+        }
+        match (
+            context.original_gpu_event(crate::OriginalEventKind::Timing),
+            context.original_gpu_event(crate::OriginalEventKind::Timing),
+        ) {
+            (Ok(a), Ok(b)) => Some((a, b)),
+            _ => None,
+        }
     }
 
     /// End of a verifier's life (the serve stack assembles a NEW verifier bank per request). The cached round programs of the
