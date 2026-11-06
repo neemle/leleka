@@ -104,16 +104,26 @@ impl<'c> ClosedKernels<'c> {
         let mut args = Vec::with_capacity(slots.len());
         let mut admitted = Vec::new();
         for slot in slots {
-            args.push(match *slot {
-                Slot::Ptr(role) => self.admit_operand(role, operands, &mut admitted)?,
-                Slot::Null => ffi::KarArgument::Scalar64(0),
-                Slot::I32(value) => ffi::KarArgument::Scalar(value as u32),
-                Slot::I64(value) => ffi::KarArgument::Scalar64(value as u64),
-                Slot::F32(value) => ffi::KarArgument::Scalar(value.to_bits()),
-            });
+            args.push(self.slot_argument(*slot, operands, &mut admitted)?);
         }
         reject_aliasing(&admitted)?;
         Ok(Launch { function: self.functions[entry], grid, block, shared, args: ffi::KarLevelsArgs::new(&args)? })
+    }
+
+    /// The launch argument of one slot; a pointer slot admits its operand.
+    fn slot_argument(
+        &self,
+        slot: Slot,
+        operands: &[Operand<'_, '_>],
+        admitted: &mut Vec<Admitted>,
+    ) -> Result<ffi::KarArgument> {
+        Ok(match slot {
+            Slot::Ptr(role) => self.admit_operand(role, operands, admitted)?,
+            Slot::Null => ffi::KarArgument::Scalar64(0),
+            Slot::I32(value) => ffi::KarArgument::Scalar(value as u32),
+            Slot::I64(value) => ffi::KarArgument::Scalar64(value as u64),
+            Slot::F32(value) => ffi::KarArgument::Scalar(value.to_bits()),
+        })
     }
 
     /// Admits the one buffer offered for `role` (this context, extent and alignment); returns its pointer argument.

@@ -8,6 +8,46 @@ fn status_bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
+const STRIDE: usize = 4;
+const ROWS: usize = 8;
+const BYTES: usize = ROWS * STRIDE * 4;
+const ORDER: [usize; 4] = [0, 1, 2, 3];
+const LABELS: [&str; 4] = ["n", "d", "s", "u"];
+
+/// Stands in for the kernels' flag writes: uploads `words`, padded to the 4096-byte status buffer.
+fn put(status: &mut DeviceBuffer<'_>, words: &[u32]) {
+    let mut b = status_bytes(words);
+    b.resize(4096, 0);
+    status.copy_from(&b).expect("upload");
+}
+
+/// Clean runs (the zeroing must have cleared the previous words), then more runs than slots: the ring wraps.
+fn clean_runs(context: &Context<'_>, status: &mut DeviceBuffer<'_>, run: &impl Fn(&mut DeviceBuffer<'_>, &[u32])) {
+    run(status, &vec![0; ROWS * STRIDE]);
+    run(status, &vec![0; ROWS * STRIDE]);
+    assert_eq!(pending(), 2);
+    resolve(context).expect("clean runs");
+    assert_eq!(pending(), 0);
+    // more runs than slots: the ring wraps and resolves its oldest entries by itself
+    for _ in 0..150 {
+        run(status, &vec![0; ROWS * STRIDE]);
+    }
+    assert!(pending() <= 64);
+    resolve(context).expect("wrapped ring");
+}
+
+/// A set flag: same label as the immediate evaluation, and the context is poisoned.
+fn flagged_run(context: &Context<'_>, status: &mut DeviceBuffer<'_>, run: &impl Fn(&mut DeviceBuffer<'_>, &[u32])) {
+    let mut words = vec![0u32; ROWS * STRIDE];
+    words[3 * STRIDE + 2] = 1;
+    run(status, &words);
+    let expected = evaluate(&status_bytes(&words), STRIDE, &ORDER, &LABELS).unwrap_err();
+    let got = resolve(context).unwrap_err();
+    assert_eq!(format!("{got:?}"), format!("{expected:?}"));
+    assert!(context.is_poisoned());
+    assert!(matches!(context.enter(), Err(Error::ContextPoisoned)));
+}
+
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn deferred_status_equals_the_immediate_evaluation_and_poisons() {
@@ -17,45 +57,16 @@ fn deferred_status_equals_the_immediate_evaluation_and_poisons() {
     let context = device.create_context(1usize << 30).expect("context");
     let workspace = context.native_batch_workspace().expect("workspace");
     let blas = workspace.blas().expect("blas");
-    let stride = 4usize;
-    let rows = 8usize;
-    let bytes = rows * stride * 4;
-    let order = [0usize, 1, 2, 3];
-    let labels = ["n", "d", "s", "u"];
     let mut status: DeviceBuffer<'_> = context.allocate(4096).expect("alloc");
     let handle = status.handle.expect("handle");
-    let put = |status: &mut DeviceBuffer<'_>, words: &[u32]| {
-        let mut b = status_bytes(words);
-        b.resize(4096, 0);
-        status.copy_from(&b).expect("upload");
-    };
     let run = |status: &mut DeviceBuffer<'_>, words: &[u32]| {
         let guard = context.enter().expect("enter");
-        begin(&context, handle, bytes, blas.stream(), 4096).expect("begin");
+        begin(&context, handle, BYTES, blas.stream(), 4096).expect("begin");
         blas.synchronize().expect("sync");
         put(status, words); // stands in for the kernels' flag writes
-        finish(&context, handle, bytes, blas.stream(), stride, &order, &labels).expect("finish");
+        finish(&context, handle, BYTES, blas.stream(), STRIDE, &ORDER, &LABELS).expect("finish");
         guard.finish().expect("pop");
     };
-    // clean run, the zeroing must have cleared the previous words
-    run(&mut status, &vec![0; rows * stride]);
-    run(&mut status, &vec![0; rows * stride]);
-    assert_eq!(pending(), 2);
-    resolve(&context).expect("clean runs");
-    assert_eq!(pending(), 0);
-    // more runs than slots: the ring wraps and resolves its oldest entries by itself
-    for _ in 0..150 {
-        run(&mut status, &vec![0; rows * stride]);
-    }
-    assert!(pending() <= 64);
-    resolve(&context).expect("wrapped ring");
-    // a set flag: same label as the immediate evaluation
-    let mut words = vec![0u32; rows * stride];
-    words[3 * stride + 2] = 1;
-    run(&mut status, &words);
-    let expected = evaluate(&status_bytes(&words), stride, &order, &labels).unwrap_err();
-    let got = resolve(&context).unwrap_err();
-    assert_eq!(format!("{got:?}"), format!("{expected:?}"));
-    assert!(context.is_poisoned());
-    assert!(matches!(context.enter(), Err(Error::ContextPoisoned)));
+    clean_runs(&context, &mut status, &run);
+    flagged_run(&context, &mut status, &run);
 }

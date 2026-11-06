@@ -113,6 +113,17 @@ mod device {
         verdict
     }
 
+    /// Step 2 of a deferred run: copy the words into the slot, record its event, order every other stream after it.
+    fn queue_readback(st: &State, slot_index: usize, status: BufferHandle, bytes: usize, stream: usize) -> Result<()> {
+        let slot = &st.slots[slot_index];
+        st.api.read_async(&slot.host, status, bytes, stream)?;
+        st.api.record(slot.event, stream)?;
+        for other in crate::compute_drain::streams_except(stream) {
+            st.api.wait_stream(other, slot.event)?;
+        }
+        Ok(())
+    }
+
     /// Step 1 of a deferred run: zero the status words, stream ordered.
     pub(crate) fn begin(
         context: &Context<'_>,
@@ -158,12 +169,7 @@ mod device {
             }
             let slot_index = st.head % SLOTS;
             st.head += 1;
-            let slot = &st.slots[slot_index];
-            st.api.read_async(&slot.host, status, bytes, stream)?;
-            st.api.record(slot.event, stream)?;
-            for other in crate::compute_drain::streams_except(stream) {
-                st.api.wait_stream(other, slot.event)?;
-            }
+            queue_readback(st, slot_index, status, bytes, stream)?;
             st.live.push_back(Check {
                 slot: slot_index,
                 bytes,

@@ -98,37 +98,39 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     let took = started.elapsed();
     BLOCK_NS[kind].fetch_add(took.as_nanos() as usize, Ordering::Relaxed);
     BLOCK_N[kind].fetch_add(1, Ordering::Relaxed);
-    // LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 40 per chunk) with its callers, and a
-    // per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1")) {
+    if stall_trace() {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
-        let frames: Vec<&str> = trace
-            .lines()
-            .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
-            .skip(1)
-            .take(6)
-            .collect();
-        let key = format!("kind={kind} {}", frames.join(" <- "));
-        let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = sites.entry(key).or_insert((0, 0));
-        entry.0 += 1;
-        entry.1 += took.as_nanos() as usize;
+        note_site(kind, took, &trace);
     }
-    if took.as_micros() > 2000
-        && *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
-        && SHOWN.fetch_add(1, Ordering::Relaxed) < 40
-    {
+    if took.as_micros() > 2000 && stall_trace() && SHOWN.fetch_add(1, Ordering::Relaxed) < 40 {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
-        let frames: Vec<&str> = trace
-            .lines()
-            .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
-            .skip(1)
-            .take(6)
-            .collect();
-        eprintln!("PREFILL-STALL kind={kind} ms={:.1} at {}", took.as_secs_f64() * 1e3, frames.join(" <- "));
+        eprintln!("PREFILL-STALL kind={kind} ms={:.1} at {}", took.as_secs_f64() * 1e3, stall_frames(&trace));
     }
     out
+}
+/// LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 40 per chunk) with its callers, and a
+/// per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
+fn stall_trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
+}
+/// The driver and runtime frames of a backtrace taken in `timed`, past `timed` itself.
+fn stall_frames(trace: &str) -> String {
+    let frames: Vec<&str> = trace
+        .lines()
+        .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
+        .skip(1)
+        .take(6)
+        .collect();
+    frames.join(" <- ")
+}
+/// Adds one blocking call of `took` to the histogram of its call site.
+fn note_site(kind: usize, took: std::time::Duration, trace: &str) {
+    let key = format!("kind={kind} {}", stall_frames(trace));
+    let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = sites.entry(key).or_insert((0, 0));
+    entry.0 += 1;
+    entry.1 += took.as_nanos() as usize;
 }
 /// `alloc n/ms free n/ms h2d n/ms d2h n/ms memset n/ms drain n/ms` since the last call.
 pub(crate) fn take_blocking_report() -> String {

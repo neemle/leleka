@@ -20,19 +20,8 @@ impl Context<'_> {
             Ok(module) => module,
             Err(error) => return Err(failure(error, guard.finish())),
         };
-        let mut functions = [None; 5];
-        let mut resolved: DriverResult<()> = Ok(());
-        for (slot, entry) in functions.iter_mut().zip(program.entries()) {
-            match api.kar_levels_function(module, entry.name) {
-                Ok(function) => *slot = Some(function),
-                Err(error) => {
-                    resolved = Err(error);
-                    break;
-                }
-            }
-        }
-        match resolved {
-            Ok(()) => {
+        match resolve_entries(api, module, program) {
+            Ok(functions) => {
                 // Nothing is published until every entry resolves and the context restore succeeds.
                 guard.finish()?;
                 let loaded = LoadedProgram { module, functions };
@@ -40,16 +29,36 @@ impl Context<'_> {
                 Ok(loaded)
             }
             Err(error) => {
-                let cleanup = api.unload(module);
-                if cleanup.is_err() {
-                    self.poisoned.set(true);
-                    std::mem::forget(Rc::clone(api));
-                }
-                let primary = combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
+                let primary = self.unload_failed(module, error);
                 Err(failure(primary, guard.finish()))
             }
         }
     }
+
+    /// Unloads a module whose entries did not all resolve; an unload failure poisons the context. Returns the
+    /// resolution failure as the primary error.
+    fn unload_failed(&self, module: ffi::ModuleHandle, error: Error) -> Error {
+        let api = &self.driver.api;
+        let cleanup = api.unload(module);
+        if cleanup.is_err() {
+            self.poisoned.set(true);
+            std::mem::forget(Rc::clone(api));
+        }
+        combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary")
+    }
+}
+
+/// Resolves the program's entries in order; the first failure is returned and nothing is kept.
+fn resolve_entries(
+    api: &ffi::Api,
+    module: ffi::ModuleHandle,
+    program: Program,
+) -> DriverResult<[Option<ffi::FunctionHandle>; 5]> {
+    let mut functions = [None; 5];
+    for (slot, entry) in functions.iter_mut().zip(program.entries()) {
+        *slot = Some(api.kar_levels_function(module, entry.name)?);
+    }
+    Ok(functions)
 }
 
 pub(super) fn i32_of(value: u64) -> Result<i32> {
