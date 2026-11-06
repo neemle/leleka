@@ -73,6 +73,23 @@ pub(super) fn norm_rope(
     cleanup?;
     Ok(result)
 }
+fn attend_launch(
+    context: &Context<'_>,
+    (q, keys, values): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    out: &mut DeviceBuffer<'_>,
+    position: u32,
+) -> Result<Box<[f32]>> {
+    context.mtp_dense_attend_f16(q, keys, values, out, position).map_err(attention_driver_error)?;
+    download(out, Q)
+}
+fn pack_kv_launch(
+    context: &Context<'_>,
+    (k, v): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    (key, value): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+) -> Result<PackedKv> {
+    context.qsa_pack_kv(k, v, key, value).map_err(attention_driver_error)?;
+    Ok((download_bytes(key, HALF_CELL)?, download_bytes(value, HALF_CELL)?))
+}
 pub(super) fn pack_kv(context: &Context<'_>, k: &[f32], v: &[f32]) -> Result<PackedKv> {
     validate_values(k, KV)?;
     validate_values(v, KV)?;
@@ -80,10 +97,7 @@ pub(super) fn pack_kv(context: &Context<'_>, k: &[f32], v: &[f32]) -> Result<Pac
     let v = upload(context, v)?;
     let mut key = context.allocate(HALF_CELL).map_err(attention_driver_error)?;
     let mut value = context.allocate(HALF_CELL).map_err(attention_driver_error)?;
-    let result: Result<PackedKv> = (|| {
-        context.qsa_pack_kv(&k, &v, &mut key, &mut value).map_err(attention_driver_error)?;
-        Ok((download_bytes(&key, HALF_CELL)?, download_bytes(&value, HALF_CELL)?))
-    })();
+    let result = pack_kv_launch(context, (&k, &v), (&mut key, &mut value));
     let cleanup = release([k, v, key, value]);
     let result = result?;
     cleanup?;
@@ -119,12 +133,7 @@ pub(super) fn attend(
     let keys = upload_bytes(context, keys)?;
     let values = upload_bytes(context, values)?;
     let mut out = allocate(context, Q)?;
-    let result: Result<Box<[f32]>> = (|| {
-        context
-            .mtp_dense_attend_f16(&q, &keys, &values, &mut out, geometry.position)
-            .map_err(attention_driver_error)?;
-        download(&out, Q)
-    })();
+    let result = attend_launch(context, (&q, &keys, &values), &mut out, geometry.position);
     let cleanup = release([q, keys, values, out]);
     let result = result?;
     cleanup?;

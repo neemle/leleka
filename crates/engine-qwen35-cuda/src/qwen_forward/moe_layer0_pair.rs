@@ -5,6 +5,27 @@ fn counters(cache: &MoeWeightCache<'_>) -> [u64; 5] {
     let c = cache.counters();
     [c.hits, c.misses, c.read_bytes, c.upload_bytes, c.eviction_bytes]
 }
+fn validate_source_row(
+    binding: &ModelBinding,
+    layer: LayerId,
+    chunk: &QwenChunkTxn<'_, '_>,
+    (index, row): (usize, &ChunkFfnRow),
+    initial: bool,
+) -> Result<()> {
+    chunk.validate_ffn_row(index, layer, row)?;
+    let (token, position) = chunk.row_ids(index)?;
+    if position.get() != index as u64 {
+        return Err(Error::IdentityMismatch);
+    }
+    row.row().validate(&binding.identity(), token, position, layer)?;
+    let ids: [u32; K] = std::array::from_fn(|slot| row.row().route.experts()[slot].get());
+    let weights: [f32; K] = std::array::from_fn(|slot| row.row().route.weights()[slot].get());
+    if initial {
+        observation::input(index, row.row().read.ready().mixed(), &ids, &weights)
+    } else {
+        observation::validate_input(index, row.row().read.ready().mixed(), &ids, &weights)
+    }
+}
 fn validate_sources(
     binding: &ModelBinding,
     layer: LayerId,
@@ -16,19 +37,7 @@ fn validate_sources(
         return Err(Error::IdentityMismatch);
     }
     for (index, row) in rows.iter().enumerate() {
-        chunk.validate_ffn_row(index, layer, row)?;
-        let (token, position) = chunk.row_ids(index)?;
-        if position.get() != index as u64 {
-            return Err(Error::IdentityMismatch);
-        }
-        row.row().validate(&binding.identity(), token, position, layer)?;
-        let ids: [u32; K] = std::array::from_fn(|slot| row.row().route.experts()[slot].get());
-        let weights: [f32; K] = std::array::from_fn(|slot| row.row().route.weights()[slot].get());
-        if initial {
-            observation::input(index, row.row().read.ready().mixed(), &ids, &weights)?;
-        } else {
-            observation::validate_input(index, row.row().read.ready().mixed(), &ids, &weights)?;
-        }
+        validate_source_row(binding, layer, chunk, (index, row), initial)?;
     }
     Ok(())
 }

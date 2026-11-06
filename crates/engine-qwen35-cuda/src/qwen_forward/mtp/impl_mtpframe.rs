@@ -4,16 +4,18 @@
 use super::*;
 
 impl MtpFrame {
+    fn within_bounds(&self) -> Result<bool> {
+        Ok(self.token == TokenId::new(u64::from(self.token.get()), Dimension::new(248320)?)?
+            && self.position.get() < crate::qwen_forward::contract::serving_cells()
+            && self.depth < 4)
+    }
     pub(in super::super) fn validate(&self, binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()> {
         self.origin.validate(session)?;
         if !self.binding.matches(&binding.identity()) || self.epoch.get() != self.generation {
             return Err(Error::IdentityMismatch);
         }
         binding.mtp_weights().map_err(binding_error)?.validate_binding(binding).map_err(binding_error)?;
-        if self.token != TokenId::new(u64::from(self.token.get()), Dimension::new(248320)?)?
-            || self.position.get() >= crate::qwen_forward::contract::serving_cells()
-            || self.depth >= 4
-        {
+        if !self.within_bounds()? {
             return Err(Error::IdentityMismatch);
         }
         Ok(())

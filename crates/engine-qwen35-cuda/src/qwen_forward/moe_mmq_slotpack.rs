@@ -78,6 +78,38 @@ fn select_packets<'p, 'ctx>(
     }
     Ok(selected)
 }
+/// Before allocating any private destinations, validate every actual
+/// sealed phase row. Immutable txn/row borrows forbid phase mutation.
+fn validate_phase_rows(
+    txn: &QwenChunkTxn<'_, '_>,
+    binding: &ModelBinding,
+    layer: LayerId,
+    rows: &[ChunkFfnRow],
+) -> Result<()> {
+    for (index, row) in rows.iter().enumerate() {
+        let global = txn.micro_row_index(index)?;
+        txn.validate_ffn_row(global, layer, row)?;
+        let (token, position) = txn.row_ids(global)?;
+        row.row().validate(&binding.identity(), token, position, layer)?;
+    }
+    Ok(())
+}
+/// One fresh origin and one private resident destination per row of the window.
+fn reserve_packets<'ctx>(
+    binding: &ModelBinding,
+    rows: &[ChunkFfnRow],
+    scope: &DownScope<'ctx>,
+) -> Result<(Vec<Rc<DownOrigin>>, Vec<ResidentPackedDown<'ctx>>)> {
+    let mut origins = Vec::new();
+    origins.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
+    let mut packets = Vec::new();
+    packets.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
+    for row in rows {
+        origins.push(Rc::new(DownOrigin { binding: binding.identity(), identity: row.row().route.identity() }));
+        packets.push(ResidentPackedDown::new(scope)?);
+    }
+    Ok((origins, packets))
+}
 impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
     pub(super) fn new(
         txn: &'source QwenChunkTxn<'session, 'ctx>,
@@ -90,22 +122,8 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         if rows.len() != txn.micro_len()? || !(1..=64).contains(&rows.len()) || !std::ptr::eq(context, txn.context()?) {
             return Err(Error::IdentityMismatch);
         }
-        // Before allocating any private destinations, validate every actual
-        // sealed phase row. Immutable txn/row borrows forbid phase mutation.
-        for (index, row) in rows.iter().enumerate() {
-            let global = txn.micro_row_index(index)?;
-            txn.validate_ffn_row(global, layer, row)?;
-            let (token, position) = txn.row_ids(global)?;
-            row.row().validate(&binding.identity(), token, position, layer)?;
-        }
-        let mut origins = Vec::new();
-        origins.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        let mut packets = Vec::new();
-        packets.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
-        for row in rows {
-            origins.push(Rc::new(DownOrigin { binding: binding.identity(), identity: row.row().route.identity() }));
-            packets.push(ResidentPackedDown::new(scope)?);
-        }
+        validate_phase_rows(txn, binding, layer, rows)?;
+        let (origins, packets) = reserve_packets(binding, rows, scope)?;
         Ok(Self { owner: Rc::new(()), txn, binding, layer, rows, context, scope, origins, packets })
     }
     pub(super) fn group(&self, expert: u32, pairs: &[Pair]) -> Result<GroupOrigin> {
@@ -118,20 +136,24 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         let mut origins = Vec::new();
         origins.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
         for pair in pairs {
-            let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
-            let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
-            validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
-            if pair.slot >= K
-                || previous.is_some_and(|old| old >= pair.row)
-                || row.row().route.experts()[pair.slot].get() != expert
-            {
-                return Err(Error::IdentityMismatch);
-            }
+            origins.push(self.admit_pair(expert, previous, pair)?);
             previous = Some(pair.row);
             actual.push(*pair);
-            origins.push(Rc::clone(origin));
         }
         Ok(GroupOrigin { owner: Rc::clone(&self.owner), expert, pairs: actual, origins })
+    }
+    /// A pair of a group: a genuine row of this window routed to `expert` in ascending row order, in a valid slot.
+    fn admit_pair(&self, expert: u32, previous: Option<usize>, pair: &Pair) -> Result<Rc<DownOrigin>> {
+        let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+        let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
+        validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
+        if pair.slot >= K
+            || previous.is_some_and(|old| old >= pair.row)
+            || row.row().route.experts()[pair.slot].get() != expert
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(Rc::clone(origin))
     }
     fn validate_group(&self, group: &GroupOrigin) -> Result<()> {
         if !Rc::ptr_eq(&self.owner, &group.owner)
@@ -142,19 +164,30 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         }
         let mut previous = None;
         for (column, pair) in group.pairs.iter().enumerate() {
-            let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
-            let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
-            if !Rc::ptr_eq(origin, &group.origins[column])
-                || pair.slot >= K
-                || previous.is_some_and(|old| old >= pair.row)
-                || row.row().route.experts()[pair.slot].get() != group.expert
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
+            let origin = self.admit_group_column(group, column, previous, pair)?;
+            validate_row(self.txn, self.binding, self.layer, pair.row, origin.0, origin.1)?;
             previous = Some(pair.row);
         }
         Ok(())
+    }
+    /// A column of a published group still names its own row, origin and expert; returns the row and origin to re-validate.
+    fn admit_group_column(
+        &self,
+        group: &GroupOrigin,
+        column: usize,
+        previous: Option<usize>,
+        pair: &Pair,
+    ) -> Result<(&ChunkFfnRow, &Rc<DownOrigin>)> {
+        let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+        let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
+        if !Rc::ptr_eq(origin, &group.origins[column])
+            || pair.slot >= K
+            || previous.is_some_and(|old| old >= pair.row)
+            || row.row().route.experts()[pair.slot].get() != group.expert
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok((row, origin))
     }
     pub(super) fn copy_group(
         &mut self,

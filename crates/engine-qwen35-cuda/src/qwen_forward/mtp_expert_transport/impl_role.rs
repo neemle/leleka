@@ -140,28 +140,40 @@ impl<'ctx> Transport<'ctx> {
     // Exact original FP32-scale/half-away quantizers; caller inspects every
     // completed scale before any original grouped dot consumes the pair.
     pub(super) fn quantize(&mut self, input: usize, hidden: bool) -> Result<(usize, usize)> {
-        let q = self.allocate(if hidden { 680 } else { 2720 })?;
-        let scales = self.allocate(if hidden { 80 } else { 320 })?;
+        let (q_bytes, scale_bytes, scale_words) = quantizer_extents(hidden);
+        let q = self.allocate(q_bytes)?;
+        let scales = self.allocate(scale_bytes)?;
         let (inputs, outputs) = self.buffers.split_at_mut(q);
         let (quant, scale) = outputs.split_at_mut(1);
-        let result = if hidden {
-            self.context.mtp_quantize_scaled_640(
+        let result = quantize_launch(
+            self.context,
+            hidden,
+            (
                 at(inputs, input)?,
                 quant[0].as_mut().ok_or(Error::IdentityMismatch)?,
                 scale[0].as_mut().ok_or(Error::IdentityMismatch)?,
-            )
-        } else {
-            self.context.mtp_quantize_scaled_2560(
-                at(inputs, input)?,
-                quant[0].as_mut().ok_or(Error::IdentityMismatch)?,
-                scale[0].as_mut().ok_or(Error::IdentityMismatch)?,
-            )
-        }
+            ),
+        )
         .map_err(moe_driver_error)
-        .and_then(|()| download(at(&self.buffers, scales)?, if hidden { 20 } else { 80 }).map(|_| ()));
+        .and_then(|()| download(at(&self.buffers, scales)?, scale_words).map(|_| ()));
         self.note(&result);
         result?;
         Ok((q, scales))
+    }
+}
+/// Quantized bytes, scale bytes and scale words read back, of the hidden (640) or the input (2560) quantizer.
+fn quantizer_extents(hidden: bool) -> (usize, usize, usize) {
+    if hidden { (680, 80, 20) } else { (2720, 320, 80) }
+}
+fn quantize_launch(
+    context: &Context<'_>,
+    hidden: bool,
+    (input, quant, scale): (&DeviceBuffer<'_>, &mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+) -> std::result::Result<(), leleka_cuda_driver::Error> {
+    if hidden {
+        context.mtp_quantize_scaled_640(input, quant, scale)
+    } else {
+        context.mtp_quantize_scaled_2560(input, quant, scale)
     }
 }
 impl Drop for Transport<'_> {

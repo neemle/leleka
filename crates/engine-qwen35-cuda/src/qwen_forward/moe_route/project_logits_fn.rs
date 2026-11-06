@@ -89,13 +89,7 @@ pub(super) fn binding_error(error: InputBindingError) -> Error {
     }
 }
 
-pub(super) fn validate_request(
-    binding: &ModelBinding,
-    layer: LayerId,
-    logits: &RouterLogits,
-    token: TokenId,
-    txn: &QwenStepTxn,
-) -> Result<TokenLayer> {
+fn check_request_shape(binding: &ModelBinding, layer: LayerId) -> Result<()> {
     let expert_count = binding.expert_count();
     let used_count = binding.expert_used_count();
     if expert_count != EXPERTS as u32 || used_count != SELECTED as u32 {
@@ -106,7 +100,17 @@ pub(super) fn validate_request(
     if LayerId::new(u64::from(layer.get()), layer_bound)? != layer {
         return Err(Error::InvalidLayer);
     }
+    Ok(())
+}
 
+pub(super) fn validate_request(
+    binding: &ModelBinding,
+    layer: LayerId,
+    logits: &RouterLogits,
+    token: TokenId,
+    txn: &QwenStepTxn,
+) -> Result<TokenLayer> {
+    check_request_shape(binding, layer)?;
     let position = txn.position();
     if txn.token() != token {
         return Err(Error::IdentityMismatch);

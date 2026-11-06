@@ -173,17 +173,23 @@ impl Packed {
         self.next += 1;
         Ok(())
     }
+    /// Test-only: the packed destination is read back and recorded before the combine consumes it.
+    #[cfg(test)]
+    fn observe_packed(&self, transport: &mut Transport<'_, '_>) -> Result<()> {
+        if transport.observations.is_some() {
+            let result = download(transport.buffer(self.index)?, K * N);
+            transport.note(&result);
+            transport.observe(Role::Packed, &result?)?;
+        }
+        Ok(())
+    }
     pub(super) fn combine(&self, transport: &mut Transport<'_, '_>, weights: usize, shared: &Finite) -> Result<Finite> {
         if self.next != K || !Rc::ptr_eq(&self.invocation, &transport.invocation) {
             return Err(Error::IdentityMismatch);
         }
         let shared = transport.validate(shared, Role::Scaled)?;
         #[cfg(test)]
-        if transport.observations.is_some() {
-            let result = download(transport.buffer(self.index)?, K * N);
-            transport.note(&result);
-            transport.observe(Role::Packed, &result?)?;
-        }
+        self.observe_packed(transport)?;
         let context = transport.context;
         transport.produce(Role::Combined, |inputs, out| {
             context
@@ -208,6 +214,20 @@ pub(super) fn compose(
     let result = compose_inner(&mut transport, bank, shared_weights, mixed, ids, weights);
     transport.finish(result)
 }
+/// Every routed expert's Down, packed in slot order; the first failure stops before any later expert runs.
+fn pack_routed(
+    transport: &mut Transport<'_, '_>,
+    bank: &DeviceBuffer<'_>,
+    ids: [u32; K],
+    packed: &mut Packed,
+    (q, scales): (usize, usize),
+) -> Result<()> {
+    for (slot, expert) in ids.into_iter().enumerate() {
+        let down = routed(transport, bank, slot, expert, q, scales)?;
+        packed.pack(transport, down)?;
+    }
+    Ok(())
+}
 pub(super) fn compose_inner(
     transport: &mut Transport<'_, '_>,
     bank: &DeviceBuffer<'_>,
@@ -219,10 +239,7 @@ pub(super) fn compose_inner(
     let input = transport.upload(mixed, Slot::Input)?;
     let mut packed = Packed::new(transport, ids)?;
     let (q, scales) = transport.quantize(input, false)?;
-    for (slot, expert) in ids.into_iter().enumerate() {
-        let down = routed(transport, bank, slot, expert, q, scales)?;
-        packed.pack(transport, down)?;
-    }
+    pack_routed(transport, bank, ids, &mut packed, (q, scales))?;
     transport.release_all(&[q, scales])?;
     let scaled = shared(transport, shared_weights, input)?;
     let route_weights = transport.upload(&weights, Slot::Weights)?;

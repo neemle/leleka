@@ -15,26 +15,32 @@ pub(super) fn bytes<'ctx>(ctx: &'ctx Context<'ctx>, values: &[u8]) -> DeviceBuff
     out.copy_from(values).unwrap();
     out
 }
+/// One matrix of an expert blob: palette codes per row and alternating-sign scales per chunk.
+fn fill_blob_part(
+    blob: &mut [u8],
+    expert: usize,
+    (rows, columns, codes, scales, chunks): (usize, usize, usize, usize, usize),
+) {
+    let palette = [0xe4, 0x39, 0x4e, 0x93];
+    for row in 0..rows {
+        for col in 0..columns {
+            blob[codes + row * columns + col] = palette[(expert + row * 3 + col * 5 + col / 8) % 4];
+        }
+        for chunk in 0..chunks {
+            // Literal half 2^-10, alternating sign with distinct rows.
+            let half = 0x1400u16 | if (row + chunk + expert).is_multiple_of(2) { 0 } else { 0x8000 };
+            let at = scales + (row * chunks + chunk) * 2;
+            blob[at..at + 2].copy_from_slice(&half.to_le_bytes());
+        }
+    }
+}
 pub(super) fn bank_fixture() -> Vec<u8> {
     let mut bank = vec![0; BANK_BYTES];
-    let palette = [0xe4, 0x39, 0x4e, 0x93];
     for expert in IDS {
         let base = expert as usize * BLOB_BYTES;
         let blob = &mut bank[base..base + BLOB_BYTES];
-        for (rows, columns, codes, scales, chunks) in
-            [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)]
-        {
-            for row in 0..rows {
-                for col in 0..columns {
-                    blob[codes + row * columns + col] = palette[(expert as usize + row * 3 + col * 5 + col / 8) % 4];
-                }
-                for chunk in 0..chunks {
-                    // Literal half 2^-10, alternating sign with distinct rows.
-                    let half = 0x1400u16 | if (row + chunk + expert as usize).is_multiple_of(2) { 0 } else { 0x8000 };
-                    let at = scales + (row * chunks + chunk) * 2;
-                    blob[at..at + 2].copy_from_slice(&half.to_le_bytes());
-                }
-            }
+        for part in [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)] {
+            fill_blob_part(blob, expert as usize, part);
         }
     }
     bank

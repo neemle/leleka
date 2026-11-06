@@ -164,6 +164,17 @@ pub(in super::super) fn f32_weights(
     out.extend_from_slice(values);
     Ok(out.into_boxed_slice())
 }
+fn norm_launch(
+    context: &Context<'_>,
+    hidden: bool,
+    (x, w, y): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+) -> Result<()> {
+    if hidden { context.mtp_hidden_norm_f32(x, w, y) } else { context.mtp_embedding_norm_f32(x, w, y) }
+        .map_err(driver_error)
+}
+fn norm_width(hidden: bool) -> usize {
+    if hidden { 10240 } else { 2560 }
+}
 pub(super) fn norm(
     context: &Context<'_>,
     binding: &ModelBinding,
@@ -173,14 +184,13 @@ pub(super) fn norm(
     cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
     let gamma = f32_weights(binding, role, cache)?;
-    let n = if hidden { 10240 } else { 2560 };
+    let n = norm_width(hidden);
     validate_values(values, n)?;
     validate_values(&gamma, n)?;
     let x = upload(context, values)?;
     let (_, _, _, w) = cache.mtp_matrix(binding, context, role)?;
     let mut y = allocate(context, n)?;
-    if hidden { context.mtp_hidden_norm_f32(&x, w, &mut y) } else { context.mtp_embedding_norm_f32(&x, w, &mut y) }
-        .map_err(driver_error)?;
+    norm_launch(context, hidden, (&x, w, &mut y))?;
     let result = download(&y, n)?;
     release([x, y])?;
     Ok(result)

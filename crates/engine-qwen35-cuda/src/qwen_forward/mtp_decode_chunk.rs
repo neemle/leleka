@@ -124,15 +124,15 @@ impl MtpDecoder {
     }
 }
 
-impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
-    fn validate(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<()> {
-        if txn.start_position() != self.start
-            || txn.end_position() != self.end
-            || txn.rows().is_empty()
-            || txn.rows().len() as u64 != self.end.checked_sub(self.start).ok_or(Error::Overflow)?
-        {
-            return Err(Error::IdentityMismatch);
-        }
+impl ReadyMtpChunk<'_, '_> {
+    fn matches_span(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<bool> {
+        Ok(txn.start_position() == self.start
+            && txn.end_position() == self.end
+            && !txn.rows().is_empty()
+            && txn.rows().len() as u64 == self.end.checked_sub(self.start).ok_or(Error::Overflow)?)
+    }
+    /// The rows with a known next token; only the final row may lack one, each at its chunk position.
+    fn count_warmed(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<usize> {
         let mut warmed = 0;
         for (index, row) in txn.rows().iter().enumerate() {
             let (_, position, next, _) = txn.validate_row(row)?;
@@ -145,12 +145,21 @@ impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
                 None => return Err(Error::IdentityMismatch),
             }
         }
+        Ok(warmed)
+    }
+}
+
+impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
+    fn validate(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<()> {
+        if !self.matches_span(txn)? {
+            return Err(Error::IdentityMismatch);
+        }
+        let warmed = self.count_warmed(txn)?;
         if warmed != self.warmed || self.start.checked_add(warmed as u64) != Some(self.draft_end) {
             return Err(Error::IdentityMismatch);
         }
         self.stage.validate_completed(self.binding, txn.original_session()?, self.draft_end)
     }
-
     fn publish(self) {
         self.stage.publish();
     }
