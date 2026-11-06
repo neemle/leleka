@@ -201,6 +201,23 @@ impl<'c> KarDecodeLevels<'c> {
         packet: &[u8],
         input: &[f32],
     ) -> Result<Vec<f32>> {
+        Self::check_multiply_inputs(decode, multiply, packet, input)?;
+        let mut buffers = self.stage_multiply(decode, multiply, packet, input)?;
+        self.run_multiply(&mut buffers, decode, multiply)?;
+        let flags = self.read_status(&buffers.status)?;
+        let bytes = download(&buffers.output, multiply.output_len())?;
+        let MultiplyBuffers { packet, weights, input, output, status } = buffers;
+        release_all([packet, weights, input, output, status])?;
+        check_status(flags)?;
+        finite_f32(&bytes)
+    }
+
+    fn check_multiply_inputs(
+        decode: &DecodeGeometry,
+        multiply: &MultiplyGeometry,
+        packet: &[u8],
+        input: &[f32],
+    ) -> Result<()> {
         decode.validate()?;
         multiply.validate()?;
         if packet.len() != decode.packet_len()
@@ -209,123 +226,51 @@ impl<'c> KarDecodeLevels<'c> {
         {
             return Err(KarDecodeError::Invalid("KAR packet or finite input length differs from the geometry"));
         }
+        Ok(())
+    }
+
+    fn stage_multiply(
+        &self,
+        decode: &DecodeGeometry,
+        multiply: &MultiplyGeometry,
+        packet: &[u8],
+        input: &[f32],
+    ) -> Result<MultiplyBuffers<'c>> {
         let context = self.context;
         let mut packet_buffer = context.allocate(decode.packet_len())?;
-        let mut weights = context.allocate(multiply.weights_len())?;
+        let weights = context.allocate(multiply.weights_len())?;
         let mut input_buffer = context.allocate(multiply.input_len())?;
-        let mut output_buffer = context.allocate(multiply.output_len())?;
-        let mut status_buffer = context.allocate(STATUS_BYTES)?;
+        let output = context.allocate(multiply.output_len())?;
+        let mut status = context.allocate(STATUS_BYTES)?;
         packet_buffer.copy_from(packet)?;
         input_buffer.copy_from(&f32_bytes(input))?;
-        status_buffer.copy_from(&[0; STATUS_BYTES])?;
+        status.copy_from(&[0; STATUS_BYTES])?;
+        Ok(MultiplyBuffers { packet: packet_buffer, weights, input: input_buffer, output, status })
+    }
+
+    fn run_multiply(
+        &self,
+        buffers: &mut MultiplyBuffers<'_>,
+        decode: &DecodeGeometry,
+        multiply: &MultiplyGeometry,
+    ) -> Result<()> {
         self.decode_multiply(
-            &packet_buffer,
-            &mut weights,
-            &input_buffer,
-            &mut output_buffer,
-            &mut status_buffer,
+            &buffers.packet,
+            &mut buffers.weights,
+            &buffers.input,
+            &mut buffers.output,
+            &mut buffers.status,
             decode,
             multiply,
-        )?;
-        let flags = self.read_status(&status_buffer)?;
-        let bytes = download(&output_buffer, multiply.output_len())?;
-        release_all([packet_buffer, weights, input_buffer, output_buffer, status_buffer])?;
-        check_status(flags)?;
-        finite_f32(&bytes)
+        )
     }
+}
 
-    /// One routed expert FFN for a single token, entirely on the device and
-    /// under one drain: `down(silu(gate(x)) * up(x))`, every matrix decoded
-    /// from KAR at its own planned level into one reused F32 scratch. Returns
-    /// the `hidden` outputs only if the device status is zero and every value
-    /// is finite. Scratch is allocated and released here (budget charged).
-    pub fn expert_mlp_to_host(
-        &self,
-        gate: &KarMatrix<'_>,
-        up: &KarMatrix<'_>,
-        down: &KarMatrix<'_>,
-        input: &[f32],
-    ) -> Result<Vec<f32>> {
-        let ExpertShape { hidden, ff } = ExpertShape::from_matrices(&gate.shape, &up.shape, &down.shape)?;
-        for matrix in [gate, up, down] {
-            matrix.geometry.validate()?;
-            matrix.shape.validate()?;
-            if matrix.packet.len() != matrix.geometry.packet_len()
-                || u64::from(matrix.geometry.count) != u64::from(matrix.shape.columns) * u64::from(matrix.shape.rows)
-            {
-                return Err(KarDecodeError::Invalid("KAR expert packet or window differs from its matrix shape"));
-            }
-        }
-        if input.len() != hidden as usize || input.iter().any(|v| !v.is_finite()) {
-            return Err(KarDecodeError::Invalid("KAR expert input must be exactly `hidden` finite values"));
-        }
-        let context = self.context;
-        let weights_bytes = [gate, up, down].iter().map(|m| m.shape.weights_len()).max().unwrap_or(0);
-        let (hidden_bytes, ff_bytes) = (hidden as usize * 4, ff as usize * 4);
-        let mut packets = [
-            context.allocate(gate.geometry.packet_len())?,
-            context.allocate(up.geometry.packet_len())?,
-            context.allocate(down.geometry.packet_len())?,
-        ];
-        let weights = context.allocate(weights_bytes)?;
-        let mut x = context.allocate(hidden_bytes)?;
-        let gate_out = context.allocate(ff_bytes)?;
-        let up_out = context.allocate(ff_bytes)?;
-        let act = context.allocate(ff_bytes)?;
-        let out = context.allocate(hidden_bytes)?;
-        let mut status = context.allocate(STATUS_BYTES)?;
-        for (buffer, matrix) in packets.iter_mut().zip([gate, up, down]) {
-            buffer.copy_from(matrix.packet)?;
-        }
-        x.copy_from(&f32_bytes(input))?;
-        status.copy_from(&[0; STATUS_BYTES])?;
-
-        let [p_gate, p_up, p_down] = &packets;
-        let a_gate_p = self.admit(p_gate, gate.geometry.packet_len(), false)?;
-        let a_up_p = self.admit(p_up, up.geometry.packet_len(), false)?;
-        let a_down_p = self.admit(p_down, down.geometry.packet_len(), false)?;
-        let a_weights = self.admit(&weights, weights_bytes, false)?;
-        let a_x = self.admit(&x, hidden_bytes, false)?;
-        let a_gate_out = self.admit(&gate_out, ff_bytes, false)?;
-        let a_up_out = self.admit(&up_out, ff_bytes, false)?;
-        let a_act = self.admit(&act, ff_bytes, false)?;
-        let a_out = self.admit(&out, hidden_bytes, false)?;
-        let a_status = self.admit(&status, STATUS_BYTES, true)?;
-        Self::disjoint(&[
-            &a_gate_p,
-            &a_up_p,
-            &a_down_p,
-            &a_weights,
-            &a_x,
-            &a_gate_out,
-            &a_up_out,
-            &a_act,
-            &a_out,
-            &a_status,
-        ])?;
-        let swiglu = (
-            self.kernels.swiglu,
-            [ff.div_ceil(BLOCK_THREADS), 1, 1],
-            [BLOCK_THREADS, 1, 1],
-            Self::arguments(&[&a_gate_out, &a_up_out, &a_act, &a_status], &[ff])?,
-        );
-        // Stream order serializes the shared weight scratch: each multiply
-        // finishes reading it before the next decode overwrites it.
-        let launches = vec![
-            self.decode_launch(&a_gate_p, &a_weights, &a_status, &gate.geometry)?,
-            self.multiply_launch(&a_weights, &a_x, &a_gate_out, &a_status, &gate.shape)?,
-            self.decode_launch(&a_up_p, &a_weights, &a_status, &up.geometry)?,
-            self.multiply_launch(&a_weights, &a_x, &a_up_out, &a_status, &up.shape)?,
-            swiglu,
-            self.decode_launch(&a_down_p, &a_weights, &a_status, &down.geometry)?,
-            self.multiply_launch(&a_weights, &a_act, &a_out, &a_status, &down.shape)?,
-        ];
-        self.launch_all(launches)?;
-        let flags = self.read_status(&status)?;
-        let bytes = download(&out, hidden_bytes)?;
-        let [p0, p1, p2] = packets;
-        release_all([p0, p1, p2, weights, x, gate_out, up_out, act, out, status])?;
-        check_status(flags)?;
-        finite_f32(&bytes)
-    }
+/// The device buffers of one `decode_multiply_to_host` call.
+struct MultiplyBuffers<'a> {
+    packet: DeviceBuffer<'a>,
+    weights: DeviceBuffer<'a>,
+    input: DeviceBuffer<'a>,
+    output: DeviceBuffer<'a>,
+    status: DeviceBuffer<'a>,
 }

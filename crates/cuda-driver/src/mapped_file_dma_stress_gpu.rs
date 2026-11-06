@@ -11,7 +11,7 @@
 //!   cargo test --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib -- --ignored --nocapture mapped_file_dma
 //! Knobs: `MFD_SECONDS` (default 60), `MFD_REGISTER_MIB` (default 1024), `MFD_TRIM=off` (no working-set trimming), `MFD_CHURN=off`.
 #![allow(unsafe_code)]
-use crate::{Driver, OriginalStreamKind, api::MappedApi};
+use crate::{Context, DeviceBuffer, Driver, OriginalGpuStream, OriginalStreamKind, api::MappedApi};
 use std::io::Write;
 use std::os::windows::io::AsRawHandle;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -57,22 +57,144 @@ impl Rng {
     }
 }
 
+fn write_test_file(path: &std::path::Path) {
+    let mut file = std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(path).unwrap());
+    for chunk in (0..FILE_BYTES).step_by(8) {
+        file.write_all(&word(chunk).to_le_bytes()).unwrap();
+    }
+    file.flush().unwrap();
+}
+
+fn trim_loop(stop: &AtomicBool, trims: &AtomicU64) {
+    while !stop.load(Ordering::Relaxed) {
+        // SAFETY: the pseudo handle of the current process, which has PROCESS_SET_QUOTA for itself.
+        unsafe { K32EmptyWorkingSet(GetCurrentProcess()) };
+        trims.fetch_add(1, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Read the unregistered half of the mapping in a loop: pages come in, get trimmed, come in again.
+fn churn_loop(stop: &AtomicBool, base_address: usize, registered: usize) {
+    let mut rng = Rng(0x1234_5678_9ABC_DEF1);
+    let mut sink = 0u64;
+    while !stop.load(Ordering::Relaxed) {
+        let at = registered + (rng.next() as usize % (FILE_BYTES - registered - 4096));
+        // SAFETY: inside the live mapping.
+        sink = sink.wrapping_add(u64::from(unsafe { *(base_address as *const u8).add(at) }));
+    }
+    std::hint::black_box(sink);
+}
+
+fn register_mapping(ctx: &Context<'_>, base_address: usize, registered: usize) -> MappedApi {
+    let guard = ctx.enter().unwrap();
+    let api = MappedApi::load().unwrap();
+    api.register_read_only(base_address, registered)
+        .unwrap_or_else(|e| panic!("READ_ONLY registration of {registered} bytes failed: {e:?}"));
+    guard.finish().unwrap();
+    api
+}
+
+/// The copy side of the stress: pieces of the mapping DMA'd to one device buffer and compared with the file function.
+struct Copier<'a, 'c> {
+    stream: OriginalGpuStream<'c>,
+    destination: &'a DeviceBuffer<'c>,
+    device: u64,
+    base_address: usize,
+    registered: usize,
+}
+
+impl Copier<'_, '_> {
+    fn run(&mut self, seconds: u64) -> (u64, [u64; 2]) {
+        let started = Instant::now();
+        let mut rng = Rng(0x0DDB_1A5E_5BAD_5EED);
+        let mut seen_bad = 0u64;
+        let mut copies = [0u64; 2];
+        while started.elapsed() < Duration::from_secs(seconds) && seen_bad < 5 {
+            // a piece inside the registered range, or entirely in the pageable rest: alternate
+            let locked = copies[0] <= copies[1];
+            seen_bad += self.copy_once(locked, &mut rng);
+            copies[usize::from(!locked)] += 1;
+        }
+        (seen_bad, copies)
+    }
+
+    /// One piece, copied and compared; returns 1 for a mismatching piece.
+    fn copy_once(&mut self, locked: bool, rng: &mut Rng) -> u64 {
+        let len = 16 * (1 + rng.next() as usize % (PIECE_MAX / 16));
+        let (lo, hi) = if locked { (0, self.registered) } else { (self.registered, FILE_BYTES) };
+        let at = lo + 16 * (rng.next() as usize % ((hi - lo - len) / 16));
+        // SAFETY: inside the live mapping, which stays mapped (and the first `registered` bytes registered)
+        // until after the loop.
+        let source = unsafe { std::slice::from_raw_parts((self.base_address + at) as *const u8, len) };
+        self.stream
+            .enqueue_copy_h2d(self.device, source)
+            .unwrap_or_else(|e| panic!("copy failed at file offset {at} ({len} bytes, locked={locked}): {e:?}"));
+        self.stream.synchronize().unwrap_or_else(|e| {
+            panic!("stream failed after a copy of file offset {at} ({len} bytes, locked={locked}): {e:?}")
+        });
+        self.compare(at, len, locked)
+    }
+
+    fn compare(&self, at: usize, len: usize, locked: bool) -> u64 {
+        let mut back = vec![0u8; PIECE_MAX];
+        self.destination.copy_to(&mut back).unwrap();
+        let want = expected(at, len);
+        let Some(i) = (0..len).find(|&i| back[i] != want[i]) else {
+            return 0;
+        };
+        println!(
+            "MISMATCH locked={locked} file offset {at} + {i} (page {}): got {:#04x}, want {:#04x}, piece {len} bytes",
+            (at + i) / 4096,
+            back[i],
+            want[i]
+        );
+        1
+    }
+}
+
+/// Run the copies for `seconds` next to the working-set trimmer and the page churner;
+/// returns (mismatching pieces, copies from [registered, pageable] pages, trims).
+fn stress(copier: &mut Copier<'_, '_>, seconds: u64) -> (u64, [u64; 2], u64) {
+    let stop = AtomicBool::new(false);
+    let trims = AtomicU64::new(0);
+    let (base_address, registered) = (copier.base_address, copier.registered);
+    let mut outcome = (0u64, [0u64; 2]);
+    std::thread::scope(|scope| {
+        if std::env::var("MFD_TRIM").as_deref() != Ok("off") {
+            scope.spawn(|| trim_loop(&stop, &trims));
+        }
+        if std::env::var("MFD_CHURN").as_deref() != Ok("off") {
+            scope.spawn(|| churn_loop(&stop, base_address, registered));
+        }
+        outcome = copier.run(seconds);
+        stop.store(true, Ordering::Relaxed);
+    });
+    (outcome.0, outcome.1, trims.load(Ordering::Relaxed))
+}
+
+/// Map the test file read-only; returns the view base and its address.
+fn map_test_file(file: &std::fs::File) -> (*mut std::ffi::c_void, usize) {
+    // SAFETY: a live read handle; the view is unmapped before the file is removed,
+    // after the registration was released.
+    let base = unsafe { libc::map_file_readonly(file.as_raw_handle().cast(), 0, 0) };
+    assert!(!base.is_null(), "mapping failed: {}", std::io::Error::last_os_error());
+    (base, base as usize)
+}
+
+fn unregister_mapping(ctx: &Context<'_>, api: &MappedApi, base_address: usize) {
+    let guard = ctx.enter().unwrap();
+    api.unregister_at(base_address).unwrap();
+    guard.finish().unwrap();
+}
+
 #[test]
 #[ignore = "needs a CUDA device, 2 GiB of temp disk and about a minute"]
 fn mapped_file_dma_under_working_set_trimming_is_exact() {
     let path = std::env::temp_dir().join(format!("leleka-mapped-dma-{}.bin", std::process::id()));
-    {
-        let mut file = std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(&path).unwrap());
-        for chunk in (0..FILE_BYTES).step_by(8) {
-            file.write_all(&word(chunk).to_le_bytes()).unwrap();
-        }
-        file.flush().unwrap();
-    }
+    write_test_file(&path);
     let file = std::fs::File::open(&path).unwrap();
-    // SAFETY: a live read handle; the view is unmapped before the file is removed, after the registration was released.
-    let base = unsafe { libc::map_file_readonly(file.as_raw_handle().cast(), 0, 0) };
-    assert!(!base.is_null(), "mapping failed: {}", std::io::Error::last_os_error());
-    let base_address = base as usize;
+    let (base, base_address) = map_test_file(&file);
     let registered = (env_u64("MFD_REGISTER_MIB", 1024) as usize) << 20;
     assert!(registered > 0 && registered < FILE_BYTES);
 
@@ -80,89 +202,16 @@ fn mapped_file_dma_under_working_set_trimming_is_exact() {
     let ctx = driver.device(0).unwrap().create_context(64 << 20).unwrap();
     let destination = ctx.allocate(PIECE_MAX).unwrap();
     let device = destination.handle.expect("live buffer").qwen_address();
-    let mut stream = ctx.original_gpu_stream(OriginalStreamKind::NonBlocking).unwrap();
-    let api = {
-        let guard = ctx.enter().unwrap();
-        let api = MappedApi::load().unwrap();
-        api.register_read_only(base_address, registered)
-            .unwrap_or_else(|e| panic!("READ_ONLY registration of {registered} bytes failed: {e:?}"));
-        guard.finish().unwrap();
-        api
-    };
-
-    let stop = AtomicBool::new(false);
-    let trims = AtomicU64::new(0);
-    let mut seen_bad = 0u64;
-    let mut copies = [0u64; 2];
-    let seconds = env_u64("MFD_SECONDS", 60);
-    std::thread::scope(|scope| {
-        if std::env::var("MFD_TRIM").as_deref() != Ok("off") {
-            scope.spawn(|| {
-                while !stop.load(Ordering::Relaxed) {
-                    // SAFETY: the pseudo handle of the current process, which has PROCESS_SET_QUOTA for itself.
-                    unsafe { K32EmptyWorkingSet(GetCurrentProcess()) };
-                    trims.fetch_add(1, Ordering::Relaxed);
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-            });
-        }
-        if std::env::var("MFD_CHURN").as_deref() != Ok("off") {
-            // read the unregistered half of the mapping in a loop: pages come in, get trimmed, come in again
-            scope.spawn(|| {
-                let mut rng = Rng(0x1234_5678_9ABC_DEF1);
-                let mut sink = 0u64;
-                while !stop.load(Ordering::Relaxed) {
-                    let at = registered + (rng.next() as usize % (FILE_BYTES - registered - 4096));
-                    // SAFETY: inside the live mapping.
-                    sink = sink.wrapping_add(u64::from(unsafe { *(base_address as *const u8).add(at) }));
-                }
-                std::hint::black_box(sink);
-            });
-        }
-        let started = Instant::now();
-        let mut rng = Rng(0x0DDB_1A5E_5BAD_5EED);
-        while started.elapsed() < Duration::from_secs(seconds) && seen_bad < 5 {
-            // a piece inside the registered range, or entirely in the pageable rest: alternate
-            let locked = copies[0] <= copies[1];
-            let len = 16 * (1 + rng.next() as usize % (PIECE_MAX / 16));
-            let (lo, hi) = if locked { (0, registered) } else { (registered, FILE_BYTES) };
-            let at = lo + 16 * (rng.next() as usize % ((hi - lo - len) / 16));
-            // SAFETY: inside the live mapping, which stays mapped (and the first `registered` bytes registered) until after the loop.
-            let source = unsafe { std::slice::from_raw_parts((base_address + at) as *const u8, len) };
-            stream
-                .enqueue_copy_h2d(device, source)
-                .unwrap_or_else(|e| panic!("copy failed at file offset {at} ({len} bytes, locked={locked}): {e:?}"));
-            stream.synchronize().unwrap_or_else(|e| {
-                panic!("stream failed after a copy of file offset {at} ({len} bytes, locked={locked}): {e:?}")
-            });
-            let mut back = vec![0u8; PIECE_MAX];
-            destination.copy_to(&mut back).unwrap();
-            let want = expected(at, len);
-            if let Some(i) = (0..len).find(|&i| back[i] != want[i]) {
-                seen_bad += 1;
-                println!(
-                    "MISMATCH locked={locked} file offset {at} + {i} (page {}): got {:#04x}, want {:#04x}, piece {len} bytes",
-                    (at + i) / 4096,
-                    back[i],
-                    want[i]
-                );
-            }
-            copies[usize::from(!locked)] += 1;
-        }
-        stop.store(true, Ordering::Relaxed);
-    });
+    let stream = ctx.original_gpu_stream(OriginalStreamKind::NonBlocking).unwrap();
+    let api = register_mapping(&ctx, base_address, registered);
+    let mut copier = Copier { stream, destination: &destination, device, base_address, registered };
+    let (seen_bad, copies, trims) = stress(&mut copier, env_u64("MFD_SECONDS", 60));
     println!(
-        "mapped file DMA: {} copies from registered pages, {} from pageable pages, {} working-set trims, {seen_bad} mismatching pieces",
-        copies[0],
-        copies[1],
-        trims.load(Ordering::Relaxed)
+        "mapped file DMA: {} copies from registered pages, {} from pageable pages, {} working-set trims,          {seen_bad} mismatching pieces",
+        copies[0], copies[1], trims
     );
-    {
-        let guard = ctx.enter().unwrap();
-        api.unregister_at(base_address).unwrap();
-        guard.finish().unwrap();
-    }
-    drop(stream);
+    unregister_mapping(&ctx, &api, base_address);
+    drop(copier);
     drop(destination);
     ctx.close().unwrap();
     // SAFETY: the exact base returned by `map_file_readonly`, no reference into it is alive.

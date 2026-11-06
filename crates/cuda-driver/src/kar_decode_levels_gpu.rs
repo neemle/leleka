@@ -52,6 +52,7 @@ pub struct KarMatrix<'a> {
     pub packet: &'a [u8],
 }
 
+mod expert_mlp;
 mod f32_bytes_fn;
 mod impl_context;
 mod impl_kardecodelevels;

@@ -137,29 +137,15 @@ impl DecodeGeometry {
     /// own bounds (`n_elements`, dial, stored planes) are checked upstream by
     /// the model-format planner; this checks only what the kernel relies on.
     pub fn for_window(level: u32, group: u32, start: u64, count: u64) -> Result<Self> {
-        if !(MIN_LEVEL..=MAX_LEVEL).contains(&level) {
-            return invalid("KAR level must be 2..=5");
-        }
-        if group == 0 || group > 1024 || !group.is_multiple_of(32) {
-            return invalid("KAR group must be a multiple of 32 in 32..=1024");
-        }
-        if count == 0 || count > MAX_RANGE_ELEMENTS {
-            return invalid("KAR decode count must be 1..=16,777,216");
-        }
+        Self::check_window_args(level, group, count)?;
         let Some(end) = start.checked_add(count) else {
             return invalid("KAR decode range overflows");
         };
         let group_u64 = u64::from(group);
-        let first_word = start / 32;
-        let window_words = end.div_ceil(32) - first_word;
-        let first_group = start / group_u64;
-        let window_groups = end.div_ceil(group_u64) - first_group;
-        let planes_offset = round_up(BOOK_REGION_BYTES + window_groups * 2, PACKET_ALIGN);
-        let plane_stride_words = round_up(window_words, 4);
-        let packet_bytes = planes_offset + u64::from(level) * plane_stride_words * 4;
-        if packet_bytes > u64::from(u32::MAX >> 1) {
-            return invalid("KAR packet exceeds 2 GiB");
-        }
+        let window_words = end.div_ceil(32) - start / 32;
+        let window_groups = end.div_ceil(group_u64) - start / group_u64;
+        let (planes_offset, plane_stride_words, packet_bytes) =
+            Self::packet_layout(level, window_words, window_groups)?;
         Ok(Self {
             level,
             group,
@@ -173,6 +159,30 @@ impl DecodeGeometry {
             window_groups: window_groups as u32,
             packet_bytes: packet_bytes as u32,
         })
+    }
+
+    fn check_window_args(level: u32, group: u32, count: u64) -> Result<()> {
+        if !(MIN_LEVEL..=MAX_LEVEL).contains(&level) {
+            return invalid("KAR level must be 2..=5");
+        }
+        if group == 0 || group > 1024 || !group.is_multiple_of(32) {
+            return invalid("KAR group must be a multiple of 32 in 32..=1024");
+        }
+        if count == 0 || count > MAX_RANGE_ELEMENTS {
+            return invalid("KAR decode count must be 1..=16,777,216");
+        }
+        Ok(())
+    }
+
+    /// (planes offset, plane stride in words, packet bytes) of a window of the given extent.
+    fn packet_layout(level: u32, window_words: u64, window_groups: u64) -> Result<(u64, u64, u64)> {
+        let planes_offset = round_up(BOOK_REGION_BYTES + window_groups * 2, PACKET_ALIGN);
+        let plane_stride_words = round_up(window_words, 4);
+        let packet_bytes = planes_offset + u64::from(level) * plane_stride_words * 4;
+        if packet_bytes > u64::from(u32::MAX >> 1) {
+            return invalid("KAR packet exceeds 2 GiB");
+        }
+        Ok((planes_offset, plane_stride_words, packet_bytes))
     }
 
     /// The device argument guard, evaluated on the host in 64-bit arithmetic.
@@ -189,6 +199,11 @@ impl DecodeGeometry {
         if group == 0 || group > 1024 || !group.is_multiple_of(32) {
             return invalid("KAR group must be a multiple of 32 in 32..=1024");
         }
+        self.check_layout(group)?;
+        self.check_coverage(level, count, group)
+    }
+
+    fn check_layout(&self, group: u64) -> Result<()> {
         if self.head32 >= 32
             || u64::from(self.head_group) >= group
             || !self.scales_offset.is_multiple_of(2)
@@ -199,6 +214,10 @@ impl DecodeGeometry {
         {
             return invalid("KAR packet layout is misaligned or inconsistent");
         }
+        Ok(())
+    }
+
+    fn check_coverage(&self, level: u64, count: u64, group: u64) -> Result<()> {
         let words_needed = (u64::from(self.head32) + count).div_ceil(32);
         let groups_needed = (u64::from(self.head_group) + count - 1) / group + 1;
         if words_needed > u64::from(self.window_words)

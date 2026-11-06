@@ -101,23 +101,30 @@ pub(super) fn expected(
         for h in 0..2 {
             for (side, x) in [(0usize, k), (1, v)] {
                 let (codes, scales) = kv_q8::quantize_head(&x[(r * 2 + h) * HD..(r * 2 + h + 1) * HD]);
-                let place = |image: &mut [Vec<u8>; 4], page: usize| {
-                    let row = (page * 2 + h) * 4 + pos % 4;
-                    for (d, c) in codes.iter().enumerate() {
-                        image[side][row * HD + d] = *c as u8;
-                    }
-                    for (g, s) in scales.iter().enumerate() {
-                        image[2 + side][(row * 4 + g) * 2..(row * 4 + g) * 2 + 2].copy_from_slice(&s.to_le_bytes());
-                    }
-                };
-                place(&mut ident, pos / 4);
+                place_head(&mut ident, (side, h, pos), pos / 4, (&codes, &scales));
                 if table[pos / 4] >= 0 {
-                    place(&mut slots, table[pos / 4] as usize);
+                    place_head(&mut slots, (side, h, pos), table[pos / 4] as usize, (&codes, &scales));
                 }
             }
         }
     }
     (ident, slots)
+}
+
+/// Write one head's codes and scales of position `pos` into `page` of `image` (`side` 0 = K, 1 = V).
+fn place_head(
+    image: &mut [Vec<u8>; 4],
+    (side, h, pos): (usize, usize, usize),
+    page: usize,
+    (codes, scales): (&[i8], &[u16]),
+) {
+    let row = (page * 2 + h) * 4 + pos % 4;
+    for (d, c) in codes.iter().enumerate() {
+        image[side][row * HD + d] = *c as u8;
+    }
+    for (g, s) in scales.iter().enumerate() {
+        image[2 + side][(row * 4 + g) * 2..(row * 4 + g) * 2 + 2].copy_from_slice(&s.to_le_bytes());
+    }
 }
 
 /// One query's selection: `blocks` distinct ascending blocks expanded to cells, the last block possibly partial.
