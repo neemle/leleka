@@ -192,45 +192,65 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
         raw: &'lease DeviceBuffer<'lease>,
         h: &'lease DeviceBuffer<'lease>,
     ) -> Result<()> {
+        let bufs = [history, columns, weights, next_history, raw, h];
         let result = (|| {
             self.ready(Step::Conv)?;
-            let (whole, scanned_row, range) = self.columns.ok_or(Error::InvalidQwenShape)?;
-            if scanned_row != row || columns.handle != Some(whole) {
-                return Err(Error::InvalidQwenShape);
-            }
-            let original = Operation::GdnConv.layout();
-            let mut layout = original;
-            layout.bytes[1] = columns.bytes;
-            let queue = &*self.queue;
-            let (_, _, owners) = admission(
-                queue.context,
-                &[history, columns, weights, next_history, raw, h],
-                Admission {
-                    operation: Operation::GdnConv,
-                    layout: Ok(layout),
-                    asset: qwen_ffi::asset(Operation::GdnConv),
-                    epsilon: 0.0,
-                    in_place: false,
-                },
-            )?;
-            let mut handles = owners;
-            handles[1] = range;
-            ranges_layout(Operation::GdnConv, original, handles, original.bytes, false)?;
-            let function = queue.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[CONV];
-            self.commands.push(Command::Qwen(
-                function,
-                Operation::GdnConv,
-                Box::new(Arguments::with_layout(Operation::GdnConv, original, handles, 0.0)),
-            ));
-            self.held.extend_from_slice(&[history, columns, weights, next_history, raw, h]);
-            self.push_scan(GdnQueueStage::ConvRaw, raw)?;
-            self.push_scan(GdnQueueStage::NextHistory, next_history)?;
-            self.push_scan(GdnQueueStage::ConvH, h)?;
-            self.next_history = next_history.handle;
-            self.h = h.handle;
-            self.step = self.step.next();
-            Ok(())
+            let range = self.conv_range(columns, row)?;
+            let handles = self.admit_conv(&bufs, range)?;
+            self.push_conv(bufs, handles)
         })();
         self.latch(result)
+    }
+    /// The retained QKV row's range, once `columns` is the very scanned allocation and `row` its scanned row.
+    fn conv_range(&self, columns: &DeviceBuffer<'_>, row: usize) -> Result<ffi::BufferHandle> {
+        let (whole, scanned_row, range) = self.columns.ok_or(Error::InvalidQwenShape)?;
+        if scanned_row != row || columns.handle != Some(whole) {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(range)
+    }
+    /// Admits the whole batched owner; only the fixed row range replaces its handle.
+    fn admit_conv(
+        &self,
+        bufs: &[&'lease DeviceBuffer<'lease>; 6],
+        range: ffi::BufferHandle,
+    ) -> Result<[ffi::BufferHandle; 9]> {
+        let original = Operation::GdnConv.layout();
+        let mut layout = original;
+        layout.bytes[1] = bufs[1].bytes;
+        let queue = &*self.queue;
+        let (_, _, owners) = admission(
+            queue.context,
+            bufs,
+            Admission {
+                operation: Operation::GdnConv,
+                layout: Ok(layout),
+                asset: qwen_ffi::asset(Operation::GdnConv),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )?;
+        let mut handles = owners;
+        handles[1] = range;
+        ranges_layout(Operation::GdnConv, original, handles, original.bytes, false)?;
+        Ok(handles)
+    }
+    fn push_conv(&mut self, bufs: [&'lease DeviceBuffer<'lease>; 6], handles: [ffi::BufferHandle; 9]) -> Result<()> {
+        let original = Operation::GdnConv.layout();
+        let [_, _, _, next_history, raw, h] = bufs;
+        let function = self.queue.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[CONV];
+        self.commands.push(Command::Qwen(
+            function,
+            Operation::GdnConv,
+            Box::new(Arguments::with_layout(Operation::GdnConv, original, handles, 0.0)),
+        ));
+        self.held.extend_from_slice(&bufs);
+        self.push_scan(GdnQueueStage::ConvRaw, raw)?;
+        self.push_scan(GdnQueueStage::NextHistory, next_history)?;
+        self.push_scan(GdnQueueStage::ConvH, h)?;
+        self.next_history = next_history.handle;
+        self.h = h.handle;
+        self.step = self.step.next();
+        Ok(())
     }
 }

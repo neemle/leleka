@@ -4,6 +4,11 @@
 use super::*;
 
 impl Api {
+    /// The dynamic shared-memory sizes an MMQ kernel may be raised to: a closed list.
+    const MMQ_SHARED_BYTES: [u32; 22] = [
+        40992, 42048, 43104, 44160, 45216, 46272, 48384, 45088, 46144, 47200, 48256, 49312, 50368, 52480, 51520, 53632,
+        55616, 55744, 57728, 57856, 59840, 61952,
+    ];
     pub(crate) fn memory_info(&self) -> Result<(usize, usize)> {
         // Lazy fixed resolution leaves unrelated existing/mock APIs intact.
         // A missing query symbol fails explicitly; it never fabricates free VRAM.
@@ -65,31 +70,7 @@ impl Api {
         FunctionHandle::qwen_success(function as usize)
     }
     pub(crate) fn mmq_shared(&self, function: FunctionHandle, bytes: u32) -> Result<()> {
-        if !matches!(
-            bytes,
-            40992
-                | 42048
-                | 43104
-                | 44160
-                | 45216
-                | 46272
-                | 48384
-                | 45088
-                | 46144
-                | 47200
-                | 48256
-                | 49312
-                | 50368
-                | 52480
-                | 51520
-                | 53632
-                | 55616
-                | 55744
-                | 57728
-                | 57856
-                | 59840
-                | 61952
-        ) {
+        if !Self::MMQ_SHARED_BYTES.contains(&bytes) {
             return Err(Error::InvalidProjectionShape);
         }
         let library = &self._library;

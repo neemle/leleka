@@ -72,58 +72,78 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
         next_state: &'lease DeviceBuffer<'lease>,
         readout: &'lease DeviceBuffer<'lease>,
     ) -> Result<()> {
+        let bufs = [state, qk, h, gate, beta, next_state, readout];
         let result = (|| {
             self.ready(Step::Recurrence)?;
             self.same(self.qk, qk)?;
             self.same(self.h, h)?;
             self.same(self.gate, gate)?;
             self.same(self.sigmoid, beta)?;
-            let original = Operation::GdnStep.layout();
-            // Admit the WHOLE real allocations, including aliases outside the
-            // consumed ranges, before deriving any private pointer operands.
-            let mut whole = original;
-            whole.bytes = [STATE_BYTES, QK_BYTES, QK_BYTES, 192, 192, STATE_BYTES, 24_576, 0, 0];
-            whole.align = [4; 9];
-            whole.count = 7;
-            whole.outputs = 0b110_0000;
-            let queue = &*self.queue;
-            let (_, _, owners) = admission(
-                queue.context,
-                &[state, qk, h, gate, beta, next_state, readout],
-                Admission {
-                    operation: Operation::GdnStep,
-                    layout: Ok(whole),
-                    asset: qwen_ffi::asset(Operation::GdnStep),
-                    epsilon: 0.0,
-                    in_place: false,
-                },
-            )?;
-            let status = queue.status_handle()?;
-            for owner in &owners[..7] {
-                if owner.overlaps(1, status, STATUS_BYTES) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            let q = owners[1].checked_subspan(QK_BYTES, 0, 8192)?;
-            let k = owners[1].checked_subspan(QK_BYTES, 8192, 8192)?;
-            let v = owners[2].checked_subspan(QK_BYTES, 16_384, 24_576)?;
-            let handles = [owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0]];
-            ranges_layout(Operation::GdnStep, original, handles, original.bytes, false)?;
-            let function = queue.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[STEP];
-            self.commands.push(Command::Qwen(
-                function,
-                Operation::GdnStep,
-                Box::new(Arguments::with_layout(Operation::GdnStep, original, handles, 0.0)),
-            ));
-            self.held.extend_from_slice(&[state, qk, h, gate, beta, next_state, readout]);
-            // Earliest full-state refusal precedes the readout, as before.
-            self.push_scan(GdnQueueStage::NextState, next_state)?;
-            self.push_scan(GdnQueueStage::Readout, readout)?;
-            self.readout = readout.handle;
-            self.step = self.step.next();
-            Ok(())
+            let owners = self.admit_whole_step(&bufs)?;
+            let handles = self.step_handles(owners)?;
+            self.push_recurrence(bufs, handles)
         })();
         self.latch(result)
+    }
+    /// Admits the WHOLE real allocations, including aliases outside the consumed ranges, before any private
+    /// pointer operand is derived.
+    fn admit_whole_step(&self, bufs: &[&'lease DeviceBuffer<'lease>; 7]) -> Result<[ffi::BufferHandle; 9]> {
+        let original = Operation::GdnStep.layout();
+        let mut whole = original;
+        whole.bytes = [STATE_BYTES, QK_BYTES, QK_BYTES, 192, 192, STATE_BYTES, 24_576, 0, 0];
+        whole.align = [4; 9];
+        whole.count = 7;
+        whole.outputs = 0b110_0000;
+        let queue = &*self.queue;
+        let (_, _, owners) = admission(
+            queue.context,
+            bufs,
+            Admission {
+                operation: Operation::GdnStep,
+                layout: Ok(whole),
+                asset: qwen_ffi::asset(Operation::GdnStep),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )?;
+        Ok(owners)
+    }
+    /// The consumed Q/K/V ranges of the admitted owners, none of which may overlap the status words.
+    fn step_handles(&self, owners: [ffi::BufferHandle; 9]) -> Result<[ffi::BufferHandle; 9]> {
+        let original = Operation::GdnStep.layout();
+        let status = self.queue.status_handle()?;
+        for owner in &owners[..7] {
+            if owner.overlaps(1, status, STATUS_BYTES) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        let q = owners[1].checked_subspan(QK_BYTES, 0, 8192)?;
+        let k = owners[1].checked_subspan(QK_BYTES, 8192, 8192)?;
+        let v = owners[2].checked_subspan(QK_BYTES, 16_384, 24_576)?;
+        let handles = [owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0]];
+        ranges_layout(Operation::GdnStep, original, handles, original.bytes, false)?;
+        Ok(handles)
+    }
+    fn push_recurrence(
+        &mut self,
+        bufs: [&'lease DeviceBuffer<'lease>; 7],
+        handles: [ffi::BufferHandle; 9],
+    ) -> Result<()> {
+        let original = Operation::GdnStep.layout();
+        let [_, _, _, _, _, next_state, readout] = bufs;
+        let function = self.queue.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[STEP];
+        self.commands.push(Command::Qwen(
+            function,
+            Operation::GdnStep,
+            Box::new(Arguments::with_layout(Operation::GdnStep, original, handles, 0.0)),
+        ));
+        self.held.extend_from_slice(&bufs);
+        // Earliest full-state refusal precedes the readout, as before.
+        self.push_scan(GdnQueueStage::NextState, next_state)?;
+        self.push_scan(GdnQueueStage::Readout, readout)?;
+        self.readout = readout.handle;
+        self.step = self.step.next();
+        Ok(())
     }
     /// Device-only projection output of the Z role (6,144 words).
     pub fn scan_z(&mut self, z: &'lease DeviceBuffer<'lease>) -> Result<()> {

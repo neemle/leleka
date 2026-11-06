@@ -3,6 +3,75 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The sealed PTX image of a fixed operation.
+fn fixed_ptx(operation: FixedOperation) -> Result<&'static [u8]> {
+    Ok(match operation {
+        FixedOperation::CommonQuantize => COMMON_QUANTIZER_PTX,
+        FixedOperation::GroupedSwiglu => concat!(include_str!("../../moe_group_swiglu.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedDownIq4 => concat!(include_str!("../../moe_group_down_iq4_nl.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedDownQ2 => concat!(include_str!("../../moe_group_down_q2_0.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedIq3 => concat!(include_str!("../../moe_group_iq3_xxs.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedIq2 => concat!(include_str!("../../moe_group_iq2_s.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedIq3S => concat!(include_str!("../../moe_group_iq3_s.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedIq4Xs => concat!(include_str!("../../moe_group_iq4_xs.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedIq3SNc4 => concat!(include_str!("../../moe_group_iq3_s_nc4.ptx"), "\0").as_bytes(),
+        FixedOperation::GroupedIq4XsNc4 => concat!(include_str!("../../moe_group_iq4_xs_nc4.ptx"), "\0").as_bytes(),
+        FixedOperation::Projection(kind) => projection_ptx(kind).ok_or(Error::UnsupportedProjection)?,
+        FixedOperation::VectorAdd => FIXED_PTX,
+        FixedOperation::GrReadFinite => concat!(include_str!("../../gr_read_guard.ptx"), "\0").as_bytes(),
+        FixedOperation::Matvec => MATVEC_PTX,
+        FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => Q5_K_PTX,
+        FixedOperation::Q6K | FixedOperation::Q6KQuantize | FixedOperation::Q6KProject => Q6_K_PTX,
+    })
+}
+
+/// The operations whose PTX is a closed asset family, checked for its encoding before the driver sees it.
+fn is_projection_family(operation: FixedOperation) -> bool {
+    matches!(
+        operation,
+        FixedOperation::CommonQuantize
+            | FixedOperation::GroupedSwiglu
+            | FixedOperation::GroupedDownIq4
+            | FixedOperation::GroupedDownQ2
+            | FixedOperation::GroupedIq3
+            | FixedOperation::GroupedIq2
+            | FixedOperation::GroupedIq3S
+            | FixedOperation::GroupedIq4Xs
+            | FixedOperation::GroupedIq3SNc4
+            | FixedOperation::GroupedIq4XsNc4
+            | FixedOperation::Projection(_)
+            | FixedOperation::Q6K
+            | FixedOperation::Q6KQuantize
+            | FixedOperation::Q6KProject
+    )
+}
+
+/// The fixed C entry name of an operation; the Q5_K / Q6_K family selectors name no entry of their own.
+fn fixed_entry(operation: FixedOperation) -> Result<&'static std::ffi::CStr> {
+    Ok(match operation {
+        FixedOperation::CommonQuantize => c"leleka_quantize_q8_1",
+        FixedOperation::GroupedSwiglu => c"leleka_moe_swiglu_f32_columns",
+        FixedOperation::GroupedDownIq4 => c"leleka_iq4_nl_q8_1_routed_columns",
+        FixedOperation::GroupedDownQ2 => c"leleka_q2_0_q8_1_routed_columns",
+        FixedOperation::GroupedIq3 => c"leleka_iq3_xxs_q8_1_routed_columns",
+        FixedOperation::GroupedIq2 => c"leleka_iq2_s_q8_1_routed_columns",
+        FixedOperation::GroupedIq3S => c"leleka_iq3_s_q8_1_routed_columns",
+        FixedOperation::GroupedIq4Xs => c"leleka_iq4_xs_q8_1_routed_columns",
+        FixedOperation::GroupedIq3SNc4 => c"leleka_iq3_s_q8_1_routed_columns_nc4",
+        FixedOperation::GroupedIq4XsNc4 => c"leleka_iq4_xs_q8_1_routed_columns_nc4",
+        FixedOperation::Projection(kind) => projection_entry(kind),
+        FixedOperation::VectorAdd => c"leleka_vector_add_f32",
+        FixedOperation::GrReadFinite => c"leleka_gr_read_finite",
+        FixedOperation::Matvec => c"leleka_matvec_f32",
+        FixedOperation::Q5K => return Err(Error::InvalidDriverValue("fixed Q5_K entry selector")),
+        FixedOperation::Q5KQuantize => c"leleka_quantize_q8_1",
+        FixedOperation::Q5KProject => c"leleka_q5_k_q8_1",
+        FixedOperation::Q6K => return Err(Error::InvalidDriverValue("fixed Q6_K entry selector")),
+        FixedOperation::Q6KQuantize => c"leleka_quantize_q8_1",
+        FixedOperation::Q6KProject => c"leleka_q6_k_q8_1",
+    })
+}
+
 impl Api {
     pub(crate) fn launch_qwen(
         &self,
@@ -129,41 +198,8 @@ impl Api {
         })
     }
     pub(crate) fn load_fixed_module(&self, operation: FixedOperation) -> Result<ModuleHandle> {
-        let bytes = match operation {
-            FixedOperation::CommonQuantize => COMMON_QUANTIZER_PTX,
-            FixedOperation::GroupedSwiglu => concat!(include_str!("../../moe_group_swiglu.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedDownIq4 => concat!(include_str!("../../moe_group_down_iq4_nl.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedDownQ2 => concat!(include_str!("../../moe_group_down_q2_0.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedIq3 => concat!(include_str!("../../moe_group_iq3_xxs.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedIq2 => concat!(include_str!("../../moe_group_iq2_s.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedIq3S => concat!(include_str!("../../moe_group_iq3_s.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedIq4Xs => concat!(include_str!("../../moe_group_iq4_xs.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedIq3SNc4 => concat!(include_str!("../../moe_group_iq3_s_nc4.ptx"), "\0").as_bytes(),
-            FixedOperation::GroupedIq4XsNc4 => concat!(include_str!("../../moe_group_iq4_xs_nc4.ptx"), "\0").as_bytes(),
-            FixedOperation::Projection(kind) => projection_ptx(kind).ok_or(Error::UnsupportedProjection)?,
-            FixedOperation::VectorAdd => FIXED_PTX,
-            FixedOperation::GrReadFinite => concat!(include_str!("../../gr_read_guard.ptx"), "\0").as_bytes(),
-            FixedOperation::Matvec => MATVEC_PTX,
-            FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => Q5_K_PTX,
-            FixedOperation::Q6K | FixedOperation::Q6KQuantize | FixedOperation::Q6KProject => Q6_K_PTX,
-        };
-        if matches!(
-            operation,
-            FixedOperation::CommonQuantize
-                | FixedOperation::GroupedSwiglu
-                | FixedOperation::GroupedDownIq4
-                | FixedOperation::GroupedDownQ2
-                | FixedOperation::GroupedIq3
-                | FixedOperation::GroupedIq2
-                | FixedOperation::GroupedIq3S
-                | FixedOperation::GroupedIq4Xs
-                | FixedOperation::GroupedIq3SNc4
-                | FixedOperation::GroupedIq4XsNc4
-                | FixedOperation::Projection(_)
-                | FixedOperation::Q6K
-                | FixedOperation::Q6KQuantize
-                | FixedOperation::Q6KProject
-        ) {
+        let bytes = fixed_ptx(operation)?;
+        if is_projection_family(operation) {
             validate_projection_ptx(bytes)?;
         }
         let mut module = std::ptr::null_mut();
@@ -179,40 +215,11 @@ impl Api {
     }
     pub(crate) fn fixed_function(&self, module: ModuleHandle, operation: FixedOperation) -> Result<FunctionHandle> {
         let mut function = std::ptr::null_mut();
+        let entry = fixed_entry(operation)?;
         // SAFETY: live private module in current owner context; fixed C
         // entry name; valid writable opaque function output.
         check("cuModuleGetFunction", unsafe {
-            (self.get_function)(
-                &mut function,
-                module.0 as *mut c_void,
-                match operation {
-                    FixedOperation::CommonQuantize => c"leleka_quantize_q8_1",
-                    FixedOperation::GroupedSwiglu => c"leleka_moe_swiglu_f32_columns",
-                    FixedOperation::GroupedDownIq4 => c"leleka_iq4_nl_q8_1_routed_columns",
-                    FixedOperation::GroupedDownQ2 => c"leleka_q2_0_q8_1_routed_columns",
-                    FixedOperation::GroupedIq3 => c"leleka_iq3_xxs_q8_1_routed_columns",
-                    FixedOperation::GroupedIq2 => c"leleka_iq2_s_q8_1_routed_columns",
-                    FixedOperation::GroupedIq3S => c"leleka_iq3_s_q8_1_routed_columns",
-                    FixedOperation::GroupedIq4Xs => c"leleka_iq4_xs_q8_1_routed_columns",
-                    FixedOperation::GroupedIq3SNc4 => c"leleka_iq3_s_q8_1_routed_columns_nc4",
-                    FixedOperation::GroupedIq4XsNc4 => c"leleka_iq4_xs_q8_1_routed_columns_nc4",
-                    FixedOperation::Projection(kind) => projection_entry(kind),
-                    FixedOperation::VectorAdd => c"leleka_vector_add_f32",
-                    FixedOperation::GrReadFinite => c"leleka_gr_read_finite",
-                    FixedOperation::Matvec => c"leleka_matvec_f32",
-                    FixedOperation::Q5K => {
-                        return Err(Error::InvalidDriverValue("fixed Q5_K entry selector"));
-                    }
-                    FixedOperation::Q5KQuantize => c"leleka_quantize_q8_1",
-                    FixedOperation::Q5KProject => c"leleka_q5_k_q8_1",
-                    FixedOperation::Q6K => {
-                        return Err(Error::InvalidDriverValue("fixed Q6_K entry selector"));
-                    }
-                    FixedOperation::Q6KQuantize => c"leleka_quantize_q8_1",
-                    FixedOperation::Q6KProject => c"leleka_q6_k_q8_1",
-                }
-                .as_ptr(),
-            )
+            (self.get_function)(&mut function, module.0 as *mut c_void, entry.as_ptr())
         })?;
         if function.is_null() {
             return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
