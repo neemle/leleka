@@ -1,0 +1,208 @@
+//! STRA-338 size: the draft-KV phase of `OriginalPromptExecutor::forward`.
+
+#[allow(unused_imports)]
+use super::*;
+use leleka_cuda_driver::{MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpActor};
+
+/// The read-only inputs both draft-KV producers (batched and scalar fallback) take from the chunk.
+struct DraftKvInputs<'a, 'ctx> {
+    binding: &'a ModelBinding,
+    dense: &'a DenseWeightCache<'ctx>,
+    moe: &'a MoeWeightCache<'ctx>,
+    txn: &'a OriginalPromptTxn<'a, 'ctx>,
+    final_row: &'a PromptDeviceFinal,
+    sample: &'a OriginalPromptSample,
+    context: &'ctx Context<'ctx>,
+}
+
+/// The ring and its snapshot the draft KV is written into, and the first position that is still needed.
+type DraftRing<'a, 'ctx> = (&'a mut MtpOriginalInt8<'ctx>, &'a MtpInt8Snapshot, usize);
+
+/// The owners of the two producers: the batched one, and the scalar fallback's actor, retained weights and MTP weights.
+type DraftProducers<'a, 'ctx> = (
+    &'a mut OriginalMtpPrefill<'ctx>,
+    (
+        &'a mut OriginalMtpActor<'ctx>,
+        std::rc::Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+        &'a RetainedOriginalMtpWeights<'ctx>,
+    ),
+);
+
+/// The embedding, scalar policy and cancellation the producers share.
+type DraftExtras<'a, 'ctx, C> = (&'a OriginalPromptEmbedding<'ctx>, (&'a OriginalMtpScalarPolicy, &'a mut C));
+
+fn outcome_name(outcome: &OriginalPromptDraftOutcome) -> &'static str {
+    match outcome {
+        OriginalPromptDraftOutcome::Completed(_) => "Completed",
+        OriginalPromptDraftOutcome::Fallback(_) => "Fallback",
+        OriginalPromptDraftOutcome::Skipped => "Skipped",
+        OriginalPromptDraftOutcome::Cancelled => "Cancelled",
+    }
+}
+
+fn completed_draft(outcome: OriginalPromptDraftOutcome) -> Result<OriginalDraftKvPending> {
+    match outcome {
+        OriginalPromptDraftOutcome::Completed(completed) => Ok(completed),
+        // Optional unported storage and actual no-materialization
+        // need separate genuine outcomes; refusal advances neither.
+        OriginalPromptDraftOutcome::Fallback(_)
+        | OriginalPromptDraftOutcome::Skipped
+        | OriginalPromptDraftOutcome::Cancelled => Err(Error::Unsupported(Stage::Session)),
+    }
+}
+
+impl<'ctx> OriginalPromptExecutor<'ctx> {
+    /// Records the draft KV of the chunk into the draft session's pending ring.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn record_draft_kv(
+        &mut self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        moe: &MoeWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, 'ctx>,
+        chunk: (&mut PromptDeviceRows<'_, '_, '_, 'ctx>, &PromptDeviceFinal, &OriginalPromptSample),
+        draft_args: DraftArgs<'_, 'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<OriginalDraftKvPending> {
+        let draft_span = prof::span(PStage::DraftKv, Some(self.context as &dyn prof::Drain));
+        let draft_kv = self.draft_kv_in_ring(binding, dense, moe, txn, chunk, draft_args, cancelled)?;
+        crate::bringup_trace!("DBG[{:.0}s] forward: draft kv ok", crate::qwen_forward::original_serve_stack::dbg_el());
+        drop(draft_span);
+        Ok(draft_kv)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draft_kv_in_ring(
+        &mut self,
+        binding: &ModelBinding,
+        dense: &DenseWeightCache<'ctx>,
+        moe: &MoeWeightCache<'ctx>,
+        txn: &OriginalPromptTxn<'_, 'ctx>,
+        (rows, final_row, sample): (&mut PromptDeviceRows<'_, '_, '_, 'ctx>, &PromptDeviceFinal, &OriginalPromptSample),
+        (draft, embedding, policy): DraftArgs<'_, 'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<OriginalDraftKvPending> {
+        let producer = self.mtp_prefill.as_mut().ok_or(Error::IdentityMismatch)?;
+        // The scalar (short prompt) fallback must run on the drafter's OWN scalar owner: the ring of the shared
+        // layout is paired with that owner's main arena, a standalone owner is refused with InvalidQwenShape.
+        let (context, max_t) = (self.context, self.max_t);
+        let scalar = self.mtp_full.as_mut().ok_or(Error::IdentityMismatch)?.actor_mut(binding, context, max_t)?;
+        let scalar_weights = std::rc::Rc::clone(self.mtp_scalar_weights.as_ref().ok_or(Error::IdentityMismatch)?);
+        let retained_mtp = self.mtp_weights.clone().ok_or(Error::IdentityMismatch)?;
+        let inputs = DraftKvInputs { binding, dense, moe, txn, final_row, sample, context };
+        draft
+            .with_pending_ring(binding, txn, |ring, prior, first_needed| {
+                let producers = (producer, (scalar, scalar_weights, &retained_mtp));
+                inputs.record_in_ring(rows, producers, (ring, prior, first_needed), (embedding, (policy, cancelled)))
+            })
+            .map_err(|e| {
+                crate::bringup_trace!(
+                    "DBG[{:.0}s] with_pending_ring err {e:?}",
+                    crate::qwen_forward::original_serve_stack::dbg_el()
+                );
+                e
+            })
+    }
+}
+
+impl<'ctx> DraftKvInputs<'_, 'ctx> {
+    /// The batched producer first; the scalar one only when the batched one falls back.
+    fn record_in_ring(
+        &self,
+        rows: &mut PromptDeviceRows<'_, '_, '_, 'ctx>,
+        (producer, scalar_owners): DraftProducers<'_, 'ctx>,
+        (ring, prior, first_needed): DraftRing<'_, 'ctx>,
+        (embedding, (policy, cancelled)): DraftExtras<'_, 'ctx, impl FnMut() -> bool>,
+    ) -> Result<OriginalDraftKvPending> {
+        crate::bringup_trace!(
+            "DBG[{:.0}s] draft ring open first_needed={first_needed:?}",
+            crate::qwen_forward::original_serve_stack::dbg_el()
+        );
+        let mut workspace =
+            self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
+        let batched_ring = (&mut *ring, prior, first_needed);
+        let batched = (embedding, (policy, &mut *cancelled));
+        let outcome = self.record_batched(rows, producer, &mut workspace, batched_ring, batched)?;
+        let outcome = match outcome {
+            OriginalPromptDraftOutcome::Fallback(_) => self.record_scalar(
+                rows,
+                scalar_owners,
+                &mut workspace,
+                (ring, prior, first_needed),
+                (policy, cancelled),
+            )?,
+            other => other,
+        };
+        crate::bringup_trace!(
+            "DBG[{:.0}s] after scalar fallback -> {}",
+            crate::qwen_forward::original_serve_stack::dbg_el(),
+            outcome_name(&outcome)
+        );
+        completed_draft(outcome)
+    }
+
+    fn record_batched(
+        &self,
+        rows: &mut PromptDeviceRows<'_, '_, '_, 'ctx>,
+        producer: &mut OriginalMtpPrefill<'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        (ring, prior, first_needed): DraftRing<'_, 'ctx>,
+        (embedding, (policy, cancelled)): DraftExtras<'_, 'ctx, impl FnMut() -> bool>,
+    ) -> Result<OriginalPromptDraftOutcome> {
+        let outcome = rows.record_original_draft_kv(
+            self.binding,
+            self.dense,
+            self.moe,
+            self.txn,
+            self.final_row,
+            self.sample.next(),
+            producer,
+            workspace,
+            ring,
+            prior,
+            embedding.borrow(self.binding, self.context)?,
+            first_needed,
+            &policy.kv,
+            cancelled,
+        )?;
+        if let OriginalPromptDraftOutcome::Fallback(reason) = &outcome {
+            crate::bringup_trace!("DBG fallback reason: {reason:?}");
+        }
+        crate::bringup_trace!(
+            "DBG[{:.0}s] record_original_draft_kv -> {}",
+            crate::qwen_forward::original_serve_stack::dbg_el(),
+            outcome_name(&outcome)
+        );
+        Ok(outcome)
+    }
+
+    fn record_scalar(
+        &self,
+        rows: &mut PromptDeviceRows<'_, '_, '_, 'ctx>,
+        (scalar, scalar_weights, retained_mtp): (
+            &mut OriginalMtpActor<'ctx>,
+            std::rc::Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+            &RetainedOriginalMtpWeights<'ctx>,
+        ),
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        (ring, prior, first_needed): DraftRing<'_, 'ctx>,
+        (policy, cancelled): (&OriginalMtpScalarPolicy, &mut impl FnMut() -> bool),
+    ) -> Result<OriginalPromptDraftOutcome> {
+        rows.record_original_scalar_draft_kv(
+            self.binding,
+            self.dense,
+            retained_mtp,
+            self.txn,
+            self.final_row,
+            self.sample.next(),
+            scalar,
+            workspace,
+            ring,
+            prior,
+            scalar_weights,
+            first_needed,
+            policy,
+            cancelled,
+        )
+    }
+}
