@@ -136,44 +136,54 @@ pub(crate) fn with_read_ahead<R>(
     }
     advise_sequential(file);
     thread::scope(|scope| {
-        scope.spawn(move || {
-            let mut offset = 0u64;
-            let mut advised = start;
-            while offset < bytes {
-                let count = (bytes - offset).min(CHUNK_BYTES as u64) as usize;
-                #[cfg(target_os = "linux")]
-                {
-                    let target = (start + offset + count as u64 + WILLNEED_AHEAD).min(start + bytes);
-                    if target > advised {
-                        advise_willneed(file, advised, target - advised);
-                        advised = target;
-                    }
-                }
-                #[cfg(not(target_os = "linux"))]
-                let _ = (&mut advised, advise_willneed as fn(&File, u64, u64));
-                let mut buffer = pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_default();
-                buffer.resize(count, 0);
-                if let Err(error) = read_exact_at(file, &mut buffer, start + offset) {
-                    for tx in &senders {
-                        let _ = tx.send(Err(io::Error::new(error.kind(), error.to_string())));
-                    }
-                    return;
-                }
-                // The bytes are in `buffer` now; the cached pages behind them are not needed again by this pass.
-                evict_span(file, start + offset, count as u64);
-                let chunk = Arc::new(Chunk { offset, data: buffer, pool: Arc::clone(&pool) });
-                let mut any = false;
-                for tx in &senders {
-                    any |= tx.send(Ok(Arc::clone(&chunk))).is_ok();
-                }
-                if !any {
-                    return;
-                }
-                offset += count as u64;
-            }
-        });
+        scope.spawn(move || pump(file, (start, bytes), &senders, &pool));
         body(receivers)
     })
+}
+
+/// The reader thread: reads the span chunk by chunk and sends every chunk to every consumer, until the span is
+/// read, a read fails (the error goes to all consumers) or no consumer is left.
+fn pump(file: &File, (start, bytes): (u64, u64), senders: &[SyncSender<io::Result<Arc<Chunk>>>], pool: &Pool) {
+    let mut offset = 0u64;
+    let mut advised = start;
+    while offset < bytes {
+        let count = (bytes - offset).min(CHUNK_BYTES as u64) as usize;
+        advise_ahead(file, &mut advised, (start, bytes), offset + count as u64);
+        let mut buffer = pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_default();
+        buffer.resize(count, 0);
+        if let Err(error) = read_exact_at(file, &mut buffer, start + offset) {
+            for tx in senders {
+                let _ = tx.send(Err(io::Error::new(error.kind(), error.to_string())));
+            }
+            return;
+        }
+        // The bytes are in `buffer` now; the cached pages behind them are not needed again by this pass.
+        evict_span(file, start + offset, count as u64);
+        let chunk = Arc::new(Chunk { offset, data: buffer, pool: Arc::clone(pool) });
+        let mut any = false;
+        for tx in senders {
+            any |= tx.send(Ok(Arc::clone(&chunk))).is_ok();
+        }
+        if !any {
+            return;
+        }
+        offset += count as u64;
+    }
+}
+
+/// Asks the kernel to fetch up to `WILLNEED_AHEAD` bytes beyond `read_end` (an offset in the span), each byte once.
+#[cfg(target_os = "linux")]
+fn advise_ahead(file: &File, advised: &mut u64, (start, bytes): (u64, u64), read_end: u64) {
+    let target = (start + read_end + WILLNEED_AHEAD).min(start + bytes);
+    if target > *advised {
+        advise_willneed(file, *advised, target - *advised);
+        *advised = target;
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn advise_ahead(_file: &File, advised: &mut u64, _span: (u64, u64), _read_end: u64) {
+    let _ = (advised, advise_willneed as fn(&File, u64, u64));
 }
 
 #[cfg(test)]
