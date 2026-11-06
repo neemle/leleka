@@ -103,6 +103,15 @@ impl Context<'_> {
         }
         combine(unload, guard.finish())
     }
+    /// Unload a module whose entries could not all be resolved; a failed unload poisons the context.
+    fn abandon_module<T>(&self, module: ffi::ModuleHandle, error: Error) -> Result<T> {
+        let cleanup = self.driver.api.unload(module);
+        if cleanup.is_err() {
+            self.poisoned.set(true);
+            std::mem::forget(Rc::clone(&self.driver.api));
+        }
+        combine(Err(error), cleanup)
+    }
     pub(super) fn fixed_pair(
         &self,
         cache: &Cell<Option<FixedPairKernels>>,
@@ -116,25 +125,11 @@ impl Context<'_> {
         let module = self.driver.api.load_fixed_module(module_op)?;
         let quantize = match self.driver.api.fixed_function(module, quantize_op) {
             Ok(function) => function,
-            Err(error) => {
-                let cleanup = self.driver.api.unload(module);
-                if cleanup.is_err() {
-                    self.poisoned.set(true);
-                    std::mem::forget(Rc::clone(&self.driver.api));
-                }
-                return combine(Err(error), cleanup);
-            }
+            Err(error) => return self.abandon_module(module, error),
         };
         let project = match self.driver.api.fixed_function(module, project_op) {
             Ok(function) => function,
-            Err(error) => {
-                let cleanup = self.driver.api.unload(module);
-                if cleanup.is_err() {
-                    self.poisoned.set(true);
-                    std::mem::forget(Rc::clone(&self.driver.api));
-                }
-                return combine(Err(error), cleanup);
-            }
+            Err(error) => return self.abandon_module(module, error),
         };
         let kernels = FixedPairKernels { module, quantize, project };
         // Publish only after both closed fixed entries resolve successfully.
@@ -171,36 +166,24 @@ impl Context<'_> {
         }
         combine(unload, guard.finish())
     }
+    /// Resolve kernels with this context current; the context is restored on every path.
+    pub(super) fn kernels_under_guard<T>(&self, resolve: impl FnOnce() -> Result<T>) -> Result<T> {
+        let guard = self.enter()?;
+        let kernels = match resolve() {
+            Ok(kernels) => kernels,
+            Err(error) => return combine(Err(error), guard.finish()),
+        };
+        combine(Ok(kernels), guard.finish())
+    }
     pub(super) fn common_kernels(&self, kind: ProjectionKind) -> Result<(ffi::FunctionHandle, ffi::FunctionHandle)> {
         let quantizer = self.fixed_kernel(FixedOperation::CommonQuantize)?;
         let slot = &self.projection_kernels[kind.layout().0];
         let kernels = if let Some(kernels) = slot.get() {
             kernels
         } else {
-            let module = self.driver.api.load_fixed_module(FixedOperation::Projection(kind))?;
-            let load = (|| {
-                let (dense, routed) = kind.required_modes();
-                let dense =
-                    dense.map(|k| self.driver.api.fixed_function(module, FixedOperation::Projection(k))).transpose()?;
-                let routed = routed
-                    .map(|k| self.driver.api.fixed_function(module, FixedOperation::Projection(k)))
-                    .transpose()?;
-                Ok(ProjectionKernels { module, dense, routed })
-            })();
-            match load {
-                Ok(kernels) => {
-                    slot.set(Some(kernels));
-                    kernels
-                }
-                Err(error) => {
-                    let cleanup = self.driver.api.unload(module);
-                    if cleanup.is_err() {
-                        self.poisoned.set(true);
-                        std::mem::forget(Rc::clone(&self.driver.api));
-                    }
-                    return combine(Err(error), cleanup);
-                }
-            }
+            let kernels = self.load_projection_kernels(kind)?;
+            slot.set(Some(kernels));
+            kernels
         };
         let project = match kind {
             ProjectionKind::Dense(_) => kernels.dense,
@@ -208,5 +191,23 @@ impl Context<'_> {
         }
         .ok_or(Error::InvalidDriverValue("fixed projection cache"))?;
         Ok((quantizer.function, project))
+    }
+    fn load_projection_kernels(&self, kind: ProjectionKind) -> Result<ProjectionKernels> {
+        let module = self.driver.api.load_fixed_module(FixedOperation::Projection(kind))?;
+        match self.resolve_projection_functions(module, kind) {
+            Ok(kernels) => Ok(kernels),
+            Err(error) => self.abandon_module(module, error),
+        }
+    }
+    fn resolve_projection_functions(
+        &self,
+        module: ffi::ModuleHandle,
+        kind: ProjectionKind,
+    ) -> Result<ProjectionKernels> {
+        let (dense, routed) = kind.required_modes();
+        let dense = dense.map(|k| self.driver.api.fixed_function(module, FixedOperation::Projection(k))).transpose()?;
+        let routed =
+            routed.map(|k| self.driver.api.fixed_function(module, FixedOperation::Projection(k))).transpose()?;
+        Ok(ProjectionKernels { module, dense, routed })
     }
 }

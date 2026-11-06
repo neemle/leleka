@@ -58,29 +58,29 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { context, buffers: [None, None], module: None, functions: None, failed: false };
-        let operation = (|| {
-            owner.buffers[0] = Some(context.allocate(GROUP_BYTES)?);
-            owner.buffers[1] = Some(context.allocate(RESULT_BYTES)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                let module = context.driver.api.load_head_greedy()?;
-                owner.module = Some(module);
-                owner.functions = Some([
-                    context.driver.api.head_greedy_function(module, false)?,
-                    context.driver.api.head_greedy_function(module, true)?,
-                ]);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            combine(load, pop)
-        })();
-        if let Err(primary) = operation {
+        if let Err(primary) = owner.init_resources() {
             return combine(Err(primary), owner.close());
         }
         Ok(owner)
+    }
+    fn init_resources(&mut self) -> Result<()> {
+        let context = self.context;
+        self.buffers[0] = Some(context.allocate(GROUP_BYTES)?);
+        self.buffers[1] = Some(context.allocate(RESULT_BYTES)?);
+        let guard = context.enter()?;
+        let load = self.load_functions();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(load, pop)
+    }
+    fn load_functions(&mut self) -> Result<()> {
+        let api = &self.context.driver.api;
+        let module = api.load_head_greedy()?;
+        self.module = Some(module);
+        self.functions = Some([api.head_greedy_function(module, false)?, api.head_greedy_function(module, true)?]);
+        Ok(())
     }
     pub fn allocated_bytes(&self) -> usize {
         self.buffers.iter().flatten().map(|buffer| buffer.bytes).sum()
@@ -88,6 +88,36 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
     /// `None` means a completed whole-vocabulary NaN/Inf refusal. No partial
     /// winner escapes. Every group and result is overwritten, including flags.
     pub fn select(&mut self, source: &DeviceBuffer<'_>) -> Result<Option<HeadGreedySelection>> {
+        let (functions, [source_handle, group_handle, result_handle]) = self.validate_select(source)?;
+        // All stable argument owners and bounded host staging precede commands.
+        let mut first = ffi::HeadGreedyArguments::new(source_handle, group_handle);
+        let mut second = ffi::HeadGreedyArguments::new(group_handle, result_handle);
+        let mut staging = Vec::new();
+        staging.try_reserve_exact(RESULT_BYTES).map_err(|_| Error::HostAllocation)?;
+        staging.resize(RESULT_BYTES, 0);
+        let guard = self.context.enter()?;
+        let operation = self.launch_selection(functions, result_handle, (&mut first, &mut second), &mut staging);
+        let sync = self.context.driver.api.synchronize();
+        let pop = guard.finish();
+        match self.settle_selection((operation, sync, pop), (first, second, staging))? {
+            Some(staging) => self.decode_selection(&staging),
+            None => Ok(None),
+        }
+    }
+    fn validate_select(&self, source: &DeviceBuffer<'_>) -> Result<([ffi::FunctionHandle; 2], [ffi::BufferHandle; 3])> {
+        let functions = self.check_ready(source)?;
+        let source_handle = source.handle.ok_or(Error::ContextPoisoned)?;
+        source_handle.validate_projection_extent(SOURCE_BYTES, 4)?;
+        let (group_handle, result_handle) = self.workspace_handles()?;
+        if source_handle.overlaps(SOURCE_BYTES, group_handle, GROUP_BYTES)
+            || source_handle.overlaps(SOURCE_BYTES, result_handle, RESULT_BYTES)
+            || group_handle.overlaps(GROUP_BYTES, result_handle, RESULT_BYTES)
+        {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok((functions, [source_handle, group_handle, result_handle]))
+    }
+    fn check_ready(&self, source: &DeviceBuffer<'_>) -> Result<[ffi::FunctionHandle; 2]> {
         if self.failed || self.context.is_poisoned() || self.context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -101,8 +131,9 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         if source.bytes != SOURCE_BYTES {
             return Err(Error::InvalidQwenShape);
         }
-        let source_handle = source.handle.ok_or(Error::ContextPoisoned)?;
-        source_handle.validate_projection_extent(SOURCE_BYTES, 4)?;
+        Ok(functions)
+    }
+    fn workspace_buffers(&self) -> Result<(&DeviceBuffer<'ctx>, &DeviceBuffer<'ctx>)> {
         let groups = self.buffers[0].as_ref().ok_or(Error::ContextPoisoned)?;
         let result = self.buffers[1].as_ref().ok_or(Error::ContextPoisoned)?;
         if !std::ptr::eq(self.context, groups.context) || !std::ptr::eq(self.context, result.context) {
@@ -111,32 +142,34 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         if groups.bytes != GROUP_BYTES || result.bytes != RESULT_BYTES {
             return Err(Error::InvalidQwenShape);
         }
+        Ok((groups, result))
+    }
+    fn workspace_handles(&self) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
+        let (groups, result) = self.workspace_buffers()?;
         let group_handle = groups.handle.ok_or(Error::ContextPoisoned)?;
         let result_handle = result.handle.ok_or(Error::ContextPoisoned)?;
         group_handle.validate_projection_extent(GROUP_BYTES, 8)?;
         result_handle.validate_projection_extent(RESULT_BYTES, 8)?;
-        if source_handle.overlaps(SOURCE_BYTES, group_handle, GROUP_BYTES)
-            || source_handle.overlaps(SOURCE_BYTES, result_handle, RESULT_BYTES)
-            || group_handle.overlaps(GROUP_BYTES, result_handle, RESULT_BYTES)
-        {
-            return Err(Error::OutputAliasesInput);
-        }
-        // All stable argument owners and bounded host staging precede commands.
-        let mut first = ffi::HeadGreedyArguments::new(source_handle, group_handle);
-        let mut second = ffi::HeadGreedyArguments::new(group_handle, result_handle);
-        let mut staging = Vec::new();
-        staging.try_reserve_exact(RESULT_BYTES).map_err(|_| Error::HostAllocation)?;
-        staging.resize(RESULT_BYTES, 0);
-        let guard = self.context.enter()?;
-        let mut operation = self.context.driver.api.launch_head_greedy(functions[0], false, &mut first);
-        if operation.is_ok() {
-            operation = self.context.driver.api.launch_head_greedy(functions[1], true, &mut second);
-        }
-        if operation.is_ok() {
-            operation = self.context.driver.api.copy_to(result_handle, &mut staging);
-        }
-        let sync = self.context.driver.api.synchronize();
-        let pop = guard.finish();
+        Ok((group_handle, result_handle))
+    }
+    fn launch_selection(
+        &self,
+        functions: [ffi::FunctionHandle; 2],
+        result_handle: ffi::BufferHandle,
+        (first, second): (&mut ffi::HeadGreedyArguments, &mut ffi::HeadGreedyArguments),
+        staging: &mut Vec<u8>,
+    ) -> Result<()> {
+        let api = &self.context.driver.api;
+        api.launch_head_greedy(functions[0], false, first)?;
+        api.launch_head_greedy(functions[1], true, second)?;
+        api.copy_to(result_handle, staging)
+    }
+    /// `Some(staging)` only when the launches, the synchronize and the context pop all completed.
+    fn settle_selection(
+        &mut self,
+        (operation, sync, pop): (Result<()>, Result<()>, Result<()>),
+        keep: (ffi::HeadGreedyArguments, ffi::HeadGreedyArguments, Vec<u8>),
+    ) -> Result<Option<Vec<u8>>> {
         if operation.is_err() || sync.is_err() || pop.is_err() {
             self.failed = true;
             self.context.poisoned.set(true);
@@ -144,10 +177,13 @@ impl<'ctx> HeadGreedyWorkspace<'ctx> {
         if sync.is_err() || pop.is_err() {
             // Retain actual host ABI/staging and poison all actual source/workspace
             // owners. DeviceBuffer release refuses uncertain Context completion.
-            std::mem::forget((first, second, staging));
+            std::mem::forget(keep);
             return combine(combine(operation, sync), pop).map(|()| None);
         }
         combine(combine(operation, sync), pop)?;
+        Ok(Some(keep.2))
+    }
+    fn decode_selection(&mut self, staging: &[u8]) -> Result<Option<HeadGreedySelection>> {
         let status = u32::from_le_bytes(staging[8..12].try_into().expect("fixed status"));
         match status {
             1 => Ok(None),
