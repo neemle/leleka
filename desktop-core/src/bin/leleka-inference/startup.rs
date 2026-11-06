@@ -112,7 +112,10 @@ pub(super) fn parse_operator(
 
 fn flags_in_order(base: &[String]) -> bool {
     let flags = BASE_FLAGS.iter().enumerate();
-    base.len() == 14 && flags.into_iter().all(|(index, flag)| base[2 * index] == *flag)
+    base.len() == 14
+        && flags
+            .into_iter()
+            .all(|(index, flag)| base[2 * index] == *flag)
 }
 
 fn base_arguments(base: &[String]) -> Result<BaseArguments<'_>, Failure> {

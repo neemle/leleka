@@ -60,10 +60,14 @@ fn spawn_choice(
         )));
     }
     if let Some(observer) = observer {
-        let profile = selection.ranked_profile.ok_or(ADAPTIVE_SLOTS_PROFILE_FAULT)?;
-        return Ok(spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
-            config, profile, observer,
-        ));
+        let profile = selection
+            .ranked_profile
+            .ok_or(ADAPTIVE_SLOTS_PROFILE_FAULT)?;
+        return Ok(
+            spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
+                config, profile, observer,
+            ),
+        );
     }
     if let Some((spawn_owner, fault)) = owner_spawner(&selection) {
         return Ok(spawn_owner(config, selection.ranked_profile.ok_or(fault)?));

@@ -90,8 +90,19 @@ mod original_serve_operator_tests {
         );
         assert!(rest.is_empty());
         let (_, options, rest) = operator_original_serve(&mapped_source_flags()).unwrap();
-        assert_eq!(options.expert_source, leleka_runtime::backend::ExpertSource::Mapped);
-        assert_eq!(rest, args(&["--kar-archive-file", "/a.kar", "--kar-provenance", "/a.json"]));
+        assert_eq!(
+            options.expert_source,
+            leleka_runtime::backend::ExpertSource::Mapped
+        );
+        assert_eq!(
+            rest,
+            args(&[
+                "--kar-archive-file",
+                "/a.kar",
+                "--kar-provenance",
+                "/a.json"
+            ])
+        );
         for bad in [
             args(&["--expert-source"]),
             args(&["--expert-source", "copy"]),
@@ -107,7 +118,10 @@ mod original_serve_operator_tests {
         assert_eq!(mode, Some(OriginalServeMode::Original));
         assert_eq!(options.mode, OriginalServeMode::Original);
         assert_eq!(options.prefill_capacity, Some(1024));
-        assert_eq!(options.mtp_rt_directory, Some(PathBuf::from("/sanitized/mtp")));
+        assert_eq!(
+            options.mtp_rt_directory,
+            Some(PathBuf::from("/sanitized/mtp"))
+        );
         assert_eq!(options.spec_min_p, 0.25);
         assert_eq!(
             (
