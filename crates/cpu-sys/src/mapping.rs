@@ -127,52 +127,47 @@ mod imp {
         if file == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
         }
-        let result = (|| {
-            let mut size: i64 = 0;
-            // SAFETY: `file` is a valid handle and `size` is writable.
-            if unsafe { GetFileSizeEx(file, &mut size) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let len = usize::try_from(size).map_err(|_| io::Error::other("file too large"))?;
-            if len == 0 {
-                return Ok(Mapping {
-                    ptr: std::ptr::NonNull::dangling().as_ptr(),
-                    len: 0,
-                    imp: Handle { mapping: 0 },
-                });
-            }
-            // SAFETY: `file` is a valid handle; a null name creates an anonymous mapping object.
-            let mapping = unsafe {
-                CreateFileMappingW(
-                    file,
-                    std::ptr::null_mut(),
-                    PAGE_READONLY,
-                    0,
-                    0,
-                    std::ptr::null(),
-                )
-            };
-            if mapping == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: `mapping` is a valid mapping handle; length 0 maps the whole file.
-            let ptr = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
-            if ptr.is_null() {
-                let e = io::Error::last_os_error();
-                // SAFETY: closing the handle created above.
-                unsafe { CloseHandle(mapping) };
-                return Err(e);
-            }
-            Ok(Mapping {
-                ptr,
-                len,
-                imp: Handle { mapping },
-            })
-        })();
+        let result = map_read_only(file);
         // The mapping object keeps the file alive; the file handle is no longer needed.
         // SAFETY: closing the handle created above.
         unsafe { CloseHandle(file) };
         result
+    }
+
+    /// Map the whole file behind the open handle `file` read-only (an empty file maps nothing).
+    fn map_read_only(file: isize) -> io::Result<Mapping> {
+        let mut size: i64 = 0;
+        // SAFETY: `file` is a valid handle and `size` is writable.
+        if unsafe { GetFileSizeEx(file, &mut size) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let len = usize::try_from(size).map_err(|_| io::Error::other("file too large"))?;
+        if len == 0 {
+            return Ok(Mapping {
+                ptr: std::ptr::NonNull::dangling().as_ptr(),
+                len: 0,
+                imp: Handle { mapping: 0 },
+            });
+        }
+        // SAFETY: `file` is a valid handle; a null name creates an anonymous mapping object.
+        let mapping =
+            unsafe { CreateFileMappingW(file, std::ptr::null_mut(), PAGE_READONLY, 0, 0, std::ptr::null()) };
+        if mapping == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `mapping` is a valid mapping handle; length 0 maps the whole file.
+        let ptr = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
+        if ptr.is_null() {
+            let e = io::Error::last_os_error();
+            // SAFETY: closing the handle created above.
+            unsafe { CloseHandle(mapping) };
+            return Err(e);
+        }
+        Ok(Mapping {
+            ptr,
+            len,
+            imp: Handle { mapping },
+        })
     }
 
     pub fn close(ptr: *const u8, len: usize, handle: &Handle) {
@@ -207,8 +202,7 @@ mod imp {
 
     pub fn open(path: &Path) -> io::Result<Mapping> {
         let file = File::open(path)?;
-        let len = usize::try_from(file.metadata()?.len())
-            .map_err(|_| io::Error::other("file too large"))?;
+        let len = usize::try_from(file.metadata()?.len()).map_err(|_| io::Error::other("file too large"))?;
         if len == 0 {
             return Ok(Mapping {
                 ptr: std::ptr::NonNull::dangling().as_ptr(),
@@ -217,16 +211,7 @@ mod imp {
             });
         }
         // SAFETY: valid descriptor and length; a failed call returns MAP_FAILED (all bits set).
-        let ptr = unsafe {
-            mmap(
-                std::ptr::null_mut(),
-                len,
-                PROT_READ,
-                MAP_PRIVATE,
-                file.as_raw_fd(),
-                0,
-            )
-        };
+        let ptr = unsafe { mmap(std::ptr::null_mut(), len, PROT_READ, MAP_PRIVATE, file.as_raw_fd(), 0) };
         if ptr as isize == -1 {
             return Err(io::Error::last_os_error());
         }
