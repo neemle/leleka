@@ -159,3 +159,24 @@ fn items_number_calls_by_their_place_in_the_answer() {
         matches!(&items[2], crate::responses::OutputItem::FunctionCall { call_id, .. } if call_id == "call_ab_1_1")
     );
 }
+
+#[test]
+fn the_reasoning_marker_and_characters_may_split_anywhere() {
+    let input = "Коротка думка</think>\n\n4".as_bytes();
+    for split in 0..=input.len() {
+        let mut stream = super::reasoning_split::ReasoningSplit::default();
+        let shown = stream.push(&input[..split]) + &stream.push(&input[split..]);
+        assert_eq!(shown, "Коротка думка", "split at {split}");
+        assert!(stream.finish().is_empty());
+    }
+}
+
+#[test]
+fn utf8_waits_for_a_whole_character_and_replaces_what_stays_cut() {
+    let mut pending = vec![0xe2, 0x82];
+    assert_eq!(drain_utf8(&mut pending, false), "");
+    pending.push(0xac);
+    assert_eq!(drain_utf8(&mut pending, false), "\u{20ac}");
+    pending.extend_from_slice(&[0xf0, 0x9f]);
+    assert_eq!(drain_utf8(&mut pending, true), "\u{fffd}");
+}

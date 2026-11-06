@@ -78,10 +78,10 @@ use intake::{
 };
 pub use intake::{TracedJson, count_input_tokens};
 mod reasoning;
+#[allow(unused_imports)]
+use reasoning::reasoning_plan;
 #[cfg(test)]
 use reasoning::render_request_prompt;
-#[allow(unused_imports)]
-use reasoning::{ReasoningStream, reasoning_plan};
 mod render;
 use render::render_request;
 mod resources;
@@ -96,12 +96,9 @@ use stream::*;
 mod tool_recovery;
 pub use tool_recovery::set_tool_call_recovery;
 #[allow(unused_imports)]
-use tool_recovery::{
-    at_end_plan, decode_generation_with, decoded_items, finish_output, log_tool_notes,
-    parse_output_items_after, tool_call_recovery, tool_options,
-};
+use tool_recovery::{at_end_plan, finish_output, log_tool_notes, tool_call_recovery};
 #[cfg(test)]
-use tool_recovery::{decode_generation, parse_output_items};
+use tool_recovery::{parse_output_items, parse_output_items_after};
 
 // The pure part of the protocol lives in `leleka-gateway-domain`; the old paths stay.
 pub use leleka_gateway_domain::responses::{
@@ -109,9 +106,9 @@ pub use leleka_gateway_domain::responses::{
 };
 #[allow(unused_imports)]
 use leleka_gateway_domain::responses::{
-    DecodedGeneration, decode_generation_noted, flat_tools, is_structured, parse_output_items_with,
-    reasoning_effort, reasoning_enabled, reject_remote_refs, render_request_with, text_part,
-    tool_schema_accepted, unsupported_gptoss_sampling, validate_live_subset, validate_text_format,
+    flat_tools, is_structured, parse_output_items_with, reasoning_effort, reasoning_enabled,
+    reject_remote_refs, render_request_with, text_part, tool_schema_accepted,
+    unsupported_gptoss_sampling, validate_live_subset, validate_text_format,
 };
 
 #[cfg(test)]

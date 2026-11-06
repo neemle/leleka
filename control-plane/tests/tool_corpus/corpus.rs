@@ -61,8 +61,8 @@ struct Seen {
     reasoning: String,
 }
 
-/// What `responses.rs::decode_generation_with` does with the bytes of a reasoning request (kept in step with it by
-/// hand).
+/// What the reading at the end (`leleka_gateway_domain::output`, `at_end.rs`) does with the bytes of a reasoning
+/// request (kept in step with it by hand).
 fn split_reasoning(spec: &Specimen, recovery: bool) -> Result<(String, String), String> {
     if !spec.thinking {
         return Ok((String::new(), spec.text.clone()));

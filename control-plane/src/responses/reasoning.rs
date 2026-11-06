@@ -1,45 +1,7 @@
-//! The reasoning stream splitter (`</think>` across chunks) and the reasoning-budget plan of a request.
+//! The reasoning-budget plan of a request.
 
 #[allow(unused_imports)]
 use super::*;
-
-#[derive(Default)]
-pub(super) struct ReasoningStream {
-    pending: Vec<u8>,
-    pub(super) ended: bool,
-}
-
-impl ReasoningStream {
-    pub(super) fn push(&mut self, bytes: &[u8]) -> String {
-        if self.ended {
-            return String::new();
-        }
-        self.pending.extend_from_slice(bytes);
-        let marker = b"</think>";
-        if let Some(at) = self
-            .pending
-            .windows(marker.len())
-            .position(|part| part == marker)
-        {
-            let text = String::from_utf8_lossy(&self.pending[..at]).into_owned();
-            self.pending.clear();
-            self.ended = true;
-            return text;
-        }
-        let keep = (1..marker.len())
-            .rev()
-            .find(|n| self.pending.ends_with(&marker[..*n]))
-            .unwrap_or(0);
-        let tail = self.pending.split_off(self.pending.len() - keep);
-        let text = drain_utf8(&mut self.pending, false);
-        self.pending.extend_from_slice(&tail);
-        text
-    }
-
-    pub(super) fn finish(&mut self) -> String {
-        drain_utf8(&mut self.pending, true)
-    }
-}
 
 /// The reasoning-budget wrap-up for this request, if thinking is on and a budget is set (the
 /// request's `reasoning_budget_tokens`, else the config's).

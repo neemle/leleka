@@ -58,6 +58,7 @@ fn log_failed_output(split: Option<(Option<&str>, &str)>) {
 }
 
 /// How tool calls are read: `natural_stop` as the generation ended, recovery as configured.
+#[cfg(test)]
 pub(super) fn tool_options(natural_stop: bool) -> tool_output::Options {
     tool_output::Options {
         natural_stop,
@@ -76,6 +77,7 @@ pub(super) fn parse_output_items(
 
 /// `natural_stop`: the generation ended by itself and not at the token limit, so a call that ends the text on
 /// `</function>` is whole.
+#[cfg(test)]
 pub(super) fn parse_output_items_after(
     request: &CreateRequest,
     output: String,
@@ -92,64 +94,4 @@ pub(super) fn log_tool_notes(notes: &tool_output::Notes) {
     if !notes.is_empty() {
         crate::elog!("tool call accepted beyond the template form ({notes})");
     }
-}
-
-#[cfg(test)]
-pub(super) fn decode_generation(
-    tokenizer: &dyn TextCodec,
-    ids: &[u32],
-    reasoning: bool,
-    finish: Finish,
-) -> Result<DecodedGeneration, String> {
-    decode_generation_with(tokenizer, ids, reasoning, finish, &[])
-}
-
-/// `tools`: the flat declarations of the request, to tell a call the reasoning ends on from one it only quotes.
-pub(super) fn decode_generation_with(
-    tokenizer: &dyn TextCodec,
-    ids: &[u32],
-    reasoning: bool,
-    finish: Finish,
-    tools: &[Value],
-) -> Result<DecodedGeneration, String> {
-    let on_call = || {
-        crate::elog!(
-            "tool call accepted beyond the template form (written inside the reasoning, no </think>)"
-        );
-    };
-    decode_generation_noted(
-        tokenizer,
-        ids,
-        reasoning,
-        finish,
-        tools,
-        tool_options(true),
-        on_call,
-    )
-}
-
-pub(super) fn decoded_items(
-    request: &CreateRequest,
-    decoded: DecodedGeneration,
-    id: &str,
-    natural_stop: bool,
-) -> Result<(Vec<OutputItem>, u64), String> {
-    let mut items = Vec::new();
-    let mut reasoning_incomplete = false;
-    if let Some((text, complete)) = decoded.reasoning {
-        items.push(OutputItem::Reasoning {
-            deltas: vec![text],
-            complete,
-        });
-        reasoning_incomplete = !complete;
-    }
-    if !reasoning_incomplete {
-        items.extend(parse_output_items_after(
-            request,
-            decoded.answer,
-            id,
-            natural_stop,
-        )?);
-    }
-    Ok((items, decoded.reasoning_tokens))
 }
