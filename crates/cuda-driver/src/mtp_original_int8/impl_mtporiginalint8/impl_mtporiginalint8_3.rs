@@ -3,48 +3,67 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Whether the previous witness already holds this very page at index `p`.
+fn page_shared(previous: Option<&MtpInt8Snapshot>, p: usize, page: &Rc<Page>) -> bool {
+    previous.is_some_and(|old| p < old.0.end.div_ceil(4) && old.0.pages.get(p).is_some_and(|x| Rc::ptr_eq(x, page)))
+}
 impl<'ctx> MtpOriginalInt8<'ctx> {
     /// Restore real immutable host pages, then exact Original modulo ring blocks.
     /// The current witness is invalidated BEFORE any write; valid-end guards prevent
     /// O(1) future-backing pages from incorrectly skipping rematerialization.
     pub fn restore(&mut self, w: &mut NativeBatchWorkspace<'ctx>, s: &MtpInt8Snapshot) -> Result<()> {
-        self.validate_snapshot(s)?;
-        w.validate_context(self.context)?;
-        self.generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
-        if self.current.as_ref().is_some_and(|old| Rc::ptr_eq(&old.0, &s.0)) {
+        if !self.begin_restore(w, s)? {
             return Ok(());
         }
         let previous = self.current.take();
         if self.fully_resident()? {
-            // Canonical snapshots remain genuine; restore overwritten accepted pages
-            // to the same identity cells before publishing the restored witness.
-            for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
-                if previous.as_ref().is_some_and(|old| {
-                    p < old.0.end.div_ceil(4) && old.0.pages.get(p).is_some_and(|x| Rc::ptr_eq(x, page))
-                }) {
-                    continue;
-                }
-                let state = self.physical()?.selected.as_ref().ok_or(Error::ContextPoisoned)?;
-                for (i, n) in PAGE_BYTES.into_iter().enumerate() {
-                    state.copy_from(i, p * n, &page.runs[i])?;
-                }
-            }
-            self.current = Some(s.clone());
-            return Ok(());
+            return self.restore_resident(s, previous.as_ref());
         }
+        self.write_host_pages(s, previous.as_ref())?;
+        let commands = self.restore_commands(s)?;
+        if !commands.is_empty() {
+            self.execute(w, commands)?;
+        }
+        self.current = Some(s.clone());
+        Ok(())
+    }
+    /// Admit the restore and bump the generation; `false` when `s` is already the current witness.
+    fn begin_restore(&mut self, w: &NativeBatchWorkspace<'ctx>, s: &MtpInt8Snapshot) -> Result<bool> {
+        self.validate_snapshot(s)?;
+        w.validate_context(self.context)?;
+        self.generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
+        Ok(!self.current.as_ref().is_some_and(|old| Rc::ptr_eq(&old.0, &s.0)))
+    }
+    /// Canonical snapshots remain genuine; restore overwritten accepted pages
+    /// to the same identity cells before publishing the restored witness.
+    fn restore_resident(&mut self, s: &MtpInt8Snapshot, previous: Option<&MtpInt8Snapshot>) -> Result<()> {
+        for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
+            if page_shared(previous, p, page) {
+                continue;
+            }
+            let state = self.physical()?.selected.as_ref().ok_or(Error::ContextPoisoned)?;
+            for (i, n) in PAGE_BYTES.into_iter().enumerate() {
+                state.copy_from(i, p * n, &page.runs[i])?;
+            }
+        }
+        self.current = Some(s.clone());
+        Ok(())
+    }
+    /// Write the snapshot's host pages that the previous witness did not already hold.
+    fn write_host_pages(&self, s: &MtpInt8Snapshot, previous: Option<&MtpInt8Snapshot>) -> Result<()> {
         let mut mapped = self.mapped_mut()?;
         for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
-            if previous
-                .as_ref()
-                .is_some_and(|old| p < old.0.end.div_ceil(4) && old.0.pages.get(p).is_some_and(|x| Rc::ptr_eq(x, page)))
-            {
+            if page_shared(previous, p, page) {
                 continue;
             }
             for (i, n) in PAGE_BYTES.into_iter().enumerate() {
                 mapped.write(HOST_OFFSETS[i] + p * n, &page.runs[i])?;
             }
         }
-        drop(mapped);
+        Ok(())
+    }
+    /// The modulo ring blocks as device copies from the mapped host pages, one run per contiguous slot range.
+    fn restore_commands(&self, s: &MtpInt8Snapshot) -> Result<Vec<Command>> {
         let b1 = s.0.end.div_ceil(4);
         let b0 = b1.saturating_sub(self.slots);
         let mut commands = Vec::new();
@@ -62,10 +81,6 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             }
             b += run;
         }
-        if !commands.is_empty() {
-            self.execute(w, commands)?;
-        }
-        self.current = Some(s.clone());
-        Ok(())
+        Ok(commands)
     }
 }

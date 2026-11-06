@@ -52,11 +52,7 @@ impl OriginalMtpFullPolicy {
             self.old_grouped_s2 as u32,
             self.native_final_gr as u32,
             self.fp32_final_gr as u32,
-            match self.gr {
-                OriginalMtpGrVariant::Plain => 0,
-                OriginalMtpGrVariant::Split => 1,
-                OriginalMtpGrVariant::Staged => 2,
-            },
+            gr_variant_code(self.gr),
             k.disabled as u32,
             k.alternate_f16 as u32,
             k.rotated as u32,
@@ -79,16 +75,7 @@ impl OriginalMtpFullPolicy {
 impl OriginalMtpFullPolicy {
     pub(in super::super) fn validate_selected(&self) -> Result<()> {
         let k = &self.kv;
-        if self.legacy_router_mode > 2
-            || k.disabled
-            || k.hybrid
-            || k.rotated
-            || k.q4
-            || k.alternate_f16
-            || k.mode != 0
-            || k.rope_table_enabled
-            || k.multimodal_positions
-        {
+        if self.legacy_router_mode > 2 || kv_unsupported(k) {
             return Err(Error::UnsupportedQwenOperation);
         }
         if [k.theta_scale, k.freq_scale, k.corr_low, k.corr_high, k.ext_factor, k.mscale].iter().any(|v| !v.is_finite())
@@ -99,6 +86,25 @@ impl OriginalMtpFullPolicy {
             return Err(Error::InvalidProjectionShape);
         }
         Ok(())
+    }
+}
+/// A draft KV policy the literal Original path does not run: any disabled, hybrid, rotated, q4, f16-alternate,
+/// non-zero-mode, rope-table or multimodal-position variant.
+fn kv_unsupported(k: &DraftKvPolicy) -> bool {
+    k.disabled
+        || k.hybrid
+        || k.rotated
+        || k.q4
+        || k.alternate_f16
+        || k.mode != 0
+        || k.rope_table_enabled
+        || k.multimodal_positions
+}
+fn gr_variant_code(gr: OriginalMtpGrVariant) -> u32 {
+    match gr {
+        OriginalMtpGrVariant::Plain => 0,
+        OriginalMtpGrVariant::Split => 1,
+        OriginalMtpGrVariant::Staged => 2,
     }
 }
 

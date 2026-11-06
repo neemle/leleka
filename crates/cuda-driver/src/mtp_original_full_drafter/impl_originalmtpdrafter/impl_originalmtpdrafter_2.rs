@@ -13,20 +13,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let c = scalar.context;
         let max_t = scalar.max_t;
         let stream = scalar.stream.take().ok_or(Error::ContextPoisoned)?;
-        let mut result = Self {
-            full: Some(full),
-            scalar: Some(scalar),
-            graphs: None,
-            stream: Some(stream),
-            context: c,
-            failed: false,
-            max_t,
-            graph_metadata: 0,
-            direct_window_mode: None,
-            ring_owner: None,
-            policy_key: None,
-            in_flight: None,
-        };
+        let mut result = Self::unregistered(full, scalar, stream);
         let op = (|| {
             result.graphs = Some(OriginalGraphRegistry::new(c, 2 * (max_t + max_t.saturating_sub(2)))?);
             Ok(())
@@ -35,6 +22,26 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             return combine(Err(primary), result.close_inner());
         }
         Ok(result)
+    }
+    fn unregistered(
+        full: OriginalMtpFullForward<'ctx>,
+        scalar: OriginalMtpScalarPrefill<'ctx>,
+        stream: OriginalGpuStream<'ctx>,
+    ) -> Self {
+        Self {
+            context: scalar.context,
+            max_t: scalar.max_t,
+            full: Some(full),
+            scalar: Some(scalar),
+            graphs: None,
+            stream: Some(stream),
+            failed: false,
+            graph_metadata: 0,
+            direct_window_mode: None,
+            ring_owner: None,
+            policy_key: None,
+            in_flight: None,
+        }
     }
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(self.context, c) {

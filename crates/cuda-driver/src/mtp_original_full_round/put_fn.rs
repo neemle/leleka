@@ -27,9 +27,39 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         rows: usize,
     ) -> Result<()> {
         self.validate_context(self.inner.context)?;
+        self.check_first_repeat(&window, &selection, rows)?;
+        let source = window.residuals()?.qwen_address();
+        let dest = self.check_staging_window(source, rows)?;
+        self.install_staged(window, selection, rows)?;
+        self.run_staging(|| {
+            for t in 0..rows {
+                self.inner.modules[13].copy_sync(dest + (t * 40960) as u64, source, 40960)?;
+            }
+            Ok(())
+        })
+    }
+    /// The mapped window address the `rows` repeated residual rows are copied to; it must not overlap the source row.
+    fn check_staging_window(&self, source: u64, rows: usize) -> Result<u64> {
+        let o = &self.inner;
+        if source % 16 != 0 {
+            return Err(Error::InvalidSize);
+        }
+        let dest = o.mapped_address(o.mapped_window_offset(), rows * 40960)?;
+        if overlap(source, 40960, dest, rows * 40960)? {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok(dest)
+    }
+    /// One genuine completed row repeated `rows` times: the window is a single real row inside the cell range.
+    fn check_first_repeat(
+        &self,
+        window: &OriginalVerifyWindow<'ctx>,
+        selection: &NativeHeadSelection,
+        rows: usize,
+    ) -> Result<()> {
         window.validate_context(self.inner.context)?;
         window.validate_mtp_geometry()?;
-        window.validate_selection(&selection)?;
+        window.validate_selection(selection)?;
         if window.rows() != 1
             || rows == 0
             || rows > self.inner.max_t
@@ -38,30 +68,32 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
-        let source = window.residuals()?;
+        Ok(())
+    }
+    /// Retain the window as the not yet ready first-repeat staged source.
+    fn install_staged(
+        &self,
+        window: Rc<OriginalVerifyWindow<'ctx>>,
+        selection: NativeHeadSelection,
+        rows: usize,
+    ) -> Result<()> {
         let o = &self.inner;
-        if source.qwen_address() % 16 != 0 {
-            return Err(Error::InvalidSize);
-        }
-        let dest = o.mapped_address(o.mapped_window_offset(), rows * 40960)?;
-        if overlap(source.qwen_address(), 40960, dest, rows * 40960)? {
-            return Err(Error::OutputAliasesInput);
-        }
         let staged =
             StagedSource { window, selection, accepted_row: 0, next_j: 0, ready: false, rows, first_repeat: true };
         staged.validate(o.context)?;
         *o.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)? = Some(staged);
+        Ok(())
+    }
+    /// Run the staging copies inside the context; a failed copy or pop fails and poisons the owner. The staged
+    /// source becomes ready only after a clean completion.
+    fn run_staging(&self, copies: impl FnOnce() -> Result<()>) -> Result<()> {
+        let o = &self.inner;
         let g = o.context.enter().inspect_err(|_| {
             o.failed.set(true);
             o.context.poison();
             o.context.retain_driver();
         })?;
-        let copies = (|| {
-            for t in 0..rows {
-                o.modules[13].copy_sync(dest + (t * 40960) as u64, source.qwen_address(), 40960)?;
-            }
-            Ok(())
-        })();
+        let copies = copies();
         let pop = g.finish();
         if copies.is_err() || pop.is_err() {
             o.failed.set(true);
@@ -111,45 +143,60 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         window.validate_context(self.inner.context)?;
         window.validate_mtp_geometry()?;
+        self.check_verifier_rows(&window, rows, first_repeat)?;
+        let source = window.actual_mtp_residual_bank(rows)?.qwen_address();
+        let dest = scalar.address(0, rows * 40960)?;
+        check_direct_bank(source, dest, rows)?;
+        let mut result = self.prepare_round(scalar, ring, rows, policy)?;
+        replace_residual_copy(&mut result, rows, (dest, source))?;
+        result.direct_window = Some(window);
+        Ok(result)
+    }
+    /// The verifier window must hold `rows` rows (a single row for the first repeat, which must be staged).
+    fn check_verifier_rows(
+        &self,
+        window: &Rc<OriginalVerifyWindow<'ctx>>,
+        rows: usize,
+        first_repeat: bool,
+    ) -> Result<()> {
         if rows == 0 || rows > self.inner.max_t || if first_repeat { window.rows() != 1 } else { rows != window.rows() }
         {
             return Err(Error::InvalidQwenShape);
         }
         if first_repeat {
-            let source = self.inner.source.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            let source = source.as_ref().ok_or(Error::InvalidQwenShape)?;
-            source.validate(self.inner.context)?;
-            if !source.ready || !source.first_repeat || source.rows != rows || !Rc::ptr_eq(&source.window, &window) {
-                return Err(Error::InvalidQwenShape);
-            }
+            self.check_staged_repeat(window, rows)?;
         }
-        let source = window.actual_mtp_residual_bank(rows)?;
-        let dest = scalar.address(0, rows * 40960)?;
-        if source.qwen_address() % 16 != 0
-            || dest % 16 != 0
-            || overlap(source.qwen_address(), rows * 40960, dest, rows * 40960)?
-        {
-            return Err(Error::OutputAliasesInput);
-        }
-        let mut result = self.prepare_round(scalar, ring, rows, policy)?;
-        if result.before.len() != 5 || result.before[4].asset != 10 || result.before[4].index != 1 {
+        Ok(())
+    }
+    /// The staged source must be the ready first repeat of exactly this window and row count.
+    fn check_staged_repeat(&self, window: &Rc<OriginalVerifyWindow<'ctx>>, rows: usize) -> Result<()> {
+        let source = self.inner.source.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let source = source.as_ref().ok_or(Error::InvalidQwenShape)?;
+        source.validate(self.inner.context)?;
+        if !source.ready || !source.first_repeat || source.rows != rows || !Rc::ptr_eq(&source.window, window) {
             return Err(Error::InvalidQwenShape);
         }
-        let n4 = rows * 10240 / 4;
-        let mut replacement = Vec::new();
-        push(
-            &mut replacement,
-            10,
-            1,
-            [n4.div_ceil(256).min(64) as u32, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![F::U64(dest), F::U64(source.qwen_address()), F::I64(n4 as i64)],
-        )?;
-        result.before[4] = replacement.pop().ok_or(Error::InvalidQwenShape)?;
-        result.direct_window = Some(window);
-        Ok(result)
+        Ok(())
     }
+}
+/// Swap the program's fifth `before` command (the residual copy) for a copy from the verifier's own bank.
+fn replace_residual_copy(result: &mut OriginalMtpDraftProgram<'_>, rows: usize, (dest, src): (u64, u64)) -> Result<()> {
+    if result.before.len() != 5 || result.before[4].asset != 10 || result.before[4].index != 1 {
+        return Err(Error::InvalidQwenShape);
+    }
+    let n4 = rows * 10240 / 4;
+    let mut replacement = Vec::new();
+    push(
+        &mut replacement,
+        10,
+        1,
+        [n4.div_ceil(256).min(64) as u32, 1, 1],
+        [256, 1, 1],
+        0,
+        vec![F::U64(dest), F::U64(src), F::I64(n4 as i64)],
+    )?;
+    result.before[4] = replacement.pop().ok_or(Error::InvalidQwenShape)?;
+    Ok(())
 }
 impl OriginalMtpDraftProgram<'_> {
     pub(crate) fn uses_direct_verifier_window(&self) -> bool {
@@ -193,48 +240,30 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     ) -> Result<()> {
         let o = &self.inner;
         o.validate(o.context)?;
-        window.validate_context(o.context)?;
-        window.validate_mtp_geometry()?;
-        window.validate_selection(&selection)?;
-        if window.rows() != 1
-            || rows == 0
-            || rows > o.max_t
-            || window.first_position().checked_add(rows.max(1)).is_none_or(|n| n > MTP_ORIGINAL_MAX_CELLS)
-            || selection.vocabulary() != o.weights.id_vocab
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        let src = window.residuals()?.qwen_address();
-        let dst = window.actual_mtp_residual_bank(rows)?.qwen_address();
-        // Exact row0 self-copy is Original; all later rows are disjoint, whole-owned.
-        if src != dst || src % 16 != 0 {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let staged =
-            StagedSource { window, selection, accepted_row: 0, next_j: 0, ready: false, rows, first_repeat: true };
-        staged.validate(o.context)?;
-        *o.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)? = Some(staged);
-        let g = o.context.enter().inspect_err(|_| {
-            o.failed.set(true);
-            o.context.poison();
-            o.context.retain_driver();
-        })?;
-        let copies = copy_rows_then_fence(rows, dst, src, &mut |d, s, n| o.modules[13].copy_sync(d, s, n), &mut || {
-            o.modules[13].fence_legacy_stream()
-        });
-        let pop = g.finish();
-        if copies.is_err() || pop.is_err() {
-            o.failed.set(true);
-            o.context.poison();
-            o.context.retain_driver();
-        }
-        combine(copies, pop)?;
-        o.source
-            .try_borrow_mut()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .as_mut()
-            .ok_or(Error::InvalidQwenShape)?
-            .ready = true;
-        Ok(())
+        self.check_first_repeat(&window, &selection, rows)?;
+        let (src, dst) = row0_self_copy(&window, rows)?;
+        self.install_staged(window, selection, rows)?;
+        self.run_staging(|| {
+            copy_rows_then_fence(rows, dst, src, &mut |d, s, n| o.modules[13].copy_sync(d, s, n), &mut || {
+                o.modules[13].fence_legacy_stream()
+            })
+        })
     }
+}
+/// The verifier bank's row 0 and the source residual: an exact aligned self-copy.
+fn row0_self_copy(window: &OriginalVerifyWindow<'_>, rows: usize) -> Result<(u64, u64)> {
+    let src = window.residuals()?.qwen_address();
+    let dst = window.actual_mtp_residual_bank(rows)?.qwen_address();
+    // Exact row0 self-copy is Original; all later rows are disjoint, whole-owned.
+    if src != dst || src % 16 != 0 {
+        return Err(Error::InvalidProjectionShape);
+    }
+    Ok((src, dst))
+}
+/// The verifier's bank and the scalar destination must be 16-byte aligned and disjoint.
+fn check_direct_bank(source: u64, dest: u64, rows: usize) -> Result<()> {
+    if source % 16 != 0 || dest % 16 != 0 || overlap(source, rows * 40960, dest, rows * 40960)? {
+        return Err(Error::OutputAliasesInput);
+    }
+    Ok(())
 }
