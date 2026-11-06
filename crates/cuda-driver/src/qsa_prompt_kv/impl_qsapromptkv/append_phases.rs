@@ -5,22 +5,15 @@ use super::*;
 
 type Completed = Vec<Vec<Vec<u8>>>;
 
-/// 1..=limit rows, ending within the context's cell count.
-fn check_rows(prior: &QsaKvSnapshot, t: usize, limit: usize) -> Result<()> {
-    if !(1..=limit).contains(&t) || prior.0.end.checked_add(t).is_none_or(|n| n > geometry().cells()) {
-        return Err(Error::InvalidQwenShape);
-    }
-    Ok(())
-}
-
 /// Reserves the new snapshot's page list (seeded with the prior pages) and the host pages the append completes.
-fn reserve_pages(prior: &QsaKvSnapshot, end: usize) -> Result<(Vec<Rc<Page>>, Completed, usize)> {
+fn reserve_pages(prior: &QsaKvSnapshot, end: usize, exact: bool) -> Result<(Vec<Rc<Page>>, Completed, usize)> {
     let mut pages = Vec::new();
     pages.try_reserve_exact(end.div_ceil(4)).map_err(|_| Error::HostAllocation)?;
     pages.extend(prior.0.pages[..prior.0.end.div_ceil(4)].iter().cloned());
     let first = prior.0.end / 4;
     let mut completed = Vec::new();
-    completed.try_reserve_exact(17).map_err(|_| Error::HostAllocation)?;
+    let capacity = if exact { end.div_ceil(4) - first } else { 17 };
+    completed.try_reserve_exact(capacity).map_err(|_| Error::HostAllocation)?;
     for _ in first..end.div_ceil(4) {
         let mut a = Vec::new();
         a.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
@@ -87,6 +80,14 @@ fn install_pages(pages: &mut Vec<Rc<Page>>, completed: Completed, first: usize, 
 }
 
 impl<'ctx> QsaPromptKv<'ctx> {
+    /// 1..=limit rows, ending within the context's cell count.
+    pub(in crate::qsa_prompt_kv) fn check_rows(prior: &QsaKvSnapshot, t: usize, limit: usize) -> Result<()> {
+        if !(1..=limit).contains(&t) || prior.0.end.checked_add(t).is_none_or(|n| n > geometry().cells()) {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+
     /// Checks the row range, the K and V buffers and every alias; returns their device addresses.
     pub(super) fn check_append(
         &self,
@@ -95,7 +96,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         (keys, values, t): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, usize),
         limit: usize,
     ) -> Result<(u64, u64)> {
-        check_rows(prior, t, limit)?;
+        Self::check_rows(prior, t, limit)?;
         let k = checked(self.context, keys, t * 512 * 4)?;
         let v = checked(self.context, values, t * 512 * 4)?;
         let (kh, vh) = (keys.handle.ok_or(Error::ContextPoisoned)?, values.handle.ok_or(Error::ContextPoisoned)?);
@@ -125,14 +126,15 @@ impl<'ctx> QsaPromptKv<'ctx> {
     }
 
     /// Reserves, restores and initializes the host pages, runs the guard and append kernels and reads the pages back.
-    pub(super) fn append_pages(
+    pub(in crate::qsa_prompt_kv) fn append_pages(
         &mut self,
         (workspace, stage): (&mut NativeBatchWorkspace<'ctx>, &mut QsaPromptStage<'ctx>),
         prior: &QsaKvSnapshot,
         (k, v, t): (u64, u64, usize),
+        exact: bool,
     ) -> Result<(Vec<Rc<Page>>, usize)> {
         let end = prior.0.end + t;
-        let (mut pages, mut completed, first) = reserve_pages(prior, end)?;
+        let (mut pages, mut completed, first) = reserve_pages(prior, end, exact)?;
         stage.restore(self, prior)?;
         self.restore(workspace, prior)?;
         init_tails(stage, prior, end, &completed, first)?;
@@ -222,7 +224,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
     }
 
     /// The finished snapshot becomes the current one of the stage, the pools and the mapped journal.
-    pub(super) fn publish_append(
+    pub(in crate::qsa_prompt_kv) fn publish_append(
         &mut self,
         stage: &mut QsaPromptStage<'ctx>,
         prior: &QsaKvSnapshot,

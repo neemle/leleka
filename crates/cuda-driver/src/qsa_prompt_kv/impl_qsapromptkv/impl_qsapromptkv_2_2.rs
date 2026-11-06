@@ -18,7 +18,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         stage.validate(self.context)?;
         workspace.validate_context(self.context)?;
         let (k, v) = self.check_append((workspace, stage), prior, (keys, values, t), limit)?;
-        let (pages, end) = self.append_pages((workspace, stage), prior, (k, v, t))?;
+        let (pages, end) = self.append_pages((workspace, stage), prior, (k, v, t), false)?;
         Ok(self.publish_append(stage, prior, (pages, end), t))
     }
     pub fn close(mut self) -> Result<()> {
