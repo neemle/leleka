@@ -166,6 +166,15 @@ fn links_to(link: &Path, path: &Path) -> Result<bool, String> {
     Ok(link.canonicalize().ok() == Some(path.canonicalize().map_err(|e| e.to_string())?))
 }
 
+const STALE_UNIT: &str = concat!(
+    "systemd unit is stale or reload state is unknown; reconcile the unit and run ",
+    "daemon-reload explicitly before control"
+);
+const DIFFERENT_UNIT: &str = concat!(
+    "systemd resolves a different unit or existing drop-ins; ",
+    "use the manager's config directory and a new unit name"
+);
+
 // The manager may have different XDG paths or higher-priority runtime units.
 // Refuse to start a different service or a unit modified by existing drop-ins.
 pub(super) async fn verify_loaded_unit(unit: &str, path: &Path) -> Result<(), String> {
@@ -182,21 +191,13 @@ pub(super) async fn verify_loaded_unit(unit: &str, path: &Path) -> Result<(), St
         .lines()
         .find_map(|s| s.strip_prefix("NeedDaemonReload="));
     if reload != Some("no") {
-        return Err(concat!(
-            "systemd unit is stale or reload state is unknown; reconcile the unit and run ",
-            "daemon-reload explicitly before control"
-        )
-        .into());
+        return Err(STALE_UNIT.into());
     }
     if !drop_ins.is_empty()
         || Path::new(fragment).canonicalize().ok()
             != Some(path.canonicalize().map_err(|e| e.to_string())?)
     {
-        return Err(concat!(
-            "systemd resolves a different unit or existing drop-ins; ",
-            "use the manager's config directory and a new unit name"
-        )
-        .into());
+        return Err(DIFFERENT_UNIT.into());
     }
     Ok(())
 }
