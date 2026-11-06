@@ -22,6 +22,20 @@ fn remember_terminal(guard: &InFlight, terminal: &mut Terminal) {
     }
 }
 
+/// The source ended: a complete terminal event closes the stream, anything else is an error.
+fn end_of_stream<S>(mut r: Relay<S>) -> Option<Chunk<S>> {
+    r.guard.complete = r.terminal.complete;
+    if r.terminal.complete {
+        remember_terminal(&r.guard, &mut r.terminal);
+        return None;
+    }
+    r.done = true;
+    Some((
+        Err(std::io::Error::other("upstream missing terminal event")),
+        r,
+    ))
+}
+
 async fn next_chunk<S>(deadline: tokio::time::Instant, mut r: Relay<S>) -> Option<Chunk<S>>
 where
     S: futures_util::Stream<Item = Result<Bytes, reqwest::Error>>,
@@ -35,18 +49,7 @@ where
             remember_terminal(&r.guard, &mut r.terminal);
             Some((Ok(bytes), r))
         }
-        Ok(None) => {
-            r.guard.complete = r.terminal.complete;
-            if r.terminal.complete {
-                remember_terminal(&r.guard, &mut r.terminal);
-                return None;
-            }
-            r.done = true;
-            Some((
-                Err(std::io::Error::other("upstream missing terminal event")),
-                r,
-            ))
-        }
+        Ok(None) => end_of_stream(r),
         _ => {
             r.done = true;
             Some((Err(std::io::Error::other("upstream stream interrupted")), r))

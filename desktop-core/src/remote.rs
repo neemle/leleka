@@ -230,16 +230,20 @@ mod tests {
         assert!(bounded(&vec![b'x'; 128 * 1024 + 1][..]).await.is_err());
     }
 
+    /// A probe script on disk that is removed again when the guard is dropped.
     #[cfg(unix)]
-    #[tokio::test]
-    async fn ssh_stdin_closes_and_hung_probe_times_out() {
-        use std::{io::Write, os::unix::fs::PermissionsExt};
-        struct Temp(std::path::PathBuf);
-        impl Drop for Temp {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_file(&self.0);
-            }
+    struct Temp(std::path::PathBuf);
+    #[cfg(unix)]
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
         }
+    }
+
+    /// A fresh executable script that drains stdin and prints a complete Linux probe reply.
+    #[cfg(unix)]
+    fn probe_script() -> Temp {
+        use std::{io::Write, os::unix::fs::PermissionsExt};
         let path =
             Temp(std::env::temp_dir().join(format!("strata-ssh-test-{}", std::process::id())));
         let script = concat!(
@@ -254,6 +258,13 @@ mod tests {
         file.write_all(script.as_bytes()).unwrap();
         drop(file);
         std::fs::set_permissions(&path.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ssh_stdin_closes_and_hung_probe_times_out() {
+        let path = probe_script();
         let p = path.0.to_str().unwrap();
         assert!(
             inspect_with_program(&profile(), p, Duration::from_secs(2))

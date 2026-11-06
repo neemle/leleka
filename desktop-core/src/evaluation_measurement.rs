@@ -107,6 +107,14 @@ fn check_output_directory(path: &std::path::Path) -> Result<(), &'static str> {
         return Err("invalid_evaluation_output");
     }
     let parent = path.parent().ok_or("invalid_evaluation_output")?;
+    if !directory_is_private(parent)? {
+        return Err("invalid_evaluation_directory");
+    }
+    Ok(())
+}
+
+/// A real, canonical directory that only this process's owner can use.
+fn directory_is_private(parent: &std::path::Path) -> Result<bool, &'static str> {
     #[cfg(unix)]
     let owner = std::fs::metadata("/proc/self").map_err(|_| "evaluation_owner_unavailable")?;
     let metadata =
@@ -116,16 +124,13 @@ fn check_output_directory(path: &std::path::Path) -> Result<(), &'static str> {
     let private = metadata.uid() == owner.uid() && metadata.mode() & 0o077 == 0;
     #[cfg(not(unix))]
     let private = !metadata.file_type().is_symlink();
-    if !metadata.is_dir()
-        || !private
-        || parent
-            .canonicalize()
-            .map_err(|_| "invalid_evaluation_directory")?
-            != parent
-    {
-        return Err("invalid_evaluation_directory");
+    if !metadata.is_dir() || !private {
+        return Ok(false);
     }
-    Ok(())
+    let canonical = parent
+        .canonicalize()
+        .map_err(|_| "invalid_evaluation_directory")?;
+    Ok(canonical == parent)
 }
 
 fn observer_output(

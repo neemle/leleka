@@ -8,26 +8,37 @@ const USAGE: &str =
     "worker --node LOOPBACK:PORT --token-env ENV status|start UUID|stop UUID|operation UUID";
 
 pub(crate) async fn run(args: &[String]) -> Result<(), Failure> {
+    let (address, env, action, rest) = split_options(args)?;
+    let token = std::env::var(env).map_err(|_| "missing node credential")?;
+    let mut client = node::connect(address.parse()?).await?;
+    let value = dispatch(&mut client, &token, action, rest).await?;
+    println!("{}", serde_json::to_string(&value)?);
+    Ok(())
+}
+
+/// `--node ADDRESS --token-env ENV ACTION [ARGS]` as (address, credential variable, action, arguments).
+fn split_options(args: &[String]) -> Result<(&String, &String, &String, &[String]), Failure> {
     let [n, address, t, env, action, rest @ ..] = args else {
         return Err(USAGE.into());
     };
     if n != "--node" || t != "--token-env" {
         return Err("invalid worker options".into());
     }
-    let token = std::env::var(env).map_err(|_| "missing node credential")?;
-    let mut client = node::connect(address.parse()?).await?;
-    let value = match (action.as_str(), rest) {
-        ("status", []) => status(&mut client, &token).await?,
-        ("start" | "stop", [id]) => control(&mut client, &token, action, id).await?,
-        ("operation", [id]) => operation(&mut client, &token, id).await?,
-        _ => {
-            return Err(
-                "invalid worker action; supply a stable operation UUID for commands".into(),
-            );
-        }
-    };
-    println!("{}", serde_json::to_string(&value)?);
-    Ok(())
+    Ok((address, env, action, rest))
+}
+
+async fn dispatch(
+    client: &mut Client,
+    token: &str,
+    action: &str,
+    rest: &[String],
+) -> Result<serde_json::Value, Failure> {
+    match (action, rest) {
+        ("status", []) => status(client, token).await,
+        ("start" | "stop", [id]) => control(client, token, action, id).await,
+        ("operation", [id]) => operation(client, token, id).await,
+        _ => Err("invalid worker action; supply a stable operation UUID for commands".into()),
+    }
 }
 
 fn worker_request<T>(message: T, token: &str) -> Result<tonic::Request<T>, tonic::Status> {
