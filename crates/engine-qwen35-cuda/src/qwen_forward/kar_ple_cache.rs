@@ -680,7 +680,7 @@ mod lru_tests {
     }
 
     /// Cost of the old scan against the queue on a full cache of 1,048,576 rows (the production size):
-    /// `cargo test --release -p leleka-runtime scan_against_queue -- --ignored --nocapture`.
+    /// `cargo test --release -p leleka-engine-qwen35-cuda scan_against_queue -- --ignored --nocapture`.
     #[test]
     #[ignore = "timing probe; prints the per-miss cost of the old scan and of the queue"]
     fn scan_against_queue_on_a_full_cache() {

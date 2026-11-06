@@ -2,9 +2,9 @@
 # Run the pure-host tests of the Rust source-port that cannot build natively on macOS (leleka-cuda-driver and
 # leleka-runtime need the Linux cfg set): a throw-away crate #[path]-includes
 #   crates/cuda-driver/src/original_sampler_params.rs        (SamplerParams ABI/clamps vs the Original struct)
-#   crates/leleka-runtime/src/qwen_forward/original_sampler.rs (penalty_rows / coupled counter helpers)
-#   crates/leleka-runtime/src/qwen_forward/step_sampler.rs   (per-request host sampler)
-#   crates/leleka-runtime/src/qwen_forward/original_sampled_serve.rs (sampled mode-17 serve glue)
+#   crates/engine-qwen35-cuda/src/qwen_forward/original_sampler.rs (penalty_rows / coupled counter helpers)
+#   crates/engine-qwen35-cuda/src/qwen_forward/step_sampler.rs   (per-request host sampler)
+#   crates/engine-qwen35-cuda/src/qwen_forward/original_sampled_serve.rs (sampled mode-17 serve glue)
 # and runs their unit tests against tests/fixtures/sampler_oracle.json. On Linux the same tests run in the real crates.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -39,11 +39,11 @@ pub mod qwen_forward {
         pub enum Error { InvalidToken, InvalidDimension, IdentityMismatch, Overflow, InputAllocation, InvalidPosition }
         pub type Result<T> = std::result::Result<T, Error>;
     }
-    #[path = "$root/crates/leleka-runtime/src/qwen_forward/original_sampler.rs"]
+    #[path = "$root/crates/engine-qwen35-cuda/src/qwen_forward/original_sampler.rs"]
     pub mod original_sampler;
-    #[path = "$root/crates/leleka-runtime/src/qwen_forward/step_sampler.rs"]
+    #[path = "$root/crates/engine-qwen35-cuda/src/qwen_forward/step_sampler.rs"]
     pub mod step_sampler;
-    #[path = "$root/crates/leleka-runtime/src/qwen_forward/original_sampled_serve.rs"]
+    #[path = "$root/crates/engine-qwen35-cuda/src/qwen_forward/original_sampled_serve.rs"]
     pub mod original_sampled_serve;
 }
 RS

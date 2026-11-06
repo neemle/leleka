@@ -4,7 +4,7 @@
 //! for and the tokens it emitted with a golden file in `golden/`. The goldens were recorded on the code before the engine
 //! extraction (S19..S22) and give those steps a GPU-free identity check: a refactor that changes the order, the number or the
 //! arguments of the port calls fails here before it reaches the 5090.
-//! Re-record after an intended change with `LELEKA_UPDATE_GOLDEN=1 cargo test -p leleka-runtime --lib golden` and review the diff.
+//! Re-record after an intended change with `LELEKA_UPDATE_GOLDEN=1 cargo test -p leleka-engine-qwen35-cuda --lib golden` and review the diff.
 
 use super::*;
 use super::super::super::original_spec_adaptive::AdaptiveConfig;

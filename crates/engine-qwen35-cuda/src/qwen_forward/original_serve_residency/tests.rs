@@ -73,7 +73,7 @@ fn the_selection_based_ranking_picks_the_reference_swaps_in_the_same_order() {
 }
 
 #[test]
-#[ignore = "timing probe: cargo test --release -p leleka-runtime --lib choose_swaps_timing -- --ignored --nocapture"]
+#[ignore = "timing probe: cargo test --release -p leleka-engine-qwen35-cuda --lib choose_swaps_timing -- --ignored --nocapture"]
 fn choose_swaps_timing() {
     let mut x = 0x2545f4914f6cdd1du64;
     let mut next = move || {

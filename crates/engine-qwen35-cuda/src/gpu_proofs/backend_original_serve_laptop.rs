@@ -23,7 +23,7 @@
 //! Prints one `LAPTOP request` line per request (prompt tokens, TTFT, prompt and decode phase wall time, prefill
 //! and decode tok/s) and the output IDs of the first pass. Greedy, no penalties, EOS stops.
 //!
-//! Run: `cargo test -p leleka-runtime --features cuda-driver[,sm86] --release -- --ignored --nocapture
+//! Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver[,sm86] --release -- --ignored --nocapture
 //! original_serve_laptop_bench`.
 use super::*;
 use crate::qwen_forward::{

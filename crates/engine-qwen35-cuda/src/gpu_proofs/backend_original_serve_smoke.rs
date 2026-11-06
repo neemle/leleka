@@ -21,7 +21,7 @@
 //! Every request prints `DBG timing ...`: prompt ms, decode ms, produced tokens and decode tok/s (wall clock,
 //! including the per-request verifier assembly), plus the tier's hit/miss counters when it is on.
 //!
-//! Run: `cargo test -p leleka-runtime --features cuda-driver -- --ignored original_serve_smoke`.
+//! Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver -- --ignored original_serve_smoke`.
 //! While the verifier window producers listed in `UNBOUND_PRODUCERS` are unbound the stack refuses to open
 //! with the first missing producer's name; that refusal is the expected result of this smoke until they land.
 use super::*;
@@ -356,7 +356,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
 /// * `LELEKA_ORIGINAL_SERVE_LONG_REPEAT`             serve the same request N times (default 1); every pass
 ///   prints its prompt-phase time (`long-smoke prefill`) and its output ids.
 ///
-/// Run: `cargo test -p leleka-runtime --features cuda-driver -- --ignored --nocapture original_serve_long_context`.
+/// Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver -- --ignored --nocapture original_serve_long_context`.
 #[test]
 #[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; long prompt"]
 fn original_serve_long_context_streamed_kv_smoke() {

@@ -53,7 +53,7 @@ cargo build --release --locked -p strata-desktop-core \
 
 Gateway configuration: [`desktop-core/examples/daemon.original.json`](../desktop-core/examples/daemon.original.json). The runtime member `id`
 is the model name clients send. `artifact_digest` is the digest of the pinned IQ3_S shard pair
-(`crates/leleka-runtime/src/backend.rs` `MODEL_DIGEST`); the daemon refuses a runtime whose loaded descriptor differs.
+(`crates/engine-qwen35-cuda/src/backend.rs` `MODEL_DIGEST`); the daemon refuses a runtime whose loaded descriptor differs.
 
 ```json
 {

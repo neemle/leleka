@@ -29,7 +29,7 @@
 //!   (`LELEKA_LAPTOP_KAR_FILE`, else the sealed memfd), the routed experts mapped from the shard instead of copied into RAM,
 //!   `LELEKA_LAPTOP_CPU_WORKERS` (7), the `auto` prefix budget of the laptop profile, `LELEKA_LAPTOP_CELLS` (a smaller process geometry).
 //!
-//! Run: `cargo test -p leleka-runtime -- --ignored --exact backend::original_serve_prefix_smoke::original_serve_prefix_cache_smoke`.
+//! Run: `cargo test -p leleka-engine-qwen35-cuda -- --ignored --exact backend::original_serve_prefix_smoke::original_serve_prefix_cache_smoke`.
 use super::*;
 use crate::qwen_forward::{
     original_serve_request::{ServeError, ServeRequest},

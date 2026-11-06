@@ -12,7 +12,7 @@ Status: the Rust side of the lift is applied and type-checked against the linux 
 | `crates/context/src/geometry.rs` | every byte size of the native QSA stack as a linear function of the cell count (`QsaGeometry`) |
 | `crates/context/src/ptx_abi.rs` | frozen vs extended PTX argument-list detection (counts `.param` of an `.entry`) |
 | `crates/cuda-driver/src/serving_context.rs` | process-wide, set-once serving context (`configure_serving_context`), mirrors the Original's `rope_scaling_set` |
-| `crates/leleka-runtime/src/serving.rs` | `apply_effective_context`, `admit_context_tokens`: installs an `EffectiveContext` into the driver |
+| `crates/engine-qwen35-cuda/src/serving.rs` | `apply_effective_context`, `admit_context_tokens`: installs an `EffectiveContext` into the driver |
 
 The pure modules live in a separate `leleka-context` crate because `cuda-driver` and `leleka-runtime` do not compile on macOS in this tree; everything testable without CUDA is tested there.
 

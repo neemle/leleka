@@ -84,7 +84,7 @@ that the code cannot enforce, documented).
 
 ### 2.1 (a) Prefix-cache path
 
-`crates/leleka-runtime/src/prefix_cache/*` and `qwen_forward/original_serve_prefix.rs` contain no `unsafe`
+`crates/engine-qwen35-cuda/src/prefix_cache/*` and `qwen_forward/original_serve_prefix.rs` contain no `unsafe`
 (`unsafe_code = forbid` through the workspace lints). They reach device and pinned memory only through four driver entry points,
 which are where the invariants live:
 

@@ -1,44 +1,17 @@
 [package]
 name = "leleka-runtime"
 version = "0.1.0"
-description = "Private shared bootstrap for the independent Leleka Qwen runtime"
+description = "Facade of the serving runtime: the public surface the binaries use, re-exported from the engine family crate"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-minijinja = { version = "=2.24.0", default-features = false, features = ["builtins", "macros", "multi_template", "adjacent_loop_items", "serde", "preserve_order", "loop_controls"] }
-minijinja-contrib = { version = "=2.24.0", default-features = false, features = ["pycompat"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
-sha2 = "0.11"
-leleka-backend-api = { path = "../backend-api" }
-leleka-engine-core = { path = "../engine-core" }
-leleka-tokenizer = { path = "../tokenizer" }
-leleka-model-format = { path = "../model-format" }
-leleka-quant-core = { path = "../quant-core" }
-leleka-experimental-ref = { path = "../experimental-ref" }
-leleka-sampler-ref = { path = "../sampler-ref" }
-leleka-context = { path = "../context" }
-leleka-memory = { path = "../leleka-memory" }
-leleka-obs = { path = "../obs" }
-leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.5", features = ["fs"] }
-
-[target.'cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))'.dependencies]
-leleka-native-cpu-expert = { path = "../native-cpu-expert" }
+leleka-engine-qwen35-cuda = { path = "../engine-qwen35-cuda" }
 
 [features]
-# Forwards leleka-cuda-driver/sm86 (RTX 30-series companions of the sealed sm_120 PTX; docs/sm86-assets.md).
-sm86 = ["leleka-cuda-driver/sm86"]
+# Forwards leleka-cuda-driver/sm86 through the engine crate (RTX 30-series companions of the sealed sm_120 PTX; docs/sm86-assets.md).
+sm86 = ["leleka-engine-qwen35-cuda/sm86"]
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-serde_json = "1"
-leleka-engine-core = { path = "../engine-core", features = ["testing"] }
-# Model-free device probe of the VRAM expert tier (test builds only).
-leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver", "expert-tier-probe"] }

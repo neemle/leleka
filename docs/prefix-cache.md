@@ -1,6 +1,6 @@
 # Cross-session prefix cache
 
-Branch `claude/prefix-cache` (cut from `claude/port-gpu-bringup` 6b94e7c). Code: `crates/leleka-runtime/src/prefix_cache/`
+Branch `claude/prefix-cache` (cut from `claude/port-gpu-bringup` 6b94e7c). Code: `crates/engine-qwen35-cuda/src/prefix_cache/`
 (model-free store, hash chain, budget, pool summary), `qwen_forward/original_serve_prefix.rs` (the binding to the Original
 serve stack), the park/import primitives in `crates/cuda-driver` (`qsa_mapped_journal.rs`, `qsa_resident_index.rs`) and
 `qwen_forward/session_original_prompt.rs`, and the pool surface in `control-plane/src/prefix_view.rs`.

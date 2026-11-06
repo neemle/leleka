@@ -1,6 +1,6 @@
 //! Production serving prints nothing of the bring-up diagnostics.
 //!
-//! Every `eprintln!("DBG ...")` / `eprintln!("PROBE ...")` in the production code of `leleka-runtime` and `leleka-cuda-driver` must be
+//! Every `eprintln!("DBG ...")` / `eprintln!("PROBE ...")` in the production code of `leleka-engine-qwen35-cuda` and `leleka-cuda-driver` must be
 //! silent unless somebody asked for it: through `bringup_trace!` (`LELEKA_BRINGUP_TRACE`), or under a dedicated opt-in switch of its
 //! own (`LELEKA_SERVE_PROFILE`, `LELEKA_SPEC_TRACE`, `LELEKA_SEED_TRACE`, `LELEKA_TRACE_PLE`, ...), which the print has to sit
 //! behind within a few lines. Test-only modules (the `#[ignore]`d GPU smokes, whose output is their evidence) are exempt.
@@ -15,6 +15,7 @@ use std::{
 /// A print counts as guarded when one of these appears on its line or within [`LOOKBACK`] lines above it.
 const GUARDS: &[&str] = &[
     "bringup_trace",
+    "diagnostics.",
     "enabled()",
     "stats_enabled",
     "trace_enabled",
@@ -53,8 +54,18 @@ fn test_only(files: &[PathBuf]) -> Vec<PathBuf> {
             let trimmed = line.trim_start();
             let declared = trimmed.strip_prefix("pub(crate) mod ").or_else(|| trimmed.strip_prefix("pub(super) mod ")).or_else(|| trimmed.strip_prefix("pub mod ")).or_else(|| trimmed.strip_prefix("mod "));
             let Some(name) = declared.and_then(|rest| rest.strip_suffix(';')) else { continue };
-            let above = lines[index.saturating_sub(3)..index].join(" ");
-            if above.contains("cfg(test)") || above.contains("cfg(all(test") || above.contains("cfg(any(test") {
+            // the attribute block of the declaration: the lines above it up to the previous item (rustfmt splits a long `cfg(all(...))` over several lines)
+            let mut start = index;
+            while start > 0 && index - start < 12 {
+                let previous = lines[start - 1].trim();
+                if previous.is_empty() || previous.ends_with(';') || previous.ends_with('{') || previous.ends_with('}') || previous.starts_with("//") {
+                    break;
+                }
+                start -= 1;
+            }
+            let above = lines[start..index].join(" ");
+            let squeezed: String = above.split_whitespace().collect();
+            if squeezed.contains("cfg(test)") || squeezed.contains("cfg(all(test") || squeezed.contains("cfg(any(test") {
                 let dir = file.parent().unwrap();
                 gated.push(dir.join(format!("{name}.rs")));
                 gated.push(dir.join(name).join("mod.rs"));
@@ -81,7 +92,7 @@ fn first_literal(lines: &[&str], at: usize, column: usize) -> Option<String> {
 
 fn findings(root: &Path) -> Vec<String> {
     let mut files = Vec::new();
-    for crate_dir in ["crates/leleka-runtime/src", "crates/cuda-driver/src"] {
+    for crate_dir in ["crates/engine-qwen35-cuda/src", "crates/cuda-driver/src"] {
         rust_files(&root.join(crate_dir), &mut files);
     }
     let exempt = test_only(&files);
@@ -130,7 +141,7 @@ fn the_scan_sees_the_prints_it_is_meant_to_guard() {
     // A scan that finds nothing would pass forever: make sure it reads the files and recognises both shapes.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    rust_files(&root.join("crates/leleka-runtime/src"), &mut files);
+    rust_files(&root.join("crates/engine-qwen35-cuda/src"), &mut files);
     let total: usize = files
         .iter()
         .map(|f| fs::read_to_string(f).unwrap_or_default().matches("DBG").count())

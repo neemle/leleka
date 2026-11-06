@@ -1,7 +1,7 @@
 # Memory safety: inventory, budget governor, shedding, residency
 
 Branch `claude/memory-safety` (cut from `claude/port-gpu-bringup` 7330ddb). Code: `crates/leleka-memory` (new, model-free, no CUDA),
-`crates/leleka-runtime/src/memory_governor.rs` (the runtime's glue), the hooks in `qwen_forward/original_serve_stack.rs`,
+`crates/engine-qwen35-cuda/src/memory_governor.rs` (the runtime's glue), the hooks in `qwen_forward/original_serve_stack.rs`,
 `original_serve_prefix.rs`, `backend.rs`, `backend_original_serve.rs`, the status plumbing (`crates/backend-api`, `crates/runtime-client`,
 `desktop-core/src/runtime_rpc.rs`, `control-plane/src/memory_view.rs`) and the deploy profiles (`crates/deploy`, `deploy/rust-runtime/profiles`).
 
