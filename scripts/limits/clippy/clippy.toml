@@ -1,0 +1,5 @@
+# Clippy configuration of scripts/check-clippy-limits.sh only (CLIPPY_CONF_DIR), lawbook 301 (STRA-367).
+# The first two keys repeat the root clippy.toml (a test keeps them equal); the third is the opt-in extra.
+too-many-lines-threshold = 30
+cognitive-complexity-threshold = 10
+too-many-arguments-threshold = 5

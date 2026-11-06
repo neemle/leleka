@@ -1,0 +1,166 @@
+{
+ "_comment": "Count of Clippy warnings per crate for the lawbook 301 lints, thresholds in scripts/limits/clippy/clippy.toml (scripts/check-clippy-limits.sh). A total per lint may only fall; regenerate with --update-baseline. Measured on Linux (WSL Ubuntu, Clippy 0.1.99). Not part of the default gate.",
+ "clippy": {
+  "leleka-backend-api": {
+   "clippy::too_many_lines": 8
+  },
+  "leleka-context": {
+   "clippy::too_many_lines": 12,
+   "clippy::too_many_arguments": 1,
+   "clippy::cognitive_complexity": 10
+  },
+  "leleka-cpu-kernels": {
+   "clippy::too_many_lines": 8,
+   "clippy::too_many_arguments": 3,
+   "clippy::cognitive_complexity": 1
+  },
+  "leleka-cpu-sys": {
+   "clippy::too_many_lines": 24,
+   "clippy::too_many_arguments": 19,
+   "clippy::cognitive_complexity": 4
+  },
+  "leleka-cpu-worker": {
+   "clippy::too_many_lines": 13,
+   "clippy::cognitive_complexity": 2,
+   "clippy::too_many_arguments": 1
+  },
+  "leleka-cuda-driver": {
+   "clippy::too_many_lines": 674,
+   "clippy::too_many_arguments": 162,
+   "clippy::cognitive_complexity": 240
+  },
+  "leleka-deploy": {
+   "clippy::too_many_lines": 143,
+   "clippy::cognitive_complexity": 34,
+   "clippy::too_many_arguments": 2
+  },
+  "leleka-experimental-ref": {
+   "clippy::too_many_arguments": 8,
+   "clippy::too_many_lines": 23,
+   "clippy::cognitive_complexity": 14
+  },
+  "leleka-gateway-domain": {
+   "clippy::too_many_lines": 17,
+   "clippy::cognitive_complexity": 6,
+   "clippy::too_many_arguments": 3
+  },
+  "leleka-gateway-text": {
+   "clippy::too_many_lines": 25,
+   "clippy::cognitive_complexity": 4,
+   "clippy::too_many_arguments": 1
+  },
+  "leleka-gguf": {
+   "clippy::too_many_lines": 10,
+   "clippy::cognitive_complexity": 2
+  },
+  "leleka-gptoss": {
+   "clippy::too_many_arguments": 6,
+   "clippy::too_many_lines": 24,
+   "clippy::cognitive_complexity": 5
+  },
+  "leleka-gptoss-igpu": {
+   "clippy::too_many_arguments": 1,
+   "clippy::too_many_lines": 6
+  },
+  "leleka-gptoss-npu": {
+   "clippy::too_many_lines": 9,
+   "clippy::too_many_arguments": 3,
+   "clippy::cognitive_complexity": 1
+  },
+  "leleka-gpu-npu-worker": {
+   "clippy::too_many_arguments": 1,
+   "clippy::too_many_lines": 5
+  },
+  "leleka-harmony": {
+   "clippy::too_many_lines": 7,
+   "clippy::cognitive_complexity": 3
+  },
+  "leleka-igpu": {
+   "clippy::too_many_lines": 19,
+   "clippy::too_many_arguments": 10,
+   "clippy::cognitive_complexity": 1
+  },
+  "leleka-igpu-worker": {
+   "clippy::too_many_lines": 2
+  },
+  "leleka-kar-codec": {
+   "clippy::too_many_lines": 3,
+   "clippy::too_many_arguments": 1
+  },
+  "leleka-memory": {
+   "clippy::cognitive_complexity": 9,
+   "clippy::too_many_lines": 19
+  },
+  "leleka-model-format": {
+   "clippy::too_many_lines": 144,
+   "clippy::cognitive_complexity": 45,
+   "clippy::too_many_arguments": 15
+  },
+  "leleka-native-cpu-expert": {
+   "clippy::cognitive_complexity": 41,
+   "clippy::too_many_lines": 21,
+   "clippy::too_many_arguments": 25
+  },
+  "leleka-npu-service": {
+   "clippy::too_many_lines": 9,
+   "clippy::too_many_arguments": 1,
+   "clippy::cognitive_complexity": 1
+  },
+  "leleka-npu-worker": {
+   "clippy::too_many_lines": 3
+  },
+  "leleka-obs": {
+   "clippy::cognitive_complexity": 1,
+   "clippy::too_many_lines": 4,
+   "clippy::too_many_arguments": 1
+  },
+  "leleka-offline-tools": {
+   "clippy::too_many_lines": 9
+  },
+  "leleka-openvino": {
+   "clippy::too_many_lines": 2
+  },
+  "leleka-quant-core": {
+   "clippy::too_many_lines": 10,
+   "clippy::cognitive_complexity": 7
+  },
+  "leleka-runtime": {
+   "clippy::too_many_lines": 611,
+   "clippy::too_many_arguments": 215,
+   "clippy::cognitive_complexity": 172
+  },
+  "leleka-runtime-client": {
+   "clippy::too_many_lines": 15,
+   "clippy::cognitive_complexity": 1
+  },
+  "leleka-sampler-ref": {
+   "clippy::cognitive_complexity": 4,
+   "clippy::too_many_lines": 18,
+   "clippy::too_many_arguments": 1
+  },
+  "leleka-serving-policy": {
+   "clippy::too_many_lines": 20,
+   "clippy::cognitive_complexity": 8
+  },
+  "leleka-tokenizer": {
+   "clippy::too_many_lines": 22,
+   "clippy::too_many_arguments": 1,
+   "clippy::cognitive_complexity": 2
+  },
+  "leleka-worker-protocol": {
+   "clippy::too_many_lines": 3,
+   "clippy::too_many_arguments": 1,
+   "clippy::cognitive_complexity": 1
+  },
+  "strata-control": {
+   "clippy::too_many_arguments": 20,
+   "clippy::too_many_lines": 362,
+   "clippy::cognitive_complexity": 91
+  },
+  "strata-desktop-core": {
+   "clippy::too_many_lines": 137,
+   "clippy::cognitive_complexity": 20,
+   "clippy::too_many_arguments": 2
+  }
+ }
+}
