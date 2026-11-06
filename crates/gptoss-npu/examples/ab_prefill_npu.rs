@@ -205,6 +205,11 @@ fn run_sizes(model: &Model, accel: &mut NpuPrefill, sizes: &[usize], pairs: usiz
     }
 }
 
+/// The prompt sizes: comma separated token counts.
+fn parse_sizes(arg: &str) -> Vec<usize> {
+    arg.split(',').map(|s| s.trim().parse().expect("token count")).collect()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 6 {
@@ -214,10 +219,7 @@ fn main() {
         );
         std::process::exit(2);
     }
-    let sizes: Vec<usize> = args[4]
-        .split(',')
-        .map(|s| s.trim().parse().expect("token count"))
-        .collect();
+    let sizes = parse_sizes(&args[4]);
     let pairs: usize = args[5].parse().expect("pairs");
     let batch: usize = args
         .get(6)

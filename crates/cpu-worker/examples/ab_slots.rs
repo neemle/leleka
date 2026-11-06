@@ -210,11 +210,12 @@ fn run_scenario(
 ) -> f64 {
     engine.set_cache_slots(slots);
     engine.reset_cache();
-    let (mut prompt_ms, mut computed, mut reused_total, mut index) = (0.0, 0u64, 0u64, 0);
+    let (mut prompt_ms, mut computed, mut reused_total) = (0.0, 0u64, 0u64);
     for t in 0..prompts[0].len() {
         for (a, agent_prompts) in prompts.iter().enumerate() {
             let prompt = &agent_prompts[t];
             let r = run(engine, stops, prompt, max_new);
+            let index = t * prompts.len() + a;
             prompt_ms += r.prompt_ms;
             reused_total += r.reused;
             computed += prompt.len() as u64 - r.reused;
@@ -224,7 +225,6 @@ fn run_scenario(
             let same = cmp.reference[index] == r.tokens;
             cmp.identical &= same;
             print_turn((pair, slots, a, t), prompt.len(), &r, same);
-            index += 1;
         }
     }
     println!(
@@ -269,6 +269,19 @@ fn prepare_prompts(model: &Path, st: &Settings) -> Vec<Vec<Vec<u32>>> {
     prompts
 }
 
+/// The engine with a context for the longest prompt, and its stop tokens.
+fn start_engine(model: &Path, st: &Settings, prompts: &[Vec<Vec<u32>>]) -> (engine::GptOssEngine, Vec<u32>) {
+    let longest = prompts.iter().flatten().map(Vec::len).max().unwrap_or(0);
+    let loaded = engine::load(&LoadOptions {
+        model,
+        threads: st.threads,
+        context: longest + st.max_new + 64,
+        warm: true,
+    })
+    .expect("load");
+    (loaded.engine, loaded.stop_tokens)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
@@ -280,15 +293,7 @@ fn main() {
     let st = parse_settings(&args);
     let model = Path::new(&args[0]);
     let prompts = prepare_prompts(model, &st);
-    let longest = prompts.iter().flatten().map(Vec::len).max().unwrap_or(0);
-    let loaded = engine::load(&LoadOptions {
-        model,
-        threads: st.threads,
-        context: longest + st.max_new + 64,
-        warm: true,
-    })
-    .expect("load");
-    let (mut engine, stops) = (loaded.engine, loaded.stop_tokens);
+    let (mut engine, stops) = start_engine(model, &st, &prompts);
     run(&mut engine, &stops, &prompts[0][0][..64], 1);
     let mut cmp = Comparison {
         reference: Vec::new(),

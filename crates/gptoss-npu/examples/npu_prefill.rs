@@ -143,6 +143,15 @@ continuation from npu cache: {sy:?}"
     );
 }
 
+/// The optional service batch and number of tokens to decode.
+fn parse_batch_decode(a: &[String]) -> (usize, usize) {
+    let batch = a
+        .get(5)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(leleka_gptoss_npu::DEFAULT_BATCH);
+    (batch, a.get(6).and_then(|s| s.parse().ok()).unwrap_or(8))
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 5 {
@@ -152,11 +161,7 @@ fn main() {
         std::process::exit(2);
     }
     let prompt = parse_prompt(&a[4]);
-    let batch: usize = a
-        .get(5)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(leleka_gptoss_npu::DEFAULT_BATCH);
-    let decode: usize = a.get(6).and_then(|s| s.parse().ok()).unwrap_or(8);
+    let (batch, decode) = parse_batch_decode(&a);
     let path = Path::new(&a[0]);
     let model = load_model(path);
     let capacity = prompt.len() + decode + 1;
