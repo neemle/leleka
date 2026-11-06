@@ -5,6 +5,77 @@ use super::*;
 use crate::qwen_forward::original_serve_engine::ServeOutcome;
 use crate::qwen_forward::original_serve_residency::ResidencyStats;
 
+/// The tokens of a request on their way to the client: decoded, buffered to whole UTF-8 characters and emitted.
+struct Delivery<'x, F: Fn() -> bool, C: Clock> {
+    tokenizer: &'x Tokenizer,
+    sink: &'x GenerationSink,
+    cancelled: &'x F,
+    clock: &'x C,
+    stop_tokens: Vec<i32>,
+    utf8: Utf8Pending,
+    count: u64,
+    captured: Option<GenerationFailure>,
+    generated_ids: Vec<i32>,
+}
+
+impl<F: Fn() -> bool, C: Clock> Delivery<'_, F, C> {
+    /// The authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text.
+    fn deliver_one(&mut self, token: i32) -> Result<(), GenerationFailure> {
+        self.count += 1;
+        if self.stop_tokens.contains(&token) {
+            return Ok(());
+        }
+        let bytes =
+            self.tokenizer.decode_bytes(&[token as u32]).map_err(|_| unavailable("native token decoding failed"))?;
+        if let Some(text) = self.utf8.push(&bytes)? {
+            emit_event(self.sink, self.cancelled, self.clock, GenerationEvent::TextDelta { text })?;
+        }
+        Ok(())
+    }
+
+    /// One round's committed tokens; a delivery failure is kept and ends the serve call.
+    fn deliver(&mut self, tokens: &[i32]) -> Result<(), ForwardError> {
+        self.generated_ids.extend_from_slice(tokens);
+        leleka_memory::telemetry::tokens_delivered_at(tokens.len() as u64, self.clock.now());
+        for &token in tokens {
+            if let Err(failure) = self.deliver_one(token) {
+                self.captured = Some(failure);
+                return Err(ForwardError::InputRead);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The request as the stack serves it: the prompt, the budget, the sampler and the stop tokens.
+fn serve_request_for(
+    request: &GenerationRequest,
+    prompt: &[u32],
+    eos: u32,
+    spec_min_p: f32,
+) -> Result<ServeRequest, GenerationFailure> {
+    let sampler = request_sampler(request, clock_seed()).map_err(|_| invalid("unsupported generation request"))?;
+    Ok(ServeRequest::new(
+        prompt.iter().map(|&t| t as i32).collect(),
+        request.max_output_tokens as usize,
+        sampler.as_ref(),
+        clock_seed(),
+        spec_min_p,
+        crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
+    ))
+}
+
+/// What one request reads besides the stack: the tokenizer, the stream, the stop flags and the clock.
+struct RequestIo<'x, C: Clock> {
+    tokenizer: &'x Tokenizer,
+    sink: &'x GenerationSink,
+    cancel: &'x AtomicBool,
+    shared: &'x Shared,
+    eos: u32,
+    spec_min_p: f32,
+    clock: &'x C,
+}
+
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
 #[allow(clippy::too_many_arguments)]
 pub(in super::super::super) fn generate(
@@ -19,84 +90,70 @@ pub(in super::super::super) fn generate(
     spec_min_p: f32,
     clock: &impl Clock,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let sampler = request_sampler(request, clock_seed()).map_err(|_| invalid("unsupported generation request"))?;
-    let serve_request = ServeRequest::new(
-        prompt.iter().map(|&t| t as i32).collect(),
-        request.max_output_tokens as usize,
-        sampler.as_ref(),
-        clock_seed(),
-        spec_min_p,
-        crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
-    );
-    let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(eos);
+    let io = RequestIo { tokenizer, sink, cancel, shared, eos, spec_min_p, clock };
+    generate_with(stack, &io, prompt, request)
+}
+
+fn generate_with<C: Clock>(
+    stack: &mut impl ServeDevice,
+    io: &RequestIo<'_, C>,
+    prompt: &[u32],
+    request: &GenerationRequest,
+) -> Result<(FinishReason, Usage), GenerationFailure> {
+    let (sink, cancel, shared, clock) = (io.sink, io.cancel, io.shared, io.clock);
+    let (env, channel) = (io, (sink, cancel));
+    let serve_request = serve_request_for(request, prompt, env.eos, env.spec_min_p)?;
     let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
     let start = clock.now();
-    let mut utf8 = Utf8Pending::default();
-    let mut count: u64 = 0;
-    let mut captured: Option<GenerationFailure> = None;
-    let mut timed_out = false;
-    let mut generated_ids: Vec<i32> = Vec::new();
-    leleka_memory::telemetry::request_started_at(prompt.len() as u64, start);
-    let result = {
-        let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
-            generated_ids.extend_from_slice(tokens);
-            leleka_memory::telemetry::tokens_delivered_at(tokens.len() as u64, clock.now());
-            let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
-                count += 1;
-                if stop_tokens.contains(&token) {
-                    // the authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text
-                    return Ok(());
-                }
-                let bytes =
-                    tokenizer.decode_bytes(&[token as u32]).map_err(|_| unavailable("native token decoding failed"))?;
-                if let Some(text) = utf8.push(&bytes)? {
-                    emit_event(sink, &cancelled, clock, GenerationEvent::TextDelta { text })?;
-                }
-                Ok(())
-            };
-            for &token in tokens {
-                if let Err(failure) = deliver(token) {
-                    captured = Some(failure);
-                    return Err(ForwardError::InputRead);
-                }
-            }
-            Ok(())
-        };
-        let mut cancel_probe = || {
-            if clock.since(start) > GENERATION_TIMEOUT {
-                timed_out = true;
-                return true;
-            }
-            cancelled()
-        };
-        stack.serve(&serve_request, &mut emit, &mut cancel_probe)
+    let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(env.eos);
+    let mut delivery = Delivery {
+        tokenizer: env.tokenizer,
+        sink,
+        cancelled: &cancelled,
+        clock,
+        stop_tokens,
+        utf8: Utf8Pending::default(),
+        count: 0,
+        captured: None,
+        generated_ids: Vec::new(),
     };
-    let outcome = served_outcome(captured.take(), timed_out, result)?;
+    leleka_memory::telemetry::request_started_at(prompt.len() as u64, start);
+    let mut timed_out = false;
+    let mut probe = || {
+        timed_out = timed_out || clock.since(start) > GENERATION_TIMEOUT;
+        timed_out || cancelled()
+    };
+    let result = stack.serve(&serve_request, &mut |tokens: &[i32]| delivery.deliver(tokens), &mut probe);
+    let outcome = served_outcome(delivery.captured.take(), timed_out, result)?;
+    finish_request(stack, (env, channel), (prompt, request), (delivery, outcome))
+}
+
+/// The stream's last text, the usage, the telemetry and the operator lines of a request that was served.
+fn finish_request<F: Fn() -> bool, C: Clock>(
+    stack: &impl ServeDevice,
+    io: (&RequestIo<'_, C>, (&GenerationSink, &AtomicBool)),
+    asked: (&[u32], &GenerationRequest),
+    served: (Delivery<'_, F, C>, ServeOutcome),
+) -> Result<(FinishReason, Usage), GenerationFailure> {
+    let ((env, (sink, _)), (prompt, request), (mut delivery, outcome)) = (io, asked, served);
     if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
-        capture_request(
-            std::path::Path::new(directory),
-            prompt,
-            &generated_ids,
-            request,
-            outcome.rounds as u64,
-            stack.reused_tokens() as u64,
-        );
+        let reused = stack.reused_tokens() as u64;
+        let ids = &delivery.generated_ids;
+        capture_request(std::path::Path::new(directory), prompt, ids, request, outcome.rounds as u64, reused);
     }
     let reason = match outcome.stop {
         ServeStop::Eos => FinishReason::Stop,
         ServeStop::Length | ServeStop::Context => FinishReason::Length,
     };
+    let cancelled = delivery.cancelled;
     if matches!(reason, FinishReason::Length) {
-        utf8.finish_length(|text| emit_event(sink, &cancelled, clock, GenerationEvent::TextDelta { text }))?;
+        delivery.utf8.finish_length(|text| emit_event(sink, cancelled, env.clock, GenerationEvent::TextDelta { text }))?;
     } else {
-        utf8.finish()?;
+        delivery.utf8.finish()?;
     }
-    let usage = Usage {
-        input_tokens: prompt.len() as u64,
-        output_tokens: count,
-        reused_input_tokens: stack.reused_tokens() as u64,
-    };
-    report_completed(&*stack, sink, &cancelled, clock, request, &usage, outcome)?;
+    let reused_input_tokens = stack.reused_tokens() as u64;
+    let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: delivery.count, reused_input_tokens };
+    report_completed(stack, sink, cancelled, env.clock, request, &usage, outcome)?;
     if cancelled() {
         return Err(GenerationFailure::Cancelled);
     }
