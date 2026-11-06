@@ -47,4 +47,6 @@ pub(super) use dot_multi512_impl_fn::iq4nl;
 use dot_multi512_impl_fn::iq4xs;
 mod iq4nl_n_fn;
 #[allow(unused_imports)]
+use iq4nl_n_fn::iq4nl_codes;
+#[allow(unused_imports)]
 use iq4nl_n_fn::iq4nl_n;
