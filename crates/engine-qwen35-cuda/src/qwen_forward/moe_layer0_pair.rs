@@ -32,7 +32,47 @@ fn validate_sources(
     }
     Ok(())
 }
+fn check_products(binding: &ModelBinding, rows: &[ChunkFfnRow], products: &[ExpertReady]) -> Result<()> {
+    if products.len() != rows.len() {
+        return Err(Error::IdentityMismatch);
+    }
+    for (index, (product, row)) in products.iter().zip(rows).enumerate() {
+        product.validate_origin(&binding.identity())?;
+        if product.identity() != row.row().route.identity() {
+            return Err(Error::IdentityMismatch);
+        }
+        observation::final_values(index, product.output())?;
+    }
+    Ok(())
+}
+fn witness_delta(before: (u64, u64, u64), after: (u64, u64, u64)) -> Result<[u64; 3]> {
+    Ok([
+        after.0.checked_sub(before.0).ok_or(Error::Overflow)?,
+        after.1.checked_sub(before.1).ok_or(Error::Overflow)?,
+        after.2.checked_sub(before.2).ok_or(Error::Overflow)?,
+    ])
+}
 impl MoeExpertStage {
+    fn test_layer0_arm<'ctx>(
+        binding: &ModelBinding,
+        layer: LayerId,
+        rows: &[ChunkFfnRow],
+        chunk: &mut QwenChunkTxn<'_, 'ctx>,
+        cache: &mut MoeWeightCache<'ctx>,
+        arm: usize,
+    ) -> Result<()> {
+        let _arm = observation::arm(arm)?;
+        let products = if arm == 0 {
+            Self::execute_chunk(binding, layer, rows, chunk, cache, &mut || false)?
+        } else {
+            Self::execute_chunk_mmq(binding, layer, rows, chunk, cache, &mut || false)?
+        };
+        check_products(binding, rows, &products)?;
+        validate_sources(binding, layer, rows, chunk, false)?;
+        observation::cache(arm + 1, counters(cache))?;
+        drop(products);
+        Ok(())
+    }
     pub(in crate::qwen_forward) fn test_layer0_same_rows<'ctx>(
         binding: &ModelBinding,
         layer: LayerId,
@@ -44,32 +84,8 @@ impl MoeExpertStage {
         observation::cache(0, counters(cache))?;
         let before = cache.test_mmq_dispatch_witness();
         for arm in 0..2 {
-            let _arm = observation::arm(arm)?;
-            let products = if arm == 0 {
-                Self::execute_chunk(binding, layer, rows, chunk, cache, &mut || false)?
-            } else {
-                Self::execute_chunk_mmq(binding, layer, rows, chunk, cache, &mut || false)?
-            };
-            if products.len() != rows.len() {
-                return Err(Error::IdentityMismatch);
-            }
-            for (index, (product, row)) in products.iter().zip(rows).enumerate() {
-                product.validate_origin(&binding.identity())?;
-                if product.identity() != row.row().route.identity() {
-                    return Err(Error::IdentityMismatch);
-                }
-                observation::final_values(index, product.output())?;
-            }
-            validate_sources(binding, layer, rows, chunk, false)?;
-            observation::cache(arm + 1, counters(cache))?;
-            drop(products);
+            Self::test_layer0_arm(binding, layer, rows, chunk, cache, arm)?;
         }
-        let after = cache.test_mmq_dispatch_witness();
-        let delta = [
-            after.0.checked_sub(before.0).ok_or(Error::Overflow)?,
-            after.1.checked_sub(before.1).ok_or(Error::Overflow)?,
-            after.2.checked_sub(before.2).ok_or(Error::Overflow)?,
-        ];
-        observation::complete(delta)
+        observation::complete(witness_delta(before, cache.test_mmq_dispatch_witness())?)
     }
 }

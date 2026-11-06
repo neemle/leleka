@@ -37,6 +37,47 @@ fn validate_row(
     origin.identity.validate(token, position, layer)?;
     row.row().validate(&binding.identity(), token, position, layer)
 }
+/// The sealed rows a group copy is validated against, borrowed apart from the mutable packet storage.
+struct RowsView<'a, 'session, 'ctx> {
+    txn: &'a QwenChunkTxn<'session, 'ctx>,
+    binding: &'a ModelBinding,
+    layer: LayerId,
+    rows: &'a [ChunkFfnRow],
+    origins: &'a [Rc<DownOrigin>],
+}
+impl RowsView<'_, '_, '_> {
+    fn validate_group_columns(&self, group: &GroupOrigin) -> Result<()> {
+        for (column, pair) in group.pairs.iter().enumerate() {
+            let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+            let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
+            if !Rc::ptr_eq(origin, &group.origins[column]) || row.row().route.experts()[pair.slot].get() != group.expert
+            {
+                return Err(Error::IdentityMismatch);
+            }
+            validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
+        }
+        Ok(())
+    }
+}
+/// The packets of the group rows, in ascending row order, each with the slot its column lands in.
+fn select_packets<'p, 'ctx>(
+    packets: &'p mut [ResidentPackedDown<'ctx>],
+    pairs: &[Pair],
+) -> Result<Vec<(&'p mut ResidentPackedDown<'ctx>, usize)>> {
+    let mut selected = Vec::new();
+    selected.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
+    let mut pairs_left = pairs.iter().peekable();
+    for (row, packet) in packets.iter_mut().enumerate() {
+        if pairs_left.peek().is_some_and(|pair| pair.row == row) {
+            let pair = pairs_left.next().ok_or(Error::IdentityMismatch)?;
+            selected.push((packet, pair.slot));
+        }
+    }
+    if pairs_left.next().is_some() || selected.len() != pairs.len() {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(selected)
+}
 impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
     pub(super) fn new(
         txn: &'source QwenChunkTxn<'session, 'ctx>,
@@ -128,35 +169,17 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         // Iterating unique storage once supplies disjoint exclusive packets.
         // Genuine group row order is strictly ascending, so producer column
         // index remains its real inverse route mapping without raw buffer views.
-        let mut selected = Vec::new();
-        selected.try_reserve_exact(group.pairs.len()).map_err(|_| Error::InputAllocation)?;
-        let mut pairs = group.pairs.iter().peekable();
-        for (row, packet) in self.packets.iter_mut().enumerate() {
-            if pairs.peek().is_some_and(|pair| pair.row == row) {
-                let pair = pairs.next().ok_or(Error::IdentityMismatch)?;
-                selected.push((packet, pair.slot));
-            }
-        }
-        if pairs.next().is_some() || selected.len() != group.pairs.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        let txn = self.txn;
-        let binding = self.binding;
-        let layer = self.layer;
-        let rows = self.rows;
-        let origins = &self.origins;
+        let mut selected = select_packets(&mut self.packets, &group.pairs)?;
+        let view = RowsView {
+            txn: self.txn,
+            binding: self.binding,
+            layer: self.layer,
+            rows: self.rows,
+            origins: &self.origins,
+        };
         ResidentPackedDown::copy_group_with(self.scope, &mut selected, |destinations| {
             copy(destinations)?;
-            for (column, pair) in group.pairs.iter().enumerate() {
-                let row = rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
-                let origin = origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
-                if !Rc::ptr_eq(origin, &group.origins[column])
-                    || row.row().route.experts()[pair.slot].get() != group.expert
-                {
-                    return Err(Error::IdentityMismatch);
-                }
-                validate_row(txn, binding, layer, pair.row, row, origin)?;
-            }
+            view.validate_group_columns(group)?;
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
@@ -190,6 +213,40 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
             cancelled,
         )
     }
+    fn finish_values(
+        &self,
+        row: &ChunkFfnRow,
+        origin: &Rc<DownOrigin>,
+        packed: &ResidentPackedDown<'ctx>,
+        activation: &DeviceBuffer<'_>,
+        cache: &mut MoeWeightCache<'_>,
+    ) -> Result<Box<[f32]>> {
+        if use_shared_tail(cache) {
+            packed.with_completed(self.scope, |packet| {
+                finish_shared_queued(
+                    self.context,
+                    self.binding,
+                    row.row(),
+                    activation,
+                    cache,
+                    self.scope,
+                    origin,
+                    packet,
+                )
+            })
+        } else {
+            finish_shared_with(
+                self.context,
+                self.binding,
+                row.row(),
+                activation,
+                cache,
+                self.scope,
+                origin,
+                |weights, scaled| packed.combine(self.scope, weights, scaled),
+            )
+        }
+    }
     pub(super) fn finish_row(
         &self,
         index: usize,
@@ -205,31 +262,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         }
         let packed = self.packets.get(index).ok_or(Error::IdentityMismatch)?;
         packed.complete(self.scope)?;
-        let values = if use_shared_tail(cache) {
-            packed.with_completed(self.scope, |packet| {
-                finish_shared_queued(
-                    self.context,
-                    self.binding,
-                    row.row(),
-                    activation,
-                    cache,
-                    self.scope,
-                    origin,
-                    packet,
-                )
-            })?
-        } else {
-            finish_shared_with(
-                self.context,
-                self.binding,
-                row.row(),
-                activation,
-                cache,
-                self.scope,
-                origin,
-                |weights, scaled| packed.combine(self.scope, weights, scaled),
-            )?
-        };
+        let values = self.finish_values(row, origin, packed, activation, cache)?;
         validate_row(self.txn, self.binding, self.layer, index, row, origin)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
