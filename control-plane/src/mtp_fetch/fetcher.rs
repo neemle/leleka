@@ -18,10 +18,7 @@ impl Fetcher {
             client: crate::model::http_client()?,
             repo,
             pinned,
-            sha256: SHA256
-                .iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
+            sha256: SHA256.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
             backoff: |attempt| Duration::from_secs(1 << attempt),
         })
     }
@@ -104,9 +101,7 @@ impl Fetcher {
             && response.status() == StatusCode::NOT_FOUND
             && !self.repo.contains("/resolve/main/")
         {
-            crate::elog!(
-                "the checkpoint's pinned revision is gone: reading its current files (main)"
-            );
+            crate::elog!("the checkpoint's pinned revision is gone: reading its current files (main)");
             if let Some(at) = self.repo.rfind("/resolve/") {
                 self.repo = format!("{}/resolve/main/", &self.repo[..at]);
             }
@@ -129,57 +124,10 @@ impl Fetcher {
     }
 
     pub async fn inventory(&self, out: &Path) -> Result<Vec<Row>> {
-        let index: Value = serde_json::from_slice(
-            &self
-                .get(&format!("{}model.safetensors.index.json", self.repo), None)
-                .await?,
-        )?;
-        let mtp: BTreeMap<String, String> = index["weight_map"]
-            .as_object()
-            .ok_or("index has no weight_map")?
-            .iter()
-            .filter(|(k, _)| k.starts_with("mtp."))
-            .map(|(k, v)| {
-                Ok((
-                    k.clone(),
-                    v.as_str().ok_or("shard name expected")?.to_owned(),
-                ))
-            })
-            .collect::<Result<_>>()?;
-        let mut rows = Vec::new();
-        let mut total = 0u64;
-        for shard in mtp.values().collect::<BTreeSet<_>>() {
-            let (base, header) = self.shard_header(shard).await?;
-            for (name, meta) in &header {
-                if mtp.get(name) == Some(shard) {
-                    let offsets = meta["data_offsets"]
-                        .as_array()
-                        .and_then(|o| Some((o.first()?.as_u64()?, o.get(1)?.as_u64()?)))
-                        .ok_or("data_offsets must hold two numbers")?;
-                    rows.push(Row {
-                        name: name.clone(),
-                        shard: shard.clone(),
-                        dtype: meta["dtype"].as_str().unwrap_or_default().to_owned(),
-                        shape: meta["shape"]
-                            .as_array()
-                            .map(|s| s.iter().filter_map(Value::as_u64).collect())
-                            .unwrap_or_default(),
-                        start: base + offsets.0,
-                        end: base + offsets.1 - 1,
-                        bytes: offsets.1 - offsets.0,
-                    });
-                    total += offsets.1 - offsets.0;
-                }
-            }
-        }
-        let found: BTreeSet<&String> = rows.iter().map(|r| &r.name).collect();
-        let missing: Vec<&String> = mtp.keys().filter(|k| !found.contains(k)).collect();
-        if !missing.is_empty() {
-            return Err(format!(
-                "tensors named in the index but absent from their shard headers: {missing:?}"
-            )
-            .into());
-        }
+        let mtp = self.mtp_shards().await?;
+        let mut rows = self.inventory_rows(&mtp).await?;
+        let total: u64 = rows.iter().map(|r| r.bytes).sum();
+        check_all_found(&rows, &mtp)?;
         rows.sort_by(|a, b| a.name.cmp(&b.name));
         fs::create_dir_all(out)?;
         fs::write(
@@ -190,33 +138,7 @@ impl Fetcher {
                 tensors: &rows,
             })?,
         )?;
-        let mut lines = vec![
-            "# MTP block in the BF16 checkpoint".to_owned(),
-            String::new(),
-            format!(
-                "{} tensors, {:.3} GB, in {} shards.",
-                rows.len(),
-                total as f64 / 1e9,
-                rows.iter().map(|r| &r.shard).collect::<BTreeSet<_>>().len()
-            ),
-            String::new(),
-            "| tensor | dtype | shape | MB |".to_owned(),
-            "|---|---|---|---:|".to_owned(),
-        ];
-        for r in &rows {
-            lines.push(format!(
-                "| `{}` | {} | {} | {:.1} |",
-                r.name,
-                r.dtype,
-                r.shape
-                    .iter()
-                    .map(u64::to_string)
-                    .collect::<Vec<_>>()
-                    .join("x"),
-                r.bytes as f64 / 1e6
-            ));
-        }
-        let text = lines.join("\n") + "\n";
+        let text = inventory_markdown(&rows, total);
         fs::write(out.join("mtp-inventory.md"), &text)?;
         print!("{text}");
         Ok(rows)
@@ -224,36 +146,7 @@ impl Fetcher {
 
     pub async fn fetch(&self, out: &Path, only: Option<&str>) -> Result<()> {
         let tensors_dir = out.join("tensors");
-        let stored: Option<Value> = fs::read(out.join("mtp-inventory.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        // The byte ranges belong to one revision: an inventory read from another repository or revision is read again,
-        // and a tensor fetched from there is not resumed - it is kept only when it is the pinned revision's (sha256).
-        let same = stored
-            .as_ref()
-            .is_some_and(|inv| inv["repo"].as_str() == Some(self.repo.as_str()));
-        let rows: Vec<Row> = match (&stored, same) {
-            (Some(inv), true) => inv["tensors"]
-                .as_array()
-                .ok_or("inventory has no tensors")?
-                .iter()
-                .map(|t| {
-                    Ok(Row {
-                        name: t["name"].as_str().ok_or("name")?.to_owned(),
-                        shard: t["shard"].as_str().ok_or("shard")?.to_owned(),
-                        dtype: t["dtype"].as_str().unwrap_or_default().to_owned(),
-                        shape: t["shape"]
-                            .as_array()
-                            .map(|s| s.iter().filter_map(Value::as_u64).collect())
-                            .unwrap_or_default(),
-                        start: t["start"].as_u64().ok_or("start")?,
-                        end: t["end"].as_u64().ok_or("end")?,
-                        bytes: t["bytes"].as_u64().ok_or("bytes")?,
-                    })
-                })
-                .collect::<Result<_>>()?,
-            _ => self.inventory(out).await?,
-        };
+        let (rows, same) = self.fetch_rows(out).await?;
         fs::create_dir_all(&tensors_dir)?;
         let mut manifest = Vec::new();
         for row in &rows {
@@ -261,85 +154,12 @@ impl Fetcher {
                 continue;
             }
             let path = tensors_dir.join(format!("{}.bin", row.name));
-            let want = if self.pinned() {
-                self.sha256.get(&row.name).cloned()
-            } else {
-                None
-            };
-            if path.exists()
-                && !same
-                && (want.is_none()
-                    || fs::metadata(&path)?.len() != row.bytes
-                    || Some(sha256_of(&path)?) != want)
-            {
-                fs::remove_file(&path)?;
-            }
-            let mut digest = String::new();
-            for attempt in 0..2 {
-                let mut have = fs::metadata(&path).map_or(0, |m| m.len());
-                if have > row.bytes {
-                    fs::remove_file(&path)?;
-                    have = 0;
-                }
-                let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
-                let mut position = row.start + have;
-                while position <= row.end {
-                    let end = (position + CHUNK - 1).min(row.end);
-                    let data = self
-                        .get(
-                            &format!("{}{}", self.repo, row.shard),
-                            Some((position, end)),
-                        )
-                        .await?;
-                    file.write_all(&data)?;
-                    position = end + 1;
-                    crate::elog!(
-                        "{} {:.0}%",
-                        row.name,
-                        100.0 * (position - row.start) as f64 / row.bytes as f64
-                    );
-                }
-                file.sync_all()?;
-                drop(file);
-                let size = fs::metadata(&path)?.len();
-                if size != row.bytes {
-                    return Err(format!("{}: size {size} != {}", path.display(), row.bytes).into());
-                }
-                digest = sha256_of(&path)?;
-                if want.is_none() || want.as_deref() == Some(digest.as_str()) {
-                    break;
-                }
-                fs::remove_file(&path)?; // wrong bytes (#327): the whole tensor again, once
-                if attempt > 0 {
-                    return Err(format!(
-                        "{}: sha256 {digest} is not the checkpoint's {} - the download source sends wrong data (a mirror that ignores Range requests?)",
-                        row.name,
-                        want.unwrap_or_default()
-                    )
-                    .into());
-                }
-                crate::elog!(
-                    "{}: wrong bytes (sha256 {}...), fetching it again",
-                    row.name,
-                    &digest[..12]
-                );
-            }
-            manifest.push((
-                row,
-                path.strip_prefix(out)?.to_string_lossy().into_owned(),
-                digest,
-            ));
+            let want = self.wanted_hash(row);
+            drop_foreign_file(&path, row, same, want.as_deref())?;
+            let digest = self.download_verified(row, &path, want.as_deref()).await?;
+            manifest.push((row, path.strip_prefix(out)?.to_string_lossy().into_owned(), digest));
         }
-        let rows: Vec<ManifestRow> = manifest
-            .iter()
-            .map(|(row, file, sha)| ManifestRow {
-                row,
-                file: file.clone(),
-                sha256: sha.clone(),
-            })
-            .collect();
-        fs::write(out.join("mtp-manifest.json"), json_indent1(&rows)?)?;
-        Ok(())
+        write_manifest(out, &manifest)
     }
 
     /// #327: the fetched tensors against SHA-256 -> the names that are missing or wrong. Empty when they are right, or

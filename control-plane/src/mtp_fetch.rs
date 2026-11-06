@@ -213,3 +213,7 @@ pub use fetcher::*;
 mod mtime_ns;
 #[allow(unused_imports)]
 pub use mtime_ns::*;
+mod fetch_steps;
+use fetch_steps::{drop_foreign_file, write_manifest};
+mod inventory_steps;
+use inventory_steps::{check_all_found, inventory_markdown};
