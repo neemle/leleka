@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Strategy, impl Plan, impl Default_for_Plan, impl Report, impl Aligned, fn open_direct ....
+//! Moved out of the parent module by STRA-338: impl Strategy, impl Plan, impl Default_for_Plan, impl Report, impl
+//! Aligned, fn open_direct ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -15,7 +16,8 @@ impl Strategy {
 
 impl Plan {
     /// The defaults, then the environment (`LELEKA_LOAD_READ=direct|advise|plain`, `LELEKA_LOAD_THREADS=N`,
-    /// `LELEKA_LOAD_CHUNK_MIB=N`, `LELEKA_LOAD_AHEAD_MIB=N`): the switches that let one binary be measured in each form.
+    /// `LELEKA_LOAD_CHUNK_MIB=N`, `LELEKA_LOAD_AHEAD_MIB=N`): the switches that let one binary be measured in each
+    /// form.
     pub fn from_env() -> Plan {
         Plan::with_overrides(Plan::default(), |name| std::env::var(name).ok())
     }

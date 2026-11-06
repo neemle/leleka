@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn fnv1a64, impl SharedArenaHeader, fn plan_shared_file, fn shared_mapping_note, fn open_shared_arena_file, fn arena_pin_cap_gib ....
+//! Moved out of the parent module by STRA-338: fn fnv1a64, impl SharedArenaHeader, fn plan_shared_file, fn
+//! shared_mapping_note, fn open_shared_arena_file, fn arena_pin_cap_gib ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -15,6 +16,13 @@ impl SharedArenaHeader {
             arena_bytes,
             pack_hash,
         }
+    }
+    /// The header of a version-1 arena of `bytes` bytes (the pack hash is compared separately).
+    fn describes(&self, bytes: u64) -> bool {
+        self.magic == SHARED_ARENA_MAGIC
+            && self.version == 1
+            && u64::from(self.header_bytes) == SHARED_ARENA_HEADER_BYTES
+            && self.arena_bytes == bytes
     }
     pub fn encode(&self) -> [u8; SHARED_ARENA_HEADER_STRUCT_BYTES] {
         let mut out = [0u8; SHARED_ARENA_HEADER_STRUCT_BYTES];
@@ -50,22 +58,24 @@ pub fn plan_shared_file(
         return Err("shared arena requires a nonzero pack hash".into());
     }
     let file_bytes = SHARED_ARENA_HEADER_BYTES.checked_add(bytes).ok_or("shared arena size overflows its header")?;
-    let fresh = existing.is_none_or(|(size, _)| size == 0);
-    if fresh {
-        return Ok(SharedFileAction::Create { file_bytes, header: SharedArenaHeader::new(bytes, pack_hash) });
+    match existing {
+        Some((size, head)) if size != 0 => check_existing_shared_file(path, (bytes, pack_hash, file_bytes), size, head),
+        _ => Ok(SharedFileAction::Create { file_bytes, header: SharedArenaHeader::new(bytes, pack_hash) }),
     }
-    let (size, head) = existing.expect("non-fresh has a state");
+}
+
+/// A shared arena file that already has content is reused only when its size and header are exactly the expected ones.
+fn check_existing_shared_file(
+    path: &str,
+    (bytes, pack_hash, file_bytes): (u64, u64, u64),
+    size: u64,
+    head: &[u8],
+) -> Result<SharedFileAction, String> {
     if size != file_bytes {
         return Err(format!("shared arena {path} is {size} B, expected {file_bytes} B including its header"));
     }
-    let header = SharedArenaHeader::decode(head);
-    match header {
-        Some(h)
-            if h.magic == SHARED_ARENA_MAGIC
-                && h.version == 1
-                && u64::from(h.header_bytes) == SHARED_ARENA_HEADER_BYTES
-                && h.arena_bytes == bytes =>
-        {
+    match SharedArenaHeader::decode(head) {
+        Some(h) if h.describes(bytes) => {
             if h.pack_hash != pack_hash {
                 return Err(format!(
                     "shared arena {path} was written for pack hash {:016x}, expected {:016x}",
@@ -90,25 +100,13 @@ pub fn open_shared_arena_file(
     bytes: u64,
     pack_hash: u64,
 ) -> Result<(std::fs::File, SharedFileAction), String> {
-    use std::os::unix::fs::{FileExt, OpenOptionsExt};
+    use std::os::unix::fs::FileExt;
     let shown = path.display().to_string();
-    if pack_hash == 0 {
-        return Err("shared arena requires a nonzero pack hash".into());
-    }
-    if bytes > u64::MAX - SHARED_ARENA_HEADER_BYTES {
-        return Err("shared arena size overflows its header".into());
-    }
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)
-        .map_err(|e| format!("cannot open shared arena {shown}: {e}"))?;
+    check_arena_request(bytes, pack_hash)?;
+    let file = open_arena_file(path, &shown)?;
     let size = file.metadata().map_err(|e| format!("cannot stat shared arena {shown}: {e}"))?.len();
     let mut head = [0u8; SHARED_ARENA_HEADER_STRUCT_BYTES];
-    let have_head = if size == 0 { false } else { file.read_exact_at(&mut head, 0).is_ok() };
+    let have_head = size != 0 && file.read_exact_at(&mut head, 0).is_ok();
     let plan = plan_shared_file(&shown, bytes, pack_hash, Some((size, if have_head { &head[..] } else { &[] })))?;
     if let SharedFileAction::Create { file_bytes, header } = &plan {
         file.set_len(*file_bytes).map_err(|e| format!("cannot size shared arena {shown}: {e}"))?;
@@ -117,6 +115,30 @@ pub fn open_shared_arena_file(
     Ok((file, plan))
 }
 
+/// The pack hash is nonzero and the arena plus its header fits in 64 bits.
+#[cfg(unix)]
+fn check_arena_request(bytes: u64, pack_hash: u64) -> Result<(), String> {
+    if pack_hash == 0 {
+        return Err("shared arena requires a nonzero pack hash".into());
+    }
+    if bytes > u64::MAX - SHARED_ARENA_HEADER_BYTES {
+        return Err("shared arena size overflows its header".into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn open_arena_file(path: &std::path::Path, shown: &str) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| format!("cannot open shared arena {shown}: {e}"))
+}
 // -------------------------------------------------------------------------------- registration plan
 
 /// `STRATA_ARENA_PIN_GIB`: -1 unset/invalid (the engine decides), 0 no cap, N > 0 GiB, -2 "auto".

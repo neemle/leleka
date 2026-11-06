@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ResidentExpertBankSpan, impl ResidentExpertBank.
+//! Moved out of the parent module by STRA-338: impl Qwen4ExpArtifact, impl ResidentExpertBankSpan, impl
+//! ResidentExpertBank.
 
 #[allow(unused_imports)]
 use super::*;
@@ -7,8 +8,7 @@ impl Qwen4ExpArtifact {
     /// Short actual artifact borrow; result owns all144 existing allocations.
     pub fn resident_expert_bank_lease(&self) -> Result<ResidentExpertBankLease, BindingError> {
         let bank = self.resident_experts.as_ref().ok_or(BindingError::Role("resident_expert_source_absent"))?;
-        if bank.banks.len() != BANKS || bank.report.bank_count != BANKS as u32 || bank.report.charged_bytes > SOURCE_CAP
-        {
+        if !bank_directory_ok(bank) {
             return Err(BindingError::Geometry("resident_expert_directory"));
         }
         for (number, member) in bank.banks.iter().enumerate() {
@@ -42,6 +42,11 @@ impl Qwen4ExpArtifact {
         Ok(ResidentExpertBankMember { descriptor: member.descriptor, tensor: Rc::clone(&member.tensor) })
     }
 }
+/// The bank holds all 144 members and charged no more than the source cap.
+fn bank_directory_ok(bank: &ResidentExpertBank) -> bool {
+    bank.banks.len() == BANKS && bank.report.bank_count == BANKS as u32 && bank.report.charged_bytes <= SOURCE_CAP
+}
+
 impl ResidentExpertBankSpan {
     pub fn bytes(&self) -> &[u8] {
         &self.member.bytes()[self.offset..self.offset + self.length]

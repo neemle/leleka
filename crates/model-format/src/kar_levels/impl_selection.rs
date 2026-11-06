@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Selection, fn align, impl GpuWindow, impl RowShape, impl GpuRows, impl ScratchBytes ....
+//! Moved out of the parent module by STRA-338: impl Selection, fn align, impl GpuWindow, impl RowShape, impl GpuRows,
+//! impl ScratchBytes ....
 
 #[allow(unused_imports)]
 use super::*;

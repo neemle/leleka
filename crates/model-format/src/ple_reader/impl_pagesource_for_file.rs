@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PageSource_for_File, impl fmt_Display_for, impl std_error_Error, fn err, impl PleReaderConfig, impl ReaderStats ....
+//! Moved out of the parent module by STRA-338: impl PageSource_for_File, impl fmt_Display_for, impl std_error_Error, fn
+//! err, impl PleReaderConfig, impl ReaderStats ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -138,31 +139,62 @@ pub fn plan_reads(
     for (i, &row) in rows.iter().enumerate() {
         let dst = &mut out[i * rb..(i + 1) * rb];
         stats.requests += 1;
-        if u64::from(row) >= cfg.n_rows {
-            dst.fill(0);
+        if resolve_without_read(row, dst, cfg, cache, stats) {
             continue;
         }
-        if let Some(hit) = cache.find(row) {
-            dst.copy_from_slice(hit);
-            stats.cache_hits += 1;
-            continue;
-        }
-        let at = cfg.table_offset + u64::from(row) * rb as u64;
-        let first = at / PAGE as u64 * PAGE as u64;
-        let length = ((at + rb as u64 - 1) / PAGE as u64 * PAGE as u64 - first) as usize + PAGE;
-        let used = Use { row, in_page: (at - first) as usize, slot: i };
-        if let Some(&j) = by_page.get(&first) {
-            jobs[j].length = jobs[j].length.max(length);
-            jobs[j].uses.push(used);
-            stats.dedup_rows += 1;
-        } else {
-            by_page.insert(first, jobs.len());
-            jobs.push(PlannedRead { offset: first, length, uses: vec![used] });
-        }
+        let (first, length, used) = locate_row(cfg, row, i);
+        merge_read(&mut by_page, &mut jobs, (first, length), used, stats);
     }
     // Sorted by offset: prefill chunks then read the SSD in near-sequential order.
     jobs.sort_by_key(|job| job.offset);
     jobs
+}
+
+/// A row outside the table reads as zeros and a cached row is copied; neither needs a read (true).
+fn resolve_without_read(
+    row: u32,
+    dst: &mut [u8],
+    cfg: &PleReaderConfig,
+    cache: &RowCache,
+    stats: &mut ReaderStats,
+) -> bool {
+    if u64::from(row) >= cfg.n_rows {
+        dst.fill(0);
+        return true;
+    }
+    if let Some(hit) = cache.find(row) {
+        dst.copy_from_slice(hit);
+        stats.cache_hits += 1;
+        return true;
+    }
+    false
+}
+
+/// (first page offset, read length, use) of a row that has to be read; the length is two pages when the row straddles.
+fn locate_row(cfg: &PleReaderConfig, row: u32, slot: usize) -> (u64, usize, Use) {
+    let rb = cfg.row_bytes;
+    let at = cfg.table_offset + u64::from(row) * rb as u64;
+    let first = at / PAGE as u64 * PAGE as u64;
+    let length = ((at + rb as u64 - 1) / PAGE as u64 * PAGE as u64 - first) as usize + PAGE;
+    (first, length, Use { row, in_page: (at - first) as usize, slot })
+}
+
+/// Adds the use to the read of its first page (widening it if needed), or starts a read for that page.
+fn merge_read(
+    by_page: &mut HashMap<u64, usize>,
+    jobs: &mut Vec<PlannedRead>,
+    (first, length): (u64, usize),
+    used: Use,
+    stats: &mut ReaderStats,
+) {
+    if let Some(&j) = by_page.get(&first) {
+        jobs[j].length = jobs[j].length.max(length);
+        jobs[j].uses.push(used);
+        stats.dedup_rows += 1;
+    } else {
+        by_page.insert(first, jobs.len());
+        jobs.push(PlannedRead { offset: first, length, uses: vec![used] });
+    }
 }
 
 pub(super) fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {

@@ -17,15 +17,33 @@ pub(super) fn decode_record_range(
         return Err("CPU KAR decoder requires 1..=1,000,000 values within tensor bounds".into());
     }
     if record[7] == 1 {
-        if record[41] != 0 {
-            return Err("CPU quality oracle only supports RAW F32 tensors".into());
-        }
-        let offset = u64_at(record, 112)
-            .checked_add((start as u64).checked_mul(4).ok_or("KAR raw offset overflow")?)
-            .ok_or("KAR raw offset overflow")?;
-        let bytes = read_region(file, offset, count.checked_mul(4).ok_or("KAR raw byte count overflow")?)?;
-        return Ok(bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)).collect());
+        return decode_raw(file, record, start, count);
     }
+    decode_nested(file, record, level, (start, end), decoder)
+}
+
+/// A RAW F32 tensor: `count` little-endian floats from element `start`.
+fn decode_raw(file: &mut File, record: &[u8], start: usize, count: usize) -> Result<Vec<f32>, String> {
+    if record[41] != 0 {
+        return Err("CPU quality oracle only supports RAW F32 tensors".into());
+    }
+    let offset = u64_at(record, 112)
+        .checked_add((start as u64).checked_mul(4).ok_or("KAR raw offset overflow")?)
+        .ok_or("KAR raw offset overflow")?;
+    let bytes = read_region(file, offset, count.checked_mul(4).ok_or("KAR raw byte count overflow")?)?;
+    Ok(bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)).collect())
+}
+
+/// The groups of a nested tensor that cover the requested range.
+struct Window {
+    group: u16,
+    base_group: usize,
+    end_group: usize,
+    base_element: usize,
+    local_padded: usize,
+}
+
+fn decode_window(record: &[u8], level: u8, start: usize, end: usize) -> Result<Window, String> {
     let stored = record[42];
     if level == 0 || level > stored {
         return Err(format!("KAR tensor stores 1..={stored} levels"));
@@ -43,23 +61,49 @@ pub(super) fn decode_record_range(
     if base_element.checked_add(local_padded).is_none_or(|end| end > padded) {
         return Err("KAR decode range exceeds padded tensor".into());
     }
-    let scale_bytes = read_region(
-        file,
-        u64_at(record, 64)
-            .checked_add((base_group as u64).checked_mul(2).ok_or("KAR scale offset overflow")?)
-            .ok_or("KAR scale offset overflow")?,
-        (end_group - base_group).checked_mul(2).ok_or("KAR scale byte count overflow")?,
-    )?;
-    let scales =
-        scale_bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>();
-    let book_offset =
+    Ok(Window { group, base_group, end_group, base_element, local_padded })
+}
+
+fn decode_nested(
+    file: &mut File,
+    record: &[u8],
+    level: u8,
+    (start, end): (usize, usize),
+    decoder: ScalarDecoder,
+) -> Result<Vec<f32>, String> {
+    let window = decode_window(record, level, start, end)?;
+    let scales = read_scales(file, record, &window)?;
+    let book = read_level_book(file, record, level)?;
+    let planes = read_planes(file, record, &window, level)?;
+    let plane_refs = planes.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let count = end - start;
+    let mut output = Vec::new();
+    output.try_reserve_exact(count).map_err(|_| "KAR allocation failed")?;
+    output.resize(count, 0.0);
+    decoder(&scales, &book, &plane_refs, window.group, start - window.base_element, &mut output)?;
+    Ok(output)
+}
+
+fn read_scales(file: &mut File, record: &[u8], window: &Window) -> Result<Vec<u16>, String> {
+    let groups = window.end_group - window.base_group;
+    let offset = u64_at(record, 64)
+        .checked_add((window.base_group as u64).checked_mul(2).ok_or("KAR scale offset overflow")?)
+        .ok_or("KAR scale offset overflow")?;
+    let bytes = read_region(file, offset, groups.checked_mul(2).ok_or("KAR scale byte count overflow")?)?;
+    Ok(bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect())
+}
+
+fn read_level_book(file: &mut File, record: &[u8], level: u8) -> Result<Vec<u16>, String> {
+    let offset =
         u64_at(record, 80).checked_add((1u64 << (u32::from(level) + 1)) - 4).ok_or("KAR book offset overflow")?;
-    let book_bytes = read_region(file, book_offset, (1usize << level) * 2)?;
-    let book =
-        book_bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>();
+    let bytes = read_region(file, offset, (1usize << level) * 2)?;
+    Ok(bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect())
+}
+
+fn read_planes(file: &mut File, record: &[u8], window: &Window, level: u8) -> Result<Vec<Vec<u32>>, String> {
     let plane_stride = u64::from(u32_at(record, 104));
-    let plane_bytes = local_padded / 32 * 4;
-    let plane_base = u64::try_from((base_element / 32).checked_mul(4).ok_or("KAR plane offset overflow")?)
+    let plane_bytes = window.local_padded / 32 * 4;
+    let plane_base = u64::try_from((window.base_element / 32).checked_mul(4).ok_or("KAR plane offset overflow")?)
         .map_err(|_| "KAR plane offset overflow")?;
     let mut planes = Vec::with_capacity(usize::from(level));
     for plane in 0..u64::from(level) {
@@ -77,10 +121,5 @@ pub(super) fn decode_record_range(
                 .collect::<Vec<_>>(),
         );
     }
-    let plane_refs = planes.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    let mut output = Vec::new();
-    output.try_reserve_exact(count).map_err(|_| "KAR allocation failed")?;
-    output.resize(count, 0.0);
-    decoder(&scales, &book, &plane_refs, group, start - base_element, &mut output)?;
-    Ok(output)
+    Ok(planes)
 }

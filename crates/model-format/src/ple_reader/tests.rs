@@ -79,10 +79,12 @@ fn cfg(offset: u64, rows: u64) -> PleReaderConfig {
     PleReaderConfig::new(offset, rows)
 }
 
-// ---- a failed read never leaves a later ticket waiting (upstream ebe3383a: after a failed read the worker parked, `issue` kept
+// ---- a failed read never leaves a later ticket waiting (upstream ebe3383a: after a failed read the worker parked,
+// `issue` kept
 // queueing and the next `collect` blocked for ever). Every blocking call below runs on its own thread with a deadline.
 
-/// Run `f` on a thread and return its result, or panic when it does not finish in five seconds (the hang this guards against).
+/// Run `f` on a thread and return its result, or panic when it does not finish in five seconds (the hang this guards
+/// against).
 fn within<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = std::sync::mpsc::channel();
     thread::spawn(move || {
@@ -115,7 +117,8 @@ impl PageSource for Flaky {
     }
 }
 
-/// Rows whose first page is page `page` of a table at offset 0 with 90-byte rows (row 45 = byte 4050 straddles pages 0 and 1).
+/// Rows whose first page is page `page` of a table at offset 0 with 90-byte rows (row 45 = byte 4050 straddles pages 0
+/// and 1).
 fn row_on_page(page: u64) -> u32 {
     (page * PAGE as u64 / 90 + 1) as u32
 }

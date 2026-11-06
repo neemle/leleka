@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn next_source_id, impl ResidentTensor, impl ResidentStorage, impl std_ops_Deref, impl FileSpan, impl Drop_for_FileSpan.
+//! Moved out of the parent module by STRA-338: fn next_source_id, impl ResidentTensor, impl ResidentStorage, impl
+//! std_ops_Deref, impl FileSpan, impl Drop_for_FileSpan.
 
 #[allow(unused_imports)]
 use super::*;
