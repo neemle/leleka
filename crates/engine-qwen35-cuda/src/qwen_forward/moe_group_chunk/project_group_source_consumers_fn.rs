@@ -1,7 +1,10 @@
 //! Moved out of the parent module by STRA-338: fn project_group_source_consumers.
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::project_group_direct_fn::{DirectGroup, down_format, gate_up_format, packet_targets};
+use super::project_group_direct_fn::{
+    DirectGroup, close_group_buffers, down_format, down_outcome, gate_up_format, hidden_buffer,
+    launch_down_in_workspace, packet_targets, prepared_refs, swiglu_into_hidden,
+};
 #[allow(unused_imports)]
 use super::*;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -38,14 +41,7 @@ pub(super) fn project_group_source_consumers<'ctx>(
     let operation =
         group.run_source(cache, prepared, actual, packets, cancelled, source, &mut gate, &mut up, &mut hidden);
     scope.record(&operation);
-    let mut cleanup = Ok(());
-    for owner in hidden.into_iter().chain(up).chain(gate) {
-        let next = owner.close();
-        if cleanup.is_ok() {
-            cleanup = next;
-        }
-    }
-    operation.and(cleanup)
+    operation.and(close_group_buffers(hidden, up, gate))
 }
 
 /// Fixed actual group member descriptors retain every original geometry,
@@ -96,11 +92,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         up: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<()> {
         let (pairs, scope) = (self.pairs, self.scope);
-        let mut refs = Vec::new();
-        refs.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-        for pair in pairs {
-            refs.push(&prepared[pair.row]);
-        }
+        let refs = prepared_refs(pairs, prepared)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -117,14 +109,23 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            let format = gate_up_format(self.weights, self.selection, MoeMatrixRole::Up)?;
-            *up = Some(scope.allocate(pairs.len() * FF * 4)?);
-            let grouped = up.as_mut().ok_or(Error::IdentityMismatch)?;
-            // Same full Up completion precedes SwiGLU and Down reuse.
-            let stage = leleka_cuda_driver::RoutedFiniteStage::Up;
-            self.source_gate_up_role(cache, source, &mut columns, MoeMatrixRole::Up, grouped, format, stage)?;
-            Ok(())
+            self.source_up(cache, source, &mut columns, up)
         })
+    }
+
+    fn source_up(
+        &self,
+        cache: &mut MoeWeightCache<'_>,
+        source: &mut MoeRoutedSourceScope<'_, '_>,
+        columns: &mut leleka_cuda_driver::RoutedColumnsLoan<'_, '_, '_, 'ctx>,
+        up: &mut Option<TransportBuffer<'ctx>>,
+    ) -> Result<()> {
+        let format = gate_up_format(self.weights, self.selection, MoeMatrixRole::Up)?;
+        *up = Some(self.scope.allocate(self.pairs.len() * FF * 4)?);
+        let grouped = up.as_mut().ok_or(Error::IdentityMismatch)?;
+        // Same full Up completion precedes SwiGLU and Down reuse.
+        let stage = leleka_cuda_driver::RoutedFiniteStage::Up;
+        self.source_gate_up_role(cache, source, columns, MoeMatrixRole::Up, grouped, format, stage)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -160,21 +161,9 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         up: &Option<TransportBuffer<'ctx>>,
         hidden: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<()> {
-        let (pairs, scope) = (self.pairs, self.scope);
-        *hidden = Some(scope.allocate(pairs.len() * FF * 4)?);
-        self.context
-            .moe_swiglu_columns(
-                gate.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                up.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                hidden.as_mut().ok_or(Error::IdentityMismatch)?.buffer_mut()?,
-                pairs.len(),
-            )
-            .map_err(driver_error)?;
-        scope.finite_stage(
-            hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-            leleka_cuda_driver::RoutedFiniteStage::Hidden,
-            pairs.len(),
-        )
+        swiglu_into_hidden(self.context, self.scope, gate, up, hidden, self.pairs.len())?;
+        let stage = leleka_cuda_driver::RoutedFiniteStage::Hidden;
+        self.scope.finite_stage(hidden_buffer(hidden)?, stage, self.pairs.len())
     }
 
     fn source_down(
@@ -189,12 +178,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         let (binding, pairs, scope) = (self.binding, self.pairs, self.scope);
         let kind = self.weights.kind(self.selection, MoeMatrixRole::Down).map_err(binding_error)?;
         let format = down_format(kind)?;
-        let mut selections = Vec::new();
-        selections.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-        for pair in pairs {
-            packets[pair.row].validate(&self.origins[pair.row], binding, self.rows[pair.row].row().route.identity())?;
-            selections.push(DownSelection::Routed(pair.slot));
-        }
+        let selections = self.packet_selections(packets)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -203,7 +187,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
                 scope.project_columns_direct(
                     &selections,
                     |out, cancel| {
-                        let input = hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?;
+                        let input = hidden_buffer(hidden)?;
                         self.source_down_columns(workspace, matrix, kind, format, input, out, &selections, cancel)
                     },
                     |down_source, cancel| self.source_copy_down(actual, packets, health, source, down_source, cancel),
@@ -214,6 +198,8 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         Ok(())
     }
 
+    /// Only the numerical refusal needs host values. The unchanged full Hidden download observes the same alive
+    /// allocation, then original ascending-row arbitration runs.
     #[allow(clippy::too_many_arguments)]
     fn source_down_columns(
         &self,
@@ -227,36 +213,16 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         let pairs = self.pairs;
-        let result = match matrix {
-            CachedMoeMatrix::Raw(raw) => workspace.project_down_columns(raw, input, out, pairs.len(), format),
-            CachedMoeMatrix::Dual(actual, owner) => {
-                if dual_routed_format(actual) != format {
-                    return Err(Error::IdentityMismatch);
-                }
-                owner.native_down_columns_in(
-                    workspace,
-                    input,
-                    u32::try_from(pairs.len()).map_err(|_| Error::Overflow)?,
-                    out,
-                )
-            }
-        };
-        match result {
-            Ok(()) => Ok(()),
-            // A later column's quantizer refusal must not overtake an
-            // earlier column's original Down NonFinite. No grouped
-            // projection ran and these private outputs are discarded.
-            // Only this numerical refusal needs host values. The
-            // unchanged full Hidden download observes the same alive
-            // allocation, then original ascending-row arbitration runs.
-            Err(DriverError::InvalidQ8Activation) => {
-                let hidden_values = download_f32(input, pairs.len() * FF)?;
-                ordered_down_refusal(self.context, kind, matrix, &hidden_values, selections, self.scope, cancel)
-            }
-            Err(error) => Err(driver_error(error)),
-        }
+        let result = launch_down_in_workspace(workspace, matrix, input, out, pairs.len(), format)?;
+        down_outcome(result, || {
+            let hidden_values = download_f32(input, pairs.len() * FF)?;
+            ordered_down_refusal(self.context, kind, matrix, &hidden_values, selections, self.scope, cancel)
+        })
     }
 
+    /// Private grouping has one pair per actual row, in ascending row order. Validate all row origins before
+    /// mutable loans. The actual opened-FD scope ends after the final private consumer, before any packet
+    /// coverage or group acceptance; failure discards all copied private packets.
     fn source_copy_down(
         &self,
         actual: &QwenChunkTxn<'_, '_>,
@@ -267,8 +233,6 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         let (context, binding, pairs) = (self.context, self.binding, self.pairs);
-        // Private grouping has one pair per actual row, in ascending
-        // row order. Validate all row origins before mutable loans.
         validate_packet_pairs(actual, binding, self.rows, pairs, self.origins, packets)?;
         let mut targets = packet_targets(pairs, packets)?;
         super::super::moe_down::ResidentPackedDown::copy_group_with(self.scope, &mut targets, |copies| {
@@ -278,9 +242,6 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
             if cancel() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            // End the actual opened-FD scope after the final private
-            // consumer, before any packet coverage or group acceptance.
-            // Failure discards all copied private packets.
             source.finish().map_err(binding_error)?;
             health.validate(binding, context)?;
             // Actual immutable row/binding/selection remains current

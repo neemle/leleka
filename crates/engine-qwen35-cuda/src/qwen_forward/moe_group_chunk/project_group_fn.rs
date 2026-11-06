@@ -1,7 +1,10 @@
 //! Moved out of the parent module by STRA-338: fn project_group.
 
 #[allow(unused_imports)]
-use super::project_group_direct_fn::{check_group_descriptors, down_format, gate_up_format};
+use super::project_group_direct_fn::{
+    check_group_descriptors, close_group_buffers, down_format, down_outcome, gate_up_format, gate_up_plain,
+    hidden_buffer, launch_down_in_workspace, launch_down_plain, prepared_refs, swiglu_into_hidden,
+};
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -27,14 +30,7 @@ pub(super) fn project_group<'ctx>(
     let mut hidden = None;
     let operation = group.run(cache, prepared, down, cancelled, &mut gate, &mut up, &mut hidden);
     scope.record(&operation);
-    let mut cleanup = Ok(());
-    for owner in hidden.into_iter().chain(up).chain(gate) {
-        let next = owner.close();
-        if cleanup.is_ok() {
-            cleanup = next;
-        }
-    }
-    operation.and(cleanup)
+    operation.and(close_group_buffers(hidden, up, gate))
 }
 
 /// One expert's row/slot pairs projected through the resident (or adaptive workspace) path.
@@ -77,11 +73,7 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         gate: &mut Option<TransportBuffer<'ctx>>,
         up: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<()> {
-        let mut refs = Vec::new();
-        refs.try_reserve_exact(self.pairs.len()).map_err(|_| Error::InputAllocation)?;
-        for pair in self.pairs {
-            refs.push(&prepared[pair.row]);
-        }
+        let refs = prepared_refs(self.pairs, prepared)?;
         for (role, output) in [(MoeMatrixRole::Gate, gate), (MoeMatrixRole::Up, up)] {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
@@ -107,22 +99,28 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         if adaptive_workspace {
             self.gate_up_in_workspace(matrix, refs, grouped, format)?;
         } else {
-            self.gate_up_plain(matrix, refs, grouped, format)?;
+            gate_up_plain(self.context, matrix, refs, grouped, format)?;
         }
-        // Preserve the original finite Gate then Up stage boundary. No
-        // per-column transfer or ownership reconstruction occurs here.
+        self.finish_gate_up(cache, grouped, role)
+    }
+
+    /// Preserve the original finite Gate then Up stage boundary. No
+    /// per-column transfer or ownership reconstruction occurs here.
+    fn finish_gate_up(
+        &self,
+        cache: &MoeWeightCache<'_>,
+        grouped: &TransportBuffer<'ctx>,
+        role: MoeMatrixRole,
+    ) -> Result<()> {
         if uses_adaptive(cache) {
-            scope.finite_stage(
-                grouped.buffer()?,
-                if role == MoeMatrixRole::Gate {
-                    leleka_cuda_driver::RoutedFiniteStage::Gate
-                } else {
-                    leleka_cuda_driver::RoutedFiniteStage::Up
-                },
-                pairs.len(),
-            )?;
+            let stage = if role == MoeMatrixRole::Gate {
+                leleka_cuda_driver::RoutedFiniteStage::Gate
+            } else {
+                leleka_cuda_driver::RoutedFiniteStage::Up
+            };
+            self.scope.finite_stage(grouped.buffer()?, stage, self.pairs.len())?;
         } else {
-            download_f32(grouped.buffer()?, pairs.len() * FF)?;
+            download_f32(grouped.buffer()?, self.pairs.len() * FF)?;
         }
         Ok(())
     }
@@ -153,27 +151,6 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         })
     }
 
-    fn gate_up_plain(
-        &self,
-        matrix: CachedMoeMatrix<'_, '_>,
-        refs: &[&RoutedGateUpQ8<'_>],
-        grouped: &mut TransportBuffer<'ctx>,
-        format: RoutedFormat,
-    ) -> Result<()> {
-        match matrix {
-            CachedMoeMatrix::Raw(raw) => {
-                self.context.project_routed_gate_up_columns(raw, refs, grouped.buffer_mut()?, format)
-            }
-            CachedMoeMatrix::Dual(actual, owner) => {
-                if dual_routed_format(actual) != format {
-                    return Err(Error::IdentityMismatch);
-                }
-                owner.native_gate_up_columns(refs, grouped.buffer_mut()?)
-            }
-        }
-        .map_err(driver_error)
-    }
-
     fn swiglu_hidden(
         &self,
         cache: &MoeWeightCache<'_>,
@@ -181,25 +158,14 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         up: &Option<TransportBuffer<'ctx>>,
         hidden: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<Option<Box<[f32]>>> {
-        let (pairs, scope) = (self.pairs, self.scope);
-        *hidden = Some(scope.allocate(pairs.len() * FF * 4)?);
-        self.context
-            .moe_swiglu_columns(
-                gate.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                up.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                hidden.as_mut().ok_or(Error::IdentityMismatch)?.buffer_mut()?,
-                pairs.len(),
-            )
-            .map_err(driver_error)?;
+        let pairs = self.pairs;
+        swiglu_into_hidden(self.context, self.scope, gate, up, hidden, pairs.len())?;
         Ok(if uses_adaptive(cache) {
-            scope.finite_stage(
-                hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-                leleka_cuda_driver::RoutedFiniteStage::Hidden,
-                pairs.len(),
-            )?;
+            let stage = leleka_cuda_driver::RoutedFiniteStage::Hidden;
+            self.scope.finite_stage(hidden_buffer(hidden)?, stage, pairs.len())?;
             None
         } else {
-            Some(download_f32(hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?, pairs.len() * FF)?)
+            Some(download_f32(hidden_buffer(hidden)?, pairs.len() * FF)?)
         })
     }
 
@@ -214,14 +180,7 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         let (binding, pairs, scope, selection) = (self.binding, self.pairs, self.scope, self.selection);
         let kind = self.weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
         let format = down_format(kind)?;
-        let mut selections = Vec::new();
-        selections.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
-        for pair in pairs {
-            if down[pair.row][pair.slot].is_some() {
-                return Err(Error::IdentityMismatch);
-            }
-            selections.push(DownSelection::Routed(pair.slot));
-        }
+        let selections = self.free_selections(down)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -230,7 +189,7 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         let outputs = scope.project_columns(
             &selections,
             |out, cancel| {
-                let input = hidden.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?;
+                let input = hidden_buffer(hidden)?;
                 let args = DownArgs { kind, format, input, hidden_values, selections: &selections };
                 if adaptive_workspace {
                     return self.down_in_workspace(matrix, &args, out, cancel);
@@ -239,10 +198,31 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
             },
             cancelled,
         )?;
-        if outputs.len() != pairs.len() {
+        self.store_outputs(outputs, down)
+    }
+
+    /// One Down selection per pair; every destination cell must still be empty.
+    fn free_selections(&self, down: &[[Option<ActualDown<'ctx>>; K]]) -> Result<Vec<DownSelection>> {
+        let mut selections = Vec::new();
+        selections.try_reserve_exact(self.pairs.len()).map_err(|_| Error::InputAllocation)?;
+        for pair in self.pairs {
+            if down[pair.row][pair.slot].is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+            selections.push(DownSelection::Routed(pair.slot));
+        }
+        Ok(selections)
+    }
+
+    fn store_outputs(
+        &self,
+        outputs: Vec<RetainedDown<'ctx>>,
+        down: &mut [[Option<ActualDown<'ctx>>; K]],
+    ) -> Result<()> {
+        if outputs.len() != self.pairs.len() {
             return Err(Error::IdentityMismatch);
         }
-        for (output, pair) in outputs.into_iter().zip(pairs) {
+        for (output, pair) in outputs.into_iter().zip(self.pairs) {
             down[pair.row][pair.slot] = Some(ActualDown {
                 origin: Rc::clone(&self.origins[pair.row]),
                 selection: MoeExpertSelection::Routed { slot: pair.slot },
@@ -252,6 +232,8 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         Ok(())
     }
 
+    /// A drained numerical refusal releases the exclusive
+    /// workspace loan after the same ascending-row replay.
     fn down_in_workspace(
         &self,
         matrix: CachedMoeMatrix<'_, '_>,
@@ -260,35 +242,18 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         let (context, pairs, scope) = (self.context, self.pairs, self.scope);
-        let (format, input) = (args.format, args.input);
         scope.with_workspace(|workspace| {
-            let result = match matrix {
-                CachedMoeMatrix::Raw(raw) => workspace.project_down_columns(raw, input, out, pairs.len(), format),
-                CachedMoeMatrix::Dual(actual, owner) => {
-                    if dual_routed_format(actual) != format {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    owner.native_down_columns_in(
-                        workspace,
-                        input,
-                        u32::try_from(pairs.len()).map_err(|_| Error::Overflow)?,
-                        out,
-                    )
-                }
-            };
-            match result {
-                Ok(()) => Ok(()),
-                // A drained numerical refusal releases the exclusive
-                // workspace loan after the same ascending-row replay.
-                Err(DriverError::InvalidQ8Activation) => {
-                    let actual_values = args.refusal_values(pairs.len())?;
-                    ordered_down_refusal(context, args.kind, matrix, &actual_values, args.selections, scope, cancel)
-                }
-                Err(error) => Err(driver_error(error)),
-            }
+            let result = launch_down_in_workspace(workspace, matrix, args.input, out, pairs.len(), args.format)?;
+            down_outcome(result, || {
+                let actual_values = args.refusal_values(pairs.len())?;
+                ordered_down_refusal(context, args.kind, matrix, &actual_values, args.selections, scope, cancel)
+            })
         })
     }
 
+    /// A later column's quantizer refusal must not overtake an earlier column's original Down NonFinite. No grouped
+    /// projection ran and these private outputs are discarded. Replay only this numerical refusal in original row
+    /// order using the exact finite hidden values already read back.
     fn down_plain(
         &self,
         matrix: CachedMoeMatrix<'_, '_>,
@@ -297,29 +262,11 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         let (context, pairs, scope) = (self.context, self.pairs, self.scope);
-        let (format, input) = (args.format, args.input);
-        let result = match matrix {
-            CachedMoeMatrix::Raw(raw) => context.project_routed_down_columns(raw, input, out, pairs.len(), format),
-            CachedMoeMatrix::Dual(actual, owner) => {
-                if dual_routed_format(actual) != format {
-                    return Err(Error::IdentityMismatch);
-                }
-                owner.native_down_columns(input, u32::try_from(pairs.len()).map_err(|_| Error::Overflow)?, out)
-            }
-        };
-        match result {
-            Ok(()) => Ok(()),
-            // A later column's quantizer refusal must not overtake an
-            // earlier column's original Down NonFinite. No grouped
-            // projection ran and these private outputs are discarded.
-            // Replay only this numerical refusal in original row order
-            // using the exact finite hidden values already read back.
-            Err(DriverError::InvalidQ8Activation) => {
-                let actual_values = args.refusal_values(pairs.len())?;
-                ordered_down_refusal(context, args.kind, matrix, &actual_values, args.selections, scope, cancel)
-            }
-            Err(error) => Err(driver_error(error)),
-        }
+        let result = launch_down_plain(context, matrix, args.input, out, pairs.len(), args.format)?;
+        down_outcome(result, || {
+            let actual_values = args.refusal_values(pairs.len())?;
+            ordered_down_refusal(context, args.kind, matrix, &actual_values, args.selections, scope, cancel)
+        })
     }
 }
 
