@@ -108,20 +108,9 @@ impl RuntimeServer {
         }
         let inner = self.inner.clone();
         let id = command.request_id.clone();
-        let outcome = tokio::task::spawn_blocking(move || {
-            let cancelled = lock(&inner.backend)?
-                .cancel(&id)
-                .map_err(|_| Status::internal("cancel_uncertain"));
-            // The request may have reached its terminal between the active
-            // check and the backend call; a finished request is already
-            // cancelled as far as the caller can observe.
-            if cancelled.is_err() && lock(&inner.state)?.active.as_deref() != Some(id.as_str()) {
-                return Ok(());
-            }
-            cancelled
-        })
-        .await
-        .map_err(|_| Status::internal("cancel_uncertain"))?;
+        let outcome = tokio::task::spawn_blocking(move || cancel_in_backend(&inner, &id))
+            .await
+            .map_err(|_| Status::internal("cancel_uncertain"))?;
         outcome?;
         Ok(cancel_ack(command))
     }
@@ -135,4 +124,16 @@ impl RuntimeServer {
         }
         Ok(state.active.as_deref() == Some(&command.request_id))
     }
+}
+
+/// Cancels `id` in the backend. The request may have reached its terminal between the active check and the backend
+/// call; a finished request is already cancelled as far as the caller can observe.
+fn cancel_in_backend(inner: &Inner, id: &str) -> Result<(), Status> {
+    let cancelled = lock(&inner.backend)?
+        .cancel(id)
+        .map_err(|_| Status::internal("cancel_uncertain"));
+    if cancelled.is_err() && lock(&inner.state)?.active.as_deref() != Some(id) {
+        return Ok(());
+    }
+    cancelled
 }
