@@ -113,8 +113,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn exports_checked_tokenizer_assets() {
+    /// A tiny GGUF v3 with the keys `extract` reads: a four-token vocabulary, one merge and the chat template.
+    fn tiny_tokenizer_gguf() -> Vec<u8> {
         let mut gguf = b"GGUF".to_vec();
         gguf.extend_from_slice(&3u32.to_le_bytes());
         gguf.extend_from_slice(&0u64.to_le_bytes()); // no tensors
@@ -139,7 +139,12 @@ mod tests {
         gguf.extend_from_slice(&3u32.to_le_bytes());
         string_field(&mut gguf, "tokenizer.chat_template", "{{ messages }}");
         gguf.resize(gguf.len().div_ceil(32) * 32, 0);
+        gguf
+    }
 
+    #[test]
+    fn exports_checked_tokenizer_assets() {
+        let gguf = tiny_tokenizer_gguf();
         let root = std::env::temp_dir().join(format!("strata-tokens-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir(&root).unwrap();

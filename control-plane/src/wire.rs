@@ -231,14 +231,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn out_of_contract_generate_fields_are_refused_before_the_pipe() {
-        let base = Generate {
+    fn out_of_contract_base() -> Generate {
+        Generate {
             token_ids: vec![1],
             max_new: 1,
             ..Default::default()
-        };
-        for bad in [
+        }
+    }
+
+    fn out_of_contract_samplings() -> Vec<RequestSampling> {
+        vec![
             RequestSampling {
                 temperature: Some(2.5),
                 ..Default::default()
@@ -259,14 +261,11 @@ mod tests {
                 presence_penalty: Some(f64::NAN),
                 ..Default::default()
             },
-        ] {
-            let request = Generate {
-                sampling: bad,
-                ..base.clone()
-            };
-            assert!(request.line().is_err(), "{request:?}");
-        }
-        for tune in [
+        ]
+    }
+
+    fn out_of_contract_tunes() -> Vec<EngineTune> {
+        vec![
             EngineTune {
                 pcie_frac: Some(1.5),
                 spec_min_p: None,
@@ -275,14 +274,30 @@ mod tests {
                 pcie_frac: None,
                 spec_min_p: Some(f64::NAN),
             },
-        ] {
+        ]
+    }
+
+    #[test]
+    fn out_of_contract_generate_fields_are_refused_before_the_pipe() {
+        let base = out_of_contract_base();
+        for bad in out_of_contract_samplings() {
+            let request = Generate {
+                sampling: bad,
+                ..base.clone()
+            };
+            assert!(request.line().is_err(), "{request:?}");
+        }
+        for tune in out_of_contract_tunes() {
             let request = Generate {
                 tune: Some(tune),
                 ..base.clone()
             };
             assert!(request.line().is_err());
         }
-        for path in ["", "a b", "a=b", "a\nb"] {
+        for path in [
+            "", "a b", "a=b", "a
+b",
+        ] {
             let request = Generate {
                 embeddings: Some(path.into()),
                 ..base.clone()

@@ -226,8 +226,8 @@ mod tests {
         assert!(!native.runtime.allow_experimental);
     }
 
-    #[test]
-    fn refuses_what_would_attach_to_the_wrong_thing_or_leak_the_credential() {
+    /// Values that would attach to the wrong thing or leak the credential: each key replaced by a bad value.
+    fn assert_bad_block_values_refused() {
         for (key, value) in [
             ("address", json!("0.0.0.0:18766")),
             ("address", json!("localhost:18766")),
@@ -247,6 +247,11 @@ mod tests {
         ] {
             assert!(resolve(with(key, value.clone())).is_err(), "{key} {value}");
         }
+    }
+
+    #[test]
+    fn refuses_what_would_attach_to_the_wrong_thing_or_leak_the_credential() {
+        assert_bad_block_values_refused();
         let mut bad_digest = block();
         bad_digest["model"]["artifact_digest"] = json!("sha256:abc");
         assert!(resolve(bad_digest).is_err());

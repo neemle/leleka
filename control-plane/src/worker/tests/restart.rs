@@ -2,30 +2,28 @@
 
 use super::*;
 
-#[tokio::test]
-async fn crash_restarts_worker_without_replaying_active_or_queued_requests() {
-    let (config, root) = restart_fixture("restart-once", "once", 1);
-    let status = Arc::new(RwLock::new(WorkerStatus::default()));
-    let (stop_tx, stop_rx) = watch::channel(false);
-    let (commands_tx, commands_rx) = mpsc::channel(1);
-    let task = tokio::spawn(run_with_requests(
-        config,
-        status.clone(),
-        stop_rx,
-        commands_rx,
-    ));
-    wait_for(&status, WorkerState::Ready).await;
+/// How many times the mock engine booted (one line per boot in the fixture directory).
+fn boot_count(root: &Path) -> usize {
+    std::fs::read_to_string(root.join("boots"))
+        .unwrap()
+        .lines()
+        .count()
+}
+
+/// Send a request the restarting or starting worker must refuse, and return the refusal.
+async fn refusal_within(rig: &Rig, secs: u64) -> String {
+    let (refused, rejected) = command(vec![99], 1);
+    rig.send(refused).await;
+    answer_within(rejected, secs).await.unwrap_err()
+}
+
+/// The crash fails the active request and rejects the queued one without replaying either.
+async fn crash_active_and_queued(rig: &Rig, root: &Path) {
     let (first, failed) = command(vec![10, 20], 3);
-    commands_tx.send(first).await.unwrap();
-    timeout(Duration::from_secs(5), async {
-        while !root.join("active").exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    rig.send(first).await;
+    wait_for_file(&root.join("active")).await;
     let (queued, rejected) = command(vec![99], 1);
-    commands_tx.send(queued).await.unwrap();
+    rig.send(queued).await;
     std::fs::write(root.join("release"), "").unwrap();
     assert!(
         timeout(Duration::from_secs(5), failed)
@@ -34,46 +32,32 @@ async fn crash_restarts_worker_without_replaying_active_or_queued_requests() {
             .is_err()
     );
     assert!(
-        timeout(Duration::from_secs(5), rejected)
+        answer_within(rejected, 5)
             .await
-            .unwrap()
-            .unwrap()
             .unwrap_err()
             .contains("not replayed")
     );
-    wait_for(&status, WorkerState::Restarting).await;
-    let (during_backoff, rejected) = command(vec![99], 1);
-    commands_tx.send(during_backoff).await.unwrap();
-    assert!(
-        timeout(Duration::from_secs(1), rejected)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap_err()
-            .contains("restarting")
-    );
-    wait_for(&status, WorkerState::Starting).await;
-    assert_eq!(status.read().await.max_context, None);
-    let (during_startup, rejected) = command(vec![99], 1);
-    commands_tx.send(during_startup).await.unwrap();
-    assert!(
-        timeout(Duration::from_secs(1), rejected)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap_err()
-            .contains("starting")
-    );
-    wait_for(&status, WorkerState::Ready).await;
-    let (fresh, result) = command(vec![99], 1);
-    commands_tx.send(fresh).await.unwrap();
-    let events = timeout(Duration::from_secs(5), result)
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+}
+
+/// Requests during the backoff and the new start are refused; a fresh request after `Ready` runs once.
+async fn refuse_until_the_new_worker_is_ready(rig: &Rig) {
+    wait_for(&rig.status, WorkerState::Restarting).await;
+    assert!(refusal_within(rig, 1).await.contains("restarting"));
+    wait_for(&rig.status, WorkerState::Starting).await;
+    assert_eq!(rig.status.read().await.max_context, None);
+    assert!(refusal_within(rig, 1).await.contains("starting"));
+    wait_for(&rig.status, WorkerState::Ready).await;
+    let events = rig.buffered_events(vec![99], 1).await;
     assert_eq!(events[0], Event::Token(42));
-    let metrics = status.read().await.metrics;
+}
+
+#[tokio::test]
+async fn crash_restarts_worker_without_replaying_active_or_queued_requests() {
+    let (config, root) = restart_fixture("restart-once", "once", 1);
+    let rig = start_rig(config, 1).await;
+    crash_active_and_queued(&rig, &root).await;
+    refuse_until_the_new_worker_is_ready(&rig).await;
+    let metrics = rig.status.read().await.metrics;
     assert_eq!(
         (
             metrics.started,
@@ -84,22 +68,14 @@ async fn crash_restarts_worker_without_replaying_active_or_queued_requests() {
     );
     assert_eq!(metrics.cancelled, 0);
     assert!(metrics.active_since.is_none());
-    assert_eq!(
-        std::fs::read_to_string(root.join("boots"))
-            .unwrap()
-            .lines()
-            .count(),
-        2
-    );
+    assert_eq!(boot_count(&root), 2);
     assert_eq!(
         std::fs::read_to_string(root.join("requests")).unwrap(),
-        "GEN 3 10,20\nGEN 1 99\n"
+        "GEN 3 10,20
+GEN 1 99
+"
     );
-    stop_tx.send(true).unwrap();
-    timeout(Duration::from_secs(5), task)
-        .await
-        .unwrap()
-        .unwrap();
+    rig.shut_down().await;
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -107,42 +83,17 @@ async fn crash_restarts_worker_without_replaying_active_or_queued_requests() {
 async fn cancelled_command_keeps_drain_guard_until_stop_terminal() {
     let (config, root) = restart_fixture("cancel-drain", "drain", 0);
     let lifecycle = crate::lifecycle::Lifecycle::default();
-    let status = Arc::new(RwLock::new(WorkerStatus::default()));
-    let (stop_tx, stop_rx) = watch::channel(false);
-    let (commands_tx, commands_rx) = mpsc::channel(1);
-    let task = tokio::spawn(run_with_requests(
-        config,
-        status.clone(),
-        stop_rx,
-        commands_rx,
-    ));
-    wait_for(&status, WorkerState::Ready).await;
+    let rig = start_rig(config, 1).await;
     let (events_tx, mut events_rx) = mpsc::channel(2);
-    commands_tx
-        .send(GenerationCommand {
-            queue: None,
-            activity: Some(lifecycle.generation()),
-            request: Generate {
-                token_ids: vec![10, 20],
-                max_new: 3,
-                ..Default::default()
-            },
-            result: GenerationResult::Streaming(events_tx),
-        })
-        .await
-        .unwrap();
+    let mut streaming = generate_command(vec![10, 20], 3, GenerationResult::Streaming(events_tx));
+    streaming.activity = Some(lifecycle.generation());
+    rig.send(streaming).await;
     assert_eq!(events_rx.recv().await.unwrap().unwrap(), Event::Token(31));
     lifecycle.set_draining(true);
     drop(events_rx);
-    timeout(Duration::from_secs(5), async {
-        while !root.join("stopped").exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    wait_for_file(&root.join("stopped")).await;
     assert_eq!(lifecycle.snapshot().generation_jobs, 1);
-    assert!(status.read().await.metrics.active_since.is_some());
+    assert!(rig.status.read().await.metrics.active_since.is_some());
     std::fs::write(root.join("release"), "").unwrap();
     timeout(Duration::from_secs(5), async {
         while lifecycle.snapshot().generation_jobs != 0 {
@@ -151,12 +102,8 @@ async fn cancelled_command_keeps_drain_guard_until_stop_terminal() {
     })
     .await
     .unwrap();
-    assert_eq!(status.read().await.metrics.cancelled, 1);
-    stop_tx.send(true).unwrap();
-    timeout(Duration::from_secs(5), task)
-        .await
-        .unwrap()
-        .unwrap();
+    assert_eq!(rig.status.read().await.metrics.cancelled, 1);
+    rig.shut_down().await;
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -173,13 +120,7 @@ async fn repeated_crashes_exhaust_lifetime_restart_budget() {
     .unwrap();
     assert_eq!(status.read().await.state, WorkerState::Failed);
     assert_eq!(status.read().await.max_context, None);
-    assert_eq!(
-        std::fs::read_to_string(root.join("boots"))
-            .unwrap()
-            .lines()
-            .count(),
-        3
-    );
+    assert_eq!(boot_count(&root), 3);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -196,13 +137,7 @@ async fn shutdown_during_backoff_prevents_respawn() {
         .unwrap()
         .unwrap();
     assert_eq!(status.read().await.state, WorkerState::Stopping);
-    assert_eq!(
-        std::fs::read_to_string(root.join("boots"))
-            .unwrap()
-            .lines()
-            .count(),
-        1
-    );
+    assert_eq!(boot_count(&root), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -215,12 +150,6 @@ async fn startup_failure_is_not_restarted() {
         .await
         .unwrap();
     assert_eq!(status.read().await.state, WorkerState::Failed);
-    assert_eq!(
-        std::fs::read_to_string(root.join("boots"))
-            .unwrap()
-            .lines()
-            .count(),
-        1
-    );
+    assert_eq!(boot_count(&root), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
