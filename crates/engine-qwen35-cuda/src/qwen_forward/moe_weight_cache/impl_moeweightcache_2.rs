@@ -3,6 +3,30 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The Gate/Up/Down descriptors of one group member, in role order.
+fn triplet_keys(
+    source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'_, '_>,
+    member: usize,
+) -> Result<[MoeWeightDescriptor; 3]> {
+    Ok([
+        source.descriptor(member, MoeMatrixRole::Gate).map_err(binding_error)?,
+        source.descriptor(member, MoeMatrixRole::Up).map_err(binding_error)?,
+        source.descriptor(member, MoeMatrixRole::Down).map_err(binding_error)?,
+    ])
+}
+/// The three raw whole buffers of one completed adaptive slot; any other storage is refused.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn adaptive_raw_triplet<'a, 'ctx>(
+    adaptive: &'a cache_strata_adaptive::AdaptiveCache<'ctx>,
+    binding: &ModelBinding,
+    keys: &[MoeWeightDescriptor; 3],
+) -> Result<[&'a DeviceBuffer<'ctx>; 3]> {
+    let raw = |key| match adaptive.matrix(binding, key)? {
+        Some(CachedMoeMatrix::Raw(raw)) => Ok(raw),
+        _ => Err(Error::IdentityMismatch),
+    };
+    Ok([raw(keys[0])?, raw(keys[1])?, raw(keys[2])?])
+}
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn routed_output_owner(
@@ -59,20 +83,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.validate(binding, self.context)?;
         source.validate_binding(binding).map_err(binding_error)?;
         let adaptive = self.adaptive.as_ref().ok_or(Error::IdentityMismatch)?;
-        let keys = [
-            source.descriptor(member, MoeMatrixRole::Gate).map_err(binding_error)?,
-            source.descriptor(member, MoeMatrixRole::Up).map_err(binding_error)?,
-            source.descriptor(member, MoeMatrixRole::Down).map_err(binding_error)?,
-        ];
+        let keys = triplet_keys(source, member)?;
         if keys.iter().any(|key| key.layer != keys[0].layer || key.expert != keys[0].expert) || keys[0].expert.is_none()
         {
             return Err(Error::IdentityMismatch);
         }
-        let raw = |key| match adaptive.matrix(binding, key)? {
-            Some(CachedMoeMatrix::Raw(raw)) => Ok(raw),
-            _ => Err(Error::IdentityMismatch),
-        };
-        let buffers = [raw(keys[0])?, raw(keys[1])?, raw(keys[2])?];
+        let buffers = adaptive_raw_triplet(adaptive, binding, &keys)?;
         let health = RoutedSourceHealth { binding: &self.binding, context: self.context, failed: &self.failed };
         consume(buffers, &health, source)
     }

@@ -1,31 +1,40 @@
 //! Moved out of the parent module by STRA-338: impl MoeWeightCache (7).
 
+use super::impl_moeweightcache_8::fill_fns::Room;
 #[allow(unused_imports)]
 use super::*;
 
 impl<'ctx> MoeWeightCache<'ctx> {
-    pub(crate) fn validate(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
-        if self.failed.get()
+    fn owners_failed(&self) -> bool {
+        self.failed.get()
             || self.context.is_poisoned()
             || self.routed_finite.as_ref().is_some_and(|owner| owner.is_failed())
             || self.routed_workspace.as_ref().is_some_and(|owner| owner.is_failed())
             || self.routed_resident.as_ref().is_some_and(|owner| owner.is_failed())
             || self.mtp_input_workspace.as_ref().is_some_and(|owner| owner.is_failed())
-        {
-            return Err(Error::CudaExecution);
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn validate_original_owners(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
         if let Some(adaptive) = &self.adaptive {
             adaptive.validate(binding)?;
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(outputs) = &self.routed_outputs {
             outputs.validate(&binding.identity(), context)?;
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = &self.ephemeral_routed {
             owner.try_borrow().map_err(|_| Error::IdentityMismatch)?.validate(binding, context)?;
         }
+        Ok(())
+    }
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn validate_original_owners(&self, _binding: &ModelBinding, _context: &Context<'_>) -> Result<()> {
+        Ok(())
+    }
+    pub(crate) fn validate(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
+        if self.owners_failed() {
+            return Err(Error::CudaExecution);
+        }
+        self.validate_original_owners(binding, context)?;
         if !self.binding.matches(&binding.identity()) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
@@ -95,69 +104,6 @@ impl<'ctx> MoeWeightCache<'ctx> {
         protected: &[MoeWeightDescriptor],
         read: impl FnOnce() -> Result<Box<[u8]>>,
     ) -> Result<CachedMoeMatrix<'_, 'ctx>> {
-        if self.failed.get() {
-            return Err(Error::CudaExecution);
-        }
-        let hit = self.main.contains_key(&key);
-        if self.is_pinned(key) && !hit {
-            return Err(Error::IdentityMismatch);
-        }
-        self.note_profile_request(key, hit);
-        self.age = self.age.checked_add(1).ok_or(Error::Overflow)?;
-        if hit {
-            let update = self.prepare_lru_updates(&[(key, self.age)])?;
-            self.commit_lru_updates(update, 1)?;
-            self.counters.hits = self.counters.hits.saturating_add(1);
-        } else {
-            self.counters.misses = self.counters.misses.saturating_add(1);
-            let dual = self.weight_layout(key)?;
-            let charged_bytes = dual.map_or(key.bytes, |(_, bytes)| bytes);
-            self.room_protected(charged_bytes, protected)?;
-            self.reserve_main(1)?;
-            let update = self.prepare_lru_updates(&[(key, self.age)])?;
-            let bytes = read()?;
-            if bytes.len() != key.bytes {
-                return Err(Error::InvalidDimension);
-            }
-            let weight = if let Some((format, expected)) = dual {
-                let owner = match self.context.mmq_weights(format, &bytes) {
-                    Ok(owner) => owner,
-                    Err(error) => {
-                        if self.context.is_poisoned() {
-                            self.failed.set(true);
-                        }
-                        return Err(driver_error(error));
-                    }
-                };
-                if owner.allocated_bytes() != expected {
-                    let cleanup = owner.close();
-                    if cleanup.is_err() {
-                        self.failed.set(true);
-                    }
-                    return Err(Error::IdentityMismatch);
-                }
-                self.counters.read_bytes = self.counters.read_bytes.saturating_add(bytes.len() as u64);
-                self.counters.upload_bytes = self.counters.upload_bytes.saturating_add(charged_bytes as u64);
-                EncodedWeight::Dual(format, owner)
-            } else {
-                EncodedWeight::Raw(self.upload(&bytes)?)
-            };
-            let main_bytes = self.main_bytes.checked_add(charged_bytes).ok_or(Error::Overflow)?;
-            if let Err(primary) = self.commit_lru_updates(update, 1) {
-                if weight.close().is_err() {
-                    self.failed.set(true);
-                }
-                return Err(primary);
-            }
-            self.main_bytes = main_bytes;
-            self.main.insert(key, Entry { weight, charged_bytes, age: self.age });
-        }
-        self.note_permanent_lookup(key, hit);
-        let entry = self.main.get_mut(&key).ok_or(Error::IdentityMismatch)?;
-        entry.age = self.age;
-        Ok(match &entry.weight {
-            EncodedWeight::Raw(buffer) => CachedMoeMatrix::Raw(buffer),
-            EncodedWeight::Dual(format, owner) => CachedMoeMatrix::Dual(*format, owner),
-        })
+        self.fill_main_entry(key, Room::Protected(protected), Self::build_weight_plain, read)
     }
 }
