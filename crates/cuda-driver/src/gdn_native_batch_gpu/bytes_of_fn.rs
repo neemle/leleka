@@ -26,18 +26,7 @@ pub(super) fn f16_bits(f: f32) -> u16 {
         return sign | 0x7c00;
     }
     if e <= 0 {
-        if e < -10 {
-            return sign;
-        }
-        let m = man | 0x80_0000;
-        let shift = (14 - e) as u32;
-        let mut h = (m >> shift) as u16;
-        let rem = m & ((1 << shift) - 1);
-        let mid = 1 << (shift - 1);
-        if rem > mid || (rem == mid && h & 1 == 1) {
-            h += 1;
-        }
-        return sign | h;
+        return f16_subnormal(sign, man, e);
     }
     let mut h = ((e as u32) << 10) | (man >> 13);
     let rem = man & 0x1fff;
@@ -45,6 +34,21 @@ pub(super) fn f16_bits(f: f32) -> u16 {
         h += 1;
     }
     sign | h as u16
+}
+/// The binary16 of a magnitude below the smallest normal (`e` is the biased binary16 exponent, at most 0).
+fn f16_subnormal(sign: u16, man: u32, e: i32) -> u16 {
+    if e < -10 {
+        return sign;
+    }
+    let m = man | 0x80_0000;
+    let shift = (14 - e) as u32;
+    let mut h = (m >> shift) as u16;
+    let rem = m & ((1 << shift) - 1);
+    let mid = 1 << (shift - 1);
+    if rem > mid || (rem == mid && h & 1 == 1) {
+        h += 1;
+    }
+    sign | h
 }
 pub(super) fn f16_value(h: u16) -> f32 {
     let sign = ((h & 0x8000) as u32) << 16;
@@ -107,6 +111,17 @@ pub(super) fn reference(
     gamma: &[f32],
     state: &[f32],
 ) -> Reference {
+    let (gate, beta) = reference_gates(tokens, ab, dt, a);
+    let mut h = reference_conv(tokens, qkv, history, conv_w);
+    let next_history = reference_next_history(tokens, qkv, history);
+    reference_l2(tokens, &mut h);
+    let (next_state, mut y) = reference_recurrence(tokens, [&h, &gate, &beta], state);
+    let y16 = reference_out_norm(tokens, &mut y, z, gamma);
+    Reference { h, next_history, next_state, y, y16 }
+}
+
+/// `gdn_gates`: the gate (softplus) and the sigmoid beta of every row.
+fn reference_gates(tokens: usize, ab: &[f32], dt: &[f32], a: &[f32]) -> (Vec<f32>, Vec<f32>) {
     let mut gate = vec![0f32; tokens * HV];
     let mut beta = vec![0f32; tokens * HV];
     for t in 0..tokens {
@@ -116,6 +131,11 @@ pub(super) fn reference(
             beta[t * HV + h] = sigm(ab[t * 2 * HV + HV + h]);
         }
     }
+    (gate, beta)
+}
+
+/// `gdn_conv`: the 4-tap causal convolution + SiLU of every channel over the chunk.
+fn reference_conv(tokens: usize, qkv: &[f32], history: &[f32], conv_w: &[f32]) -> Vec<f32> {
     let mut h = vec![0f32; tokens * C];
     for c in 0..C {
         let (mut v0, mut v1, mut v2) = (history[c * 3], history[c * 3 + 1], history[c * 3 + 2]);
@@ -127,6 +147,11 @@ pub(super) fn reference(
             (v0, v1, v2) = (v1, v2, x);
         }
     }
+    h
+}
+
+/// The history after the chunk: the last three inputs of every channel.
+fn reference_next_history(tokens: usize, qkv: &[f32], history: &[f32]) -> Vec<f32> {
     let mut next_history = vec![0f32; HISTORY_WORDS];
     for c in 0..C {
         for k in 0..3 {
@@ -134,6 +159,11 @@ pub(super) fn reference(
             next_history[c * 3 + k] = if t >= 0 { qkv[t as usize * C + c] } else { history[c * 3 + (t + 3) as usize] };
         }
     }
+    next_history
+}
+
+/// `gdn_l2`: in-place L2 normalization of the 32 Q/K heads of every row.
+fn reference_l2(tokens: usize, h: &mut [f32]) {
     for t in 0..tokens {
         for head in 0..2 * 16 {
             let x = &mut h[t * C + head * S..t * C + head * S + S];
@@ -142,6 +172,10 @@ pub(super) fn reference(
             x.iter_mut().for_each(|v| *v *= scale);
         }
     }
+}
+
+/// `gdn_rec_cols_pipe`: the whole-chunk recurrence over `[h, gate, beta]`; returns the next state and the readout.
+fn reference_recurrence(tokens: usize, [h, gate, beta]: [&[f32]; 3], state: &[f32]) -> (Vec<f32>, Vec<f32>) {
     let mut next_state = state.to_vec();
     let mut y = vec![0f32; tokens * ZV];
     for head in 0..HV {
@@ -166,6 +200,11 @@ pub(super) fn reference(
             }
         }
     }
+    (next_state, y)
+}
+
+/// `gdn_out_norm`: in place on `y`, gated by `z`; returns the half image of the normalized readout.
+fn reference_out_norm(tokens: usize, y: &mut [f32], z: &[f32], gamma: &[f32]) -> Vec<u16> {
     let mut y16 = vec![0u16; tokens * ZV];
     for t in 0..tokens {
         for head in 0..HV {
@@ -178,5 +217,5 @@ pub(super) fn reference(
             }
         }
     }
-    Reference { h, next_history, next_state, y, y16 }
+    y16
 }

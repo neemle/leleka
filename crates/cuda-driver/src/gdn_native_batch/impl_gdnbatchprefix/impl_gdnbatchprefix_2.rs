@@ -126,29 +126,31 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Images)?;
             let t = self.tokens;
-            let source = self.bind(Role::Mixed, mixed, t * N * F32, false)?;
-            let h = self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
-            let bf = self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
-            let lo = match mixed_bf_lo {
-                Some(buffer) => ffi::KernelArg::Pointer(self.bind(Role::MixedBfLo, buffer, t * N * F16, false)?),
-                None => ffi::KernelArg::NullPointer,
-            };
-            self.push_kernel(
-                Kernel::MixedPack,
-                linear(t * N)?,
-                &[
-                    ffi::KernelArg::Pointer(source),
-                    ffi::KernelArg::Pointer(h),
-                    ffi::KernelArg::Pointer(bf),
-                    lo,
-                    ffi::KernelArg::I64(t as i64),
-                ],
-            )?;
+            let [source, h, bf, lo] = self.mixed_arguments(mixed, mixed_h, mixed_bf, mixed_bf_lo)?;
+            self.push_kernel(Kernel::MixedPack, linear(t * N)?, &[source, h, bf, lo, ffi::KernelArg::I64(t as i64)])?;
             self.scan(GdnBatchStage::MixedH, Role::MixedH)?;
             self.step = self.step.next();
             Ok(())
         })();
         self.latch(result)
+    }
+    /// Binds the f32 source, the FP16 and BF16 hi images and the optional BF16 lo image.
+    fn mixed_arguments(
+        &mut self,
+        mixed: &'lease DeviceBuffer<'lease>,
+        mixed_h: &'lease DeviceBuffer<'lease>,
+        mixed_bf: &'lease DeviceBuffer<'lease>,
+        mixed_bf_lo: Option<&'lease DeviceBuffer<'lease>>,
+    ) -> Result<[ffi::KernelArg; 4]> {
+        let t = self.tokens;
+        let source = self.bind(Role::Mixed, mixed, t * N * F32, false)?;
+        let h = self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
+        let bf = self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
+        let lo = match mixed_bf_lo {
+            Some(buffer) => ffi::KernelArg::Pointer(self.bind(Role::MixedBfLo, buffer, t * N * F16, false)?),
+            None => ffi::KernelArg::NullPointer,
+        };
+        Ok([ffi::KernelArg::Pointer(source), ffi::KernelArg::Pointer(h), ffi::KernelArg::Pointer(bf), lo])
     }
     /// The three images were produced by the caller's own (original) gr_mix.
     pub fn images_supplied(
@@ -185,13 +187,31 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         depth: usize,
         output_bytes: usize,
     ) -> Result<()> {
-        let t = self.tokens;
         let matrix = format.matrix_bytes(rows, depth)?;
         let half_bytes = rows * depth * F16;
         let blocks = self.bind(weights.0, weights.1, matrix, false)?;
         let scratch_handle = self.bind(Role::Scratch, scratch, half_bytes, true)?;
         self.bind(output.0, output.1, output_bytes, false)?;
-        // The dequantized weights: one thread per 32-value group, 256 per block.
+        self.push_dequant(format, (rows, depth), blocks, scratch_handle)?;
+        let x = self.buffer_ref(activation)?;
+        self.commands.push(Command::Gemm {
+            gemm: self.gemm,
+            bf16: false,
+            x,
+            w: scratch,
+            y: output.1,
+            shape: GemmShape { tokens: self.tokens, rows, depth, ldy: rows, y_offset: 0, beta: 0.0 },
+        });
+        Ok(())
+    }
+    /// The dequantized weights: one thread per 32-value group, 256 per block.
+    fn push_dequant(
+        &mut self,
+        format: GdnNativeFormat,
+        (rows, depth): (usize, usize),
+        blocks: ffi::BufferHandle,
+        scratch: ffi::BufferHandle,
+    ) -> Result<()> {
         let groups_per_row = depth / 32;
         let groups = rows * groups_per_row;
         self.push_kernel(
@@ -203,18 +223,8 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
                 ffi::KernelArg::I64(0),
                 ffi::KernelArg::I64(rows as i64),
                 ffi::KernelArg::I64(groups_per_row as i64),
-                ffi::KernelArg::Pointer(scratch_handle),
+                ffi::KernelArg::Pointer(scratch),
             ],
-        )?;
-        let x = self.buffer_ref(activation)?;
-        self.commands.push(Command::Gemm {
-            gemm: self.gemm,
-            bf16: false,
-            x,
-            w: scratch,
-            y: output.1,
-            shape: GemmShape { tokens: t, rows, depth, ldy: rows, y_offset: 0, beta: 0.0 },
-        });
-        Ok(())
+        )
     }
 }

@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// An empty vector with room for `capacity` elements, or a typed host-allocation failure.
+fn reserved<T>(capacity: usize) -> Result<Vec<T>> {
+    let mut vector = Vec::new();
+    vector.try_reserve_exact(capacity).map_err(|_| Error::HostAllocation)?;
+    Ok(vector)
+}
+
 impl Context<'_> {
     pub fn gdn_prefill_batch(&self) -> Result<GdnPrefillBatch<'_>> {
         GdnPrefillBatch::new(self)
@@ -27,33 +34,38 @@ impl<'ctx> GdnPrefillBatch<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { capacity, context, status: None, modules: [None, None], functions: None, failed: false };
-        let result = (|| {
-            owner.status = Some(context.allocate(STATUS_BYTES)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                let api = &context.driver.api;
-                let prefill = api.load_gdn_native_module(false)?;
-                owner.modules[0] = Some(prefill);
-                let dequant = api.load_gdn_native_module(true)?;
-                owner.modules[1] = Some(dequant);
-                let mut all = [None; KERNELS.len()];
-                for kernel in KERNELS {
-                    let module = if kernel.is_dequant() { dequant } else { prefill };
-                    all[kernel.index()] = Some(api.gdn_native_function(module, kernel)?);
-                }
-                Ok(Functions { all: all.map(|function| function.expect("every GDN batch kernel resolved")) })
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            owner.functions = Some(combine(load, pop)?);
-            Ok(())
-        })();
+        let result = owner.open();
         if let Err(error) = result {
             return combine(Err(error), owner.close_inner());
         }
         Ok(owner)
+    }
+    /// Allocates the status buffer and loads the kernels under the context; the restore failing poisons it.
+    fn open(&mut self) -> Result<()> {
+        let context = self.context;
+        self.status = Some(context.allocate(STATUS_BYTES)?);
+        let guard = context.enter()?;
+        let load = self.load_functions();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        self.functions = Some(combine(load, pop)?);
+        Ok(())
+    }
+    /// Loads the prefill and dequantization modules (kept in `self.modules`) and resolves every kernel.
+    fn load_functions(&mut self) -> Result<Functions> {
+        let api = &self.context.driver.api;
+        let prefill = api.load_gdn_native_module(false)?;
+        self.modules[0] = Some(prefill);
+        let dequant = api.load_gdn_native_module(true)?;
+        self.modules[1] = Some(dequant);
+        let mut all = [None; KERNELS.len()];
+        for kernel in KERNELS {
+            let module = if kernel.is_dequant() { dequant } else { prefill };
+            all[kernel.index()] = Some(api.gdn_native_function(module, kernel)?);
+        }
+        Ok(Functions { all: all.map(|function| function.expect("every GDN batch kernel resolved")) })
     }
     pub(super) fn status_handle(&self) -> Result<ffi::BufferHandle> {
         if self.is_failed() || self.functions.is_none() {
@@ -92,19 +104,10 @@ impl<'ctx> GdnPrefillBatch<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let status = self.status_handle()?;
-        let mut held = Vec::new();
-        held.try_reserve_exact(48).map_err(|_| Error::HostAllocation)?;
-        let mut commands = Vec::new();
-        commands.try_reserve_exact(64).map_err(|_| Error::HostAllocation)?;
+        let held = reserved(48)?;
+        let mut commands = reserved(64)?;
         // The zeroing of the status words is the first command of every drain.
-        let (grid, block) = linear(SLOTS)?;
-        commands.push(Command::Kernel {
-            function: self.functions.as_ref().ok_or(Error::ContextPoisoned)?.get(Kernel::Zero),
-            stream: gemm.stream(),
-            grid,
-            block,
-            args: ffi::GdnPrefillArguments::new(&[ffi::KernelArg::Pointer(status), ffi::KernelArg::U32(SLOTS as u32)])?,
-        });
+        commands.push(self.zero_command(status, gemm.stream())?);
         Ok(GdnBatchPrefix {
             batch: self,
             tokens,
@@ -117,6 +120,17 @@ impl<'ctx> GdnPrefillBatch<'ctx> {
             refusal: None,
             bindings: Bindings::new(),
             fetch: None,
+        })
+    }
+    /// The command that zeroes the status words on `stream`.
+    fn zero_command<'a>(&self, status: ffi::BufferHandle, stream: GdnStream) -> Result<Command<'a>> {
+        let (grid, block) = linear(SLOTS)?;
+        Ok(Command::Kernel {
+            function: self.functions.as_ref().ok_or(Error::ContextPoisoned)?.get(Kernel::Zero),
+            stream,
+            grid,
+            block,
+            args: ffi::GdnPrefillArguments::new(&[ffi::KernelArg::Pointer(status), ffi::KernelArg::U32(SLOTS as u32)])?,
         })
     }
     pub fn close(mut self) -> Result<()> {

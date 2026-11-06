@@ -26,23 +26,7 @@ pub(super) fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, off
 }
 impl<'a> Row<'a> {
     pub(super) fn new(context: &'a Context<'_>, salt: usize, poison: Poison) -> Result<Self> {
-        let nan = f32::from_bits(0x7fc0_0001);
-        let mut alpha = pattern(48, salt, 17, 1.0 / 32.0, 0.25);
-        if poison.alpha {
-            alpha[47] = nan;
-        }
-        let mut weights = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][(i + salt) % 4]).collect::<Vec<f32>>();
-        if poison.conv_weights {
-            weights[4 * CHANNELS - 1] = nan;
-        }
-        let mut state = pattern(STATE, salt, 19, 1.0 / 512.0, 0.0175);
-        if poison.state {
-            state[STATE - 1] = nan;
-        }
-        let mut z = pattern(VALUES, salt + 2, 23, 1.0 / 64.0, 0.17);
-        if poison.z {
-            z[VALUES - 1] = nan;
-        }
+        let (alpha, weights, state, z) = Self::host_inputs(salt, poison);
         Ok(Self {
             history: upload(context, &pattern(HISTORY, salt, 13, 1.0 / 256.0, 0.0234))?,
             qkv: upload(context, &pattern(CHANNELS, salt + 1, 29, 1.0 / 64.0, 0.21))?,
@@ -65,6 +49,27 @@ impl<'a> Row<'a> {
             readout: blank(context, VALUES)?,
             normalized: blank(context, VALUES)?,
         })
+    }
+    /// The host words of the alpha, convolution weights, state and Z inputs, each with its optional NaN tail.
+    fn host_inputs(salt: usize, poison: Poison) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) {
+        let nan = f32::from_bits(0x7fc0_0001);
+        let mut alpha = pattern(48, salt, 17, 1.0 / 32.0, 0.25);
+        if poison.alpha {
+            alpha[47] = nan;
+        }
+        let mut weights = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][(i + salt) % 4]).collect::<Vec<f32>>();
+        if poison.conv_weights {
+            weights[4 * CHANNELS - 1] = nan;
+        }
+        let mut state = pattern(STATE, salt, 19, 1.0 / 512.0, 0.0175);
+        if poison.state {
+            state[STATE - 1] = nan;
+        }
+        let mut z = pattern(VALUES, salt + 2, 23, 1.0 / 64.0, 0.17);
+        if poison.z {
+            z[VALUES - 1] = nan;
+        }
+        (alpha, weights, state, z)
     }
     pub(super) fn release(self) -> Result<()> {
         let mut result = Ok(());
