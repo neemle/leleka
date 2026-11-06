@@ -51,18 +51,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let first = usize::try_from(position).map_err(|_| Error::InvalidPosition)?;
         let origin = self.session.target_origin()?;
         let ple_span = profile::span("window.ple");
-        let ple = if self.session.original_ple_required() {
-            let predecessors = self.session.original_predecessors()?;
-            Some(InputStage::original_window_ple(
-                self.binding,
-                self.kar.as_deref_mut(),
-                self.context,
-                predecessors,
-                inputs,
-            )?)
-        } else {
-            None
-        };
+        let ple = self.window_ple(inputs)?;
         let ple_ms = window_clock.map(|c| c.elapsed().as_secs_f64() * 1e3);
         let mut verifier_ms = 0.0f64;
         drop(ple_span);
@@ -87,20 +76,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
                 let _p = profile::span("window.verifier");
                 let verifier_clock = super::super::original_serve_pool::window_trace::now();
                 let ran = verifier.run(inputs, first, ple.as_deref(), sampling, |rows, sink, copy| {
-                    let group_clock = super::super::original_serve_pool::window_trace::now();
-                    let ran = pool.run_group(rows, sink, copy).map_err(|error| {
-                        pool_error = Some(error);
-                        leleka_cuda_driver::Error::InvalidDriverValue(
-                            "Original serve expert pool refused a layer group",
-                        )
-                    });
-                    if let Some(c) = group_clock {
-                        super::super::original_serve_pool::window_trace::add(
-                            super::super::original_serve_pool::window_trace::POOL,
-                            c.elapsed().as_secs_f64() * 1e3,
-                        );
-                    }
-                    ran
+                    run_pool_group(&mut **pool, (rows, sink, copy), &mut pool_error)
                 });
                 if let Some(c) = verifier_clock {
                     verifier_ms = c.elapsed().as_secs_f64() * 1e3;
@@ -113,22 +89,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
                 })
             },
         );
-        if let (Some(c), Some(ple_ms)) = (window_clock, ple_ms) {
-            let total = c.elapsed().as_secs_f64() * 1e3;
-            let sums = super::super::original_serve_pool::window_trace::take();
-            let parts: Vec<String> = super::super::original_serve_pool::window_trace::NAMES
-                .iter()
-                .zip(sums)
-                .map(|(name, v)| format!("{name}={v:.2}"))
-                .collect();
-            eprintln!(
-                "DBG window rows={} total={total:.2} ple={ple_ms:.2} sampling_setup={:.2} verifier={verifier_ms:.2} gpu_wait_and_head={:.2} {}",
-                inputs.len(),
-                total - ple_ms - verifier_ms,
-                verifier_ms - sums[super::super::original_serve_pool::window_trace::POOL],
-                parts.join(" ")
-            );
-        }
+        report_window(window_clock, ple_ms, inputs.len(), verifier_ms);
         match result {
             Ok(window) => {
                 self.window_origin = Some(origin);
