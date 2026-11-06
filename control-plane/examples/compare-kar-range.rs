@@ -27,13 +27,21 @@ fn word(args: &mut impl Iterator<Item = String>) -> Result<String, Failure> {
     args.next().ok_or_else(|| USAGE.into())
 }
 
+fn number<T>(args: &mut impl Iterator<Item = String>) -> Result<T, Failure>
+where
+    T: std::str::FromStr,
+    T::Err: Into<Failure>,
+{
+    word(args)?.parse().map_err(Into::into)
+}
+
 fn parse_args() -> Result<Args, Failure> {
     let mut args = env::args().skip(1);
     let source_path = word(&mut args)?;
     let archive_path = word(&mut args)?;
-    let level: u8 = word(&mut args)?.parse()?;
-    let start: usize = word(&mut args)?.parse()?;
-    let count: usize = word(&mut args)?.parse()?;
+    let level: u8 = number(&mut args)?;
+    let start: usize = number(&mut args)?;
+    let count: usize = number(&mut args)?;
     if args.next().is_some() || count == 0 || count > 1_000_000 {
         return Err(USAGE.into());
     }
@@ -134,6 +142,12 @@ fn first_block_offset(index: &gguf::TensorIndex, start: usize) -> Result<u64, Fa
         .ok_or("GGUF offset overflow")?)
 }
 
+fn open_at(path: &Path, offset: u64) -> Result<File, Failure> {
+    let mut source = File::open(path)?;
+    source.seek(SeekFrom::Start(offset))?;
+    Ok(source)
+}
+
 fn report(tensor: &gguf::TensorInfo, (level, start, count): (u8, usize, usize), sums: &ErrorSums) {
     println!(
         concat!(
@@ -163,8 +177,7 @@ fn main() -> Result<(), Failure> {
     let archive_path = Path::new(&args.archive_path);
     let reconstructed = kar::decode_tensor_range(archive_path, &tensor.name, level, start, count)?;
     let absolute = first_block_offset(&index, start)?;
-    let mut source = File::open(source_path)?;
-    source.seek(SeekFrom::Start(absolute))?;
+    let mut source = open_at(source_path, absolute)?;
     let sums = compare_blocks(&mut source, tensor, (start, end), &reconstructed)?;
     report(tensor, (level, start, count), &sums);
     Ok(())

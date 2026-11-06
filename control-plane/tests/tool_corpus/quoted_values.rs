@@ -42,14 +42,15 @@ fn quoted_values() -> Vec<(&'static str, String)> {
     ]
 }
 
+const CALL_HEAD: &str = concat!(
+    "<tool_call>\n<function=write>\n<parameter=path>\nprobe.txt\n</parameter>\n",
+    "<parameter=content>\n"
+);
+
+const CALL_TAIL: &str = "\n</parameter>\n</function>\n</tool_call>";
+
 fn call_text(value: &str) -> String {
-    format!(
-        concat!(
-            "<tool_call>\n<function=write>\n<parameter=path>\nprobe.txt\n</parameter>\n",
-            "<parameter=content>\n{value}\n</parameter>\n</function>\n</tool_call>"
-        ),
-        value = value
-    )
+    format!("{CALL_HEAD}{value}{CALL_TAIL}")
 }
 
 fn only_call(segments: Vec<Segment>) -> Result<Value, String> {

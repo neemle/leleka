@@ -99,31 +99,39 @@ fn assert_engine_requests(dir: &Path, wrap_up: &[u32]) {
     assert!(second[1].starts_with(first[1]));
 }
 
+/// The scripted worker: pass 1 thinks abcde (stopped after c); pass 2 answers Yes, then <|im_end|>.
+fn budget_worker_config(dir: &Path) -> WorkerConfig {
+    std::fs::write(
+        dir.join("script"),
+        format!("{0}\n{1},257\n{0}\n{1},257\n", ids("abcde"), ids("Yes")),
+    )
+    .unwrap();
+    WorkerConfig {
+        executable: engine().as_os_str().to_owned(),
+        args: vec![dir.to_string_lossy().into_owned(), "257".into()],
+        startup_timeout: Duration::from_secs(20),
+        ..Default::default()
+    }
+}
+
+async fn serve(state: AppState) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router(state)).await;
+    });
+    (base, server)
+}
+
 pub async fn run() {
     let dir = scratch("budget-http");
     let tokenizer = tokenizer(&dir);
     let wrap_up = tokenizer
         .encode(leleka_serving_policy::reasoning::WRAP_UP, true)
         .unwrap();
-    // pass 1: abcde (stopped after c); pass 2: Yes then <|im_end|>
-    std::fs::write(
-        dir.join("script"),
-        format!("{0}\n{1},257\n{0}\n{1},257\n", ids("abcde"), ids("Yes")),
-    )
-    .unwrap();
-    let config = WorkerConfig {
-        executable: engine().as_os_str().to_owned(),
-        args: vec![dir.to_string_lossy().into_owned(), "257".into()],
-        startup_timeout: Duration::from_secs(20),
-        ..Default::default()
-    };
+    let config = budget_worker_config(&dir);
     let (status, stop, requests, worker) = spawn_worker(config, 4);
-    let state = app_state(status.clone(), requests, tokenizer);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(listener, router(state)).await;
-    });
+    let (base, server) = serve(app_state(status.clone(), requests, tokenizer)).await;
     wait_ready(&status, 5).await;
     let client = reqwest::Client::new();
     for stream in [false, true] {

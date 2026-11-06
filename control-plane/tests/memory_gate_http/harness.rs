@@ -24,12 +24,12 @@ pub(super) struct Stack {
     pub(super) server: tokio::task::JoinHandle<()>,
 }
 
+const REASON: &str = "available 1024 MiB below the hard floor 2048 MiB";
+
 pub(super) fn report(level: &str, retry_after: u64) -> String {
     json!({
         "version": 1,
-        "gate": {"level": level, "retry_after_secs": retry_after,
-                 "reason": "available 1024 MiB below the hard floor 2048 MiB",
-                 "available_bytes": 1u64 << 30},
+        "gate": {"level": level, "retry_after_secs": retry_after, "reason": REASON, "available_bytes": 1u64 << 30},
         "counters": {"admitted": 0},
     })
     .to_string()

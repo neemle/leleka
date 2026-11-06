@@ -10,10 +10,10 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use strata_control::wire::Generate;
 
+#[rustfmt::skip]
 fn shell_tool() -> Value {
     let command = json!({"type": "array", "items": {"type": "string"}});
-    let parameters =
-        json!({"type": "object", "properties": {"command": command}, "required": ["command"]});
+    let parameters = json!({"type": "object", "properties": {"command": command}, "required": ["command"]});
     json!({"type": "function", "name": "shell", "description": "Run a command", "strict": false,
         "parameters": parameters})
 }

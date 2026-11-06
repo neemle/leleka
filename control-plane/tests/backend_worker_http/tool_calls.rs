@@ -157,12 +157,8 @@ async fn an_invalid_tool_call_never_becomes_a_successful_function_call() {
         9,
     );
     let lookup = json!({"type": "function", "name": "lookup", "parameters": {"type": "object"}});
-    let (status, text) = stack
-        .post(
-            "/v1/responses",
-            &body(json!({"stream": true, "tools": [lookup]})),
-        )
-        .await;
+    let request = body(json!({"stream": true, "tools": [lookup]}));
+    let (status, text) = stack.post("/v1/responses", &request).await;
     assert_eq!(status, 200, "{text}");
     let events = sse_events(&text);
     assert_stream_invariants(&events);

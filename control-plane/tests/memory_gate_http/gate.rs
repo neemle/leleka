@@ -121,24 +121,26 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
     stack.finish().await;
 }
 
+fn retry_after_of(response: &reqwest::Response) -> Option<String> {
+    response
+        .headers()
+        .get("retry-after")
+        .map(|v| v.to_str().unwrap().to_owned())
+}
+
+const ENGINE_REFUSAL: &str = concat!(
+    "memory_pressure: retry_after=9: ",
+    "1.5 GiB available is within 0.25 GiB of the hard floor 2 GiB"
+);
+
 #[tokio::test]
 async fn an_engine_side_refusal_is_the_same_503_with_the_engines_retry_after() {
     let stack = Stack::start("mg-engine-refusal").await;
-    let message = concat!(
-        "memory_pressure: retry_after=9: ",
-        "1.5 GiB available is within 0.25 GiB of the hard floor 2 GiB"
-    );
-    stack.engine.push(Script::failing_after(
-        &[],
-        ErrorCode::ResourceExhausted,
-        message,
-    ));
+    let failure = Script::failing_after(&[], ErrorCode::ResourceExhausted, ENGINE_REFUSAL);
+    stack.engine.push(failure);
     let refused = stack.post(&request(false)).await;
     let status = refused.status();
-    let retry = refused
-        .headers()
-        .get("retry-after")
-        .map(|v| v.to_str().unwrap().to_owned());
+    let retry = retry_after_of(&refused);
     let text = refused.text().await.unwrap();
     assert_eq!(status, 503, "{text}");
     assert_eq!(retry.as_deref(), Some("9"), "{text}");

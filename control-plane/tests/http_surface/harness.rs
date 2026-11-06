@@ -141,6 +141,28 @@ async fn serve_until(
     (base, server)
 }
 
+type SpawnedWorker = (
+    watch::Sender<bool>,
+    mpsc::Sender<GenerationCommand>,
+    mpsc::Sender<Control>,
+    tokio::task::JoinHandle<()>,
+);
+
+/// Runs the supervised worker; returns its stop switch, its two channels and the task.
+fn spawn_worker(config: WorkerConfig, status: Arc<RwLock<WorkerStatus>>) -> SpawnedWorker {
+    let (stop, stop_rx) = watch::channel(false);
+    let (requests, requests_rx) = mpsc::channel(4);
+    let (control, control_rx) = mpsc::channel(4);
+    let worker = tokio::spawn(run_supervised(
+        config,
+        status,
+        stop_rx,
+        requests_rx,
+        control_rx,
+    ));
+    (stop, requests, control, worker)
+}
+
 impl Harness {
     pub(super) async fn start(name: &str, setup: &Value) -> Self {
         let dir = std::env::temp_dir().join(format!("strata-http-{}-{name}", std::process::id()));
@@ -150,16 +172,7 @@ impl Harness {
         let loaded = setup["loaded"].as_bool().unwrap_or(true);
         let config = worker_config(&dir, context, loaded);
         let status = Arc::new(RwLock::new(WorkerStatus::default()));
-        let (stop, stop_rx) = watch::channel(false);
-        let (requests, requests_rx) = mpsc::channel(4);
-        let (control, control_rx) = mpsc::channel(4);
-        let worker = tokio::spawn(run_supervised(
-            config,
-            status.clone(),
-            stop_rx,
-            requests_rx,
-            control_rx,
-        ));
+        let (stop, requests, control, worker) = spawn_worker(config, status.clone());
         let state = app_state(setup, &dir, status, (requests, control));
         let guards = mark_busy_and_queued(&state, setup).await;
         let wanted = if loaded {
