@@ -102,8 +102,8 @@ unsafe fn load_i8x16(p: &[i8], k: usize) -> __m128i {
     _mm_loadu_si128(p.as_ptr().add(k) as *const __m128i)
 }
 
-/// The blocks of 64 bytes of the int8 dot, four accumulators summed in the order of the caller's old code; `i` is
-/// left at the first byte not consumed.
+/// The blocks of 64 bytes of the int8 dot with four accumulators, returned as `(a0 + a1) + (a2 + a3)`; `i` is left
+/// at the first byte not consumed.
 #[inline]
 #[target_feature(enable = "avx2,avxvnni")]
 unsafe fn dot_i8i8_vnni_blocks_of_64(w: &[i8], x: &[i8], i: &mut usize) -> __m128i {
@@ -159,8 +159,8 @@ unsafe fn unpack_i4x32(by: __m128i, m4: __m128i, b8: __m128i) -> (__m128i, __m12
     )
 }
 
-/// The blocks of 64 weights of the int4 dot, four accumulators summed in the order of the caller's old code; `i` is
-/// left at the first weight not consumed.
+/// The blocks of 64 weights of the int4 dot with four accumulators, returned as `(a0 + a1) + (a2 + a3)`; `i` is left
+/// at the first weight not consumed.
 #[inline]
 #[target_feature(enable = "avx2,avxvnni")]
 unsafe fn dot_i4i8_vnni_blocks_of_64(w4: &[u8], x: &[i8], (m4, b8): (__m128i, __m128i), i: &mut usize) -> __m128i {
