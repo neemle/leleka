@@ -19,12 +19,25 @@ pub(crate) fn plan_hc_read(
     rows: Rows,
 ) -> Result<HcReadPlan> {
     check_rows(geo, rows)?;
+    let n = rows.len();
+    let per_row = hc_read_rows(arena, half, rows)?;
+    let xn = arena.span("xn", rows.begin * D * 4, n * D * 4)?;
+    let full = multi_words(&per_row, w, apply, xn);
+
+    let chain_gr = super::super::chain::flags().gr && cfg.variant == GrVariant::Staged;
+    let norm = hc_read_norm(cfg, chain_gr, n, &full)?;
+    let down = hc_read_down(cfg, chain_gr, n, &full)?;
+    let up = hc_read_up(chain_gr, full)?;
+    Ok(HcReadPlan { norm, down, up })
+}
+
+/// The per-row argument spans of the window rows; the attention half reads `inj2` and writes `inj`, the FFN the reverse.
+fn hc_read_rows(arena: &dyn ArenaMap, half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
     let (inj_prev_name, inj_out_name) = match half {
         HcHalf::Attention => ("inj2", "inj"),
         HcHalf::Ffn => ("inj", "inj2"),
     };
-    let n = rows.len();
-    let mut per_row = Vec::with_capacity(n);
+    let mut per_row = Vec::with_capacity(rows.len());
     for t in rows.begin..rows.end {
         per_row.push(RowArgs {
             r: row_span(arena, "R", t, D * 4)?,
@@ -36,27 +49,29 @@ pub(crate) fn plan_hc_read(
             mixed: row_span(arena, "mixed", t, N * 4)?,
         });
     }
-    let xn = arena.span("xn", rows.begin * D * 4, n * D * 4)?;
-    let full = multi_words(&per_row, w, apply, xn);
+    Ok(per_row)
+}
 
-    // norm: variant >= split is [n, 4] blocks, the plain read [n] blocks
-    let chain_gr = super::super::chain::flags().gr && cfg.variant == GrVariant::Staged;
-    let norm = if chain_gr {
+/// norm: variant >= split is [n, 4] blocks, the plain read [n] blocks
+fn hc_read_norm(cfg: &GrConfig, chain_gr: bool, n: usize, full: &[u64]) -> Result<Launch> {
+    if chain_gr {
         Launch::new(
             &super::super::chain::CHAIN,
             super::super::chain::E_GR_SPLIT,
             [n as u32, HC as u32, 1],
             [THREADS, 1, 1],
             0,
-            vec![A::Words(full.clone())],
-        )?
+            vec![A::Words(full.to_vec())],
+        )
     } else if cfg.variant == GrVariant::Plain {
-        Launch::new(&GR_FUSED, E_NORM, [n as u32, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
+        Launch::new(&GR_FUSED, E_NORM, [n as u32, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full.to_vec())])
     } else {
-        Launch::new(&GR_FUSED, E_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
-    };
+        Launch::new(&GR_FUSED, E_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.to_vec())])
+    }
+}
 
-    // down: launches of as many tokens as the shared memory allows
+/// down: launches of as many tokens as the shared memory allows
+fn hc_read_down(cfg: &GrConfig, chain_gr: bool, n: usize, full: &[u64]) -> Result<Vec<Launch>> {
     let staged = cfg.variant == GrVariant::Staged;
     let per_token = if staged { 2 * STAGED_TILE * 4 } else { cfg.tile * 4 };
     let chunk_tok = if staged { cfg.chunk_staged } else { cfg.chunk_plain };
@@ -72,66 +87,58 @@ pub(crate) fn plan_hc_read(
             // the card cannot launch it (Original would fail the launch)
             return Err(Error::InvalidProjectionShape);
         }
-        if chain_gr && staged && super::super::chain::down_tiled() {
-            // same arithmetic as the staged kernel; blocks of 8 rows x 2 tokens (grid.y = ceil(ct / 2)) spread the work over the SMs, the whole weight row
-            // in registers, four tile buffers of two tokens in flight
-            let (grid, shared) = tiled_down_geometry(ct);
-            if shared > cfg.usable_shared {
-                return Err(Error::InvalidProjectionShape);
-            }
-            down.push(Launch::new(
-                &super::super::chain::CHAIN,
-                super::super::chain::E_GR_DOWN_T2W8,
-                grid,
-                [THREADS, 1, 1],
-                shared,
-                vec![A::Words(chunk_words(&full, n, c0, ct))],
-            )?);
-            c0 += ct;
-            continue;
-        }
-        if chain_gr && staged {
-            // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens) tile buffers in flight
-            let (entry, buffers) =
-                if ct <= 6 { (super::super::chain::E_GR_DOWN_NB3, 3) } else { (super::super::chain::E_GR_DOWN_NB2, 2) };
-            let shared = buffers * ct as u32 * (STAGED_TILE * 4);
-            if shared > cfg.usable_shared {
-                return Err(Error::InvalidProjectionShape);
-            }
-            down.push(Launch::new(
-                &super::super::chain::CHAIN,
-                entry,
-                [DOWN_BLOCKS, 1, 1],
-                [THREADS, 1, 1],
-                shared,
-                vec![A::Words(chunk_words(&full, n, c0, ct))],
-            )?);
-            c0 += ct;
-            continue;
-        }
-        down.push(Launch::new(
-            &GR_FUSED,
-            cfg.down_entry(),
-            [DOWN_BLOCKS, 1, 1],
-            [THREADS, 1, 1],
-            shared,
-            vec![A::Words(chunk_words(&full, n, c0, ct))],
-        )?);
+        let words = || chunk_words(full, n, c0, ct);
+        down.push(hc_read_down_chunk(cfg, chain_gr && staged, (ct, shared), words)?);
         c0 += ct;
     }
+    Ok(down)
+}
 
-    let up = if chain_gr {
-        // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks) is the alternative shape
+/// One down launch of `ct` tokens: the tiled or two/three-buffer chain kernel under `chain_staged`, else the fused one.
+fn hc_read_down_chunk(
+    cfg: &GrConfig,
+    chain_staged: bool,
+    (ct, shared): (usize, u32),
+    words: impl FnOnce() -> Vec<u64>,
+) -> Result<Launch> {
+    use super::super::chain;
+    if chain_staged && chain::down_tiled() {
+        // same arithmetic as the staged kernel; blocks of 8 rows x 2 tokens (grid.y = ceil(ct / 2)) spread the work
+        // over the SMs, the whole weight row in registers, four tile buffers of two tokens in flight
+        let (grid, shared) = tiled_down_geometry(ct);
+        if shared > cfg.usable_shared {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let entry = chain::E_GR_DOWN_T2W8;
+        return Launch::new(&chain::CHAIN, entry, grid, [THREADS, 1, 1], shared, vec![A::Words(words())]);
+    }
+    if chain_staged {
+        // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens)
+        // tile buffers in flight
+        let (entry, buffers) = if ct <= 6 { (chain::E_GR_DOWN_NB3, 3) } else { (chain::E_GR_DOWN_NB2, 2) };
+        let shared = buffers * ct as u32 * (STAGED_TILE * 4);
+        if shared > cfg.usable_shared {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let blocks = [DOWN_BLOCKS, 1, 1];
+        return Launch::new(&chain::CHAIN, entry, blocks, [THREADS, 1, 1], shared, vec![A::Words(words())]);
+    }
+    Launch::new(&GR_FUSED, cfg.down_entry(), [DOWN_BLOCKS, 1, 1], [THREADS, 1, 1], shared, vec![A::Words(words())])
+}
+
+fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
+    if chain_gr {
+        // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks)
+        // is the alternative shape
         let (entry, blocks) = if super::super::chain::up8() {
             (super::super::chain::E_GR_UP8, UP_BLOCKS * 2)
         } else {
             (super::super::chain::E_GR_UP16, UP_BLOCKS)
         };
-        Launch::new(&super::super::chain::CHAIN, entry, [blocks, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
+        Launch::new(&super::super::chain::CHAIN, entry, [blocks, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])
     } else {
-        Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
-    };
-    Ok(HcReadPlan { norm, down, up })
+        Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -198,38 +205,34 @@ pub(crate) fn plan_head_mix(
     }
     let mut out = Vec::with_capacity(rows * 5);
     for t in 0..rows {
-        let r = row_span(arena, "R", t, D * 4)?;
-        let xn = row_span(arena, "xn", t, D * 4)?;
-        let lo = row_span(arena, "lo", t, LR * 4)?;
-        let gated = arena.span("parts", t * geo.k * N * 4, D * 4)?;
-        let mixed = mixed_out_base + (t * N * 4) as u64;
-        // native_gr_rms_norm_weighted(R, w_norm, xn, n_embd, hc, eps): n_cols >= 1024 -> <1024>, hc blocks
-        out.push(Launch::new(
-            &GR_NORM,
-            "mtp_full_gr_norm",
-            [HC as u32, 1, 1],
-            [1024, 1, 1],
-            0,
-            vec![A::P(r), A::P(w.norm), A::P(xn), A::I32(N as i32), A::F32(EPS)],
-        )?);
-        out.push(plan_bf16_gemv(xn, D, w.down, lo, LR, D, LR, 1)?);
-        out.push(Launch::new(
-            &GR_POST,
-            "mtp_full_down_silu",
-            [(LR as u32).div_ceil(THREADS), 1, 1],
-            [THREADS, 1, 1],
-            0,
-            vec![A::P(lo), A::I32(LR as i32), A::F32(QUARTER)],
-        )?);
-        out.push(plan_bf16_gemv(lo, LR, w.up, gated, D, LR, D, 1)?);
-        out.push(Launch::new(
-            &GR_POST,
-            "mtp_full_pre_final",
-            [(N as u32).div_ceil(THREADS), 1, 1],
-            [THREADS, 1, 1],
-            0,
-            vec![A::P(xn), A::P(gated), A::P(mixed), A::I32(N as i32), A::I32(HC as i32), A::F32(QUARTER)],
-        )?);
+        out.extend(head_mix_row(arena, geo, w, mixed_out_base, t)?);
     }
     Ok(out)
+}
+
+/// The five launches of one head row `t`: norm, down gemv, down-silu, up gemv, final pre-mix.
+fn head_mix_row(
+    arena: &dyn ArenaMap,
+    geo: &OriginalVerifyGeometry,
+    w: &HeadAddrs,
+    mixed_base: u64,
+    t: usize,
+) -> Result<[Launch; 5]> {
+    let r = row_span(arena, "R", t, D * 4)?;
+    let xn = row_span(arena, "xn", t, D * 4)?;
+    let lo = row_span(arena, "lo", t, LR * 4)?;
+    let gated = arena.span("parts", t * geo.k * N * 4, D * 4)?;
+    let mixed = mixed_base + (t * N * 4) as u64;
+    // native_gr_rms_norm_weighted(R, w_norm, xn, n_embd, hc, eps): n_cols >= 1024 -> <1024>, hc blocks
+    let norm_args = vec![A::P(r), A::P(w.norm), A::P(xn), A::I32(N as i32), A::F32(EPS)];
+    let norm = Launch::new(&GR_NORM, "mtp_full_gr_norm", [HC as u32, 1, 1], [1024, 1, 1], 0, norm_args)?;
+    let down = plan_bf16_gemv(xn, D, w.down, lo, LR, D, LR, 1)?;
+    let silu_grid = [(LR as u32).div_ceil(THREADS), 1, 1];
+    let silu_args = vec![A::P(lo), A::I32(LR as i32), A::F32(QUARTER)];
+    let silu = Launch::new(&GR_POST, "mtp_full_down_silu", silu_grid, [THREADS, 1, 1], 0, silu_args)?;
+    let up = plan_bf16_gemv(lo, LR, w.up, gated, D, LR, D, 1)?;
+    let pre_grid = [(N as u32).div_ceil(THREADS), 1, 1];
+    let pre_args = vec![A::P(xn), A::P(gated), A::P(mixed), A::I32(N as i32), A::I32(HC as i32), A::F32(QUARTER)];
+    let pre = Launch::new(&GR_POST, "mtp_full_pre_final", pre_grid, [THREADS, 1, 1], 0, pre_args)?;
+    Ok([norm, down, silu, up, pre])
 }

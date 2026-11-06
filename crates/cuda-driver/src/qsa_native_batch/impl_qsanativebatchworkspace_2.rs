@@ -17,116 +17,106 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
     ) -> Result<Box<[f32]>> {
         let blas = ws.blas()?;
         let context = self.context;
-        let x = self.handle(1, t * k * 4)?;
-        let packed = self.handle(3, t * k * 2)?;
-        let high = self.handle(4, t * 2560 * 2)?;
-        let low = self.handle(5, t * 2560 * 2)?;
-        let y = self.handle(6, t * n * 4)?;
-        let scratch = self.handle(0, n * k * 2)?;
-        let status = self.handle(7, 12)?;
-        let mut pack = KernelArguments::new(vec![
-            A::Address(x),
-            A::Address(packed),
-            A::Address(high),
-            A::Address(low),
-            A::I64((t * k) as i64),
-        ]);
-        let mut gate = KernelArguments::new(vec![
-            A::Address(x),
-            A::Address(self.handle(2, t * 6144 * 4)?),
-            A::Address(packed),
-            A::I64((t * 6144) as i64),
-        ]);
-        let mut input_scan = KernelArguments::new(vec![
-            A::Address(if kind.is_some() { packed } else { high }),
-            A::Address(status),
-            A::I64((t * k) as i64),
-            A::U32(0),
-            A::U32(if kind.is_some() { 0x7c00 } else { 0x7f80 }),
-        ]);
-        let mut low_scan = KernelArguments::new(vec![
-            A::Address(low),
-            A::Address(status),
-            A::I64((t * k) as i64),
-            A::U32(0),
-            A::U32(0x7f80),
-        ]);
-        // Exact pinned generic group32 decoder contract; Root binds the asset.
-        let mut dequant = KernelArguments::new(vec![
-            A::Address(weight),
-            A::I64((k / 256 * kind.map_or(0, QsaNativeKind::block)) as i64),
-            A::I64(0),
-            A::I64(n as i64),
-            A::I64((k / 32) as i64),
-            A::Address(scratch),
-        ]);
-        let mut weight_scan = KernelArguments::new(vec![
-            A::Address(scratch),
-            A::Address(status),
-            A::I64((n * k) as i64),
-            A::U32(1),
-            A::U32(0x7c00),
-        ]);
-        let zero = vec![0u8; 12];
-        let mut flags = vec![0u8; 12];
+        let io = self.project_io((t, n, k))?;
+        let mut args = ProjectArgs::new(&io, (t, n, k), weight, kind);
         let guard = context.enter()?;
-        let operation = (|| {
-            context.driver.api.copy_from(status, &zero)?;
-            // Pageable legacy H2D/reset must complete before nonblocking vendor stream.
-            context.driver.api.synchronize()?;
-            let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
-            module.launch(
-                if out_gate { 1 } else { 0 },
-                (t * k).div_ceil(256) as u32,
-                256,
-                blas.stream(),
-                if out_gate { &mut gate } else { &mut pack },
-            )?;
-            module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut input_scan)?;
-            if kind.is_none() && self.packing == QsaNativePacking::HighAndLow {
-                module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut low_scan)?;
-            }
-            let [alpha, beta0, beta1] = self.scalars.as_ref();
-            if kind.is_some() {
-                self.dequant.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                    kind.ok_or(Error::UnsupportedProjection)?.entry(),
-                    (n * k / 32).div_ceil(256) as u32,
-                    256,
-                    blas.stream(),
-                    &mut dequant,
-                )?;
-                module.launch(2, (n * k).div_ceil(256) as u32, 256, blas.stream(), &mut weight_scan)?;
-                blas.gemm_f16(packed, scratch, y, t as i32, n as i32, k as i32, alpha, beta0)?;
-            } else {
-                blas.gemm_bf16(high, weight, y, t as i32, n as i32, k as i32, alpha, beta0)?;
-                if self.packing == QsaNativePacking::HighAndLow {
-                    blas.gemm_bf16(low, weight, y, t as i32, n as i32, k as i32, alpha, beta1)?;
-                }
-            }
-            Ok(())
-        })();
+        let operation = self.launch_project(blas, &mut args, &io, ((t, n, k), weight, kind, out_gate));
         let sync = blas.synchronize();
-        let read = if sync.is_ok() { context.driver.api.copy_to(status, &mut flags) } else { Ok(()) };
+        let read = if sync.is_ok() { context.driver.api.copy_to(io.status, &mut args.flags) } else { Ok(()) };
         let pop = guard.finish();
+        self.settle_project(ws, args, (operation, sync, read, pop))?;
+        self.download(t, n)
+    }
+    /// The device spans of one projection (`t` rows of `k` inputs to `n` outputs), in their fallible lookup order.
+    fn project_io(&self, (t, n, k): (usize, usize, usize)) -> Result<ProjectIo> {
+        Ok(ProjectIo {
+            x: self.handle(1, t * k * 4)?,
+            packed: self.handle(3, t * k * 2)?,
+            high: self.handle(4, t * 2560 * 2)?,
+            low: self.handle(5, t * 2560 * 2)?,
+            y: self.handle(6, t * n * 4)?,
+            scratch: self.handle(0, n * k * 2)?,
+            status: self.handle(7, 12)?,
+            gates: self.handle(2, t * 6144 * 4)?,
+        })
+    }
+    /// Reset, pack (or gate-pack), the finiteness scans, the optional dequantization and the vendor GEMMs.
+    fn launch_project(
+        &self,
+        blas: &crate::ple_batch_ffi::Blas,
+        args: &mut ProjectArgs,
+        io: &ProjectIo,
+        ((t, n, k), weight, kind, out_gate): ((usize, usize, usize), ffi::BufferHandle, Option<QsaNativeKind>, bool),
+    ) -> Result<()> {
+        let context = self.context;
+        context.driver.api.copy_from(io.status, &args.zero)?;
+        // Pageable legacy H2D/reset must complete before nonblocking vendor stream.
+        context.driver.api.synchronize()?;
+        let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
+        let pack = if out_gate { &mut args.gate } else { &mut args.pack };
+        module.launch(if out_gate { 1 } else { 0 }, (t * k).div_ceil(256) as u32, 256, blas.stream(), pack)?;
+        module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.input_scan)?;
+        if kind.is_none() && self.packing == QsaNativePacking::HighAndLow {
+            module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.low_scan)?;
+        }
+        let [alpha, beta0, beta1] = self.scalars.as_ref();
+        if let Some(kind) = kind {
+            self.launch_quantized(module, blas, args, ((n, k), kind))?;
+            return blas.gemm_f16(io.packed, io.scratch, io.y, t as i32, n as i32, k as i32, alpha, beta0);
+        }
+        blas.gemm_bf16(io.high, weight, io.y, t as i32, n as i32, k as i32, alpha, beta0)?;
+        if self.packing == QsaNativePacking::HighAndLow {
+            blas.gemm_bf16(io.low, weight, io.y, t as i32, n as i32, k as i32, alpha, beta1)?;
+        }
+        Ok(())
+    }
+    /// Dequantizes the weight to F16 scratch and scans it for non-finite values.
+    fn launch_quantized(
+        &self,
+        module: &KernelModule,
+        blas: &crate::ple_batch_ffi::Blas,
+        args: &mut ProjectArgs,
+        ((n, k), kind): ((usize, usize), QsaNativeKind),
+    ) -> Result<()> {
+        self.dequant.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+            kind.entry(),
+            (n * k / 32).div_ceil(256) as u32,
+            256,
+            blas.stream(),
+            &mut args.dequant,
+        )?;
+        module.launch(2, (n * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.weight_scan)
+    }
+    /// Marks both owners failed on any error, keeps the operands alive when the stream or the legacy upload may still
+    /// use them, and refuses unknown, unused or non-finite status words.
+    fn settle_project(
+        &mut self,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        args: ProjectArgs,
+        (operation, sync, read, pop): (Result<()>, Result<()>, Result<()>, Result<()>),
+    ) -> Result<()> {
         if operation.is_err() || sync.is_err() || read.is_err() || pop.is_err() {
             self.failed = true;
             ws.mark_failed();
-            context.poison();
-            context.retain_driver();
+            self.context.poison();
+            self.context.retain_driver();
         }
         if sync.is_err() || read.is_err() || pop.is_err() {
-            std::mem::forget((pack, gate, input_scan, low_scan, dequant, weight_scan, zero, flags));
+            std::mem::forget(args);
             return combine(combine(combine(operation, sync), read), pop)
                 .map(|()| unreachable!("failed drain remains primary"));
         }
         if operation.is_err() {
             // A failed legacy upload may retain pageable staging even when the
             // independent vendor stream drained. Preserve primary and operands.
-            std::mem::forget((pack, gate, input_scan, low_scan, dequant, weight_scan, zero, flags));
+            std::mem::forget(args);
             return combine(combine(combine(operation, sync), read), pop)
                 .map(|()| unreachable!("failed command remains primary"));
         }
         combine(combine(combine(operation, sync), read), pop)?;
+        self.check_status_flags(&args.flags)
+    }
+    fn check_status_flags(&mut self, flags: &[u8]) -> Result<()> {
         if flags[8..].iter().any(|v| *v != 0) {
             self.failed = true;
             return Err(Error::InvalidDriverValue("QSA native unused finite status"));
@@ -138,7 +128,7 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         if flags[..8].iter().any(|v| *v != 0) {
             return Err(Error::NonFiniteMmqOutput("QSA native packed input/weight"));
         }
-        self.download(t, n)
+        Ok(())
     }
     pub fn project_inputs(
         &mut self,
@@ -202,37 +192,101 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
             }
         }
         let guard = self.context.enter();
-        if let Ok(guard) = guard {
-            if !self.context.is_poisoned() {
-                if let Some(m) = self.module.take() {
-                    result = combine(result, m.close());
-                }
-                if let Some(m) = self.dequant.take() {
-                    result = combine(result, m.close());
-                }
+        let modules = [self.module.take(), self.dequant.take()];
+        let Ok(guard) = guard else {
+            modules.into_iter().flatten().for_each(std::mem::forget);
+            return combine(result, Err(Error::ContextPoisoned));
+        };
+        let poisoned = self.context.is_poisoned();
+        for m in modules.into_iter().flatten() {
+            if poisoned {
+                std::mem::forget(m);
             } else {
-                if let Some(m) = self.module.take() {
-                    std::mem::forget(m);
-                }
-                if let Some(m) = self.dequant.take() {
-                    std::mem::forget(m);
-                }
+                result = combine(result, m.close());
             }
-            result = combine(result, guard.finish());
-        } else {
-            if let Some(m) = self.module.take() {
-                std::mem::forget(m);
-            }
-            if let Some(m) = self.dequant.take() {
-                std::mem::forget(m);
-            }
-            result = combine(result, Err(Error::ContextPoisoned));
         }
-        result
+        combine(result, guard.finish())
     }
 }
 impl Drop for QsaNativeBatchWorkspace<'_> {
     fn drop(&mut self) {
         let _ = self.close_inner();
     }
+}
+
+/// The device spans one projection reads and writes: activations, packed halves, output, F16 scratch and the status.
+struct ProjectIo {
+    x: ffi::BufferHandle,
+    packed: ffi::BufferHandle,
+    high: ffi::BufferHandle,
+    low: ffi::BufferHandle,
+    y: ffi::BufferHandle,
+    scratch: ffi::BufferHandle,
+    status: ffi::BufferHandle,
+    gates: ffi::BufferHandle,
+}
+
+/// The kernel arguments and host scratch of one projection; leaked whole when the stream state is unknown.
+struct ProjectArgs {
+    pack: KernelArguments,
+    gate: KernelArguments,
+    input_scan: KernelArguments,
+    low_scan: KernelArguments,
+    dequant: KernelArguments,
+    weight_scan: KernelArguments,
+    zero: Vec<u8>,
+    flags: Vec<u8>,
+}
+
+impl ProjectArgs {
+    fn new(
+        io: &ProjectIo,
+        (t, n, k): (usize, usize, usize),
+        weight: ffi::BufferHandle,
+        kind: Option<QsaNativeKind>,
+    ) -> Self {
+        let (input, limit) = if kind.is_some() { (io.packed, 0x7c00) } else { (io.high, 0x7f80) };
+        let pack = vec![A::Address(io.x), A::Address(io.packed), A::Address(io.high), A::Address(io.low)];
+        let gate = vec![A::Address(io.x), A::Address(io.gates), A::Address(io.packed), A::I64((t * 6144) as i64)];
+        // Exact pinned generic group32 decoder contract; Root binds the asset.
+        let dequant = vec![
+            A::Address(weight),
+            A::I64((k / 256 * kind.map_or(0, QsaNativeKind::block)) as i64),
+            A::I64(0),
+            A::I64(n as i64),
+            A::I64((k / 32) as i64),
+            A::Address(io.scratch),
+        ];
+        Self {
+            pack: KernelArguments::new(with_tail(pack, A::I64((t * k) as i64))),
+            gate: KernelArguments::new(gate),
+            input_scan: scan_args(input, io.status, t * k, (0, limit)),
+            low_scan: scan_args(io.low, io.status, t * k, (0, 0x7f80)),
+            dequant: KernelArguments::new(dequant),
+            weight_scan: scan_args(io.scratch, io.status, n * k, (1, 0x7c00)),
+            zero: vec![0u8; 12],
+            flags: vec![0u8; 12],
+        }
+    }
+}
+
+fn with_tail(mut args: Vec<A>, last: A) -> Vec<A> {
+    args.push(last);
+    args
+}
+
+/// A finiteness scan of `count` elements of `buffer`, writing the shared status.
+fn scan_args(
+    buffer: ffi::BufferHandle,
+    status: ffi::BufferHandle,
+    count: usize,
+    (slot, limit): (u32, u32),
+) -> KernelArguments {
+    KernelArguments::new(vec![
+        A::Address(buffer),
+        A::Address(status),
+        A::I64(count as i64),
+        A::U32(slot),
+        A::U32(limit),
+    ])
 }

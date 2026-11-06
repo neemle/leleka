@@ -43,15 +43,49 @@ pub(crate) fn plan_ple_row(
 
     let r = row_span(arena, "R", row, D * 4)?;
     let emb = row_span(arena, "ple", row, N * 4)?;
-    let key = a.scratch + SCRATCH_KEY;
-    let query = a.scratch + SCRATCH_QUERY;
-    let norm = a.scratch + SCRATCH_NORM;
-    let gated = a.scratch + SCRATCH_GATED;
-    let conv = a.scratch + SCRATCH_CONV;
-    let value = a.scratch + SCRATCH_VALUE;
-    let gate = a.scratch + SCRATCH_GATE;
+    let scratch = PleScratch::at(a.scratch);
 
-    // key = ple_key @ emb
+    plan_ple_key(arena, ple, a, emb, scratch.key, &mut out)?;
+    // value = ple_value @ emb
+    out.push(plan_bf16_gemv(emb, N, a.value, scratch.value, N, N, N, 1)?);
+    out.extend(plan_ple_postops(a, r, &scratch)?);
+    Ok(out)
+}
+
+/// The `ple_block` workspace addresses carved from the scratch base.
+struct PleScratch {
+    key: u64,
+    query: u64,
+    norm: u64,
+    gated: u64,
+    conv: u64,
+    value: u64,
+    gate: u64,
+}
+
+impl PleScratch {
+    fn at(base: u64) -> Self {
+        Self {
+            key: base + SCRATCH_KEY,
+            query: base + SCRATCH_QUERY,
+            norm: base + SCRATCH_NORM,
+            gated: base + SCRATCH_GATED,
+            conv: base + SCRATCH_CONV,
+            value: base + SCRATCH_VALUE,
+            gate: base + SCRATCH_GATE,
+        }
+    }
+}
+
+/// key = ple_key @ emb (BF16 MMVF, or q8_1 quantize + MMVQ for a native key).
+fn plan_ple_key(
+    arena: &dyn ArenaMap,
+    ple: &PleConfig,
+    a: &PleAddrs,
+    emb: u64,
+    key: u64,
+    out: &mut Vec<Launch>,
+) -> Result<()> {
     match a.key {
         PleKey::Bf16(w) => out.push(plan_bf16_gemv(emb, N, w, key, D, N, D, 1)?),
         PleKey::Native { ty, data } => {
@@ -63,59 +97,32 @@ pub(crate) fn plan_ple_row(
             out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, N, D, 1, ple.dispatch)?);
         }
     }
-    // value = ple_value @ emb
-    out.push(plan_bf16_gemv(emb, N, a.value, value, N, N, N, 1)?);
+    Ok(())
+}
 
-    // native_ple_postops(d_key, hidden, d_value, hist, w, {key=d_query, query=d_norm, gate=d_gate,
-    //                    gated=d_gated, normalized=d_norm, conv=d_conv, result=hidden})
-    let rms = |input: u64, gamma: u64, output: u64| {
-        Launch::new(
-            &PLE_BATCH,
-            "ple_rms",
-            [HC as u32, 1, 1],
-            [1024, 1, 1],
-            0,
-            vec![A::P(input), A::P(gamma), A::P(output)],
-        )
-    };
-    out.push(rms(key, a.norm_key, query)?);
-    out.push(rms(r, a.norm_query, norm)?);
-    out.push(Launch::new(
-        &PLE_BATCH,
-        "ple_gate",
-        [HC as u32, 1, 1],
-        [512, 1, 1],
-        0,
-        vec![A::P(query), A::P(norm), A::P(gate), A::F32(1.0f32 / (N as f32).sqrt())],
-    )?);
+fn ple_rms(input: u64, gamma: u64, output: u64) -> Result<Launch> {
+    let args = vec![A::P(input), A::P(gamma), A::P(output)];
+    Launch::new(&PLE_BATCH, "ple_rms", [HC as u32, 1, 1], [1024, 1, 1], 0, args)
+}
+
+/// native_ple_postops(d_key, hidden, d_value, hist, w, {key=d_query, query=d_norm, gate=d_gate,
+///                    gated=d_gated, normalized=d_norm, conv=d_conv, result=hidden}), then `ple_history_advance`.
+fn plan_ple_postops(a: &PleAddrs, r: u64, s: &PleScratch) -> Result<[Launch; 7]> {
+    let rms_key = ple_rms(s.key, a.norm_key, s.query)?;
+    let rms_hidden = ple_rms(r, a.norm_query, s.norm)?;
+    let gate_args = vec![A::P(s.query), A::P(s.norm), A::P(s.gate), A::F32(1.0f32 / (N as f32).sqrt())];
+    let gate = Launch::new(&PLE_BATCH, "ple_gate", [HC as u32, 1, 1], [512, 1, 1], 0, gate_args)?;
     let blocks = (D as u32) / THREADS;
-    out.push(Launch::new(
-        &PLE_BATCH,
-        "ple_broadcast",
-        [blocks, 1, 1],
-        [THREADS, 1, 1],
-        0,
-        vec![A::P(value), A::P(gate), A::P(gated), A::I32(1)],
-    )?);
-    out.push(rms(gated, a.norm_conv, norm)?);
-    out.push(Launch::new(
-        &PLE_BATCH,
-        "ple_conv",
-        [blocks, 1, 1],
-        [THREADS, 1, 1],
-        0,
-        vec![A::P(a.history), A::P(norm), A::P(a.conv1d), A::P(r), A::P(gated), A::P(conv), A::I32(1)],
-    )?);
+    let broadcast_args = vec![A::P(s.value), A::P(s.gate), A::P(s.gated), A::I32(1)];
+    let broadcast = Launch::new(&PLE_BATCH, "ple_broadcast", [blocks, 1, 1], [THREADS, 1, 1], 0, broadcast_args)?;
+    let rms_gated = ple_rms(s.gated, a.norm_conv, s.norm)?;
+    let conv_args =
+        vec![A::P(a.history), A::P(s.norm), A::P(a.conv1d), A::P(r), A::P(s.gated), A::P(s.conv), A::I32(1)];
+    let conv = Launch::new(&PLE_BATCH, "ple_conv", [blocks, 1, 1], [THREADS, 1, 1], 0, conv_args)?;
     // ple_history_advance(hist, normalized)
-    out.push(Launch::new(
-        &PLE_BATCH,
-        "ple_history",
-        [blocks, 1, 1],
-        [THREADS, 1, 1],
-        0,
-        vec![A::P(a.history), A::P(norm), A::I32(1)],
-    )?);
-    Ok(out)
+    let history_args = vec![A::P(a.history), A::P(s.norm), A::I32(1)];
+    let history = Launch::new(&PLE_BATCH, "ple_history", [blocks, 1, 1], [THREADS, 1, 1], 0, history_args)?;
+    Ok([rms_key, rms_hidden, gate, broadcast, rms_gated, conv, history])
 }
 
 /// `pre(1, group)`'s PLE loop for the rows `[tb, te)`: one `(row, launches)` entry per row, to be
@@ -182,10 +189,9 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
     pub fn has_ple(&self) -> bool {
         self.ple.is_some()
     }
-    pub(crate) fn ple_addrs(&self) -> Result<PleAddrs> {
-        let p = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
+    fn ple_key_addr(&self, key: &PleKeyBuffer<'a, 'ctx>) -> Result<PleKey> {
         let c = self.context;
-        let key = match &p.key {
+        Ok(match key {
             PleKeyBuffer::Bf16(b) => PleKey::Bf16(admit(c, b, PLE_KEY_BF16_BYTES)?),
             PleKeyBuffer::Native { ty, data } => {
                 if !matches!(ty, 42 | 18 | 23 | 8) {
@@ -194,7 +200,12 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
                 let bytes = native_head_row_bytes(*ty, N)?.checked_mul(D).ok_or(Error::InvalidSize)?;
                 PleKey::Native { ty: *ty, data: admit(c, data, bytes)? }
             }
-        };
+        })
+    }
+    pub(crate) fn ple_addrs(&self) -> Result<PleAddrs> {
+        let p = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
+        let c = self.context;
+        let key = self.ple_key_addr(&p.key)?;
         let scratch = p.scratch;
         if !std::ptr::eq(c, scratch.context) {
             return Err(Error::ContextMismatch);

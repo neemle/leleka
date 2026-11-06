@@ -51,6 +51,19 @@ impl<'a> QsaWindow<'a> {
         if positions % 4 != 0 || rows == 0 || rows > 65535 || (width != 128 && width != 256) {
             return Err(Error::InvalidQwenShape);
         }
+        let args = self.rope_args(abi, data, rows, width, positions)?;
+        // native_rope_apply: dim3 grid((head_dim / 2 + 127) / 128, rows), 128 threads
+        Launch::new(
+            &DECODE_POSTOPS,
+            "qsa_decode_rope",
+            [grid_u32((width / 2).div_ceil(128))?, grid_u32(rows)?, 1],
+            [128, 1, 1],
+            0,
+            args,
+        )
+    }
+    /// The kernel arguments of one RoPE launch; the frozen ABI refuses a scaled RoPE, the extended one appends it.
+    fn rope_args(&self, abi: RopeAbi, data: u64, rows: usize, width: usize, positions: u64) -> Result<Vec<A>> {
         let r = &self.rope;
         let mut args = vec![
             A::P(data),
@@ -73,15 +86,7 @@ impl<'a> QsaWindow<'a> {
                 A::F32(r.mscale),
             ]),
         }
-        // native_rope_apply: dim3 grid((head_dim / 2 + 127) / 128, rows), 128 threads
-        Launch::new(
-            &DECODE_POSTOPS,
-            "qsa_decode_rope",
-            [grid_u32((width / 2).div_ceil(128))?, grid_u32(rows)?, 1],
-            [128, 1, 1],
-            0,
-            args,
-        )
+        Ok(args)
     }
     pub(in super::super) fn rope(&self, data: u64, rows: usize, width: usize, positions: u64) -> Result<Launch> {
         self.rope_with(rope_abi()?, data, rows, width, positions)
@@ -148,32 +153,19 @@ impl<'a> QsaWindow<'a> {
             let step = self.span("step", t * 16, 16)?;
             let k = self.span("kcur", t * nkv * hd * 4, nkv * hd * 4)?;
             let v = self.span("vcur", t * nkv * hd * 4, nkv * hd * 4)?;
-            out.push(Launch::new(
-                &KV_APPEND,
-                "mtp_original_append",
-                [grid_u32(nkv)?, grid_u32(hd / 64)?, 2],
-                [64, 1, 1],
-                0,
-                vec![
-                    A::P(kv.resident[0]),
-                    A::P(kv.resident[1]),
-                    A::P(kv.resident[2]),
-                    A::P(kv.resident[3]),
-                    A::P(kv.table),
-                    A::P(step),
-                    A::P(k),
-                    A::P(v),
-                    A::I32(declared_i32(nkv)?),
-                    A::I32(declared_i32(hd)?),
-                    A::I32(PAGE_SIZE),
-                    A::P(kv.host[0]),
-                    A::P(kv.host[1]),
-                    A::P(kv.host[2]),
-                    A::P(kv.host[3]),
-                ],
-            )?);
+            out.push(append_launch(kv, [step, k, v], (nkv, hd))?);
         }
         Ok(out)
+    }
+
+    /// The q/gate split of `count` rows from row `from`.
+    fn split_q(&self, from: usize, count: usize) -> Result<Launch> {
+        let (nh, hd) = (self.g.heads, self.g.head_dim);
+        let qfull = self.span("qfull", from * nh * 2 * hd * 4, count * nh * 2 * hd * 4)?;
+        let qcur = self.span("qcur", from * nh * hd * 4, count * nh * hd * 4)?;
+        // `cudaMemcpy2DAsync(qcur, HD*4, qfull, HD*2*4, HD*4, count*NH)` as the sealed word copy
+        let args = vec![A::P(qfull), A::P(qcur), A::I64(count as i64)];
+        Launch::new(&SPLIT, "qsa_split_q", [grid_u32(count * nh)?, 1, 1], [256, 1, 1], 0, args)
     }
 
     /// `qsa_q_path`: q/gate split, q RMS norm with `attn_q_norm.weight`, RoPE with the query positions.
@@ -181,28 +173,15 @@ impl<'a> QsaWindow<'a> {
         let s = self.rows(q, rows, Some(batched))?;
         let g = &self.g;
         let (nh, hd) = (g.heads, g.head_dim);
-        let split = |from: usize, count: usize| -> Result<Launch> {
-            let qfull = self.span("qfull", from * nh * 2 * hd * 4, count * nh * 2 * hd * 4)?;
-            let qcur = self.span("qcur", from * nh * hd * 4, count * nh * hd * 4)?;
-            // `cudaMemcpy2DAsync(qcur, HD*4, qfull, HD*2*4, HD*4, count*NH)` as the sealed word copy
-            Launch::new(
-                &SPLIT,
-                "qsa_split_q",
-                [grid_u32(count * nh)?, 1, 1],
-                [256, 1, 1],
-                0,
-                vec![A::P(qfull), A::P(qcur), A::I64(count as i64)],
-            )
-        };
         let mut out = Vec::new();
         if batched {
-            out.push(split(s.tb, s.n)?);
+            out.push(self.split_q(s.tb, s.n)?);
             let data = self.span("qcur", s.tb * nh * hd * 4, s.n * nh * hd * 4)?;
             let pos = self.span("pos", s.tb * nh * 4, s.n * nh * 4)?;
             out.extend(self.norm_rope(data, w.weights.q_norm, s.n * nh, hd, pos)?);
         } else {
             for t in s.tb..s.tb + s.n {
-                out.push(split(t, 1)?);
+                out.push(self.split_q(t, 1)?);
                 let data = self.span("qcur", t * nh * hd * 4, nh * hd * 4)?;
                 let pos = self.span("pos", t * nh * 4, nh * 4)?;
                 out.extend(self.norm_rope(data, w.weights.q_norm, nh, hd, pos)?);
@@ -238,4 +217,14 @@ impl<'a> QsaWindow<'a> {
         }
         Ok(out)
     }
+}
+
+/// One `kv_append_q8_step` into the resident pool (if the page is resident) and the host copy.
+fn append_launch(kv: &OriginalVerifyQsaKvBinding, [step, k, v]: [u64; 3], (nkv, hd): (usize, usize)) -> Result<Launch> {
+    let grid = [grid_u32(nkv)?, grid_u32(hd / 64)?, 2];
+    let mut args: Vec<A> = kv.resident.iter().map(|&a| A::P(a)).collect();
+    args.extend([A::P(kv.table), A::P(step), A::P(k), A::P(v)]);
+    args.extend([A::I32(declared_i32(nkv)?), A::I32(declared_i32(hd)?), A::I32(PAGE_SIZE)]);
+    args.extend(kv.host.iter().map(|&a| A::P(a)));
+    Launch::new(&KV_APPEND, "mtp_original_append", grid, [64, 1, 1], 0, args)
 }

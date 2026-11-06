@@ -53,23 +53,9 @@ impl<'ctx> Resolver<'ctx> {
         if n_slots < RESOLVE_BLOCK || n_slots > i32::MAX as usize / 4 {
             return Err(Error::InvalidQwenShape);
         }
-        let g = c.enter()?;
-        let load = Module::load(
-            include_bytes!("qsa_prompt_resolver.ptx"),
-            &[c"leleka_qsa_stream_reset", c"leleka_qsa_resolve", c"leleka_qsa_miss_copy"],
-        );
-        let pop = g.finish();
-        let module = match load {
-            Ok(m) => {
-                if let Err(e) = pop {
-                    c.poisoned.set(true);
-                    std::mem::forget(m);
-                    return Err(e);
-                }
-                m
-            }
-            Err(e) => return combine(Err(e), pop),
-        };
+        let ptx = include_bytes!("qsa_prompt_resolver.ptx");
+        let entries = &[c"leleka_qsa_stream_reset", c"leleka_qsa_resolve", c"leleka_qsa_miss_copy"];
+        let module = crate::qsa_prompt_attention_ffi::load_in_context(c, ptx, entries)?;
         let mut o = Self {
             context: c,
             slots: [None, None, None, None, None],
@@ -79,17 +65,19 @@ impl<'ctx> Resolver<'ctx> {
             n_slots,
             failed: false,
         };
-        let r = (|| {
-            for b in &mut o.slots {
-                *b = Some(c.allocate(n_slots * 4)?);
-            }
-            o.ctl = Some(c.allocate(CTL_BYTES)?);
-            Ok(())
-        })();
-        if let Err(e) = r {
+        if let Err(e) = o.allocate_all() {
             return combine(Err(e), o.close());
         }
         Ok(o)
+    }
+    /// The five slot arrays and the control block.
+    fn allocate_all(&mut self) -> Result<()> {
+        let (c, n_slots) = (self.context, self.n_slots);
+        for b in &mut self.slots {
+            *b = Some(c.allocate(n_slots * 4)?);
+        }
+        self.ctl = Some(c.allocate(CTL_BYTES)?);
+        Ok(())
     }
     pub(crate) fn bytes(&self) -> usize {
         self.slots.iter().flatten().map(DeviceBuffer::len).sum::<usize>()
@@ -177,6 +165,23 @@ impl<'ctx> Resolver<'ctx> {
         self.epoch = 0;
         Ok(())
     }
+    /// The miss-copy kernel arguments: control block, the two newest slot arrays, then the host and resident pools.
+    fn copy_arguments(&self, host: [u64; 4], resident: [u64; 4]) -> Result<Vec<Arg>> {
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(11).map_err(|_| Error::HostAllocation)?;
+        copy.push(Arg::U64(checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?));
+        for i in 3..5 {
+            copy.push(Arg::U64(checked(
+                self.context,
+                self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?,
+                self.n_slots * 4,
+            )?));
+        }
+        for x in host.into_iter().chain(resident) {
+            copy.push(Arg::U64(x));
+        }
+        Ok(copy)
+    }
     /// Guarded Q/IDs/steps must already be completed and shape-checked. The selections name whole
     /// 4-cell blocks plus the partial one, so one query touches at most `BLOCKS_PER_QUERY` blocks and
     /// T<=3 queries at most 1542 (`kv_stream_resolve`'s `n_q x (cap / page_size + 2)` bound), below the
@@ -198,19 +203,7 @@ impl<'ctx> Resolver<'ctx> {
         let mut a = self.addresses(table)?;
         a.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
         a.extend([Arg::U64(ids), Arg::U64(steps), Arg::I32(t as i32), Arg::I64(self.n_slots as i64)]);
-        let mut copy = Vec::new();
-        copy.try_reserve_exact(11).map_err(|_| Error::HostAllocation)?;
-        copy.push(Arg::U64(checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?));
-        for i in 3..5 {
-            copy.push(Arg::U64(checked(
-                self.context,
-                self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?,
-                self.n_slots * 4,
-            )?));
-        }
-        for x in host.into_iter().chain(resident) {
-            copy.push(Arg::U64(x));
-        }
+        let copy = self.copy_arguments(host, resident)?;
         let a = Arguments::new(a)?;
         let copy = Arguments::new(copy)?; // all ABI allocations before first table mutation
         self.run(w, 1, [1, 1, 1], 1024, a)?;

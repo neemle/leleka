@@ -38,33 +38,40 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         let span_commit = crate::host_profile::span("drv.commit_enqueue");
         self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage_commit(n_keep)?;
-        let operation = (|| {
-            self.commit
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .enqueue(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
-            self.window_ready = false;
-            let forced = commit_sync_forced();
-            if async_commit && !forced {
-                self.event
-                    .as_mut()
-                    .ok_or(Error::ContextPoisoned)?
-                    .record(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
-                self.commit_pending = true;
-                Ok(())
-            } else {
-                let receipt = self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;
-                self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_stream_drain(&receipt)?;
-                self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;
-                self.commits = self.commits.checked_add(1).ok_or(Error::InvalidSize)?;
-                Ok(())
-            }
-        })();
+        let operation = self.commit_after_stage(async_commit);
         drop(span_commit);
         if let Err(primary) = operation {
             self.failed = true;
             return combine(Err(primary), self.abort_gpu_waits());
         }
+        Ok(())
+    }
+
+    /// The commit graph launch after the bank staged `n_keep`: asynchronous with an event, or drained and completed.
+    fn commit_after_stage(&mut self, async_commit: bool) -> Result<()> {
+        self.commit
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .enqueue(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
+        self.window_ready = false;
+        let forced = commit_sync_forced();
+        if async_commit && !forced {
+            self.event
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .record(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
+            self.commit_pending = true;
+            Ok(())
+        } else {
+            self.complete_commit_sync()
+        }
+    }
+
+    fn complete_commit_sync(&mut self) -> Result<()> {
+        let receipt = self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;
+        self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_stream_drain(&receipt)?;
+        self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;
+        self.commits = self.commits.checked_add(1).ok_or(Error::InvalidSize)?;
         Ok(())
     }
 }

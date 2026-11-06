@@ -109,24 +109,13 @@ pub(crate) fn plan_bf16_gemv(
         (i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, u32::try_from(n_out).map_err(|_| Error::InvalidSize)?);
     let block = mmvf_block_size(n_in);
     if n_tok == 1 && ldy >= n_out {
-        return Launch::new(
-            &BF16,
-            single_entry(block)?,
-            [grid, 1, 1],
-            [block, 1, 1],
-            0,
-            vec![A::P(x), A::P(w), A::P(y), A::I32(n_in32)],
-        );
+        let args = vec![A::P(x), A::P(w), A::P(y), A::I32(n_in32)];
+        return Launch::new(&BF16, single_entry(block)?, [grid, 1, 1], [block, 1, 1], 0, args);
     }
     let nt = if n_tok <= 4 { 4 } else { 8 };
-    Launch::new(
-        &BF16,
-        multi_entry(block, nt)?,
-        [grid, 1, 1],
-        [block, 1, 1],
-        0,
-        vec![A::P(x), A::I64(ldx as i64), A::P(w), A::P(y), A::I64(ldy as i64), A::I32(n_in32), A::I32(n_tok as i32)],
-    )
+    let (ldx, ldy, n_tok) = (A::I64(ldx as i64), A::I64(ldy as i64), A::I32(n_tok as i32));
+    let args = vec![A::P(x), ldx, A::P(w), A::P(y), ldy, A::I32(n_in32), n_tok];
+    Launch::new(&BF16, multi_entry(block, nt)?, [grid, 1, 1], [block, 1, 1], 0, args)
 }
 
 // ------------------------------------------------------------------------------------------------
