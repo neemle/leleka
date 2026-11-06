@@ -168,6 +168,28 @@ impl<'ctx> MmqExperiment<'ctx> {
     ) -> Result<MmqObservation> {
         self.check()?;
         let l = weights.format.adaptive_layout(tokens, profile)?;
+        let hs = self.observed_admit(weights, input, output, &l)?;
+        self.observed_host_input(input, &l)?;
+        let (tiles, grid) = self.observed_grid(&l, profile);
+        let fixup = tiles % grid != 0;
+        let mut temporary = None;
+        let mut packed = self.context.allocate(l.packed)?;
+        let result = self.observed_run(weights, output, l, (grid, fixup), hs, (&mut packed, &mut temporary));
+        if matches!(&result, Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)) {
+            self.context.poisoned.set(true)
+        }
+        let cleanup = temporary.map_or(Ok(()), |b| self.release_buffer(b));
+        combine(result, combine(cleanup, self.release_buffer(packed)))
+    }
+
+    /// Context, size and alias admission of the three buffers; returns their handles `[weights, input, output]`.
+    fn observed_admit(
+        &self,
+        weights: &MmqWeights<'_>,
+        input: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+        l: &Layout,
+    ) -> Result<[ffi::BufferHandle; 3]> {
         let w = weights.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
         if !std::ptr::eq(self.context, weights.context)
             || !std::ptr::eq(self.context, w.context)
@@ -191,6 +213,10 @@ impl<'ctx> MmqExperiment<'ctx> {
         {
             return Err(Error::OutputAliasesInput);
         }
+        Ok([wh, ih, oh])
+    }
+
+    fn observed_host_input(&self, input: &DeviceBuffer<'_>, l: &Layout) -> Result<()> {
         let mut host = bytes(l.input)?;
         if let Err(e) = input.copy_to(&mut host) {
             self.context.poisoned.set(true);
@@ -199,6 +225,11 @@ impl<'ctx> MmqExperiment<'ctx> {
         if !finite_f32(&host) {
             return Err(Error::InvalidQ8Activation);
         }
+        Ok(())
+    }
+
+    /// `(tiles, grid)`: complete tiles, or the stream-k grid when the tile count fills the SMs poorly.
+    fn observed_grid(&self, l: &Layout, profile: MmqProfile) -> (u32, u32) {
         let tiles = l.rows / 128;
         let efficiency = 100 * tiles / (self.sms * tiles.div_ceil(self.sms));
         let grid = match profile {
@@ -210,83 +241,131 @@ impl<'ctx> MmqExperiment<'ctx> {
             }
             MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive => self.sms,
         };
-        let fixup = tiles % grid != 0;
-        let mut temporary = None;
-        let mut packed = self.context.allocate(l.packed)?;
-        let result = (|| {
-            let zeros = bytes(l.packed)?;
-            packed.copy_from(&zeros)?;
-            let ph = packed.handle.ok_or(Error::ContextPoisoned)?;
-            ph.validate_projection_extent(l.packed, 16)?;
-            if [(wh, l.weight), (ih, l.input), (oh, l.output)].into_iter().any(|(h, n)| ph.overlaps(l.packed, h, n)) {
-                return Err(Error::OutputAliasesInput);
-            }
-            let mut quant = ffi::MmqQuantArguments::new(ih, ph, l);
+        (tiles, grid)
+    }
+
+    fn observed_run(
+        &self,
+        weights: &MmqWeights<'_>,
+        output: &DeviceBuffer<'_>,
+        l: Layout,
+        (grid, fixup): (u32, bool),
+        hs: [ffi::BufferHandle; 3],
+        (packed, temporary): (&mut DeviceBuffer<'ctx>, &mut Option<DeviceBuffer<'ctx>>),
+    ) -> Result<MmqObservation> {
+        let [wh, ih, oh] = hs;
+        let ph = self.observed_prepare_packed(l, hs, packed)?;
+        let q = self.observed_quantize(l, (ih, ph), packed)?;
+        if fixup {
+            self.observed_alloc_fixup(l, [wh, ih, oh, ph], grid, temporary)?;
+        }
+        let th = temporary.as_ref().and_then(|b| b.handle);
+        self.observed_project(weights, l, grid, ([wh, ph, oh], th))?;
+        let mut out = bytes(l.output)?;
+        output.copy_to(&mut out)?;
+        if !finite_f32(&out) {
+            return Err(Error::InvalidQ8Activation);
+        }
+        let mut values = Vec::new();
+        values.try_reserve_exact(out.len() / 4).map_err(|_| Error::HostAllocation)?;
+        values.extend(out.as_chunks::<4>().0.iter().map(|v| f32::from_le_bytes(*v)));
+        Ok((values.into_boxed_slice(), q.into_boxed_slice()))
+    }
+
+    /// Zeroes the packed activation buffer and checks it overlaps none of the three buffers.
+    fn observed_prepare_packed(
+        &self,
+        l: Layout,
+        [wh, ih, oh]: [ffi::BufferHandle; 3],
+        packed: &mut DeviceBuffer<'ctx>,
+    ) -> Result<ffi::BufferHandle> {
+        let zeros = bytes(l.packed)?;
+        packed.copy_from(&zeros)?;
+        let ph = packed.handle.ok_or(Error::ContextPoisoned)?;
+        ph.validate_projection_extent(l.packed, 16)?;
+        if [(wh, l.weight), (ih, l.input), (oh, l.output)].into_iter().any(|(h, n)| ph.overlaps(l.packed, h, n)) {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok(ph)
+    }
+
+    /// Launches the activation quantizer and returns the packed bytes after checking them.
+    fn observed_quantize(
+        &self,
+        l: Layout,
+        (ih, ph): (ffi::BufferHandle, ffi::BufferHandle),
+        packed: &DeviceBuffer<'ctx>,
+    ) -> Result<Vec<u8>> {
+        let mut quant = ffi::MmqQuantArguments::new(ih, ph, l);
+        let guard = self.context.enter()?;
+        let launch = self.context.driver.api.quantize_mmq(self.quantizer.ok_or(Error::ContextPoisoned)?, l, &mut quant);
+        if launch.is_err() {
+            self.context.poisoned.set(true)
+        }
+        self.context.complete_launch(launch, quant, guard)?;
+        let mut q = bytes(l.packed)?;
+        packed.copy_to(&mut q)?;
+        if q[l.payload..].iter().any(|b| *b != 0)
+            || q[..l.payload].as_chunks::<144>().0.iter().any(|block| !finite_f32(&block[..16]))
+        {
+            return Err(Error::InvalidQ8Activation);
+        }
+        Ok(q)
+    }
+
+    /// Allocates and zeroes the stream-k fixup scratch; it must overlap none of the four buffers.
+    fn observed_alloc_fixup(
+        &self,
+        l: Layout,
+        hs: [ffi::BufferHandle; 4],
+        grid: u32,
+        temporary: &mut Option<DeviceBuffer<'ctx>>,
+    ) -> Result<()> {
+        let [wh, ih, oh, ph] = hs;
+        let extent =
+            (grid as usize).checked_mul(l.tile.width() as usize * 128 * 4).ok_or(Error::InvalidProjectionShape)?;
+        let b = self.context.allocate(extent)?;
+        *temporary = Some(b);
+        let b = temporary.as_mut().ok_or(Error::ContextPoisoned)?;
+        b.copy_from(&bytes(extent)?)?;
+        let th = b.handle.ok_or(Error::ContextPoisoned)?;
+        th.validate_projection_extent(extent, 4)?;
+        if [(wh, l.weight), (ih, l.input), (oh, l.output), (ph, l.packed)]
+            .into_iter()
+            .any(|(h, n)| th.overlaps(extent, h, n))
+        {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok(())
+    }
+
+    /// The projection kernel, then the stream-k fixup kernel when a fixup scratch exists.
+    fn observed_project(
+        &self,
+        weights: &MmqWeights<'_>,
+        l: Layout,
+        grid: u32,
+        ([wh, ph, oh], th): ([ffi::BufferHandle; 3], Option<ffi::BufferHandle>),
+    ) -> Result<()> {
+        let mut args = ffi::MmqArguments::new(wh, ph, oh, th, l);
+        let guard = self.context.enter()?;
+        let f = self.function(weights.format, l.tile, false)?;
+        let launch = self.context.driver.api.project_mmq(f, l, grid, &mut args);
+        if launch.is_err() {
+            self.context.poisoned.set(true)
+        }
+        self.context.complete_launch(launch, args, guard)?;
+        if let Some(th) = th {
+            let mut args = ffi::MmqFixupArguments::new(oh, th, l);
             let guard = self.context.enter()?;
-            let launch =
-                self.context.driver.api.quantize_mmq(self.quantizer.ok_or(Error::ContextPoisoned)?, l, &mut quant);
-            if launch.is_err() {
-                self.context.poisoned.set(true)
-            }
-            self.context.complete_launch(launch, quant, guard)?;
-            let mut q = bytes(l.packed)?;
-            packed.copy_to(&mut q)?;
-            if q[l.payload..].iter().any(|b| *b != 0)
-                || q[..l.payload].as_chunks::<144>().0.iter().any(|block| !finite_f32(&block[..16]))
-            {
-                return Err(Error::InvalidQ8Activation);
-            }
-            if fixup {
-                let extent = (grid as usize)
-                    .checked_mul(l.tile.width() as usize * 128 * 4)
-                    .ok_or(Error::InvalidProjectionShape)?;
-                let b = self.context.allocate(extent)?;
-                temporary = Some(b);
-                let b = temporary.as_mut().ok_or(Error::ContextPoisoned)?;
-                b.copy_from(&bytes(extent)?)?;
-                let th = b.handle.ok_or(Error::ContextPoisoned)?;
-                th.validate_projection_extent(extent, 4)?;
-                if [(wh, l.weight), (ih, l.input), (oh, l.output), (ph, l.packed)]
-                    .into_iter()
-                    .any(|(h, n)| th.overlaps(extent, h, n))
-                {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            let th = temporary.as_ref().and_then(|b| b.handle);
-            let mut args = ffi::MmqArguments::new(wh, ph, oh, th, l);
-            let guard = self.context.enter()?;
-            let f = self.function(weights.format, l.tile, false)?;
-            let launch = self.context.driver.api.project_mmq(f, l, grid, &mut args);
+            let f = self.function(weights.format, l.tile, true)?;
+            let launch = self.context.driver.api.fixup_mmq(f, grid, &mut args);
             if launch.is_err() {
                 self.context.poisoned.set(true)
             }
             self.context.complete_launch(launch, args, guard)?;
-            if let Some(th) = th {
-                let mut args = ffi::MmqFixupArguments::new(oh, th, l);
-                let guard = self.context.enter()?;
-                let f = self.function(weights.format, l.tile, true)?;
-                let launch = self.context.driver.api.fixup_mmq(f, grid, &mut args);
-                if launch.is_err() {
-                    self.context.poisoned.set(true)
-                }
-                self.context.complete_launch(launch, args, guard)?;
-            }
-            let mut out = bytes(l.output)?;
-            output.copy_to(&mut out)?;
-            if !finite_f32(&out) {
-                return Err(Error::InvalidQ8Activation);
-            }
-            let mut values = Vec::new();
-            values.try_reserve_exact(out.len() / 4).map_err(|_| Error::HostAllocation)?;
-            values.extend(out.as_chunks::<4>().0.iter().map(|v| f32::from_le_bytes(*v)));
-            Ok((values.into_boxed_slice(), q.into_boxed_slice()))
-        })();
-        if matches!(&result, Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)) {
-            self.context.poisoned.set(true)
         }
-        let cleanup = temporary.map_or(Ok(()), |b| self.release_buffer(b));
-        combine(result, combine(cleanup, self.release_buffer(packed)))
+        Ok(())
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
