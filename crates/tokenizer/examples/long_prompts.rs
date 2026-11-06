@@ -12,8 +12,11 @@ use std::{env, fs, path::Path, process::ExitCode};
 
 use leleka_tokenizer::Tokenizer;
 
-const PREAMBLE: &str = "<|im_start|>user\nBelow is part of a code base with its documentation. Read it, then answer the question at the end.\n\n";
-const QUESTION: &str = "\n\nQuestion: In four or five sentences, which component of the text above looks the most performance critical, and why? Mention one concrete risk.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+const PREAMBLE: &str = "<|im_start|>user\nBelow is part of a code base with its documentation. Read it, then answer \
+    the question at the end.\n\n";
+const QUESTION: &str = "\n\nQuestion: In four or five sentences, which component of the text above looks the most \
+    performance critical, and why? Mention one concrete \
+    risk.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();

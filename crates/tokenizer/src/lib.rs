@@ -49,7 +49,8 @@ pub fn pre_tokenize(text: &str) -> Result<Vec<&str>> {
     Ok(pieces)
 }
 
-/// [`pre_tokenize`] by the hand-written scanner the tokenizer's fast path uses (same pieces; exposed for the differential tests).
+/// [`pre_tokenize`] by the hand-written scanner the tokenizer's fast path uses (same pieces; exposed for the
+/// differential tests).
 #[doc(hidden)]
 pub fn pre_tokenize_fast(text: &str) -> Vec<&str> {
     static CLASSES: std::sync::OnceLock<fast::Classes> = std::sync::OnceLock::new();
