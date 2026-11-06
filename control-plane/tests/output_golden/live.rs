@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::{Json, body::Body, extract::State};
 use http_body_util::BodyExt;
-use serde_json::json;
+use serde_json::{Value, json};
 use strata_control::{
     responses::create,
     wire::{Event, Finish},
@@ -14,8 +14,8 @@ use tokio::{sync::mpsc, sync::oneshot, task::JoinHandle};
 
 use crate::{
     ONE_AT_A_TIME,
-    capture::ready_state,
-    script::{Case, done_event, script_ids, token_events},
+    capture::{read_response, ready_state},
+    script::{Case, done_event, script_ids, token_events, worker_events},
     vocab::Codecs,
 };
 
@@ -168,5 +168,99 @@ async fn a_sampler_the_gptoss_worker_lacks_is_refused_and_named() {
             text.contains("supports temperature, top_p and seed only"),
             "{param}: {text}"
         );
+    }
+}
+
+/// The `response` of the `response.completed` event of a stream, as the client read it (not normalised).
+fn completed_response(stream: &str) -> Value {
+    let data = stream
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "));
+    let events = data.map(|data| serde_json::from_str::<Value>(data).unwrap());
+    let mut events = events;
+    events
+        .find(|event| event["type"] == "response.completed")
+        .unwrap()["response"]
+        .clone()
+}
+
+/// A stored response is the one the client was sent, streamed or not.
+async fn assert_stored_copy_equals_the_sent_one(name: &str, stream: bool) {
+    let codecs = Codecs::new();
+    let case = named(name);
+    let (state, received) = ready_state(&codecs, case.gptoss).await;
+    let worker = crate::capture::answer_once(received, worker_events(&case, &codecs));
+    let mut body = crate::capture::payload(&case, stream);
+    body["store"] = json!(true);
+    let sent = read_response(create(State(state.clone()), Ok(Json(body))).await).await;
+    worker.await.unwrap();
+    let sent = if stream {
+        completed_response(&sent)
+    } else {
+        serde_json::from_str(sent.split_once('\n').unwrap().1).unwrap()
+    };
+    let id = sent["id"].as_str().unwrap().to_owned();
+    let stored = state.services.responses.response(&id).await;
+    assert_eq!(stored, Some(sent), "{name} stream={stream}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stored_response_is_the_one_the_client_was_sent() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    for name in [
+        "q-text",
+        "q-tools-call",
+        "q-think-answer",
+        "q-structured-valid",
+        "g-call",
+        "g-analysis-final",
+    ] {
+        for stream in [true, false] {
+            assert_stored_copy_equals_the_sent_one(name, stream).await;
+        }
+    }
+}
+
+/// A client that leaves after the worker's `DONE` (while the response is read, or its last reasoning flushed) does not
+/// leave the stream running: the source is closed once the stream is over.
+async fn assert_source_closed_after_disconnect_at_done(name: &str) {
+    let codecs = Codecs::new();
+    let case = named(name);
+    let (state, mut received) = ready_state(&codecs, case.gptoss).await;
+    let events = worker_events(&case, &codecs);
+    let watcher = tokio::spawn(async move {
+        let command = received.recv().await.unwrap();
+        let GenerationResult::Streaming(sender) = command.result else {
+            panic!("a stream was asked for");
+        };
+        for event in events {
+            let _ = sender.send(event).await;
+        }
+        tokio::time::timeout(Duration::from_secs(3), sender.closed())
+            .await
+            .is_ok()
+    });
+    let response = create(State(state), Ok(Json(crate::capture::payload(&case, true)))).await;
+    let mut body = response.into_body();
+    let _ = read_until(&mut body, "response.created").await;
+    drop(body);
+    assert!(
+        watcher.await.unwrap(),
+        "{name}: the source stayed open after the client left"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_leaves_at_done_closes_the_source() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let names = [
+        "q-think-unclosed-length",
+        "q-think-answer",
+        "q-structured-valid",
+        "q-tools-call",
+        "g-analysis-cut-length",
+    ];
+    for name in names {
+        assert_source_closed_after_disconnect_at_done(name).await;
     }
 }

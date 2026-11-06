@@ -15,6 +15,10 @@ pub enum End {
     Fail(String),
     /// The worker closes its side after the tokens without a `DONE` or an error.
     Close,
+    /// The worker reports `DONE` before the first token.
+    DoneFirst,
+    /// The worker reports a failure after the tokens and their `DONE`.
+    ErrorAfterDone(String),
 }
 
 pub struct Case {
@@ -25,6 +29,8 @@ pub struct Case {
     pub end: End,
     pub recovery: bool,
     pub reasoning_tokens: Option<u64>,
+    /// The generated count the worker reports, when it is not the number of tokens sent.
+    pub generated: Option<u64>,
 }
 
 fn end_of(word: &str) -> End {
@@ -33,6 +39,10 @@ fn end_of(word: &str) -> End {
         "length" => End::Done(Finish::Length),
         "cancel" => End::Done(Finish::Cancel),
         "close" => End::Close,
+        "done-first" => End::DoneFirst,
+        other if other.starts_with("error-after-done:") => {
+            End::ErrorAfterDone(other.strip_prefix("error-after-done:").unwrap().to_owned())
+        }
         other => End::Fail(other.strip_prefix("fail:").unwrap().to_owned()),
     }
 }
@@ -54,6 +64,7 @@ fn case_of(value: &Value) -> Case {
         end: end_of(value["end"].as_str().unwrap()),
         recovery: value["recovery"].as_bool().unwrap_or(false),
         reasoning_tokens: value["reasoning_tokens"].as_u64(),
+        generated: value["generated"].as_u64(),
     }
 }
 
@@ -116,13 +127,21 @@ pub fn token_events(ids: &[u32]) -> Vec<Result<Event, String>> {
     ids.iter().map(|id| Ok(Event::Token(*id))).collect()
 }
 
-/// The events a worker sends for the tokens and the way they end.
-pub fn worker_events(ids: &[u32], end: &End) -> Vec<Result<Event, String>> {
-    let mut events = token_events(ids);
-    match end {
-        End::Done(finish) => events.push(Ok(Event::Done(done_event(ids.len() as u64, *finish)))),
+/// The events a worker sends for a case: its tokens and the way they end.
+pub fn worker_events(case: &Case, codecs: &Codecs) -> Vec<Result<Event, String>> {
+    let ids = script_ids(case, codecs);
+    let mut events = token_events(&ids);
+    let generated = case.generated.unwrap_or(ids.len() as u64);
+    let done = |finish| Ok(Event::Done(done_event(generated, finish)));
+    match &case.end {
+        End::Done(finish) => events.push(done(*finish)),
         End::Fail(message) => events.push(Err(message.clone())),
         End::Close => {}
+        End::DoneFirst => events.insert(0, done(Finish::Stop)),
+        End::ErrorAfterDone(message) => {
+            events.push(done(Finish::Stop));
+            events.push(Err(message.clone()));
+        }
     }
     events
 }

@@ -12,6 +12,7 @@
 
 mod capture;
 mod live;
+mod sampling;
 mod script;
 mod vocab;
 
@@ -65,11 +66,31 @@ async fn gateway_answers_for_scripted_output_match_the_recorded_golden() {
     }
 }
 
-/// Rewrites the expected captures from the current code. Only for recording on the code before a change, never to
-/// make a changed code pass.
+/// The commit the expected captures were recorded on: the code before the output decoding moved behind `OutputEvent`.
+const RECORDED_ON: &str = "08afbf216";
+
+/// Recording is refused on code that has the output module: a changed code must never pass by recording its own
+/// captures. Set `OUTPUT_GOLDEN_RECORD` to the commit of the pre-S23 tree the test runs in.
+fn assert_recording_is_allowed() {
+    let commit = std::env::var("OUTPUT_GOLDEN_RECORD")
+        .expect("set OUTPUT_GOLDEN_RECORD to the commit recorded on");
+    assert!(
+        commit.starts_with(RECORDED_ON),
+        "the golden is recorded on {RECORDED_ON}, not {commit}"
+    );
+    let output =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../crates/gateway-domain/src/output.rs");
+    assert!(
+        !output.exists(),
+        "this tree has the output module: record on {RECORDED_ON}, not on it"
+    );
+}
+
+/// Rewrites the expected captures. Only for recording on the code before the change, never to make changed code pass.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "regenerates tests/fixtures/golden/output_events.json"]
+#[ignore = "records tests/fixtures/golden/output_events.json on the code before S23 (OUTPUT_GOLDEN_RECORD)"]
 async fn regenerate_output_golden() {
+    assert_recording_is_allowed();
     let _one = ONE_AT_A_TIME.lock().await;
     let mut golden = serde_json::Map::new();
     for (name, text) in capture_all(&Codecs::new()).await {
@@ -77,6 +98,17 @@ async fn regenerate_output_golden() {
     }
     let text = serde_json::to_string_pretty(&Value::Object(golden)).unwrap() + "\n";
     fs::write(fixture("output_events.json"), text).unwrap();
+    fs::write(
+        fixture("output_events.recorded_on"),
+        format!("{RECORDED_ON}\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_captures_name_the_commit_they_were_recorded_on() {
+    let recorded = fs::read_to_string(fixture("output_events.recorded_on")).unwrap();
+    assert_eq!(recorded.trim(), RECORDED_ON);
 }
 
 /// The captures do not depend on the run: two runs agree.

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::{Json, extract::State, response::Response};
 use http_body_util::BodyExt;
+use leleka_sampler_ref::RequestSampling;
 use serde_json::{Value, json};
 use strata_control::{
     adapters::ChannelEngine,
@@ -16,7 +17,7 @@ use strata_control::{
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-    script::{Case, script_ids, worker_events},
+    script::{Case, worker_events},
     vocab::Codecs,
 };
 
@@ -38,13 +39,15 @@ pub async fn ready_state(
     (state, received)
 }
 
-/// A worker that takes one command and answers it with `events`, buffered or streamed.
+/// A worker that takes one command and answers it with `events`, buffered or streamed; it reports the sampling it was
+/// asked for.
 pub fn answer_once(
     mut received: mpsc::Receiver<GenerationCommand>,
     events: Vec<Result<Event, String>>,
-) -> JoinHandle<()> {
+) -> JoinHandle<RequestSampling> {
     tokio::spawn(async move {
         let command = received.recv().await.unwrap();
+        let sampling = command.request.sampling.clone();
         match command.result {
             GenerationResult::Finished => panic!("unexpected finished command"),
             GenerationResult::Buffered(sender) => {
@@ -58,6 +61,7 @@ pub fn answer_once(
                 }
             }
         }
+        sampling
     })
 }
 
@@ -87,8 +91,8 @@ pub fn normalize(text: &str) -> String {
     times.replace_all(&text, r#""${1}":0"#).into_owned()
 }
 
-/// Status, content type and body of a response; a stream is read frame by frame.
-pub async fn capture(response: Response) -> String {
+/// Status, content type and body of a response, as sent; a stream is read frame by frame.
+pub async fn read_response(response: Response) -> String {
     let status = response.status().as_u16();
     let kind = response
         .headers()
@@ -101,7 +105,12 @@ pub async fn capture(response: Response) -> String {
             &frame.unwrap().into_data().unwrap(),
         ));
     }
-    normalize(&text)
+    text
+}
+
+/// What a client reads, with the volatile parts replaced.
+pub async fn capture(response: Response) -> String {
+    normalize(&read_response(response).await)
 }
 
 /// The request body of a case in one mode.
@@ -118,10 +127,7 @@ pub fn payload(case: &Case, stream: bool) -> Value {
 /// The capture of one case in one mode.
 pub async fn run_case(case: &Case, stream: bool, codecs: &Codecs) -> String {
     let (state, received) = ready_state(codecs, case.gptoss).await;
-    let worker = answer_once(
-        received,
-        worker_events(&script_ids(case, codecs), &case.end),
-    );
+    let worker = answer_once(received, worker_events(case, codecs));
     set_tool_call_recovery(case.recovery);
     let response = create(State(state), Ok(Json(payload(case, stream)))).await;
     let text = capture(response).await;

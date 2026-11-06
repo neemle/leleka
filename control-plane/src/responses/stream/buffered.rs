@@ -263,3 +263,6 @@ impl BufferedRun {
         .await;
     }
 }
+
+#[cfg(test)]
+mod tests;

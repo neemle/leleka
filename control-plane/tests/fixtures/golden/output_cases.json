@@ -3187,5 +3187,750 @@
    "partial"
   ],
   "end": "cancel"
+ },
+ {
+  "name": "q-text-max-output-tokens",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   },
+   "max_output_tokens": 64
+  },
+  "script": [
+   "Hello wor"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "q-think-max-output-tokens",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   },
+   "max_output_tokens": 64
+  },
+  "script": [
+   "Still thinking"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "q-think-closed-max-output-tokens",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   },
+   "max_output_tokens": 64
+  },
+  "script": [
+   "r</think>\n\nPart of the ans"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "q-tools-max-output-tokens",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   },
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "days": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ],
+   "max_output_tokens": 64
+  },
+  "script": [
+   "Hi\n",
+   "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n<parameter=days>\n2\n</parameter>\n</function>\n</tool_call>",
+   "\nand mo"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "q-structured-max-output-tokens",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   },
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   },
+   "max_output_tokens": 64
+  },
+  "script": [
+   "{\"a\": 1"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "g-max-output-tokens",
+  "family": "gptoss",
+  "request": {
+   "max_output_tokens": 64
+  },
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "Hmm, let me"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "g-final-max-output-tokens",
+  "family": "gptoss",
+  "request": {
+   "max_output_tokens": 64
+  },
+  "script": [
+   "@<|channel|>",
+   "final",
+   "@<|message|>",
+   "Part of"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "q-think-schema-valid",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   },
+   "text": {
+    "format": {
+     "type": "json_schema",
+     "name": "r",
+     "strict": true,
+     "schema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  "script": [
+   "hm</think>\n\n",
+   "{\"a\":1}"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "q-think-schema-violation",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   },
+   "text": {
+    "format": {
+     "type": "json_schema",
+     "name": "r",
+     "strict": true,
+     "schema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  "script": [
+   "hm</think>\n\n",
+   "{\"a\":\"x\"}"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "g-schema-valid",
+  "family": "gptoss",
+  "request": {
+   "text": {
+    "format": {
+     "type": "json_schema",
+     "name": "r",
+     "strict": true,
+     "schema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "hm",
+   "@<|end|>",
+   "@<|channel|>",
+   "final",
+   "@<|message|>",
+   "{\"a\":1}",
+   "@<|return|>"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "g-schema-violation",
+  "family": "gptoss",
+  "request": {
+   "text": {
+    "format": {
+     "type": "json_schema",
+     "name": "r",
+     "strict": true,
+     "schema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "hm",
+   "@<|end|>",
+   "@<|channel|>",
+   "final",
+   "@<|message|>",
+   "{\"a\":\"x\"}",
+   "@<|return|>"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "g-tools-and-structured",
+  "family": "gptoss",
+  "request": {
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "days": {
+        "type": "integer"
+       },
+       "deep": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ],
+   "text": {
+    "format": {
+     "type": "json_object"
+    }
+   }
+  },
+  "script": [
+   "@<|channel|>",
+   "final",
+   "@<|message|>",
+   "{\"a\":1}",
+   "@<|return|>"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "g-effort-none-tools",
+  "family": "gptoss",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   },
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "days": {
+        "type": "integer"
+       },
+       "deep": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "hm",
+   "@<|end|>",
+   "@<|channel|>",
+   "commentary to=functions.lookup ",
+   "@<|message|>",
+   "{\"city\":\"Oslo\"}",
+   "@<|call|>"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "q-think-tools-length-unclosed-calls",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   },
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "days": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "script": [
+   "I will look it up.\n",
+   "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n<parameter=days>\n2\n</parameter>\n</function>\n</tool_call>"
+  ],
+  "end": "length"
+ },
+ {
+  "name": "q-think-tools-length-unclosed-text",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   },
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "days": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "script": [
+   "I will look it up."
+  ],
+  "end": "length"
+ },
+ {
+  "name": "q-namespaced-call",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   },
+   "tools": [
+    {
+     "type": "namespace",
+     "name": "files",
+     "tools": [
+      {
+       "type": "function",
+       "name": "read",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path"
+        ],
+        "additionalProperties": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "script": [
+   "Reading.\n",
+   "<tool_call>\n<function=ns_2b733164e15b550536182f4a>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "q-think-namespaced-call",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   },
+   "tools": [
+    {
+     "type": "namespace",
+     "name": "files",
+     "tools": [
+      {
+       "type": "function",
+       "name": "read",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path"
+        ],
+        "additionalProperties": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "script": [
+   "r</think>\n\n",
+   "<tool_call>\n<function=ns_2b733164e15b550536182f4a>\n<parameter=path>\nanswer.txt\n</parameter>\n</function>\n</tool_call>"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "g-namespaced-call",
+  "family": "gptoss",
+  "request": {
+   "tools": [
+    {
+     "type": "namespace",
+     "name": "files",
+     "tools": [
+      {
+       "type": "function",
+       "name": "read",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "path"
+        ],
+        "additionalProperties": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "r",
+   "@<|end|>",
+   "@<|channel|>",
+   "commentary to=functions.ns_2b733164e15b550536182f4a ",
+   "@<|message|>",
+   "{\"path\":\"answer.txt\"}",
+   "@<|call|>"
+  ],
+  "end": "stop"
+ },
+ {
+  "name": "q-text-done-first",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   }
+  },
+  "script": [
+   "abc"
+  ],
+  "end": "done-first"
+ },
+ {
+  "name": "q-think-done-first",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   }
+  },
+  "script": [
+   "r</think>\n\nabc"
+  ],
+  "end": "done-first"
+ },
+ {
+  "name": "q-tools-done-first",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   },
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "days": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "script": [
+   "Hi\n",
+   "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n<parameter=days>\n2\n</parameter>\n</function>\n</tool_call>"
+  ],
+  "end": "done-first"
+ },
+ {
+  "name": "g-done-first",
+  "family": "gptoss",
+  "request": {},
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "r",
+   "@<|end|>",
+   "@<|channel|>",
+   "final",
+   "@<|message|>",
+   "abc",
+   "@<|return|>"
+  ],
+  "end": "done-first"
+ },
+ {
+  "name": "q-text-error-after-done",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   }
+  },
+  "script": [
+   "abc"
+  ],
+  "end": "error-after-done:late failure"
+ },
+ {
+  "name": "q-think-error-after-done",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   }
+  },
+  "script": [
+   "r</think>\n\nabc"
+  ],
+  "end": "error-after-done:late failure"
+ },
+ {
+  "name": "q-tools-error-after-done",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   },
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "days": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "script": [
+   "Hi\n",
+   "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n<parameter=days>\n2\n</parameter>\n</function>\n</tool_call>"
+  ],
+  "end": "error-after-done:late failure"
+ },
+ {
+  "name": "g-error-after-done",
+  "family": "gptoss",
+  "request": {},
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "r",
+   "@<|end|>",
+   "@<|channel|>",
+   "final",
+   "@<|message|>",
+   "abc",
+   "@<|return|>"
+  ],
+  "end": "error-after-done:late failure"
+ },
+ {
+  "name": "q-think-generated-clamp",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "low"
+   }
+  },
+  "script": [
+   "Let me think.",
+   "@</think>",
+   "\n\nParis."
+  ],
+  "end": "stop",
+  "generated": 3
+ },
+ {
+  "name": "g-analysis-final-generated-clamp",
+  "family": "gptoss",
+  "request": {},
+  "script": [
+   "@<|channel|>",
+   "analysis",
+   "@<|message|>",
+   "Let me think.",
+   "@<|end|>",
+   "@<|channel|>",
+   "final",
+   "@<|message|>",
+   "Paris.",
+   "@<|return|>"
+  ],
+  "end": "stop",
+  "generated": 2
+ },
+ {
+  "name": "q-text-generated-count",
+  "family": "qwen",
+  "request": {
+   "reasoning": {
+    "effort": "none"
+   }
+  },
+  "script": [
+   "Hello world"
+  ],
+  "end": "stop",
+  "generated": 100
  }
 ]
