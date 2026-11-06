@@ -38,25 +38,18 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             (Vec::new(), None)
         };
         let plan = self.run_plan((t, p0, decode), out[0], status, (positions, theta))?;
-        self.push_run_commands(&mut commands, &plan, gamma, out)?;
+        self.push_run_commands(&mut commands, &plan, None, gamma, out)?;
         let k_bytes = encode(k)?;
         let v_bytes = encode(v)?;
-        let mut host = HostStaging {
-            commands,
-            steps,
-            zero: vec![0u8; 64],
-            flags: vec![0u8; 64],
-            k_bytes,
-            v_bytes,
-            decode_positions,
-        };
+        let kv = Some([k_bytes, v_bytes]);
+        let mut host = HostStaging { commands, steps, zero: vec![0u8; 64], flags: vec![0u8; 64], kv, decode_positions };
         self.execute_run(&plan, out, ws, &mut host)?;
         self.check_run_flags(&host.flags)?;
         self.check_selected_ids(out[3], p, n)
     }
 
     /// Runs the staged copies and launches under the context guard, then reads the status words back.
-    fn execute_run(
+    pub(super) fn execute_run(
         &mut self,
         plan: &RunPlan,
         out: [ffi::BufferHandle; 5],

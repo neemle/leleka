@@ -29,8 +29,8 @@ pub(super) struct HostStaging {
     pub(super) steps: Vec<u8>,
     pub(super) zero: Vec<u8>,
     pub(super) flags: Vec<u8>,
-    pub(super) k_bytes: Vec<u8>,
-    pub(super) v_bytes: Vec<u8>,
+    /// K and V bytes copied to the output buffers; absent when the caller already wrote them.
+    pub(super) kv: Option<[Vec<u8>; 2]>,
     pub(super) decode_positions: Vec<u8>,
 }
 
@@ -122,6 +122,14 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         qfull: &[f32],
         iq: &[f32],
     ) -> Result<()> {
+        self.upload_run_state(p, pooled, tail, dead)?;
+        for (i, x) in [(4, raw), (7, qfull), (8, iq)] {
+            self.upload(i, x)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn upload_run_state(&mut self, p: usize, pooled: &[f32], tail: &[f32], dead: &[f32]) -> Result<()> {
         if !pooled.is_empty() {
             self.upload(0, pooled)?;
         }
@@ -133,11 +141,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         }
         result?;
         self.upload(1, tail)?;
-        self.upload(2, dead)?;
-        for (i, x) in [(4, raw), (7, qfull), (8, iq)] {
-            self.upload(i, x)?;
-        }
-        Ok(())
+        self.upload(2, dead)
     }
 
     /// The 24 per-head position words of a decode step and their device span.
@@ -165,13 +169,26 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         (positions, theta): (Option<ffi::BufferHandle>, f32),
     ) -> Result<RunPlan> {
         let n = t as usize;
+        let raw = self.handle(4, n * 128 * 4)?;
+        let iq = self.handle(8, n * 512 * 4)?;
+        self.arena_plan((t, p0, decode), (raw, iq, k), status, (positions, theta))
+    }
+
+    /// The plan over caller-provided raw and index-query handles.
+    pub(super) fn arena_plan(
+        &self,
+        (t, p0, decode): (u32, u32, bool),
+        (raw, iq, k): (ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle),
+        status: ffi::BufferHandle,
+        (positions, theta): (Option<ffi::BufferHandle>, f32),
+    ) -> Result<RunPlan> {
         Ok(RunPlan {
             t,
             p0,
             decode,
-            raw: self.handle(4, n * 128 * 4)?,
+            raw,
             k,
-            iq: self.handle(8, n * 512 * 4)?,
+            iq,
             pooled: self.handle(0, self.sizes[0])?,
             tail: self.handle(1, self.sizes[1])?,
             dead: self.handle(2, self.sizes[2])?,
@@ -185,13 +202,18 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         &self,
         commands: &mut Commands,
         plan: &RunPlan,
+        qfull: Option<ffi::BufferHandle>,
         gamma: [ffi::BufferHandle; 4],
         out: [ffi::BufferHandle; 5],
     ) -> Result<()> {
         let n = plan.t as usize;
         push_norm_rope(commands, plan, (plan.k, gamma[1]), (2, 256, 512))?;
         push_scan(commands, plan, plan.k, n * 512, 0)?;
-        let split = vec![A::Address(self.handle(7, n * 12288 * 4)?), A::Address(out[2]), A::I64(plan.t as i64)];
+        let qfull = match qfull {
+            Some(handle) => handle,
+            None => self.handle(7, n * 12288 * 4)?,
+        };
+        let split = vec![A::Address(qfull), A::Address(out[2]), A::I64(plan.t as i64)];
         push_launch(commands, Launch::Split((n * 6144) as u32), split)?;
         push_norm_rope(commands, plan, (out[2], gamma[0]), (24, 256, 6144))?;
         push_scan(commands, plan, out[2], n * 6144, 1)?;
@@ -382,8 +404,10 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let api = &self.context.driver.api;
         api.copy_from(plan.status, &host.zero)?;
         api.copy_from(out[4], &host.steps)?;
-        api.copy_from(out[0], &host.k_bytes)?;
-        api.copy_from(out[1], &host.v_bytes)?;
+        if let Some([k_bytes, v_bytes]) = &host.kv {
+            api.copy_from(out[0], k_bytes)?;
+            api.copy_from(out[1], v_bytes)?;
+        }
         if let Some(positions) = plan.positions {
             api.copy_from(positions, &host.decode_positions)?;
         }
