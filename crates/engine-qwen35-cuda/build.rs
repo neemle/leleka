@@ -24,7 +24,7 @@ fn token(value: &str) -> String {
     if cleaned.is_empty() { "unknown".to_owned() } else { cleaned }
 }
 
-fn main() {
+fn emit_rerun_triggers() {
     println!("cargo:rerun-if-env-changed=LELEKA_BUILD_COMMIT");
     println!("cargo:rerun-if-env-changed=LELEKA_BUILD_DIRTY");
     for path in ["HEAD", "index"] {
@@ -36,13 +36,10 @@ fn main() {
     println!("cargo:rerun-if-changed=../../crates");
     println!("cargo:rerun-if-changed=../../desktop-core/src");
     println!("cargo:rerun-if-changed=../../Cargo.lock");
+}
 
-    let commit = std::env::var("LELEKA_BUILD_COMMIT")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(|| git(&["rev-parse", "HEAD"]))
-        .unwrap_or_else(|| "unknown".to_owned());
-    let dirty = match std::env::var("LELEKA_BUILD_DIRTY").ok().filter(|v| !v.is_empty()) {
+fn build_dirty() -> String {
+    match std::env::var("LELEKA_BUILD_DIRTY").ok().filter(|v| !v.is_empty()) {
         Some(value) => match value.as_str() {
             "0" | "1" => value,
             _ => "unknown".to_owned(),
@@ -52,14 +49,29 @@ fn main() {
             Some(_) => "1".to_owned(),
             None => "unknown".to_owned(),
         },
-    };
+    }
+}
+
+fn build_features() -> String {
     let mut features: Vec<String> = std::env::vars()
         .filter_map(|(key, _)| {
             key.strip_prefix("CARGO_FEATURE_").map(|name| name.to_ascii_lowercase().replace('_', "-"))
         })
         .collect();
     features.sort();
-    let features = if features.is_empty() { "-".to_owned() } else { features.join(",") };
+    if features.is_empty() { "-".to_owned() } else { features.join(",") }
+}
+
+fn main() {
+    emit_rerun_triggers();
+
+    let commit = std::env::var("LELEKA_BUILD_COMMIT")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| git(&["rev-parse", "HEAD"]))
+        .unwrap_or_else(|| "unknown".to_owned());
+    let dirty = build_dirty();
+    let features = build_features();
 
     println!("cargo:rustc-env=LELEKA_BUILD_COMMIT={}", token(&commit));
     println!("cargo:rustc-env=LELEKA_BUILD_DIRTY={dirty}");

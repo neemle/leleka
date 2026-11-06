@@ -91,38 +91,8 @@ pub(super) fn spawn_backend_inner(
 ) -> Result<Box<dyn Backend>, BackendError> {
     spawn_backend_configured(config, observer, OwnerExecution { original: None, kind: execution, optimized: None })
 }
-pub(super) fn spawn_backend_configured(
-    config: NativeBackendConfig,
-    observer: Option<EvaluationObserver>,
-    selection: OwnerExecution,
-) -> Result<Box<dyn Backend>, BackendError> {
-    let execution = selection.kind;
-    let optimized_execution = selection.optimized.is_some();
-    let queued_owners =
-        selection.optimized.as_ref().is_some_and(|options| options.policy != OptimizedOwnerPolicy::Original);
-    let streamed_spill = selection.optimized.as_ref().is_some_and(|options| {
-        matches!(
-            options.policy,
-            OptimizedOwnerPolicy::StreamedSpill
-                | OptimizedOwnerPolicy::RetainedScratch
-                | OptimizedOwnerPolicy::ResidentOwners
-                | OptimizedOwnerPolicy::AdaptiveSlots
-        )
-    });
-    let retained_scratch = selection.optimized.as_ref().is_some_and(|options| {
-        matches!(
-            options.policy,
-            OptimizedOwnerPolicy::RetainedScratch
-                | OptimizedOwnerPolicy::ResidentOwners
-                | OptimizedOwnerPolicy::AdaptiveSlots
-        )
-    });
-    let adaptive_slots =
-        selection.optimized.as_ref().is_some_and(|options| options.policy == OptimizedOwnerPolicy::AdaptiveSlots);
-    let resident_owners = selection.optimized.as_ref().is_some_and(|options| {
-        matches!(options.policy, OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots)
-    });
-    let original_serve = selection.original.is_some();
+/// The configuration limits every native spawn checks before any thread or CUDA owner exists.
+fn admit_native_resources(config: &NativeBackendConfig) -> Result<(), BackendError> {
     if config.context_tokens == 0
         || u64::from(config.context_tokens) > leleka_context::rope_scaling::MAX_CHARTER_CONTEXT
         || config.gpu_budget_bytes == 0
@@ -137,18 +107,73 @@ pub(super) fn spawn_backend_configured(
         code: ErrorCode::InvalidRequest,
         message: format!("native context not servable: {e}"),
         retryable: false,
-    })?;
+    })
+}
+
+/// What the caller-side handle records about the configuration, taken before the config moves into the owner thread.
+struct ProxyFacts {
+    kar_configured: bool,
+    mtp_configured: bool,
+    kar_experts_configured: bool,
+    kar_expert_native_digest: Option<String>,
+    execution: EvaluationExecution,
+    optimized_execution: bool,
+    flags: PolicyFlags,
+    original_serve: bool,
+}
+
+fn proxy_facts(config: &NativeBackendConfig, selection: &OwnerExecution) -> ProxyFacts {
+    ProxyFacts {
+        kar_configured: config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some(),
+        mtp_configured: config.mtp_source.is_some(),
+        kar_experts_configured: config.kar_expert_source.is_some(),
+        // The Native handle a KAR-expert Load will publish: the base Native digest
+        // mixed with the source identity (pure function of the operator config).
+        kar_expert_native_digest: config.kar_expert_source.as_ref().map(|source| {
+            kar_expert_mode_digest(
+                MODE_DIGEST,
+                &crate::model_binding::kar_expert_source::config_identity_digest(source),
+            )
+        }),
+        execution: selection.kind,
+        optimized_execution: selection.optimized.is_some(),
+        flags: PolicyFlags::of(selection.optimized.as_ref()),
+        original_serve: selection.original.is_some(),
+    }
+}
+
+impl ProxyFacts {
+    fn into_proxy(self, tx: SyncSender<Command>, shared: Arc<Shared>) -> Proxy {
+        Proxy {
+            tx,
+            shared,
+            seen: RecentIds::default(),
+            kar_configured: self.kar_configured,
+            mtp_configured: self.mtp_configured,
+            kar_experts_configured: self.kar_experts_configured,
+            kar_expert_native_digest: self.kar_expert_native_digest,
+            execution: self.execution,
+            optimized_execution: self.optimized_execution,
+            queued_owners: self.flags.queued_owners,
+            streamed_spill: self.flags.streamed_spill,
+            retained_scratch: self.flags.retained_scratch,
+            resident_owners: self.flags.resident_owners,
+            adaptive_slots: self.flags.adaptive_slots,
+            original_serve: self.original_serve,
+        }
+    }
+}
+
+pub(super) fn spawn_backend_configured(
+    config: NativeBackendConfig,
+    observer: Option<EvaluationObserver>,
+    selection: OwnerExecution,
+) -> Result<Box<dyn Backend>, BackendError> {
+    admit_native_resources(&config)?;
     let (tx, rx) = mpsc::sync_channel(QUEUE);
     let shared =
         Arc::new(Shared { ready: AtomicBool::new(false), shutdown: AtomicBool::new(false), active: Mutex::new(None) });
-    let kar_configured = config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some();
-    let mtp_configured = config.mtp_source.is_some();
-    let kar_experts_configured = config.kar_expert_source.is_some();
-    // The Native handle a KAR-expert Load will publish: the base Native digest
-    // mixed with the source identity (pure function of the operator config).
-    let kar_expert_native_digest = config.kar_expert_source.as_ref().map(|source| {
-        kar_expert_mode_digest(MODE_DIGEST, &crate::model_binding::kar_expert_source::config_identity_digest(source))
-    });
+    let facts = proxy_facts(&config, &selection);
     let worker_shared = Arc::clone(&shared);
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
     thread::Builder::new()
@@ -158,21 +183,5 @@ pub(super) fn spawn_backend_configured(
             owner(config, rx, &worker_shared, instance, observer, selection);
         })
         .map_err(|_| unavailable("native owner thread unavailable"))?;
-    Ok(Box::new(Proxy {
-        tx,
-        shared,
-        seen: RecentIds::default(),
-        kar_configured,
-        mtp_configured,
-        kar_experts_configured,
-        kar_expert_native_digest,
-        execution,
-        optimized_execution,
-        queued_owners,
-        streamed_spill,
-        retained_scratch,
-        resident_owners,
-        adaptive_slots,
-        original_serve,
-    }))
+    Ok(Box::new(facts.into_proxy(tx, shared)))
 }

@@ -213,6 +213,21 @@ impl<S> ResidentConversations<S> {
             self.live = None;
             return None;
         };
+        let live_len = self.usable_live_len(&ids, &mut usable);
+        let best = self.cache.best(prompt, &[], true);
+        let incoming = if best.tokens as usize > live_len { self.cache.take(best.index) } else { None };
+        let incoming = self.usable_incoming(incoming, &mut usable);
+        let swap = incoming.is_some() || live_len == 0;
+        if swap {
+            let held = incoming.as_ref().map_or(0, |p| p.bytes);
+            self.park_live(held);
+        }
+        self.resumed(incoming, live_len)
+    }
+
+    /// Committed tokens of the live session when it is a prefix of `ids` and still usable, else 0 (an unusable
+    /// live session is dropped).
+    fn usable_live_len(&mut self, ids: &[i32], usable: &mut impl FnMut(&S) -> bool) -> usize {
         // Strict equality of every committed token; length may equal the prompt.
         let live_ok = self
             .live
@@ -226,19 +241,26 @@ impl<S> ResidentConversations<S> {
             self.live = None;
             live_len = 0;
         }
-        let best = self.cache.best(prompt, &[], true);
-        let mut incoming = if best.tokens as usize > live_len { self.cache.take(best.index) } else { None };
+        live_len
+    }
+
+    /// The parked candidate when the actor admits it; an unusable one is discarded with an event.
+    fn usable_incoming(
+        &mut self,
+        incoming: Option<ParkedResident<S>>,
+        usable: &mut impl FnMut(&S) -> bool,
+    ) -> Option<ParkedResident<S>> {
         if let Some(p) = &incoming
             && !usable(&p.session)
         {
             self.events.push("conversation cache: discard unusable parked session".into());
-            incoming = None;
+            return None;
         }
-        let swap = incoming.is_some() || live_len == 0;
-        if swap {
-            let held = incoming.as_ref().map_or(0, |p| p.bytes);
-            self.park_live(held);
-        }
+        incoming
+    }
+
+    /// The session the request continues from: the restored parked one, else the live one.
+    fn resumed(&mut self, incoming: Option<ParkedResident<S>>, live_len: usize) -> Option<Resumed<S>> {
         if let Some(p) = incoming {
             self.events.push(format!(
                 "conversation cache: restored {} tokens; parked={} bytes={}",

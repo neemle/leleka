@@ -36,6 +36,26 @@ pub(super) enum Command {
     Reconfigure(String, Reply<String>),
 }
 impl Proxy {
+    /// The checks a generation request passes before the owner actor is asked to start it.
+    fn admit_generation(&self, model: &LoadedModel, request: &GenerationRequest) -> Result<(), BackendError> {
+        validate_request(request)?;
+        validate_handle(model, self.kar_expert_native_digest.as_deref())?;
+        if RECONFIGURING.load(Ordering::Acquire) {
+            return Err(BackendError {
+                code: ErrorCode::ResourceExhausted,
+                message: "reconfiguring: retry_after=30: the engine is being reconfigured".into(),
+                retryable: true,
+            });
+        }
+        self.idle()?;
+        if !self.shared.ready.load(Ordering::Acquire) {
+            return Err(unavailable("native model is not ready"));
+        }
+        if self.seen.contains(&request.request_id) {
+            return Err(invalid("generation request was already accepted"));
+        }
+        Ok(())
+    }
     pub(super) fn idle(&self) -> Result<(), BackendError> {
         if self.shared.shutdown.load(Ordering::Acquire) {
             return Err(unavailable("native owner stopped"));
@@ -148,22 +168,7 @@ impl Backend for Proxy {
         model: &LoadedModel,
         request: GenerationRequest,
     ) -> Result<GenerationStream, BackendError> {
-        validate_request(&request)?;
-        validate_handle(model, self.kar_expert_native_digest.as_deref())?;
-        if RECONFIGURING.load(Ordering::Acquire) {
-            return Err(BackendError {
-                code: ErrorCode::ResourceExhausted,
-                message: "reconfiguring: retry_after=30: the engine is being reconfigured".into(),
-                retryable: true,
-            });
-        }
-        self.idle()?;
-        if !self.shared.ready.load(Ordering::Acquire) {
-            return Err(unavailable("native model is not ready"));
-        }
-        if self.seen.contains(&request.request_id) {
-            return Err(invalid("generation request was already accepted"));
-        }
+        self.admit_generation(model, &request)?;
         let cancel = Arc::new(AtomicBool::new(false));
         *self.shared.active.lock().map_err(|_| unavailable("native owner state unavailable"))? =
             Some(Active { id: request.request_id.clone(), cancel: Arc::clone(&cancel) });

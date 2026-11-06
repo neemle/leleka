@@ -72,10 +72,105 @@ fn selection_error(e: KvSelectionError) -> ExperimentalError {
     })
 }
 
+/// The experimental switches an enabled configuration names.
+#[derive(Clone, Copy)]
+struct Switches {
+    q4: bool,
+    k8: bool,
+    rot: bool,
+    keyless: bool,
+    streamed: bool,
+    cvec: bool,
+}
+
+impl Switches {
+    fn of(config: &ExperimentalConfig) -> Self {
+        let on = |m| config.opt_in.is_enabled(m);
+        Self {
+            q4: on(Mode::KvQ40),
+            k8: on(Mode::KvK8V4),
+            rot: on(Mode::KvRotatedInt8),
+            keyless: on(Mode::KeylessVOnly),
+            streamed: on(Mode::KvStreamed),
+            cvec: on(Mode::ControlVectors),
+        }
+    }
+}
+
+/// The exclusions and companion values of the switches.
+fn check_switches(sw: Switches, config: &ExperimentalConfig) -> Result<(), ExperimentalError> {
+    if sw.q4 && sw.k8 {
+        return Err(ExperimentalError::Invalid("kv-q4_0 and kv-k8v4 are exclusive"));
+    }
+    if sw.rot && (sw.q4 || sw.k8) {
+        return Err(ExperimentalError::Invalid(
+            "kv-int8-rotated is exclusive with kv-q4_0 and kv-k8v4 (those rotate by themselves)",
+        ));
+    }
+    if sw.streamed != (config.kv_resident > 0) {
+        return Err(ExperimentalError::Invalid(
+            "kv-streamed needs --kv-resident > 0, and --kv-resident > 0 needs kv-streamed",
+        ));
+    }
+    if sw.cvec == config.control_vectors.is_empty() {
+        return Err(ExperimentalError::Invalid(
+            "control-vectors needs at least one --control-vector file, and the files need the mode",
+        ));
+    }
+    Ok(())
+}
+
+/// The KV format the switches select, `None` when no KV mode (or streaming) is enabled.
+fn select_kv(sw: Switches, config: &ExperimentalConfig) -> Result<Option<KvFormat>, ExperimentalError> {
+    if !(sw.q4 || sw.k8 || sw.rot || sw.keyless || sw.streamed) {
+        return Ok(None);
+    }
+    let kv = if sw.q4 {
+        "q4_0"
+    } else if sw.k8 {
+        "k8v4"
+    } else {
+        "int8"
+    };
+    Ok(Some(
+        select_format(&KvRequest {
+            kv,
+            kv_rot: sw.rot,
+            keyless_routing: sw.keyless,
+            kv_resident: config.kv_resident,
+            gpu_stages: false,
+            diagnostic_dumps: false,
+        })
+        .map_err(selection_error)?,
+    ))
+}
+
+/// The closed programs the format and switches need, in probe order.
+fn needed_programs(format: Option<KvFormat>, sw: Switches) -> Vec<Program> {
+    let mut programs = Vec::new();
+    let extra = [sw.streamed.then_some(Program::KvStream), sw.cvec.then_some(Program::Cvec)];
+    for p in format_programs(format).iter().copied().chain(extra.into_iter().flatten()) {
+        if !programs.contains(&p) {
+            programs.push(p);
+        }
+    }
+    programs
+}
+
+/// The closed programs the KV format needs.
+fn format_programs(format: Option<KvFormat>) -> &'static [Program] {
+    match format {
+        Some(KvFormat::Q4_0) => &[Program::KvQ4, Program::QsaAttn],
+        Some(KvFormat::K8V4) => &[Program::KvQ4, Program::KvQ8, Program::QsaAttn],
+        Some(KvFormat::Int8Rotated) => &[Program::KvQ4, Program::KvQ8],
+        Some(KvFormat::Int8Keyless) => &[Program::Keyless, Program::KvQ8, Program::QsaAttn],
+        _ => &[],
+    }
+}
+
 /// Validate the combination with the Original's own selection rules and derive the plan. `Ok(None)` for the
 /// all-off default (and the default must also carry no stray values).
 pub fn plan(config: &ExperimentalConfig) -> Result<Option<Plan>, ExperimentalError> {
-    let on = |m| config.opt_in.is_enabled(m);
     if config.is_off() {
         if config.kv_resident != 0 || !config.control_vectors.is_empty() {
             return Err(ExperimentalError::Invalid(
@@ -84,89 +179,11 @@ pub fn plan(config: &ExperimentalConfig) -> Result<Option<Plan>, ExperimentalErr
         }
         return Ok(None);
     }
-    let (q4, k8, rot, keyless, streamed, cvec) = (
-        on(Mode::KvQ40),
-        on(Mode::KvK8V4),
-        on(Mode::KvRotatedInt8),
-        on(Mode::KeylessVOnly),
-        on(Mode::KvStreamed),
-        on(Mode::ControlVectors),
-    );
-    if q4 && k8 {
-        return Err(ExperimentalError::Invalid("kv-q4_0 and kv-k8v4 are exclusive"));
-    }
-    if rot && (q4 || k8) {
-        return Err(ExperimentalError::Invalid(
-            "kv-int8-rotated is exclusive with kv-q4_0 and kv-k8v4 (those rotate by themselves)",
-        ));
-    }
-    if streamed != (config.kv_resident > 0) {
-        return Err(ExperimentalError::Invalid(
-            "kv-streamed needs --kv-resident > 0, and --kv-resident > 0 needs kv-streamed",
-        ));
-    }
-    if cvec == config.control_vectors.is_empty() {
-        return Err(ExperimentalError::Invalid(
-            "control-vectors needs at least one --control-vector file, and the files need the mode",
-        ));
-    }
-    let kv_mode = q4 || k8 || rot || keyless || streamed;
-    let format = if kv_mode {
-        let kv = if q4 {
-            "q4_0"
-        } else if k8 {
-            "k8v4"
-        } else {
-            "int8"
-        };
-        Some(
-            select_format(&KvRequest {
-                kv,
-                kv_rot: rot,
-                keyless_routing: keyless,
-                kv_resident: config.kv_resident,
-                gpu_stages: false,
-                diagnostic_dumps: false,
-            })
-            .map_err(selection_error)?,
-        )
-    } else {
-        None
-    };
-    let mut programs = Vec::new();
-    let mut need = |p: Program| {
-        if !programs.contains(&p) {
-            programs.push(p);
-        }
-    };
-    match format {
-        Some(KvFormat::Q4_0) => {
-            need(Program::KvQ4);
-            need(Program::QsaAttn);
-        }
-        Some(KvFormat::K8V4) => {
-            need(Program::KvQ4);
-            need(Program::KvQ8);
-            need(Program::QsaAttn);
-        }
-        Some(KvFormat::Int8Rotated) => {
-            need(Program::KvQ4);
-            need(Program::KvQ8);
-        }
-        Some(KvFormat::Int8Keyless) => {
-            need(Program::Keyless);
-            need(Program::KvQ8);
-            need(Program::QsaAttn);
-        }
-        _ => {}
-    }
-    if streamed {
-        need(Program::KvStream);
-    }
-    if cvec {
-        need(Program::Cvec);
-    }
-    Ok(Some(Plan { format, programs, streamed, control_vectors: cvec }))
+    let sw = Switches::of(config);
+    check_switches(sw, config)?;
+    let format = select_kv(sw, config)?;
+    let programs = needed_programs(format, sw);
+    Ok(Some(Plan { format, programs, streamed: sw.streamed, control_vectors: sw.cvec }))
 }
 
 /// Pool bytes of one QSA layer for `pages` pages in the plan's format (`kv_pool_bytes` of `layer.cpp`).
