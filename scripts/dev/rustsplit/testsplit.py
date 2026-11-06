@@ -97,7 +97,8 @@ def plan_test_split(text, target, stem, explicit_dir=None, reserved=()):
     """(new parent text, {child name: child text}), or None when there is nothing worth moving."""
     items = parse_items(text)
     runs = chunks_of(text, items, target)
-    if len(runs) < 2 and not (runs and lines_of(text) > 400):
+    # one test fn per file cannot be made smaller by moving it into a module of its own
+    if len(runs) < 2 and (not runs or len(runs[0]) < 2):
         return None
     used = set(reserved) | {item.name for item in items if item.kind != "fn"}  # a module and a fn live in different namespaces
     children = {}

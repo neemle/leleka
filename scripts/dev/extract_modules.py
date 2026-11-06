@@ -50,7 +50,7 @@ def dedent(body):
     return "\n".join(row[4:] if row.startswith("    ") else row for row in body.split("\n"))
 
 
-def plan(text, directory, min_lines):
+def plan(text, directory, min_lines, explicit=False):
     """(new source text, {file: text}, [skipped reasons]) for the inline modules of `text` with at least `min_lines` lines."""
     edits, files, skipped = [], {}, []
     for item in parse_items(text):
@@ -68,14 +68,32 @@ def plan(text, directory, min_lines):
         else:
             content = INCLUDE.sub(lambda m: m.group(1) + "../", dedent(body).strip("\n"))
             files[directory / f"{name}.rs"] = HEADER + content + "\n"
-            edits.append((opening, item.end))
-    for start, end in sorted(edits, reverse=True):
-        text = text[:start].rstrip() + ";" + text[end:]
+            # explicit `#[path]` for a module file that is not a mod.rs: right whether the file is a plain module, was itself
+            # loaded through `#[path]` (its `mod x;` would look beside it), or is an integration test crate root
+            attr = f'#[path = "{directory.name}/{name}.rs"]' + chr(10) if explicit else ""
+            edits.append((item.head, item.end, attr + text[item.head:opening].rstrip() + ";"))
+    for start, end, replacement in sorted(edits, reverse=True):
+        text = text[:start] + replacement + text[end:]
     return text, files, skipped
 
 
+_LOADED = []
+
+
+def loaded_by_path():
+    """File names that some source file loads through `#[path = "...name.rs"]` (scanned once)."""
+    if not _LOADED:
+        from split_module import path_targets
+        _LOADED.append(path_targets())
+    return _LOADED[0]
+
+
 def process(path, min_lines, dry_run):
-    text, files, skipped = plan(read(path), child_dir(path), min_lines)
+    # explicit `#[path]` only where `mod x;` would look in the wrong place: a file loaded through `#[path]` (its children are
+    # searched beside it) or an integration test crate root; a plain module finds `foo/x.rs` by itself
+    integration_root = path.parent.name == "tests" and path.parent.parent.joinpath("Cargo.toml").exists()
+    explicit = path.name not in ("mod.rs", "lib.rs", "main.rs") and (path.name in loaded_by_path() or integration_root)
+    text, files, skipped = plan(read(path), child_dir(path), min_lines, explicit)
     if not files:
         return "skipped", "; ".join(skipped) or "no inline module of that size"
     if not dry_run:
