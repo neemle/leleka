@@ -5,6 +5,7 @@ mod custom_tools;
 mod fixtures;
 mod history;
 mod input_items;
+mod live;
 mod live_endpoint;
 mod live_tools;
 mod reasoning;

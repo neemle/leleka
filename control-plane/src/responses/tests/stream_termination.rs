@@ -1,9 +1,9 @@
 //! How a live stream ends: worker error, client disconnect, token budget and partial UTF-8.
 
 use super::super::*;
-use super::fixtures::{make_request, parse_sse, test_tokenizer};
+use super::fixtures::{make_request, test_tokenizer};
+use super::live::{done, drain_sse, finish_stream};
 use crate::responses::StreamEnv as Env;
-use crate::wire::Done;
 use http_body_util::BodyExt;
 use std::fs;
 use tokio::sync::mpsc;
@@ -19,10 +19,7 @@ async fn worker_error_terminates_stream_as_failed() {
         .await
         .unwrap();
     drop(engine_events);
-    let mut events = Vec::new();
-    while let Some(frame) = body.frame().await {
-        events.push(parse_sse(&frame.unwrap().into_data().unwrap()));
-    }
+    let events = drain_sse(&mut body).await;
     assert_eq!(events.len(), 5);
     assert_eq!(events[4]["type"], "response.failed");
     assert_eq!(events[4]["response"]["status"], "failed");
@@ -34,24 +31,28 @@ async fn worker_error_terminates_stream_as_failed() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The request of one disconnect mode: 0 plain text, 1 with tools, 2 structured output, 3 with reasoning.
+fn disconnect_request(mode: u32) -> CreateRequest {
+    let mut value = json!({"reasoning": {"effort": "none"}});
+    if mode == 1 {
+        let parameters = json!({"type": "object", "properties": {}});
+        value["tools"] = json!([{"type": "function", "name": "lookup", "parameters": parameters}]);
+    }
+    if mode == 2 {
+        value["text"] = json!({"format":{"type":"json_object"}});
+    }
+    if mode == 3 {
+        value["reasoning"] = json!({"effort":"low"});
+    }
+    make_request(value)
+}
+
 #[tokio::test]
 async fn disconnected_sse_cancels_idle_text_and_tool_sources() {
     for mode in 0..4 {
-        let with_tools = mode == 1;
         let (tokenizer, root) = test_tokenizer();
         let (engine_events, source) = mpsc::channel(2);
-        let mut value = json!({"reasoning": {"effort": "none"}});
-        if with_tools {
-            value["tools"] = json!([{"type": "function", "name": "lookup",
-                "parameters": {"type": "object", "properties": {}}}]);
-        }
-        if mode == 2 {
-            value["text"] = json!({"format":{"type":"json_object"}});
-        }
-        if mode == 3 {
-            value["reasoning"] = json!({"effort":"low"});
-        }
-        let request = make_request(value);
+        let request = disconnect_request(mode);
         let mut body = stream_live_text(request, tokenizer, source, Env::none()).into_body();
         // Read the initial events so the relay reaches its idle source read.
         for _ in 0..if mode == 1 || mode == 2 { 2 } else { 4 } {
@@ -77,27 +78,8 @@ async fn token_budget_terminates_live_stream_as_incomplete() {
     let request = make_request(json!({"reasoning": {"effort": "none"}}));
     let mut body = stream_live_text(request, tokenizer, source, Env::none()).into_body();
     engine_events.send(Ok(Event::Token(79))).await.unwrap();
-    engine_events
-        .send(Ok(Event::Done(Done {
-            generated: 1,
-            prompt_tokens: 4,
-            prompt_ms: 1.0,
-            decode_ms: 2.0,
-            finish: Finish::Length,
-            drafts_accepted: None,
-            drafts_offered: None,
-            reused: None,
-            expert_hits: None,
-            expert_lookups: None,
-        })))
-        .await
-        .unwrap();
-    drop(engine_events);
-    let mut last = None;
-    while let Some(frame) = body.frame().await {
-        last = Some(parse_sse(&frame.unwrap().into_data().unwrap()));
-    }
-    let last = last.unwrap();
+    let events = finish_stream(engine_events, &mut body, done(1, 4, Finish::Length)).await;
+    let last = events.last().unwrap();
     assert_eq!(last["type"], "response.incomplete");
     assert_eq!(
         last["response"]["incomplete_details"]["reason"],

@@ -2,6 +2,7 @@
 
 use super::super::*;
 use super::fixtures::{make_request, test_tokenizer};
+use crate::codec::QwenCodec;
 use std::fs;
 
 #[test]
@@ -25,60 +26,34 @@ fn reasoning_marker_and_unicode_split_at_every_byte() {
     fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the_call() {
-    let (tokenizer, root) = test_tokenizer();
-    let tools = [json!({"name":"lookup","parameters":{"properties":{"city":{"type":"string"}}}})];
-    let call = "<tool_call>
-<function=lookup>
-<parameter=city>
-Oslo
-</parameter>
-</function>
-</tool_call>";
-    let ids = tokenizer
-        .encode(
-            &format!(
-                "Plan: look it up.
+const LOOKUP_CALL: &str = concat!(
+    "<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n",
+    "</tool_call>"
+);
 
-{call}"
-            ),
-            false,
-        )
-        .unwrap();
-    // the same tokens without a call stay the old failure; a token-limit stop never takes the calls
+fn lookup_tools() -> [Value; 1] {
+    [json!({"name":"lookup","parameters":{"properties":{"city":{"type":"string"}}}})]
+}
+
+/// The same tokens without a call stay the old failure; a token-limit stop never takes the calls.
+fn assert_no_call_stays_the_old_failure(tokenizer: &QwenCodec, tools: &[Value]) {
     let err = decode_generation_with(
-        tokenizer.as_ref(),
+        tokenizer,
         &tokenizer.encode("No call here", false).unwrap(),
         true,
         Finish::Stop,
-        &tools,
+        tools,
     );
     assert_eq!(
         err.err().as_deref(),
         Some("reasoning ended without </think>")
     );
-    let decoded =
-        decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &tools).unwrap();
-    assert_eq!(
-        decoded.reasoning,
-        Some((
-            "Plan: look it up.
+}
 
-"
-            .into(),
-            true
-        ))
-    );
-    assert_eq!(decoded.answer, call);
-    assert!(decoded.reasoning_tokens > 0 && decoded.reasoning_tokens < ids.len() as u64);
-    let undeclared = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &[]);
-    assert!(undeclared.is_err());
-    let limited =
-        decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Length, &tools).unwrap();
-    assert_eq!(limited.reasoning.as_ref().map(|r| r.1), Some(false));
+fn assert_plan_then_declared_call_items(decoded: DecodedGeneration) {
+    let parameters = json!({"type":"object","properties":{"city":{"type":"string"}}});
     let request = make_request(
-        json!({"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}),
+        json!({"tools":[{"type":"function","name":"lookup","parameters":parameters}]}),
     );
     let (items, _) = decoded_items(&request, decoded, "resp_x_1", true).unwrap();
     assert!(matches!(
@@ -86,6 +61,30 @@ Oslo
         OutputItem::Reasoning { complete: true, .. }
     ));
     assert!(matches!(&items[1], OutputItem::FunctionCall { name, .. } if name == "lookup"));
+}
+
+#[test]
+fn a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the_call() {
+    let (tokenizer, root) = test_tokenizer();
+    let tools = lookup_tools();
+    let ids = tokenizer
+        .encode(&format!("Plan: look it up.\n\n{LOOKUP_CALL}"), false)
+        .unwrap();
+    assert_no_call_stays_the_old_failure(tokenizer.as_ref(), &tools);
+    let decoded =
+        decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &tools).unwrap();
+    assert_eq!(
+        decoded.reasoning,
+        Some(("Plan: look it up.\n\n".into(), true))
+    );
+    assert_eq!(decoded.answer, LOOKUP_CALL);
+    assert!(decoded.reasoning_tokens > 0 && decoded.reasoning_tokens < ids.len() as u64);
+    let undeclared = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &[]);
+    assert!(undeclared.is_err());
+    let limited =
+        decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Length, &tools).unwrap();
+    assert_eq!(limited.reasoning.as_ref().map(|r| r.1), Some(false));
+    assert_plan_then_declared_call_items(decoded);
     fs::remove_dir_all(root).unwrap();
 }
 
