@@ -73,12 +73,21 @@ mod tests {
         let prompt = render_at(&request(json!({"input": "Hi"})), "2026-10-14", false).unwrap();
         assert_eq!(
             prompt,
-            "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: high\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|><|start|>user<|message|>Hi<|end|><|start|>assistant"
+            concat!(
+                "<|start|>system<|message|>You are ChatGPT, a large language model trained by Ope",
+                "nAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: high\n\n",
+                "# Valid channels: analysis, commentary, final. Channel must be included for ever",
+                "y message.<|end|><|start|>user<|message|>Hi<|end|><|start|>assistant"
+            )
         );
     }
 
     #[test]
     fn instructions_effort_and_constraints_go_to_the_developer_message() {
+        let parameters =
+            json!({"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]});
+        let tool =
+            json!({"type": "function", "name": "f", "description": "F.", "parameters": parameters});
         let prompt = render_at(
             &request(json!({
                 "instructions": "Be brief.",
@@ -88,22 +97,29 @@ mod tests {
                     {"role": "user", "content": [{"type": "input_text", "text": "Hi"}]}
                 ],
                 "parallel_tool_calls": false,
-                "tools": [{"type": "function", "name": "f", "description": "F.", "parameters": {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}}]
+                "tools": [tool]
             })),
             "2026-10-14",
             false,
         )
         .unwrap();
         assert!(prompt.contains("Reasoning: low"));
-        assert!(prompt.contains("<|start|>developer<|message|># Instructions\n\nBe brief.\n\nUse at most one tool call in this response.\n\nPrefer SI units.\n\n# Tools\n\n## functions\n\nnamespace functions {\n\n// F.\ntype f = (_: {\na: string\n}) => any;\n\n} // namespace functions<|end|>"));
+        assert!(prompt.contains(concat!(
+            "<|start|>developer<|message|># Instructions\n\nBe brief.\n\nUse at most one tool",
+            " call in this response.\n\nPrefer SI units.\n\n# Tools\n\n## functions\n\nnamesp",
+            "ace functions {\n\n// F.\ntype f = (_: {\na: string\n}) => any;\n\n} // namespac",
+            "e functions<|end|>"
+        )));
         assert!(prompt.ends_with("<|start|>user<|message|>Hi<|end|><|start|>assistant"));
     }
 
     #[test]
     fn a_tool_round_trip_with_reasoning_is_replayed_in_harmony_form() {
+        let parameters = json!({"type": "object", "properties": {"q": {"type": "string"}}});
+        let tool = json!({"type": "function", "name": "lookup", "description": "Look up.", "parameters": parameters});
         let prompt = render_at(
             &request(json!({
-                "tools": [{"type": "function", "name": "lookup", "description": "Look up.", "parameters": {"type": "object", "properties": {"q": {"type": "string"}}}}],
+                "tools": [tool],
                 "input": [
                     {"role": "user", "content": "Find x"},
                     {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "Need lookup."}]},
@@ -115,21 +131,39 @@ mod tests {
             false,
         )
         .unwrap();
-        assert!(prompt.ends_with("<|start|>user<|message|>Find x<|end|><|start|>assistant<|channel|>analysis<|message|>Need lookup.<|end|><|start|>assistant to=functions.lookup<|channel|>commentary json<|message|>{\"q\": \"x\"}<|call|><|start|>functions.lookup to=assistant<|channel|>commentary<|message|>\"found\"<|end|><|start|>assistant"));
+        assert!(prompt.ends_with(concat!(
+            "<|start|>user<|message|>Find x<|end|><|start|>assistant<|channel|>analysis<|mess",
+            "age|>Need lookup.<|end|><|start|>assistant to=functions.lookup<|channel|>comment",
+            "ary json<|message|>{\"q\": \"x\"}<|call|><|start|>functions.lookup to=assistant<",
+            "|channel|>commentary<|message|>\"found\"<|end|><|start|>assistant"
+        )));
+    }
+
+    fn declaration(name: &str, description: &str) -> Value {
+        json!({"type": "function", "name": name, "description": description, "parameters": {"type": "object"}})
+    }
+
+    fn call_item(name: &str, arguments: &str) -> Value {
+        json!({"type": "function_call", "call_id": "c", "name": name, "arguments": arguments})
+    }
+
+    /// Two calls whose outputs arrive in the opposite order.
+    fn parallel_transcript() -> Value {
+        json!([
+            {"role": "user", "content": "Both"},
+            {"type": "function_call", "call_id": "1", "name": "a", "arguments": "{}"},
+            {"type": "function_call", "call_id": "2", "name": "b", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "2", "output": "B-out"},
+            {"type": "function_call_output", "call_id": "1", "output": "A-out"}
+        ])
     }
 
     #[test]
     fn parallel_calls_become_sequential_call_and_output_pairs_in_call_order() {
         let prompt = render_at(
             &request(json!({
-                "tools": [{"type": "function", "name": "a", "description": "A.", "parameters": {"type": "object"}}, {"type": "function", "name": "b", "description": "B.", "parameters": {"type": "object"}}],
-                "input": [
-                    {"role": "user", "content": "Both"},
-                    {"type": "function_call", "call_id": "1", "name": "a", "arguments": "{}"},
-                    {"type": "function_call", "call_id": "2", "name": "b", "arguments": "{}"},
-                    {"type": "function_call_output", "call_id": "2", "output": "B-out"},
-                    {"type": "function_call_output", "call_id": "1", "output": "A-out"}
-                ]
+                "tools": [declaration("a", "A."), declaration("b", "B.")],
+                "input": parallel_transcript()
             })),
             "2026-10-14",
             false,
@@ -138,19 +172,27 @@ mod tests {
         let a = prompt.find("to=functions.a<|channel|>").unwrap();
         let b = prompt.find("to=functions.b<|channel|>").unwrap();
         assert!(a < b);
-        assert!(prompt.contains("<|start|>functions.a to=assistant<|channel|>commentary<|message|>\"A-out\"<|end|><|start|>assistant to=functions.b"));
-        assert!(prompt.contains("<|start|>functions.b to=assistant<|channel|>commentary<|message|>\"B-out\"<|end|><|start|>assistant"));
+        assert!(prompt.contains(concat!(
+            "<|start|>functions.a to=assistant<|channel|>commentary<|message|>\"A-out\"<|end|",
+            "><|start|>assistant to=functions.b"
+        )));
+        assert!(prompt.contains(concat!(
+            "<|start|>functions.b to=assistant<|channel|>commentary<|message|>\"B-out\"<|end|",
+            "><|start|>assistant"
+        )));
     }
 
-    #[test]
-    fn invalid_transcripts_are_refused_like_the_qwen_path() {
-        for (body, reason) in [
+    /// Transcripts the Qwen path refuses and the reason each is refused for (first half).
+    fn invalid_transcripts_of_roles_and_calls() -> Vec<(Value, &'static str)> {
+        let user = json!({"role": "user", "content": "x"});
+        let call = call_item;
+        vec![
             (
                 json!({"input": [{"role": "assistant", "content": "x"}]}),
                 "final user",
             ),
             (
-                json!({"input": [{"role": "user", "content": "x"}, {"type": "function_call", "call_id": "c", "name": "f", "arguments": "{}"}]}),
+                json!({"input": [user.clone(), call("f", "{}")]}),
                 "all tool outputs",
             ),
             (
@@ -158,23 +200,36 @@ mod tests {
                 "unresolved",
             ),
             (
+                json!({"input": [user.clone(), call("bad name", "{}")]}),
+                "ASCII letters",
+            ),
+            (json!({"input": [user, call("f", "[1]")]}), "object"),
+        ]
+    }
+
+    /// The second half: custom calls, reasoning without an answer and a non-list input.
+    fn invalid_transcripts_of_kinds() -> Vec<(Value, &'static str)> {
+        let user = json!({"role": "user", "content": "x"});
+        let reasoning =
+            json!({"type": "reasoning", "content": [{"type": "reasoning_text", "text": "t"}]});
+        vec![
+            (
                 json!({"input": [{"type": "custom_tool_call", "call_id": "c", "name": "f", "input": "x"}]}),
                 "custom",
             ),
-            (
-                json!({"input": [{"role": "user", "content": "x"}, {"type": "function_call", "call_id": "c", "name": "bad name", "arguments": "{}"}]}),
-                "ASCII letters",
-            ),
-            (
-                json!({"input": [{"role": "user", "content": "x"}, {"type": "function_call", "call_id": "c", "name": "f", "arguments": "[1]"}]}),
-                "object",
-            ),
-            (
-                json!({"input": [{"role": "user", "content": "x"}, {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "t"}]}]}),
-                "reasoning replay",
-            ),
+            (json!({"input": [user, reasoning]}), "reasoning replay"),
             (json!({"input": 5}), "input must be"),
-        ] {
+        ]
+    }
+
+    #[test]
+    fn invalid_transcripts_are_refused_like_the_qwen_path() {
+        let cases = [
+            invalid_transcripts_of_roles_and_calls(),
+            invalid_transcripts_of_kinds(),
+        ]
+        .concat();
+        for (body, reason) in cases {
             let error = render_at(&request(body.clone()), "2026-10-14", false).unwrap_err();
             assert!(error.contains(reason), "{body}: {error}");
         }

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn model_busy, fn v1_unload, fn v1_load, fn v1_reconfigure, fn api_requests, fn not_found ....
+//! Moved out of the parent module by STRA-338: fn model_busy, fn v1_unload, fn v1_load, fn v1_reconfigure, fn
+//! api_requests, fn not_found ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -44,12 +45,12 @@ pub async fn v1_load(State(state): State<AppState>, headers: HeaderMap, body: By
     reply(StatusCode::OK, value)
 }
 
-/// `POST /v1/reconfigure`: change the inference settings of the running engine without reloading the model (context length,
-/// prefix cache, prefill chunk, CPU workers...). The body is a JSON object with any of: `context_tokens`, `prefill_capacity`,
-/// `kv_resident` (only the value in force), `prefix_cache_mib`, `prefix_cache_tail`, `prefix_cache_block`, `prefix_retention_min`,
-/// `cpu_workers` (1..=15), `spec_min_p`. The call waits for the request in flight, the engine reopens its serve stack (about 7 s on
-/// the 5090; requests meanwhile wait in the queue) and the answer carries the effective settings; a refused change leaves the
-/// previous settings in place.
+/// `POST /v1/reconfigure`: change the inference settings of the running engine without reloading the model (context
+/// length, prefix cache, prefill chunk, CPU workers...). The body is a JSON object with any of: `context_tokens`,
+/// `prefill_capacity`, `kv_resident` (only the value in force), `prefix_cache_mib`, `prefix_cache_tail`,
+/// `prefix_cache_block`, `prefix_retention_min`, `cpu_workers` (1..=15), `spec_min_p`. The call waits for the request
+/// in flight, the engine reopens its serve stack (about 7 s on the 5090; requests meanwhile wait in the queue) and
+/// the answer carries the effective settings; a refused change leaves the previous settings in place.
 pub async fn v1_reconfigure(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -58,25 +59,10 @@ pub async fn v1_reconfigure(
     if let Err(response) = own_page_check(&state, &headers, "the engine settings can be changed") {
         return *response;
     }
-    let parsed: Result<Value, _> = serde_json::from_slice(&body);
-    let Ok(settings) = parsed else {
-        return reply(
-            StatusCode::BAD_REQUEST,
-            error_body(
-                Some("invalid_request_error"),
-                "send a JSON object of settings",
-            ),
-        );
+    let settings = match parse_settings(&body) {
+        Ok(settings) => settings,
+        Err(response) => return response,
     };
-    if !settings.is_object() {
-        return reply(
-            StatusCode::BAD_REQUEST,
-            error_body(
-                Some("invalid_request_error"),
-                "send a JSON object of settings",
-            ),
-        );
-    }
     let Some(control) = &state.engine.control else {
         return reply(
             StatusCode::NOT_IMPLEMENTED,
@@ -84,19 +70,42 @@ pub async fn v1_reconfigure(
         );
     };
     let (answer, response) = tokio::sync::oneshot::channel();
-    if control
-        .send(Control::Reconfigure {
-            settings: settings.to_string(),
-            reply: answer,
-        })
-        .await
-        .is_err()
-    {
-        return reply(
-            StatusCode::SERVICE_UNAVAILABLE,
-            error_body(None, "the worker is gone"),
-        );
+    let command = Control::Reconfigure {
+        settings: settings.to_string(),
+        reply: answer,
+    };
+    if control.send(command).await.is_err() {
+        return worker_gone();
     }
+    reconfigure_answer(response).await
+}
+
+fn worker_gone() -> Response {
+    reply(
+        StatusCode::SERVICE_UNAVAILABLE,
+        error_body(None, "the worker is gone"),
+    )
+}
+
+/// The request body of a reconfigure: a JSON object of settings, or the 400 that says so.
+fn parse_settings(body: &[u8]) -> Result<Value, Response> {
+    let parsed: Result<Value, _> = serde_json::from_slice(body);
+    match parsed {
+        Ok(settings) if settings.is_object() => Ok(settings),
+        _ => Err(reply(
+            StatusCode::BAD_REQUEST,
+            error_body(
+                Some("invalid_request_error"),
+                "send a JSON object of settings",
+            ),
+        )),
+    }
+}
+
+/// Wait for the engine's answer to a reconfigure (the engine reopens its serve stack) and shape the reply.
+async fn reconfigure_answer(
+    response: tokio::sync::oneshot::Receiver<Result<String, (u16, String)>>,
+) -> Response {
     match tokio::time::timeout(std::time::Duration::from_secs(1900), response).await {
         Ok(Ok(Ok(effective))) => {
             let settings: Value = serde_json::from_str(&effective).unwrap_or(Value::Null);
@@ -116,8 +125,9 @@ pub async fn v1_reconfigure(
     }
 }
 
-/// `GET /api/requests`: the request monitor (`api_monitor` in the config; 404 while it is off, as in the Original). Without
-/// `id` the retained requests, newest first, without prompts and answers; with `?id=` one whole record, or 404 once evicted.
+/// `GET /api/requests`: the request monitor (`api_monitor` in the config; 404 while it is off, as in the Original).
+/// Without `id` the retained requests, newest first, without prompts and answers; with `?id=` one whole record, or
+/// 404 once evicted.
 pub async fn api_requests(State(state): State<AppState>, RawQuery(query): RawQuery) -> Response {
     if !state.services.monitor.enabled() {
         return not_found().await;
@@ -139,7 +149,8 @@ pub async fn api_requests(State(state): State<AppState>, RawQuery(query): RawQue
     let worker = *state.engine.worker.read().await;
     reply(
         StatusCode::OK,
-        json!({"requests": state.services.monitor.summaries(), "retention": crate::request_monitor::RETENTION, "persistent": false,
+        json!({"requests": state.services.monitor.summaries(),
+               "retention": crate::request_monitor::RETENTION, "persistent": false,
                "loaded": is_loaded(&worker), "auto_load": state.engine.control.is_some()}),
     )
 }
@@ -192,8 +203,8 @@ pub async fn mcp_status(State(state): State<AppState>) -> Response {
     reply(StatusCode::OK, body)
 }
 
-/// `machine` of `GET /v1/status`: the engine's telemetry (GPU load and VRAM, RAM, CPU cores, throughput, cache hits, context)
-/// when it reports any; the legacy `{at, gpu, ram}` shape with nulls otherwise.
+/// `machine` of `GET /v1/status`: the engine's telemetry (GPU load and VRAM, RAM, CPU cores, throughput, cache hits,
+/// context) when it reports any; the legacy `{at, gpu, ram}` shape with nulls otherwise.
 pub(super) fn machine_view(memory: &crate::memory_view::MemoryView) -> Value {
     let mut view = memory.telemetry_status();
     if !view.is_object() {

@@ -87,69 +87,12 @@ mod storage {
             Self::open_inner(path, json!({}), true)
         }
         fn open_inner(path: &Path, value: Value, reconciliation: bool) -> Result<Self, String> {
-            if !path.is_absolute() || path.file_name().is_none() {
-                return Err("state directory must be absolute and non-root".into());
-            }
-            match fs::DirBuilder::new().mode(0o700).create(path) {
-                Ok(()) => (),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-                Err(_) => {
-                    return Err("cannot create private state directory; parent must exist".into());
-                }
-            }
-            let m = fs::symlink_metadata(path).map_err(|_| "cannot inspect state directory")?;
-            if !m.is_dir()
-                || m.file_type().is_symlink()
-                || m.uid() != unsafe { libc::geteuid() }
-                || m.mode() & 0o777 != 0o700
-            {
-                return Err(
-                    "state directory must be owned, private mode0700 and not a symlink".into(),
-                );
-            }
+            create_state_directory(path)?;
             let dir = path
                 .canonicalize()
                 .map_err(|_| "cannot resolve state directory")?;
-            let lock = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(dir.join("switch.lock"))
-                .map_err(|_| "cannot open switch lock")?;
-            let m = lock.metadata().map_err(|_| "cannot inspect switch lock")?;
-            if !m.is_file() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
-                return Err("unsafe switch lock".into());
-            }
-            lock.try_lock()
-                .map_err(|_| "another switch is running or lock is unavailable")?;
-            let previous = dir.join("transaction.json");
-            match fs::symlink_metadata(&previous) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                Err(_) => return Err("cannot inspect prior transaction".into()),
-                Ok(_) => {
-                    let prior: Value = serde_json::from_slice(&read(&previous, true, 65536)?)
-                        .map_err(|_| "invalid prior transaction; reconcile explicitly")?;
-                    if !reconciliation
-                        && (prior["schema_version"] != 1
-                            || !matches!(
-                                prior["phase"].as_str(),
-                                Some(
-                                    "committed"
-                                        | "rolled_back"
-                                        | "preflight_failed"
-                                        | "cold_failed"
-                                        | "reused"
-                                        | "reconciled"
-                                )
-                            ))
-                    {
-                        return Err("unfinished or unknown switch transaction; inspect services and archive journal only after explicit reconciliation".into());
-                    }
-                }
-            }
+            let lock = open_lock(&dir)?;
+            check_prior_transaction(&dir, reconciliation)?;
             let directory = File::open(&dir).map_err(|_| "cannot open state directory")?;
             Ok(Self {
                 dir,
@@ -170,18 +113,7 @@ mod storage {
                     .map_err(|_| "invalid clock")?
                     .as_nanos()
             ));
-            let write = (|| -> std::io::Result<()> {
-                let mut file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(&temp)?;
-                file.write_all(&bytes)?;
-                file.sync_all()?;
-                fs::rename(&temp, self.dir.join("transaction.json"))?;
-                self.directory.sync_all()
-            })();
-            if write.is_err() {
+            if self.write_atomically(&temp, &bytes).is_err() {
                 let _ = fs::remove_file(&temp);
                 return Err(
                     "cannot durably record switch phase; no further action performed".into(),
@@ -189,6 +121,93 @@ mod storage {
             }
             Ok(())
         }
+        /// Write `bytes` to `temp`, rename it over `transaction.json` and sync the directory.
+        fn write_atomically(&self, temp: &Path, bytes: &[u8]) -> std::io::Result<()> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(temp)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            fs::rename(temp, self.dir.join("transaction.json"))?;
+            self.directory.sync_all()
+        }
+    }
+    /// The state directory exists (created private when absent), is owned, mode 0700 and not a symlink.
+    fn create_state_directory(path: &Path) -> Result<(), String> {
+        if !path.is_absolute() || path.file_name().is_none() {
+            return Err("state directory must be absolute and non-root".into());
+        }
+        match fs::DirBuilder::new().mode(0o700).create(path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(_) => {
+                return Err("cannot create private state directory; parent must exist".into());
+            }
+        }
+        let m = fs::symlink_metadata(path).map_err(|_| "cannot inspect state directory")?;
+        if !m.is_dir()
+            || m.file_type().is_symlink()
+            || m.uid() != unsafe { libc::geteuid() }
+            || m.mode() & 0o777 != 0o700
+        {
+            return Err("state directory must be owned, private mode0700 and not a symlink".into());
+        }
+        Ok(())
+    }
+    /// Take the exclusive switch lock of the state directory.
+    fn open_lock(dir: &Path) -> Result<File, String> {
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(dir.join("switch.lock"))
+            .map_err(|_| "cannot open switch lock")?;
+        let m = lock.metadata().map_err(|_| "cannot inspect switch lock")?;
+        if !m.is_file() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
+            return Err("unsafe switch lock".into());
+        }
+        lock.try_lock()
+            .map_err(|_| "another switch is running or lock is unavailable")?;
+        Ok(lock)
+    }
+    /// A prior transaction must be finished (any phase when reconciling).
+    fn check_prior_transaction(dir: &Path, reconciliation: bool) -> Result<(), String> {
+        let previous = dir.join("transaction.json");
+        match fs::symlink_metadata(&previous) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err("cannot inspect prior transaction".into()),
+            Ok(_) => {
+                let prior: Value = serde_json::from_slice(&read(&previous, true, 65536)?)
+                    .map_err(|_| "invalid prior transaction; reconcile explicitly")?;
+                if !reconciliation && !finished(&prior) {
+                    return Err(concat!(
+                        "unfinished or unknown switch transaction; inspect services and archive ",
+                        "journal only after explicit reconciliation"
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+    fn finished(prior: &Value) -> bool {
+        prior["schema_version"] == 1
+            && matches!(
+                prior["phase"].as_str(),
+                Some(
+                    "committed"
+                        | "rolled_back"
+                        | "preflight_failed"
+                        | "cold_failed"
+                        | "reused"
+                        | "reconciled"
+                )
+            )
     }
 }
 
@@ -202,5 +221,7 @@ mod run;
 #[allow(unused_imports)]
 pub use run::*;
 mod reconcile;
+#[cfg(unix)]
+mod transaction;
 #[allow(unused_imports)]
 pub use reconcile::*;

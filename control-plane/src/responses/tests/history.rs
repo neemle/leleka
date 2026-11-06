@@ -20,39 +20,47 @@ fn reopen_history(root: &std::path::Path) -> ResponseHistory {
 }
 
 #[cfg(unix)]
-#[test]
-fn durable_history_roundtrip_delete_eviction_and_faults() {
-    use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!(
-        "strata-durable-{}-{}",
-        std::process::id(),
-        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    let mut history = ResponseHistory::open(Some(&root)).unwrap();
-    assert!(ResponseHistory::open(Some(&root)).is_err());
-    let input = json!([{"role":"user","content":"exact"},
+fn durable_input() -> Value {
+    json!([{"role":"user","content":"exact"},
         {"type":"custom_tool_call","call_id":"call_x","namespace":"files","name":"run","input":"a\nb"},
-        {"type":"custom_tool_call_output","call_id":"call_x","output":"done"}]);
+        {"type":"custom_tool_call_output","call_id":"call_x","output":"done"}])
+}
+
+/// 65 responses: two more than the store keeps.
+#[cfg(unix)]
+fn insert_durable_responses(history: &mut ResponseHistory, input: &Value) {
     for i in 0..65 {
         let id = format!("resp_{i}");
-        history.insert(&id, "model", &input, &json!({"id":id,"model":"model",
-            "object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":"A"}]})).unwrap();
+        let output = json!([{"type":"message","role":"assistant","content":"A"}]);
+        let response = json!({"id":id,"model":"model","object":"response","status":"completed","output":output});
+        history.insert(&id, "model", input, &response).unwrap();
     }
-    let before = history.entries["resp_64"].response.clone();
-    assert!(history.delete_committed("resp_1").unwrap());
-    drop(history);
-    let mut history = reopen_history(&root);
+}
+
+#[cfg(unix)]
+fn assert_evicted_history_survived_the_reopen(
+    history: &ResponseHistory,
+    input: &Value,
+    before: &Value,
+) {
     assert_eq!(history.entries.len(), 63);
     assert!(history.get("resp_0", "model").is_none());
     assert!(history.get("resp_1", "model").is_none());
     assert!(history.get("resp_64", "other-model").is_none());
-    assert_eq!(history.entries["resp_64"].response, before);
+    assert_eq!(&history.entries["resp_64"].response, before);
     assert_eq!(
         &history.entries["resp_64"].transcript[..3],
         input.as_array().unwrap()
     );
-    let committed = std::fs::read(root.join("history-v1.json")).unwrap();
-    // A non-file destination fails closed without mutating memory or committed bytes.
+}
+
+/// A non-file destination fails closed without mutating memory or committed bytes.
+#[cfg(unix)]
+fn assert_blocked_commit_fails_closed(
+    root: &std::path::Path,
+    history: &mut ResponseHistory,
+    committed: &[u8],
+) {
     std::fs::create_dir(root.join("history-v1.pending")).unwrap();
     assert!(history.delete_committed("resp_64").is_err());
     assert!(history.get("resp_64", "model").is_some());
@@ -62,51 +70,106 @@ fn durable_history_roundtrip_delete_eviction_and_faults() {
     );
     std::fs::remove_dir(root.join("history-v1.pending")).unwrap();
     assert!(history.delete_committed("resp_64").is_err()); // failed store stays fenced
-    drop(history);
-    let snapshot = root.join("history-v1.json");
+}
+
+#[cfg(unix)]
+fn assert_corrupt_snapshots_are_refused(
+    root: &std::path::Path,
+    snapshot: &std::path::Path,
+    committed: &[u8],
+) {
     for corruption in [b"{".to_vec(), b"{\"schema\":2,\"entries\":[]}".to_vec()] {
-        std::fs::write(&snapshot, &corruption).unwrap();
-        assert!(ResponseHistory::open(Some(&root)).is_err());
-        assert_eq!(std::fs::read(&snapshot).unwrap(), corruption);
+        std::fs::write(snapshot, &corruption).unwrap();
+        assert!(ResponseHistory::open(Some(root)).is_err());
+        assert_eq!(std::fs::read(snapshot).unwrap(), corruption);
     }
-    std::fs::write(&snapshot, &committed).unwrap();
-    let mut forged: Value = serde_json::from_slice(&committed).unwrap();
+    std::fs::write(snapshot, committed).unwrap();
+    let mut forged: Value = serde_json::from_slice(committed).unwrap();
     forged["entries"][0]["input_len"] = json!(999999);
-    std::fs::write(&snapshot, serde_json::to_vec(&forged).unwrap()).unwrap();
-    assert!(ResponseHistory::open(Some(&root)).is_err());
-    std::fs::write(&snapshot, &committed).unwrap();
-    std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert!(ResponseHistory::open(Some(&root)).is_err());
-    std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let history = reopen_history(&root);
-    assert_eq!(history.entries["resp_64"].response, before);
-    drop(history);
+    std::fs::write(snapshot, serde_json::to_vec(&forged).unwrap()).unwrap();
+    assert!(ResponseHistory::open(Some(root)).is_err());
+}
+
+#[cfg(unix)]
+fn assert_loose_permissions_are_refused(
+    root: &std::path::Path,
+    snapshot: &std::path::Path,
+    committed: &[u8],
+    before: &Value,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(snapshot, committed).unwrap();
+    std::fs::set_permissions(snapshot, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(ResponseHistory::open(Some(root)).is_err());
+    std::fs::set_permissions(snapshot, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let history = reopen_history(root);
+    assert_eq!(&history.entries["resp_64"].response, before);
+}
+
+#[cfg(unix)]
+fn assert_links_and_oversize_are_refused(root: &std::path::Path, snapshot: &std::path::Path) {
     let link = root.with_extension("symlink");
-    std::os::unix::fs::symlink(&root, &link).unwrap();
+    std::os::unix::fs::symlink(root, &link).unwrap();
     assert!(ResponseHistory::open(Some(&link)).is_err());
     std::fs::remove_file(link).unwrap();
     let file = std::fs::OpenOptions::new()
         .write(true)
-        .open(&snapshot)
+        .open(snapshot)
         .unwrap();
     file.set_len(crate::history_store::MAX_SNAPSHOT_BYTES + 1)
         .unwrap();
     drop(file);
-    assert!(ResponseHistory::open(Some(&root)).is_err());
-    std::fs::remove_file(&snapshot).unwrap();
-    std::os::unix::fs::symlink("missing", &snapshot).unwrap();
-    assert!(ResponseHistory::open(Some(&root)).is_err());
-    std::fs::remove_file(&snapshot).unwrap();
-    std::fs::write(&snapshot, &committed).unwrap();
-    std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o600)).unwrap();
-    // Interrupted unpublished data is never replayed.
+    assert!(ResponseHistory::open(Some(root)).is_err());
+    std::fs::remove_file(snapshot).unwrap();
+    std::os::unix::fs::symlink("missing", snapshot).unwrap();
+    assert!(ResponseHistory::open(Some(root)).is_err());
+}
+
+/// Interrupted unpublished data is never replayed.
+#[cfg(unix)]
+fn assert_unpublished_stage_is_dropped(
+    root: &std::path::Path,
+    snapshot: &std::path::Path,
+    committed: &[u8],
+    before: &Value,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::remove_file(snapshot).unwrap();
+    std::fs::write(snapshot, committed).unwrap();
+    std::fs::set_permissions(snapshot, std::fs::Permissions::from_mode(0o600)).unwrap();
     let stage = root.join("history-v1.pending");
     std::fs::write(&stage, "incomplete").unwrap();
     std::fs::set_permissions(&stage, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let history = ResponseHistory::open(Some(&root)).unwrap();
+    let history = ResponseHistory::open(Some(root)).unwrap();
     assert!(!stage.exists());
-    assert_eq!(history.entries["resp_64"].response, before);
+    assert_eq!(&history.entries["resp_64"].response, before);
+}
+
+#[cfg(unix)]
+#[test]
+fn durable_history_roundtrip_delete_eviction_and_faults() {
+    let root = std::env::temp_dir().join(format!(
+        "strata-durable-{}-{}",
+        std::process::id(),
+        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut history = ResponseHistory::open(Some(&root)).unwrap();
+    assert!(ResponseHistory::open(Some(&root)).is_err());
+    let input = durable_input();
+    insert_durable_responses(&mut history, &input);
+    let before = history.entries["resp_64"].response.clone();
+    assert!(history.delete_committed("resp_1").unwrap());
     drop(history);
+    let mut history = reopen_history(&root);
+    assert_evicted_history_survived_the_reopen(&history, &input, &before);
+    let snapshot = root.join("history-v1.json");
+    let committed = std::fs::read(&snapshot).unwrap();
+    assert_blocked_commit_fails_closed(&root, &mut history, &committed);
+    drop(history);
+    assert_corrupt_snapshots_are_refused(&root, &snapshot, &committed);
+    assert_loose_permissions_are_refused(&root, &snapshot, &committed, &before);
+    assert_links_and_oversize_are_refused(&root, &snapshot);
+    assert_unpublished_stage_is_dropped(&root, &snapshot, &committed, &before);
     std::fs::remove_dir_all(root).unwrap();
 }
 

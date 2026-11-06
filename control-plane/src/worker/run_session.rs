@@ -1,7 +1,35 @@
-//! Moved out of the parent module by STRA-338: fn run_session, fn add_opt.
+//! One engine process from spawn to exit: start, wait for READY, then serve requests and control messages.
 
+use super::engine_io::{EngineLines, generate_within_deadline, spawn_engine};
 #[allow(unused_imports)]
 use super::*;
+
+/// The command parked in the inbox, or else the next one from the queue.
+async fn next_command(
+    inbox: &mut Option<GenerationCommand>,
+    requests: &mut mpsc::Receiver<GenerationCommand>,
+) -> Option<GenerationCommand> {
+    match inbox.take() {
+        Some(command) => Some(command),
+        None => requests.recv().await,
+    }
+}
+
+/// The engine process and the channels one supervised session listens on.
+struct Session<'a> {
+    config: &'a WorkerConfig,
+    status: &'a RwLock<WorkerStatus>,
+    shutdown: &'a mut watch::Receiver<bool>,
+    requests: &'a mut mpsc::Receiver<GenerationCommand>,
+    control: &'a mut mpsc::Receiver<Control>,
+    inbox: &'a mut Option<GenerationCommand>,
+    waiting: &'a mut Vec<LoadReply>,
+    child: Child,
+    stdin: Option<ChildStdin>,
+    lines: EngineLines,
+    requests_closed: bool,
+    control_closed: bool,
+}
 
 pub(super) async fn run_session(
     config: &WorkerConfig,
@@ -12,222 +40,322 @@ pub(super) async fn run_session(
     inbox: &mut Option<GenerationCommand>,
     waiting: &mut Vec<LoadReply>,
 ) -> SessionExit {
-    if *shutdown.borrow() {
-        update(status, WorkerState::Stopping, None).await;
-        return SessionExit::Stopped;
+    let mut session =
+        match Session::open(config, status, shutdown, requests, control, inbox, waiting).await {
+            Ok(session) => session,
+            Err(exit) => return exit,
+        };
+    match session.wait_ready().await {
+        Ok(max_context) => session.serve(max_context).await,
+        Err(exit) => exit,
     }
-    update(status, WorkerState::Starting, None).await;
-    let mut command = Command::new(&config.executable);
-    if let Some(selection) = &config.cuda_memory {
-        if let Err(error) = selection.recheck().await {
-            crate::elog!("GPU admission failed before worker spawn: {error}");
-            update(status, WorkerState::Failed, None).await;
-            return SessionExit::StartupFailed;
-        }
-        command.env("CUDA_VISIBLE_DEVICES", &selection.uuid);
-    }
-    if *shutdown.borrow() {
-        update(status, WorkerState::Stopping, None).await;
-        return SessionExit::Stopped;
-    }
-    let mut child = match command
-        .arg("--serve")
-        .args(&config.args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .kill_on_drop(true)
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => {
-            crate::elog!("failed to start Strata engine: {error}");
-            update(status, WorkerState::Failed, None).await;
-            return SessionExit::StartupFailed;
-        }
-    };
+}
 
-    // Keep stdin outside Child: Child::wait closes any stdin it still owns.
-    let mut stdin = child.stdin.take();
-    let stdout = child.stdout.take().expect("piped engine stdout");
-    let mut lines = BufReader::new(stdout).lines();
-    let startup_deadline = tokio::time::sleep(config.startup_timeout);
-    tokio::pin!(startup_deadline);
-    let mut requests_closed = false;
-    let mut control_closed = false;
-    let max_context = loop {
+impl<'a> Session<'a> {
+    /// Spawn the engine and attach the session to its pipes.
+    async fn open(
+        config: &'a WorkerConfig,
+        status: &'a RwLock<WorkerStatus>,
+        shutdown: &'a mut watch::Receiver<bool>,
+        requests: &'a mut mpsc::Receiver<GenerationCommand>,
+        control: &'a mut mpsc::Receiver<Control>,
+        inbox: &'a mut Option<GenerationCommand>,
+        waiting: &'a mut Vec<LoadReply>,
+    ) -> Result<Self, SessionExit> {
+        let mut child = spawn_engine(config, status, shutdown).await?;
+        // Keep stdin outside Child: Child::wait closes any stdin it still owns.
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().expect("piped engine stdout");
+        let lines = BufReader::new(stdout).lines();
+        Ok(Self {
+            config,
+            status,
+            shutdown,
+            requests,
+            control,
+            inbox,
+            waiting,
+            child,
+            stdin,
+            lines,
+            requests_closed: false,
+            control_closed: false,
+        })
+    }
+}
+
+impl Session<'_> {
+    /// The shutdown signal arrived: stop the engine through the protocol.
+    async fn stopped_by_shutdown(&mut self) -> SessionExit {
+        update(self.status, WorkerState::Stopping, None).await;
+        stop(&mut self.child, &mut self.stdin).await;
+        SessionExit::Stopped
+    }
+
+    /// The engine could not be started: stop it politely and mark the worker failed.
+    async fn startup_failed(&mut self) -> SessionExit {
+        stop(&mut self.child, &mut self.stdin).await;
+        update(self.status, WorkerState::Failed, None).await;
+        SessionExit::StartupFailed
+    }
+
+    /// Wait for the engine's READY line, answering control messages and requests meanwhile.
+    async fn wait_ready(&mut self) -> Result<usize, SessionExit> {
+        let startup_deadline = tokio::time::sleep(self.config.startup_timeout);
+        tokio::pin!(startup_deadline);
+        loop {
+            let Some(line) = self.next_startup_line(startup_deadline.as_mut()).await? else {
+                continue;
+            };
+            if let Some(max_context) = self.on_startup_line(line).await? {
+                return Ok(max_context);
+            }
+        }
+    }
+
+    /// The next engine line before READY; `None` when a control message or request was answered instead.
+    async fn next_startup_line(
+        &mut self,
+        mut deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+    ) -> Result<Option<std::io::Result<Option<String>>>, SessionExit> {
         let line = tokio::select! {
             biased;
-            _ = shutdown.changed() => {
-                update(status, WorkerState::Stopping, None).await;
-                stop(&mut child, &mut stdin).await;
-                return SessionExit::Stopped;
-            }
-            _ = &mut startup_deadline => {
+            _ = self.shutdown.changed() => return Err(self.stopped_by_shutdown().await),
+            _ = &mut deadline => {
                 crate::elog!("Strata engine did not become ready before the startup timeout");
-                stop(&mut child, &mut stdin).await;
-                update(status, WorkerState::Failed, None).await;
-                return SessionExit::StartupFailed;
+                return Err(self.startup_failed().await);
             }
-            message = control.recv(), if !control_closed => {
-                match message {
-                    Some(Control::Reconfigure { reply, .. }) => reconfigure_unavailable(reply, "the engine is starting"),
-                    // A load that arrives while the engine starts is answered at READY.
-                    Some(Control::Load { reply }) => waiting.push(reply),
-                    Some(Control::Unload { reply, .. }) => {
-                        let _ = reply.send(leleka_serving_policy::idle::Outcome::Busy);
-                    }
-                    None => control_closed = true,
-                }
-                continue;
+            message = self.control.recv(), if !self.control_closed => {
+                self.answer_starting_control(message);
+                return Ok(None);
             }
-            command = requests.recv(), if !requests_closed => {
-                match command {
-                    Some(command) => send_failure(command.result,
-                        "worker is starting; request was not replayed".to_owned()).await,
-                    None => requests_closed = true,
-                }
-                continue;
+            command = self.requests.recv(), if !self.requests_closed => {
+                self.refuse_starting_request(command).await;
+                return Ok(None);
             }
-            line = lines.next_line() => line,
+            line = self.lines.next_line() => line,
         };
-        match line {
-            Ok(Some(line)) if line.starts_with("READY") => {
-                if let Some(max_context) = parse_ready(&line) {
-                    update(status, WorkerState::Ready, Some(max_context)).await;
-                    status.write().await.last_activity = Some(tokio::time::Instant::now());
-                    for reply in waiting.drain(..) {
-                        let _ = reply.send(Ok(()));
-                    }
-                    break max_context;
-                }
-                crate::elog!("Strata engine sent an invalid READY line");
-                stop(&mut child, &mut stdin).await;
-                update(status, WorkerState::Failed, None).await;
-                return SessionExit::StartupFailed;
+        Ok(Some(line))
+    }
+
+    fn answer_starting_control(&mut self, message: Option<Control>) {
+        match message {
+            Some(Control::Reconfigure { reply, .. }) => {
+                reconfigure_unavailable(reply, "the engine is starting")
             }
-            Ok(Some(_)) => {}
+            // A load that arrives while the engine starts is answered at READY.
+            Some(Control::Load { reply }) => self.waiting.push(reply),
+            Some(Control::Unload { reply, .. }) => {
+                let _ = reply.send(leleka_serving_policy::idle::Outcome::Busy);
+            }
+            None => self.control_closed = true,
+        }
+    }
+
+    async fn refuse_starting_request(&mut self, command: Option<GenerationCommand>) {
+        match command {
+            Some(command) => {
+                let message = "worker is starting; request was not replayed".to_owned();
+                send_failure(command.result, message).await;
+            }
+            None => self.requests_closed = true,
+        }
+    }
+
+    /// One line before READY: `Ok(Some(context))` when the engine is ready.
+    async fn on_startup_line(
+        &mut self,
+        line: std::io::Result<Option<String>>,
+    ) -> Result<Option<usize>, SessionExit> {
+        match line {
+            Ok(Some(line)) if line.starts_with("READY") => self.on_ready(&line).await.map(Some),
+            Ok(Some(_)) => Ok(None),
             Ok(None) => {
                 crate::elog!("Strata engine exited before READY");
-                terminate(&mut child, &mut stdin).await;
-                update(status, WorkerState::Failed, None).await;
-                return SessionExit::StartupFailed;
+                terminate(&mut self.child, &mut self.stdin).await;
+                update(self.status, WorkerState::Failed, None).await;
+                Err(SessionExit::StartupFailed)
             }
             Err(error) => {
                 crate::elog!("failed to read Strata engine output: {error}");
-                stop(&mut child, &mut stdin).await;
-                update(status, WorkerState::Failed, None).await;
-                return SessionExit::StartupFailed;
+                Err(self.startup_failed().await)
             }
         }
-    };
+    }
 
-    loop {
-        tokio::select! {
-            _ = shutdown.changed() => {
-                update(status, WorkerState::Stopping, None).await;
-                stop(&mut child, &mut stdin).await;
-                return SessionExit::Stopped;
-            },
-            result = child.wait() => {
-                crate::elog!("Strata engine exited: {result:?}");
-                update(status, WorkerState::Failed, None).await;
-                return SessionExit::RuntimeFailed;
-            },
-            message = control.recv(), if !control_closed => {
-                match message {
-                    Some(Control::Reconfigure { reply, .. }) => reconfigure_unavailable(reply, "this engine cannot be reconfigured at run time"),
-                    Some(Control::Load { reply }) => {
-                        let _ = reply.send(Ok(()));
+    async fn on_ready(&mut self, line: &str) -> Result<usize, SessionExit> {
+        let Some(max_context) = parse_ready(line) else {
+            crate::elog!("Strata engine sent an invalid READY line");
+            return Err(self.startup_failed().await);
+        };
+        update(self.status, WorkerState::Ready, Some(max_context)).await;
+        self.status.write().await.last_activity = Some(tokio::time::Instant::now());
+        for reply in self.waiting.drain(..) {
+            let _ = reply.send(Ok(()));
+        }
+        Ok(max_context)
+    }
+
+    /// Serve requests and control messages until the engine exits, is unloaded or the supervisor stops.
+    async fn serve(&mut self, max_context: usize) -> SessionExit {
+        loop {
+            tokio::select! {
+                _ = self.shutdown.changed() => return self.stopped_by_shutdown().await,
+                result = self.child.wait() => {
+                    crate::elog!("Strata engine exited: {result:?}");
+                    update(self.status, WorkerState::Failed, None).await;
+                    return SessionExit::RuntimeFailed;
+                },
+                message = self.control.recv(), if !self.control_closed => {
+                    if let Some(exit) = self.serve_control(message).await {
+                        return exit;
                     }
-                    Some(Control::Unload { idle_for, reply }) => {
-                        let idle_s = status
-                            .read()
-                            .await
-                            .last_activity
-                            .map_or(f64::MAX, |at| at.elapsed().as_secs_f64());
-                        let outcome = leleka_serving_policy::idle::decide(
-                            leleka_serving_policy::idle::Situation {
-                                supported: true,
-                                loaded: true,
-                                busy: inbox.is_some() || !requests.is_empty(),
-                                idle_s,
-                            },
-                            idle_for.map(|d| d.as_secs_f64()),
-                        );
-                        if outcome == leleka_serving_policy::idle::Outcome::Unloaded {
-                            update(status, WorkerState::Unloaded, None).await;
-                            stop(&mut child, &mut stdin).await;
-                            if let Some(vision) = &config.vision {
-                                vision.unload().await;
-                            }
-                            let _ = reply.send(outcome);
-                            return SessionExit::Unloaded;
-                        }
-                        let _ = reply.send(outcome);
+                },
+                command = next_command(self.inbox, self.requests), if !self.requests_closed => {
+                    if let Some(exit) = self.serve_command(command, max_context).await {
+                        return exit;
                     }
-                    None => control_closed = true,
-                }
-            },
-            command = async {
-                match inbox.take() {
-                    Some(command) => Some(command),
-                    None => requests.recv().await,
-                }
-            }, if !requests_closed => {
-                match command {
-                    Some(mut command) => {
-                        if command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim()) {
-                            continue;
-                        }
-                        status.write().await.last_activity = Some(command.request.obs.now());
-                        // Retain the command activity until protocol cleanup,
-                        // including STOP/QUIT and failed-process termination.
-                        let _activity = command.activity.take();
-                        // The encoder and the engine never use the GPU at the same time.
-                        let _turn = match &config.vision {
-                            Some(vision) => Some(vision.gate.clone().lock_owned().await),
-                            None => None,
-                        };
-                        tokio::select! {
-                            (timed_out, result) = async {
-                                let generation = generate(&mut stdin, &mut lines, &mut command, max_context, status, config.stall_timeout);
-                                match config.generation_timeout {
-                                    Some(duration) => match timeout(duration, generation).await {
-                                        Ok(result) => (false, result),
-                                        Err(_) => (true, Err("generation exceeded configured execution deadline".to_owned())),
-                                    },
-                                    None => (false, generation.await),
-                                }
-                            } => {
-                                if let Err(error) = result {
-                                    crate::wlog!("Strata engine protocol failed: {error}");
-                                    command.request.obs.error(&error);
-                                    command.request.obs.engine_restarted();
-                                    command.request.obs.finalize();
-                                    update(status, WorkerState::Failed, None).await;
-                                    terminate(&mut child, &mut stdin).await;
-                                    // A full streaming channel must not delay process cleanup
-                                    // or finite restart indefinitely. Closing it also signals
-                                    // failure to the response adapter once buffered tokens drain.
-                                    if timed_out || error.starts_with(STALL_PREFIX) {
-                                        let _ = timeout(Duration::from_secs(1), send_failure(command.result, error)).await;
-                                    }
-                                    return SessionExit::RuntimeFailed;
-                                }
-                                status.write().await.last_activity = Some(tokio::time::Instant::now());
-                            }
-                            _ = shutdown.changed() => {
-                                update(status, WorkerState::Stopping, None).await;
-                                stop_active(&mut child, &mut stdin).await;
-                                return SessionExit::Stopped;
-                            }
-                        }
-                    }
-                    None => requests_closed = true,
                 }
             }
         }
+    }
+
+    async fn serve_control(&mut self, message: Option<Control>) -> Option<SessionExit> {
+        match message {
+            Some(Control::Reconfigure { reply, .. }) => {
+                reconfigure_unavailable(reply, "this engine cannot be reconfigured at run time")
+            }
+            Some(Control::Load { reply }) => {
+                let _ = reply.send(Ok(()));
+            }
+            Some(Control::Unload { idle_for, reply }) => {
+                return self.serve_unload(idle_for, reply).await;
+            }
+            None => self.control_closed = true,
+        }
+        None
+    }
+
+    /// `/unload` or the idle thread: stop the engine when the policy says it may go.
+    async fn serve_unload(
+        &mut self,
+        idle_for: Option<Duration>,
+        reply: oneshot::Sender<leleka_serving_policy::idle::Outcome>,
+    ) -> Option<SessionExit> {
+        let outcome = self.unload_outcome(idle_for).await;
+        if outcome == leleka_serving_policy::idle::Outcome::Unloaded {
+            update(self.status, WorkerState::Unloaded, None).await;
+            stop(&mut self.child, &mut self.stdin).await;
+            if let Some(vision) = &self.config.vision {
+                vision.unload().await;
+            }
+            let _ = reply.send(outcome);
+            return Some(SessionExit::Unloaded);
+        }
+        let _ = reply.send(outcome);
+        None
+    }
+
+    /// What the idle policy decides about unloading right now.
+    async fn unload_outcome(
+        &self,
+        idle_for: Option<Duration>,
+    ) -> leleka_serving_policy::idle::Outcome {
+        let idle_s = self
+            .status
+            .read()
+            .await
+            .last_activity
+            .map_or(f64::MAX, |at| at.elapsed().as_secs_f64());
+        leleka_serving_policy::idle::decide(
+            leleka_serving_policy::idle::Situation {
+                supported: true,
+                loaded: true,
+                busy: self.inbox.is_some() || !self.requests.is_empty(),
+                idle_s,
+            },
+            idle_for.map(|d| d.as_secs_f64()),
+        )
+    }
+
+    /// One request: run it on the engine unless the client left or the queue ticket was lost.
+    async fn serve_command(
+        &mut self,
+        command: Option<GenerationCommand>,
+        max_context: usize,
+    ) -> Option<SessionExit> {
+        let Some(mut command) = command else {
+            self.requests_closed = true;
+            return None;
+        };
+        if command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim())
+        {
+            return None;
+        }
+        self.status.write().await.last_activity = Some(command.request.obs.now());
+        // Retain the command activity until protocol cleanup,
+        // including STOP/QUIT and failed-process termination.
+        let _activity = command.activity.take();
+        let _turn = self.vision_turn().await;
+        self.generate_or_shutdown(command, max_context).await
+    }
+
+    /// The encoder and the engine never use the GPU at the same time.
+    async fn vision_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        match &self.config.vision {
+            Some(vision) => Some(vision.gate.clone().lock_owned().await),
+            None => None,
+        }
+    }
+
+    /// Run the command on the engine, unless the supervisor shuts down first.
+    async fn generate_or_shutdown(
+        &mut self,
+        mut command: GenerationCommand,
+        max_context: usize,
+    ) -> Option<SessionExit> {
+        tokio::select! {
+            (timed_out, result) = generate_within_deadline(
+                &mut self.stdin,
+                &mut self.lines,
+                &mut command,
+                max_context,
+                self.status,
+                self.config,
+            ) => self.after_generation(command, timed_out, result).await,
+            _ = self.shutdown.changed() => {
+                update(self.status, WorkerState::Stopping, None).await;
+                stop_active(&mut self.child, &mut self.stdin).await;
+                Some(SessionExit::Stopped)
+            }
+        }
+    }
+
+    /// A protocol failure ends the process; a success only refreshes the activity clock.
+    async fn after_generation(
+        &mut self,
+        command: GenerationCommand,
+        timed_out: bool,
+        result: Result<(), String>,
+    ) -> Option<SessionExit> {
+        if let Err(error) = result {
+            crate::wlog!("Strata engine protocol failed: {error}");
+            command.request.obs.error(&error);
+            command.request.obs.engine_restarted();
+            command.request.obs.finalize();
+            update(self.status, WorkerState::Failed, None).await;
+            terminate(&mut self.child, &mut self.stdin).await;
+            // A full streaming channel must not delay process cleanup
+            // or finite restart indefinitely. Closing it also signals
+            // failure to the response adapter once buffered tokens drain.
+            if timed_out || error.starts_with(STALL_PREFIX) {
+                let failure = send_failure(command.result, error);
+                let _ = timeout(Duration::from_secs(1), failure).await;
+            }
+            return Some(SessionExit::RuntimeFailed);
+        }
+        self.status.write().await.last_activity = Some(tokio::time::Instant::now());
+        None
     }
 }
 

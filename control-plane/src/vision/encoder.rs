@@ -20,6 +20,36 @@ fn reply_tokens(line: &str) -> Result<usize, VisionError> {
         .ok_or_else(|| VisionError::Failed(format!("unexpected vision encoder reply: {line}")))
 }
 
+/// Wait for the `READY` line of a freshly started encoder; the process is killed when it does not come.
+async fn await_ready(
+    child: &mut Child,
+    lines: &mut tokio::io::Lines<BufReader<ChildStdout>>,
+) -> Result<(), VisionError> {
+    let first = match timeout(START_TIMEOUT, lines.next_line()).await {
+        Ok(Ok(Some(line))) => line,
+        Ok(Ok(None)) => String::new(),
+        Ok(Err(e)) => {
+            return Err(VisionError::Failed(format!(
+                "the vision encoder did not start: {e}"
+            )));
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            return Err(VisionError::Failed(
+                "the vision encoder did not start: no READY line in time".into(),
+            ));
+        }
+    };
+    if !first.starts_with("READY") {
+        let _ = child.kill().await;
+        return Err(VisionError::Failed(format!(
+            "the vision encoder did not start: {}",
+            first.trim()
+        )));
+    }
+    Ok(())
+}
+
 impl Vision {
     /// Start the encoder and wait for its `READY` line (`Vision.__init__`).
     pub async fn start(config: VisionConfig) -> Result<Arc<Self>, VisionError> {
@@ -55,6 +85,22 @@ impl Vision {
     }
 
     pub(super) async fn spawn(&self, inner: &mut Inner) -> Result<(), VisionError> {
+        let mut child = self.launch()?;
+        let stdin = child.stdin.take().expect("piped encoder stdin");
+        let stdout = child.stdout.take().expect("piped encoder stdout");
+        let mut lines = BufReader::new(stdout).lines();
+        await_ready(&mut child, &mut lines).await?;
+        inner.proc = Some(Proc {
+            child,
+            stdin,
+            lines,
+        });
+        self.stopped.store(false, Ordering::Release);
+        Ok(())
+    }
+
+    /// The encoder process with piped stdin and stdout.
+    fn launch(&self) -> Result<Child, VisionError> {
         let mut command = Command::new(&self.config.exe);
         command
             .args(self.config.args())
@@ -65,44 +111,12 @@ impl Vision {
         for (name, value) in self.config.env() {
             command.env(name, value);
         }
-        let mut child = command.spawn().map_err(|e| {
+        command.spawn().map_err(|e| {
             VisionError::Failed(format!(
                 "the vision encoder did not start: {}: {e}",
                 self.config.exe.display()
             ))
-        })?;
-        let stdin = child.stdin.take().expect("piped encoder stdin");
-        let stdout = child.stdout.take().expect("piped encoder stdout");
-        let mut lines = BufReader::new(stdout).lines();
-        let first = match timeout(START_TIMEOUT, lines.next_line()).await {
-            Ok(Ok(Some(line))) => line,
-            Ok(Ok(None)) => String::new(),
-            Ok(Err(e)) => {
-                return Err(VisionError::Failed(format!(
-                    "the vision encoder did not start: {e}"
-                )));
-            }
-            Err(_) => {
-                let _ = child.kill().await;
-                return Err(VisionError::Failed(
-                    "the vision encoder did not start: no READY line in time".into(),
-                ));
-            }
-        };
-        if !first.starts_with("READY") {
-            let _ = child.kill().await;
-            return Err(VisionError::Failed(format!(
-                "the vision encoder did not start: {}",
-                first.trim()
-            )));
-        }
-        inner.proc = Some(Proc {
-            child,
-            stdin,
-            lines,
-        });
-        self.stopped.store(false, Ordering::Release);
-        Ok(())
+        })
     }
 
     /// `Vision.alive`: started, not unloaded, and the process still runs.

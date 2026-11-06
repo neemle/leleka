@@ -11,18 +11,27 @@ use std::{
 
 pub(super) fn publish(directory: &Path, name: &str, content: &[u8]) -> Result<bool, String> {
     validate_name(name)?;
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder
-        .create(directory)
-        .map_err(|e| format!("create user unit directory: {e}"))?;
-    check_directory(directory)?;
+    create_unit_directory(directory)?;
     let path = directory.join(name);
     match same_file(&path, content) {
         Ok(()) => return Ok(false),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(format!("refusing existing unit {}: {e}", path.display())),
     }
+    publish_staged(directory, &path, content)
+}
+
+fn create_unit_directory(directory: &Path) -> Result<(), String> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder
+        .create(directory)
+        .map_err(|e| format!("create user unit directory: {e}"))?;
+    check_directory(directory)
+}
+
+/// Write the unit to a private staging file, hard-link it to `path` and remove the staging file.
+fn publish_staged(directory: &Path, path: &Path, content: &[u8]) -> Result<bool, String> {
     let temp = directory.join(format!(
         ".strata-unit-{}-{}",
         std::process::id(),
@@ -37,20 +46,7 @@ pub(super) fn publish(directory: &Path, name: &str, content: &[u8]) -> Result<bo
         .mode(0o600)
         .open(&temp)
         .map_err(|e| e.to_string())?;
-    let result = (|| {
-        file.write_all(content)?;
-        file.sync_all()?;
-        let created = match fs::hard_link(&temp, &path) {
-            Ok(()) => true,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                same_file(&path, content)?;
-                false
-            }
-            Err(e) => return Err(e),
-        };
-        fs::File::open(directory)?.sync_all()?;
-        Ok(created)
-    })();
+    let result = link_staged(&mut file, &temp, path, directory, content);
     let cleanup = fs::remove_file(&temp);
     result
         .map_err(|e: std::io::Error| format!("publish unit: {e}"))
@@ -58,6 +54,28 @@ pub(super) fn publish(directory: &Path, name: &str, content: &[u8]) -> Result<bo
             cleanup.map_err(|e| format!("remove unit staging file: {e}"))?;
             Ok(created)
         })
+}
+
+/// `true` when this call created `path`; `false` when an identical unit appeared meanwhile.
+fn link_staged(
+    file: &mut fs::File,
+    temp: &Path,
+    path: &Path,
+    directory: &Path,
+    content: &[u8],
+) -> std::io::Result<bool> {
+    file.write_all(content)?;
+    file.sync_all()?;
+    let created = match fs::hard_link(temp, path) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            same_file(path, content)?;
+            false
+        }
+        Err(e) => return Err(e),
+    };
+    fs::File::open(directory)?.sync_all()?;
+    Ok(created)
 }
 
 pub(super) fn check_directory(directory: &Path) -> Result<(), String> {
@@ -148,6 +166,15 @@ fn links_to(link: &Path, path: &Path) -> Result<bool, String> {
     Ok(link.canonicalize().ok() == Some(path.canonicalize().map_err(|e| e.to_string())?))
 }
 
+const STALE_UNIT: &str = concat!(
+    "systemd unit is stale or reload state is unknown; reconcile the unit and run ",
+    "daemon-reload explicitly before control"
+);
+const DIFFERENT_UNIT: &str = concat!(
+    "systemd resolves a different unit or existing drop-ins; ",
+    "use the manager's config directory and a new unit name"
+);
+
 // The manager may have different XDG paths or higher-priority runtime units.
 // Refuse to start a different service or a unit modified by existing drop-ins.
 pub(super) async fn verify_loaded_unit(unit: &str, path: &Path) -> Result<(), String> {
@@ -164,13 +191,13 @@ pub(super) async fn verify_loaded_unit(unit: &str, path: &Path) -> Result<(), St
         .lines()
         .find_map(|s| s.strip_prefix("NeedDaemonReload="));
     if reload != Some("no") {
-        return Err("systemd unit is stale or reload state is unknown; reconcile the unit and run daemon-reload explicitly before control".into());
+        return Err(STALE_UNIT.into());
     }
     if !drop_ins.is_empty()
         || Path::new(fragment).canonicalize().ok()
             != Some(path.canonicalize().map_err(|e| e.to_string())?)
     {
-        return Err("systemd resolves a different unit or existing drop-ins; use the manager's config directory and a new unit name".into());
+        return Err(DIFFERENT_UNIT.into());
     }
     Ok(())
 }
@@ -227,38 +254,48 @@ pub(super) async fn status(unit: &str) -> Result<serde_json::Value, String> {
     )
 }
 
+const STATUS_PROPERTIES: [&str; 4] = ["ActiveState", "SubState", "MainPID", "UnitFileState"];
+
 fn parse_status(output: &str) -> Result<serde_json::Value, String> {
     let mut values = std::collections::BTreeMap::new();
     for line in output.lines() {
         let (key, value) = line.split_once('=').ok_or("malformed manager status")?;
-        if !matches!(
-            key,
-            "ActiveState" | "SubState" | "MainPID" | "UnitFileState"
-        ) || values.insert(key, value).is_some()
-        {
+        if !STATUS_PROPERTIES.contains(&key) || values.insert(key, value).is_some() {
             return Err("unexpected or duplicate manager status property".into());
         }
     }
-    let state = |key| -> Result<&str, String> {
-        let value = *values.get(key).ok_or("incomplete manager status")?;
-        if value.is_empty()
-            || value.len() > 64
-            || !value
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b"-_".contains(&b))
-        {
-            return Err("invalid manager state".into());
-        }
-        Ok(value)
-    };
+    let state = |key| status_state(&values, key);
+    let pid = manager_pid(&values)?;
+    Ok(
+        serde_json::json!({"active_state":state("ActiveState")?,"sub_state":state("SubState")?,
+        "main_pid":pid,"unit_file_state":state("UnitFileState")?}),
+    )
+}
+
+/// The `MainPID` property: decimal digits that fit a `u32`.
+fn manager_pid(values: &std::collections::BTreeMap<&str, &str>) -> Result<u32, String> {
     let pid = *values.get("MainPID").ok_or("manager PID absent")?;
     if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid manager PID".into());
     }
-    let pid = pid.parse::<u32>().map_err(|_| "invalid manager PID")?;
-    Ok(
-        serde_json::json!({"active_state":state("ActiveState")?,"sub_state":state("SubState")?,"main_pid":pid,"unit_file_state":state("UnitFileState")?}),
-    )
+    pid.parse::<u32>().map_err(|_| "invalid manager PID".into())
+}
+
+/// The value of a manager state property: lowercase letters, dash and underscore, at most 64 bytes.
+fn status_state<'a>(
+    values: &std::collections::BTreeMap<&str, &'a str>,
+    key: &str,
+) -> Result<&'a str, String> {
+    let value = *values.get(key).ok_or("incomplete manager status")?;
+    if value.is_empty()
+        || value.len() > 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b"-_".contains(&b))
+    {
+        return Err("invalid manager state".into());
+    }
+    Ok(value)
 }
 
 pub(super) async fn systemctl(action: &str, unit: &str, timeout: Duration) -> Result<(), String> {

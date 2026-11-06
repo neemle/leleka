@@ -24,13 +24,8 @@ pub(in super::super) fn usage() -> Usage {
     }
 }
 
-pub(in super::super) fn test_tokenizer() -> (Arc<crate::codec::QwenCodec>, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "strata-response-preview-{}-{}",
-        std::process::id(),
-        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
+/// The byte alphabet plus the four specials (ids 256..260) the tests use.
+fn test_vocabulary() -> Map<String, Value> {
     let mut vocabulary = Map::new();
     for (id, ch) in crate::tokenizer::byte_alphabet().0.iter().enumerate() {
         vocabulary.insert(ch.to_string(), json!(id));
@@ -41,35 +36,37 @@ pub(in super::super) fn test_tokenizer() -> (Arc<crate::codec::QwenCodec>, std::
     {
         vocabulary.insert((*token).into(), json!(256 + offset));
     }
-    fs::write(
-        root.join("vocab.json"),
-        serde_json::to_vec(&vocabulary).unwrap(),
-    )
-    .unwrap();
+    vocabulary
+}
+
+fn write_json(root: &std::path::Path, name: &str, value: &impl serde::Serialize) {
+    fs::write(root.join(name), serde_json::to_vec(value).unwrap()).unwrap();
+}
+
+fn write_tokenizer_assets(root: &std::path::Path) {
+    write_json(root, "vocab.json", &test_vocabulary());
     fs::write(root.join("merges.txt"), "").unwrap();
     let mut token_types = vec![1u8; 260];
     token_types[256..].fill(3);
-    fs::write(
-        root.join("token_type.json"),
-        serde_json::to_vec(&token_types).unwrap(),
-    )
-    .unwrap();
-    fs::write(
-        root.join("tokenizer.json"),
-        serde_json::to_vec(&json!({
-            "model": "gpt2", "pre": "qwen35", "vocab_size": 260,
-            "n_merges": 0, "pre_pattern": QWEN35_PATTERN,
-            "special_ids": {"tokenizer.ggml.eos_token_id": 257}
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    (
-        Arc::new(crate::codec::qwen_codec(
-            Tokenizer::from_assets(&root).unwrap(),
-        )),
-        root,
-    )
+    write_json(root, "token_type.json", &token_types);
+    let metadata = json!({
+        "model": "gpt2", "pre": "qwen35", "vocab_size": 260,
+        "n_merges": 0, "pre_pattern": QWEN35_PATTERN,
+        "special_ids": {"tokenizer.ggml.eos_token_id": 257}
+    });
+    write_json(root, "tokenizer.json", &metadata);
+}
+
+pub(in super::super) fn test_tokenizer() -> (Arc<crate::codec::QwenCodec>, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!(
+        "strata-response-preview-{}-{}",
+        std::process::id(),
+        NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&root).unwrap();
+    write_tokenizer_assets(&root);
+    let codec = crate::codec::qwen_codec(Tokenizer::from_assets(&root).unwrap());
+    (Arc::new(codec), root)
 }
 
 pub(in super::super) fn parse_sse(bytes: &[u8]) -> Value {
