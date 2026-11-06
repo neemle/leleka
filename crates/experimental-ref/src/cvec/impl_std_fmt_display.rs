@@ -80,6 +80,15 @@ fn read_array(c: &mut Cursor<'_>, depth: u32) -> Result<Meta, CvecError> {
     Ok(Meta::Other)
 }
 
+/// Bytes of the metadata value types that are skipped (float32 and float64).
+fn skipped_width(t: u32) -> Option<usize> {
+    match t {
+        6 => Some(4),
+        12 => Some(8),
+        _ => None,
+    }
+}
+
 pub(super) fn read_value(c: &mut Cursor<'_>, t: u32, depth: u32) -> Result<Meta, CvecError> {
     if depth > 2 {
         return Err(CvecError::Gguf("GGUF: array nesting too deep".into()));
@@ -87,19 +96,15 @@ pub(super) fn read_value(c: &mut Cursor<'_>, t: u32, depth: u32) -> Result<Meta,
     if let Some(value) = read_uint(c, t)? {
         return Ok(value);
     }
-    Ok(match t {
-        6 => {
-            c.take(4)?;
-            Meta::Other
-        }
-        8 => Meta::Str(c.string()?),
-        12 => {
-            c.take(8)?;
-            Meta::Other
-        }
-        9 => read_array(c, depth)?,
-        _ => return Err(CvecError::Gguf("GGUF: unknown metadata value type".into())),
-    })
+    if let Some(width) = skipped_width(t) {
+        c.take(width)?;
+        return Ok(Meta::Other);
+    }
+    match t {
+        8 => Ok(Meta::Str(c.string()?)),
+        9 => read_array(c, depth),
+        _ => Err(CvecError::Gguf("GGUF: unknown metadata value type".into())),
+    }
 }
 
 /// The magic, version and counts of a GGUF v3 header: (tensor count, key/value count).
@@ -116,9 +121,30 @@ fn read_header(c: &mut Cursor<'_>) -> Result<(u64, u64), CvecError> {
     Ok((n_tensors, n_kv))
 }
 
+/// The metadata the loader uses: architecture, model hint and alignment.
+struct Wanted {
+    architecture: Option<String>,
+    model_hint: Option<String>,
+    alignment: u64,
+}
+
+impl Wanted {
+    /// Note one key/value pair if it is one of the wanted keys.
+    fn note(&mut self, key: &str, v: Meta) {
+        match (key, v) {
+            ("general.architecture", Meta::Str(s)) => self.architecture = Some(s),
+            ("general.architecture", _) => self.architecture = Some(String::new()),
+            ("controlvector.model_hint", Meta::Str(s)) => self.model_hint = Some(s),
+            ("controlvector.model_hint", _) => self.model_hint = Some(String::new()),
+            ("general.alignment", Meta::Uint(a)) if a != 0 => self.alignment = a,
+            _ => {}
+        }
+    }
+}
+
 /// The metadata the loader uses: architecture, model hint and alignment (the first of a repeated key wins).
 fn read_metadata(c: &mut Cursor<'_>, n_kv: u64) -> Result<(Option<String>, Option<String>, u64), CvecError> {
-    let (mut architecture, mut model_hint, mut alignment) = (None, None, 32u64);
+    let mut wanted = Wanted { architecture: None, model_hint: None, alignment: 32 };
     let mut seen_keys = std::collections::BTreeSet::new();
     for _ in 0..n_kv {
         let key = c.string()?;
@@ -127,20 +153,26 @@ fn read_metadata(c: &mut Cursor<'_>, n_kv: u64) -> Result<(Option<String>, Optio
         if !seen_keys.insert(key.clone()) {
             continue; // emplace keeps the first
         }
-        match (key.as_str(), v) {
-            ("general.architecture", Meta::Str(s)) => architecture = Some(s),
-            ("general.architecture", _) => architecture = Some(String::new()),
-            ("controlvector.model_hint", Meta::Str(s)) => model_hint = Some(s),
-            ("controlvector.model_hint", _) => model_hint = Some(String::new()),
-            ("general.alignment", Meta::Uint(a)) if a != 0 => alignment = a,
-            _ => {}
-        }
+        wanted.note(&key, v);
     }
-    Ok((architecture, model_hint, alignment))
+    Ok((wanted.architecture, wanted.model_hint, wanted.alignment))
 }
 
 /// A tensor info as stored: name, shape, ggml type and offset into the data section.
 type TensorInfo = (String, Vec<u64>, u32, u64);
+
+/// The dimension count and sizes of a tensor.
+fn read_shape(c: &mut Cursor<'_>, name: &str) -> Result<Vec<u64>, CvecError> {
+    let nd = c.u32()?;
+    if nd == 0 || nd > 4 {
+        return Err(CvecError::Gguf(format!("GGUF: bad n_dims for {name}")));
+    }
+    let mut shape = Vec::new();
+    for _ in 0..nd {
+        shape.push(c.u64()?);
+    }
+    Ok(shape)
+}
 
 fn read_tensor_infos(c: &mut Cursor<'_>, n_tensors: u64) -> Result<Vec<TensorInfo>, CvecError> {
     let mut names = std::collections::BTreeSet::new();
@@ -150,14 +182,7 @@ fn read_tensor_infos(c: &mut Cursor<'_>, n_tensors: u64) -> Result<Vec<TensorInf
         if !names.insert(name.clone()) {
             return Err(CvecError::Gguf(format!("GGUF: duplicate tensor name '{name}'")));
         }
-        let nd = c.u32()?;
-        if nd == 0 || nd > 4 {
-            return Err(CvecError::Gguf(format!("GGUF: bad n_dims for {name}")));
-        }
-        let mut shape = Vec::new();
-        for _ in 0..nd {
-            shape.push(c.u64()?);
-        }
+        let shape = read_shape(c, &name)?;
         let ggml_type = c.u32()?;
         let offset = c.u64()?;
         infos.push((name, shape, ggml_type, offset));

@@ -225,6 +225,19 @@ fn append_int8_pair(
     append_q8_half(&mut pools.v_q, &mut pools.v_scale, hv, table, pos, v, s)
 }
 
+/// Q4_0 K and V of one cell, each into its own pool (and the host mirror's, when streaming).
+fn append_q4_pair(
+    pools: &mut PoolSet,
+    mut host: Option<&mut PoolSet>,
+    table: &[i32],
+    pos: i64,
+    (k, v): (&[f32], &[f32]),
+    (s, c): (&QsaShapes, Contraction),
+) -> Result<(), CacheError> {
+    append_q4_half(&mut pools.k_q4, host.as_deref_mut().map(|h| &mut h.k_q4[..]), table, pos, k, s, c)?;
+    append_q4_half(&mut pools.v_q4, host.as_deref_mut().map(|h| &mut h.v_q4[..]), table, pos, v, s, c)
+}
+
 /// The whole cell append of `layer.cpp` for `format`: rotation is the caller's (`fwht256` of K and/or V as
 /// [`KvFormat::rotates_k`] / [`KvFormat::rotates_v`] say); this writes the already-rotated `k` and `v`.
 /// K8V4 is the composed call (INT8 K, Q4_0 V); a value-only cache ignores `k`.
@@ -242,10 +255,7 @@ pub fn append_cell(
 ) -> Result<(), CacheError> {
     check_geometry(format, s)?;
     match format {
-        KvFormat::Q4_0 => {
-            append_q4_half(&mut pools.k_q4, host.as_deref_mut().map(|h| &mut h.k_q4[..]), table, pos, k, s, c)?;
-            append_q4_half(&mut pools.v_q4, host.as_deref_mut().map(|h| &mut h.v_q4[..]), table, pos, v, s, c)
-        }
+        KvFormat::Q4_0 => append_q4_pair(pools, host, table, pos, (k, v), (s, c)),
         KvFormat::Int8 | KvFormat::Int8Rotated => append_int8_pair(pools, host, table, pos, (k, v), s),
         KvFormat::Int8Keyless => {
             let hv = host.as_deref_mut().map(|h| (&mut h.v_q[..], &mut h.v_scale[..]));

@@ -221,22 +221,26 @@ impl Reader<'_> {
     }
 }
 
+/// Whether the header fields name this model: version, layer count, heads and head dimension.
+fn header_matches(g: &KeylessGeometry, (version, layers, heads, dim): (u32, u32, u32, u32)) -> bool {
+    version == VERSION
+        && layers as usize == g.qsa_layers.len()
+        && heads == g.n_head
+        && dim == g.head_dim
+        && dim as usize == DIM
+}
+
 /// The magic and header of an artifact checked against the model: (layer count, head count).
 fn read_artifact_header(r: &mut Reader<'_>, g: &KeylessGeometry) -> Result<(u32, u32), KeylessError> {
     let magic = r.take(8)?;
     if magic != MAGIC {
         return Err(KeylessError::Header);
     }
-    let (version, layers, heads, dim) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
-    if version != VERSION
-        || layers as usize != g.qsa_layers.len()
-        || heads != g.n_head
-        || dim != g.head_dim
-        || dim as usize != DIM
-    {
+    let fields = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+    if !header_matches(g, fields) {
         return Err(KeylessError::Header);
     }
-    Ok((layers, heads))
+    Ok((fields.1, fields.2))
 }
 
 /// The elements the source projection of `role` must have.
@@ -291,6 +295,15 @@ fn read_matrices(r: &mut Reader<'_>, layer: u32, heads: u32) -> Result<Vec<f32>,
     Ok(matrices)
 }
 
+/// The next layer id, which must be a layer with quantized-score attention that was not seen before.
+fn admit_layer(r: &mut Reader<'_>, g: &KeylessGeometry, seen: &mut BTreeSet<u32>) -> Result<u32, KeylessError> {
+    let layer = r.u32()?;
+    if layer >= g.n_layers || !g.qsa_layers.contains(&layer) || !seen.insert(layer) {
+        return Err(KeylessError::InvalidLayer(layer));
+    }
+    Ok(layer)
+}
+
 /// `keyless_load` minus the CUDA allocations: parse and fully admit a `SKLROUT1` artifact against the model's
 /// geometry and its source projections. Every check happens before any matrix would reach a device.
 pub fn parse_artifact<'a>(
@@ -303,10 +316,7 @@ pub fn parse_artifact<'a>(
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for _ in 0..layers {
-        let layer = r.u32()?;
-        if layer >= g.n_layers || !g.qsa_layers.contains(&layer) || !seen.insert(layer) {
-            return Err(KeylessError::InvalidLayer(layer));
-        }
+        let layer = admit_layer(&mut r, g, &mut seen)?;
         for role in ["q", "k", "v"] {
             check_role(&mut r, g, source, (layer, role))?;
         }

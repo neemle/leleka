@@ -66,6 +66,13 @@ impl StreamMap {
         let (hand, got) = self.sweep_victims(need, epoch);
         let placed = got.min(need);
         self.place_misses(need, placed, epoch);
+        self.record_call(epoch, hand, (placed, need), lookups);
+        Ok(ResolveReport { epoch, hand: hand as i32, misses: need, placed, lookups })
+    }
+
+    /// Store the call's epoch, hand and placement count (the overflow flag when not every miss found a slot)
+    /// and add to the lookup, miss and call counters.
+    fn record_call(&mut self, epoch: i32, hand: usize, (placed, need): (usize, usize), lookups: usize) {
         self.ctl[0] = epoch;
         self.ctl[1] = hand as i32;
         self.ctl[2] = placed as i32;
@@ -75,7 +82,6 @@ impl StreamMap {
         self.add_u64(4, placed as u64);
         self.add_u64(6, lookups as u64);
         self.add_u64(8, 1);
-        Ok(ResolveReport { epoch, hand: hand as i32, misses: need, placed, lookups })
     }
 
     /// 1. hits take this epoch and their reference bit; a missing block is claimed exactly once (-1 -> -2).

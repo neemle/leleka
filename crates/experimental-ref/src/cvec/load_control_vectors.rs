@@ -75,6 +75,50 @@ fn steer_row(mode: CvecMode, d: &[f32], dir_row: &mut [f32], scale: &mut f32) ->
     true
 }
 
+/// The first and last steered layer and the single source layer (-1: each layer is its own source).
+fn layer_range(o: &CvecOptions, n_layers: i64) -> (i64, i64, i64) {
+    let first = if o.first <= 0 { 1 } else { o.first };
+    let last = if o.last <= 0 || o.last >= n_layers { n_layers - 1 } else { o.last };
+    let single = if o.mode == CvecMode::Project { o.single } else { -1 };
+    (first, last, single)
+}
+
+/// The direction and scale tables of the layers `first..=last` and how many layers they steer.
+fn steer_layers(
+    (data, have): (&[f32], &[bool]),
+    (first, last, single): (i64, i64, i64),
+    (mode, n_layers, n): (CvecMode, i64, usize),
+) -> (Vec<f32>, Vec<f32>, usize) {
+    let l_n = n_layers as usize;
+    let mut dir = vec![0.0f32; l_n * n];
+    let mut s = vec![0.0f32; l_n];
+    let mut steered = 0;
+    for l in first..=last {
+        let src = if single >= 0 { single } else { l };
+        if src < 0 || src >= n_layers || !have[src as usize] {
+            continue;
+        }
+        let d = &data[src as usize * n..(src as usize + 1) * n];
+        let row = l as usize * n..(l as usize + 1) * n;
+        if !steer_row(mode, d, &mut dir[row], &mut s[l as usize]) {
+            continue;
+        }
+        steered += 1;
+    }
+    (dir, s, steered)
+}
+
+/// The one-line description of the loaded vector, e.g. `project:1-23:single7`.
+fn summary_of(mode: CvecMode, (first, last, single): (i64, i64, i64)) -> String {
+    format!(
+        "{}:{}-{}{}",
+        if mode == CvecMode::Project { "project" } else { "add" },
+        first,
+        last,
+        if single >= 0 { format!(":single{single}") } else { String::new() }
+    )
+}
+
 /// `load_control_vectors`: every file's `direction.<l>` times its scale, summed (f32 multiply then add), then the
 /// project/add tables. `files` are `(label, bytes, scale)`. A `direction.<l>` with `l < 1` or `l >= n_layers` is
 /// ignored (layer 0 has no vector; past the model is ignored, as in llama.cpp).
@@ -91,38 +135,17 @@ pub fn load_control_vectors(
     for file in files {
         add_file((&mut data, &mut have), file, (n_layers, n_embd))?;
     }
-    let first = if o.first <= 0 { 1 } else { o.first };
-    let last = if o.last <= 0 || o.last >= n_layers { n_layers - 1 } else { o.last };
-    let single = if o.mode == CvecMode::Project { o.single } else { -1 };
+    let range = layer_range(o, n_layers);
+    let (first, last, single) = range;
     if single >= 0 && (single >= n_layers || !have[single as usize]) {
         return Err(CvecError::NoSingleDirection(single));
     }
-    let mut dir = vec![0.0f32; l_n * n];
-    let mut s = vec![0.0f32; l_n];
-    let mut steered = 0;
-    for l in first..=last {
-        let src = if single >= 0 { single } else { l };
-        if src < 0 || src >= n_layers || !have[src as usize] {
-            continue;
-        }
-        let d = &data[src as usize * n..(src as usize + 1) * n];
-        let row = l as usize * n..(l as usize + 1) * n;
-        if !steer_row(o.mode, d, &mut dir[row], &mut s[l as usize]) {
-            continue;
-        }
-        steered += 1;
-    }
+    let (dir, s, steered) = steer_layers((&data, &have), range, (o.mode, n_layers, n));
     if steered == 0 {
         return Err(CvecError::NothingSteered { first, last });
     }
     check_tables(&dir, &s, n_embd)?;
-    let summary = format!(
-        "{}:{}-{}{}",
-        if o.mode == CvecMode::Project { "project" } else { "add" },
-        first,
-        last,
-        if single >= 0 { format!(":single{single}") } else { String::new() }
-    );
+    let summary = summary_of(o.mode, range);
     let steered_flags = s.iter().map(|v| *v != 0.0).collect();
     Ok(CvecTables { dir, s, mode: o.mode, first, last, n_embd, hc, steered: steered_flags, summary })
 }
@@ -160,6 +183,11 @@ pub fn warp_xor_sum(mut lanes: [f32; 32]) -> f32 {
     lanes[0]
 }
 
+/// A register after steering: projected off the direction (by `dot`) or shifted by it.
+fn steered_value(xv: f32, v: f32, (project, dot): (bool, f32)) -> f32 {
+    if project { (-dot).mul_add(v, xv) } else { xv + v }
+}
+
 /// Store the stream back: the registers, steered by `(project, dot)` when steering is on.
 #[allow(clippy::needless_range_loop)] // thread/k indices mirror the CUDA text
 fn write_back(stream: &mut [f32], x: &[[f32; MAXK]], v: &[f32], steering: Option<(bool, f32)>) {
@@ -168,11 +196,8 @@ fn write_back(stream: &mut [f32], x: &[[f32; MAXK]], v: &[f32], steering: Option
         for k in 0..MAXK {
             let d = tid + k * THREADS;
             if d < n {
-                let mut xv = x[tid][k];
-                if let Some((project, dot)) = steering {
-                    xv = if project { (-dot).mul_add(v[d], xv) } else { xv + v[d] };
-                }
-                stream[d] = xv;
+                let xv = x[tid][k];
+                stream[d] = steering.map_or(xv, |st| steered_value(xv, v[d], st));
             }
         }
     }

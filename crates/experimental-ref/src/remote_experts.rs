@@ -143,17 +143,39 @@ pub fn plan_open(
     claimed: &mut [u8],
     sizes: &ExpertSizes,
 ) -> Result<RemotePlan, RemoteError> {
-    let sane_device = device >= 1 && device < device_count;
-    if !sane_device || slots <= 0 || ranked.is_empty() || layers <= 0 || experts <= 0 {
-        return Err(RemoteError::BadArguments);
-    }
-    if claimed.len() != layers as usize * experts as usize {
+    if !valid_open_arguments((device, device_count), (slots, layers, experts), ranked.len(), claimed.len()) {
         return Err(RemoteError::BadArguments);
     }
     let selected = pick_unclaimed(ranked, (slots, layers, experts), primary_has, claimed);
     if selected.is_empty() {
         return Err(RemoteError::NoUnclaimedExperts);
     }
+    let (slot_sizes, needed) = slot_budget(&selected, sizes, free_bytes)?;
+    let mut layers_present = vec![0u8; layers as usize];
+    for &(l, e) in &selected {
+        layers_present[l as usize] = 1;
+        claimed[l as usize * experts as usize + e as usize] = 1;
+    }
+    Ok(RemotePlan { device, n_expert: experts, selected, slot_sizes, layers_present, needed_bytes: needed })
+}
+
+/// Whether the arguments of `plan_open` describe a helper device and a claim table of the right size.
+fn valid_open_arguments(
+    (device, device_count): (i32, i32),
+    (slots, layers, experts): (i32, i64, i64),
+    ranked: usize,
+    claimed: usize,
+) -> bool {
+    let sane_device = device >= 1 && device < device_count;
+    if !sane_device || slots <= 0 || ranked == 0 || layers <= 0 || experts <= 0 {
+        return false;
+    }
+    claimed == layers as usize * experts as usize
+}
+
+/// The blob size of every selected expert's slot (native packs only) and the bytes the slots need, which must
+/// leave the reserve free.
+fn slot_budget(selected: &[(i32, i32)], sizes: &ExpertSizes, free_bytes: u64) -> Result<(Vec<u64>, u64), RemoteError> {
     let slot_sizes: Vec<u64> =
         if sizes.native { selected.iter().map(|&(l, _)| sizes.blob(l as usize)).collect() } else { Vec::new() };
     let needed: u64 = selected.iter().map(|&(l, _)| sizes.slot_cost(l as usize)).sum();
@@ -161,12 +183,7 @@ pub fn plan_open(
     if needed + RESERVE_BYTES > free_bytes {
         return Err(RemoteError::SlotsLeaveLessThanReserve { needed, free: free_bytes });
     }
-    let mut layers_present = vec![0u8; layers as usize];
-    for &(l, e) in &selected {
-        layers_present[l as usize] = 1;
-        claimed[l as usize * experts as usize + e as usize] = 1;
-    }
-    Ok(RemotePlan { device, n_expert: experts, selected, slot_sizes, layers_present, needed_bytes: needed })
+    Ok((slot_sizes, needed))
 }
 
 fn align16(n: u64) -> u64 {
@@ -247,6 +264,33 @@ impl Dispatch {
     }
 }
 
+/// The number of routed entries (`n_tok * k`) of a legal dispatch for `layer`.
+fn dispatch_entries(plan: &RemotePlan, layer: i64, (n_tok, k): (i64, i64)) -> Result<usize, RemoteError> {
+    let n = n_tok * k;
+    if n <= 0 || n > CAP as i64 || n_tok > MAXT as i64 || k != ROUTES as i64 || layer < 0 {
+        return Err(RemoteError::InvalidDispatch);
+    }
+    if layer as usize >= plan.layers_present.len() {
+        return Err(RemoteError::InvalidDispatch);
+    }
+    Ok(n as usize)
+}
+
+impl Dispatch {
+    /// A dispatch of `n` entries, none owned.
+    fn empty(n: usize) -> Self {
+        Self {
+            owned: vec![0; n],
+            groups: Vec::new(),
+            start: Vec::new(),
+            dst: Vec::new(),
+            tok: Vec::new(),
+            original_row: Vec::new(),
+            computed: 0,
+        }
+    }
+}
+
 /// `RemoteExperts::begin` minus staging and launches. `ids` is `[n_tok][k]`, `kind` the primary verifier's
 /// classification (-1 = CPU candidate, null on the one-token path), `primary_res` the primary's
 /// `layer x expert -> slot` table.
@@ -259,23 +303,8 @@ pub fn dispatch(
     kind: Option<&[i32]>,
     primary_res: Option<&[i32]>,
 ) -> Result<Dispatch, RemoteError> {
-    let n = n_tok * k;
-    if n <= 0 || n > CAP as i64 || n_tok > MAXT as i64 || k != ROUTES as i64 || layer < 0 {
-        return Err(RemoteError::InvalidDispatch);
-    }
-    if layer as usize >= plan.layers_present.len() {
-        return Err(RemoteError::InvalidDispatch);
-    }
-    let n = n as usize;
-    let mut d = Dispatch {
-        owned: vec![0; n],
-        groups: Vec::new(),
-        start: Vec::new(),
-        dst: Vec::new(),
-        tok: Vec::new(),
-        original_row: Vec::new(),
-        computed: 0,
-    };
+    let n = dispatch_entries(plan, layer, (n_tok, k))?;
+    let mut d = Dispatch::empty(n);
     if plan.layers_present[layer as usize] == 0 {
         return Ok(d);
     }
