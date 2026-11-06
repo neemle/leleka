@@ -299,6 +299,7 @@ mod impl_prefillstepproduct;
 use impl_prefillstepproduct::diagnose;
 mod impl_qwenforward;
 mod read_layer_attention_fn;
+mod step_layer_fns;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 use read_layer_attention_fn::prepare_layer_attention_micro;
