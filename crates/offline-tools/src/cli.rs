@@ -4,7 +4,14 @@ use std::path::{Path, PathBuf};
 
 use crate::{Result, draft_vocab, make_profile, mtp_rt, packs};
 
-pub const USAGE: &str = "tools embd-bf16-pack --model DIR --out FILE.gguf|tools ple-fp8-pack --model DIR --out FILE.gguf|tools draft-vocab --gguf FIRST.gguf [--base IDS.bin] [--add han,kana,hangul,cjk_punct,cjk,cyrillic] [--out IDS.bin] [--stats]|tools make-profile [TRACE ...] (--base PROFILE.bin | --no-base) --out PROFILE.bin [--n-expert N]|tools mtp-rt --gguf mtp-q2_0.gguf --out DIR [--n-expert N]";
+pub const USAGE: &str = concat!(
+    "tools embd-bf16-pack --model DIR --out FILE.gguf|",
+    "tools ple-fp8-pack --model DIR --out FILE.gguf|",
+    "tools draft-vocab --gguf FIRST.gguf [--base IDS.bin] [--add han,kana,hangul,cjk_punct,cjk,cyrillic]",
+    " [--out IDS.bin] [--stats]|",
+    "tools make-profile [TRACE ...] (--base PROFILE.bin | --no-base) --out PROFILE.bin [--n-expert N]|",
+    "tools mtp-rt --gguf mtp-q2_0.gguf --out DIR [--n-expert N]"
+);
 
 struct Flags<'a> {
     args: &'a [String],

@@ -132,7 +132,11 @@ fn pairs_by_use(traces: &[&Path], n_expert: usize) -> Result<Vec<(u16, u16)>> {
     Ok(by_use.into_iter().map(|(pair, _)| pair).collect())
 }
 
-pub fn run(options: &Options) -> Result<String> {
+/// The ranked pairs, how many came from the base and how many from the traces.
+type Ranking = (Vec<(u16, u16)>, usize, usize);
+
+/// The profile order: the base, the traced pairs by use, then every other pair across the layers.
+fn rank_pairs(options: &Options) -> Result<Ranking> {
     let mut ranked: Vec<(u16, u16)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     if let Some(base) = options.base {
@@ -152,6 +156,11 @@ pub fn run(options: &Options) -> Result<String> {
         &mut seen,
         (0..options.n_expert).flat_map(|e| (0..N_LAYER).map(move |l| (l as u16, e as u16))),
     );
+    Ok((ranked, n_base, n_trace))
+}
+
+pub fn run(options: &Options) -> Result<String> {
+    let (ranked, n_base, n_trace) = rank_pairs(options)?;
     write_profile(options.out, &ranked, options.n_expert)?;
     if read_profile(options.out, options.n_expert)? != ranked {
         return Err("the profile did not survive the round trip".into());

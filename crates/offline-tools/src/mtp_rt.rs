@@ -133,7 +133,11 @@ fn read_at(file: &mut File, at: u64, length: usize) -> Result<Vec<u8>> {
 }
 
 /// The gate/up and down expert tensors, checked against the geometry.
-fn expert_tensors<'a>(index: &'a TensorIndex, gguf_path: &Path, g: &Geometry) -> Result<(&'a TensorInfo, &'a TensorInfo)> {
+fn expert_tensors<'a>(
+    index: &'a TensorIndex,
+    gguf_path: &Path,
+    g: &Geometry,
+) -> Result<(&'a TensorInfo, &'a TensorInfo)> {
     let find = |name: &str| {
         index
             .tensors
@@ -157,7 +161,13 @@ fn expert_tensors<'a>(index: &'a TensorIndex, gguf_path: &Path, g: &Geometry) ->
     Ok((gu, dn))
 }
 
-fn write_experts(file: &mut File, start: u64, tensors: (&TensorInfo, &TensorInfo), out: &Path, g: &Geometry) -> Result<()> {
+fn write_experts(
+    file: &mut File,
+    start: u64,
+    tensors: (&TensorInfo, &TensorInfo),
+    out: &Path,
+    g: &Geometry,
+) -> Result<()> {
     let (gu, dn) = tensors;
     let gu_bytes = 2 * g.ff * (g.h / 64) * Q2_BLOCK;
     let dn_bytes = g.h * (g.ff / 64) * Q2_BLOCK;
@@ -220,6 +230,14 @@ fn bf16_entry(tensor: &TensorInfo, short: &str, data: Vec<u8>) -> Result<DenseEn
     Ok((q8_0(&f32s), "q8_0", rows, cols))
 }
 
+/// Appends `raw` to `dense.bin` on a 256-byte boundary; returns the offset it starts at and the new end.
+fn append_aligned(dense: &mut impl Write, offset: usize, raw: &[u8]) -> Result<(usize, usize)> {
+    let pad = (256 - offset % 256) % 256;
+    dense.write_all(&vec![0u8; pad])?;
+    dense.write_all(raw)?;
+    Ok((offset + pad, offset + pad + raw.len()))
+}
+
 /// Writes `dense.bin` and `dense.txt`; returns the `dense.txt` lines and the size of `dense.bin`.
 fn write_dense(file: &mut File, index: &TensorIndex, out: &Path) -> Result<(Vec<String>, usize)> {
     let start = index.summary.data_start;
@@ -234,12 +252,9 @@ fn write_dense(file: &mut File, index: &TensorIndex, out: &Path) -> Result<(Vec<
         let short = short.strip_prefix("layers.0.").unwrap_or(short);
         let data = read_at(file, start + tensor.offset, tensor.bytes as usize)?;
         let (raw, kind, rows, cols) = dense_entry(tensor, short, data)?;
-        let pad = (256 - offset % 256) % 256;
-        dense.write_all(&vec![0u8; pad])?;
-        offset += pad;
-        dense.write_all(&raw)?;
-        lines.push(format!("{short} {kind} {rows} {cols} {offset} {}", raw.len()));
-        offset += raw.len();
+        let (at, end) = append_aligned(&mut dense, offset, &raw)?;
+        lines.push(format!("{short} {kind} {rows} {cols} {at} {}", raw.len()));
+        offset = end;
     }
     dense.flush()?;
     dense.into_inner().map_err(|e| e.into_error())?.sync_all()?;

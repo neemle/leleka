@@ -157,15 +157,7 @@ impl HarmonyParser {
                 self.reset_header();
                 self.mode = Mode::Header;
             }
-            Special::Channel => {
-                // the text before the marker (a role, or a recipient written after the start) is
-                // not the channel name; the text after it is
-                if self.mode == Mode::Header {
-                    self.absorb_header(false);
-                    self.channel = None;
-                    self.mode = Mode::Header;
-                }
-            }
+            Special::Channel => self.begin_channel(),
             Special::Constrain => {
                 if self.mode == Mode::Header {
                     self.absorb_header(true);
@@ -179,6 +171,16 @@ impl HarmonyParser {
             Special::Call => self.end_generation_part(events, Event::Called),
             Special::Return => self.end_generation_part(events, Event::Returned),
             Special::Other => {}
+        }
+    }
+
+    fn begin_channel(&mut self) {
+        // the text before the marker (a role, or a recipient written after the start) is
+        // not the channel name; the text after it is
+        if self.mode == Mode::Header {
+            self.absorb_header(false);
+            self.channel = None;
+            self.mode = Mode::Header;
         }
     }
 

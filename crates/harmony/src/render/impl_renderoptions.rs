@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RenderOptions, fn err, fn truthy, fn to_json, fn write_json_string, fn write_json ....
+//! Moved out of the parent module by STRA-338: impl RenderOptions, fn err, fn truthy, fn to_json,
+//! fn write_json_string, fn write_json ....
 
 #[allow(unused_imports)]
 use super::*;
