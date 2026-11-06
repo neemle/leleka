@@ -68,16 +68,7 @@ impl Fetcher {
             }
             fs::remove_file(path)?; // wrong bytes (#327): the whole tensor again, once
             if attempt > 0 {
-                return Err(format!(
-                    concat!(
-                        "{}: sha256 {} is not the checkpoint's {} - the download source sends wrong data ",
-                        "(a mirror that ignores Range requests?)"
-                    ),
-                    row.name,
-                    digest,
-                    want.unwrap_or_default()
-                )
-                .into());
+                return Err(wrong_data_message(row, &digest, want).into());
             }
             crate::elog!(
                 "{}: wrong bytes (sha256 {}...), fetching it again",
@@ -107,11 +98,7 @@ impl Fetcher {
                 .await?;
             file.write_all(&data)?;
             position = end + 1;
-            crate::elog!(
-                "{} {:.0}%",
-                row.name,
-                100.0 * (position - row.start) as f64 / row.bytes as f64
-            );
+            crate::elog!("{} {:.0}%", row.name, percent_done(row, position));
         }
         file.sync_all()?;
         drop(file);
@@ -153,4 +140,22 @@ pub(super) fn write_manifest(out: &Path, manifest: &[(&Row, String, String)]) ->
         .collect();
     fs::write(out.join("mtp-manifest.json"), json_indent1(&rows)?)?;
     Ok(())
+}
+
+/// The refusal for a tensor whose bytes still do not match the checkpoint after the second fetch.
+fn wrong_data_message(row: &Row, digest: &str, want: Option<&str>) -> String {
+    format!(
+        concat!(
+            "{}: sha256 {} is not the checkpoint's {} - the download source sends wrong data ",
+            "(a mirror that ignores Range requests?)"
+        ),
+        row.name,
+        digest,
+        want.unwrap_or_default()
+    )
+}
+
+/// How much of the tensor lies before `position`, in percent.
+fn percent_done(row: &Row, position: u64) -> f64 {
+    100.0 * (position - row.start) as f64 / row.bytes as f64
 }
