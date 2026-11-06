@@ -54,24 +54,7 @@ struct DirectGroup<'a, 'ctx> {
 impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
     /// All three native matrix descriptors must match before a cache mutation.
     fn check_descriptors(&self) -> Result<()> {
-        for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
-            let original =
-                self.binding.moe_weight_descriptor(self.weights, self.selection, role).map_err(binding_error)?;
-            for pair in self.pairs {
-                let other = self
-                    .binding
-                    .moe_weight_descriptor(
-                        &self.rows[pair.row].row().weights,
-                        MoeExpertSelection::Routed { slot: pair.slot },
-                        role,
-                    )
-                    .map_err(binding_error)?;
-                if original != other {
-                    return Err(Error::IdentityMismatch);
-                }
-            }
-        }
-        Ok(())
+        check_group_descriptors(self.binding, self.rows, self.pairs, self.weights, self.selection)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -124,13 +107,7 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         output: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<()> {
         let (binding, pairs, selection) = (self.binding, self.pairs, self.selection);
-        let format = match self.weights.kind(selection, role).map_err(binding_error)? {
-            MoeMatrixKind::Iq3Xxs => RoutedFormat::IQ3_XXS,
-            MoeMatrixKind::Iq2S => RoutedFormat::IQ2_S,
-            MoeMatrixKind::Iq3S => RoutedFormat::IQ3_S,
-            MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
-            _ => return Err(Error::Unsupported(Stage::MoeExpert)),
-        };
+        let format = gate_up_format(self.weights, selection, role)?;
         *output = Some(self.scope.allocate(pairs.len() * FF * 4)?);
         let grouped = output.as_mut().ok_or(Error::IdentityMismatch)?;
         let matrix = cache.matrix(binding, self.weights, selection, role)?;
@@ -182,11 +159,7 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
     ) -> Result<()> {
         let (binding, pairs, selection) = (self.binding, self.pairs, self.selection);
         let kind = self.weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
-        let format = match kind {
-            MoeMatrixKind::RoutedIq4Nl => RoutedFormat::IQ4_NL,
-            MoeMatrixKind::Q2_0 => RoutedFormat::Q2_0,
-            _ => return Err(Error::Unsupported(Stage::MoeExpert)),
-        };
+        let format = down_format(kind)?;
         let mut selections = Vec::new();
         selections.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
         for pair in pairs {
@@ -298,4 +271,52 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         }
         Ok(())
     }
+}
+
+/// All three native matrix descriptors must match across the group's pairs.
+pub(super) fn check_group_descriptors(
+    binding: &ModelBinding,
+    rows: &[ChunkFfnRow],
+    pairs: &[Pair],
+    weights: &MoeExpertWeights,
+    selection: MoeExpertSelection,
+) -> Result<()> {
+    for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
+        let original = binding.moe_weight_descriptor(weights, selection, role).map_err(binding_error)?;
+        for pair in pairs {
+            let other = binding
+                .moe_weight_descriptor(
+                    &rows[pair.row].row().weights,
+                    MoeExpertSelection::Routed { slot: pair.slot },
+                    role,
+                )
+                .map_err(binding_error)?;
+            if original != other {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn gate_up_format(
+    weights: &MoeExpertWeights,
+    selection: MoeExpertSelection,
+    role: MoeMatrixRole,
+) -> Result<RoutedFormat> {
+    Ok(match weights.kind(selection, role).map_err(binding_error)? {
+        MoeMatrixKind::Iq3Xxs => RoutedFormat::IQ3_XXS,
+        MoeMatrixKind::Iq2S => RoutedFormat::IQ2_S,
+        MoeMatrixKind::Iq3S => RoutedFormat::IQ3_S,
+        MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
+        _ => return Err(Error::Unsupported(Stage::MoeExpert)),
+    })
+}
+
+pub(super) fn down_format(kind: MoeMatrixKind) -> Result<RoutedFormat> {
+    Ok(match kind {
+        MoeMatrixKind::RoutedIq4Nl => RoutedFormat::IQ4_NL,
+        MoeMatrixKind::Q2_0 => RoutedFormat::Q2_0,
+        _ => return Err(Error::Unsupported(Stage::MoeExpert)),
+    })
 }
