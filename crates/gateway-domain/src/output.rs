@@ -2,30 +2,33 @@
 //!
 //! A model family turns the token ids it generates into [`OutputEvent`]s: reasoning, answer text and whole tool
 //! calls. Everything after that (the stream loops, the response items, the history) consumes the events only and
-//! never asks which family produced them. A family is an adapter behind [`OutputDecoder`]; the dispatch is an enum,
-//! so nothing is a trait object per token.
+//! never asks which family produced them. A family is an adapter behind the bytes of the decoders; the dispatch is an
+//! enum, so nothing is a trait object per token.
 //!
-//! Two readings exist because the gateway publishes in two ways:
+//! Two readings exist because the gateway publishes in two ways, and each has a decoder of its own type, so what one
+//! offers cannot be asked of the other:
 //!
-//! * [`LivePlan`]: text and tool calls are published as they complete (no reasoning, no structured output). Every
-//!   event of `push` and `finish` is final.
-//! * [`AtEndPlan`]: the answer is read once the generation ended (reasoning or structured output). `push` returns
-//!   only [`OutputEvent::ReasoningDelta`] pieces to show; `finish` returns the events that make up the response.
+//! * [`LiveDecoder`] (plan [`LivePlan`]): text and tool calls are published as they complete (no reasoning, no
+//!   structured output). Every event of `push` and `finish` is final.
+//! * [`AtEndDecoder`] (plan [`AtEndPlan`]): the answer is read once the generation ended (reasoning or structured
+//!   output). `push` returns only [`OutputEvent::ReasoningDelta`] pieces to show; `finish` returns the events that
+//!   make up the response.
 
 mod at_end;
-mod decoder;
+mod bytes;
 mod event;
 mod fold;
 mod harmony;
 mod live;
 mod reasoning_split;
+mod split;
 mod utf8;
 
-pub use decoder::{AtEndPlan, LivePlan, OutputDecoder, ReadPlan};
+pub use at_end::{AtEndDecoder, AtEndPlan};
 pub use event::{OutputError, OutputEvent};
 pub use fold::output_items;
 pub use harmony::HarmonyDecoder;
-pub use utf8::drain_utf8;
+pub use live::{LiveDecoder, LivePlan};
 
 #[cfg(test)]
 mod tests;

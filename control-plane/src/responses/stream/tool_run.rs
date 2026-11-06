@@ -3,7 +3,7 @@
 use super::tools::ToolStream;
 use super::*;
 use crate::wire::Done;
-use leleka_gateway_domain::output::{LivePlan, OutputDecoder, OutputEvent, ReadPlan};
+use leleka_gateway_domain::output::{LiveDecoder, LivePlan, OutputEvent};
 
 /// What the stream is doing between the worker's events: the published items and whether to keep the debug copy.
 struct ToolsRun {
@@ -72,7 +72,7 @@ impl ToolsRun {
             recovery: tool_call_recovery(),
             keep_raw: self.keep_raw,
         };
-        let mut decoder = self.tokenizer.output_decoder(ReadPlan::Live(plan));
+        let mut decoder = self.tokenizer.live_decoder(plan);
         let Some(collected) = self.collect(&mut decoder).await else {
             return;
         };
@@ -88,7 +88,7 @@ impl ToolsRun {
 
     /// Read the worker's events until DONE or a failure, publishing the text and calls the tokens complete.
     /// `None`: the client is gone.
-    async fn collect(&mut self, decoder: &mut OutputDecoder<'_>) -> Option<Collected> {
+    async fn collect(&mut self, decoder: &mut LiveDecoder<'_>) -> Option<Collected> {
         let terminal = self.tokenizer.terminal_ids();
         let mut text_ended = false;
         while let Some(result) = tokio::select! {
@@ -113,7 +113,7 @@ impl ToolsRun {
     /// Decode one token and publish the text and calls it makes whole.
     async fn push_token(
         &mut self,
-        decoder: &mut OutputDecoder<'_>,
+        decoder: &mut LiveDecoder<'_>,
         token: u32,
     ) -> Result<(), String> {
         let events = decoder.push(token).map_err(|error| error.to_string())?;
@@ -130,7 +130,7 @@ impl ToolsRun {
     }
 
     /// The worker is done: publish what is left, close the items, store the response and send the terminal event.
-    async fn complete(&mut self, decoder: &mut OutputDecoder<'_>, done: &Done) -> Flow {
+    async fn complete(&mut self, decoder: &mut LiveDecoder<'_>, done: &Done) -> Flow {
         let parsed = decoder.finish(done.finish);
         log_tool_notes(decoder.notes());
         let closed = match parsed {

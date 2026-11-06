@@ -36,8 +36,19 @@ fn script(c: &GptOssCodec, parts: &[&str]) -> Vec<u32> {
     ids
 }
 
+/// The markup the Harmony decoder writes for the ids, or its first error.
+fn try_decode(c: &GptOssCodec, ids: &[u32]) -> Result<String, String> {
+    let mut decoder = HarmonyDecoder::new(c.bpe.clone());
+    let mut bytes = Vec::new();
+    for id in ids {
+        bytes.extend(decoder.push(*id)?);
+    }
+    bytes.extend(decoder.finish());
+    Ok(String::from_utf8(bytes).unwrap())
+}
+
 fn decode(c: &GptOssCodec, ids: &[u32]) -> String {
-    String::from_utf8(crate::codec::decode_all(c, ids).unwrap()).unwrap()
+    try_decode(c, ids).unwrap()
 }
 
 #[test]
@@ -182,7 +193,7 @@ fn invalid_tool_arguments_are_an_error_when_the_call_ends() {
     let c = codec();
     for tokens in INVALID_TOOL_CALLS {
         let ids = script(&c, tokens);
-        assert!(crate::codec::decode_all(&c, &ids).is_err());
+        assert!(try_decode(&c, &ids).is_err());
     }
 }
 

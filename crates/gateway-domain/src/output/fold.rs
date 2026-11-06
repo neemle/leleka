@@ -16,13 +16,13 @@ pub fn output_items(events: Vec<OutputEvent>, response_id: &str) -> (Vec<OutputI
             .iter()
             .filter(|item| !matches!(item, OutputItem::Reasoning { .. }))
             .count();
-        items.extend(item_of(event, response_id, answers));
+        items.extend(build_item(event, response_id, answers));
     }
     (items, reasoning_tokens)
 }
 
 /// The item an event adds to the response; `index` is the number of answer items before it.
-fn item_of(event: OutputEvent, response_id: &str, index: usize) -> Option<OutputItem> {
+fn build_item(event: OutputEvent, response_id: &str, index: usize) -> Option<OutputItem> {
     match event {
         OutputEvent::ReasoningDelta(_) => None,
         OutputEvent::Reasoned { text, complete, .. } => Some(OutputItem::Reasoning {

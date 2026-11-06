@@ -3,7 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use leleka_gateway_domain::output::{AtEndPlan, OutputDecoder, OutputError, OutputEvent};
+use leleka_gateway_domain::output::{AtEndDecoder, AtEndPlan, OutputError, OutputEvent};
 
 /// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at
 /// start.
@@ -20,10 +20,16 @@ pub(super) fn tool_call_recovery() -> bool {
     TOOL_CALL_RECOVERY.load(Ordering::Relaxed)
 }
 
-/// What the reading at the end of a generation needs for this request and model family.
-pub(super) fn at_end_plan<C: TextCodec + ?Sized>(request: &CreateRequest, codec: &C) -> AtEndPlan {
+/// What the reading at the end of a generation needs for this request and model family; `preview`: somebody watches
+/// the reasoning arrive.
+pub(super) fn at_end_plan<C: TextCodec + ?Sized>(
+    request: &CreateRequest,
+    codec: &C,
+    preview: bool,
+) -> AtEndPlan {
     AtEndPlan {
         reasoning: reasoning_enabled(request, codec),
+        preview,
         tools: (!request.tools.is_empty()).then(|| flat_tools(request)),
         recovery: tool_call_recovery(),
         keep_raw: debug_failed_output(),
@@ -32,8 +38,8 @@ pub(super) fn at_end_plan<C: TextCodec + ?Sized>(request: &CreateRequest, codec:
 
 /// End the generation and log what was accepted beyond the template form; a refused call is logged with the
 /// debug copy of the output when `STRATA_DEBUG_FAILED_OUTPUT` is on.
-pub(super) fn finish_output(
-    decoder: &mut OutputDecoder<'_>,
+pub(super) fn finish_generation(
+    decoder: &mut AtEndDecoder,
     finish: Finish,
 ) -> Result<Vec<OutputEvent>, OutputError> {
     let events = decoder.finish(finish);

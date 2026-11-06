@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::{ports::engine::SharedEngine, wire::Done};
-use leleka_gateway_domain::output::{OutputError, OutputEvent, ReadPlan, output_items};
+use leleka_gateway_domain::output::{OutputError, OutputEvent, output_items};
 
 /// Hand the request to the engine and answer with the server-sent events of its tokens.
 pub(super) async fn submit_streaming(
@@ -141,14 +141,14 @@ async fn read_output(
     output_ids: Vec<u32>,
     finish: Finish,
 ) -> Result<Vec<OutputEvent>, Response> {
-    let plan = at_end_plan(request, tokenizer.as_ref());
+    let plan = at_end_plan(request, tokenizer.as_ref(), false);
     let tokenizer = tokenizer.clone();
     let read = tokio::task::spawn_blocking(move || {
-        let mut decoder = tokenizer.output_decoder(ReadPlan::AtEnd(plan));
+        let mut decoder = tokenizer.at_end_decoder(plan);
         for id in &output_ids {
             decoder.push(*id)?;
         }
-        finish_output(&mut decoder, finish)
+        finish_generation(&mut decoder, finish)
     })
     .await;
     match read {

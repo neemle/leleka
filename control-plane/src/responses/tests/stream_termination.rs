@@ -5,7 +5,7 @@ use super::fixtures::{make_request, test_tokenizer};
 use super::live::{done, drain_sse, finish_stream};
 use crate::responses::StreamEnv as Env;
 use http_body_util::BodyExt;
-use leleka_gateway_domain::output::drain_utf8;
+use leleka_gateway_domain::output::{LivePlan, OutputEvent};
 use std::fs;
 use tokio::sync::mpsc;
 
@@ -92,11 +92,28 @@ async fn token_budget_terminates_live_stream_as_incomplete() {
 
 #[test]
 fn utf8_deltas_wait_for_complete_character_and_match_lossy_decode() {
-    let mut pending = Vec::new();
-    pending.extend_from_slice(&[0xe2, 0x82]);
-    assert_eq!(drain_utf8(&mut pending, false), "");
-    pending.push(0xac);
-    assert_eq!(drain_utf8(&mut pending, false), "€");
-    pending.extend_from_slice(&[0xf0, 0x9f]);
-    assert_eq!(drain_utf8(&mut pending, true), "�");
+    let (tokenizer, root) = test_tokenizer();
+    let mut decoder = tokenizer.live_decoder(LivePlan {
+        tools: None,
+        recovery: false,
+        keep_raw: false,
+    });
+    let texts = |events: Vec<OutputEvent>| -> Vec<String> {
+        events
+            .into_iter()
+            .filter_map(|event| match event {
+                OutputEvent::Text(text) => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    // the euro sign is three byte tokens: nothing is published before the third
+    assert!(texts(decoder.push(0xe2).unwrap()).is_empty());
+    assert!(texts(decoder.push(0x82).unwrap()).is_empty());
+    assert_eq!(texts(decoder.push(0xac).unwrap()), ["\u{20ac}"]);
+    // a character still cut when the generation ends becomes the replacement character
+    assert!(texts(decoder.push(0xf0).unwrap()).is_empty());
+    assert!(texts(decoder.push(0x9f).unwrap()).is_empty());
+    assert_eq!(texts(decoder.finish(Finish::Length).unwrap()), ["\u{fffd}"]);
+    fs::remove_dir_all(root).unwrap();
 }

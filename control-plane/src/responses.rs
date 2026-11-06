@@ -96,7 +96,7 @@ use stream::*;
 mod tool_recovery;
 pub use tool_recovery::set_tool_call_recovery;
 #[allow(unused_imports)]
-use tool_recovery::{at_end_plan, finish_output, log_tool_notes, tool_call_recovery};
+use tool_recovery::{at_end_plan, finish_generation, log_tool_notes, tool_call_recovery};
 #[cfg(test)]
 use tool_recovery::{parse_output_items, parse_output_items_after};
 

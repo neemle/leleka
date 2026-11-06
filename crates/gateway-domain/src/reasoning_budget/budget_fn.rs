@@ -230,15 +230,12 @@ impl ReasoningScan {
             return;
         }
         self.held.push_str(delta);
-        if self.held.contains(THINK_END) {
+        if think_marker::find_end(self.held.as_bytes()).is_some() {
             self.held.clear();
             self.reasoning = false;
             return;
         }
-        let keep = (1..THINK_END.len())
-            .rev()
-            .find(|&len| self.held.ends_with(&THINK_END[..len]))
-            .unwrap_or(0);
+        let keep = think_marker::held_prefix_len(self.held.as_bytes());
         let cut = self.held.len() - keep;
         self.held.drain(..cut);
     }

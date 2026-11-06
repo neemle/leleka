@@ -1,12 +1,10 @@
-//! The text side of a model family: how prompts become token ids and generated ids become text.
+//! The text side of a model family: how prompts become token ids and how generated ids become output events.
 //!
-//! The Responses code was written for Qwen3.5 (ChatML prompt, `<think>` reasoning, `<tool_call>` XML).
-//! A family supplies its tokenizer and a stateful decoder that turns the generated token stream into
-//! that same markup, so the existing reasoning and tool-call parsing, validation, history and streaming
-//! events work unchanged. For gpt-oss the decoder translates Harmony channels and tool calls
-//! (see `harmony_family`).
+//! A family supplies its tokenizer and the decoders (`crate::output`) that turn the generated token stream into
+//! `OutputEvent`s: reasoning, answer text and whole tool calls. Everything after the decoder is the same for every
+//! family. For gpt-oss the decoder reads Harmony channels and tool calls (see `harmony_family`).
 
-use crate::output::{OutputDecoder, ReadPlan};
+use crate::output::{AtEndDecoder, AtEndPlan, LiveDecoder, LivePlan};
 use std::sync::Arc;
 
 /// Which prompt format and output grammar a served model uses.
@@ -18,23 +16,15 @@ pub enum Family {
     GptOss,
 }
 
-/// Turns generated token ids into text bytes, keeping whatever state the family's grammar needs.
-pub trait TokenDecoder: Send {
-    /// The bytes for one more generated token.
-    fn push(&mut self, id: u32) -> Result<Vec<u8>, String>;
-    /// The generation ended: any bytes the decoder was holding back.
-    fn finish(&mut self) -> Vec<u8>;
-}
-
 /// Tokenizer and output decoding of one model family.
 pub trait TextCodec: Send + Sync {
     fn family(&self) -> Family;
     /// Token ids of `text`; `parse_special` turns special-token text (the template markers) into tokens.
     fn encode(&self, text: &str, parse_special: bool) -> Result<Vec<u32>, String>;
-    /// A fresh decoder for one generation.
-    fn decoder(&self) -> Box<dyn TokenDecoder>;
-    /// The decoder of one generation that turns the generated ids into output events (see `crate::output`).
-    fn output_decoder<'a>(&self, plan: ReadPlan<'a>) -> OutputDecoder<'a>;
+    /// The decoder of one generation whose text and calls are published as they complete.
+    fn live_decoder<'a>(&self, plan: LivePlan<'a>) -> LiveDecoder<'a>;
+    /// The decoder of one generation that is read once it has ended.
+    fn at_end_decoder(&self, plan: AtEndPlan) -> AtEndDecoder;
     /// The model reasons whatever the request's effort says (gpt-oss always opens with its analysis channel).
     fn always_reasons(&self) -> bool {
         false
@@ -55,30 +45,6 @@ pub trait TextCodec: Send + Sync {
     /// reasoning budget, the runtime backend); `None` for the other families.
     fn qwen(&self) -> Option<&Arc<leleka_tokenizer::Tokenizer>> {
         None
-    }
-}
-
-/// Decode a whole id sequence at once.
-pub fn decode_all<C: TextCodec + ?Sized>(codec: &C, ids: &[u32]) -> Result<Vec<u8>, String> {
-    let mut decoder = codec.decoder();
-    let mut bytes = Vec::new();
-    for id in ids {
-        bytes.extend(decoder.push(*id)?);
-    }
-    bytes.extend(decoder.finish());
-    Ok(bytes)
-}
-
-/// Qwen3.5 decodes token by token with no state.
-struct QwenDecoder(Arc<leleka_tokenizer::Tokenizer>);
-
-impl TokenDecoder for QwenDecoder {
-    fn push(&mut self, id: u32) -> Result<Vec<u8>, String> {
-        self.0.decode_bytes(&[id]).map_err(|e| e.to_string())
-    }
-
-    fn finish(&mut self) -> Vec<u8> {
-        Vec::new()
     }
 }
 
@@ -105,7 +71,7 @@ pub fn qwen_codec_shared(tokenizer: Arc<leleka_tokenizer::Tokenizer>) -> QwenCod
 }
 
 impl QwenCodec {
-    /// The text of `ids` (tests and tools; the Responses code decodes through [`TextCodec::decoder`]).
+    /// The text of `ids` (tests and tools; the Responses code reads output through the decoders of the codec).
     pub fn decode(&self, ids: &[u32]) -> Result<String, String> {
         self.0.decode(ids).map_err(|e| e.to_string())
     }
@@ -122,12 +88,12 @@ impl TextCodec for QwenCodec {
             .map_err(|e| e.to_string())
     }
 
-    fn decoder(&self) -> Box<dyn TokenDecoder> {
-        Box::new(QwenDecoder(self.0.clone()))
+    fn live_decoder<'a>(&self, plan: LivePlan<'a>) -> LiveDecoder<'a> {
+        LiveDecoder::qwen(self.0.clone(), plan)
     }
 
-    fn output_decoder<'a>(&self, plan: ReadPlan<'a>) -> OutputDecoder<'a> {
-        OutputDecoder::qwen(self.0.clone(), plan)
+    fn at_end_decoder(&self, plan: AtEndPlan) -> AtEndDecoder {
+        AtEndDecoder::qwen(self.0.clone(), plan)
     }
 
     /// Control-token text inside the messages is marked by the renderer and encoded as ordinary text

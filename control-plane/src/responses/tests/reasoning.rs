@@ -3,7 +3,7 @@
 use super::super::*;
 use super::fixtures::{make_request, test_tokenizer};
 use crate::codec::QwenCodec;
-use leleka_gateway_domain::output::{AtEndPlan, OutputError, OutputEvent, ReadPlan, output_items};
+use leleka_gateway_domain::output::{AtEndPlan, OutputError, OutputEvent, output_items};
 use std::fs;
 
 /// The events of a generation read at its end, with reasoning on and `tools` as the request's flat declarations.
@@ -15,11 +15,12 @@ fn read_events(
 ) -> Result<(Vec<OutputEvent>, Vec<OutputEvent>), OutputError> {
     let plan = AtEndPlan {
         reasoning: true,
+        preview: true,
         tools,
         recovery: false,
         keep_raw: false,
     };
-    let mut decoder = tokenizer.output_decoder(ReadPlan::AtEnd(plan));
+    let mut decoder = tokenizer.at_end_decoder(plan);
     let mut previews = Vec::new();
     for id in ids {
         previews.extend(decoder.push(*id)?);

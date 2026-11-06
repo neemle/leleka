@@ -1,8 +1,7 @@
 //! The reasoning text of a stream that ends with `</think>`, cut out of the byte pieces as they arrive.
 
 use super::utf8::drain_utf8;
-
-const MARKER: &[u8] = b"</think>";
+use crate::think_marker;
 
 /// Splits the reasoning off a byte stream: the text before `</think>`, which may arrive across pieces.
 #[derive(Default)]
@@ -18,11 +17,7 @@ impl ReasoningSplit {
             return String::new();
         }
         self.pending.extend_from_slice(bytes);
-        if let Some(at) = self
-            .pending
-            .windows(MARKER.len())
-            .position(|part| part == MARKER)
-        {
+        if let Some(at) = think_marker::find_end(&self.pending) {
             let text = String::from_utf8_lossy(&self.pending[..at]).into_owned();
             self.pending.clear();
             self.ended = true;
@@ -33,10 +28,7 @@ impl ReasoningSplit {
 
     /// The complete text so far, keeping back the bytes that may start `</think>`.
     fn drain_complete(&mut self) -> String {
-        let keep = (1..MARKER.len())
-            .rev()
-            .find(|n| self.pending.ends_with(&MARKER[..*n]))
-            .unwrap_or(0);
+        let keep = think_marker::held_prefix_len(&self.pending);
         let tail = self.pending.split_off(self.pending.len() - keep);
         let text = drain_utf8(&mut self.pending, false);
         self.pending.extend_from_slice(&tail);

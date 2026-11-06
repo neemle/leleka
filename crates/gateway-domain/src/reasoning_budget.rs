@@ -5,6 +5,7 @@
 //! wrap-up, the continuation prompt, the room check) is testable without a model; `tests/reasoning_budget_oracle.rs`
 //! replays cases produced by the unmodified Python `Service.run`.
 
+use crate::think_marker;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
@@ -13,7 +14,6 @@ use serde_json::Value;
 /// What closes the thinking when it reaches the budget (the model's own end-of-thinking tag follows the sentence).
 pub const REASONING_WRAP_UP: &str =
     "\n\nI have thought about this long enough; time to give my answer.\n</think>\n\n";
-const THINK_END: &str = "</think>";
 
 /// An incremental UTF-8 decoder with replacement (`codecs.getincrementaldecoder("utf-8")(errors="replace")`): complete
 /// characters come out, a character split across tokens is held until it is whole.

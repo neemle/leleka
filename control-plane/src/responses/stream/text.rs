@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::wire::Done;
-use leleka_gateway_domain::output::{LivePlan, OutputDecoder, OutputEvent, ReadPlan};
+use leleka_gateway_domain::output::{LiveDecoder, LivePlan, OutputEvent};
 
 /// What the stream is doing between the worker's events: the client connection, the numbering and the text so far.
 struct TextRun {
@@ -82,11 +82,11 @@ impl TextRun {
             return;
         };
         self.sequence = sent;
-        let mut decoder = self.tokenizer.output_decoder(ReadPlan::Live(LivePlan {
+        let mut decoder = self.tokenizer.live_decoder(LivePlan {
             tools: None,
             recovery: false,
             keep_raw: false,
-        }));
+        });
         let Some(collected) = self.collect(&mut decoder).await else {
             return;
         };
@@ -101,7 +101,7 @@ impl TextRun {
     }
 
     /// Read the worker's events until DONE or a failure, streaming the text deltas. `None`: the client is gone.
-    async fn collect(&mut self, decoder: &mut OutputDecoder<'_>) -> Option<Collected> {
+    async fn collect(&mut self, decoder: &mut LiveDecoder<'_>) -> Option<Collected> {
         let terminal = self.tokenizer.terminal_ids();
         let mut text_ended = false;
         while let Some(result) = tokio::select! {
@@ -126,7 +126,7 @@ impl TextRun {
     /// Decode one token and stream the text it completes; `Ok(false)`: the client is gone.
     async fn push_token(
         &mut self,
-        decoder: &mut OutputDecoder<'_>,
+        decoder: &mut LiveDecoder<'_>,
         token: u32,
     ) -> Result<bool, String> {
         let events = decoder.push(token).map_err(|error| error.to_string())?;
@@ -162,7 +162,7 @@ impl TextRun {
     }
 
     /// The worker is done: flush the text, assemble and store the response and send the closing events.
-    async fn complete(&mut self, decoder: &mut OutputDecoder<'_>, done: &Done) -> Flow {
+    async fn complete(&mut self, decoder: &mut LiveDecoder<'_>, done: &Done) -> Flow {
         let events = match decoder.finish(done.finish) {
             Ok(events) => events,
             Err(error) => return Flow::Failed(error.to_string()),

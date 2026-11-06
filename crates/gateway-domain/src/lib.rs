@@ -20,5 +20,6 @@ pub mod output;
 pub mod reasoning_budget;
 pub mod responses;
 pub mod sampling;
+mod think_marker;
 
 pub use sampling::EngineTune;
