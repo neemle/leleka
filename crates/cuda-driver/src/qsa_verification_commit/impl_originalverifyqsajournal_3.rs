@@ -14,13 +14,24 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         check_armed_window(&live, staged, keep)?;
         let position = staged.1;
         let end = position.checked_add(keep).ok_or(Error::InvalidSize)?;
+        self.check_all_in_flight()?;
+        self.publish_window_kv(position, keep)?;
+        self.publish_window_indices(position, end);
+        live.armed = false;
+        Ok(())
+    }
+    /// Every index is still in flight and unpublished.
+    fn check_all_in_flight(&self) -> Result<()> {
         for i in &self.indices {
             let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
             if !i.in_flight || !i.unpublished {
                 return Err(Error::InvalidQwenShape);
             }
         }
-        self.publish_window_kv(position, keep)?;
+        Ok(())
+    }
+    /// Advance every index to `end` and publish it.
+    fn publish_window_indices(&self, position: usize, end: usize) {
         for i in &self.indices {
             let mut i = i.borrow_mut();
             i.coverage.end.set(i.coverage.end.get().min(position));
@@ -29,8 +40,6 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             i.in_flight = false;
             i.unpublished = false;
         }
-        live.armed = false;
-        Ok(())
     }
     /// The window graph appended the actual K/V (resident pool and host copy) before the index images are made
     /// visible; publish that K/V half on the host here, after the commit drain, and only then the index half. Do not
@@ -80,25 +89,35 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         self.validate_context(self.context)?;
         bank.validate_context(self.context)?;
         let staged = bank.staged_window()?;
-        let n = OriginalQsaResidentIndex::WINDOW_STATE_BYTES;
-        let snapshot = self.snapshot.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        if !self.snapshots.get() || snapshot.len() != 12 * n {
-            return Err(Error::InvalidQwenShape);
-        }
+        let snapshot = self.window_snapshot()?;
         self.check_discardable(staged)?;
         // the PLE history: the window advanced it row by row, and only the commit graph sets it (from the kept
         // row's snapshot)
         let ple_snapshot = self.ple_snapshot.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         Self::check_ple_snapshot(&ple_snapshot, ple)?;
+        self.restore_window_state(&snapshot, ple.map(|ple| (ple, &ple_snapshot[..])))?;
+        self.release_window()
+    }
+    /// The index snapshots taken when the window began.
+    fn window_snapshot(&self) -> Result<std::cell::Ref<'_, Vec<u8>>> {
+        let snapshot = self.snapshot.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        if !self.snapshots.get() || snapshot.len() != 12 * OriginalQsaResidentIndex::WINDOW_STATE_BYTES {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(snapshot)
+    }
+    /// Write the snapshots back: each index image, then the PLE history.
+    fn restore_window_state(&self, snapshot: &[u8], ple: Option<(&DeviceBuffer<'ctx>, &[u8])>) -> Result<()> {
+        let n = OriginalQsaResidentIndex::WINDOW_STATE_BYTES;
         for (layer, i) in self.indices.iter().enumerate() {
             i.try_borrow_mut()
                 .map_err(|_| Error::InvalidQwenShape)?
                 .write_window_state(&snapshot[layer * n..(layer + 1) * n])?;
         }
-        if let Some(ple) = ple {
-            ple.copy_from_range_shared(0, &ple_snapshot)?;
+        if let Some((ple, bytes)) = ple {
+            ple.copy_from_range_shared(0, bytes)?;
         }
-        self.release_window()
+        Ok(())
     }
     /// The PLE history snapshot has the size of the image it restores.
     fn check_ple_snapshot(snapshot: &[u8], ple: Option<&DeviceBuffer<'ctx>>) -> Result<()> {
@@ -113,6 +132,9 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         if !live.armed || live.generation != generation || live.position != position || live.rows != rows {
             return Err(Error::InvalidQwenShape);
         }
+        self.check_in_flight_at(position)
+    }
+    fn check_in_flight_at(&self, position: usize) -> Result<()> {
         for (i, m) in self.indices.iter().zip(self.mapped.iter()) {
             let i = i.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
             let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;

@@ -69,14 +69,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         resident: &OriginalQsaResidentIndex<'ctx>,
         prior: &OriginalQsaIndexCheckpoint<'ctx>,
     ) -> Result<(usize, u32, usize)> {
-        resident.validate_checkpoint(prior)?;
-        if resident.in_flight
-            || resident.unpublished
-            || resident.next_position() != prior.next_position()
-            || !std::ptr::eq(resident.context, self.context)
-        {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_resident_idle(resident, prior)?;
         let p = prior.next_position();
         let p0 = u32::try_from(p).map_err(|_| Error::InvalidQwenShape)?;
         let t = read.rows();
@@ -88,6 +81,22 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         }
         self.admit_budget(t)?;
         Ok((p, p0, t))
+    }
+    /// The index is valid, idle and stands at the checkpoint, on this device's context.
+    fn check_resident_idle(
+        &self,
+        resident: &OriginalQsaResidentIndex<'ctx>,
+        prior: &OriginalQsaIndexCheckpoint<'ctx>,
+    ) -> Result<()> {
+        resident.validate_checkpoint(prior)?;
+        if resident.in_flight
+            || resident.unpublished
+            || resident.next_position() != prior.next_position()
+            || !std::ptr::eq(resident.context, self.context)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
     }
     fn admit_budget(&self, t: usize) -> Result<()> {
         let needed = (t * 512).checked_add(2564 + RESERVE).ok_or(Error::BudgetExceeded)?;
@@ -118,9 +127,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         Ok(mark)
     }
     fn run_spans(&self, read: &OriginalDeviceGrRead<'_, '_, 'ctx>, t: usize) -> Result<ResidentSpans> {
-        let steps = self
-            .own(self.steps.as_ref().ok_or(Error::ContextPoisoned)?, self.capacity * 16, 4)?
-            .checked_subspan(self.capacity * 16, 0, t * 16)?;
+        let steps = self.resident_steps(t)?;
         let out = [
             arena_span(read, "Kc", 2048)?,
             arena_span(read, "Vc", 2048)?,
@@ -132,6 +139,13 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         let qfull = arena_span(read, "Qf", 49152)?;
         let iq = arena_span(read, "q_idx", 2048)?;
         Ok(ResidentSpans { out, raw, qfull, iq })
+    }
+    fn resident_steps(&self, t: usize) -> Result<ffi::BufferHandle> {
+        self.own(self.steps.as_ref().ok_or(Error::ContextPoisoned)?, self.capacity * 16, 4)?.checked_subspan(
+            self.capacity * 16,
+            0,
+            t * 16,
+        )
     }
     /// Run the index program, then copy the raw rows into the retained buffer. A failure of either puts the private image
     /// back to `start`.

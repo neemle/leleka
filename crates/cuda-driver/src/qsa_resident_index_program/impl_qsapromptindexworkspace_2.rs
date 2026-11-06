@@ -78,20 +78,29 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<()> {
         self.check_replay(p0, t, (raw, gamma), ws)?;
-        let status = self.handle(10, 64)?;
-        let pooled = self.handle(0, self.sizes[0])?;
-        let tail = self.handle(1, 1536)?;
-        let dead = self.handle(2, 512)?;
-        let bp = self.handle(3, 4)?;
-        let steps = replay_steps(p0, t)?;
-        let mut step = self.context.allocate(t * 16)?;
-        step.copy_from(&steps)?;
+        let [status, pooled, tail, dead, bp] = self.replay_handles()?;
+        let step = self.upload_steps(p0, t)?;
         let sh = step.handle.ok_or(Error::ContextPoisoned)?;
         let io = ReplayIo { raw, gamma, step: sh, status, pooled, tail, dead, bp };
         let commands = replay_commands(p0, t, &io)?;
         let mut flags = [0u8; 64];
         self.run_replay(ws, status, (commands, step), &mut flags)?;
         self.check_replay_flags(&flags)
+    }
+    /// The status, pooled keys, tail, `dead` and block position spans of the image.
+    fn replay_handles(&self) -> Result<[ffi::BufferHandle; 5]> {
+        let status = self.handle(10, 64)?;
+        let pooled = self.handle(0, self.sizes[0])?;
+        let tail = self.handle(1, 1536)?;
+        let dead = self.handle(2, 512)?;
+        let bp = self.handle(3, 4)?;
+        Ok([status, pooled, tail, dead, bp])
+    }
+    fn upload_steps(&self, p0: usize, t: usize) -> Result<DeviceBuffer<'ctx>> {
+        let steps = replay_steps(p0, t)?;
+        let mut step = self.context.allocate(t * 16)?;
+        step.copy_from(&steps)?;
+        Ok(step)
     }
     fn check_replay(
         &self,

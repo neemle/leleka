@@ -43,12 +43,7 @@ impl QsaSelectedKvWorkspace<'_> {
         query: &DeviceBuffer<'_>,
         output: &DeviceBuffer<'_>,
     ) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
-        if !std::ptr::eq(self.context, query.context) || !std::ptr::eq(self.context, output.context) {
-            return Err(Error::ContextMismatch);
-        }
-        if query.bytes != 24576 || output.bytes != 24576 {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_attend_buffers(query, output)?;
         let q = query.handle.ok_or(Error::ContextPoisoned)?;
         let o = output.handle.ok_or(Error::ContextPoisoned)?;
         q.validate_projection_extent(24576, 4)?;
@@ -62,6 +57,16 @@ impl QsaSelectedKvWorkspace<'_> {
             }
         }
         Ok((q, o))
+    }
+    /// Both buffers belong to this context and have the exact query size.
+    fn check_attend_buffers(&self, query: &DeviceBuffer<'_>, output: &DeviceBuffer<'_>) -> Result<()> {
+        if !std::ptr::eq(self.context, query.context) || !std::ptr::eq(self.context, output.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if query.bytes != 24576 || output.bytes != 24576 {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
     }
     fn launch_attend(&self, function: ffi::FunctionHandle, mut args: qwen_ffi::Arguments) -> Result<()> {
         let guard = match self.context.enter() {

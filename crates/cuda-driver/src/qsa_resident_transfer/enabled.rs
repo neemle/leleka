@@ -117,15 +117,7 @@ impl Transfer {
         w: &mut NativeBatchWorkspace<'ctx>,
         ranges: &[(u64, u64, usize)],
     ) -> Result<()> {
-        let side = self.side.as_ref().ok_or(Error::MissingSymbol("cuStreamCreate"))?;
-        w.validate_context(c)?;
-        if c.is_poisoned() {
-            return Err(Error::ContextPoisoned);
-        }
-        if self.pending.get() {
-            self.cancel(c)?;
-        }
-        check_ranges(ranges)?;
+        let side = self.begin_preflight(c, w, ranges)?;
         let g = c.enter().map_err(|e| {
             poison_failed(c, w);
             e
@@ -138,13 +130,32 @@ impl Transfer {
         }
         combine(op, pop)
     }
+    /// The side symbols, once the workspace, the context and the ranges admit a side copy; a still pending one is waited for.
+    fn begin_preflight<'ctx>(
+        &self,
+        c: &'ctx Context<'ctx>,
+        w: &NativeBatchWorkspace<'ctx>,
+        ranges: &[(u64, u64, usize)],
+    ) -> Result<&Side> {
+        let side = self.side.as_ref().ok_or(Error::MissingSymbol("cuStreamCreate"))?;
+        w.validate_context(c)?;
+        if c.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        if self.pending.get() {
+            self.cancel(c)?;
+        }
+        check_ranges(ranges)?;
+        Ok(side)
+    }
     /// The side stream and its two events, created on first use (owned by this Transfer, destroyed in Drop).
     fn side_handles(&self, side: &Side) -> Result<(usize, usize, usize)> {
         if let Some(h) = self.handles.get() {
             return Ok(h);
         }
         let (mut s, mut x, mut y) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
-        // SAFETY: fresh out-pointers; CU_STREAM_NON_BLOCKING = 1, CU_EVENT_DISABLE_TIMING = 2; the handles are owned by this Transfer and destroyed in Drop.
+        // SAFETY: fresh out-pointers; CU_STREAM_NON_BLOCKING = 1, CU_EVENT_DISABLE_TIMING = 2; the handles are owned by
+        // this Transfer and destroyed in Drop.
         driver_code("cuStreamCreate", unsafe { (side.stream_create)(&mut s, 1) })?;
         driver_code("cuEventCreate", unsafe { (side.event_create)(&mut x, 2) })?;
         driver_code("cuEventCreate", unsafe { (side.event_create)(&mut y, 2) })?;
@@ -158,7 +169,8 @@ impl Transfer {
         // SAFETY: live handles of this context; the compute stream is the workspace's retained stream.
         driver_code("cuEventRecord", unsafe { (side.event_record)(e1 as *mut c_void, compute) })?;
         driver_code("cuStreamWaitEvent", unsafe { (side.stream_wait)(stream as *mut c_void, e1 as *mut c_void, 0) })?;
-        // SAFETY: as `copy`: checked extents of live owners; the owners stay leased until `wait_pending` / `cancel` / the chunk's final drain.
+        // SAFETY: as `copy`: checked extents of live owners; the owners stay leased until `wait_pending` / `cancel` /
+        // the chunk's final drain.
         self.enqueue_copies(ranges, stream as *mut c_void)?;
         driver_code("cuEventRecord", unsafe { (side.event_record)(e2 as *mut c_void, stream as *mut c_void) })?;
         self.pending.set(true);

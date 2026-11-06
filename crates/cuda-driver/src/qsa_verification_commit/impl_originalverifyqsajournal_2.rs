@@ -136,13 +136,24 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let gamma = whole(self.context, self.gamma[layer], 512)?;
-        let mut commands = Vec::new();
-        commands.try_reserve_exact(end - begin).map_err(|_| Error::HostAllocation)?;
-        let plan = self.append_plan(gamma)?;
-        for row in begin..end {
-            commands.push(self.append_command(&plan, journal, &i, (layer * t + row, row), commit)?);
-        }
+        let commands = self.append_commands(journal, &i, (layer * t, begin..end), (commit, gamma))?;
         journal.submit_qsa(capture, commands)
+    }
+    /// One append command per row of the layer.
+    fn append_commands(
+        &self,
+        journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
+        i: &OriginalQsaResidentIndex<'ctx>,
+        (layer_rows, rows): (usize, std::ops::Range<usize>),
+        (commit, gamma): (bool, u64),
+    ) -> Result<Vec<Command>> {
+        let mut commands = Vec::new();
+        commands.try_reserve_exact(rows.len()).map_err(|_| Error::HostAllocation)?;
+        let plan = self.append_plan(gamma)?;
+        for row in rows {
+            commands.push(self.append_command(&plan, journal, i, (layer_rows + row, row), commit)?);
+        }
+        Ok(commands)
     }
     /// The kernel variant (analytic or table RoPE) and the fixed addresses of every row append of a layer.
     fn append_plan(&self, gamma: u64) -> Result<AppendPlan> {
@@ -231,18 +242,25 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         let staged = bank.staged_window()?;
         let keep = bank.staged_keep()?;
         check_armed_window(&live, staged, keep)?;
-        let (_, position, rows) = staged;
         for (m, a) in self.mapped.iter().zip(appended.iter()) {
-            let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-            if a.first_position() != position
-                || a.rows() != rows
-                || a.final_prefix().next_position() != position.checked_add(rows).ok_or(Error::InvalidSize)?
-            {
-                return Err(Error::InvalidQwenShape);
-            }
-            m.validate_prefix(a.final_prefix())?;
+            Self::check_receipt(m, a, (staged.1, staged.2))?;
         }
         Ok(keep)
+    }
+    /// A receipt covers exactly the staged window, and its journal accepts the final prefix.
+    fn check_receipt(
+        m: &RefCell<OriginalQsaMappedJournal<'ctx>>,
+        a: &OriginalQsaMappedAppend,
+        (position, rows): (usize, usize),
+    ) -> Result<()> {
+        let m = m.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        if a.first_position() != position
+            || a.rows() != rows
+            || a.final_prefix().next_position() != position.checked_add(rows).ok_or(Error::InvalidSize)?
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        m.validate_prefix(a.final_prefix())
     }
 }
 /// The journal addresses of the fused commit: the raw index rows, the tail snapshots and the commit table. Their

@@ -174,13 +174,7 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
     ) -> Result<QsaSelectedKvProducts<'lease, 'ctx>> {
         let h = self.handles()?;
         let functions = self.functions.ok_or(Error::ContextPoisoned)?;
-        check_shapes(layer, (miss_slots, miss_k, miss_v), selected_slots)?;
-        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
-        self.check_slots(layer, miss_slots, selected_slots)?;
-        check_finite(miss_k, miss_v)?;
-        if self.context.allocated_bytes() > self.context.budget {
-            return Err(Error::BudgetExceeded);
-        }
+        let generation = self.check_request(layer, (miss_slots, miss_k, miss_v), selected_slots)?;
         let launch = Self::selected_launch(&h, layer, (miss_slots, miss_k, miss_v), selected_slots)?;
         self.run_selected(functions, launch)?;
         for &slot in miss_slots {
@@ -188,6 +182,22 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
         }
         self.generation = generation;
         Ok(QsaSelectedKvProducts { workspace: self, width: selected_slots.len() as u32, generation })
+    }
+    /// The generation the request would publish, once its shape, slots, rows and the device budget are admitted.
+    fn check_request(
+        &self,
+        layer: u32,
+        (miss_slots, miss_k, miss_v): (&[u32], &[u8], &[u8]),
+        selected_slots: &[u32],
+    ) -> Result<u64> {
+        check_shapes(layer, (miss_slots, miss_k, miss_v), selected_slots)?;
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
+        self.check_slots(layer, miss_slots, selected_slots)?;
+        check_finite(miss_k, miss_v)?;
+        if self.context.allocated_bytes() > self.context.budget {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(generation)
     }
     /// Miss slots are unique and in range, selected slots are unique, in range and either missed now or already resident.
     fn check_slots(&self, layer: u32, miss_slots: &[u32], selected_slots: &[u32]) -> Result<()> {

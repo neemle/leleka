@@ -81,11 +81,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
     /// Allocate the buffers and load the kernel modules of a fresh resident device; the caller closes it on error.
     fn init_resident(&mut self, sizes: [usize; 11]) -> Result<()> {
         let context = self.context;
-        for (i, n) in sizes.into_iter().enumerate() {
-            self.index.as_mut().ok_or(Error::ContextPoisoned)?.buffers[i] = Some(context.allocate(n)?)
-        }
-        self.scratch = Some(context.allocate(SCRATCH)?);
-        self.steps = Some(context.allocate(self.capacity * 16)?);
+        self.allocate_resident(sizes)?;
         let guard = context.enter().map_err(|e| {
             context.poison();
             context.retain_driver();
@@ -101,6 +97,14 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         if context.memory_info()?.0 < RESERVE {
             return Err(Error::BudgetExceeded);
         }
+        Ok(())
+    }
+    fn allocate_resident(&mut self, sizes: [usize; 11]) -> Result<()> {
+        for (i, n) in sizes.into_iter().enumerate() {
+            self.index.as_mut().ok_or(Error::ContextPoisoned)?.buffers[i] = Some(self.context.allocate(n)?)
+        }
+        self.scratch = Some(self.context.allocate(SCRATCH)?);
+        self.steps = Some(self.context.allocate(self.capacity * 16)?);
         Ok(())
     }
     fn load_resident_modules(&mut self) -> Result<()> {
