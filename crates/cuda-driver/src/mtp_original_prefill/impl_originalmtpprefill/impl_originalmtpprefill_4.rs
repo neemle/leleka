@@ -80,7 +80,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         }
         Ok(Admit::Run(r0))
     }
-    fn fallback_for(policy: &DraftKvPolicy, tokens: &[i32]) -> Option<DraftKvFallback> {
+    pub(in super::super) fn fallback_for(policy: &DraftKvPolicy, tokens: &[i32]) -> Option<DraftKvFallback> {
         if policy.disabled {
             return Some(DraftKvFallback::Disabled);
         }
@@ -98,7 +98,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         }
         None
     }
-    fn reject_bad_rope(policy: &DraftKvPolicy) -> Result<()> {
+    pub(in super::super) fn reject_bad_rope(policy: &DraftKvPolicy) -> Result<()> {
         let scales = [policy.theta_scale, policy.freq_scale, policy.corr_low, policy.corr_high, policy.ext_factor];
         if scales.iter().chain([&policy.mscale]).any(|x| !x.is_finite())
             || policy.theta_scale <= 0.0
@@ -294,7 +294,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         Ok(None)
     }
     /// The pages below the first needed cell are shared with `prior`; the others are zeroed and filled by the blocks.
-    fn prepare_pages(prior: &MtpInt8Snapshot, end: usize, first_page: usize) -> Result<(Vec<Rc<Page>>, Vec<PageRuns>)> {
+    pub(in super::super) fn prepare_pages(
+        prior: &MtpInt8Snapshot,
+        end: usize,
+        first_page: usize,
+    ) -> Result<(Vec<Rc<Page>>, Vec<PageRuns>)> {
         let page_count = end.div_ceil(4);
         let mut pages = Vec::new();
         pages.try_reserve_exact(page_count).map_err(|_| Error::HostAllocation)?;
@@ -351,7 +355,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         }
         Ok(())
     }
-    fn finish(
+    pub(in super::super) fn finish(
         ring: &mut MtpOriginalInt8<'ctx>,
         mut pages: Vec<Rc<Page>>,
         changed: Vec<PageRuns>,
