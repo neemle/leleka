@@ -48,22 +48,32 @@ pub(super) fn index(role: MoeMatrixRole) -> usize {
     }
 }
 pub(super) fn matrix_kind(raw: u32, routed: bool, down: bool) -> InputResult<MoeMatrixKind> {
+    let kind = if routed { routed_matrix_kind(raw, down) } else { shared_matrix_kind(raw, down) };
+    kind.ok_or(E::UnsupportedKind)
+}
+fn routed_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
     use MoeMatrixKind as K;
-    Ok(match (routed, down, raw) {
-        (true, false, 18) => K::Iq3Xxs,
-        (true, false, 21) => K::Iq3S,
-        (true, false, 22) => K::Iq2S,
-        (true, false, 23) => K::RoutedIq4Xs,
-        (true, true, 20) => K::RoutedIq4Nl,
-        (true, true, 42) => K::Q2_0,
-        (false, false, 12) => K::Q4K,
-        (false, false, 13) => K::Q5K,
-        (false, false, 14) => K::Q6K,
-        (false, false, 23) => K::DenseIq4Xs,
-        (false, true, 8) => K::Q8_0,
-        (false, true, 20) => K::DenseIq4Nl,
-        _ => return Err(E::UnsupportedKind),
-    })
+    match (down, raw) {
+        (false, 18) => Some(K::Iq3Xxs),
+        (false, 21) => Some(K::Iq3S),
+        (false, 22) => Some(K::Iq2S),
+        (false, 23) => Some(K::RoutedIq4Xs),
+        (true, 20) => Some(K::RoutedIq4Nl),
+        (true, 42) => Some(K::Q2_0),
+        _ => None,
+    }
+}
+fn shared_matrix_kind(raw: u32, down: bool) -> Option<MoeMatrixKind> {
+    use MoeMatrixKind as K;
+    match (down, raw) {
+        (false, 12) => Some(K::Q4K),
+        (false, 13) => Some(K::Q5K),
+        (false, 14) => Some(K::Q6K),
+        (false, 23) => Some(K::DenseIq4Xs),
+        (true, 8) => Some(K::Q8_0),
+        (true, 20) => Some(K::DenseIq4Nl),
+        _ => None,
+    }
 }
 pub(super) fn descriptor(
     raw: u32,

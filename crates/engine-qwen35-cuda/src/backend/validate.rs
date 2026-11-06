@@ -45,28 +45,31 @@ pub(super) fn validate_handle(model: &LoadedModel, kar_expert_native_digest: Opt
         || model.handle.chars().any(char::is_control)
         || model.descriptor != pinned_model_descriptor()
         || model.load_config_version != LOAD_CONFIG_VERSION
-        || !match &model.effective_mode {
-            // With a KAR expert source the Native handle carries the source
-            // identity; it must equal the digest this owner would publish.
-            InferenceMode::Native => model.mode_identity_digest == kar_expert_native_digest.unwrap_or(MODE_DIGEST),
-            InferenceMode::ExperimentalKarPle { profile_id } => {
-                profile_id == KAR_PROFILE
-                    && model.mode_identity_digest.strip_prefix("sha256:").is_some_and(|hex| {
-                        hex.len() == 64 && hex.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-                    })
-            }
-            InferenceMode::ExperimentalMtp { profile_id } => {
-                (profile_id == NATIVE_MTP_PROFILE || profile_id == KAR_MTP_PROFILE)
-                    && model.mode_identity_digest.strip_prefix("sha256:").is_some_and(|hex| {
-                        hex.len() == 64 && hex.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-                    })
-            }
-            _ => false,
-        }
+        || !mode_identity_valid(model, kar_expert_native_digest)
     {
         return Err(invalid("invalid loaded model identity"));
     }
     Ok(())
+}
+
+fn mode_identity_valid(model: &LoadedModel, kar_expert_native_digest: Option<&str>) -> bool {
+    match &model.effective_mode {
+        // With a KAR expert source the Native handle carries the source
+        // identity; it must equal the digest this owner would publish.
+        InferenceMode::Native => model.mode_identity_digest == kar_expert_native_digest.unwrap_or(MODE_DIGEST),
+        InferenceMode::ExperimentalKarPle { profile_id } => profile_id == KAR_PROFILE && sha256_digest(model),
+        InferenceMode::ExperimentalMtp { profile_id } => {
+            (profile_id == NATIVE_MTP_PROFILE || profile_id == KAR_MTP_PROFILE) && sha256_digest(model)
+        }
+        _ => false,
+    }
+}
+
+fn sha256_digest(model: &LoadedModel) -> bool {
+    model
+        .mode_identity_digest
+        .strip_prefix("sha256:")
+        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
 }
 
 pub(super) fn validate_request(request: &GenerationRequest) -> Result<(), BackendError> {

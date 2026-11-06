@@ -68,20 +68,33 @@ pub(super) fn save_cleanup(
     catch_unwind(AssertUnwindSafe(|| artifacts.save()))
 }
 
+fn cache_before(candidate: &std::thread::Result<fivecase_runtime::FiveCaseReport>) -> Option<Value> {
+    candidate.as_ref().ok().map(|report| report.json_after_teardown()["cases"][0]["cache_before"].clone())
+}
+
+fn cache_after(candidate: &std::thread::Result<fivecase_runtime::FiveCaseReport>) -> Option<Value> {
+    candidate
+        .as_ref()
+        .ok()
+        .map(|report| report.json_after_teardown()["cases"].as_array().unwrap().last().unwrap()["cache_after"].clone())
+}
+
 impl CleanupArtifacts<'_> {
     fn owner_wall_json(&self) -> Value {
         let (candidate, wall) = (self.candidate, &self.torn.wall);
         json!({"schema":1,"valid":wall.valid,
             "error":wall.error,"rows":wall.rows,
             "metadata":self.hardware,"owner_output_directory":self.root,
-            "cache_before":candidate.as_ref().ok().map(|report|report.json_after_teardown()["cases"][0]["cache_before"].clone()),
-            "cache_after":candidate.as_ref().ok().map(|report|report.json_after_teardown()["cases"].as_array().unwrap().last().unwrap()["cache_after"].clone()),
-            "scope":"six fixed producer categories during actual owner generation; excludes loading, preload and helper",
+            "cache_before":cache_before(candidate),
+            "cache_after":cache_after(candidate),
+            "scope":"six fixed producer categories during actual owner generation; excludes loading, preload and \
+                helper",
             "drained_after_all_attempted_teardown":true,
             "counts":"attempted mixed scalar/group/role/drain invocations, including errors; not products or tokens",
             "clock":"inclusive CPU owner wall with existing completion waits; not GPU service time",
             "nested_totals_not_additive":true,"complete_request_accounting":false,
-            "overhead":"one Instant pair and bounded TLS accounting per armed invocation; diagnostic run has instrumentation overhead",
+            "overhead":"one Instant pair and bounded TLS accounting per armed invocation; diagnostic run has \
+                instrumentation overhead",
             "additional_cuda_calls":0,"additional_tensor_reads":0,
             "performance_acceptance":false})
     }
@@ -161,12 +174,15 @@ fn case1_native_parity(five_json: &Value, baseline: &Baseline) -> bool {
 fn quality_json(hardware: &Value, driver_version: &Value, allocated: usize, parity: bool) -> Value {
     json!({"case1_retained_native_parity":parity,
         "quality_against_original17":null,"requires_matching_original_five":true,
-        "changed_owner_policy":"incremental-capture-strata-adaptive-4-96-CPU-miss-event-shared192-gdn-journal-qk40960-qsa108544",
+        "changed_owner_policy":"incremental-capture-strata-adaptive-4-96-CPU-miss-event-shared192-gdn-journal-\
+            qk40960-qsa108544",
         "spill_floor_bytes":1073741824u64,"actual_cuda_driver_version":driver_version,
         "model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"hardware":hardware,
         "allocated":allocated,"cleanup_complete":true,"same_request_case1":true,
-        "cache_state":"no replayed helper; actual per-case before/after counters; same loaded owners but fresh target/draft each request",
-        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false})
+        "cache_state":"no replayed helper; actual per-case before/after counters; same loaded owners but fresh \
+            target/draft each request",
+        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,
+        "longcontext_170K":false})
 }
 
 /// The final judgement once every teardown attempt was made: the documents, the assertions and the parity.

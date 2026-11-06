@@ -223,7 +223,6 @@ pub(crate) fn config_identity_digest(config: &KarExpertSourceConfig) -> [u8; 32]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 fn run_device(context: &Context<'_>, rows: &[GpuRows; 3], packets: &[Vec<u8>; 3], input: &[f32]) -> Result<Box<[f32]>> {
     use super::kar_levels::{driver_geometry, driver_shape};
-    use leleka_cuda_driver::kar_decode_levels::KarDecodeError;
     use leleka_cuda_driver::kar_decode_levels_gpu::{KarDecodeLevels, KarMatrix};
     let matrix = |i: usize| -> Result<KarMatrix<'_>> {
         // The driver derives the launch geometry independently; any
@@ -232,7 +231,15 @@ fn run_device(context: &Context<'_>, rows: &[GpuRows; 3], packets: &[Vec<u8>; 3]
             .ok_or(KarSourceError::Layout("planner and driver geometry disagree"))?;
         Ok(KarMatrix { geometry, shape: driver_shape(&rows[i]), packet: &packets[i] })
     };
-    let map = |error: KarDecodeError| match error {
+    let (gate, up, down) = (matrix(0)?, matrix(1)?, matrix(2)?);
+    let program = KarDecodeLevels::open(context).map_err(device_error)?;
+    program.expert_mlp_to_host(&gate, &up, &down, input).map(Vec::into_boxed_slice).map_err(device_error)
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+fn device_error(error: leleka_cuda_driver::kar_decode_levels::KarDecodeError) -> KarSourceError {
+    use leleka_cuda_driver::kar_decode_levels::KarDecodeError;
+    match error {
         KarDecodeError::Unpinned => KarSourceError::Unsupported,
         KarDecodeError::NonFinite => KarSourceError::NonFinite,
         KarDecodeError::DeviceStatus(_) => KarSourceError::Device("device status"),
@@ -240,10 +247,7 @@ fn run_device(context: &Context<'_>, rows: &[GpuRows; 3], packets: &[Vec<u8>; 3]
         KarDecodeError::Driver(leleka_cuda_driver::Error::BudgetExceeded)
         | KarDecodeError::Driver(leleka_cuda_driver::Error::HostAllocation) => KarSourceError::Budget,
         KarDecodeError::Driver(_) => KarSourceError::Device("driver"),
-    };
-    let (gate, up, down) = (matrix(0)?, matrix(1)?, matrix(2)?);
-    let program = KarDecodeLevels::open(context).map_err(map)?;
-    program.expert_mlp_to_host(&gate, &up, &down, input).map(Vec::into_boxed_slice).map_err(map)
+    }
 }
 
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]

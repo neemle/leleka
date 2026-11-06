@@ -65,8 +65,10 @@ impl FiveCaseReport {
         json!({"schema":1,"admission":self.admission,"cases":cases,
             "boundary_error":self.boundary_error,"one_loaded_owner":true,
             "fresh_target_draft_each_case":true,"retained_prefix_tokens":0,
-            "cache_state":"same retained expert/KAR/dense owners; actual per-case before/after counters recorded; no cold/warm equivalence assumption",
-            "scope":"owner generation through Usage/terminal, true channel EOF and consumer join; no HTTP/end-agent claim",
+            "cache_state":"same retained expert/KAR/dense owners; actual per-case before/after counters recorded; \
+                no cold/warm equivalence assumption",
+            "scope":"owner generation through Usage/terminal, true channel EOF and consumer join; \
+                no HTTP/end-agent claim",
             "quality_against_original17":null,"paired_performance_accepted":false,
             "requires_root_matching_genuine_original17_cases":true})
     }

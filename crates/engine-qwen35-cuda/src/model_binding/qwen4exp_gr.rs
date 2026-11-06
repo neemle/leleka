@@ -69,15 +69,26 @@ fn read_norm(artifact: &mut super::Qwen4ExpArtifact, norm_role: TensorRole) -> I
     Ok(norm.into_boxed_slice())
 }
 
+type GrTensors = (Box<[f32]>, Box<[u16]>, Box<[u16]>, Option<Box<[u16]>>);
+
+/// The norm row, then the down, up and optional inject matrices, read in this order.
+fn read_gr_tensors(
+    artifact: &mut super::Qwen4ExpArtifact,
+    roles: &[Option<RoleDescriptor>; 4],
+) -> InputResult<GrTensors> {
+    let norm = read_norm(artifact, roles[0].ok_or(InputBindingError::Geometry)?.0)?;
+    let down = read_bf16(artifact, roles[1].ok_or(InputBindingError::Geometry)?)?;
+    let up = read_bf16(artifact, roles[2].ok_or(InputBindingError::Geometry)?)?;
+    let inject = roles[3].map(|descriptor| read_bf16(artifact, descriptor)).transpose()?;
+    Ok((norm, down, up, inject))
+}
+
 impl ModelBinding {
     pub(crate) fn gr_weights(&self, role: GrRole) -> InputResult<GrWeights> {
         let roles = role_set(role, self.layer_count())?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| InputBindingError::Busy)?;
         admit_role_set(&mut artifact, &roles)?;
-        let norm = read_norm(&mut artifact, roles[0].ok_or(InputBindingError::Geometry)?.0)?;
-        let down = read_bf16(&mut artifact, roles[1].ok_or(InputBindingError::Geometry)?)?;
-        let up = read_bf16(&mut artifact, roles[2].ok_or(InputBindingError::Geometry)?)?;
-        let inject = roles[3].map(|descriptor| read_bf16(&mut artifact, descriptor)).transpose()?;
+        let (norm, down, up, inject) = read_gr_tensors(&mut artifact, &roles)?;
         Ok(GrWeights {
             binding: self.identity(),
             role,

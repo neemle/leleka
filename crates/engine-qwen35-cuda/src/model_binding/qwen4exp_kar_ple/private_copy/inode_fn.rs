@@ -119,7 +119,7 @@ impl Drop for OwnedCopy {
 
 #[cfg(target_os = "linux")]
 pub(in super::super) fn freeze(source: &mut File, _owner_root: &Path, bytes: u64) -> InputResult<File> {
-    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, memfd_create};
+    use rustix::fs::{MemfdFlags, memfd_create};
     // Safe OwnedFd -> File conversion transfers ownership exactly once.
     // No pathname, filesystem quota, permission change or privileged call
     // is needed. Unsupported/failed sealing refuses admission outright.
@@ -128,12 +128,32 @@ pub(in super::super) fn freeze(source: &mut File, _owner_root: &Path, bytes: u64
     let mut writer = File::from(fd);
     copy_exact(source, &mut writer, bytes)?;
     writer.sync_all().map_err(|e| phase_error(IoPhase::Sync, e))?;
+    seal_writer(&writer)?;
+    check_sealed_writer(&writer, bytes)?;
+    // A cloned descriptor retains the same sealed inode. Its access mode
+    // cannot bypass the kernel seals. Close the copy writer before return.
+    let mut reader = writer.try_clone().map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+    drop(writer);
+    reader.rewind().map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+    Ok(reader)
+}
+
+/// Adds every irreversible seal and checks that the kernel reports all of them.
+#[cfg(target_os = "linux")]
+fn seal_writer(writer: &File) -> InputResult<()> {
+    use rustix::fs::{SealFlags, fcntl_add_seals, fcntl_get_seals};
     let required = SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL;
-    fcntl_add_seals(&writer, required).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
-    let actual = fcntl_get_seals(&writer).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
+    fcntl_add_seals(writer, required).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
+    let actual = fcntl_get_seals(writer).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
     if !actual.contains(required) {
         return Err(input_failure(LoadPhase::ReaderIdentity, InputBindingError::Metadata));
     }
+    Ok(())
+}
+
+/// The sealed memfd is a regular file of exactly `bytes` that no name refers to.
+#[cfg(target_os = "linux")]
+fn check_sealed_writer(writer: &File, bytes: u64) -> InputResult<()> {
     let meta = writer.metadata().map_err(|e| phase_error(IoPhase::WriterMetadata, e))?;
     if !meta.is_file() || meta.len() != bytes {
         return Err(input_failure(LoadPhase::ReaderLength, InputBindingError::Range));
@@ -141,12 +161,7 @@ pub(in super::super) fn freeze(source: &mut File, _owner_root: &Path, bytes: u64
     if meta.nlink() != 0 {
         return Err(input_failure(LoadPhase::ReaderDetached, InputBindingError::Metadata));
     }
-    // A cloned descriptor retains the same sealed inode. Its access mode
-    // cannot bypass the kernel seals. Close the copy writer before return.
-    let mut reader = writer.try_clone().map_err(|e| phase_error(IoPhase::OpenReader, e))?;
-    drop(writer);
-    reader.rewind().map_err(|e| phase_error(IoPhase::OpenReader, e))?;
-    Ok(reader)
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -160,8 +175,14 @@ pub(in super::super) fn freeze(source: &mut File, owner_root: &Path, bytes: u64)
     let reader = checked_reader(&own, bytes)?;
     drop(writer);
     own.detach()?;
+    check_detached(&reader)?;
+    Ok(reader)
+}
+
+#[cfg(target_os = "macos")]
+fn check_detached(reader: &File) -> InputResult<()> {
     if reader.metadata().map_err(|e| phase_error(IoPhase::DetachedMetadata, e))?.nlink() != 0 {
         return Err(input_failure(LoadPhase::ReaderDetached, InputBindingError::Metadata));
     }
-    Ok(reader)
+    Ok(())
 }

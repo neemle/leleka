@@ -58,7 +58,8 @@ fn report_timing(stack: &OriginalServeStack<'_, '_>, label: &str, produced: usiz
     let (prompt_ms, decode_ms) = stack.last_timing();
     let rate = if decode_ms > 0.0 { produced as f64 * 1e3 / decode_ms } else { 0.0 };
     eprintln!(
-        "DBG timing {label}: prompt {prompt_ms:.1} ms, decode {decode_ms:.1} ms, produced {produced}, decode {rate:.2} tok/s"
+        "DBG timing {label}: prompt {prompt_ms:.1} ms, decode {decode_ms:.1} ms, produced {produced}, \
+         decode {rate:.2} tok/s"
     );
     if let Some(stats) = stack.expert_tier_stats() {
         eprintln!("DBG timing {label}: {}", stats.describe());

@@ -14,6 +14,11 @@ pub(super) fn validate_row(kind: u32, bytes: &[u8], values: usize) -> InputResul
     if bytes.len() != super::super::decode::row_bytes(kind, values)? {
         return Err(E::Geometry);
     }
+    check_half_scales(kind, bytes, block_bytes)
+}
+
+/// Every block's leading half scale is finite.
+fn check_half_scales(kind: u32, bytes: &[u8], block_bytes: usize) -> InputResult<()> {
     // These layouts contain exactly one FP16 float field, at offset0. All
     // remaining fields select bounded integers/signs. For a finite half scale:
     // IQ3_XXS <=65504*15.5*.5*255; IQ2_S <=65504*15.5*.25*255;

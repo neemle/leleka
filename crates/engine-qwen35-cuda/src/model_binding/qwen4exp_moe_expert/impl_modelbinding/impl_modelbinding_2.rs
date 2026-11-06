@@ -71,6 +71,23 @@ fn preload_matrix_role(role: u8) -> InputResult<MoeMatrixRole> {
     }
 }
 
+/// The routed and shared matrices of a layer (gate, up, down each), then its shared gate scalar.
+fn layer_matrices(artifact: &Qwen4ExpArtifact, layer: u8) -> InputResult<([Matrix; 3], [Matrix; 3])> {
+    let make = |role: LayerRole, routed: bool, down: bool| moe_matrix(artifact, layer, role, (routed, down));
+    let routed = [
+        make(LayerRole::FfnGateExperts, true, false)?,
+        make(LayerRole::FfnUpExperts, true, false)?,
+        make(LayerRole::FfnDownExperts, true, true)?,
+    ];
+    let shared = [
+        make(LayerRole::FfnGateShared, false, false)?,
+        make(LayerRole::FfnUpShared, false, false)?,
+        make(LayerRole::FfnDownShared, false, true)?,
+    ];
+    check_gate_scalar(artifact, layer)?;
+    Ok((routed, shared))
+}
+
 impl ModelBinding {
     pub(crate) fn moe_expert_weights(&self, layer: u32, selected: [u32; SELECTED]) -> InputResult<MoeExpertWeights> {
         validate_selected(&selected)?;
@@ -80,18 +97,7 @@ impl ModelBinding {
         let layer_index = u8::try_from(layer).map_err(|_| E::Range)?;
         let artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         check_moe_metadata(&artifact)?;
-        let make = |role: LayerRole, routed: bool, down: bool| moe_matrix(&artifact, layer_index, role, (routed, down));
-        let routed = [
-            make(LayerRole::FfnGateExperts, true, false)?,
-            make(LayerRole::FfnUpExperts, true, false)?,
-            make(LayerRole::FfnDownExperts, true, true)?,
-        ];
-        let shared = [
-            make(LayerRole::FfnGateShared, false, false)?,
-            make(LayerRole::FfnUpShared, false, false)?,
-            make(LayerRole::FfnDownShared, false, true)?,
-        ];
-        check_gate_scalar(&artifact, layer_index)?;
+        let (routed, shared) = layer_matrices(&artifact, layer_index)?;
         Ok(MoeExpertWeights { binding: self.identity(), layer, selected, routed, shared })
     }
     /// Actual bound tensor/expert address; no synthetic selected-route object.
@@ -116,13 +122,19 @@ impl ModelBinding {
         artifact.validate_tensor_source(tensor_role).map_err(|_| E::Read)?;
         Ok(key)
     }
+    /// The matrix role and expert of a preload descriptor that names the actual bound tensor.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn moe_preload_block(&self, key: MoeWeightDescriptor) -> InputResult<Box<[u8]>> {
+    fn check_preload_key(&self, key: &MoeWeightDescriptor) -> InputResult<(MoeMatrixRole, u32)> {
         let role = preload_matrix_role(key.role)?;
         let expert = key.expert.ok_or(E::Range)?;
-        if self.moe_preload_descriptor(key.layer, expert, role)? != key {
+        if self.moe_preload_descriptor(key.layer, expert, role)? != *key {
             return Err(E::Geometry);
         }
+        Ok((role, expert))
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(crate) fn moe_preload_block(&self, key: MoeWeightDescriptor) -> InputResult<Box<[u8]>> {
+        let (role, expert) = self.check_preload_key(&key)?;
         let tensor_role =
             TensorRole::Layer { layer: u8::try_from(key.layer).map_err(|_| E::Range)?, role: routed_source_role(role) };
         let row_bytes = key.bytes.checked_div(key.rows).ok_or(E::Geometry)?;

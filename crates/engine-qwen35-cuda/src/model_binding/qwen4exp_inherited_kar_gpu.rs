@@ -159,6 +159,7 @@ fn inherited_real_memfd_requires_irreversible_seals_and_independent_owned_handle
     drop(fixture);
     assert!(!directory.exists());
     println!(
-        "INHERITED_KAR_SEALS COMPLETE bytes=8 fd_refusals=13 provenance_refusals=2 kernel_irreversible=4 cleanup=complete"
+        "INHERITED_KAR_SEALS COMPLETE bytes=8 fd_refusals=13 provenance_refusals=2 kernel_irreversible=4 \
+         cleanup=complete"
     );
 }

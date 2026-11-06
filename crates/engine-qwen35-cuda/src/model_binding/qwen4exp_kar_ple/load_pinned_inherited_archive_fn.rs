@@ -30,8 +30,8 @@ pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> Inp
         log_startup_read(source, &artifact);
         return Ok(artifact);
     };
-    // A sparse memfd: the digest of its extents, not the archive's SHA-256. The extents the governor locks must be exactly the
-    // ones the verifier hashed and the row reader reads.
+    // A sparse memfd: the digest of its extents, not the archive's SHA-256. The extents the governor locks must be
+    // exactly the ones the verifier hashed and the row reader reads.
     let artifact =
         VerifiedKarPleArtifact::verify_sparse(inspection.into_owner_controlled(), profile, &sparse.extents_sha256)
             .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
@@ -42,13 +42,14 @@ pub(crate) fn load_pinned_inherited_archive(source: &InheritedKarArchive) -> Inp
     Ok(artifact)
 }
 
-/// One line in the engine log of what opening the archive read from it: the header, directory and books, and whether the whole archive
-/// was hashed (a stamp or the parent's attestation makes that 0). The rows a request reads later are not in it; they pass through the
-/// page cache of an ordinary file one 4 KiB page at a time.
+/// One line in the engine log of what opening the archive read from it: the header, directory and books, and whether
+/// the whole archive was hashed (a stamp or the parent's attestation makes that 0). The rows a request reads later are
+/// not in it; they pass through the page cache of an ordinary file one 4 KiB page at a time.
 pub(super) fn log_startup_read(source: &InheritedKarArchive, artifact: &VerifiedKarPleArtifact) {
     let read = artifact.startup_read();
     eprintln!(
-        "leleka-kar-startup source={} verify={} metadata_bytes={} book_bytes={} hashed_bytes={} total_read_bytes={} identity_recheck={}",
+        "leleka-kar-startup source={} verify={} metadata_bytes={} book_bytes={} hashed_bytes={} \
+         total_read_bytes={} identity_recheck={}",
         if source.file_backed { "file" } else { "memfd" },
         read.trust.as_str(),
         read.metadata_bytes,
@@ -171,24 +172,33 @@ pub(super) fn input_diagnostic<W: std::io::Write>(
 pub(super) fn input_failure(phase: LoadPhase, error: InputBindingError) -> InputBindingError {
     input_diagnostic(&mut std::io::stderr().lock(), phase, error)
 }
-pub(super) fn kar_diagnostic<W: std::io::Write>(sink: &mut W, phase: LoadPhase, failure: &KarError) {
-    let class = match failure {
+/// The stable class name a failure is logged under.
+fn kar_class(failure: &KarError) -> &'static str {
+    match failure {
         KarError::Allocation => "Allocation",
         KarError::Io(_) => "Io",
         KarError::Range(_) => "Range",
         KarError::Format("KAR header CRC-32 mismatch") => "HeaderCrc",
         KarError::Format(_) => "Format",
-        KarError::Integrity("KAR archive/provenance identity mismatch") => "ArchiveIdentity",
-        KarError::Integrity("KAR full archive SHA-256 mismatch") => "ArchiveSha",
-        KarError::Integrity("KAR payload CRC-32 mismatch") => "PayloadCrc",
-        KarError::Integrity("KAR archive length changed") => "ArchiveLength",
-        KarError::Integrity("KAR sparse extents SHA-256 mismatch") => "ExtentsSha",
-        KarError::Integrity(_) => "Integrity",
+        KarError::Integrity(message) => integrity_class(message),
         KarError::Profile("KAR PLE partition missing") => "PartitionMissing",
         KarError::Profile("KAR PLE partition/source mapping mismatch") => "PartitionMapping",
         KarError::Profile("KAR PLE nonfinite book") => "BookFinite",
         KarError::Profile(_) => "Profile",
-    };
+    }
+}
+fn integrity_class(message: &str) -> &'static str {
+    match message {
+        "KAR archive/provenance identity mismatch" => "ArchiveIdentity",
+        "KAR full archive SHA-256 mismatch" => "ArchiveSha",
+        "KAR payload CRC-32 mismatch" => "PayloadCrc",
+        "KAR archive length changed" => "ArchiveLength",
+        "KAR sparse extents SHA-256 mismatch" => "ExtentsSha",
+        _ => "Integrity",
+    }
+}
+pub(super) fn kar_diagnostic<W: std::io::Write>(sink: &mut W, phase: LoadPhase, failure: &KarError) {
+    let class = kar_class(failure);
     if let KarError::Io(cause) = failure {
         let _ = writeln!(
             sink,

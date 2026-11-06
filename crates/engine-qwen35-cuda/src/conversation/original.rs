@@ -81,19 +81,26 @@ pub fn model_geometry(facts: &OriginalSessionFacts) -> ModelGeometry {
 
 /// The authoritative host copy mirrors the pool set of the format.
 fn host_pools(q: &OriginalQsaFacts) -> HostPools {
-    let streamed = q.mode != 0;
-    let (k_pool, v_pool) = (q.has("k_pool"), q.has("v_pool"));
-    let int8 = q.kv_int8 || q.kv_hybrid;
-    HostPools {
-        k_pool: streamed && k_pool,
-        v_pool: streamed && v_pool,
-        k_q: streamed && int8 && !q.kv_q4 && q.has("k_q"),
-        v_q: streamed && q.kv_int8 && !q.kv_q4 && q.has("v_q"),
-        k_scale: streamed && q.kv_int8 && q.has("k_scale"),
-        v_scale: streamed && q.kv_int8 && q.has("v_scale"),
-        k_q4: streamed && q.kv_q4 && q.has("k_q4"),
-        v_q4: streamed && (q.kv_q4 || q.kv_hybrid) && q.has("v_q4"),
+    if q.mode == 0 {
+        return HostPools::default();
     }
+    let mut pools = HostPools { k_pool: q.has("k_pool"), v_pool: q.has("v_pool"), ..HostPools::default() };
+    int8_pools(q, &mut pools);
+    q4_pools(q, &mut pools);
+    pools
+}
+
+fn int8_pools(q: &OriginalQsaFacts, pools: &mut HostPools) {
+    let int8 = q.kv_int8 || q.kv_hybrid;
+    pools.k_q = int8 && !q.kv_q4 && q.has("k_q");
+    pools.v_q = q.kv_int8 && !q.kv_q4 && q.has("v_q");
+    pools.k_scale = q.kv_int8 && q.has("k_scale");
+    pools.v_scale = q.kv_int8 && q.has("v_scale");
+}
+
+fn q4_pools(q: &OriginalQsaFacts, pools: &mut HostPools) {
+    pools.k_q4 = q.kv_q4 && q.has("k_q4");
+    pools.v_q4 = (q.kv_q4 || q.kv_hybrid) && q.has("v_q4");
 }
 
 fn stream_map(q: &OriginalQsaFacts) -> StreamMap {

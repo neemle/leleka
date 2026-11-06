@@ -32,19 +32,24 @@ fn refuse_starved_host() -> Result<(), BackendError> {
     if let Some(governor) = leleka_memory::Governor::global() {
         let need = governor.policy().soft_floor.saturating_add(RECONFIGURE_HEADROOM_BYTES);
         if let Some(available) = governor.probe().effective_available().filter(|available| *available < need) {
-            return Err(BackendError {
-                code: ErrorCode::ResourceExhausted,
-                message: format!(
-                    "reconfigure refused: only {} MiB of host memory are available and reopening the serve stack needs {} MiB (the soft floor plus {} MiB); free memory first or restart with `leleka up`; nothing was changed",
-                    available >> 20,
-                    need >> 20,
-                    RECONFIGURE_HEADROOM_BYTES >> 20
-                ),
-                retryable: false,
-            });
+            return Err(starved_host_error(available, need));
         }
     }
     Ok(())
+}
+
+fn starved_host_error(available: u64, need: u64) -> BackendError {
+    BackendError {
+        code: ErrorCode::ResourceExhausted,
+        message: format!(
+            "reconfigure refused: only {} MiB of host memory are available and reopening the serve stack needs {} \
+             MiB (the soft floor plus {} MiB); free memory first or restart with `leleka up`; nothing was changed",
+            available >> 20,
+            need >> 20,
+            RECONFIGURE_HEADROOM_BYTES >> 20
+        ),
+        retryable: false,
+    }
 }
 
 fn open_stack<'a, 'ctx>(

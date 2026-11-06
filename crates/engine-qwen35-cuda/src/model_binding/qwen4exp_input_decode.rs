@@ -1,22 +1,26 @@
 use super::{InputBindingError, InputResult};
 use leleka_quant_core as quant;
 
+/// `(kind, elements per block, bytes per block)` of every supported source kind.
+const BLOCKS: [(u32, usize, usize); 13] = [
+    (0, 1, 4),
+    (1, 1, 2),
+    (30, 1, 2),
+    (8, 32, 34),
+    (12, 256, 144),
+    (13, 256, 176),
+    (14, 256, 210),
+    (18, 256, 98),
+    (20, 32, 18),
+    (21, 256, 110),
+    (22, 256, 82),
+    (23, 256, 136),
+    (42, 64, 18),
+];
+
 pub(super) fn row_bytes(kind: u32, values: usize) -> InputResult<usize> {
-    let (elements, bytes) = match kind {
-        0 => (1, 4),
-        1 | 30 => (1, 2),
-        8 => (32, 34),
-        12 => (256, 144),
-        13 => (256, 176),
-        14 => (256, 210),
-        18 => (256, 98),
-        20 => (32, 18),
-        21 => (256, 110),
-        22 => (256, 82),
-        23 => (256, 136),
-        42 => (64, 18),
-        _ => return Err(InputBindingError::UnsupportedKind),
-    };
+    let (_, elements, bytes) =
+        *BLOCKS.iter().find(|block| block.0 == kind).ok_or(InputBindingError::UnsupportedKind)?;
     if values == 0 || !values.is_multiple_of(elements) {
         return Err(InputBindingError::Geometry);
     }
@@ -50,20 +54,24 @@ fn scalar(kind: u32, bytes: &[u8], output: &mut [f32]) {
         }
     }
 }
+type Decoder = fn(&[u8], &mut [f32]) -> Result<(), String>;
+
+/// The block decoder of every packed source kind.
+const DECODERS: [(u32, Decoder); 10] = [
+    (8, quant::q8_0::decode_into),
+    (12, quant::q4_k::decode_into),
+    (13, quant::q5_k::decode_into),
+    (14, quant::q6_k::decode_into),
+    (18, quant::iq3_xxs::decode_into),
+    (20, quant::iq4_nl::decode_into),
+    (21, quant::iq3_s::decode_into),
+    (22, quant::iq2_s::decode_into),
+    (23, quant::iq4_xs::decode_into),
+    (42, quant::q2_0::decode_into),
+];
+
 fn packed(kind: u32, bytes: &[u8], output: &mut [f32]) -> InputResult<()> {
-    let decode = match kind {
-        8 => quant::q8_0::decode_into,
-        12 => quant::q4_k::decode_into,
-        13 => quant::q5_k::decode_into,
-        14 => quant::q6_k::decode_into,
-        18 => quant::iq3_xxs::decode_into,
-        20 => quant::iq4_nl::decode_into,
-        21 => quant::iq3_s::decode_into,
-        22 => quant::iq2_s::decode_into,
-        23 => quant::iq4_xs::decode_into,
-        42 => quant::q2_0::decode_into,
-        _ => return Err(InputBindingError::UnsupportedKind),
-    };
+    let decode = DECODERS.iter().find(|entry| entry.0 == kind).ok_or(InputBindingError::UnsupportedKind)?.1;
     decode(bytes, output).map_err(|_| InputBindingError::Geometry)
 }
 

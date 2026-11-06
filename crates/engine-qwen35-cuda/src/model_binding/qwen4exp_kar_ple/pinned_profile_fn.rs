@@ -62,8 +62,7 @@ pub(crate) fn load_pinned_archive(source: &Path, owner_root: &Path) -> InputResu
 
 #[cfg(target_os = "linux")]
 pub(super) fn verify_pinned_provenance(source: &Path) -> InputResult<()> {
-    use sha2::{Digest, Sha256};
-    use std::io::Read;
+    use sha2::Digest;
     let mut name = source.as_os_str().to_os_string();
     name.push(".provenance.json");
     let mut file = private_copy::open_regular(Path::new(&name), None)?;
@@ -71,6 +70,18 @@ pub(super) fn verify_pinned_provenance(source: &Path) -> InputResult<()> {
     if length == 0 || length > 1024 * 1024 {
         return Err(InputBindingError::Range);
     }
+    let (digest, total) = hash_stream(&mut file, length)?;
+    if total != length || digest.finalize().as_slice() != PROVENANCE_DIGEST {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok(())
+}
+
+/// SHA-256 state and byte count of the file's stream, refused when it holds more than `length` bytes.
+#[cfg(target_os = "linux")]
+fn hash_stream(file: &mut File, length: u64) -> InputResult<(sha2::Sha256, u64)> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     let mut total = 0u64;
@@ -85,10 +96,7 @@ pub(super) fn verify_pinned_provenance(source: &Path) -> InputResult<()> {
         }
         digest.update(&buffer[..count]);
     }
-    if total != length || digest.finalize().as_slice() != PROVENANCE_DIGEST {
-        return Err(InputBindingError::Metadata);
-    }
-    Ok(())
+    Ok((digest, total))
 }
 
 #[cfg(not(target_os = "linux"))]

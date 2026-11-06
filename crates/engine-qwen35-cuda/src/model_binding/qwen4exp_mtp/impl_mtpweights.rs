@@ -120,13 +120,7 @@ impl MtpWeights {
     ) -> InputResult<MtpRows> {
         self.validate_binding(binding)?;
         let d = descriptor(role).dense.ok_or(InputBindingError::UnsupportedKind)?;
-        let row = match d.kind {
-            MtpKind::Q8_0 => d.columns.checked_div(32).and_then(|n| n.checked_mul(34)),
-            MtpKind::Bf16 => d.columns.checked_mul(2),
-            MtpKind::F32 => d.columns.checked_mul(4),
-            MtpKind::Q2_0 => None,
-        }
-        .ok_or(InputBindingError::Range)?;
+        let row = dense_row_bytes(d.kind, d.columns)?;
         let (relative, bytes) = row_range(d.rows, row, first, count)?;
         let offset = d.offset.checked_add(relative).ok_or(InputBindingError::Range)?;
         let data = read_exact_range(&self.dense, offset, bytes)?;
@@ -158,4 +152,14 @@ fn check_expert_scales(data: &[u8]) -> InputResult<()> {
         }
     }
     Ok(())
+}
+/// The byte width of one dense row of `columns` values.
+fn dense_row_bytes(kind: MtpKind, columns: usize) -> InputResult<usize> {
+    match kind {
+        MtpKind::Q8_0 => columns.checked_div(32).and_then(|n| n.checked_mul(34)),
+        MtpKind::Bf16 => columns.checked_mul(2),
+        MtpKind::F32 => columns.checked_mul(4),
+        MtpKind::Q2_0 => None,
+    }
+    .ok_or(InputBindingError::Range)
 }

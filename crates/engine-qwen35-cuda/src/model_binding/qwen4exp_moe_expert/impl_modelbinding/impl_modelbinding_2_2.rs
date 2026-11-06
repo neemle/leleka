@@ -107,6 +107,21 @@ impl ModelBinding {
         }
         Ok(scalar.into_boxed_slice())
     }
+    /// The admitted matrix and selected expert of a block request, checked before the artifact is borrowed.
+    fn block_request(
+        &self,
+        weights: &MoeExpertWeights,
+        selection: MoeExpertSelection,
+        role: MoeMatrixRole,
+        (first, count): (usize, usize),
+    ) -> InputResult<(Matrix, Option<u32>)> {
+        if !weights.matches(&self.identity(), weights.layer) {
+            return Err(E::Metadata);
+        }
+        let matrix = weights.matrix(selection, role)?;
+        validate_range(first, count, matrix.rows)?;
+        Ok((matrix, selected_expert(weights, selection)))
+    }
     pub(crate) fn moe_expert_block(
         &self,
         weights: &MoeExpertWeights,
@@ -115,12 +130,7 @@ impl ModelBinding {
         first: usize,
         count: usize,
     ) -> InputResult<MoeExpertBlock> {
-        if !weights.matches(&self.identity(), weights.layer) {
-            return Err(E::Metadata);
-        }
-        let matrix = weights.matrix(selection, role)?;
-        validate_range(first, count, matrix.rows)?;
-        let expert = selected_expert(weights, selection);
+        let (matrix, expert) = self.block_request(weights, selection, role, (first, count))?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         check_matrix_tensor(&artifact, &matrix, (expert.is_some(), role == MoeMatrixRole::Down))?;
         let limit = count.checked_mul(matrix.row_bytes).ok_or(E::Geometry)?;
