@@ -131,7 +131,7 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
     }
     // A fresh chain bound to this row; the QK/verification slots are attached by the caller.
     pub(super) fn new_chain(&self) -> Result<chain::Chain<'ctx>> {
-        let mut chain =
+        let chain =
             chain::Chain::new(self.context, self.binding.identity(), self.input.identity(), self.failed.clone())?;
         chain.validate(self.context, &self.binding.identity(), self.input.identity())?;
         Ok(chain)
