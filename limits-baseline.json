@@ -134,12 +134,6 @@
     "complexity": 11,
     "nesting": 1
    },
-   "leleka-model-format": {
-    "fn_lines": 69,
-    "complexity": 63,
-    "width": 69,
-    "nesting": 4
-   },
    "leleka-native-cpu-expert": {
     "fn_lines": 97,
     "complexity": 84,
@@ -327,7 +321,7 @@
    },
    "leleka-model-format": {
     "fn_lines": 71,
-    "width": 36,
+    "width": 18,
     "complexity": 13,
     "nesting": 4
    },
