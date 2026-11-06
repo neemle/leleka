@@ -23,7 +23,31 @@ pub(in crate::qwen_forward) fn split_group_pcie(
     if k == 0 || n == 0 || n % k != 0 || n > MAX_WINDOW_ENTRIES || n > cap || pcie_num > 256 {
         return Err(Error::InvalidDimension);
     }
-    let valid = |e: i32| (0..EXPERTS as i32).contains(&e);
+    let mut firsts = group_firsts(ids, &resident);
+    let (skip, skipped_experts) = tail_skip(ids, (k, tail_rank), &mut firsts, &resident);
+    let m = if pcie_num > 0 { (firsts.nmiss * pcie_num as usize) >> 8 } else { 0 };
+    // the misses that may be staged (all of them unless the caller restricts the share)
+    let eligible = eligible_misses(ids, &firsts.distinct, &skip, (&resident, &pcie_ok));
+    let share = PcieShare { eligible, m: m.min(eligible), staging, rank: 0 };
+    let (kinds, plan, pcie_experts) = assign_kinds(ids, (&firsts, &skip), (&resident, &pcie_ok), share);
+    Ok(GroupSplit { plan, kinds, pcie_experts, skipped_experts })
+}
+
+/// First-use bookkeeping of a group's ids: the first entry with the same id, the distinct first entries in routing
+/// order, and how many distinct experts miss the VRAM tier.
+struct Firsts {
+    first_of: Vec<usize>,
+    distinct: Vec<usize>,
+    nmiss: usize,
+}
+fn is_valid_expert(e: i32) -> bool {
+    (0..EXPERTS as i32).contains(&e)
+}
+fn is_miss(e: i32, resident: &impl Fn(u32) -> Option<usize>) -> bool {
+    is_valid_expert(e) && resident(e as u32).is_none()
+}
+fn group_firsts(ids: &[i32], resident: &impl Fn(u32) -> Option<usize>) -> Firsts {
+    let n = ids.len();
     // first_of[i]: the first entry with the same id; distinct: the first entries in routing order
     let mut first_of = vec![0usize; n];
     let mut distinct = Vec::with_capacity(n);
@@ -32,65 +56,96 @@ pub(in crate::qwen_forward) fn split_group_pcie(
         first_of[i] = (0..i).find(|&j| ids[j] == ids[i]).map_or(i, |j| first_of[j]);
         if first_of[i] == i {
             distinct.push(i);
-            if valid(ids[i]) && resident(ids[i] as u32).is_none() {
+            if is_miss(ids[i], resident) {
                 nmiss += 1;
             }
         }
     }
-    // the route tail skip: a missed expert no token of the window routes above rank `tail_rank` is dropped
+    Firsts { first_of, distinct, nmiss }
+}
+/// The route tail skip: a missed expert no token of the window routes above rank `tail_rank` is dropped.
+fn tail_skip(
+    ids: &[i32],
+    (k, tail_rank): (usize, u32),
+    firsts: &mut Firsts,
+    resident: &impl Fn(u32) -> Option<usize>,
+) -> (Vec<bool>, usize) {
+    let n = ids.len();
     let mut skip = vec![false; n];
     let mut skipped_experts = 0usize;
     if tail_rank > 0 {
         let mut best = vec![usize::MAX; n];
         for i in 0..n {
-            best[first_of[i]] = best[first_of[i]].min(i % k);
+            best[firsts.first_of[i]] = best[firsts.first_of[i]].min(i % k);
         }
-        for &i0 in &distinct {
-            if valid(ids[i0]) && resident(ids[i0] as u32).is_none() && best[i0] >= tail_rank as usize {
+        for &i0 in &firsts.distinct {
+            if is_miss(ids[i0], resident) && best[i0] >= tail_rank as usize {
                 skip[i0] = true;
                 skipped_experts += 1;
-                nmiss -= 1;
+                firsts.nmiss -= 1;
             }
         }
     }
-    let mut m = if pcie_num > 0 { (nmiss * pcie_num as usize) >> 8 } else { 0 };
-    // the misses that may be staged (all of them unless the caller restricts the share)
-    let eligible = distinct
-        .iter()
-        .filter(|&&i0| !skip[i0] && valid(ids[i0]) && resident(ids[i0] as u32).is_none() && pcie_ok(ids[i0] as u32))
-        .count();
-    m = m.min(eligible);
-    let mut eligible_rank = 0usize;
+    (skip, skipped_experts)
+}
+fn eligible_misses(
+    ids: &[i32],
+    distinct: &[usize],
+    skip: &[bool],
+    (resident, pcie_ok): (&impl Fn(u32) -> Option<usize>, &impl Fn(u32) -> bool),
+) -> usize {
+    distinct.iter().filter(|&&i0| !skip[i0] && is_miss(ids[i0], resident) && pcie_ok(ids[i0] as u32)).count()
+}
+/// The PCIe share of a group: the last `m` of the `eligible` misses in routing order, within the staging blobs.
+struct PcieShare {
+    eligible: usize,
+    m: usize,
+    staging: usize,
+    rank: usize,
+}
+impl PcieShare {
+    /// Whether the next eligible miss takes the PCIe share, with `staged` groups staged so far.
+    fn takes(&mut self, staged: usize) -> bool {
+        let take =
+            self.rank >= self.eligible - self.m && staged < self.staging && staged < ORIGINAL_VERIFY_MAX_PCIE_FETCHES;
+        self.rank += 1;
+        take
+    }
+}
+/// `(kind, vram slot)` of one distinct expert: -2 skipped, 0 VRAM, 1 PCIe, -1 CPU.
+fn expert_kind(
+    e: i32,
+    skipped: bool,
+    (resident, pcie_ok): (&impl Fn(u32) -> Option<usize>, &impl Fn(u32) -> bool),
+    (share, staged): (&mut PcieShare, usize),
+) -> (i8, Option<usize>) {
+    if skipped {
+        return (-2, None);
+    }
+    if !is_valid_expert(e) {
+        return (-1, None);
+    }
+    match resident(e as u32) {
+        Some(s) => (0, Some(s)),
+        None if pcie_ok(e as u32) => (if share.takes(staged) { 1 } else { -1 }, None),
+        None => (-1, None),
+    }
+}
+fn assign_kinds(
+    ids: &[i32],
+    (firsts, skip): (&Firsts, &[bool]),
+    (resident, pcie_ok): (&impl Fn(u32) -> Option<usize>, &impl Fn(u32) -> bool),
+    mut share: PcieShare,
+) -> (Vec<i8>, OriginalVerifyGpuPlan, Vec<u32>) {
+    let n = ids.len();
     let mut kinds = vec![-1i8; n];
     let mut plan = OriginalVerifyGpuPlan::new();
     let mut pcie_groups: Vec<Vec<u16>> = Vec::new();
     let mut pcie_experts = Vec::new();
-    for &i0 in &distinct {
+    for &i0 in &firsts.distinct {
         let e = ids[i0];
-        let mut kind = -1i8;
-        let mut slot = None;
-        if skip[i0] {
-            kind = -2;
-        } else if valid(e) {
-            match resident(e as u32) {
-                Some(s) => {
-                    kind = 0;
-                    slot = Some(s);
-                }
-                None => {
-                    if pcie_ok(e as u32) {
-                        if eligible_rank >= eligible - m
-                            && pcie_groups.len() < staging
-                            && pcie_groups.len() < ORIGINAL_VERIFY_MAX_PCIE_FETCHES
-                        {
-                            kind = 1;
-                        }
-                        eligible_rank += 1;
-                    }
-                }
-            }
-        }
-        let members: Vec<u16> = (i0..n).filter(|&i| first_of[i] == i0).map(|i| i as u16).collect();
+        let (kind, slot) = expert_kind(e, skip[i0], (resident, pcie_ok), (&mut share, pcie_groups.len()));
+        let members: Vec<u16> = (i0..n).filter(|&i| firsts.first_of[i] == i0).map(|i| i as u16).collect();
         for &i in &members {
             kinds[usize::from(i)] = kind;
         }
@@ -106,7 +161,7 @@ pub(in crate::qwen_forward) fn split_group_pcie(
     for members in pcie_groups {
         plan.push_pcie(members);
     }
-    Ok(GroupSplit { plan, kinds, pcie_experts, skipped_experts })
+    (kinds, plan, pcie_experts)
 }
 
 /// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages `pin_resident` locked may
@@ -161,41 +216,59 @@ pub(in crate::qwen_forward) fn choose_swaps(
     let mut cand: Vec<(f32, usize)> = Vec::with_capacity(EXPERTS);
     let mut vict: Vec<(f32, usize)> = Vec::with_capacity(EXPERTS);
     for layer in 0..LAYERS {
-        let u = &usage[layer * EXPERTS..(layer + 1) * EXPERTS];
         cand.clear();
         vict.clear();
-        for (e, &value) in u.iter().enumerate() {
-            if !resident(layer, e) {
-                if value >= min_count {
-                    cand.push((value, e));
-                }
-            } else {
-                vict.push((value, e));
-            }
-        }
+        let u = &usage[layer * EXPERTS..(layer + 1) * EXPERTS];
+        partition_layer(u, layer, &resident, min_count, (&mut cand, &mut vict));
         if cand.is_empty() || vict.is_empty() {
             continue;
         }
         cand.sort_by(|a, b| b.0.total_cmp(&a.0));
-        // Only as many victims as there are candidates can pair. The stable sort by value of experts pushed in ascending order is the order
-        // by (value, expert): selecting the `m` least of that total order and sorting only those gives the same first `m` without sorting all residents.
-        let m = cand.len().min(vict.len());
-        let by_value_then_expert = |a: &(f32, usize), b: &(f32, usize)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
-        if m < vict.len() {
-            vict.select_nth_unstable_by(m - 1, by_value_then_expert);
-            vict.truncate(m);
-        }
-        vict.sort_by(by_value_then_expert);
-        for (c, v) in cand.iter().zip(&vict) {
-            if c.0 < v.0 + margin {
-                break;
-            }
-            swaps.push(Swap { gain: c.0 - v.0, layer, incoming: c.1, outgoing: v.1 });
-        }
+        trim_victims(&mut vict, cand.len());
+        push_pairs(&cand, &vict, margin, layer, &mut swaps);
     }
     swaps.sort_by(|a, b| b.gain.total_cmp(&a.gain));
     swaps.truncate(max_swaps);
     swaps
+}
+/// One layer's experts split into swap candidates (not resident, routed often enough) and victims (resident).
+fn partition_layer(
+    u: &[f32],
+    layer: usize,
+    resident: &impl Fn(usize, usize) -> bool,
+    min_count: f32,
+    (cand, vict): (&mut Vec<(f32, usize)>, &mut Vec<(f32, usize)>),
+) {
+    for (e, &value) in u.iter().enumerate() {
+        if !resident(layer, e) {
+            if value >= min_count {
+                cand.push((value, e));
+            }
+        } else {
+            vict.push((value, e));
+        }
+    }
+}
+/// Only as many victims as there are candidates can pair. The stable sort by value of experts pushed in ascending
+/// order is the order by (value, expert): selecting the `m` least of that total order and sorting only those gives
+/// the same first `m` without sorting all residents.
+fn trim_victims(vict: &mut Vec<(f32, usize)>, candidates: usize) {
+    let m = candidates.min(vict.len());
+    let by_value_then_expert = |a: &(f32, usize), b: &(f32, usize)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+    if m < vict.len() {
+        vict.select_nth_unstable_by(m - 1, by_value_then_expert);
+        vict.truncate(m);
+    }
+    vict.sort_by(by_value_then_expert);
+}
+/// The swaps of one layer: candidates (most routed first) against victims (least routed first) while the lead holds.
+fn push_pairs(cand: &[(f32, usize)], vict: &[(f32, usize)], margin: f32, layer: usize, swaps: &mut Vec<Swap>) {
+    for (c, v) in cand.iter().zip(vict) {
+        if c.0 < v.0 + margin {
+            break;
+        }
+        swaps.push(Swap { gain: c.0 - v.0, layer, incoming: c.1, outgoing: v.1 });
+    }
 }
 
 /// The earlier implementation (full sorts), kept to prove the faster one picks exactly the same swaps in the same order.
@@ -214,26 +287,13 @@ pub(super) fn choose_swaps_reference(
         let u = &usage[layer * EXPERTS..(layer + 1) * EXPERTS];
         let mut cand: Vec<(f32, usize)> = Vec::new();
         let mut vict: Vec<(f32, usize)> = Vec::new();
-        for (e, &value) in u.iter().enumerate() {
-            if !resident(layer, e) {
-                if value >= min_count {
-                    cand.push((value, e));
-                }
-            } else {
-                vict.push((value, e));
-            }
-        }
+        partition_layer(u, layer, &resident, min_count, (&mut cand, &mut vict));
         if cand.is_empty() || vict.is_empty() {
             continue;
         }
         cand.sort_by(|a, b| b.0.total_cmp(&a.0));
         vict.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (c, v) in cand.iter().zip(&vict) {
-            if c.0 < v.0 + margin {
-                break;
-            }
-            swaps.push(Swap { gain: c.0 - v.0, layer, incoming: c.1, outgoing: v.1 });
-        }
+        push_pairs(&cand, &vict, margin, layer, &mut swaps);
     }
     swaps.sort_by(|a, b| b.gain.total_cmp(&a.gain));
     swaps.truncate(max_swaps);
