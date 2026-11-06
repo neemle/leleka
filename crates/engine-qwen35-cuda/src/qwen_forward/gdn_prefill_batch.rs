@@ -141,3 +141,5 @@ mod impl_buffers;
 use impl_buffers::release_pool;
 #[path = "gdn_prefill_batch/impl_gdnstage.rs"]
 mod impl_gdnstage;
+#[path = "gdn_prefill_batch/step_batch_fns.rs"]
+mod step_batch_fns;
