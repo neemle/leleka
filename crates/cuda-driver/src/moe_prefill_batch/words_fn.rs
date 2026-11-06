@@ -37,51 +37,48 @@ impl MoePrefillBatch<'_> {
         self.functions = None;
         let mut result = Ok(());
         if let Some(buffer) = self.status.take() {
-            let release = if self.context.is_poisoned() {
-                std::mem::forget(buffer);
-                Err(Error::ContextPoisoned)
-            } else {
-                buffer.release()
-            };
-            if release.is_err() {
-                self.context.poisoned.set(true);
-            }
-            result = combine(result, release);
+            result = combine(result, self.retire_buffer(buffer));
         }
         if let Some(buffer) = self.slots.take() {
-            let release = if self.context.is_poisoned() {
-                std::mem::forget(buffer);
-                Err(Error::ContextPoisoned)
-            } else {
-                buffer.release()
-            };
-            if release.is_err() {
-                self.context.poisoned.set(true);
-            }
-            result = combine(result, release);
+            result = combine(result, self.retire_buffer(buffer));
         }
         let modules = std::mem::take(&mut self.modules);
         for module in modules.into_iter().flatten() {
-            let release = if self.context.is_poisoned() {
-                self.context.retain_driver();
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(guard) => {
-                        let unload = self.context.driver.api.unload(module);
-                        let pop = guard.finish();
-                        combine(unload, pop)
-                    }
-                    Err(error) => Err(error),
-                }
-            };
-            if release.is_err() {
-                self.context.poisoned.set(true);
-                self.context.retain_driver();
-            }
-            result = combine(result, release);
+            result = combine(result, self.retire_module(module));
         }
         result
+    }
+    fn retire_buffer(&self, buffer: DeviceBuffer<'_>) -> Result<()> {
+        let release = if self.context.is_poisoned() {
+            std::mem::forget(buffer);
+            Err(Error::ContextPoisoned)
+        } else {
+            buffer.release()
+        };
+        if release.is_err() {
+            self.context.poisoned.set(true);
+        }
+        release
+    }
+    fn retire_module(&self, module: ffi::ModuleHandle) -> Result<()> {
+        let release = if self.context.is_poisoned() {
+            self.context.retain_driver();
+            Err(Error::ContextPoisoned)
+        } else {
+            match self.context.enter() {
+                Ok(guard) => {
+                    let unload = self.context.driver.api.unload(module);
+                    let pop = guard.finish();
+                    combine(unload, pop)
+                }
+                Err(error) => Err(error),
+            }
+        };
+        if release.is_err() {
+            self.context.poisoned.set(true);
+            self.context.retain_driver();
+        }
+        release
     }
 }
 impl Drop for MoePrefillBatch<'_> {

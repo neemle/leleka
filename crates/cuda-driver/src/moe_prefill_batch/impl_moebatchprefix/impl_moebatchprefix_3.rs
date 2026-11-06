@@ -38,18 +38,10 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         self.ready(Step::Combine)?;
         let t = self.tokens;
         check_slot_map(slot, t)?;
-        let w = self.handle(Role::Weights)?;
-        let shared = self.handle(Role::Shared)?;
-        let sg = self.handle(Role::Sg)?;
+        let (w, shared, sg) = self.combine_inputs()?;
         let dm_h = self.bind(Role::Dm, dm, t * SELECTED * N * F32, false)?;
         let bo_h = self.bind(Role::Bo, bo, t * N * F32, false)?;
-        let private = self.batch.slots.as_mut().ok_or(Error::ContextPoisoned)?;
-        let slot_h = private.handle.ok_or(Error::ContextPoisoned)?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(slot.len() * F32).map_err(|_| Error::HostAllocation)?;
-        bytes.extend(slot.iter().flat_map(|v| v.to_le_bytes()));
-        private.copy_from_range(0, &bytes)?;
-        self.bindings.bind(Role::Slot, slot_h, SLOT_BYTES)?;
+        let slot_h = self.upload_slot_map(slot)?;
         self.push_kernel(
             MoeKernel::Combine,
             linear(t * N)?,
@@ -66,6 +58,21 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         self.scan(MoeBatchStage::Bo, Role::Bo)?;
         self.step = self.step.next();
         Ok(())
+    }
+    /// The already bound route weights, shared output and scalar-gate logits the combine consumes.
+    fn combine_inputs(&self) -> Result<(ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle)> {
+        Ok((self.handle(Role::Weights)?, self.handle(Role::Shared)?, self.handle(Role::Sg)?))
+    }
+    /// Upload the validated row map into the private slot allocation and bind it.
+    fn upload_slot_map(&mut self, slot: &[i32]) -> Result<ffi::BufferHandle> {
+        let private = self.batch.slots.as_mut().ok_or(Error::ContextPoisoned)?;
+        let slot_h = private.handle.ok_or(Error::ContextPoisoned)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(slot.len() * F32).map_err(|_| Error::HostAllocation)?;
+        bytes.extend(slot.iter().flat_map(|v| v.to_le_bytes()));
+        private.copy_from_range(0, &bytes)?;
+        self.bindings.bind(Role::Slot, slot_h, SLOT_BYTES)?;
+        Ok(slot_h)
     }
 
     /// Drain the complete admitted prefix once. Earlier numerical refusal beats a later admission error; an
@@ -96,75 +103,116 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
 
     pub(in super::super) fn drain(mut self, fetch: bool) -> Result<Drained> {
         let status = self.batch.status_handle()?;
-        let mut statuses = staging(STATUS_BYTES)?;
-        let write_fetch = fetch && self.refusal.is_none();
-        let route_bytes = self.tokens * SELECTED * F32;
-        let mut fetched_ids = staging(if write_fetch { route_bytes } else { 0 })?;
-        let mut fetched_weights = staging(if write_fetch { route_bytes } else { 0 })?;
+        let mut host = DrainStaging::new(self.tokens, fetch && self.refusal.is_none())?;
         if self.commands.len() > 1 {
-            let context = self.batch.context;
-            let guard = context.enter().inspect_err(|_| {
-                self.batch.failed = true;
-                context.poisoned.set(true);
-            })?;
-            // The caller's inputs arrived by synchronous pageable H2D, which may return after host staging only. The
-            // program runs on the adapter's dedicated NON-BLOCKING stream, which the legacy default stream does not
-            // order against: one real context synchronization separates them.
-            let mut operation = context.driver.api.synchronize();
-            if operation.is_ok() {
-                for command in &mut self.commands {
-                    operation = command.launch(context);
-                    if operation.is_err() {
-                        break;
-                    }
-                }
-            }
-            // Every program kernel and GEMM is on the non-blocking stream: the D2H below is only ordered after them
-            // by this completion fence.
-            let sync = context.driver.api.synchronize();
-            if operation.is_ok() && sync.is_ok() {
-                operation = context.driver.api.copy_to(status, &mut statuses);
-            }
-            if operation.is_ok() && sync.is_ok() && write_fetch {
-                let (ids, weights) = self.fetch.ok_or(Error::InvalidQwenShape)?;
-                operation = context.driver.api.copy_to(ids, &mut fetched_ids);
-                if operation.is_ok() {
-                    operation = context.driver.api.copy_to(weights, &mut fetched_weights);
-                }
-            }
-            let pop = guard.finish();
-            if operation.is_err() || sync.is_err() || pop.is_err() {
-                self.batch.failed = true;
-                context.poisoned.set(true);
-            }
-            if sync.is_err() || pop.is_err() {
-                // Completion is uncertain: retain every actual argument/staging owner and every borrowed buffer.
-                std::mem::forget((self.commands, self.held, statuses, fetched_ids, fetched_weights));
-                return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain MoE batch drain"));
-            }
-            combine(combine(operation, sync), pop)?;
+            self.run_commands(status, &mut host)?;
         }
-        let refusal = match decode_statuses(&statuses, self.checks) {
-            Ok(refusal) => refusal,
+        let refusal = self.decode_refusal(&host.statuses)?;
+        let route = if host.write_fetch && refusal.is_none() { Some(self.checked_route(&host)?) } else { None };
+        Ok(Drained { refusal, deferred: self.refusal, route })
+    }
+    /// Run the whole program, then read the status words (and the route when asked) back after one completion fence.
+    fn run_commands(&mut self, status: ffi::BufferHandle, host: &mut DrainStaging) -> Result<()> {
+        let context = self.batch.context;
+        let guard = context.enter().inspect_err(|_| {
+            self.batch.failed = true;
+            context.poisoned.set(true);
+        })?;
+        let operation = self.launch_program(context);
+        // Every program kernel and GEMM is on the non-blocking stream: the D2H below is only ordered after them
+        // by this completion fence.
+        let sync = context.driver.api.synchronize();
+        let operation =
+            if operation.is_ok() && sync.is_ok() { self.read_back(context, status, host)? } else { operation };
+        let pop = guard.finish();
+        self.settle_drain(host, [operation, sync, pop])
+    }
+    fn launch_program(&mut self, context: &Context<'_>) -> Result<()> {
+        // The caller's inputs arrived by synchronous pageable H2D, which may return after host staging only. The
+        // program runs on the adapter's dedicated NON-BLOCKING stream, which the legacy default stream does not
+        // order against: one real context synchronization separates them.
+        let mut operation = context.driver.api.synchronize();
+        if operation.is_ok() {
+            for command in &mut self.commands {
+                operation = command.launch(context);
+                if operation.is_err() {
+                    break;
+                }
+            }
+        }
+        operation
+    }
+    /// D2H of the status words and, when fetching, the route ids and weights; only after a clean fence.
+    fn read_back(
+        &self,
+        context: &Context<'_>,
+        status: ffi::BufferHandle,
+        host: &mut DrainStaging,
+    ) -> Result<Result<()>> {
+        let mut operation = context.driver.api.copy_to(status, &mut host.statuses);
+        if operation.is_ok() && host.write_fetch {
+            let (ids, weights) = self.fetch.ok_or(Error::InvalidQwenShape)?;
+            operation = context.driver.api.copy_to(ids, &mut host.ids);
+            if operation.is_ok() {
+                operation = context.driver.api.copy_to(weights, &mut host.weights);
+            }
+        }
+        Ok(operation)
+    }
+    fn settle_drain(&mut self, host: &mut DrainStaging, [operation, sync, pop]: [Result<()>; 3]) -> Result<()> {
+        let context = self.batch.context;
+        if operation.is_err() || sync.is_err() || pop.is_err() {
+            self.batch.failed = true;
+            context.poisoned.set(true);
+        }
+        if sync.is_err() || pop.is_err() {
+            // Completion is uncertain: retain every actual argument/staging owner and every borrowed buffer.
+            std::mem::forget((
+                std::mem::take(&mut self.commands),
+                std::mem::take(&mut self.held),
+                std::mem::take(&mut host.statuses),
+                std::mem::take(&mut host.ids),
+                std::mem::take(&mut host.weights),
+            ));
+            return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain MoE batch drain"));
+        }
+        combine(combine(operation, sync), pop)
+    }
+    fn decode_refusal(&mut self, statuses: &[u8]) -> Result<Option<MoeBatchStage>> {
+        match decode_statuses(statuses, self.checks) {
+            Ok(refusal) => Ok(refusal),
             Err(error) => {
                 self.batch.failed = true;
                 self.batch.context.poisoned.set(true);
-                return Err(error);
+                Err(error)
             }
-        };
-        let route = if write_fetch && refusal.is_none() {
-            let ids = words::<i32>(&fetched_ids, i32::from_le_bytes)?;
-            let weights = words::<f32>(&fetched_weights, f32::from_le_bytes)?;
-            // The scans cover the weights; the ids are integers and must be real experts.
-            if ids.iter().any(|id| !(0..EXPERTS as i32).contains(id)) {
-                self.batch.failed = true;
-                self.batch.context.poisoned.set(true);
-                return Err(Error::InvalidDriverValue("MoE route id outside the expert range"));
-            }
-            Some(MoeRouteBatch { ids, weights })
-        } else {
-            None
-        };
-        Ok(Drained { refusal, deferred: self.refusal, route })
+        }
+    }
+    fn checked_route(&mut self, host: &DrainStaging) -> Result<MoeRouteBatch> {
+        let ids = words::<i32>(&host.ids, i32::from_le_bytes)?;
+        let weights = words::<f32>(&host.weights, f32::from_le_bytes)?;
+        // The scans cover the weights; the ids are integers and must be real experts.
+        if ids.iter().any(|id| !(0..EXPERTS as i32).contains(id)) {
+            self.batch.failed = true;
+            self.batch.context.poisoned.set(true);
+            return Err(Error::InvalidDriverValue("MoE route id outside the expert range"));
+        }
+        Ok(MoeRouteBatch { ids, weights })
+    }
+}
+/// Owned host staging of one drain: the status words and, when the route is fetched, its ids and weights.
+struct DrainStaging {
+    statuses: Vec<u8>,
+    ids: Vec<u8>,
+    weights: Vec<u8>,
+    write_fetch: bool,
+}
+impl DrainStaging {
+    fn new(tokens: usize, write_fetch: bool) -> Result<Self> {
+        let statuses = staging(STATUS_BYTES)?;
+        let route_bytes = tokens * SELECTED * F32;
+        let ids = staging(if write_fetch { route_bytes } else { 0 })?;
+        let weights = staging(if write_fetch { route_bytes } else { 0 })?;
+        Ok(Self { statuses, ids, weights, write_fetch })
     }
 }
