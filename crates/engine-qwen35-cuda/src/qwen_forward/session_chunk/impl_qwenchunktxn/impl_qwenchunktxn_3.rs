@@ -76,10 +76,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// The witness row index inside this transaction, from its position.
     fn witness_index(&self, witness: &ChunkRowResidual) -> Result<usize> {
-        usize::try_from(
-            witness.position.get().checked_sub(self.session.next_position).ok_or(Error::InvalidPosition)?,
-        )
-        .map_err(|_| Error::Overflow)
+        usize::try_from(witness.position.get().checked_sub(self.session.next_position).ok_or(Error::InvalidPosition)?)
+            .map_err(|_| Error::Overflow)
     }
     /// The witness matches the recorded row and expected next token, and its streams are finite.
     fn witness_row_matches(&self, witness: &ChunkRowResidual, index: usize, row: &Row) -> bool {

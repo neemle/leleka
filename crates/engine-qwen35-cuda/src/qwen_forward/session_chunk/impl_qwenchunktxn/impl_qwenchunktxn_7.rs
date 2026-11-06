@@ -95,7 +95,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         Ok(())
     }
     /// The proof does not name the batch row stored for `index` at `layer`, or the window cursors are off.
-    fn ffn_row_mismatch(&self, (first, end): (usize, usize), (index, layer): (usize, LayerId), row: &ChunkFfnRow, stored: &Rc<()>) -> bool {
+    fn ffn_row_mismatch(
+        &self,
+        (first, end): (usize, usize),
+        (index, layer): (usize, LayerId),
+        row: &ChunkFfnRow,
+        stored: &Rc<()>,
+    ) -> bool {
         let proof = &row.proof;
         self.batch_layer != Some(layer)
             || index < first

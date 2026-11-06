@@ -38,6 +38,20 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             Ok(false)
         }
     }
+    /// The seal covers the window and continues the resident witness of `slot` to the end position.
+    fn check_qsa_seal(
+        &self,
+        (binding, dense): (&ModelBinding, &DenseWeightCache<'driver>),
+        seal: &ResidentQsaSeal<'driver>,
+        (layer, slot): (LayerId, usize),
+    ) -> Result<()> {
+        seal.validate_for(binding, dense, self.session, layer, self.phase.first, self.tokens.len())?;
+        let prior = self.session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+        if !seal.previous_matches(prior) {
+            return Err(Error::IdentityMismatch);
+        }
+        seal.next_prior().validate_for_session(binding, self.session, layer, self.phase.end)
+    }
     /// A QSA slot holds a seal continuing the resident witness to the end position over a live layer, and a
     /// non-QSA slot holds neither seal nor layer: whether it is required.
     fn publish_qsa_slot(
@@ -51,12 +65,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             return if seal.is_some() || layer_slot.is_some() { Err(Error::IdentityMismatch) } else { Ok(false) };
         }
         let seal = seal.as_ref().ok_or(Error::IdentityMismatch)?;
-        seal.validate_for(binding, dense, self.session, layer, self.phase.first, self.tokens.len())?;
-        let prior = self.session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-        if !seal.previous_matches(prior) {
-            return Err(Error::IdentityMismatch);
-        }
-        seal.next_prior().validate_for_session(binding, self.session, layer, self.phase.end)?;
+        self.check_qsa_seal((binding, dense), seal, (layer, slot))?;
         if layer_slot.is_none() {
             return Err(Error::IdentityMismatch);
         }

@@ -201,31 +201,39 @@ fn owned_tokens(tokens: &[TokenId]) -> Result<Vec<TokenId>> {
     owned.extend_from_slice(tokens);
     Ok(owned)
 }
+/// One QSA slot holds a resident witness valid at the session position and no non-resident state.
+fn check_prompt_slot(session: &QwenSession<'_>, binding: &ModelBinding, slot: usize) -> Result<()> {
+    let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+    session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(
+        binding,
+        session,
+        layer,
+        session.next_position,
+    )?;
+    if session.qsa_states[slot].is_some() {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+/// The window length or the binding does not fit a bound 48-layer device session.
+fn prompt_session_off(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -> bool {
+    !(1..=8192).contains(&count)
+        || binding.layer_count() != 48
+        || !session.binding.matches(&binding.identity())
+        || session.layer_count != 48
+        || session.cuda.is_none()
+}
 /// The session is a bound 48-layer device session, every QSA slot holds a resident witness valid at its
 /// position (and no non-resident state), and the window length is within the prompt bound.
 fn check_prompt_session(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -> Result<()> {
     for slot in 0..48 {
         if session.qsa_layers[slot] {
-            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
-            session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?.validate_for_session(
-                binding,
-                session,
-                layer,
-                session.next_position,
-            )?;
-            if session.qsa_states[slot].is_some() {
-                return Err(Error::IdentityMismatch);
-            }
+            check_prompt_slot(session, binding, slot)?;
         } else if session.resident_qsa_states[slot].is_some() {
             return Err(Error::IdentityMismatch);
         }
     }
-    if !(1..=8192).contains(&count)
-        || binding.layer_count() != 48
-        || !session.binding.matches(&binding.identity())
-        || session.layer_count != 48
-        || session.cuda.is_none()
-    {
+    if prompt_session_off(session, binding, count) {
         return Err(Error::IdentityMismatch);
     }
     Ok(())

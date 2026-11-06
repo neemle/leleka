@@ -4,15 +4,8 @@
 use super::*;
 
 impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
-    pub(in crate::qwen_forward) fn gdn_prior(&self, layer: LayerId) -> Result<GdnPrior> {
-        self.validate_phase(GrRole::Attention(layer.get()), true)?;
-        let slot = layer.get() as usize;
-        if slot >= 48 || !self.session.gdn_layers[slot] || self.gdn_completed.get() & (1 << slot) != 0 {
-            return Err(Error::IdentityMismatch);
-        }
-        if let Some(prior) = self.gdn_priors.borrow()[slot].as_ref() {
-            return Ok(prior.clone());
-        }
+    /// The rolling GDN state at the window start: the session's prior, or the zero state at position 0.
+    fn gdn_start_prior(&self, slot: usize, layer: LayerId) -> Result<GdnPrior> {
         let prior = match &self.session.gdn_states[slot] {
             Some(prior) => prior.clone(),
             None if self.phase.first == 0 => {
@@ -26,6 +19,18 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
             layer,
             Position::new(self.phase.first, crate::qwen_forward::contract::position_dimension())?,
         )?;
+        Ok(prior)
+    }
+    pub(in crate::qwen_forward) fn gdn_prior(&self, layer: LayerId) -> Result<GdnPrior> {
+        self.validate_phase(GrRole::Attention(layer.get()), true)?;
+        let slot = layer.get() as usize;
+        if slot >= 48 || !self.session.gdn_layers[slot] || self.gdn_completed.get() & (1 << slot) != 0 {
+            return Err(Error::IdentityMismatch);
+        }
+        if let Some(prior) = self.gdn_priors.borrow()[slot].as_ref() {
+            return Ok(prior.clone());
+        }
+        let prior = self.gdn_start_prior(slot, layer)?;
         self.gdn_priors.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?[slot] = Some(prior.clone());
         Ok(prior)
     }
@@ -45,6 +50,24 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         self.gdn_completed.set(self.gdn_completed.get() | (1 << layer.get()));
         Ok(())
     }
+    /// The PLE prior stands at position `at` of the session.
+    fn validate_ple_at(&self, prior: &PlePrior, at: u64) -> Result<()> {
+        prior.validate(
+            &self.session.binding,
+            &self.session.ple_owner,
+            Position::new(at, crate::qwen_forward::contract::position_dimension())?,
+        )
+    }
+    /// The rolling PLE state at the window start: the session's prior, or the zero state at position 0.
+    fn ple_start_prior(&self) -> Result<PlePrior> {
+        let prior = match &self.session.ple_state {
+            Some(prior) => prior.clone(),
+            None if self.phase.first == 0 => PlePrior::zero(self.session.binding.clone(), &self.session.ple_owner)?,
+            None => return Err(Error::IdentityMismatch),
+        };
+        self.validate_ple_at(&prior, self.phase.first)?;
+        Ok(prior)
+    }
     pub(in crate::qwen_forward) fn ple_prior(&self) -> Result<PlePrior> {
         self.validate_phase(GrRole::Attention(1), false)?;
         if !self.session.ple_required || self.next_ple.borrow().is_some() {
@@ -53,16 +76,7 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         if let Some(prior) = self.ple_prior.borrow().as_ref() {
             return Ok(prior.clone());
         }
-        let prior = match &self.session.ple_state {
-            Some(prior) => prior.clone(),
-            None if self.phase.first == 0 => PlePrior::zero(self.session.binding.clone(), &self.session.ple_owner)?,
-            None => return Err(Error::IdentityMismatch),
-        };
-        prior.validate(
-            &self.session.binding,
-            &self.session.ple_owner,
-            Position::new(self.phase.first, crate::qwen_forward::contract::position_dimension())?,
-        )?;
+        let prior = self.ple_start_prior()?;
         *self.ple_prior.try_borrow_mut().map_err(|_| Error::IdentityMismatch)? = Some(prior.clone());
         Ok(prior)
     }
@@ -74,19 +88,11 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         let actual = self.ple_prior.borrow().clone().ok_or(Error::IdentityMismatch)?;
         // Initial zero prior must be retained by the authentic producer; its
         // owner/range validation is authoritative even when no prior is stored.
-        prior.validate(
-            &self.session.binding,
-            &self.session.ple_owner,
-            Position::new(self.phase.first, crate::qwen_forward::contract::position_dimension())?,
-        )?;
+        self.validate_ple_at(prior, self.phase.first)?;
         if !actual.same_state(prior) {
             return Err(Error::IdentityMismatch);
         }
-        next.validate(
-            &self.session.binding,
-            &self.session.ple_owner,
-            Position::new(self.phase.end, crate::qwen_forward::contract::position_dimension())?,
-        )?;
+        self.validate_ple_at(&next, self.phase.end)?;
         *self.next_ple.try_borrow_mut().map_err(|_| Error::IdentityMismatch)? = Some(next);
         Ok(())
     }

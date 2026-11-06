@@ -83,20 +83,20 @@ impl<'driver> QwenSession<'driver> {
         self.resident_qsa_states[slot] = Some(prior);
         Ok(())
     }
-    pub(in crate::qwen_forward) fn install_original_qsa_seed_set(
-        &mut self,
-        binding: &ModelBinding,
-        priors: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
-    ) -> Result<()> {
-        self.target_origin()?;
-        if self.next_position != 0
+    /// The session is not an empty, untouched 48-layer session of `binding`.
+    fn seed_set_blocked(&self, binding: &ModelBinding) -> bool {
+        self.next_position != 0
             || self.layer_count != 48
             || !self.binding.matches(&binding.identity())
             || self.qsa_states.iter().any(Option::is_some)
             || self.resident_qsa_states.iter().any(Option::is_some)
-        {
-            return Err(Error::IdentityMismatch);
-        }
+    }
+    /// A QSA slot holds a prior valid at position 0; every other slot holds none.
+    fn validate_seed_slots(
+        &self,
+        binding: &ModelBinding,
+        priors: &[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
+    ) -> Result<()> {
         for slot in 0..48 {
             if self.qsa_layers[slot] {
                 let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
@@ -105,6 +105,18 @@ impl<'driver> QwenSession<'driver> {
                 return Err(Error::IdentityMismatch);
             }
         }
+        Ok(())
+    }
+    pub(in crate::qwen_forward) fn install_original_qsa_seed_set(
+        &mut self,
+        binding: &ModelBinding,
+        priors: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
+    ) -> Result<()> {
+        self.target_origin()?;
+        if self.seed_set_blocked(binding) {
+            return Err(Error::IdentityMismatch);
+        }
+        self.validate_seed_slots(binding, &priors)?;
         self.complete_cuda()?;
         self.resident_qsa_states = priors;
         Ok(())

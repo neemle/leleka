@@ -134,7 +134,12 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         Ok(())
     }
     /// The read is the one recorded for `index` in this chunk at `layer`.
-    fn read_is_source(&self, source: &AttentionSource, read: &ChunkAttentionRow, (index, layer): (usize, LayerId)) -> bool {
+    fn read_is_source(
+        &self,
+        source: &AttentionSource,
+        read: &ChunkAttentionRow,
+        (index, layer): (usize, LayerId),
+    ) -> bool {
         Rc::ptr_eq(&self.chunk, &read.chunk)
             && Rc::ptr_eq(&source.proof, &read.proof)
             && Rc::ptr_eq(&source.read, &read.read)

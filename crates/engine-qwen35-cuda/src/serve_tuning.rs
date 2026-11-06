@@ -46,7 +46,11 @@ impl Tuning {
         let tuning: Tuning =
             serde_json::from_str(text).map_err(|error| format!("invalid settings document: {error}"))?;
         if tuning == Tuning::default() {
-            return Err("the settings document changes nothing (members: context_tokens, prefill_capacity, kv_resident, prefix_cache_mib, prefix_cache_tail, prefix_cache_block, prefix_retention_min, cpu_workers, spec_min_p)".into());
+            return Err(
+                "the settings document changes nothing (members: context_tokens, prefill_capacity, kv_resident, \
+                prefix_cache_mib, prefix_cache_tail, prefix_cache_block, prefix_retention_min, cpu_workers, spec_min_p)"
+                    .into(),
+            );
         }
         Ok(tuning)
     }
@@ -64,7 +68,8 @@ impl Tuning {
         self.apply_workers(&mut applied)?;
         self.apply_spec_min_p(&mut applied)?;
         self.apply_prefix(&mut applied)?;
-        // a block larger than the (possibly new) prefill chunk is refused by the stack; catch it here with a clear message
+        // a block larger than the (possibly new) prefill chunk is refused by the stack;
+        // catch it here with a clear message
         let chunk = applied.next.prefill_capacity.unwrap_or(2048);
         if let Some(prefix) = &applied.next.prefix_cache {
             if prefix.block_tokens > chunk {
@@ -114,7 +119,8 @@ impl Tuning {
             let in_force = applied.next.kv_resident.unwrap_or(DEFAULT_KV_RESIDENT);
             if cells != in_force {
                 return Err(format!(
-                    "kv_resident is fixed for the life of the process (now {in_force}); change it with a restart (`leleka up --kv-resident`)"
+                    "kv_resident is fixed for the life of the process (now {in_force}); \
+                     change it with a restart (`leleka up --kv-resident`)"
                 ));
             }
         }
@@ -171,18 +177,10 @@ impl Tuning {
             prefix.budget_bytes = prefix_budget(text)?;
         }
         if let Some(tail) = &self.prefix_cache_tail {
-            prefix.tail = match tail.as_str() {
-                "off" => PrefixTail::Off,
-                "prompt" => PrefixTail::Prompt,
-                "reply" => PrefixTail::Reply,
-                _ => return Err("prefix_cache_tail must be off, prompt or reply".into()),
-            };
+            prefix.tail = prefix_tail(tail)?;
         }
         if let Some(block) = self.prefix_cache_block {
-            if block % 256 != 0 || block > 8192 {
-                return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
-            }
-            prefix.block_tokens = block;
+            prefix.block_tokens = prefix_block(block)?;
         }
         if let Some(minutes) = self.prefix_retention_min {
             prefix.retention_s = Some(minutes.saturating_mul(60));
@@ -211,6 +209,24 @@ struct Applied {
     changed: Vec<&'static str>,
 }
 
+/// The request-end checkpoint mode named by the document.
+fn prefix_tail(tail: &str) -> Result<PrefixTail, String> {
+    match tail {
+        "off" => Ok(PrefixTail::Off),
+        "prompt" => Ok(PrefixTail::Prompt),
+        "reply" => Ok(PrefixTail::Reply),
+        _ => Err("prefix_cache_tail must be off, prompt or reply".into()),
+    }
+}
+
+/// The prefix block size named by the document: a multiple of 256, at most 8192.
+fn prefix_block(block: usize) -> Result<usize, String> {
+    if block % 256 != 0 || block > 8192 {
+        return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
+    }
+    Ok(block)
+}
+
 /// The host-RAM budget of the prefix cache: `"auto"`, `"off"` (or `"0"`), or a size in MiB.
 fn prefix_budget(text: &str) -> Result<Option<u64>, String> {
     Ok(match text.trim().to_ascii_lowercase().as_str() {
@@ -226,6 +242,26 @@ fn prefix_budget(text: &str) -> Result<Option<u64>, String> {
     })
 }
 
+/// The reported name of a request-end checkpoint mode.
+fn tail_name(tail: &PrefixTail) -> &'static str {
+    match tail {
+        PrefixTail::Off => "off",
+        PrefixTail::Prompt => "prompt",
+        PrefixTail::Reply => "reply",
+    }
+}
+
+/// The prefix-cache members of the reported settings.
+fn describe_prefix(p: &PrefixCacheOptions, prefix_budget_bytes: Option<u64>) -> Value {
+    json!({
+        "budget_mib": prefix_budget_bytes.map(|b| b >> 20),
+        "requested": p.budget_bytes.map_or(json!("auto"), |b| json!(b >> 20)),
+        "tail": tail_name(&p.tail),
+        "block_tokens": p.block_tokens,
+        "retention_min": p.retention_s.map_or(60, |s| s / 60),
+    })
+}
+
 /// The settings an engine reports (`telemetry.settings`, the reply of a reconfigure).
 pub fn describe(
     options: &OriginalServeOptions,
@@ -233,15 +269,7 @@ pub fn describe(
     cpu_workers_effective: i32,
     prefix_budget_bytes: Option<u64>,
 ) -> Value {
-    let prefix = options.prefix_cache.as_ref().map(|p: &PrefixCacheOptions| {
-        json!({
-            "budget_mib": prefix_budget_bytes.map(|b| b >> 20),
-            "requested": p.budget_bytes.map_or(json!("auto"), |b| json!(b >> 20)),
-            "tail": match p.tail { PrefixTail::Off => "off", PrefixTail::Prompt => "prompt", PrefixTail::Reply => "reply" },
-            "block_tokens": p.block_tokens,
-            "retention_min": p.retention_s.map_or(60, |s| s / 60),
-        })
-    });
+    let prefix = options.prefix_cache.as_ref().map(|p| describe_prefix(p, prefix_budget_bytes));
     json!({
         "context_tokens": context_tokens,
         "prefill_capacity": options.prefill_capacity.unwrap_or(2048),

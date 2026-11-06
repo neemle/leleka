@@ -4,6 +4,27 @@
 use super::*;
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
+    /// The source step is the target step just before this chunk; returns the seed it predicted.
+    fn verified_prefix_seed(&self, binding: &ModelBinding, source: &TargetStepProduct) -> Result<TokenId> {
+        let (_, position, _, source_origin) = source.mtp_source(binding, self.session)?;
+        if !self.session.binding.matches(&binding.identity())
+            || !source_origin.same_prefix(&self.origin)
+            || position.get().checked_add(1) != Some(self.start_position())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        source.predicted(self.session)
+    }
+    /// Every row is genuine and complete, including a rejected tail: its token and its head.
+    fn verified_rows(&self, seed: TokenId) -> Result<([TokenId; 4], [TokenId; 4])> {
+        let mut tokens = [seed; 4];
+        let mut heads = [seed; 4];
+        for index in 0..self.rows.len() {
+            tokens[index] = self.rows[index].token;
+            heads[index] = self.validate_verification_state(index)?.head.ok_or(Error::Unsupported(Stage::Output))?;
+        }
+        Ok((tokens, heads))
+    }
     pub(in crate::qwen_forward) fn select_verified_prefix(
         &self,
         binding: &ModelBinding,
@@ -14,32 +35,22 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if !(1..=4).contains(&self.rows.len()) {
             return Err(Error::InvalidDimension);
         }
-        let (_, position, _, source_origin) = source.mtp_source(binding, self.session)?;
-        if !self.session.binding.matches(&binding.identity())
-            || !source_origin.same_prefix(&self.origin)
-            || position.get().checked_add(1) != Some(self.start_position())
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        let seed = source.predicted(self.session)?;
-        let mut tokens = [seed; 4];
-        let mut heads = [seed; 4];
-        // Every row is genuine and complete, including a rejected tail.
-        for index in 0..self.rows.len() {
-            tokens[index] = self.rows[index].token;
-            heads[index] = self.validate_verification_state(index)?.head.ok_or(Error::Unsupported(Stage::Output))?;
-        }
+        let seed = self.verified_prefix_seed(binding, source)?;
+        let (tokens, heads) = self.verified_rows(seed)?;
         let (count, expected) = greedy_prefix(seed, eos, &tokens[..self.rows.len()], &heads[..self.rows.len()])?;
         Ok(VerifiedTargetPrefix { chunk: self.chunk.clone(), origin: self.origin.clone(), count, next: expected })
     }
 
-    pub(in crate::qwen_forward) fn validate_verified_prefix(&self, prefix: &VerifiedTargetPrefix) -> Result<()> {
-        self.validate_publish()?;
-        if !Rc::ptr_eq(&prefix.chunk, &self.chunk)
+    /// The prefix does not come from this chunk and origin, or names an empty or too long prefix.
+    fn prefix_mismatch(&self, prefix: &VerifiedTargetPrefix) -> bool {
+        !Rc::ptr_eq(&prefix.chunk, &self.chunk)
             || !prefix.origin.same_prefix(&self.origin)
             || prefix.count == 0
             || prefix.count > self.rows.len()
-        {
+    }
+    pub(in crate::qwen_forward) fn validate_verified_prefix(&self, prefix: &VerifiedTargetPrefix) -> Result<()> {
+        self.validate_publish()?;
+        if self.prefix_mismatch(prefix) {
             return Err(Error::IdentityMismatch);
         }
         prefix.origin.validate(self.session)?;

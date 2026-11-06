@@ -125,6 +125,39 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         let actual = session.target_origin()?;
         self.rebind_restored(prior, &actual)
     }
+    /// The empty checkpoint, the session and this draft do not all stand at position 0 of one session.
+    fn reset_mismatch(
+        &self,
+        binding: &ModelBinding,
+        empty: &OriginalDraftCheckpoint,
+        actual: &TargetStepOrigin,
+    ) -> bool {
+        self.failed
+            || !self.binding.matches(&binding.identity())
+            || !empty.binding.matches(&self.binding)
+            || empty.origin.next_position() != 0
+            || empty.snapshot.next_position() != 0
+            || empty.first_materialized != 0
+            || actual.next_position() != 0
+            || !actual.same_session(&empty.origin)
+            || !self.origin.same_session(actual)
+    }
+    /// The checkpoint does not name the session's position, or its snapshot does not cover it.
+    fn resume_mismatch(
+        &self,
+        binding: &ModelBinding,
+        point: &OriginalDraftCheckpoint,
+        actual: &TargetStepOrigin,
+    ) -> bool {
+        self.failed
+            || !self.binding.matches(&binding.identity())
+            || !point.binding.matches(&self.binding)
+            || !actual.same_session(&point.origin)
+            || !self.origin.same_session(actual)
+            || point.origin.next_position() != actual.next_position()
+            || (point.snapshot.next_position() as u64) < actual.next_position()
+            || point.first_materialized > point.snapshot.next_position()
+    }
     /// A new request starts from the empty prompt: roll the ring back to the empty snapshot taken at load
     /// (`empty`, position 0) and rebind it to the session, which must stand at position 0 again. Unlike
     /// `restore_current` the draft's current origin is NOT required to equal the checkpoint's: the whole
@@ -137,16 +170,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         empty: &OriginalDraftCheckpoint,
     ) -> Result<()> {
         let actual = session.target_origin()?;
-        if self.failed
-            || !self.binding.matches(&binding.identity())
-            || !empty.binding.matches(&self.binding)
-            || empty.origin.next_position() != 0
-            || empty.snapshot.next_position() != 0
-            || empty.first_materialized != 0
-            || actual.next_position() != 0
-            || !actual.same_session(&empty.origin)
-            || !self.origin.same_session(&actual)
-        {
+        if self.reset_mismatch(binding, empty, &actual) {
             return Err(Error::IdentityMismatch);
         }
         self.restore_ring(binding, dense, &empty.snapshot)?;
@@ -169,15 +193,7 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         point: &OriginalDraftCheckpoint,
     ) -> Result<()> {
         let actual = session.target_origin()?;
-        if self.failed
-            || !self.binding.matches(&binding.identity())
-            || !point.binding.matches(&self.binding)
-            || !actual.same_session(&point.origin)
-            || !self.origin.same_session(&actual)
-            || point.origin.next_position() != actual.next_position()
-            || (point.snapshot.next_position() as u64) < actual.next_position()
-            || point.first_materialized > point.snapshot.next_position()
-        {
+        if self.resume_mismatch(binding, point, &actual) {
             return Err(Error::IdentityMismatch);
         }
         self.restore_ring(binding, dense, &point.snapshot)?;

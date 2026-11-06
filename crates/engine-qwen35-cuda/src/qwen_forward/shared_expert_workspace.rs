@@ -45,20 +45,23 @@ fn down_kind(key: MoeWeightDescriptor) -> Result<SharedDownKind> {
     }
     Ok(kind)
 }
-pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4]) -> Result<()> {
-    gu_kind(keys[0])?;
-    gu_kind(keys[1])?;
-    down_kind(keys[2])?;
-    let scalar = keys[3];
-    if keys[0].role != 0
-        || keys[1].role != 1
-        || keys.iter().any(|key| key.layer != keys[0].layer)
-        || scalar.expert.is_some()
+/// The scalar gate is not the 2560-wide F32 vector of role 3.
+fn scalar_off(scalar: MoeWeightDescriptor) -> bool {
+    scalar.expert.is_some()
         || scalar.role != 3
         || scalar.raw_kind != 30
         || scalar.rows != 1
         || scalar.columns != 2560
         || scalar.bytes != 5120
+}
+pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4]) -> Result<()> {
+    gu_kind(keys[0])?;
+    gu_kind(keys[1])?;
+    down_kind(keys[2])?;
+    if keys[0].role != 0
+        || keys[1].role != 1
+        || keys.iter().any(|key| key.layer != keys[0].layer)
+        || scalar_off(keys[3])
     {
         return Err(Error::InvalidDimension);
     }
