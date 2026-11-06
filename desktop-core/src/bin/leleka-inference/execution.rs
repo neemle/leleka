@@ -8,41 +8,13 @@ use super::*;
 pub(super) fn operator_queued_owners_execution(
     args: &[String],
 ) -> Result<(bool, Vec<String>), &'static str> {
-    let mut selected = false;
-    let mut other_selection = false;
-    let mut ordinary = Vec::with_capacity(args.len());
-    let mut offset = 0;
-    while offset < args.len() {
-        if args[offset] == QUEUED_OWNERS_FLAG {
-            if selected {
-                return Err("duplicate_queued_owners_execution_flag");
-            }
-            selected = true;
-            offset += 1;
-        } else if args[offset] == OPTIMIZED_FLAG || args[offset] == INTEGER_WINDOWED_FLAG {
-            other_selection = true;
-            ordinary.push(args[offset].clone());
-            offset += 1;
-        } else {
-            let end = offset
-                .checked_add(4)
-                .ok_or("invalid_operator_source_pairs")?;
-            let tuple = args
-                .get(offset..end)
-                .ok_or("invalid_operator_source_pairs")?;
-            ordinary.extend_from_slice(tuple);
-            offset = end;
-        }
-    }
-    if selected {
-        if other_selection {
-            return Err("conflicting_experimental_execution_flags");
-        }
-        // Reuse only the closed old profile grammar; startup still selects the
-        // new constructor from selected and requires a real profile below.
-        ordinary.push(OPTIMIZED_FLAG.into());
-    }
-    Ok((selected, ordinary))
+    select_execution_flag(
+        args,
+        QUEUED_OWNERS_FLAG,
+        &[OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG],
+        "duplicate_queued_owners_execution_flag",
+        OPTIMIZED_FLAG,
+    )
 }
 
 /// New selection is read only at tuple boundaries; operands stay opaque. A

@@ -33,6 +33,32 @@ struct Inner {
     responses: Arc<Semaphore>,
     hardware: Mutex<Option<(std::time::Instant, hardware::Hardware)>>,
 }
+/// A node credential is 32..4096 printable ASCII bytes and, when there is a gateway, the gateway's own.
+fn check_credential(token: &str, gateway: Option<&Gateway>) -> Result<(), String> {
+    if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("node credential must be 32..4096 printable ASCII bytes".into());
+    }
+    if gateway.is_some_and(|g| !g.matches_credential(token)) {
+        return Err("gateway and node credentials must match".into());
+    }
+    Ok(())
+}
+
+/// The capabilities an agent advertises, by what it has been given.
+fn capabilities(gateway: bool, manager: Option<&crate::managed_worker::Manager>) -> Vec<String> {
+    let mut capabilities = vec!["hardware.v1".into(), "plan.v1".into(), "snapshot.v1".into()];
+    if gateway {
+        capabilities.push("responses.gateway.v1".into());
+    }
+    if manager.is_some_and(|m| m.durable()) {
+        capabilities.push("worker.journal.v1".into());
+    }
+    if manager.is_some() {
+        capabilities.push("worker.lifecycle.v1".into());
+    }
+    capabilities
+}
+
 impl Agent {
     pub fn managed(token: String, profile: crate::managed_worker::Profile) -> Result<Self, String> {
         Self::managed_journal(token, profile, None)
@@ -54,25 +80,8 @@ impl Agent {
         gateway: Option<Gateway>,
         manager: Option<crate::managed_worker::Manager>,
     ) -> Result<Self, String> {
-        if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err("node credential must be 32..4096 printable ASCII bytes".into());
-        }
-        if gateway
-            .as_ref()
-            .is_some_and(|g| !g.matches_credential(&token))
-        {
-            return Err("gateway and node credentials must match".into());
-        }
-        let mut capabilities = vec!["hardware.v1".into(), "plan.v1".into(), "snapshot.v1".into()];
-        if gateway.is_some() {
-            capabilities.push("responses.gateway.v1".into());
-        }
-        if manager.as_ref().is_some_and(|m| m.durable()) {
-            capabilities.push("worker.journal.v1".into());
-        }
-        if manager.is_some() {
-            capabilities.push("worker.lifecycle.v1".into());
-        }
+        check_credential(&token, gateway.as_ref())?;
+        let capabilities = capabilities(gateway.is_some(), manager.as_ref());
         let (state, _) = watch::channel(Snapshot {
             protocol_version: 1,
             agent_epoch: uuid::Uuid::new_v4().to_string(),

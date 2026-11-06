@@ -39,3 +39,63 @@ pub(super) fn take_option(
     }
     Ok(Some(value))
 }
+
+/// Consume one standalone execution flag at tuple boundaries (operands of the four-item source tuples stay opaque).
+///
+/// Returns whether `flag` was given and the remaining arguments; when it was, `replacement` (the closed old profile
+/// grammar the flag reuses) is appended. Another execution flag in `others` makes the selection ambiguous.
+pub(super) fn select_execution_flag(
+    args: &[String],
+    flag: &str,
+    others: &[&str],
+    duplicate: &'static str,
+    replacement: &str,
+) -> Result<(bool, Vec<String>), &'static str> {
+    let (selected, other_selection, mut ordinary) = scan_execution_flag(args, flag, others, duplicate)?;
+    if selected {
+        if other_selection {
+            return Err("conflicting_experimental_execution_flags");
+        }
+        ordinary.push(replacement.into());
+    }
+    Ok((selected, ordinary))
+}
+
+/// Walk the arguments tuple by tuple: (flag given, another execution flag given, everything else in order).
+fn scan_execution_flag(
+    args: &[String],
+    flag: &str,
+    others: &[&str],
+    duplicate: &'static str,
+) -> Result<(bool, bool, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut other_selection = false;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == flag {
+            if selected {
+                return Err(duplicate);
+            }
+            selected = true;
+            offset += 1;
+        } else if others.contains(&args[offset].as_str()) {
+            other_selection = true;
+            ordinary.push(args[offset].clone());
+            offset += 1;
+        } else {
+            ordinary.extend_from_slice(source_tuple(args, offset)?);
+            offset += 4;
+        }
+    }
+    Ok((selected, other_selection, ordinary))
+}
+
+/// The four-item source tuple that starts at `offset`.
+fn source_tuple(args: &[String], offset: usize) -> Result<&[String], &'static str> {
+    let end = offset
+        .checked_add(4)
+        .ok_or("invalid_operator_source_pairs")?;
+    args.get(offset..end)
+        .ok_or("invalid_operator_source_pairs")
+}

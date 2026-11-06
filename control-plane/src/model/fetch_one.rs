@@ -119,33 +119,38 @@ pub(super) async fn fetch_one(
     Ok(())
 }
 
+/// The size of the partial download at `partial`, 0 when there is none.
+async fn partial_size(partial: &Path) -> Result<u64> {
+    reject_symlink(partial).await?;
+    match fs::metadata(partial).await {
+        Ok(metadata) => Ok(metadata.len()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The bytes still to download for `entry`: none when the file is complete, the rest when a partial file exists.
+async fn remaining_bytes(entry: &ModelFile, destination: &Path) -> Result<u64> {
+    match fs::metadata(destination).await {
+        Ok(metadata) if metadata.len() == entry.size => Ok(0),
+        Ok(_) => Err(format!("existing model file has unexpected size: {}", entry.name).into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let offset = partial_size(&part_path(destination)).await?;
+            Ok(entry
+                .size
+                .checked_sub(offset)
+                .ok_or("partial file exceeds manifest size")?)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub(super) async fn preflight_space(manifest: &Manifest, output: &Path) -> Result<()> {
     let mut needed = 0u64;
     for entry in &manifest.files {
         let destination = output.join(&entry.name);
         reject_symlink(&destination).await?;
-        let remaining = match fs::metadata(&destination).await {
-            Ok(metadata) if metadata.len() == entry.size => 0,
-            Ok(_) => {
-                return Err(
-                    format!("existing model file has unexpected size: {}", entry.name).into(),
-                );
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let partial = part_path(&destination);
-                reject_symlink(&partial).await?;
-                let offset = match fs::metadata(&partial).await {
-                    Ok(metadata) => metadata.len(),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
-                    Err(error) => return Err(error.into()),
-                };
-                entry
-                    .size
-                    .checked_sub(offset)
-                    .ok_or("partial file exceeds manifest size")?
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let remaining = remaining_bytes(entry, &destination).await?;
         needed = needed
             .checked_add(remaining)
             .ok_or("model disk-space requirement overflow")?;

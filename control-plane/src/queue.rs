@@ -68,7 +68,7 @@ pub async fn enqueue_with(
     };
     let deadline = clock.now() + budget;
     let state = Arc::new(AtomicU8::new(QUEUED));
-    let (started, mut received) = oneshot::channel();
+    let (started, received) = oneshot::channel();
     command.queue = Some(Ticket {
         deadline,
         clock,
@@ -80,6 +80,15 @@ pub async fn enqueue_with(
         Ok(Err(_)) => return Err(Error::Closed),
         Ok(Ok(())) => (),
     }
+    await_start(received, &state, deadline).await
+}
+
+/// Wait until the worker takes the request off the queue, or expire it at `deadline` if nobody has claimed it.
+async fn await_start(
+    mut received: oneshot::Receiver<()>,
+    state: &AtomicU8,
+    deadline: Instant,
+) -> Result<(), Error> {
     let acknowledged = tokio::select! {
         biased;
         result = &mut received => result,

@@ -101,36 +101,51 @@ pub(super) fn same_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
 }
 
 // Never replace/remove a conflicting activation link even for a valid unit.
+/// Whether `default.target.wants` exists and is an owned real directory without group/other write access;
+/// `false` when it does not exist, an error when it exists and is unsafe.
+fn wants_directory_is_safe(directory: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(directory) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Ok(meta)
+            if meta.is_dir()
+                && meta.uid() == unsafe { libc::geteuid() }
+                && meta.mode() & 0o022 == 0 =>
+        {
+            Ok(true)
+        }
+        _ => Err(
+            "activation directory must be an owned real directory without group/other write access"
+                .into(),
+        ),
+    }
+}
+
 pub(super) fn check_activation_link(path: &Path) -> Result<(), String> {
     let directory = path
         .parent()
         .ok_or("unit parent absent")?
         .join("default.target.wants");
-    match fs::symlink_metadata(&directory) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Ok(meta)
-            if meta.is_dir()
-                && meta.uid() == unsafe { libc::geteuid() }
-                && meta.mode() & 0o022 == 0 => {}
-        _ => return Err(
-            "activation directory must be an owned real directory without group/other write access"
-                .into(),
-        ),
+    if !wants_directory_is_safe(&directory)? {
+        return Ok(());
     }
     let link = directory.join(path.file_name().ok_or("unit name absent")?);
-    match fs::symlink_metadata(&link) {
+    check_link(&link, path)
+}
+
+/// `link` is absent or is the symlink to the unit file `path`.
+fn check_link(link: &Path, path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(link) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Ok(meta)
-            if meta.file_type().is_symlink()
-                && link.canonicalize().ok()
-                    == Some(path.canonicalize().map_err(|e| e.to_string())?) =>
-        {
-            Ok(())
-        }
+        Ok(meta) if meta.file_type().is_symlink() && links_to(link, path)? => Ok(()),
         _ => {
             Err("conflicting activation link; reconcile it explicitly before enable/disable".into())
         }
     }
+}
+
+/// Whether the symlink `link` resolves to the unit file `path`.
+fn links_to(link: &Path, path: &Path) -> Result<bool, String> {
+    Ok(link.canonicalize().ok() == Some(path.canonicalize().map_err(|e| e.to_string())?))
 }
 
 // The manager may have different XDG paths or higher-priority runtime units.
@@ -160,9 +175,9 @@ pub(super) async fn verify_loaded_unit(unit: &str, path: &Path) -> Result<(), St
     Ok(())
 }
 
-async fn show(unit: &str, properties: &[&str]) -> Result<String, String> {
-    use tokio::io::AsyncReadExt;
-    let mut child = tokio::process::Command::new("systemctl")
+/// `systemctl --user show` of `properties` of `unit`, with a piped stdout and no stdin or stderr.
+fn spawn_show(unit: &str, properties: &[&str]) -> Result<tokio::process::Child, String> {
+    tokio::process::Command::new("systemctl")
         .args(["--user", "--no-pager", "show"])
         .args(properties.iter().map(|p| format!("--property={p}")))
         .args(["--", unit])
@@ -171,7 +186,12 @@ async fn show(unit: &str, properties: &[&str]) -> Result<String, String> {
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("verify loaded unit: {e}"))?;
+        .map_err(|e| format!("verify loaded unit: {e}"))
+}
+
+async fn show(unit: &str, properties: &[&str]) -> Result<String, String> {
+    use tokio::io::AsyncReadExt;
+    let mut child = spawn_show(unit, properties)?;
     let mut stdout = child
         .stdout
         .take()

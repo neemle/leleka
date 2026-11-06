@@ -13,26 +13,31 @@ impl Drop for InFlight {
     }
 }
 impl Terminal {
+    /// A blank line ends a server-sent event: a terminal `response.*` event completes the stream.
+    fn end_event(&mut self) {
+        if !self.overflow
+            && let Ok(v) = serde_json::from_slice::<Value>(&self.data)
+            && matches!(
+                v.get("type").and_then(Value::as_str),
+                Some("response.completed" | "response.failed" | "response.incomplete")
+            )
+        {
+            self.complete = true;
+            self.response_id = v
+                .pointer("/response/id")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+        }
+        self.data.clear();
+        self.overflow = false;
+    }
+
     pub(super) fn feed(&mut self, bytes: &[u8]) {
         for b in bytes {
             if *b == b'\n' {
                 let line = self.line.strip_suffix(b"\r").unwrap_or(&self.line);
                 if line.is_empty() {
-                    if !self.overflow
-                        && let Ok(v) = serde_json::from_slice::<Value>(&self.data)
-                        && matches!(
-                            v.get("type").and_then(Value::as_str),
-                            Some("response.completed" | "response.failed" | "response.incomplete")
-                        )
-                    {
-                        self.complete = true;
-                        self.response_id = v
-                            .pointer("/response/id")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned);
-                    }
-                    self.data.clear();
-                    self.overflow = false;
+                    self.end_event();
                 } else if !self.overflow
                     && let Some(data) = line.strip_prefix(b"data:")
                 {

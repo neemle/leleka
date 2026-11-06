@@ -1372,16 +1372,6 @@
    "owner": "STRA-338"
   },
   {
-   "path": "desktop-core/src/bin/leleka-inference/adaptive_slots.rs",
-   "name": "operator_adaptive_slots_execution",
-   "fn_lines": 47,
-   "complexity": 9,
-   "nesting": 3,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
    "path": "desktop-core/src/bin/leleka-inference/evaluation_output.rs",
    "name": "operator_public_evaluation_output",
    "fn_lines": 42,
@@ -1397,16 +1387,6 @@
    "fn_lines": 50,
    "complexity": 16,
    "nesting": 4,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "desktop-core/src/bin/leleka-inference/execution.rs",
-   "name": "operator_queued_owners_execution",
-   "fn_lines": 39,
-   "complexity": 10,
-   "nesting": 3,
    "width": 0,
    "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
    "owner": "STRA-338"
@@ -1472,26 +1452,6 @@
    "owner": "STRA-338"
   },
   {
-   "path": "desktop-core/src/bin/leleka-inference/resident_owners.rs",
-   "name": "operator_resident_owners_execution",
-   "fn_lines": 46,
-   "complexity": 9,
-   "nesting": 3,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "desktop-core/src/bin/leleka-inference/retained_scratch.rs",
-   "name": "operator_retained_scratch_execution",
-   "fn_lines": 45,
-   "complexity": 9,
-   "nesting": 3,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
    "path": "desktop-core/src/bin/leleka-inference/retained_scratch.rs",
    "name": "retained_scratch_operator_tests::retained_scratch_selection_preserves_opaque_values_and_refuses_mixed_modes",
    "fn_lines": 40,
@@ -1536,16 +1496,6 @@
    "name": "operator_sources_with_inherited",
    "fn_lines": 50,
    "complexity": 18,
-   "nesting": 3,
-   "width": 0,
-   "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "desktop-core/src/bin/leleka-inference/streamed_spill.rs",
-   "name": "operator_streamed_spill_execution",
-   "fn_lines": 40,
-   "complexity": 9,
    "nesting": 3,
    "width": 0,
    "reason": "moved verbatim from the oversize test/source file it was split out of (STRA-338 size-gw); the function itself is legacy and shrinks in later batches",

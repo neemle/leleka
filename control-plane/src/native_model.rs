@@ -50,6 +50,33 @@ pub struct NativeModel {
     pub runtime_profile: Option<RuntimeProfile>,
 }
 
+/// The manifest itself must survive publication and cannot live in a generated tree.
+fn check_manifests_outside(all: &[AssetBundle], directories: &[PathBuf]) -> Result<()> {
+    for asset in all {
+        let manifest = resolved(&asset.manifest)?;
+        if directories
+            .iter()
+            .any(|directory| manifest.starts_with(directory))
+        {
+            return Err("asset manifests must be outside generated directories".into());
+        }
+    }
+    Ok(())
+}
+
+/// No directory contains another, after every filesystem alias has been resolved.
+fn check_no_overlap(directories: &[PathBuf]) -> Result<()> {
+    for (i, directory) in directories.iter().enumerate() {
+        if directories[..i]
+            .iter()
+            .any(|other| directory.starts_with(other) || other.starts_with(directory))
+        {
+            return Err("native model directories overlap through filesystem aliases".into());
+        }
+    }
+    Ok(())
+}
+
 impl NativeModel {
     pub fn validate(&self, assets: &[AssetBundle]) -> Result<()> {
         let mut all = vec![
@@ -71,25 +98,8 @@ impl NativeModel {
             .iter()
             .map(|a| resolved(&a.directory))
             .collect::<Result<Vec<_>>>()?;
-        for (i, directory) in directories.iter().enumerate() {
-            if directories[..i]
-                .iter()
-                .any(|other| directory.starts_with(other) || other.starts_with(directory))
-            {
-                return Err("native model directories overlap through filesystem aliases".into());
-            }
-        }
-        // The manifest itself must survive publication and cannot live in a generated tree.
-        for asset in &all {
-            let manifest = resolved(&asset.manifest)?;
-            if directories
-                .iter()
-                .any(|directory| manifest.starts_with(directory))
-            {
-                return Err("asset manifests must be outside generated directories".into());
-            }
-        }
-        Ok(())
+        check_no_overlap(&directories)?;
+        check_manifests_outside(&all, &directories)
     }
 
     pub async fn ensure(&self) -> Result<PathBuf> {

@@ -125,6 +125,34 @@ pub(super) async fn discover(catalog: &Catalog) -> Result<Option<(String, u32)>,
 }
 
 #[cfg(unix)]
+/// A profile is eligible for automatic selection: absolute key file, valid readiness, and a unit and config of its
+/// own on the same loopback origin as `target`.
+fn check_auto_profile<'a>(
+    profile: &'a Profile,
+    target: &Profile,
+    units: &mut std::collections::BTreeSet<&'a String>,
+    paths: &mut std::collections::BTreeSet<PathBuf>,
+) -> Result<(), String> {
+    if profile.key_file.as_ref().is_some_and(|k| !k.is_absolute()) {
+        return Err("catalog key_file paths must be absolute".into());
+    }
+    let _ = crate::wait_ready::Waiter::new(&profile.readiness())?;
+    if !units.insert(&profile.unit)
+        || !paths.insert(
+            profile
+                .config
+                .canonicalize()
+                .map_err(|_| "cannot resolve catalog config")?,
+        )
+        || reqwest::Url::parse(&profile.url).ok() != reqwest::Url::parse(&target.url).ok()
+    {
+        return Err(
+            "automatic selection needs distinct units/configs sharing one loopback origin".into(),
+        );
+    }
+    Ok(())
+}
+
 pub(super) fn validate_auto(
     catalog: &Catalog,
     target: &Profile,
@@ -134,24 +162,7 @@ pub(super) fn validate_auto(
     let mut paths = BTreeSet::new();
     let mut digests = BTreeMap::new();
     for (id, profile) in &catalog.profiles {
-        if profile.key_file.as_ref().is_some_and(|k| !k.is_absolute()) {
-            return Err("catalog key_file paths must be absolute".into());
-        }
-        let _ = crate::wait_ready::Waiter::new(&profile.readiness())?;
-        if !units.insert(&profile.unit)
-            || !paths.insert(
-                profile
-                    .config
-                    .canonicalize()
-                    .map_err(|_| "cannot resolve catalog config")?,
-            )
-            || reqwest::Url::parse(&profile.url).ok() != reqwest::Url::parse(&target.url).ok()
-        {
-            return Err(
-                "automatic selection needs distinct units/configs sharing one loopback origin"
-                    .into(),
-            );
-        }
+        check_auto_profile(profile, target, &mut units, &mut paths)?;
         digests.insert(id.clone(), storage::digest(&profile.config)?);
     }
     Ok(digests)
