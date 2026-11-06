@@ -109,14 +109,7 @@ pub(super) fn load_weights<'ctx>(
             .map_err(at("OriginalNativeOutput::load"))?
     );
     let embedding = staged!("embedding table", context, load_embedding(binding, context, &output)?);
-    let kar = staged!(
-        "KAR PLE cache",
-        context,
-        match binding.kar_ple_binding() {
-            Some(provider) => Some(KarPleCache::new(context, provider).map_err(at("KarPleCache::new"))?),
-            None => None,
-        }
-    );
+    let kar = staged!("KAR PLE cache", context, load_kar(binding, context)?);
     let dense = staged!(
         "dense weights",
         context,
@@ -126,6 +119,16 @@ pub(super) fn load_weights<'ctx>(
     let moe = load_moe(binding, context, config, layout)?;
     vram_note(context, "after embedding, output, kar, dense, moe arena");
     Ok(Weights { output, embedding, kar, dense, moe })
+}
+
+fn load_kar<'ctx>(
+    binding: &ModelBinding,
+    context: &'ctx Context<'ctx>,
+) -> std::result::Result<Option<KarPleCache<'ctx>>, ServeFailure> {
+    Ok(match binding.kar_ple_binding() {
+        Some(provider) => Some(KarPleCache::new(context, provider).map_err(at("KarPleCache::new"))?),
+        None => None,
+    })
 }
 
 fn load_embedding<'ctx>(
@@ -349,18 +352,17 @@ pub(super) fn loan_ladder(
             }
         }
         if !loan_tiers.is_empty() {
-            operator_note(&format!(
-                "prompt loan ladder: {}, up to {} rows {full} slots",
-                loan_tiers
-                    .iter()
-                    .map(|t| format!("up to {} rows {} slots", t.rows, t.slots))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                config.capacity
-            ));
+            note_loan_ladder(&loan_tiers, full, config.capacity);
         }
     }
     Ok(loan_tiers)
+}
+
+fn note_loan_ladder(loan_tiers: &[LoanTier], full: usize, capacity: usize) {
+    operator_note(&format!(
+        "prompt loan ladder: {}, up to {capacity} rows {full} slots",
+        loan_tiers.iter().map(|t| format!("up to {} rows {} slots", t.rows, t.slots)).collect::<Vec<_>>().join(", ")
+    ));
 }
 
 /// The governor's startup log: the inventory of allocation classes and the load ledger.

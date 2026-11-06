@@ -129,17 +129,20 @@ fn served_outcome(
         }
         Err(ServeError::Failed(error)) => {
             leleka_memory::telemetry::request_aborted();
-            use std::io::Write;
-            let _ = writeln!(std::io::stderr().lock(), "leleka-serve request failed: class={error:?}");
+            operator_class("leleka-serve request failed", error);
             Err(unavailable("Original serve request failed").into())
         }
         Err(ServeError::Broken(error)) => {
             leleka_memory::telemetry::request_aborted();
-            use std::io::Write;
-            let _ = writeln!(std::io::stderr().lock(), "leleka-serve stack lost an owner: class={error:?}");
+            operator_class("leleka-serve stack lost an owner", error);
             Err(unavailable("Original serve stack lost a physical owner").into())
         }
     }
+}
+
+fn operator_class(what: &str, class: impl std::fmt::Debug) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "{what}: class={class:?}");
 }
 
 /// The telemetry, the usage event and the operator lines of a request that completed.

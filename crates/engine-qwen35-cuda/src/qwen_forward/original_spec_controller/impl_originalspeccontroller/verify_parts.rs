@@ -90,6 +90,24 @@ pub(super) fn window_inputs(r: &Request, plan: &WindowPlan) -> [i32; MAX_T] {
     inputs
 }
 
+/// The window's outputs are one per row and every one a token of the vocabulary.
+fn admit_outputs<E: OriginalSpecEngine>(
+    engine: &E,
+    round: &Round<'_, E>,
+    v: &E::Verified,
+    vocabulary: u32,
+) -> std::result::Result<(), Error> {
+    engine.validate_verified(v, round.p, &round.inputs[..round.t])?;
+    let out = engine.outputs(v);
+    if out.len() != round.t {
+        return Err(Error::IdentityMismatch);
+    }
+    if out.iter().any(|&x| x < 0 || x as u32 >= vocabulary) {
+        return Err(Error::InvalidToken);
+    }
+    Ok(())
+}
+
 /// One verify attempt: stage and run the window, admit its outputs, apply the debug injection. A failure hands back the
 /// window (when there is one) so the caller can drain it.
 fn run_window<E: OriginalSpecEngine>(
@@ -108,18 +126,7 @@ fn run_window<E: OriginalSpecEngine>(
         Err(e) => return Err((e, None)),
         Ok(v) => v,
     };
-    let admission = (|| {
-        engine.validate_verified(&v, p, &inputs[..t])?;
-        let out = engine.outputs(&v);
-        if out.len() != t {
-            return Err(Error::IdentityMismatch);
-        }
-        if out.iter().any(|&x| x < 0 || x as u32 >= vocabulary) {
-            return Err(Error::InvalidToken);
-        }
-        Ok(())
-    })();
-    match admission {
+    match admit_outputs(engine, round, &v, vocabulary) {
         Err(e) => Err((e, Some(v))),
         // the debug injection of upstream's STRATA_NAN_INJECT: the n-th checked window (first `times` attempts) reads as non-finite
         Ok(()) => {
@@ -248,15 +255,9 @@ impl OriginalSpecController {
                 );
                 return None;
             }
-            // the checkpoint could not be restored or the window not taken back: the state is unknown, nothing to retry on
-            self.failed = true;
-            if let Some(rq) = self.request.as_mut() {
-                rq.finished = true;
-            }
-            leleka_memory::telemetry::nan_guard_unhealed(&format!("{what}; the round could not be undone"));
-            eprintln!(
-                "leleka-serve nan-guard: a non-finite window ({what}) and the round could not be undone (restore target {:?}, restore draft {:?}, take back {:?})",
-                restored.0, restored.1, taken_back
+            self.fail_undone(
+                &what,
+                format!("{:?}, restore draft {:?}, take back {:?}", restored.0, restored.1, taken_back),
             );
             return Some(e.into());
         }
@@ -265,6 +266,18 @@ impl OriginalSpecController {
             eprintln!("leleka-serve nan-guard: a non-finite window ({what}) was not healed; the request fails");
         }
         Some(self.abort(engine, round.target, round.draft, e.into()))
+    }
+
+    /// The checkpoint could not be restored or the window not taken back: the state is unknown, nothing to retry on.
+    fn fail_undone(&mut self, what: &str, outcomes: String) {
+        self.failed = true;
+        if let Some(rq) = self.request.as_mut() {
+            rq.finished = true;
+        }
+        leleka_memory::telemetry::nan_guard_unhealed(&format!("{what}; the round could not be undone"));
+        eprintln!(
+            "leleka-serve nan-guard: a non-finite window ({what}) and the round could not be undone (restore target {outcomes})"
+        );
     }
 
     /// The prefix is committed: the request's tokens, position and completion, and the suffix drafter's history.

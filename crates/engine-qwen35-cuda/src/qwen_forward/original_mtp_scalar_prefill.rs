@@ -57,20 +57,6 @@ fn check_retained_matrices<'ctx>(
     retained: &Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
 ) -> Result<()> {
     // Exact Original acquisition order, authentic pack descriptor checks.
-    // The retained scalar weights come from the same owner the drafter was built with: the pinned pack's cache, or with an RT
-    // directory (--mtp-rt-dir) its own bank, whose buffers are not the MoE cache's. Check against that owner.
-    let matrix = |role, expected| -> Result<Rc<leleka_cuda_driver::DeviceBuffer<'ctx>>> {
-        let (kind, rows, columns, buffer) = mtp.matrix(binding, context, role)?;
-        if (kind, rows, columns) != expected {
-            crate::bringup_trace!(
-                "DBG scalar draft-kv matrix {role:?}: pack has {:?} {rows}x{columns}, expected {:?}",
-                kind,
-                expected
-            );
-            return Err(Error::InvalidDimension);
-        }
-        Ok(buffer)
-    };
     retained
         .with_whole_loans(context, |weights, _| {
             for (buffer, role, shape) in [
@@ -86,22 +72,51 @@ fn check_retained_matrices<'ctx>(
                 (weights.input.key_norm, MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
                 (weights.gr_inject, MtpRole::AttentionInject, (MtpKind::Bf16, 4, 10240)),
             ] {
-                match matrix(role, shape) {
-                    Ok(b) if std::ptr::eq(buffer, &*b) => {}
-                    Ok(_) => {
-                        crate::bringup_trace!("DBG scalar draft-kv matrix {role:?}: buffer is not the retained one");
-                        return Err(leleka_cuda_driver::Error::InvalidProjectionShape);
-                    }
-                    Err(e) => {
-                        crate::bringup_trace!("DBG scalar draft-kv matrix {role:?} err {e:?}");
-                        return Err(leleka_cuda_driver::Error::InvalidProjectionShape);
-                    }
-                }
+                check_role(buffer, role, pack_matrix(mtp, binding, context, role, shape))?;
             }
             Ok(())
         })
-        .map_err(micro_driver_error)?;
-    Ok(())
+        .map_err(micro_driver_error)
+}
+
+/// The retained scalar weights come from the same owner the drafter was built with: the pinned pack's cache, or with an RT
+/// directory (--mtp-rt-dir) its own bank, whose buffers are not the MoE cache's. Check against that owner.
+fn pack_matrix<'ctx>(
+    mtp: &RetainedOriginalMtpWeights<'ctx>,
+    binding: &ModelBinding,
+    context: &'ctx leleka_cuda_driver::Context<'ctx>,
+    role: MtpRole,
+    expected: (MtpKind, usize, usize),
+) -> Result<Rc<leleka_cuda_driver::DeviceBuffer<'ctx>>> {
+    let (kind, rows, columns, buffer) = mtp.matrix(binding, context, role)?;
+    if (kind, rows, columns) != expected {
+        crate::bringup_trace!(
+            "DBG scalar draft-kv matrix {role:?}: pack has {:?} {rows}x{columns}, expected {:?}",
+            kind,
+            expected
+        );
+        return Err(Error::InvalidDimension);
+    }
+    Ok(buffer)
+}
+
+/// The pack's matrix of `role` must be the very buffer the retained loans hold.
+fn check_role(
+    buffer: &leleka_cuda_driver::DeviceBuffer<'_>,
+    role: MtpRole,
+    found: Result<Rc<leleka_cuda_driver::DeviceBuffer<'_>>>,
+) -> std::result::Result<(), leleka_cuda_driver::Error> {
+    match found {
+        Ok(b) if std::ptr::eq(buffer, &*b) => Ok(()),
+        Ok(_) => {
+            crate::bringup_trace!("DBG scalar draft-kv matrix {role:?}: buffer is not the retained one");
+            Err(leleka_cuda_driver::Error::InvalidProjectionShape)
+        }
+        Err(e) => {
+            crate::bringup_trace!("DBG scalar draft-kv matrix {role:?} err {e:?}");
+            Err(leleka_cuda_driver::Error::InvalidProjectionShape)
+        }
+    }
 }
 
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {

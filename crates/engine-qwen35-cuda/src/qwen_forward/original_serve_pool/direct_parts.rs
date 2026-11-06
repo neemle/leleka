@@ -78,26 +78,43 @@ pub(super) fn compute_into_sink(
             return Err(leleka_cuda_driver::Error::InvalidQwenShape);
         }
         let zero_span = super::super::original_serve_profile::span("cpu.zero");
-        if let Some(mask) = include {
-            for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
-                out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
-            }
-        }
+        zero_unselected(out, include);
         drop(zero_span);
         let _compute_span = super::super::original_serve_profile::span("cpu.compute");
-        if let Some((gu, down)) = formats {
-            // At most 80 distinct experts per group, so one dispatch (MAX_JOBS is 96).
-            for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
-                let group = BorrowedGroup { tokens: rows.activation, experts: chunk, stride: TOP_K };
-                if let Err(e) = pool.compute_group(gu, down, &group, out) {
-                    failure = Some(runtime_error(native_cpu_error(e)));
-                    return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-                }
+        if let Some(formats) = formats {
+            if let Err(error) = compute_chunks(pool, (rows, experts), formats, out) {
+                failure = Some(error);
+                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
             }
         }
         Ok(())
     });
     (written, failure)
+}
+
+/// The entries the GPU tier owns (`include` false) read as zeros.
+fn zero_unselected(out: &mut [f32], include: Option<&[bool]>) {
+    if let Some(mask) = include {
+        for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
+            out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
+        }
+    }
+}
+
+/// At most 80 distinct experts per group, so one dispatch (MAX_JOBS is 96).
+fn compute_chunks(
+    pool: &mut DirectCpuPool,
+    work: (&OriginalVerifyCpuRows<'_>, &[BorrowedExpert<'_>]),
+    formats: (GateUpFormat, DownFormat),
+    out: &mut [f32],
+) -> std::result::Result<(), Error> {
+    let (rows, experts) = work;
+    let (gu, down) = formats;
+    for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
+        let group = BorrowedGroup { tokens: rows.activation, experts: chunk, stride: TOP_K };
+        pool.compute_group(gu, down, &group, out).map_err(|e| runtime_error(native_cpu_error(e)))?;
+    }
+    Ok(())
 }
 
 impl DirectTier {

@@ -50,6 +50,54 @@ impl RoundFacts {
     }
 }
 
+/// The chain of this round: the request's (`mtp_t - 1` drafts down to `min_p`) or the adaptive plan, clamped to the cells
+/// that exist. Draft j writes its K/V at the cell p+a+j, and cells end at `max_context`: near the context's end the
+/// round drafts only the cells that exist (upstream `max_steps = min(.., max_cells - (p + a))`, mtp.cpp).
+/// Draft 0 always fits: the window's rows did, and a < t. Returns the chain, the floor and whether it was clamped.
+fn round_chain(plan: Option<DraftPlan>, config: &SpecConfig, min_p: f32, at: (i64, usize)) -> (usize, f32, bool) {
+    let (chain, floor) = match plan {
+        Some(p) => (p.max_drafts, p.min_p),
+        None => (config.mtp_t - 1, min_p),
+    };
+    let cell = at.0.saturating_add(at.1 as i64);
+    let room = usize::try_from(config.max_context.saturating_sub(cell)).unwrap_or(0).max(1);
+    (chain.min(room), floor, chain > room)
+}
+
+/// The adaptive policy's trace line of a round (only when the spec trace is on).
+fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, pol: &AdaptivePolicy) {
+    let plan = pol.draft_plan();
+    eprintln!(
+        "DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} next_plan={}/{:.2} bar={:.3} slope={:.2}",
+        round.round_number,
+        round.t,
+        c.origin,
+        round.accepted,
+        ms,
+        c.expected,
+        c.rate,
+        c.explored as u8,
+        drafts_after,
+        plan.max_drafts,
+        plan.min_p,
+        pol.bar(),
+        pol.row_slope_ms()
+    );
+}
+
+/// The fixed-width policy's trace line of a round (only when the spec trace is on).
+fn trace_fixed(round: &RoundFacts, ms: f64, drafts_after: usize) {
+    eprintln!(
+        "DBG spec-trace r={} t={} src={} acc={} ms={:.2} drafts={}",
+        round.round_number,
+        round.t,
+        if round.from_lookup { "Lookup" } else { "Mtp" },
+        round.accepted,
+        ms,
+        drafts_after
+    );
+}
+
 impl OriginalSpecController {
     /// The receipt belongs to this controller's pending round.
     pub(super) fn round_admission<V, A>(&self, round: &CommittedRound<V, A>) -> Result<()> {
@@ -78,18 +126,7 @@ impl OriginalSpecController {
         if r.finished && !self.final_draft {
             return Ok(None);
         }
-        // the chain of this round: the request's (`mtp_t - 1` drafts down to `min_p`) or the adaptive plan
-        let (chain, floor) = match self.plan {
-            Some(p) => (p.max_drafts, p.min_p),
-            None => (self.config.mtp_t - 1, r.min_p),
-        };
-        // Draft j writes its K/V at the cell p+a+j, and cells end at `max_context`: near the context's end the
-        // round drafts only the cells that exist (upstream `max_steps = min(.., max_cells - (p + a))`, mtp.cpp).
-        // Draft 0 always fits: the window's rows did, and a < t.
-        let cell = round.position.saturating_add(round.accepted as i64);
-        let room = usize::try_from(self.config.max_context.saturating_sub(cell)).unwrap_or(0).max(1);
-        let clamped = chain > room;
-        let chain = chain.min(room);
+        let (chain, floor, clamped) = round_chain(self.plan, &self.config, r.min_p, (round.position, round.accepted));
         // A fixed chain never needed a plan; a clamped one does (and restores the full chain on the next round).
         let planned = if self.plan.is_some() || clamped || self.chain_clamped {
             engine.set_draft_plan(chain, floor)
@@ -160,23 +197,7 @@ impl OriginalSpecController {
                 pol.observe(c, round.accepted, ms, drafts_after);
                 self.plan = Some(pol.draft_plan());
                 if trace_enabled() {
-                    let plan = self.plan.unwrap_or(DraftPlan { max_drafts: 0, min_p: 0.0 });
-                    eprintln!(
-                        "DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} next_plan={}/{:.2} bar={:.3} slope={:.2}",
-                        round.round_number,
-                        round.t,
-                        c.origin,
-                        round.accepted,
-                        ms,
-                        c.expected,
-                        c.rate,
-                        c.explored as u8,
-                        drafts_after,
-                        plan.max_drafts,
-                        plan.min_p,
-                        pol.bar(),
-                        pol.row_slope_ms()
-                    );
+                    trace_adaptive(round, c, ms, drafts_after, pol);
                 }
             }
             _ => {
@@ -189,15 +210,7 @@ impl OriginalSpecController {
                     }
                 }
                 if trace_enabled() {
-                    eprintln!(
-                        "DBG spec-trace r={} t={} src={} acc={} ms={:.2} drafts={}",
-                        round.round_number,
-                        round.t,
-                        if round.from_lookup { "Lookup" } else { "Mtp" },
-                        round.accepted,
-                        ms,
-                        drafts_after
-                    );
+                    trace_fixed(round, ms, drafts_after);
                 }
             }
         }

@@ -76,9 +76,7 @@ fn run_engine<P: OriginalServePort>(
             request.spec_min_p,
             &request.eos,
             |tokens| {
-                if marks.first_round.is_nan() {
-                    marks.first_round = marks.since(&config.clock);
-                }
+                marks.note_first_round(&config.clock);
                 emit(tokens)
             },
             &mut *cancel,

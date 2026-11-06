@@ -156,7 +156,17 @@ impl Tuning {
             return Ok(());
         }
         let before = applied.next.prefix_cache.clone();
-        let mut prefix = before.clone().unwrap_or_default();
+        let prefix = self.prefix_members(before.clone().unwrap_or_default())?;
+        let off = prefix.budget_bytes == Some(0);
+        applied.next.prefix_cache = if off { None } else { Some(prefix) };
+        if applied.next.prefix_cache != before {
+            self.note_prefix_members(&mut applied.changed);
+        }
+        Ok(())
+    }
+
+    /// The prefix options with the members the document names replaced.
+    fn prefix_members(&self, mut prefix: PrefixCacheOptions) -> Result<PrefixCacheOptions, String> {
         if let Some(text) = &self.prefix_cache_mib {
             prefix.budget_bytes = prefix_budget(text)?;
         }
@@ -177,21 +187,20 @@ impl Tuning {
         if let Some(minutes) = self.prefix_retention_min {
             prefix.retention_s = Some(minutes.saturating_mul(60));
         }
-        let off = prefix.budget_bytes == Some(0);
-        applied.next.prefix_cache = if off { None } else { Some(prefix) };
-        if applied.next.prefix_cache != before {
-            for (given, name) in [
-                (self.prefix_cache_mib.is_some(), "prefix_cache_mib"),
-                (self.prefix_cache_tail.is_some(), "prefix_cache_tail"),
-                (self.prefix_cache_block.is_some(), "prefix_cache_block"),
-                (self.prefix_retention_min.is_some(), "prefix_retention_min"),
-            ] {
-                if given {
-                    applied.changed.push(name);
-                }
+        Ok(prefix)
+    }
+
+    fn note_prefix_members(&self, changed: &mut Vec<&'static str>) {
+        for (given, name) in [
+            (self.prefix_cache_mib.is_some(), "prefix_cache_mib"),
+            (self.prefix_cache_tail.is_some(), "prefix_cache_tail"),
+            (self.prefix_cache_block.is_some(), "prefix_cache_block"),
+            (self.prefix_retention_min.is_some(), "prefix_retention_min"),
+        ] {
+            if given {
+                changed.push(name);
             }
         }
-        Ok(())
     }
 }
 

@@ -21,6 +21,23 @@ pub(in crate::qwen_forward) struct OriginalDraftKvPending {
     completed: CompletedDraftKv,
 }
 impl OriginalDraftKvPending {
+    fn new(
+        binding: &ModelBinding,
+        txn: &OriginalPromptTxn<'_, '_>,
+        phase: Rc<OriginalPromptPhase>,
+        last_next: TokenId,
+        completed: CompletedDraftKv,
+    ) -> Self {
+        Self {
+            binding: binding.identity(),
+            phase,
+            first: txn.start_position(),
+            end: txn.end_position(),
+            last_next,
+            completed,
+        }
+    }
+
     pub(in crate::qwen_forward) fn validate(
         &self,
         binding: &ModelBinding,
@@ -139,14 +156,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
             DraftKvOutcome::Skipped => OriginalPromptDraftOutcome::Skipped,
             DraftKvOutcome::Cancelled => OriginalPromptDraftOutcome::Cancelled,
             DraftKvOutcome::Completed(completed) => {
-                let pending = OriginalDraftKvPending {
-                    binding: binding.identity(),
-                    phase,
-                    first: txn.start_position(),
-                    end: txn.end_position(),
-                    last_next,
-                    completed,
-                };
+                let pending = OriginalDraftKvPending::new(binding, txn, phase, last_next, completed);
                 pending.validate_current(binding, txn, preview, ring)?;
                 OriginalPromptDraftOutcome::Completed(pending)
             }
