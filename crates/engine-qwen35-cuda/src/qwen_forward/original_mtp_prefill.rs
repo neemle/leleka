@@ -218,7 +218,9 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         let [embedding_norm, embedding_fc, hidden_norm, hidden_fc, gr_norm, gr_down, gr_up, key, value, key_norm] =
             found.try_into().map_err(|_| Error::IdentityMismatch)?;
         #[rustfmt::skip]
-        let weights = OriginalMtpPrefillWeights { embedding_norm, embedding_fc, hidden_norm, hidden_fc, gr_norm, gr_down, gr_up, key, value, key_norm };
+        let weights = OriginalMtpPrefillWeights {
+            embedding_norm, embedding_fc, hidden_norm, hidden_fc, gr_norm, gr_down, gr_up, key, value, key_norm,
+        };
         Ok(weights)
     }
 }

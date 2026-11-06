@@ -126,7 +126,8 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         run
     }
 
-    /// A good window is remembered by its origin; a failed one names the pool refusal that caused it (the driver error it
+    /// A good window is remembered by its origin; a failed one names the pool refusal that caused it (the driver error
+    /// it
     /// provoked is its echo).
     pub(super) fn finish_window(
         &mut self,

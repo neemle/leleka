@@ -2,7 +2,6 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::chunk_modules::ChunkModules;
 
 /// The rows of one projection: everything but the source and the values.
 struct RowFactory<'b, 'ctx> {
@@ -204,18 +203,18 @@ pub(super) fn project_impl<'source, 'ctx>(
     let (matrix, provider) = project_matrix(cache, binding, layer, role)?;
     let columns = host_columns(inputs)?;
     let factory = RowFactory { binding, origin, context, layer, role, provider };
-    let modules = cache.chunk_modules(binding, context)?;
-    produce_rows(&factory, (matrix, &columns, modules), inputs, retain)
+    produce_rows(&factory, (cache, matrix, &columns), inputs, retain)
 }
 
 /// Run the Q6_K projection of the host columns and wrap its output in rows: left on the device, or copied to the host.
 fn produce_rows<'source, 'ctx>(
     factory: &RowFactory<'_, 'ctx>,
-    work: (&DeviceBuffer<'_>, &[f32], &ChunkModules<'ctx>),
+    work: (&DenseWeightCache<'ctx>, &DeviceBuffer<'_>, &[f32]),
     inputs: &[&'source ResidualReady],
     retain: bool,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    let (matrix, columns, modules) = work;
+    let (cache, matrix, columns) = work;
+    let modules = cache.chunk_modules(factory.binding, factory.context)?;
     let (context, rows, tokens) = (factory.context, factory.role.rows(), inputs.len());
     if retain {
         let output = numeric_retained(context, matrix, columns, rows, tokens, modules)?;

@@ -29,7 +29,8 @@ use std::rc::Rc;
 const PLE_HISTORY_VALUES: usize = 9 * 10240;
 pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
 
-/// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates, docs/upstream-port-plan.md row 2.5).
+/// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates,
+/// docs/upstream-port-plan.md row 2.5).
 const QSA_CLUSTER_DEFAULT: bool = true;
 
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
@@ -95,8 +96,10 @@ pub(in crate::qwen_forward) struct AssembleFailure<'ctx> {
     pub(in crate::qwen_forward) failure: ServeFailure,
     /// The owners, when they could be recovered; `None` means the stack must be rebuilt.
     pub(in crate::qwen_forward) owners: Option<QsaOwners<'ctx>>,
-    /// Set when a window or commit graph did not fit in device memory (the context is intact): the widest window T that is still
-    /// worth recording (`window_cap_after`), so the assembly can be repeated with `max_t` = this. `None` for every other failure.
+    /// Set when a window or commit graph did not fit in device memory (the context is intact): the widest window T
+    /// that is still
+    /// worth recording (`window_cap_after`), so the assembly can be repeated with `max_t` = this. `None` for every
+    /// other failure.
     pub(in crate::qwen_forward) window_cap: Option<usize>,
 }
 impl<'ctx> AssembleFailure<'ctx> {
@@ -108,9 +111,12 @@ impl<'ctx> AssembleFailure<'ctx> {
 /// The narrowest verify window worth running: a width of one is plain decoding, so a fallback below it is no fallback.
 pub(in crate::qwen_forward) const MIN_FALLBACK_WINDOW: usize = 2;
 
-/// After a graph instantiate that ran out of device memory while `max_t` windows were being recorded: the widest window width to
-/// record instead, or `None` when the error is anything else or nothing wide enough is left. The graph that did not fit and every
-/// wider one are given up; windows below it were recorded, so they fit (the commit graph, `window` = 0, costs the widest window).
+/// After a graph instantiate that ran out of device memory while `max_t` windows were being recorded: the widest
+/// window width to
+/// record instead, or `None` when the error is anything else or nothing wide enough is left. The graph that did not
+/// fit and every
+/// wider one are given up; windows below it were recorded, so they fit (the commit graph, `window` = 0, costs the
+/// widest window).
 pub(in crate::qwen_forward) fn window_cap_after(error: &leleka_cuda_driver::Error, max_t: usize) -> Option<usize> {
     let leleka_cuda_driver::Error::GraphOutOfMemory { window } = error else { return None };
     let failed = if *window == 0 { max_t } else { (*window).min(max_t) };
@@ -119,8 +125,10 @@ pub(in crate::qwen_forward) fn window_cap_after(error: &leleka_cuda_driver::Erro
 }
 
 /// Repeat an assembly with narrower windows while it fails only because a window graph did not fit in device memory.
-/// `attempt(max_t)` returns the assembly or the failure with the cap `window_cap_after` named (`None` = not retryable); every
-/// retry is strictly narrower, so this ends. `note(failed, next)` reports each step. Returns the `max_t` of the last attempt with
+/// `attempt(max_t)` returns the assembly or the failure with the cap `window_cap_after` named (`None` = not
+/// retryable); every
+/// retry is strictly narrower, so this ends. `note(failed, next)` reports each step. Returns the `max_t` of the last
+/// attempt with
 /// its outcome.
 pub(in crate::qwen_forward) fn assemble_with_window_fallback<T, E>(
     max_t: usize,
@@ -224,7 +232,8 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
         self.record(prepared, owners, max_t)
     }
 
-    /// Everything that can be refused WITHOUT consuming the owners, then the caller's work that wants the intake uploads
+    /// Everything that can be refused WITHOUT consuming the owners, then the caller's work that wants the intake
+    /// uploads
     /// done and the graph capture still ahead (the lent-slot refill copies).
     fn prepare(
         &self,

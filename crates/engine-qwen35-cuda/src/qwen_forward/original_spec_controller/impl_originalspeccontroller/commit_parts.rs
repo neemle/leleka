@@ -85,10 +85,12 @@ impl OriginalSpecController {
         let books = self.book_round((round.inputs, &outputs), accepted, next, next_round)?;
         // Store the actual pending adaptive owner with the committed receipt.
         #[rustfmt::skip]
-        let receipt = CommittedRound { verified, outputs, emitted: books.emitted, t: round.t, accepted, position: round.p,
-            from_lookup: plan.lookup, matched: plan.matched, timed: books.timed, eos: books.eos, choice: plan.choice,
-            next_position: next, round_number: next_round, work: Some(work), owner: Rc::clone(&self.owner),
-            bookkeeping_error: books.bookkeeping_error };
+        let receipt = CommittedRound {
+            verified, outputs, emitted: books.emitted, t: round.t, accepted, position: round.p,
+            from_lookup: plan.lookup, matched: plan.matched, timed: books.timed, eos: books.eos,
+            choice: plan.choice, next_position: next, round_number: next_round, work: Some(work),
+            owner: Rc::clone(&self.owner), bookkeeping_error: books.bookkeeping_error,
+        };
         Ok(Some(receipt))
     }
 

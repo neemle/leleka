@@ -128,7 +128,8 @@ pub(super) struct GroupOpen {
 }
 
 impl GroupOpen {
-    /// Between the opening and the admission of a group: a mapped source gets its page-touch pass when the policy wants it.
+    /// Between the opening and the admission of a group: a mapped source gets its page-touch pass when the policy
+    /// wants it.
     fn note_opened(&mut self, pool: &mut DirectCpuPool, opened: &[Opened], use_pass: bool) -> Result<()> {
         let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
         let Some(&(_, formats, _)) = opened.first() else { return Ok(()) };

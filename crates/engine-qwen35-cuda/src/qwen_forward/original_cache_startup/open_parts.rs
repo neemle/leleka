@@ -40,7 +40,8 @@ pub(super) fn initial_slots(
     Ok(profile.filter(|p| !p.is_empty()).map_or(slots, |profile| slots.min(profile.pairs.len())))
 }
 
-/// Row "5090 gap to vanilla": the per-layer cache took `slots` slots of the LARGEST layer blob (2.54 MiB; 8,702 slots in
+/// Row "5090 gap to vanilla": the per-layer cache took `slots` slots of the LARGEST layer blob (2.54 MiB; 8,702 slots
+/// in
 /// 21.6 GiB) where the Original (and vanilla Strata) give each layer slots of its own blob size (about 1.94 MiB on
 /// average; 12,575 slots in 23.9 GiB with the profile). Same VRAM, 30 % more resident experts.
 /// LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED=0 keeps the uniform slots (the A/B arm).
@@ -121,7 +122,8 @@ enum Settled<'ctx> {
     Nothing,
 }
 
-/// Open the cache of the plan; in auto mode shrink it by a quarter after a refusal and squeeze it until the reserve fits.
+/// Open the cache of the plan; in auto mode shrink it by a quarter after a refusal and squeeze it until the reserve
+/// fits.
 pub(super) fn open_with_retry<'ctx>(
     context: &'ctx Context<'ctx>,
     retry: &Retry,
@@ -189,7 +191,8 @@ fn keep<'ctx>(mut cache: OriginalExpertCache<'ctx>, retry: &Retry) -> OriginalEx
     cache
 }
 
-/// The card's free bytes, and what the Context budget still lets the lazily allocated owners take: keep the cache when the
+/// The card's free bytes, and what the Context budget still lets the lazily allocated owners take: keep the cache when
+/// the
 /// reserve fits, otherwise give slots back (the whole GiB while the card reads zero) and shrink the plan.
 fn squeeze<'ctx>(
     context: &Context<'_>,
