@@ -72,10 +72,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let lookahead = stages - 1;
         let mut staged = 0usize;
         for j in 0..sources {
-            while staged < sources && staged <= j + lookahead {
-                ring.stage_one(staged, formats)?;
-                staged += 1;
-            }
+            Self::ring_stage_ahead(ring, formats, (&mut staged, j + lookahead, sources))?;
             self.ring_gather(ring, j, formats)?;
             if self.staged < 16 && j + 1 < sources {
                 continue;
@@ -83,6 +80,19 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             self.ring_enqueue_group(ring, formats)?;
         }
         Self::check_ring_statuses(ring.finish_statuses()?)
+    }
+
+    /// Stages experts up to `limit` (the literal STAGE-1 lookahead) that are not yet staged.
+    fn ring_stage_ahead(
+        ring: &mut copy_ring::Ring<'_, 'ctx>,
+        formats: [MmqFormat; 3],
+        (staged, limit, sources): (&mut usize, usize, usize),
+    ) -> Result<()> {
+        while *staged < sources && *staged <= limit {
+            ring.stage_one(*staged, formats)?;
+            *staged += 1;
+        }
+        Ok(())
     }
 
     fn ring_gather(&mut self, ring: &mut copy_ring::Ring<'_, 'ctx>, j: usize, formats: [MmqFormat; 3]) -> Result<()> {
@@ -143,13 +153,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     ) -> Result<ffi::BufferHandle> {
         use crate::ffi::original_enqueue::Command;
         let b = self.bank()?;
-        let gu_source = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
-        let gu_flag = ring.flag(group, 0)?;
-        ring.enqueue(Command::Helper(
-            b.gu_finite.ok_or(Error::ContextPoisoned)?,
-            nr * 1280,
-            ffi::MmqResidentArguments::finite(gu_source, gu_flag, 0, nr * 1280, 0),
-        ))?;
+        let gu_source = self.ring_enqueue_gu_finite(ring, group, nr)?;
         let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
         ring.enqueue(Command::Swiglu(
             b.swiglu.ok_or(Error::ContextPoisoned)?,
@@ -163,6 +167,25 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ffi::MmqResidentArguments::finite(h, h_flag, 0, nr * 640, 0),
         ))?;
         Ok(h)
+    }
+
+    /// Finite guard over the Gate/Up output; returns its handle.
+    fn ring_enqueue_gu_finite(
+        &self,
+        ring: &mut copy_ring::Ring<'_, 'ctx>,
+        group: usize,
+        nr: u32,
+    ) -> Result<ffi::BufferHandle> {
+        use crate::ffi::original_enqueue::Command;
+        let b = self.bank()?;
+        let gu_source = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
+        let gu_flag = ring.flag(group, 0)?;
+        ring.enqueue(Command::Helper(
+            b.gu_finite.ok_or(Error::ContextPoisoned)?,
+            nr * 1280,
+            ffi::MmqResidentArguments::finite(gu_source, gu_flag, 0, nr * 1280, 0),
+        ))?;
+        Ok(gu_source)
     }
 
     /// Quantizes the SwiGLU output `h`, projects Down and guards both results.
@@ -266,22 +289,35 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         down: bool,
         width: u32,
     ) -> Result<()> {
-        use crate::ffi::original_enqueue::Command;
         let b = self.bank()?;
         let experts = self.staged as u32;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
         let rows = if down { 2560 } else { 1280 };
         let tokens = if down { nr } else { self.total };
         let l = layout(format, rows, tokens, width)?;
+        let functions = Self::ring_project_functions(b, format, width)?;
+        let maxr = self.counts[self.next..self.next + self.staged].iter().copied().max();
+        let maxr = maxr.ok_or(Error::InvalidProjectionShape)?;
+        let (grid, needs_fix) = self.ring_project_grid(&l, rows, (experts, maxr, width))?;
+        let hs = self.ring_project_handles(&l, (weights, packed, out), (down, tokens, experts))?;
+        let tmp = self.ring_project_tmp(needs_fix, grid, width)?;
+        Self::ring_project_commands(ring, functions, (l, grid), (hs, tmp), (experts, maxr, width))
+    }
+
+    /// The projection and fixup function of `format` at tile `width`.
+    fn ring_project_functions(
+        b: &OriginalGroupBank<'ctx>,
+        format: MmqFormat,
+        width: u32,
+    ) -> Result<(ffi::FunctionHandle, ffi::FunctionHandle)> {
         let fi = format_index(format)?;
         let ti = WIDTHS.iter().position(|j| *j == width).ok_or(Error::UnsupportedProjection)?;
         let f = b.functions[fi][ti].ok_or(Error::UnsupportedProjection)?;
-        let fix = b.fixups[fi][ti].ok_or(Error::UnsupportedProjection)?;
-        let maxr = self.counts[self.next..self.next + self.staged]
-            .iter()
-            .copied()
-            .max()
-            .ok_or(Error::InvalidProjectionShape)?;
+        Ok((f, b.fixups[fi][ti].ok_or(Error::UnsupportedProjection)?))
+    }
+
+    /// `(grid, needs fixup)`: complete tiles, or the stream-k grid when the tile count fills the SMs poorly.
+    fn ring_project_grid(&self, l: &Layout, rows: u32, (experts, maxr, width): (u32, u32, u32)) -> Result<(u32, bool)> {
         let ntx = maxr.div_ceil(width);
         let tiles =
             (rows / 128).checked_mul(ntx).and_then(|n| n.checked_mul(experts)).ok_or(Error::InvalidProjectionShape)?;
@@ -291,15 +327,41 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let sms = self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
         let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
         let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
-        let needs_fix = !tiles.is_multiple_of(grid);
+        Ok((grid, !tiles.is_multiple_of(grid)))
+    }
+
+    /// `[weights, packed, output, ids, bounds]` handles of one projection.
+    fn ring_project_handles(
+        &self,
+        l: &Layout,
+        (weights, packed, out): (usize, usize, usize),
+        (down, tokens, experts): (bool, u32, u32),
+    ) -> Result<[ffi::BufferHandle; 5]> {
         let wh = self.handle(weights, 0, l.raw_weight * experts as usize + 4096, 4)?;
         let ph = self.handle(packed, 0, l.packed, 16)?;
         let oh = self.handle(out, 0, l.output, 4)?;
         let ids = self.handle(IDENTITY, 0, tokens as usize * 4, 4)?;
         let offset = if down { self.counts.len() + 1 + (self.next / 16) * 17 } else { self.next };
         let bounds = self.handle(BOUNDS, offset * 4, (experts as usize + 1) * 4, 4)?;
-        let tmp =
-            if needs_fix { Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?) } else { None };
+        Ok([wh, ph, oh, ids, bounds])
+    }
+
+    /// The stream-k fixup scratch when the grid does not divide the tile count.
+    fn ring_project_tmp(&self, needs_fix: bool, grid: u32, width: u32) -> Result<Option<ffi::BufferHandle>> {
+        if !needs_fix {
+            return Ok(None);
+        }
+        Ok(Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?))
+    }
+
+    fn ring_project_commands(
+        ring: &mut copy_ring::Ring<'_, 'ctx>,
+        (f, fix): (ffi::FunctionHandle, ffi::FunctionHandle),
+        (l, grid): (Layout, u32),
+        ([wh, ph, oh, ids, bounds], tmp): ([ffi::BufferHandle; 5], Option<ffi::BufferHandle>),
+        (experts, maxr, width): (u32, u32, u32),
+    ) -> Result<()> {
+        use crate::ffi::original_enqueue::Command;
         ring.enqueue(Command::Project(
             f,
             l,
