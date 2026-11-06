@@ -12,7 +12,7 @@
 //! verifying row's pick, so the output is a function of the seed alone.
 
 use crate::chain::{
-    MAX_SELECT, Pick, SamplerParams, apply_penalties, pick_from_list, sampled_k, select_topk,
+    MAX_SELECT, Pick, SamplerParams, Selection, apply_penalties, pick_from_list, sampled_k, select_topk,
 };
 
 /// serve's `kPenaltyWindowCap` as mirrored by the draft ring.
@@ -169,7 +169,20 @@ pub fn coupled_draft_sample(
     debug_assert!(k <= MAX_SELECT);
     // The split-part kernels run with default (empty) params: the penalties are already applied.
     let sel = select_topk(logits, k);
-    let pick: Pick = if p.greedy || p.temperature <= 0.0 {
+    let pick = draft_pick(&sel, &p);
+    let s = pick.token;
+    let id = sub_to_id.map_or(s, |m| m[s as usize]);
+    ring[(cap + j) as usize] = id;
+    DraftSample {
+        id,
+        prob: pick.prob,
+        sub_index: s,
+    }
+}
+
+/// The draft's pick: entry 0 for greedy parameters, otherwise the chain tail over the selection.
+fn draft_pick(sel: &Selection, p: &SamplerParams) -> Pick {
+    if p.greedy || p.temperature <= 0.0 {
         Pick {
             token: sel.ids[0],
             index: 0,
@@ -178,15 +191,7 @@ pub fn coupled_draft_sample(
             uniform: 0.0,
         }
     } else {
-        pick_from_list(&sel, &p, p.counter)
-    };
-    let s = pick.token;
-    let id = sub_to_id.map_or(s, |m| m[s as usize]);
-    ring[(cap + j) as usize] = id;
-    DraftSample {
-        id,
-        prob: pick.prob,
-        sub_index: s,
+        pick_from_list(sel, p, p.counter)
     }
 }
 

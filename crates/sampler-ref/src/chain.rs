@@ -26,6 +26,7 @@
 //! * `fmaxf` is `f32::max` (NaN-ignoring). Selected logits are never NaN.
 
 use crate::philox::philox_uniform;
+use pick::{check_shapes, draw_scaled, min_p_cut, top_p_cut};
 
 /// The widest top_k list the Original keeps (`kSelMax` / `KMAX`).
 pub const MAX_SELECT: usize = 64;
@@ -226,77 +227,25 @@ pub fn select_topk(scores: &[f32], k: usize) -> Selection {
 /// then min_p on its survivors, temperature, one Philox draw at `counter`.
 /// `sampled_tail_warp` / `mirror_pick`, instruction for instruction.
 pub fn pick_from_list(sel: &Selection, p: &SamplerParams, counter: u64) -> Pick {
-    let k = sel.ids.len();
     let l = &sel.logits;
     let inv_t: f32 = if p.temperature > 0.0 {
         1.0f32 / p.temperature
     } else {
         0.0
     };
-    let mut n_keep = k;
+    let mut n_keep = sel.ids.len();
     let mut mx = l[0];
     for &x in &l[1..] {
         mx = mx.max(x);
     }
     if p.top_p < 1.0 {
-        let mut sum = 0.0f64;
-        for &x in l.iter() {
-            sum += (f64::from(x) - f64::from(mx)).exp();
-        }
-        let mut cum = 0.0f64;
-        let mut cut = k;
-        for (i, &x) in l.iter().enumerate() {
-            cum += (f64::from(x) - f64::from(mx)).exp() / sum;
-            if cum >= f64::from(p.top_p) {
-                cut = i + 1;
-                break;
-            }
-        }
-        if (cut as i64) < i64::from(p.min_keep) {
-            cut = if i64::from(p.min_keep) < k as i64 {
-                p.min_keep as usize
-            } else {
-                k
-            };
-        }
-        n_keep = cut;
+        n_keep = top_p_cut(l, mx, p);
     }
     if p.min_p > 0.0 {
-        let thresh = l[0] + p.min_p.ln();
-        for (i, &x) in l.iter().enumerate().take(n_keep) {
-            if x < thresh {
-                n_keep = i;
-                break;
-            }
-        }
-    }
-    let scaled = |i: usize| l[i] * inv_t;
-    let mut smx = scaled(0);
-    for i in 1..n_keep {
-        smx = smx.max(scaled(i));
-    }
-    let exps: Vec<f64> = (0..n_keep)
-        .map(|i| (f64::from(scaled(i)) - f64::from(smx)).exp())
-        .collect();
-    let mut sum = 0.0f64;
-    for &e in &exps {
-        sum += e;
+        n_keep = min_p_cut(l, n_keep, p.min_p);
     }
     let u = philox_uniform(p.seed, counter);
-    let mut cum = 0.0f64;
-    let mut pi = n_keep.saturating_sub(1);
-    for (i, &e) in exps.iter().enumerate() {
-        cum += e / sum;
-        if f64::from(u) < cum {
-            pi = i;
-            break;
-        }
-    }
-    let prob = if n_keep > 0 {
-        (exps[pi] / sum) as f32
-    } else {
-        1.0
-    };
+    let (pi, prob) = draw_scaled(l, n_keep, inv_t, u);
     Pick {
         token: sel.ids[pi],
         index: pi,
@@ -347,30 +296,7 @@ pub fn sample_tokens(
     if n_vocab == 0 {
         return Err(SamplerError::EmptyVocabulary);
     }
-    let expected = n_tokens
-        .checked_mul(n_vocab)
-        .ok_or(SamplerError::LogitsLength {
-            expected: usize::MAX,
-            actual: logits.len(),
-        })?;
-    if logits.len() != expected {
-        return Err(SamplerError::LogitsLength {
-            expected,
-            actual: logits.len(),
-        });
-    }
-    let hl = history.map_or(0, |(_, hl)| hl);
-    if p.penalty_last_n > 0 && (history.is_none() || hl == 0) {
-        return Err(SamplerError::HistoryRequired);
-    }
-    if let Some((h, hl)) = history
-        && h.len() != n_tokens * hl
-    {
-        return Err(SamplerError::HistoryShape {
-            expected: n_tokens * hl,
-            actual: h.len(),
-        });
-    }
+    check_shapes(logits.len(), n_tokens, n_vocab, history, p)?;
     (0..n_tokens)
         .map(|t| {
             let row = &logits[t * n_vocab..(t + 1) * n_vocab];
@@ -383,5 +309,6 @@ pub fn sample_tokens(
         .collect()
 }
 
+mod pick;
 #[cfg(test)]
 mod tests;
