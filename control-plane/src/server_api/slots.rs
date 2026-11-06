@@ -210,21 +210,25 @@ pub async fn load_post(State(state): State<AppState>) -> Response {
 
 /// The shared prelude of `POST /v1/load` and `/v1/unload`: a JSON object body, own page only, and
 /// the right model.
+/// The request body as JSON; an empty body is an empty object, and a body that is not JSON is a 400.
+fn optional_json_body(body: &Bytes) -> Result<Value, Box<Response>> {
+    if body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice(body).map_err(|error| {
+        Box::new(reply(
+            StatusCode::BAD_REQUEST,
+            error_body(Some("invalid_request_error"), &error.to_string()),
+        ))
+    })
+}
+
 pub(super) fn model_control_prelude(
     state: &AppState,
     headers: &HeaderMap,
     body: &Bytes,
 ) -> Result<(), Box<Response>> {
-    let value: Value = if body.is_empty() {
-        json!({})
-    } else {
-        serde_json::from_slice(body).map_err(|error| {
-            Box::new(reply(
-                StatusCode::BAD_REQUEST,
-                error_body(Some("invalid_request_error"), &error.to_string()),
-            ))
-        })?
-    };
+    let value = optional_json_body(body)?;
     let Some(object) = value.as_object() else {
         return Err(Box::new(reply(
             StatusCode::BAD_REQUEST,

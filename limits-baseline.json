@@ -212,13 +212,13 @@
     "width": 2
    },
    "strata-control": {
-    "fn_lines": 187,
-    "complexity": 135,
-    "width": 196,
+    "fn_lines": 166,
+    "complexity": 130,
+    "width": 194,
     "nesting": 17
    },
    "strata-desktop-core": {
-    "fn_lines": 81,
+    "fn_lines": 77,
     "complexity": 59,
     "width": 54,
     "nesting": 6

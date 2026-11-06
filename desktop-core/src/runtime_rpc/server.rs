@@ -3,6 +3,26 @@
 #[allow(unused_imports)]
 use super::*;
 
+impl State {
+    /// The state of a server that has just started: a new epoch, nothing loaded, no operations.
+    fn fresh() -> Self {
+        Self {
+            epoch: Uuid::new_v4().to_string(),
+            sequence: 1,
+            loaded: None,
+            capabilities: api::BackendCapabilities::default(),
+            operations: HashMap::new(),
+            requests: api::RecentIds::default(),
+            lifecycle_busy: false,
+            active: None,
+            stopping: false,
+            prefix_cache_json: String::new(),
+            memory_json: String::new(),
+            telemetry_json: String::new(),
+        }
+    }
+}
+
 impl RuntimeServer {
     pub fn new(backend: Box<dyn api::Backend>, token: String) -> Result<Self, Status> {
         if !valid_token(&token) {
@@ -16,20 +36,7 @@ impl RuntimeServer {
             inner: Arc::new(Inner {
                 backend: Mutex::new(backend),
                 token,
-                state: Mutex::new(State {
-                    epoch: Uuid::new_v4().to_string(),
-                    sequence: 1,
-                    loaded: None,
-                    capabilities: api::BackendCapabilities::default(),
-                    operations: HashMap::new(),
-                    requests: api::RecentIds::default(),
-                    lifecycle_busy: false,
-                    active: None,
-                    stopping: false,
-                    prefix_cache_json: String::new(),
-                    memory_json: String::new(),
-                    telemetry_json: String::new(),
-                }),
+                state: Mutex::new(State::fresh()),
                 changes,
                 controls: Arc::new(Semaphore::new(16)),
                 watchers: Arc::new(Semaphore::new(16)),

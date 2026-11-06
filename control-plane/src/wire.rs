@@ -90,15 +90,7 @@ impl Generate {
     }
 
     pub fn line(&self) -> Result<String, &'static str> {
-        if self.token_ids.is_empty() || self.max_new == 0 {
-            return Err("GEN needs prompt tokens and a positive max_new");
-        }
-        // The engine reads the first whitespace-delimited token without `=` as the path.
-        if self.embeddings.as_ref().is_some_and(|path| {
-            path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '=')
-        }) {
-            return Err("GENI embeddings path must be nonempty, without whitespace or '='");
-        }
+        self.check_inputs()?;
         let keys = self
             .sampling
             .gen_keys()
@@ -114,14 +106,33 @@ impl Generate {
             line.push_str(path);
         }
         line.push(' ');
+        self.push_token_ids(&mut line);
+        line.push('\n');
+        Ok(line)
+    }
+
+    /// The prompt must have tokens and a budget, and a GENI embeddings path must be one plain word.
+    fn check_inputs(&self) -> Result<(), &'static str> {
+        if self.token_ids.is_empty() || self.max_new == 0 {
+            return Err("GEN needs prompt tokens and a positive max_new");
+        }
+        // The engine reads the first whitespace-delimited token without `=` as the path.
+        if self.embeddings.as_ref().is_some_and(|path| {
+            path.is_empty() || path.contains(|c: char| c.is_whitespace() || c == '=')
+        }) {
+            return Err("GENI embeddings path must be nonempty, without whitespace or '='");
+        }
+        Ok(())
+    }
+
+    /// The prompt token ids, comma separated.
+    fn push_token_ids(&self, line: &mut String) {
         for (index, id) in self.token_ids.iter().enumerate() {
             if index > 0 {
                 line.push(',');
             }
             line.push_str(&id.to_string());
         }
-        line.push('\n');
-        Ok(line)
     }
 }
 

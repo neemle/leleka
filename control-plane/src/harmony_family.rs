@@ -192,6 +192,26 @@ impl HarmonyDecoder {
 }
 
 /// The `<tool_call>` block for a function call with JSON arguments.
+/// A parameter name is passed on only when it is a nonempty run of ASCII letters, digits, `_` and `-`.
+fn passable_parameter_name(parameter: &str) -> bool {
+    !parameter.is_empty()
+        && parameter
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// One `<parameter=NAME>` block; a string value is written as it is, any other value as JSON.
+fn push_parameter(markup: &mut String, parameter: &str, value: &Value) {
+    markup.push_str("<parameter=");
+    markup.push_str(parameter);
+    markup.push_str(">\n");
+    match value.as_str() {
+        Some(text) => markup.push_str(text),
+        None => markup.push_str(&value.to_string()),
+    }
+    markup.push_str("\n</parameter>\n");
+}
+
 fn tool_markup(name: &str, arguments: &str) -> Result<String, String> {
     let text = if arguments.trim().is_empty() {
         "{}"
@@ -205,23 +225,12 @@ fn tool_markup(name: &str, arguments: &str) -> Result<String, String> {
         .ok_or_else(|| format!("the arguments of the call to {name} are not a JSON object"))?;
     let mut markup = format!("<tool_call>\n<function={name}>\n");
     for (parameter, value) in object {
-        if parameter.is_empty()
-            || !parameter
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-        {
+        if !passable_parameter_name(parameter) {
             return Err(format!(
                 "the call to {name} has an argument name that cannot be passed on"
             ));
         }
-        markup.push_str("<parameter=");
-        markup.push_str(parameter);
-        markup.push_str(">\n");
-        match value.as_str() {
-            Some(text) => markup.push_str(text),
-            None => markup.push_str(&value.to_string()),
-        }
-        markup.push_str("\n</parameter>\n");
+        push_parameter(&mut markup, parameter, value);
     }
     markup.push_str("</function>\n</tool_call>");
     Ok(markup)

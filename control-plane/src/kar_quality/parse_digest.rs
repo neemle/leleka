@@ -119,6 +119,18 @@ pub(super) fn sample_records(
     })
 }
 
+/// Where the sample windows start: the head, plus the block-aligned middle and the tail when the tensor is long.
+fn sample_starts(elements: u64, count: u64, block_elements: u64) -> Vec<u64> {
+    let end = elements - count;
+    if elements >= 3 * count {
+        vec![0, end / 2 / block_elements * block_elements, end]
+    } else if elements >= 2 * count {
+        vec![0, end]
+    } else {
+        vec![0]
+    }
+}
+
 pub(super) fn sample_windows(
     elements: u64,
     block_elements: u64,
@@ -130,16 +142,8 @@ pub(super) fn sample_windows(
     if !count.is_multiple_of(block_elements) {
         return Err("GGUF block is larger than quality sample".into());
     }
-    let end = elements - count;
-    let starts = if elements >= 3 * count {
-        vec![0, end / 2 / block_elements * block_elements, end]
-    } else if elements >= 2 * count {
-        vec![0, end]
-    } else {
-        vec![0]
-    };
     let mut result = Vec::new();
-    for start in starts {
+    for start in sample_starts(elements, count, block_elements) {
         if result
             .iter()
             .all(|window: &SampleWindow| window.start != start)

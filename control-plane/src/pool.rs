@@ -61,42 +61,58 @@ async fn choose(slots: &[Slot], prompt: &[u32]) -> Result<Option<usize>, ()> {
     }
 }
 
+/// Forward the one buffered result of the worker to `original`, unless the caller gave up; then report `index`.
+async fn relay_buffered(
+    mut original: oneshot::Sender<Result<Vec<crate::wire::Event>, String>>,
+    mut receiver: oneshot::Receiver<Result<Vec<crate::wire::Event>, String>>,
+    index: usize,
+    done: mpsc::UnboundedSender<usize>,
+) {
+    let result = tokio::select! {
+        result = &mut receiver => result.ok(),
+        _ = original.closed() => None,
+    };
+    drop(receiver);
+    if let Some(result) = result {
+        let _ = original.send(result);
+    }
+    let _ = done.send(index);
+}
+
+/// Forward the streamed events of the worker to `original` until either side closes; then report `index`.
+async fn relay_streaming(
+    original: mpsc::Sender<Result<crate::wire::Event, String>>,
+    mut receiver: mpsc::Receiver<Result<crate::wire::Event, String>>,
+    index: usize,
+    done: mpsc::UnboundedSender<usize>,
+) {
+    loop {
+        let next = tokio::select! {
+            event = receiver.recv() => event,
+            _ = original.closed() => None,
+        };
+        let Some(event) = next else { break };
+        if original.send(event).await.is_err() {
+            break;
+        }
+    }
+    drop(receiver);
+    let _ = done.send(index);
+}
+
 /// Give `command` a fresh result channel and forward what the worker sends to the original one; report `index` on
 /// `done` once the worker's side closes (finished, failed or abandoned).
 fn relay(command: &mut GenerationCommand, index: usize, done: mpsc::UnboundedSender<usize>) {
     match std::mem::replace(&mut command.result, GenerationResult::Finished) {
-        GenerationResult::Buffered(mut original) => {
-            let (sender, mut receiver) = oneshot::channel();
+        GenerationResult::Buffered(original) => {
+            let (sender, receiver) = oneshot::channel();
             command.result = GenerationResult::Buffered(sender);
-            tokio::spawn(async move {
-                let result = tokio::select! {
-                    result = &mut receiver => result.ok(),
-                    _ = original.closed() => None,
-                };
-                drop(receiver);
-                if let Some(result) = result {
-                    let _ = original.send(result);
-                }
-                let _ = done.send(index);
-            });
+            tokio::spawn(relay_buffered(original, receiver, index, done));
         }
         GenerationResult::Streaming(original) => {
-            let (sender, mut receiver) = mpsc::channel(RELAY_CAPACITY);
+            let (sender, receiver) = mpsc::channel(RELAY_CAPACITY);
             command.result = GenerationResult::Streaming(sender);
-            tokio::spawn(async move {
-                loop {
-                    let next = tokio::select! {
-                        event = receiver.recv() => event,
-                        _ = original.closed() => None,
-                    };
-                    let Some(event) = next else { break };
-                    if original.send(event).await.is_err() {
-                        break;
-                    }
-                }
-                drop(receiver);
-                let _ = done.send(index);
-            });
+            tokio::spawn(relay_streaming(original, receiver, index, done));
         }
         GenerationResult::Finished => {
             let _ = done.send(index);

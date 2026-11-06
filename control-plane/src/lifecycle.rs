@@ -135,30 +135,33 @@ impl Drop for Guard {
     }
 }
 
+/// The 503 of a draining runtime and the 429 of a full one.
+fn refusal_response(refusal: AdmissionError) -> Response {
+    match refusal {
+        AdmissionError::Draining => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":{
+                "type":"server_error", "code":"runtime_draining",
+                "message":"Runtime is draining; new inference requests are not accepted"
+            }})),
+        )
+            .into_response(),
+        AdmissionError::Overloaded => (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(RETRY_AFTER, "1")],
+            Json(json!({"error":{
+                "type":"server_error", "code":"runtime_overloaded",
+                "message":"Runtime request capacity is full; retry later"
+            }})),
+        )
+            .into_response(),
+    }
+}
+
 pub async fn admit(State(lifecycle): State<Lifecycle>, request: Request, next: Next) -> Response {
     let guard = match lifecycle.admit() {
         Ok(guard) => guard,
-        Err(AdmissionError::Draining) => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"error":{
-                    "type":"server_error", "code":"runtime_draining",
-                    "message":"Runtime is draining; new inference requests are not accepted"
-                }})),
-            )
-                .into_response();
-        }
-        Err(AdmissionError::Overloaded) => {
-            return (
-                StatusCode::TOO_MANY_REQUESTS,
-                [(RETRY_AFTER, "1")],
-                Json(json!({"error":{
-                    "type":"server_error", "code":"runtime_overloaded",
-                    "message":"Runtime request capacity is full; retry later"
-                }})),
-            )
-                .into_response();
-        }
+        Err(refusal) => return refusal_response(refusal),
     };
     let response = next.run(request).await;
     let (parts, body) = response.into_parts();

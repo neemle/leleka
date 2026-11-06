@@ -43,6 +43,22 @@ impl Profile {
         crate::service_install::control(&args).await
     }
 }
+/// `--from` and `--to`, when given, are 1..64 ASCII letters, digits, dashes or underscores.
+fn check_profile_ids(values: &BTreeMap<String, String>) -> Result<(), String> {
+    for key in ["--from", "--to"] {
+        let Some(id) = values.get(key) else { continue };
+        if id.is_empty()
+            || id.len() > 64
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        {
+            return Err("profile IDs need 1..64 ASCII letters, digits, dash or underscore".into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn arguments(args: &[String]) -> Result<BTreeMap<String, String>, String> {
     let mut values = BTreeMap::new();
     let mut iter = args.iter();
@@ -66,17 +82,7 @@ pub(super) fn arguments(args: &[String]) -> Result<BTreeMap<String, String>, Str
     {
         return Err(USAGE.into());
     }
-    for key in ["--from", "--to"] {
-        let Some(id) = values.get(key) else { continue };
-        if id.is_empty()
-            || id.len() > 64
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        {
-            return Err("profile IDs need 1..64 ASCII letters, digits, dash or underscore".into());
-        }
-    }
+    check_profile_ids(&values)?;
     if values.get("--from") == values.get("--to") {
         return Err("switch needs distinct previous and target profiles".into());
     }
@@ -151,7 +157,8 @@ pub(super) fn validate_auto(
     Ok(digests)
 }
 
-pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String> {
+/// The `provision --defer-memory-check` command for `profile`, with every `STRATA_` variable of this process removed.
+fn provision_command(profile: &Profile) -> Result<tokio::process::Command, String> {
     use std::process::Stdio;
     let mut command = tokio::process::Command::new(
         std::env::current_exe().map_err(|_| "cannot locate native executable")?,
@@ -171,6 +178,11 @@ pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String
             command.env_remove(key);
         }
     }
+    Ok(command)
+}
+
+pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String> {
+    let mut command = provision_command(profile)?;
     let mut child = command
         .spawn()
         .map_err(|_| "cannot start target provision")?;

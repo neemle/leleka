@@ -48,35 +48,37 @@ impl Profile {
     }
     pub fn gateway(&self, token: String) -> Result<Gateway, String> {
         self.validate()?;
-        let gateway = Gateway::with_token(
-            gateway::Config {
-                schema_version: 1,
-                listen: SocketAddr::new(IpAddr::from([127, 0, 0, 1]), 0),
-                token_env: "UNUSED".into(),
-                queue_limit: 16,
-                queue_timeout_ms: 1000,
-                request_timeout_ms: 3600000,
-                groups: vec![gateway::Group {
-                    id: self.id.clone(),
-                    slots: 1,
-                    available_bytes: 1,
-                }],
-                deployments: vec![gateway::Deployment {
-                    id: self.id.clone(),
-                    model: self.model.clone(),
-                    endpoint: format!("http://{}", self.endpoint),
-                    token_env: None,
-                    group: self.id.clone(),
-                    slots: 1,
-                    request_bytes: 1,
-                    capabilities: self.capabilities.clone(),
-                }],
-                aliases: BTreeMap::new(),
-            },
-            token,
-        )?;
+        let gateway = Gateway::with_token(self.gateway_config(), token)?;
         gateway.set_managed_ready(false);
         Ok(gateway)
+    }
+
+    /// The one-group, one-deployment gateway configuration of this worker profile.
+    fn gateway_config(&self) -> gateway::Config {
+        gateway::Config {
+            schema_version: 1,
+            listen: SocketAddr::new(IpAddr::from([127, 0, 0, 1]), 0),
+            token_env: "UNUSED".into(),
+            queue_limit: 16,
+            queue_timeout_ms: 1000,
+            request_timeout_ms: 3600000,
+            groups: vec![gateway::Group {
+                id: self.id.clone(),
+                slots: 1,
+                available_bytes: 1,
+            }],
+            deployments: vec![gateway::Deployment {
+                id: self.id.clone(),
+                model: self.model.clone(),
+                endpoint: format!("http://{}", self.endpoint),
+                token_env: None,
+                group: self.id.clone(),
+                slots: 1,
+                request_bytes: 1,
+                capabilities: self.capabilities.clone(),
+            }],
+            aliases: BTreeMap::new(),
+        }
     }
 }
 impl Drop for Owner {

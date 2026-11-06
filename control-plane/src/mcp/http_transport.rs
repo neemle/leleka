@@ -160,16 +160,21 @@ impl Http {
                     Err(error) => Err(error),
                 };
             }
-            () = tokio::time::sleep(timeout) => McpError::Timeout(format!("{method} timed out after {} s", fmt_g(timeout.as_secs_f64()))),
+            () = tokio::time::sleep(timeout) => timeout_error(method, timeout),
             () = cancelled(&mut cancel) => McpError::Cancelled,
         };
+        self.notify_cancelled(id, &outcome).await;
+        Err(outcome)
+    }
+
+    /// Tell the server that request `id` was given up, and why; a failure to tell is ignored.
+    async fn notify_cancelled(&self, id: u64, outcome: &McpError) {
         let _ = self
             .notify(
                 "notifications/cancelled",
                 Some(json!({"requestId": id, "reason": outcome.to_string()})),
             )
             .await;
-        Err(outcome)
     }
 
     pub(super) async fn notify(&self, method: &str, params: Option<Value>) -> Result<(), McpError> {
@@ -195,6 +200,27 @@ impl Http {
 }
 
 /// Read an event stream until the event that answers `id` (it may carry notifications first).
+/// The error of a request that got no answer within `timeout`.
+fn timeout_error(method: &str, timeout: Duration) -> McpError {
+    McpError::Timeout(format!(
+        "{method} timed out after {} s",
+        fmt_g(timeout.as_secs_f64())
+    ))
+}
+
+/// The response to request `id` among the `data:` lines of one server-sent event, if the event holds it.
+fn response_in_event(data: &[String], id: u64) -> Option<Value> {
+    let parsed = serde_json::from_str::<Value>(&data.join("\n")).ok();
+    let batch = match parsed {
+        Some(Value::Array(items)) => items,
+        Some(other) => vec![other],
+        None => Vec::new(),
+    };
+    batch.into_iter().find(|m| {
+        m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none()
+    })
+}
+
 pub(super) async fn read_events(mut response: reqwest::Response, id: u64) -> Option<Value> {
     let mut buffer = Vec::<u8>::new();
     let mut data: Vec<String> = Vec::new();
@@ -212,17 +238,10 @@ pub(super) async fn read_events(mut response: reqwest::Response, id: u64) -> Opt
             if let Some(rest) = line.strip_prefix("data:") {
                 data.push(rest.trim_start_matches(' ').to_owned());
             } else if line.is_empty() && !data.is_empty() {
-                let parsed = serde_json::from_str::<Value>(&data.join("\n")).ok();
+                let found = response_in_event(&data, id);
                 data.clear();
-                let batch = match parsed {
-                    Some(Value::Array(items)) => items,
-                    Some(other) => vec![other],
-                    None => Vec::new(),
-                };
-                if let Some(found) = batch.into_iter().find(|m| {
-                    m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none()
-                }) {
-                    return Some(found);
+                if found.is_some() {
+                    return found;
                 }
             }
         }

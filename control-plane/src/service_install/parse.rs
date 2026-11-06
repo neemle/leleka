@@ -30,6 +30,16 @@ pub(super) fn parse(args: &[String]) -> Result<Options, String> {
         .map(|s| s.as_str())
         .unwrap_or("strata-next.service");
     validate_name(unit)?;
+    options_from(&values, unit, start, enable)
+}
+
+/// The install options from the parsed flag values: `--config` and `--working-dir` are required.
+fn options_from(
+    values: &std::collections::BTreeMap<&str, &String>,
+    unit: &str,
+    start: bool,
+    enable: bool,
+) -> Result<Options, String> {
     Ok(Options {
         config: PathBuf::from(values.get("--config").ok_or(USAGE)?),
         working_dir: PathBuf::from(values.get("--working-dir").ok_or(USAGE)?),

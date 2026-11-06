@@ -174,17 +174,8 @@ pub fn decode_tensor_range(
 
 /// CPU parity oracle for one CUDA row-gather request. The entire archive is
 /// verified before the bounded row is decoded.
-pub fn decode_tensor_row(
-    path: &Path,
-    name: &str,
-    level: u8,
-    row_id: u32,
-) -> Result<Vec<f32>, String> {
-    let (_, records) = inspect_with_sources(path)?;
-    let record = records
-        .iter()
-        .find(|record| record.name == name)
-        .ok_or_else(|| format!("KAR tensor not found: {name}"))?;
+/// The row length of a record that the CUDA row gather can read: compressed, divisible by 32, at most a million.
+fn gather_row_length(record: &TensorSource) -> Result<usize, String> {
     let row_len = usize::try_from(
         *record
             .dimensions
@@ -197,8 +188,25 @@ pub fn decode_tensor_row(
         || !row_len.is_multiple_of(32)
         || row_len > 1_000_000
     {
-        return Err("CUDA row gather requires a compressed record with a row length divisible by 32 and at most one million values".into());
+        return Err("CUDA row gather requires a compressed record with a row length divisible by 32 \
+            and at most one million values"
+            .into());
     }
+    Ok(row_len)
+}
+
+pub fn decode_tensor_row(
+    path: &Path,
+    name: &str,
+    level: u8,
+    row_id: u32,
+) -> Result<Vec<f32>, String> {
+    let (_, records) = inspect_with_sources(path)?;
+    let record = records
+        .iter()
+        .find(|record| record.name == name)
+        .ok_or_else(|| format!("KAR tensor not found: {name}"))?;
+    let row_len = gather_row_length(record)?;
     let start = (row_id as usize)
         .checked_mul(row_len)
         .ok_or("KAR row offset overflow")?;
