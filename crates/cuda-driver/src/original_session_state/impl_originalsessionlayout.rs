@@ -24,6 +24,13 @@ impl OriginalSessionLayout {
         r.assemble((layers, &split, &sizes), carved)
     }
     pub(crate) fn gdn_point_at(&self, layer: usize) -> Result<Option<(OriginalSessionSpan, OriginalSessionSpan)>> {
+        match self.gdn_local_index(layer)? {
+            Some(local) => self.gdn_point_spans(local).map(Some),
+            None => Ok(None),
+        }
+    }
+    /// The index of GDN `layer` among the layers this session holds (`None` for a QSA layer).
+    fn gdn_local_index(&self, layer: usize) -> Result<Option<usize>> {
         if layer < self.layer_lo || layer >= self.layer_hi {
             return Err(Error::InvalidQwenShape);
         }
@@ -36,11 +43,15 @@ impl OriginalSessionLayout {
         if local >= self.gdn_alloc {
             return Err(Error::InvalidQwenShape);
         }
+        Ok(Some(local))
+    }
+    fn gdn_point_spans(&self, local: usize) -> Result<(OriginalSessionSpan, OriginalSessionSpan)> {
+        let g = self.geometry;
         let off = mul(local, g.state_bytes()?)?;
-        Ok(Some((
+        Ok((
             self.gdn_state.at(off, g.recurrence_bytes()?)?,
             self.gdn_state.at(add(off, g.recurrence_bytes()?)?, g.history_bytes()?)?,
-        )))
+        ))
     }
     pub(crate) fn qsa_primary(&self) -> Result<&OriginalSessionQsaLayout> {
         self.qsa.get(self.qsa_ord0).and_then(Option::as_ref).ok_or(Error::UnsupportedQwenOperation)

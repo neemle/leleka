@@ -166,7 +166,16 @@ fn moe(o: &PrefillLayoutOptions) -> Result<Alloc> {
     let t = o.capacity;
     let tk = mul(t, K)?;
     let mut a = Alloc::new(PrefillPhase::Moe);
-    a.rows("logits", t, o.n_expert, 4)?;
+    moe_routed(&mut a, o, tk)?;
+    moe_shared(&mut a, t)?;
+    if o.mmq_any {
+        moe_mmq(&mut a, tk)?;
+    }
+    Ok(a)
+}
+
+fn moe_routed(a: &mut Alloc, o: &PrefillLayoutOptions, tk: usize) -> Result<()> {
+    a.rows("logits", o.capacity, o.n_expert, 4)?;
     for name in ["w", "ids", "slot_dev", "src_dev"] {
         a.take(name, tk, 4)?;
     }
@@ -178,16 +187,22 @@ fn moe(o: &PrefillLayoutOptions) -> Result<Alloc> {
         a.rows("Hh", tk, 640, 2)?;
     }
     a.rows("Dm", tk, N, 4)?;
+    Ok(())
+}
+
+fn moe_shared(a: &mut Alloc, t: usize) -> Result<()> {
     for (name, columns, width) in [("sgate", 640, 4), ("sup", 640, 4), ("sh_h", 640, 2), ("shared", N, 4), ("sg", 1, 4)]
     {
         a.rows(name, t, columns, width)?;
     }
-    if o.mmq_any {
-        a.take("Xq", q8_bytes(tk, N)?, 1)?;
-        a.rows("H", tk, 640, 4)?;
-        a.take("Hq", q8_bytes(tk, 640)?, 1)?;
-    }
-    Ok(a)
+    Ok(())
+}
+
+fn moe_mmq(a: &mut Alloc, tk: usize) -> Result<()> {
+    a.take("Xq", q8_bytes(tk, N)?, 1)?;
+    a.rows("H", tk, 640, 4)?;
+    a.take("Hq", q8_bytes(tk, 640)?, 1)?;
+    Ok(())
 }
 
 fn take_kv(a: &mut Alloc, stage: PrefillKvStage) -> Result<()> {
@@ -241,19 +256,24 @@ impl PrefillLayoutOptions {
     }
 
     fn check_sizes(&self) -> Result<()> {
-        if self.capacity == 0
+        if self.has_empty_extent() || self.has_inconsistent_flags() {
+            return Err(Error::InvalidSize);
+        }
+        Ok(())
+    }
+
+    fn has_empty_extent(&self) -> bool {
+        self.capacity == 0
             || self.n_expert == 0
             || self.n_expert > i32::MAX as usize
             || self.qsa_heads == 0
             || self.qsa_selection == 0
             || self.qsa_max_blocks == 0
             || self.max_expert_blob == 0
-            || self.bf16x2_hc && !self.bf16x2
-            || self.mmq_any && (self.mmq_gu_max == 0 || self.mmq_down_max == 0)
-        {
-            return Err(Error::InvalidSize);
-        }
-        Ok(())
+    }
+
+    fn has_inconsistent_flags(&self) -> bool {
+        self.bf16x2_hc && !self.bf16x2 || self.mmq_any && (self.mmq_gu_max == 0 || self.mmq_down_max == 0)
     }
 
     fn take_common(&self, a: &mut Alloc, t: usize) -> Result<()> {

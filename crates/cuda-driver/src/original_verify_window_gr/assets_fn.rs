@@ -143,13 +143,15 @@ pub(super) fn refuse(producer: &'static str) -> Error {
     // The precise reasons are in the module docs; the error text is a `&'static str`.
     match producer {
         "head" => Error::InvalidDriverValue(
-            "Original verifier producer unavailable: head: only the native (gr_set_native_mmvf) head mix is sealed",
+            "Original verifier producer unavailable: head: only the native (gr_set_native_mmvf) head mix is \
+             sealed",
         ),
         "final_write" => Error::InvalidDriverValue(
             "Original verifier producer unavailable: final_write: only the native gr_write (native_gr_post) is sealed",
         ),
         "ple_layer1" => Error::InvalidDriverValue(
-            "Original verifier producer unavailable: ple_layer1: only native PLE (native bf16 value + native post-ops) is sealed",
+            "Original verifier producer unavailable: ple_layer1: only native PLE (native bf16 value + native \
+             post-ops) is sealed",
         ),
         _ => Error::UnsupportedQwenOperation,
     }

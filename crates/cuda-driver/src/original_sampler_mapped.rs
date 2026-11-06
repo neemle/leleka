@@ -12,7 +12,8 @@ mod enabled {
     impl Drop for Library {
         fn drop(&mut self) {
             if !self.0.is_null() {
-                // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once, here.
+                // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once,
+                // here.
                 unsafe {
                     libc::dlclose(self.0);
                 }
@@ -64,7 +65,8 @@ mod enabled {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
             }
             let mut owner = Self { library: Some(library), host: Some(ptr as usize), alias: 0, free };
-            // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags are 0.
+            // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and
+            // flags are 0.
             let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut owner.alias, ptr, 0) });
             if let Err(primary) = op {
                 let _ = owner.close();
@@ -97,9 +99,10 @@ mod enabled {
         }
         pub(crate) fn write(&mut self, o: usize, b: &[u8]) -> Result<()> {
             let p = self.range(o, b.len())?;
-            // SAFETY: range() proved [p, p+len) lies inside the live allocation (host is Some, offset+len <= bytes, checked_add) and
-            // `b` is a distinct Rust slice, so the ranges cannot overlap. The address is kept as usize on purpose: no Rust reference
-            // ever aliases memory the GPU may write. Caller obligation: no enqueued GPU work reads or writes this range.
+            // SAFETY: range() proved [p, p+len) lies inside the live allocation (host is Some, offset+len <= bytes,
+            // checked_add) and `b` is a distinct Rust slice, so the ranges cannot overlap. The address is kept as
+            // usize on purpose: no Rust reference ever aliases memory the GPU may write. Caller obligation: no
+            // enqueued GPU work reads or writes this range.
             unsafe {
                 std::ptr::copy_nonoverlapping(b.as_ptr(), p as *mut u8, b.len());
             }
@@ -107,8 +110,9 @@ mod enabled {
         }
         pub(crate) fn close(&mut self) -> Result<()> {
             if let Some(p) = self.host {
-                // SAFETY: `p` is the block allocated by this owner, still marked owned (host is Some) and freed once; callers drained every
-                // stream that references it before close(). On failure host stays Some so Drop leaks the block rather than re-freeing.
+                // SAFETY: `p` is the block allocated by this owner, still marked owned (host is Some) and freed once;
+                // callers drained every stream that references it before close(). On failure host stays Some so Drop
+                // leaks the block rather than re-freeing.
                 check("cuMemFreeHost", unsafe { (self.free)(p as *mut c_void) })?;
                 self.host = None;
                 self.alias = 0;

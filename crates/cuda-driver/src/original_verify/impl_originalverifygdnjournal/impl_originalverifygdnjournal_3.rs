@@ -88,10 +88,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         }
         let words = rows.checked_mul(g.vocabulary).ok_or(Error::InvalidSize)?;
         let src = admit(self.physical.context, logits, words.checked_mul(4).ok_or(Error::InvalidSize)?)?;
-        let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
-        if handle(logits)?.overlaps(logits.len(), handle(arena)?, arena.len()) {
-            return Err(Error::OutputAliasesInput);
-        }
+        self.check_logits_unaliased(logits)?;
         let status = self.span("hit_count", 0, 4)?;
         let commands = vec![
             command("verify_clear_status", [1, 1, 1], [32, 1, 1], vec![Arg::Address(status.qwen_address())])?,
@@ -103,6 +100,14 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             )?,
         ];
         Ok((commands, status))
+    }
+    /// The head output does not overlap the verifier arena.
+    fn check_logits_unaliased(&self, logits: &DeviceBuffer<'ctx>) -> Result<()> {
+        let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+        if handle(logits)?.overlaps(logits.len(), handle(arena)?, arena.len()) {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok(())
     }
     /// Admits and launches the scan on `stream` and drains it; a failed drain poisons the context and retains the commands.
     fn run_logits_scan(&self, stream: &mut crate::OriginalGpuStream<'ctx>, mut commands: Vec<Command>) -> Result<()> {

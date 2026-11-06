@@ -56,6 +56,11 @@ impl<'ctx> OriginalExpertStager<'ctx> {
             .checked_add(extra)
             .and_then(|n| n.checked_add(if options.issuer { WORKER_STACK } else { 0 }))
             .ok_or(Error::BudgetExceeded)?;
+        self.check_forward_caps(source, total, host_allowance)?;
+        Ok(remaining)
+    }
+    /// The forward's `total` host bytes fit the allowance, the free memory and the shared source cap.
+    fn check_forward_caps(&self, source: &Source, total: usize, host_allowance: usize) -> Result<()> {
         if total > host_allowance
             || available_memory()? < total.checked_add(HEADROOM).ok_or(Error::BudgetExceeded)?
             || source
@@ -66,7 +71,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        Ok(remaining)
+        Ok(())
     }
 }
 

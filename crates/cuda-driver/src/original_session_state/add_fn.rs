@@ -87,6 +87,11 @@ impl OriginalSessionGeometry {
         add(self.recurrence_bytes()?, self.history_bytes()?)
     }
     pub(super) fn gdn_parts(self) -> Result<[usize; 16]> {
+        let first = self.gdn_parts_first()?;
+        let second = self.gdn_parts_second()?;
+        Ok(concat_halves(first, second))
+    }
+    fn gdn_parts_first(self) -> Result<[usize; 8]> {
         Ok([
             q8k(self.n_embd)?,
             mul(self.n_embd / 32, 34)?,
@@ -96,6 +101,10 @@ impl OriginalSessionGeometry {
             mul(self.conv_channels, 4)?,
             mul(self.value_heads, 4)?,
             mul(self.value_heads, 4)?,
+        ])
+    }
+    fn gdn_parts_second(self) -> Result<[usize; 8]> {
+        Ok([
             mul(self.value_heads, 4)?,
             product(&[self.value_heads, self.state_size, 4])?,
             mul(self.value_dim, 4)?,
@@ -148,34 +157,63 @@ impl OriginalSessionGeometry {
         add(align(add(sum(&p)?, 32)?, 16)?, 256)
     }
     pub(super) fn qsa_scratch_parts(self, cells: usize) -> Result<[usize; 18]> {
+        let dims = self.qsa_scratch_dims(cells)?;
+        let first = self.qsa_scratch_first(&dims)?;
+        let second = qsa_scratch_second(&dims)?;
+        Ok(concat_halves(first, second))
+    }
+    fn qsa_scratch_dims(self, cells: usize) -> Result<QsaScratchDims> {
         let cap = 2051usize;
         let q = mul(self.heads, self.head_dim)?;
         let kv = mul(self.kv_heads, self.head_dim)?;
         let attn = add(product(&[cap.div_ceil(64), self.heads, 258])?, 64)?;
+        Ok(QsaScratchDims { cells, cap, q, kv, attn, cap_kv_half: mul(mul(cap, kv)?, 2)? })
+    }
+    fn qsa_scratch_first(self, d: &QsaScratchDims) -> Result<[usize; 9]> {
         Ok([
             q8k(self.n_embd)?,
             mul(self.n_embd / 32, 34)?,
             mul(self.n_embd, 2)?,
-            mul(q, 8)?,
-            mul(q, 4)?,
-            mul(kv, 4)?,
-            mul(kv, 4)?,
+            mul(d.q, 8)?,
+            mul(d.q, 4)?,
+            mul(d.kv, 4)?,
+            mul(d.kv, 4)?,
             mul(self.index_dim, 4)?,
             product(&[self.index_heads, self.index_dim, 4])?,
-            mul(cells, 4)?,
-            mul(cap, 4)?,
-            mul(mul(cap, kv)?, 2)?,
-            mul(mul(cap, kv)?, 2)?,
-            mul(q, 4)?,
-            mul(q, 2)?,
-            mul(q, 4)?,
-            q8k(q)?,
-            mul(attn, 4)?,
         ])
     }
     pub(super) fn qsa_scratch_charge(self, cells: usize) -> Result<usize> {
         add(align(add(sum(&self.qsa_scratch_parts(cells)?)?, 16)?, 16)?, 256)
     }
+}
+/// The sizes shared by the two halves of the split-K scratch layout.
+struct QsaScratchDims {
+    cells: usize,
+    cap: usize,
+    q: usize,
+    kv: usize,
+    attn: usize,
+    cap_kv_half: usize,
+}
+fn qsa_scratch_second(d: &QsaScratchDims) -> Result<[usize; 9]> {
+    Ok([
+        mul(d.cells, 4)?,
+        mul(d.cap, 4)?,
+        d.cap_kv_half,
+        d.cap_kv_half,
+        mul(d.q, 4)?,
+        mul(d.q, 2)?,
+        mul(d.q, 4)?,
+        q8k(d.q)?,
+        mul(d.attn, 4)?,
+    ])
+}
+/// `first` followed by `second` as one array (`T` is `2 * H`).
+fn concat_halves<const H: usize, const T: usize>(first: [usize; H], second: [usize; H]) -> [usize; T] {
+    let mut out = [0usize; T];
+    out[..H].copy_from_slice(&first);
+    out[H..].copy_from_slice(&second);
+    out
 }
 impl OriginalSessionSpan {
     pub(crate) fn end(self) -> Result<usize> {

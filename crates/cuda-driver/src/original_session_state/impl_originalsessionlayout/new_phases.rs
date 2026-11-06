@@ -88,20 +88,33 @@ impl Request {
 
     pub fn sizes(&self, split: &Split) -> Result<Sizes> {
         let (g, cells, p) = (self.g, self.cells, self.p);
-        let gp = g.gdn_parts()?;
-        let gdn_bytes = sum16(&gp)?;
-        let state = mul(split.gdn_alloc, g.state_bytes()?)?;
-        let first = qsa_price(g, cells, p, true)?;
-        let rest = qsa_price(g, cells, p, false)?;
-        let qsa_bytes = if split.all_q > 0 { add(first.charge, mul(split.qsa_alloc - 1, rest.charge)?)? } else { 0 };
+        let (gp, gdn_bytes, state) = self.gdn_sizes(split)?;
+        let (first, rest, qsa_bytes) = self.qsa_sizes(split)?;
         let qb = g.qsa_scratch_charge(cells)?;
         let mp = g.moe_parts(self.k)?;
         let mb = sum16(&mp)?;
         let bb = g.block_charge()?;
         let hist = product(&[PLE_HIST, PLE_DIM, 4])?;
-        let (lo, hi) = self.bounds;
-        let session_bytes = session_bytes(g, cells, self.k, lo, hi, p)?;
+        let session_bytes = session_bytes(g, cells, self.k, self.bounds, p)?;
         Ok(Sizes { gp, mp, gdn_bytes, state, first, rest, qsa_bytes, qb, mb, bb, hist, session_bytes })
+    }
+
+    /// The GDN part sizes, their aligned total and the bytes of the GDN states of this session.
+    fn gdn_sizes(&self, split: &Split) -> Result<([usize; 16], usize, usize)> {
+        let g = self.g;
+        let gp = g.gdn_parts()?;
+        let gdn_bytes = sum16(&gp)?;
+        let state = mul(split.gdn_alloc, g.state_bytes()?)?;
+        Ok((gp, gdn_bytes, state))
+    }
+
+    /// The prices of the first (rope owner) and the other QSA states and the bytes of all of them.
+    fn qsa_sizes(&self, split: &Split) -> Result<(QsaPrice, QsaPrice, usize)> {
+        let (g, cells, p) = (self.g, self.cells, self.p);
+        let first = qsa_price(g, cells, p, true)?;
+        let rest = qsa_price(g, cells, p, false)?;
+        let qsa_bytes = if split.all_q > 0 { add(first.charge, mul(split.qsa_alloc - 1, rest.charge)?)? } else { 0 };
+        Ok((first, rest, qsa_bytes))
     }
 
     pub fn carve(&self, split: &Split, s: &Sizes) -> Result<Carved> {

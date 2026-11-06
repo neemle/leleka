@@ -253,16 +253,24 @@ impl<'ctx> Physical<'ctx> {
     fn load_banks(&mut self, asset: &'static [u8], qsa_asset: &'static [u8]) -> Result<()> {
         self.module = Some(Module::load(asset, ENTRIES)?);
         self.qsa_module = Some(Module::load(qsa_asset, QSA_ENTRIES)?);
-        // Original mapped staging is retained and memset before the arena carve.
+        self.load_mapped()?;
+        self.load_arena()?;
+        self.allocate_profile();
+        Ok(())
+    }
+    /// Original mapped staging is retained and memset before the arena carve.
+    fn load_mapped(&mut self) -> Result<()> {
         for (i, n) in self.layout.mapped_bytes.into_iter().enumerate() {
             *self.mapped[i].get_mut() = Some(MappedAllocation::new(n)?);
             self.mapped[i].get_mut().as_mut().ok_or(Error::ContextPoisoned)?.initialize_zero()?;
         }
+        Ok(())
+    }
+    fn load_arena(&mut self) -> Result<()> {
         admission(self.context, self.layout.bytes)?;
         self.arena = Some(self.context.allocate(self.layout.bytes)?);
         let arena = self.arena.as_ref().ok_or(Error::ContextPoisoned)?;
         self.context.driver.api.zero(handle(arena)?.qwen_address(), arena.len())?;
-        self.allocate_profile();
         Ok(())
     }
     /// STRATA_VERIFY_PROFILE: the device stamp words (Verifier::init `prof_`); a failed allocation just turns the

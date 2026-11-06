@@ -167,6 +167,17 @@ impl Canonical<'_> {
         if layer >= 36 {
             return Err(Error::InvalidQwenShape);
         }
+        let bytes = self.read_layer_bytes(layer)?;
+        let mut values = Vec::new();
+        values.try_reserve_exact(STATE_WORDS + HISTORY_WORDS).map_err(|_| Error::HostAllocation)?;
+        values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+        if values.iter().any(|x| !x.is_finite()) {
+            return Err(Error::NonFiniteMmqOutput("Original committed GDN"));
+        }
+        read(&values[..STATE_WORDS], &values[STATE_WORDS..])
+    }
+    /// The bytes of `layer` copied to the host and synchronized; a failed transfer poisons the context and leaks them.
+    fn read_layer_bytes(&self, layer: usize) -> Result<Vec<u8>> {
         let mut bytes = zero(LAYER_BYTES)?;
         let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
         let h = handle(b)?.checked_subspan(b.len(), layer * LAYER_BYTES, LAYER_BYTES)?;
@@ -180,13 +191,7 @@ impl Canonical<'_> {
             return combine(combine(copy, sync), pop).map(|()| unreachable!());
         }
         combine(combine(copy, sync), pop)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(STATE_WORDS + HISTORY_WORDS).map_err(|_| Error::HostAllocation)?;
-        values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
-        if values.iter().any(|x| !x.is_finite()) {
-            return Err(Error::NonFiniteMmqOutput("Original committed GDN"));
-        }
-        read(&values[..STATE_WORDS], &values[STATE_WORDS..])
+        Ok(bytes)
     }
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
         self.failed.set(true);

@@ -73,7 +73,8 @@ impl OriginalVerifyDiag {
     pub fn write_to(&self, f: &mut dyn Write) -> std::io::Result<()> {
         writeln!(
             f,
-            "  verify window{}: {} tokens at position {}, host at layer step {}; the GPU rang {}; flags: served {}, plan (A) {}, copies (B) {}",
+            "  verify window{}: {} tokens at position {}, host at layer step {}; the GPU rang {}; \
+             flags: served {}, plan (A) {}, copies (B) {}",
             if self.current { "" } else { " (last window, not the current stage)" },
             self.rows,
             self.first_position,

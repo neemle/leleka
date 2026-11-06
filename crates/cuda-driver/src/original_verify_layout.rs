@@ -120,13 +120,21 @@ impl Derived {
         let max_in = g.n.max(g.value_heads * 128).max(g.heads * g.head_dim);
         let scratch_floats = add(mul(g.selection.div_ceil(64), g.heads * (g.head_dim + 2))?, 64)?;
         let max_blocks = g.max_cells / g.index_block + 2;
-        let s2 = add(
-            add(align(cap * 2 * g.ff * 4, 16)?, align(cap * (g.ff / 32) * 34, 16)?)?,
-            add(2 * align(cap * (g.ff / 32) * 4, 16)?, align(g.n / 32 * 4, 16)?)?,
-        )?;
-        let native = add(3 * align(cap * g.ff * 4, 256)?, align(cap * (g.ff / 32) * 36, 256)?)?;
+        let s2 = shared_scratch_bytes(g, cap)?;
+        let native = native_scratch_bytes(g, cap)?;
         Ok(Self { plan_i32, max_in, scratch_floats, max_blocks, s2, native })
     }
+}
+
+fn shared_scratch_bytes(g: &OriginalVerifyGeometry, cap: usize) -> Result<usize> {
+    add(
+        add(align(cap * 2 * g.ff * 4, 16)?, align(cap * (g.ff / 32) * 34, 16)?)?,
+        add(2 * align(cap * (g.ff / 32) * 4, 16)?, align(g.n / 32 * 4, 16)?)?,
+    )
+}
+
+fn native_scratch_bytes(g: &OriginalVerifyGeometry, cap: usize) -> Result<usize> {
+    add(3 * align(cap * g.ff * 4, 256)?, align(cap * (g.ff / 32) * 36, 256)?)
 }
 
 /// Spans laid out one after the other, each 256-byte aligned.

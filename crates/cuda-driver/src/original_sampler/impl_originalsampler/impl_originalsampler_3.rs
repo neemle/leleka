@@ -85,10 +85,7 @@ impl<'ctx> OriginalSampler<'ctx> {
     /// Actual single draft logits, genuine caller's cell, successive j in one round.
     /// Literal penalties -> widest split -> coupled merge writes the real ring.
     pub fn sample_coupled(&mut self, logits: &mut DeviceBuffer<'_>, cell: i32, j: usize) -> Result<(i32, f32)> {
-        // cell -1 is `draft_first` for a window at p = 0 (counter 0); see coupled_draft_counter.
-        if cell < -1 || j >= DRAFTS || self.next_draft != Some(j) {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_coupled_request(cell, j)?;
         let nv = self.subset.unwrap_or(self.vocab);
         self.admit(logits, nv * 4)?;
         if !self.split_scratch(nv.div_ceil(4096) * 64)? {
@@ -97,13 +94,23 @@ impl<'ctx> OriginalSampler<'ctx> {
         self.upload(6, &cell.to_le_bytes())?;
         let subset_args = self.coupled_subset_args()?;
         let l = logits.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
+        let (ids, p) = self.run_coupled(l, (nv, j), subset_args)?;
+        self.accept_coupled(&ids, p, j)
+    }
+    /// Cell -1 is `draft_first` for a window at p = 0 (counter 0); see coupled_draft_counter.
+    fn check_coupled_request(&self, cell: i32, j: usize) -> Result<()> {
+        if cell < -1 || j >= DRAFTS || self.next_draft != Some(j) {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    fn run_coupled(&mut self, l: u64, (nv, j): (usize, usize), subset_args: (Arg, Arg)) -> Result<(Vec<u8>, [u8; 4])> {
         let mut commands = self.coupled_launches(l, nv, j, subset_args)?;
         let result = self.run(&mut commands, true, true);
         if self.context.is_poisoned() {
             std::mem::forget(commands);
         }
-        let (ids, p) = result?;
-        self.accept_coupled(&ids, p, j)
+        result
     }
     /// The subset id map and its inverse as launch arguments (null for the whole vocabulary).
     fn coupled_subset_args(&self) -> Result<(Arg, Arg)> {

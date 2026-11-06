@@ -74,12 +74,19 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         let stream = capture.stream_handle(self.physical.context)?;
         let commands = launch_commands(&launches)?;
         let modules = self.physical.window.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        for (l, c) in launches.iter().zip(&commands) {
-            window_module(&modules, l)?.admit(c)?
-        }
+        admit_window_launches(&modules, &launches, &commands)?;
         let (mut retained, first) = self.retain_commands(commands)?;
-        for (l, c) in launches.iter().zip(retained[first..].iter_mut()) {
-            self.launch_checked(window_module(&modules, l)?, stream, c)?;
+        self.launch_retained(&modules, stream, &launches, &mut retained[first..])
+    }
+    fn launch_retained(
+        &self,
+        modules: &[(&'static str, Rc<Module>, Vec<&'static str>)],
+        stream: usize,
+        launches: &[kernels::Launch],
+        retained: &mut [Command],
+    ) -> Result<()> {
+        for (l, c) in launches.iter().zip(retained.iter_mut()) {
+            self.launch_checked(window_module(modules, l)?, stream, c)?;
         }
         Ok(())
     }
@@ -220,6 +227,16 @@ fn launch_commands(launches: &[kernels::Launch]) -> Result<Vec<Command>> {
 }
 
 /// The loaded window module of a launch's asset.
+fn admit_window_launches(
+    modules: &[(&'static str, Rc<Module>, Vec<&'static str>)],
+    launches: &[kernels::Launch],
+    commands: &[Command],
+) -> Result<()> {
+    for (l, c) in launches.iter().zip(commands) {
+        window_module(modules, l)?.admit(c)?
+    }
+    Ok(())
+}
 fn window_module<'a>(
     modules: &'a [(&'static str, Rc<Module>, Vec<&'static str>)],
     launch: &kernels::Launch,
