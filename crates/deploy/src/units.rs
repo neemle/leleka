@@ -194,42 +194,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dangerous_paths_and_users_are_refused() {
-        assert!(
-            render(
-                UnitScope::System,
-                Path::new("/opt/le%leka"),
-                Path::new("/s"),
-                Some("u")
-            )
-            .is_err()
-        );
-        assert!(
-            render(
-                UnitScope::System,
-                Path::new("/opt/leleka"),
-                Path::new("relative"),
-                Some("u")
-            )
-            .is_err()
-        );
-        assert!(
-            render(
-                UnitScope::System,
-                Path::new("/opt/leleka"),
-                Path::new("/s"),
-                Some("a b")
-            )
-            .is_err()
-        );
-        assert!(
-            render(
-                UnitScope::System,
-                Path::new("/opt/leleka"),
-                Path::new("/s"),
-                None
-            )
-            .is_err()
-        );
+        let refused = |prefix: &str, state: &str, user: Option<&str>| {
+            render(UnitScope::System, Path::new(prefix), Path::new(state), user).is_err()
+        };
+        assert!(refused("/opt/le%leka", "/s", Some("u")));
+        assert!(refused("/opt/leleka", "relative", Some("u")));
+        assert!(refused("/opt/leleka", "/s", Some("a b")));
+        assert!(refused("/opt/leleka", "/s", None));
         let spaced = render(
             UnitScope::User,
             Path::new("/opt/my leleka"),

@@ -24,6 +24,12 @@ pub(super) fn windows_laptop() -> Facts {
         nvidia_smi_found: true,
         ..Facts::default()
     };
+    add_dirs_and_binaries(&mut facts);
+    facts
+}
+
+/// The three directories on a roomy NTFS volume and every native program.
+fn add_dirs_and_binaries(facts: &mut Facts) {
     for key in ["assets", "state", "prefix"] {
         facts.dirs.insert(
             key.into(),
@@ -37,7 +43,6 @@ pub(super) fn windows_laptop() -> Facts {
     for name in crate::layout::BINARIES {
         facts.binaries.insert(name.into(), true);
     }
-    facts
 }
 
 #[test]
